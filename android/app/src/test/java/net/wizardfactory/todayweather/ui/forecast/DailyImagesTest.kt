@@ -40,6 +40,8 @@ import net.wizardfactory.todayweather.core.storage.Location
 import net.wizardfactory.todayweather.core.storage.Place
 import net.wizardfactory.todayweather.ui.chart.ForecastChartImages
 import net.wizardfactory.todayweather.ui.chart.LocalForecastChartImages
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -47,12 +49,14 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * #3249: the paths prewarmed for Daily are exactly the images the composed Daily page asks the shared cache for, in each
  * theme, so a Daily entry after the prewarm decodes nothing on the main thread.
  */
 @RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "ko-rKR-w384dp-h2600dp-xhdpi")
 class DailyImagesTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
@@ -109,14 +113,50 @@ class DailyImagesTest {
         val u = state.units
         val pageUnits = PageUnits(u.temperatureUnit, u.windSpeedUnit, u.pressureUnit, u.distanceUnit, u.precipitationUnit, u.airUnit)
         fun daily(t: Theme) = dailyImagePaths(record, screen, texts, pageUnits, t, fahrenheit = false)
-        rule.waitForIdle()
+        fun draw() {
+            rule.waitForIdle()
+            rule.runOnUiThread { rule.activity.window.decorView.viewTreeObserver.dispatchOnDraw() }
+            rule.waitForIdle()
+        }
+        draw()
         rule.waitUntil(10_000) { loads.containsAll(daily(Theme.LIGHT)) }
         assertTrue("the light Daily images are decoded before any Daily visit", loads.containsAll(daily(Theme.LIGHT)))
         val dark = daily(Theme.DARK)
         assertTrue("the dark Daily icons differ from the light ones", !loads.containsAll(dark))
         rule.runOnUiThread { theme = Theme.DARK }
-        rule.waitForIdle()
+        draw()
         rule.waitUntil(10_000) { loads.containsAll(dark) }
+    }
+
+    /**
+     * CODEX-3252-4: a traversal whose draw is cancelled (pre-draw returns false, so `onDraw` is never dispatched) does not
+     * end the wait; an actual draw does, and then the idle point. Robolectric does not draw, so the test dispatches the
+     * pre-draw and draw callbacks as ViewRootImpl would.
+     */
+    @Test fun theWaitNeedsAnActualDrawNotACancelledOne() {
+        rule.setContent { Box(Modifier.size(10.dp)) }
+        rule.waitForIdle()
+        val view = rule.activity.window.decorView
+        val preDraw = android.view.ViewTreeObserver.OnPreDrawListener { false }
+        var result: Boolean? = null
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main)
+        rule.runOnUiThread {
+            view.viewTreeObserver.addOnPreDrawListener(preDraw)
+            scope.launch { result = awaitDrawAndIdle(view, maxWaitMs = 60_000) }
+        }
+        rule.waitForIdle()
+        repeat(3) {
+            rule.runOnUiThread { assertTrue("the traversal's draw is cancelled", view.viewTreeObserver.dispatchOnPreDraw()) }
+            rule.waitForIdle()
+        }
+        assertEquals("a cancelled draw does not end the wait", null, result)
+        rule.runOnUiThread {
+            view.viewTreeObserver.removeOnPreDrawListener(preDraw)
+            view.viewTreeObserver.dispatchOnDraw()
+        }
+        rule.waitForIdle()
+        assertEquals(true, result)
+        scope.cancel()
     }
 
     private fun assertPathsMatch(place: String, theme: Theme) {

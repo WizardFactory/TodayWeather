@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -231,8 +232,9 @@ internal fun rememberWeatherTab(tab: Tab, state: AppState, entries: Map<String, 
         val pageUnits = PageUnits(units.temperatureUnit, units.windSpeedUnit, units.pressureUnit, units.distanceUnit,
             units.precipitationUnit, units.airUnit)
         val fahrenheit = units.temperatureUnit == "F"
+        val view = LocalView.current
         LaunchedEffect(record, metrics, texts, pageUnits, theme, images) {
-            if (!awaitFrameAndIdle()) return@LaunchedEffect
+            if (!awaitDrawAndIdle(view)) return@LaunchedEffect
             withContext(Dispatchers.Default) {
                 // A new place, theme or tab cancels this run: it stops before the next decode (CODEX-3252-3).
                 val paths = runCatching { dailyImagePaths(record, metrics, texts, pageUnits, theme, fahrenheit) }.getOrNull()

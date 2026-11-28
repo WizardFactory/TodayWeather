@@ -2,7 +2,8 @@ package net.wizardfactory.todayweather.ui.forecast
 
 import android.os.Looper
 import android.os.MessageQueue
-import androidx.compose.runtime.withFrameNanos
+import android.view.View
+import android.view.ViewTreeObserver
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
@@ -48,22 +49,33 @@ internal fun dailyImagePaths(
 }
 
 /**
- * Waits for the next frame of the main thread and then for its message queue to go idle, at most [maxIdleWaitMs], and
- * says whether it went idle (#3249). The frame's callbacks, layout and draw run in one Choreographer message, so the
- * queue can only go idle after that frame has drawn. Without an idle point the caller skips its work (CODEX-3252-4):
- * decoding in the background then never competes with the frames that show the page.
+ * Waits until [view]'s window has actually drawn and then for the main message queue to go idle, at most [maxWaitMs] in
+ * all, and says whether both happened (#3249). A traversal whose draw is cancelled (an `OnPreDrawListener` returning
+ * false, an invisible window) does not count (CODEX-3252-4). Without a draw and an idle point in time the caller skips its
+ * work: decoding in the background then never competes with the frames that show the page.
  */
-internal suspend fun awaitFrameAndIdle(maxIdleWaitMs: Long = 2_000): Boolean {
-    withFrameNanos { }
-    return withTimeoutOrNull(maxIdleWaitMs) {
-        suspendCancellableCoroutine { continuation ->
-            val queue = Looper.getMainLooper().queue
-            val handler = MessageQueue.IdleHandler {
-                if (continuation.isActive) continuation.resume(Unit)
-                false
-            }
-            queue.addIdleHandler(handler)
-            continuation.invokeOnCancellation { queue.removeIdleHandler(handler) }
+internal suspend fun awaitDrawAndIdle(view: View, maxWaitMs: Long = 2_000): Boolean = withTimeoutOrNull(maxWaitMs) {
+    suspendCancellableCoroutine { continuation ->
+        val observer = view.viewTreeObserver
+        lateinit var listener: ViewTreeObserver.OnDrawListener
+        // A draw listener cannot be removed while the draw dispatches it: remove it in the next message.
+        fun remove() = view.post { (if (observer.isAlive) observer else view.viewTreeObserver).removeOnDrawListener(listener) }
+        listener = ViewTreeObserver.OnDrawListener {
+            remove()
+            if (continuation.isActive) continuation.resume(Unit)
         }
-    } != null
-}
+        observer.addOnDrawListener(listener)
+        // The frame that composed the caller may already have drawn: ask for a draw, which merges with one already due.
+        view.invalidate()
+        continuation.invokeOnCancellation { remove() }
+    }
+    suspendCancellableCoroutine { continuation ->
+        val queue = Looper.getMainLooper().queue
+        val handler = MessageQueue.IdleHandler {
+            if (continuation.isActive) continuation.resume(Unit)
+            false
+        }
+        queue.addIdleHandler(handler)
+        continuation.invokeOnCancellation { queue.removeIdleHandler(handler) }
+    }
+} != null
