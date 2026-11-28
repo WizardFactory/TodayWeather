@@ -1,5 +1,6 @@
 package net.wizardfactory.todayweather.ui.forecast
 
+import android.os.Handler
 import android.os.Looper
 import android.os.MessageQueue
 import android.view.View
@@ -58,8 +59,11 @@ internal suspend fun awaitDrawAndIdle(view: View, maxWaitMs: Long = 2_000): Bool
     suspendCancellableCoroutine { continuation ->
         val observer = view.viewTreeObserver
         lateinit var listener: ViewTreeObserver.OnDrawListener
-        // A draw listener cannot be removed while the draw dispatches it: remove it in the next message.
-        fun remove() = view.post { (if (observer.isAlive) observer else view.viewTreeObserver).removeOnDrawListener(listener) }
+        // A draw listener cannot be removed while the draw dispatches it: remove it in the next message, posted to the main
+        // handler so it also runs when the view is detached by then (CODEX-3252-10).
+        fun remove() = Handler(Looper.getMainLooper()).post {
+            (if (observer.isAlive) observer else view.viewTreeObserver).removeOnDrawListener(listener)
+        }
         listener = ViewTreeObserver.OnDrawListener {
             remove()
             if (continuation.isActive) continuation.resume(Unit)
