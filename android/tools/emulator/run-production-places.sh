@@ -1,6 +1,7 @@
 #!/bin/sh
 # Saved places against the production server (#2890 AC2, ProductionPlacesTest): with 서울 saved, 부산 (a bundled town)
-# and London (a Places prediction) are searched and added, the header is swiped between them and London is deleted.
+# and London (a Places prediction) are searched and chosen; each opens unsaved and its star saves it (#3180). The header
+# is swiped between them and London is deleted.
 #   ANDROID_SERIAL=emulator-5554 android/tools/emulator/run-production-places.sh [out-dir]
 # Requires the debug and androidTest APKs built with the private server URL and the Places key (README "Private build
 # inputs"). The emulator needs a network: weather and geocode requests are read-only GETs, push requests are recorded by
