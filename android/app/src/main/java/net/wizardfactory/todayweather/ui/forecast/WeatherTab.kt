@@ -62,7 +62,9 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import net.wizardfactory.todayweather.languages
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -220,6 +222,19 @@ internal fun rememberWeatherTab(tab: Tab, state: AppState, entries: Map<String, 
     val page = remember(applied, units, texts) {
         ForecastPage(visit, PageUnits(units.temperatureUnit, units.windSpeedUnit, units.pressureUnit, units.distanceUnit,
             units.precipitationUnit, units.airUnit), texts)
+    }
+    if (type == ForecastType.SHORT && record != null) {
+        // Hourly decodes the Daily page's images in the background once it has drawn and the main thread is idle, so
+        // the first Daily entry does not decode them inside its frame (#3249).
+        val pageUnits = PageUnits(units.temperatureUnit, units.windSpeedUnit, units.pressureUnit, units.distanceUnit,
+            units.precipitationUnit, units.airUnit)
+        val fahrenheit = units.temperatureUnit == "F"
+        LaunchedEffect(record, metrics, texts, pageUnits, theme, images) {
+            awaitFrameAndIdle()
+            withContext(Dispatchers.Default) {
+                runCatching { images.prewarm(dailyImagePaths(record, metrics, texts, pageUnits, theme, fahrenheit)) }
+            }
+        }
     }
     val chartPlace = visit.chartPlace
     val content = remember(page, chartPlace, metrics) {

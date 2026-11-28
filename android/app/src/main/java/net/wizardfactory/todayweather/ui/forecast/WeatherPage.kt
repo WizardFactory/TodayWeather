@@ -576,7 +576,7 @@ private fun Attribution(attribution: Attribution, colors: ForecastColors, onActi
         when (attribution) {
             Attribution.DARK_SKY -> {
                 val images = rememberChartImages()
-                images["img/poweredby_darksky.png"]?.let { image ->
+                images[DARK_SKY_IMAGE]?.let { image ->
                     Image(image, null, open.width(160.dp).height((160.0 * image.height / image.width).dp), filterQuality = FilterQuality.High)
                 }
             }
@@ -593,7 +593,7 @@ internal fun ThemeImage(image: PageImage, theme: Theme, height: Dp, modifier: Mo
     ForecastBitmap(images[image.assetPath(theme)], height, modifier)
 }
 
-private fun PageImage.assetPath(theme: Theme) = (if (weather) theme.weather else theme.icons) + "/" + name
+internal fun PageImage.assetPath(theme: Theme) = (if (weather) theme.weather else theme.icons) + "/" + name
 
 @Composable
 private fun ForecastBitmap(bitmap: ImageBitmap?, height: Dp, modifier: Modifier) {
