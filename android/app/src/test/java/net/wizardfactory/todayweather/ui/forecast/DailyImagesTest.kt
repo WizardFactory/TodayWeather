@@ -7,6 +7,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import net.wizardfactory.todayweather.core.domain.shell.Tab
+import net.wizardfactory.todayweather.core.storage.AppState
+import net.wizardfactory.todayweather.core.storage.UnitSettings
+import net.wizardfactory.todayweather.ui.shell.ShellColors
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -59,7 +67,7 @@ class DailyImagesTest {
 
     @Test fun londonPathsMatchTheComposedDailyPage() = listOf(Theme.LIGHT, Theme.DARK).forEach { assertPathsMatch("vc-london", it) }
 
-    @Test fun aThemeChangePrewarmsTheOtherFolders() {
+    @Test fun eachThemeReadsItsOwnFolders() {
         lateinit var texts: ChartTexts
         rule.setContent { texts = forecastTexts(LocalContext.current) }
         rule.waitForIdle()
@@ -70,6 +78,45 @@ class DailyImagesTest {
                 set.all { it.startsWith(theme.icons + "/") || it.startsWith(theme.weather + "/") || it == DARK_SKY_IMAGE })
         }
         assertTrue("the dark theme names other icons than the light one", paths[Theme.DARK] != paths[Theme.LIGHT])
+    }
+
+    /**
+     * CODEX-3252-5: Hourly, as the app composes it, prewarms the Daily page's images into the shared cache without Daily
+     * ever being composed, and a theme change on Hourly prewarms the new theme's folders.
+     */
+    @Test fun hourlyPrewarmsTheDailyImagesAndAThemeChangePrewarmsTheNewFolders() {
+        val icon = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).asImageBitmap()
+        val loads = Collections.synchronizedSet(LinkedHashSet<String>())
+        val images = ForecastChartImages(maxBytes = 16 * 1024 * 1024) { path -> loads += path; icon }
+        val seoul = Place(false, false, "회현동", "대한민국 서울특별시 중구 회현동", "KR", Location(37.56, 126.98))
+        val state = AppState(places = listOf(Place.currentPositionPlaceholder(), seoul), placeIndex = 1, units = UnitSettings.defaults("KR"))
+        val converted = WeatherConverter.convert(Json.parseToJsonElement(File(inputs, "kma-seoul.json").readText()))!!
+        val entries = mapOf(WeatherRepository.key(seoul) to WeatherEntry(WeatherRepository.merge(null, converted), 0))
+        var theme by mutableStateOf(Theme.LIGHT)
+        lateinit var texts: ChartTexts
+        lateinit var record: JsonObject
+        lateinit var screen: ChartMetrics
+        rule.setContent {
+            screen = rememberScreenMetrics()
+            val context = LocalContext.current
+            texts = forecastTexts(context)
+            val host = remember { WeatherTabHost(texts, PhotoLoader(context), {}, {}, {}, {}) }
+            val charts = remember { ForecastCharts() }
+            val content = rememberWeatherTab(Tab.HOURLY, state, entries, emptySet(), theme, host, charts, images)
+            record = remember(entries) { cityRecord(seoul, entries.getValue(WeatherRepository.key(seoul))) }
+            Box(Modifier.size(384.dp, 2600.dp)) { content.page(this, ShellColors.of(theme, Tab.HOURLY)) }
+        }
+        val u = state.units
+        val pageUnits = PageUnits(u.temperatureUnit, u.windSpeedUnit, u.pressureUnit, u.distanceUnit, u.precipitationUnit, u.airUnit)
+        fun daily(t: Theme) = dailyImagePaths(record, screen, texts, pageUnits, t, fahrenheit = false)
+        rule.waitForIdle()
+        rule.waitUntil(10_000) { loads.containsAll(daily(Theme.LIGHT)) }
+        assertTrue("the light Daily images are decoded before any Daily visit", loads.containsAll(daily(Theme.LIGHT)))
+        val dark = daily(Theme.DARK)
+        assertTrue("the dark Daily icons differ from the light ones", !loads.containsAll(dark))
+        rule.runOnUiThread { theme = Theme.DARK }
+        rule.waitForIdle()
+        rule.waitUntil(10_000) { loads.containsAll(dark) }
     }
 
     private fun assertPathsMatch(place: String, theme: Theme) {

@@ -64,6 +64,8 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import net.wizardfactory.todayweather.languages
 import kotlinx.serialization.json.JsonObject
@@ -230,9 +232,13 @@ internal fun rememberWeatherTab(tab: Tab, state: AppState, entries: Map<String, 
             units.precipitationUnit, units.airUnit)
         val fahrenheit = units.temperatureUnit == "F"
         LaunchedEffect(record, metrics, texts, pageUnits, theme, images) {
-            awaitFrameAndIdle()
+            if (!awaitFrameAndIdle()) return@LaunchedEffect
             withContext(Dispatchers.Default) {
-                runCatching { images.prewarm(dailyImagePaths(record, metrics, texts, pageUnits, theme, fahrenheit)) }
+                // A new place, theme or tab cancels this run: it stops before the next decode (CODEX-3252-3).
+                val paths = runCatching { dailyImagePaths(record, metrics, texts, pageUnits, theme, fahrenheit) }.getOrNull()
+                    ?: return@withContext
+                ensureActive()
+                runCatching { images.prewarm(paths) { isActive } }
             }
         }
     }

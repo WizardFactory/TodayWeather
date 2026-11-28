@@ -3,7 +3,6 @@ package net.wizardfactory.todayweather.ui.chart
 import android.app.ActivityManager
 import android.content.Context
 import android.util.LruCache
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.FutureTask
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -37,37 +36,66 @@ internal class ForecastChartImages(
         override fun sizeOf(key: String, value: Entry): Int = bytes(value)
     }
 
-    /** Background decodes in progress ([prewarm]); a [get] of the same path waits for its result instead of decoding again. */
-    private val inFlight = ConcurrentHashMap<String, FutureTask<Entry>>()
+    /**
+     * Decodes in progress, by path. [get] and [prewarm] check the cache and register a decode in one critical section, so
+     * a path is decoded once even when a page asks for it while the prewarm decodes it (CODEX-3252-1).
+     */
+    private val inFlight = HashMap<String, FutureTask<Entry>>()
+    private val lock = Any()
 
     operator fun get(path: String): ImageBitmap? {
-        cache.get(path)?.let { return it.bitmap }
-        inFlight[path]?.let { return it.get().bitmap }
-        return Entry(load(path)).also { cache.put(path, it) }.bitmap
+        var owner = false
+        val task = synchronized(lock) {
+            cache.get(path)?.let { return it.bitmap }
+            inFlight[path] ?: FutureTask { Entry(load(path)) }.also {
+                inFlight[path] = it
+                owner = true
+            }
+        }
+        val entry = try {
+            if (owner) task.run()
+            result(task)
+        } catch (e: Throwable) {
+            if (owner) synchronized(lock) { inFlight.remove(path) }
+            throw e
+        }
+        // A page asked for it: the cache keeps it as before, evicting the least recent if needed (CODEX-3252-2). The entry
+        // is stored before the decode is unregistered, so no other caller finds neither.
+        synchronized(lock) {
+            if (cache.get(path) == null) cache.put(path, entry)
+            if (owner) inFlight.remove(path)
+        }
+        return entry.bitmap
     }
 
     /**
      * Decodes the [paths] the cache does not hold yet, on the calling thread, before a page asks for them (#3249). It only
-     * fills free room: an image that would make the cache evict another is not kept, so the budget and what the visible
-     * pages hold stay as they are. Returns the number of images kept.
+     * fills free room: it stops when less than one entry's minimum charge is left, and an image that would make the cache
+     * evict another is not kept, so the budget and what the pages hold stay as they are. [active] is checked before each
+     * decode, so a cancelled prewarm stops (CODEX-3252-3). Returns the number of images kept.
      */
-    fun prewarm(paths: Iterable<String>): Int {
+    fun prewarm(paths: Iterable<String>, active: () -> Boolean = { true }): Int {
         var kept = 0
         for (path in paths) {
-            if (cache.snapshot().containsKey(path)) continue
-            val task = FutureTask { Entry(load(path)) }
-            if (inFlight.putIfAbsent(path, task) != null) continue
-            try {
+            if (!active()) break
+            val task = synchronized(lock) {
+                if (cache.maxSize() - cache.size() < MIN_ENTRY_BYTES) return kept
+                if (cache.snapshot().containsKey(path) || path in inFlight) null
+                else FutureTask { Entry(load(path)) }.also { inFlight[path] = it }
+            } ?: continue
+            val entry = try {
                 task.run()
-                val entry = task.get()
-                synchronized(cache) {
-                    if (cache.get(path) == null && cache.size() + bytes(entry) <= cache.maxSize()) {
-                        cache.put(path, entry)
-                        kept++
-                    }
+                result(task)
+            } catch (e: Throwable) {
+                synchronized(lock) { inFlight.remove(path) }
+                throw e
+            }
+            synchronized(lock) {
+                if (!cache.snapshot().containsKey(path) && cache.size() + bytes(entry) <= cache.maxSize()) {
+                    cache.put(path, entry)
+                    kept++
                 }
-            } finally {
-                inFlight.remove(path, task)
+                inFlight.remove(path)
             }
         }
         return kept
@@ -82,8 +110,19 @@ internal class ForecastChartImages(
     companion object {
         private const val MIB = 1024 * 1024
 
+        /** The decode's entry, or the exception the decode threw (not wrapped). */
+        private fun result(task: FutureTask<Entry>): Entry =
+            try {
+                task.get()
+            } catch (e: java.util.concurrent.ExecutionException) {
+                throw e.cause ?: e
+            }
+
+        /** The least an entry is charged, absent images included. */
+        private const val MIN_ENTRY_BYTES = 1024
+
         /** Charges each entry for its key and bookkeeping, including absent images. */
-        private fun bytes(entry: Entry): Int = maxOf(1024, entry.bitmap?.asAndroidBitmap()?.allocationByteCount ?: 0)
+        private fun bytes(entry: Entry): Int = maxOf(MIN_ENTRY_BYTES, entry.bitmap?.asAndroidBitmap()?.allocationByteCount ?: 0)
 
         /** The asset paths [prepare] reads for [scenes] in [colors]' folders. */
         fun paths(colors: ChartColors, vararg scenes: Svg): Set<String> =

@@ -48,12 +48,14 @@ internal fun dailyImagePaths(
 }
 
 /**
- * Waits for the next frame and then for the main thread to go idle, at most [maxIdleWaitMs] (#3249): decoding in the
- * background then does not compete with the frames that show the page.
+ * Waits for the next frame of the main thread and then for its message queue to go idle, at most [maxIdleWaitMs], and
+ * says whether it went idle (#3249). The frame's callbacks, layout and draw run in one Choreographer message, so the
+ * queue can only go idle after that frame has drawn. Without an idle point the caller skips its work (CODEX-3252-4):
+ * decoding in the background then never competes with the frames that show the page.
  */
-internal suspend fun awaitFrameAndIdle(maxIdleWaitMs: Long = 2_000) {
+internal suspend fun awaitFrameAndIdle(maxIdleWaitMs: Long = 2_000): Boolean {
     withFrameNanos { }
-    withTimeoutOrNull(maxIdleWaitMs) {
+    return withTimeoutOrNull(maxIdleWaitMs) {
         suspendCancellableCoroutine { continuation ->
             val queue = Looper.getMainLooper().queue
             val handler = MessageQueue.IdleHandler {
@@ -63,5 +65,5 @@ internal suspend fun awaitFrameAndIdle(maxIdleWaitMs: Long = 2_000) {
             queue.addIdleHandler(handler)
             continuation.invokeOnCancellation { queue.removeIdleHandler(handler) }
         }
-    }
+    } != null
 }
