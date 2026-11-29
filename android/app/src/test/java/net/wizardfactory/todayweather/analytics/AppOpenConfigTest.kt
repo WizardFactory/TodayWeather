@@ -15,8 +15,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * #3258: the App Open keys in Remote Config (specs/issue-3246.md "Remote Config"). Their activated values are read at each
- * opportunity; the legacy keys of older builds resolve as before with the App Open keys present.
+ * #3258: the App Open keys as a screen's configuration ([RemoteBannerConfig]) hands its activations to the process's
+ * reader ([AppOpenRemoteConfig]); the legacy keys of older builds resolve as before with the App Open keys present.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -38,80 +38,90 @@ class AppOpenConfigTest {
         override fun values() = defaults.mapValues { it.value.toString() } + activated
     }
 
+    private val pair = mapOf("tw_banner_enabled" to "true", "tw_banner_delay_seconds" to "0")
     private val on = mapOf(AppOpenPolicy.ENABLED to "true", AppOpenPolicy.CHANCE to "100", AppOpenPolicy.DAILY_CAP to "3")
+
+    private fun kotlinx.coroutines.test.TestScope.screen(source: Source, reader: AppOpenRemoteConfig) =
+        RemoteBannerConfig(source, backgroundScope, reader::activated).also { it.load() }
 
     @Test fun RC_10_theDefaultsAreRegisteredAndApplyWithoutAnActivation() = runTest {
         val source = Source(emptyMap(), null)
-        val config = RemoteBannerConfig(source, backgroundScope)
-        assertEquals(AppOpenSettings.DEFAULT, config.appOpenSettings())
-        config.load()
+        val reader = AppOpenRemoteConfig(null)
+        screen(source, reader)
         assertEquals(false, source.defaults[AppOpenPolicy.ENABLED])
         assertEquals(30L, source.defaults[AppOpenPolicy.CHANCE])
         assertEquals(1L, source.defaults[AppOpenPolicy.DAILY_CAP])
-        assertEquals(AppOpenSettings(false, 30, 1), config.appOpenSettings())
-        assertEquals(AppOpenSettings(false, 30, 1), config.appOpen.value)
-    }
-
-    @Test fun RC_10_withoutFirebaseTheDefaultsApply() = runTest {
-        val config = RemoteBannerConfig(null, backgroundScope)
-        config.load()
-        assertEquals(AppOpenSettings.DEFAULT, config.appOpenSettings())
-        assertEquals(AppOpenSettings.DEFAULT, config.appOpen.value)
+        assertEquals(AppOpenSettings(false, 30, 1), reader.current.settings)
     }
 
     @Test fun RC_9_aFailedFetchKeepsTheEarlierActivatedValues() = runTest {
-        val source = Source(on, null)
-        val config = RemoteBannerConfig(source, backgroundScope)
-        config.load()
+        val source = Source(pair + on, null)
+        val reader = AppOpenRemoteConfig(null)
+        screen(source, reader)
         source.fetch!!(false)
-        assertEquals(AppOpenSettings(true, 100, 3), config.appOpenSettings())
-        assertEquals(AppOpenSettings(true, 100, 3), config.appOpen.value)
+        assertEquals(AppOpenSettings(true, 100, 3), reader.current.settings)
     }
 
     @Test fun RC_11_valuesActivatedInTheRunningProcessApplyToTheNextOpportunity() = runTest {
-        val source = Source(mapOf(AppOpenPolicy.ENABLED to "true", AppOpenPolicy.CHANCE to "30", AppOpenPolicy.DAILY_CAP to "2"),
-            mapOf(AppOpenPolicy.ENABLED to "true", AppOpenPolicy.CHANCE to "100", AppOpenPolicy.DAILY_CAP to "2"))
-        val config = RemoteBannerConfig(source, backgroundScope)
-        config.load()
-        assertEquals(30, config.appOpenSettings().chance)
-        // The fetch answers after the 12 s policy timeout: the finished policy stays, App Open reads the activation.
+        val source = Source(pair + on + (AppOpenPolicy.CHANCE to "30") + (AppOpenPolicy.DAILY_CAP to "2"),
+            pair + on + (AppOpenPolicy.DAILY_CAP to "2"))
+        val reader = AppOpenRemoteConfig(null)
+        val config = screen(source, reader)
+        assertEquals(30, reader.current.settings.chance)
+        // The fetch started before the deadline answers after it: the finished policy stays, App Open takes it.
         advanceTimeBy(RemoteBannerConfig.TIMEOUT_MS + 1)
         val finished = config.policy.value
         source.fetch!!(true)
         assertEquals(finished, config.policy.value)
-        assertEquals(AppOpenSettings(true, 100, 2), config.appOpenSettings())
-        assertEquals(AppOpenSettings(true, 100, 2), config.appOpen.value, "the switch flow follows a late activation")
+        assertEquals(AppOpenSettings(true, 100, 2), reader.current.settings)
     }
 
-    @Test fun RC_15_aSwitchTurnedOffByAnActivationReachesTheFlow() = runTest {
-        val source = Source(on, mapOf(AppOpenPolicy.ENABLED to "false"))
-        val config = RemoteBannerConfig(source, backgroundScope)
-        config.load()
-        assertTrue(config.appOpen.value.enabled)
+    @Test fun RC_15_aSwitchTurnedOffByAnActivationReachesTheReader() = runTest {
+        val source = Source(pair + on, pair + (AppOpenPolicy.ENABLED to "false"))
+        val reader = AppOpenRemoteConfig(null)
+        var changes = 0
+        reader.onChange = { changes++ }
+        screen(source, reader)
+        assertTrue(reader.current.settings.enabled)
         source.fetch!!(true)
-        assertFalse(config.appOpen.value.enabled)
-        assertFalse(config.appOpenSettings().enabled)
+        assertFalse(reader.current.settings.enabled)
+        assertEquals(2, changes)
     }
 
     @Test fun RC_7_invalidAppOpenValuesFallBackPerKeyAndLeaveTheOtherFormatsAlone() = runTest {
-        val source = Source(mapOf(AppOpenPolicy.ENABLED to "true", AppOpenPolicy.CHANCE to "30%", AppOpenPolicy.DAILY_CAP to "4",
-            RemoteBannerConfig.NATIVE_ENABLED to "false"), null)
-        val config = RemoteBannerConfig(source, backgroundScope)
-        config.load()
-        assertEquals(AppOpenSettings(true, 30, 4), config.appOpenSettings())
+        val source = Source(pair + on + (AppOpenPolicy.CHANCE to "30%") + (AppOpenPolicy.DAILY_CAP to "4") +
+            (RemoteBannerConfig.NATIVE_ENABLED to "false"), null)
+        val reader = AppOpenRemoteConfig(null)
+        val config = screen(source, reader)
+        assertEquals(AppOpenSettings(true, 30, 4), reader.current.settings)
         assertFalse(config.policy.value.nativeEnabled)
     }
 
-    @Test fun anUnreadableSourceKeepsTheLastValues() = runTest {
-        var broken = false
-        val source = object : RemoteConfigSource by Source(on, null) {
-            override fun values(): Map<String, String> = if (broken) throw IllegalStateException("bridge") else on
+    /** RC-8, RC-15: an all-ads switch-off from a fetch that answers after the deadline reaches App Open. */
+    @Test fun RC_8_RC_15_anAllAdsOffActivatedAfterTheTimeoutStopsAppOpen() = runTest {
+        val source = Source(pair + on, pair + on + ("tw_banner_enabled" to "false"))
+        val reader = AppOpenRemoteConfig(null)
+        val config = screen(source, reader)
+        advanceTimeBy(RemoteBannerConfig.TIMEOUT_MS + 1)
+        assertTrue(reader.current.allAds)
+        val finished = config.policy.value
+        source.fetch!!(true)
+        assertFalse(reader.current.allAds)
+        assertEquals(finished, config.policy.value, "the banner keeps its finished policy (pre-#3258 timing)")
+    }
+
+    @Test fun RC_13_anInvalidPairAfterAValidOffKeepsAppOpenOff() = runTest {
+        val off = mapOf("tw_banner_enabled" to "false", "tw_banner_delay_seconds" to "0")
+        val invalid = mapOf("tw_banner_enabled" to "maybe", "tw_banner_delay_seconds" to "0")
+        for (late in listOf(false, true)) {
+            val source = Source(off + on, invalid + on)
+            val reader = AppOpenRemoteConfig(null)
+            screen(source, reader)
+            assertFalse(reader.current.allAds, "late $late: the stored valid off")
+            if (late) advanceTimeBy(RemoteBannerConfig.TIMEOUT_MS + 1)
+            source.fetch!!(true)
+            assertFalse(reader.current.allAds, "late $late: the invalid pair keeps the last valid off")
         }
-        val config = RemoteBannerConfig(source, backgroundScope)
-        config.load()
-        assertEquals(AppOpenSettings(true, 100, 3), config.appOpenSettings())
-        broken = true
-        assertEquals(AppOpenSettings(true, 100, 3), config.appOpenSettings())
     }
 
     /**
@@ -125,15 +135,16 @@ class AppOpenConfigTest {
             RemoteBannerConfig.NATIVE_ENABLED to "false", RemoteBannerConfig.INTERSTITIAL_ENABLED to "true",
             RemoteBannerConfig.INTERSTITIAL_CHANCE to "45", RemoteBannerConfig.APP_BANNER_ENABLED to "true",
         )
-        fun resolve(values: Map<String, String>): Triple<RemoteBannerConfig.State, Int, RemoteBannerConfig> {
-            val config = RemoteBannerConfig(Source(values, null), backgroundScope)
+        fun resolve(values: Map<String, String>): Triple<RemoteBannerConfig.State, Int, AppOpenRemoteConfig> {
+            val reader = AppOpenRemoteConfig(null)
+            val config = RemoteBannerConfig(Source(values, null), backgroundScope, reader::activated)
             config.load()
             advanceTimeBy(RemoteBannerConfig.TIMEOUT_MS + 1)
-            return Triple(config.policy.value, config.interstitialChance, config)
+            return Triple(config.policy.value, config.interstitialChance, reader)
         }
         val (before, beforeChance) = resolve(legacy)
         for (appOpen in listOf(on, mapOf(AppOpenPolicy.ENABLED to "false", AppOpenPolicy.CHANCE to "x", AppOpenPolicy.DAILY_CAP to "-1"))) {
-            val (after, afterChance, config) = resolve(legacy + appOpen)
+            val (after, afterChance, reader) = resolve(legacy + appOpen)
             assertEquals(before, after, "format switches and banner policy with $appOpen")
             assertEquals(beforeChance, afterChance)
             assertEquals(45, afterChance)
@@ -141,7 +152,7 @@ class AppOpenConfigTest {
             assertTrue(after.interstitialEnabled)
             assertTrue(after.appBannerEnabled)
             assertEquals(BannerPolicy(true, 0), after.policy)
-            assertEquals(AppOpenPolicy.parse(appOpen), config.appOpenSettings())
+            assertEquals(AppOpenPolicy.parse(appOpen), reader.current.settings)
         }
         // The defaults of the keys older builds read are unchanged.
         val source = Source(emptyMap(), null)

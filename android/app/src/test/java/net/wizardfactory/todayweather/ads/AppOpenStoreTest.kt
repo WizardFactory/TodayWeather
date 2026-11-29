@@ -48,4 +48,12 @@ class AppOpenStoreTest {
         assertEquals(interstitialRecord, interstitialPrefs.all.toMap(), "the interstitial's record is unchanged")
         assertFalse(visits.available())
     }
+
+    @Test fun AL_8_noneRemovesTheRecord() {
+        val store = AppOpenStore(context.getSharedPreferences(AppOpenStore.FILE, Context.MODE_PRIVATE))
+        assertTrue(store.save(AllowanceDay(A, 1)))
+        assertEquals(AllowanceDay(A, 1), store.load())
+        assertTrue(store.save(null))
+        assertEquals(null, store.load(), "a fresh install's state again")
+    }
 }

@@ -543,6 +543,21 @@ class TwAdsTest {
         assertEquals(1, second.created.size)
     }
 
+    /** RC-13: an invalid pair after a valid off keeps the all-ads gate off, also for a late fetch. */
+    @Test
+    fun RC_13_anInvalidPairAfterAValidOffKeepsTheBannerOff() = runTest {
+        val source = Source(policy("false", "0"), policy("maybe", "0"), fetch = null)
+        val ads = ads(source)
+        val banner = Banner()
+        ads.attach(banner)
+        ads.reserve()
+        ads.onSdkReady()
+        source.pendingFetch!!(true)
+        advanceTimeBy(60_000)
+        assertTrue(banner.created.isEmpty(), "the stored valid off stays")
+        assertFalse(ads.shown.value)
+    }
+
     private companion object {
         const val WIDTH = 328
     }

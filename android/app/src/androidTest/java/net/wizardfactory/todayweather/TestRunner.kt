@@ -111,6 +111,8 @@ class TestTodayWeatherApp : TodayWeatherApp() {
     fun startAnalyticsWithArguments() = analytics.start()
     // An ad-free capture (manual and store screenshots, #3122): no consent request, no SDK start, no ads.
     override fun adsPlatform() = if (adsOff()) NoAdsPlatform else if (appOpenFixture()) GrantedAdsPlatform else super.adsPlatform()
+    /** `appOpen` `fixture`: weather answers wait for [HeldWeather], so the loading surface stays up (PR-1). */
+    override fun weatherHttp() = if (appOpenFixture()) HeldWeather else super.weatherHttp()
     override fun tokenSource() = TokenSource { TestRunner.args.getString("token") }
     override fun pushTransport() = net.wizardfactory.todayweather.core.data.PushTransport {
         sent += it
@@ -222,10 +224,20 @@ object FixtureAppOpen {
     @Volatile var presentations = 0
     @Volatile private var events: net.wizardfactory.todayweather.ads.AppOpenEvents? = null
 
+    /** The activity the last presentation started from, and when (`SystemClock.uptimeMillis`). */
+    @Volatile var presentedFrom: android.app.Activity? = null
+    @Volatile var presentedAt = 0L
+
+    /** Runs at the present call, on the main thread, before the ad's activity covers the app: what the app shows then. */
+    @Volatile var onPresent: (() -> Unit)? = null
+
     val request = net.wizardfactory.todayweather.ads.AppOpenRequest { onLoaded, _ ->
         loads++
         onLoaded(net.wizardfactory.todayweather.ads.ReadyAppOpenAd { activity, shown ->
             presentations++
+            presentedFrom = activity
+            presentedAt = android.os.SystemClock.uptimeMillis()
+            onPresent?.invoke()
             events = shown
             activity.startActivity(Intent(activity, androidx.activity.ComponentActivity::class.java))
             shown.showed()
@@ -238,6 +250,28 @@ object FixtureAppOpen {
         adActivity.finish()
         events?.dismissed()
         events = null
+    }
+}
+
+/**
+ * The offline App Open test's weather server: every request waits until the test [release]s it, then answers with the
+ * AN-02 corpus's Seoul body, so the app shows its loading surface (no weather, no retry dialog) for as long as needed.
+ */
+object HeldWeather : net.wizardfactory.todayweather.core.data.HttpGet {
+    @Volatile private var gate = CompletableDeferred<Unit>()
+
+    fun hold() {
+        gate = CompletableDeferred()
+    }
+
+    fun release() {
+        gate.complete(Unit)
+    }
+
+    override suspend fun get(url: String, headers: Map<String, String>): String {
+        gate.await()
+        return androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().context.assets.open("corpus/inputs/kma-seoul.json")
+            .bufferedReader().use { it.readText() }
     }
 }
 

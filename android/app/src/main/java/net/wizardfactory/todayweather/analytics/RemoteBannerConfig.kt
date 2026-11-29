@@ -11,7 +11,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import net.wizardfactory.todayweather.core.domain.ads.AppOpenPolicy
-import net.wizardfactory.todayweather.core.domain.ads.AppOpenSettings
 import net.wizardfactory.todayweather.core.domain.ads.BannerPolicy
 import net.wizardfactory.todayweather.core.domain.ads.RemoteBannerPolicy
 
@@ -53,9 +52,14 @@ class FirebaseRemoteConfigSource(private val config: FirebaseRemoteConfig) : Rem
 /**
  * The banner policy of an app open (`Monetization.loadConfig`): the defaults, then the activated values, then a fetch;
  * each valid pair applies. It is ready ([State.ready]) when the fetch has applied or failed, or after 12 s; answers
- * after that are ignored. Without Firebase ([source] null) the defaults apply at once.
+ * after that are ignored. Without Firebase ([source] null) the defaults apply at once. Every activation it sees also
+ * goes to [onActivated], App Open's process-level reader (`AppOpenRemoteConfig`, #3258), which has no deadline.
  */
-class RemoteBannerConfig(private val source: RemoteConfigSource?, private val scope: CoroutineScope) {
+class RemoteBannerConfig(
+    private val source: RemoteConfigSource?,
+    private val scope: CoroutineScope,
+    private val onActivated: (Map<String, String>) -> Unit = {},
+) {
     data class State(val policy: BannerPolicy, val ready: Boolean, val nativeEnabled: Boolean = true, val interstitialEnabled: Boolean = true,
         val appBannerEnabled: Boolean = false)
 
@@ -72,29 +76,6 @@ class RemoteBannerConfig(private val source: RemoteConfigSource?, private val sc
      */
     var interstitialChance: Int = DEFAULT_INTERSTITIAL_CHANCE
         private set
-
-    private val appOpenState = MutableStateFlow(AppOpenSettings.DEFAULT)
-
-    /**
-     * The App Open values (#3258) as last read: `tw_app_open_enabled`, `tw_app_open_chance`, `tw_app_open_daily_cap`.
-     * Like the interstitial chance it is not part of [State], so a change never restarts the other formats, and an
-     * activation after the timeout still updates it; the switch's collectors request or discard App Open with it.
-     */
-    val appOpen: StateFlow<AppOpenSettings> = appOpenState.asStateFlow()
-
-    /**
-     * The activated App Open values now (RC-11): read again at every opportunity, so a fetch activated in the running
-     * process applies to the next one. Without Firebase the defaults; an unreadable source keeps the last values.
-     */
-    fun appOpenSettings(): AppOpenSettings {
-        val source = source ?: return AppOpenSettings.DEFAULT
-        val values = try {
-            source.values()
-        } catch (_: Exception) {
-            return appOpenState.value
-        }
-        return AppOpenPolicy.parse(values).also { appOpenState.value = it }
-    }
 
     fun load() {
         if (started) return
@@ -119,19 +100,15 @@ class RemoteBannerConfig(private val source: RemoteConfigSource?, private val sc
                     source.loadActivated { loaded ->
                         if (closed) return@loadActivated
                         if (!loaded) return@loadActivated fail()
-                        apply(source.values())
+                        apply(source.values().also(onActivated))
                         source.fetchAndActivate { fetched ->
                             if (closed) {
-                                // The finished policy and switches stay; only the next draws use the activated chance
-                                // and App Open its activated values.
-                                if (fetched) {
-                                    interstitialChance = interstitialChance(source.values()[INTERSTITIAL_CHANCE])
-                                    appOpenSettings()
-                                }
+                                // The finished policy and switches stay; only the next draws use the activated chance.
+                                if (fetched) interstitialChance = interstitialChance(source.values().also(onActivated)[INTERSTITIAL_CHANCE])
                                 return@fetchAndActivate
                             }
                             if (!fetched) return@fetchAndActivate fail()
-                            apply(source.values())
+                            apply(source.values().also(onActivated))
                             finish("applied")
                         }
                     }
@@ -152,8 +129,6 @@ class RemoteBannerConfig(private val source: RemoteConfigSource?, private val sc
             appBannerEnabled = values[APP_BANNER_ENABLED] == "true",
         )
         interstitialChance = interstitialChance(values[INTERSTITIAL_CHANCE])
-        // App Open's keys fall back one by one and never invalidate the banner pair (RC-7).
-        appOpenState.value = AppOpenPolicy.parse(values)
         val policy = RemoteBannerPolicy.parse(values)
         if (policy == null) {
             Log.i(TAG, "remote_config invalid_values")

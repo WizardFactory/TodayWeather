@@ -392,6 +392,37 @@ class AdsConsentTest {
         assertEquals(before, scheduler.scheduledCount)
     }
 
+    /**
+     * AO-7 (#3258, CODEX-3265-24): App Open's owner hears the form open when it shows and closed only when it closes
+     * (or its activity is gone), whatever happens to the activity in between.
+     */
+    @Test
+    fun theProcessHearsThePrivacyFormOpenUntilItCloses() {
+        val platform = Platform(allowed = true)
+        platform.privacyRequired = true
+        var dismiss: ((Boolean) -> Unit)? = null
+        val holding = object : AdsPlatform by platform {
+            override fun showPrivacyOptionsForm(activity: Activity, onDone: (Boolean) -> Unit) {
+                dismiss = onDone
+            }
+        }
+        val changes = mutableListOf<Boolean>()
+        val c = AdsConsent(holding, true, { _, _ -> true }, scheduler, onPrivacyFormChanged = { changes += it })
+        c.start(activity)
+        scheduler.runAll()
+        c.openPrivacyOptions(activity) { error("expected a form") }
+        assertEquals(listOf(true), changes)
+        // The activity pauses and resumes: nothing changes until the form answers.
+        c.start(activity)
+        assertEquals(listOf(true), changes)
+        dismiss!!(true)
+        assertEquals(listOf(true, false), changes)
+        // A form lost with its activity closes too.
+        c.openPrivacyOptions(activity) { error("expected a form") }
+        c.stop(activity)
+        assertEquals(listOf(true, false, true, false), changes)
+    }
+
     @Test
     fun withdrawingConsentRevokesPermissionAfterTheSdkStarted() {
         val platform = Platform(allowed = true)

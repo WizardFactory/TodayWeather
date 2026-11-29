@@ -2,6 +2,10 @@
 # The debug build's ads and analytics on an emulator (#2894 AC2), with the Analytics debug log (FA and FA-SVC verbose):
 # 1. online: AdsDeviceTest waits until a Google native test ad loads on each of the four eligible pages; the log must show no analytics
 #    event, while it shows that Analytics ran (its own lines);
+#    then AppOpenOnlineDeviceTest (#3258) in a new install: Google's App Open test unit shows with an impression on a
+#    return from the background, its close returns to the same tab, and the banner stays hidden until a tab is selected
+#    by an accessibility click, without a touch (fixed Remote Config values, `adFormats` `appopen`); release CI runs only
+#    the offline App Open fixture;
 # 2. offline: AdsDeviceTest opts in through 이용 통계 and changes tabs; the log must now show logged events, so
 #    the first check cannot pass vacuously. Nothing is uploaded: the device has no network, and the app is removed before
 #    the network returns.
@@ -40,6 +44,9 @@ adb logcat -c
 adb shell am instrument -w -e ads online -e analyticsRegion DE -e class $PKG.AdsDeviceTest#aTestNativeCardLoadsOnAllFourPagesWhileAnalyticsStaysOff $RUNNER | tee "$OUT/online.txt"
 adb logcat -d > "$OUT/logcat-online.txt"
 adb pull "/sdcard/Android/data/$PKG/files/ads/." "$OUT/" >/dev/null
+install
+adb shell am instrument -w -e ads online -e adFormats appopen -e analyticsRegion DE -e class $PKG.AppOpenOnlineDeviceTest $RUNNER | tee "$OUT/app-open.txt"
+adb pull "/sdcard/Android/data/$PKG/files/ads/." "$OUT/" >/dev/null
 adb uninstall $PKG.test >/dev/null
 adb uninstall $PKG >/dev/null
 
@@ -53,6 +60,7 @@ adb logcat -d > "$OUT/logcat-optin.txt"
 adb pull "/sdcard/Android/data/$PKG/files/ads/." "$OUT/" >/dev/null
 
 grep -q "^OK (1 test)" "$OUT/online.txt"
+grep -q "^OK (1 test)" "$OUT/app-open.txt"
 grep -q "^OK (1 test)" "$OUT/optin.txt"
 ONLINE=$(grep -c "Logging event" "$OUT/logcat-online.txt" || true)
 FA=$(grep -c -E " (FA|FA-SVC) *: " "$OUT/logcat-online.txt" || true)

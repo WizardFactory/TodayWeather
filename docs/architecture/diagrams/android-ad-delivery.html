@@ -5744,9 +5744,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <h3>App Open (#3258)</h3>
         </div>
         <ul>
-          <li>tw_app_open_enabled (default off) under tw_banner_enabled; tw_app_open_chance 30 and tw_app_open_daily_cap 1 are read at every entry.</li>
-          <li>One entry per process-level start; recreation, dialogs, ad returns, hand-offs, widgets, notifications, links and setup draw nothing.</li>
-          <li>A missed evaluation opens weather directly: no ad, an expired ad, no allowance or a failed draw. Cold launch ends when weather is ready.</li>
+          <li>tw_app_open_enabled (default off) under the latest valid tw_banner_enabled; chance 30 and daily cap 1 come from every activation, read at each decision.</li>
+          <li>One owner per process holds the ad, allowance, entries and cold window; activities only present. Recreation, dialogs, ad returns, hand-offs, widgets, notifications, links and setup draw nothing.</li>
+          <li>A missed evaluation opens weather directly: no ad, an expired ad, no allowance or a failed draw. The cold launch ends when the first weather load settles, ready or failed.</li>
         </ul>
       </div>
     </div>

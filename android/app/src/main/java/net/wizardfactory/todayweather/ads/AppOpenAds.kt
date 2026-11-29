@@ -40,24 +40,32 @@ fun interface AppOpenHost {
 }
 
 /**
- * App Open ads of an app open (#3258, specs/issue-3246.md "App Open"), on the main thread. One ad is preloaded while
- * [setAllowed] (consent permits requests, no privacy form is open, the Remote Config policy is final and
- * `tw_banner_enabled` is on), the activated `tw_app_open_enabled` ([settings]) is on, the unit is usable and the
- * allowance has room; it is discarded after four hours. When eligibility drops, the loaded ad and any pending load are
- * dropped, so a late callback shows nothing.
+ * App Open's coordinator (#3258, specs/issue-3246.md "App Open"), one per process inside [AppOpenService], on the main
+ * thread. One ad is preloaded while [gate] answers values (the owner's gates read now: a usable unit, the Ads SDK
+ * started, consent, no privacy form open, the latest activation's `tw_banner_enabled` and `tw_app_open_enabled`; no
+ * Remote Config deadline applies) and the allowance has room; it is discarded after four hours. A [refresh] after any
+ * gate change drops the loaded ad and any pending load when the gate is closed, and a load's answer is accepted only
+ * if the gate is open when it arrives, so a late callback shows nothing.
  *
  * Each [entry] is one opportunity, evaluated once in the spec's order ([AppOpenPolicy.evaluate]). A return from the
- * background is evaluated at the entry. The first entry of an app open is the cold launch: its window lasts until
- * [weatherReady] (or [endColdWindow] once the user can interact), and it is evaluated at the first of an ad loading
- * inside it and its end, so ready weather is never delayed. A shown ad is charged durably before the present call
+ * background is evaluated at the entry. The process's first entry is the cold launch ([AppEntries.Entry.cold]): its
+ * window lasts until the selected place's first weather load settles, ready or failed ([weatherSettled], read again
+ * from [weatherSettledNow] at each decision), or [endColdWindow] once the user can interact; it is evaluated at the
+ * first of an ad loading inside it and its end, so ready weather is never delayed (AO-6..AO-6c).
+ *
+ * Every decision (starting a load, accepting its result, reserving a presentation) reads the gates now ([gate]): no
+ * decision uses a value captured from an earlier change. A shown ad is charged durably before the present call
  * ([DailyAllowance.reserve]); a presentation error before an impression refunds it; the first impression callback
  * charges a later date. After the presentation the next ad is preloaded.
  */
 @MainThread
 class AppOpenAds(
     private val request: AppOpenRequest,
-    /** The activated App Open values, read at every evaluation. */
-    private val settings: () -> AppOpenSettings,
+    /**
+     * The App Open values while every gate is open now (consent, no privacy form, the Ads SDK started, the latest
+     * all-ads value, the App Open switch, a usable unit), else null; read at every decision.
+     */
+    private val gate: () -> AppOpenSettings?,
     private val allowance: DailyAllowance,
     /** The local calendar date, read once per evaluation and again at the impression callback. */
     private val today: () -> Long,
@@ -66,9 +74,13 @@ class AppOpenAds(
     /** An integer from 0 to 99. */
     private val draw: () -> Int,
     private val track: (String, Map<String, Any?>) -> Boolean,
-    private val unitUsable: Boolean,
     /** First-use setup has finished (E-7); checked when a cold launch is evaluated. */
     private val setupDone: () -> Boolean,
+    /**
+     * The selected place's first weather load has settled now, ready or failed with its retry prompt, read from the
+     * repository and the session: the cold launch's window has closed, whether or not [weatherSettled] has run yet.
+     */
+    private val weatherSettledNow: () -> Boolean,
 ) {
     /** The shell's side of a presentation: the banner and the activity's return. */
     interface Listener {
@@ -83,29 +95,24 @@ class AppOpenAds(
     }
 
     var listener: Listener? = null
-    private var allowed = false
     private var host: AppOpenHost? = null
     private var pendingLoad: Any? = null
     private var loaded: ReadyAppOpenAd? = null
     private var loadedAt = 0L
     private var retryAt: Long? = null
     private var presentation: Presentation? = null
-    private var entered = false
     private var windowOpen = false
     private var weatherShown = false
+
+    /** An activity is attached to present ([attach]). */
+    internal val hasHost: Boolean get() = host != null
 
     /** A presentation is in progress (AL-8a: a second opportunity cannot present over it). */
     val presenting: Boolean get() = presentation != null
 
-    /** Consent, the request policy and the all-ads switch allow App Open now. */
-    fun setAllowed(allowed: Boolean) {
-        this.allowed = allowed
-        refresh()
-    }
-
-    /** The App Open switch may have changed: preload, or drop the loaded and pending ads. */
+    /** A gate may have changed: preload, or drop the loaded and pending ads, by the gates read now. */
     fun refresh() {
-        if (gatesOpen(settings())) preload() else discard()
+        if (gate() != null) preload() else discard()
     }
 
     /** The activity that may present now (resumed), or null. */
@@ -113,27 +120,33 @@ class AppOpenAds(
         this.host = host
     }
 
-    /** An app entry, [opportunity] after classification ([net.wizardfactory.todayweather.core.domain.ads.AppOpenEntries]). */
-    fun entry(opportunity: Boolean) {
+    /**
+     * An app entry, [opportunity] after classification ([net.wizardfactory.todayweather.core.domain.ads.AppOpenEntries]);
+     * [cold] for the process's first entry.
+     */
+    fun entry(opportunity: Boolean, cold: Boolean = false) {
         if (presentation != null) return
-        val cold = !entered
-        entered = true
         if (!opportunity) {
             windowOpen = false
             preload()
             return
         }
-        if (!cold || weatherShown || freshAd() != null) return evaluate(cold)
+        if (!cold) return evaluate(cold = false)
+        // The cold launch's window closed when weather became ready, with no ad loaded inside it (AO-6, AO-6a): this
+        // opportunity is over, and an ad loaded since then serves a later entry.
+        if (coldWindowClosed()) return preload()
+        if (freshAd() != null) return evaluate(cold = true)
         windowOpen = true
         preload()
     }
 
-    /** The selected place's weather is held and about to be drawn: the cold launch's window closes. */
-    fun weatherReady() {
+    /** The selected place's first weather load settled (held, or failed with its retry prompt): the cold window closes. */
+    fun weatherSettled() {
         weatherShown = true
         if (!windowOpen) return
+        // Evaluated as "no loaded ad" (an ad loaded inside the window was evaluated at its load): the opportunity ends.
         windowOpen = false
-        evaluate(cold = true)
+        preload()
     }
 
     /** The user can interact, or the activity left the foreground: a cold launch's window ends without a presentation. */
@@ -141,29 +154,33 @@ class AppOpenAds(
         windowOpen = false
     }
 
-    private fun gatesOpen(values: AppOpenSettings) = allowed && unitUsable && values.enabled
+    /**
+     * The cold launch's window has closed: the first weather load settled, read from the source of truth
+     * ([weatherSettledNow]) at this moment rather than only from the activity's signal, which may not have run yet.
+     */
+    private fun coldWindowClosed(): Boolean {
+        if (!weatherShown && weatherSettledNow()) weatherShown = true
+        if (weatherShown) windowOpen = false
+        return weatherShown
+    }
 
     private fun evaluate(cold: Boolean) {
         if (presentation != null) return
-        if (cold && !setupDone()) return
-        val values = settings()
-        val host = host
+        if (cold && (coldWindowClosed() || !setupDone())) return preload()
+        val values = gate() ?: return discard()
+        val host = host ?: return preload()
         val ad = freshAd()
         val age = if (ad != null) clock() - loadedAt else null
         val date = today()
-        val outcome = AppOpenPolicy.evaluate(gatesOpen(values) && host != null, age, { allowance.permits(date, values.dailyCap) },
-            values.chance, draw)
-        if (outcome != AppOpenPolicy.Outcome.SHOW) {
-            if (!gatesOpen(values)) discard() else preload()
-            return
-        }
+        val outcome = AppOpenPolicy.evaluate(true, age, { allowance.permits(date, values.dailyCap) }, values.chance, draw)
+        if (outcome != AppOpenPolicy.Outcome.SHOW) return preload()
         val charge = allowance.reserve(date, values.dailyCap) ?: return
         loaded = null
         val shown = Presentation(charge)
         presentation = shown
         listener?.presenting()
         try {
-            host!!.present(ad!!, shown)
+            host.present(ad!!, shown)
         } catch (_: RuntimeException) {
             shown.failedToShow()
         }
@@ -181,8 +198,8 @@ class AppOpenAds(
     }
 
     private fun preload() {
-        val values = settings()
-        if (!gatesOpen(values) || pendingLoad != null || presentation != null || freshAd() != null) return
+        val values = gate() ?: return
+        if (pendingLoad != null || presentation != null || freshAd() != null) return
         if (!allowance.permits(today(), values.dailyCap)) return
         if (retryAt?.let { clock() < it } == true) return
         val token = Any()
@@ -193,7 +210,7 @@ class AppOpenAds(
                 if (pendingLoad === token) {
                     pendingLoad = null
                     // A switch turned off without a refresh still drops the result (AO-7).
-                    if (gatesOpen(settings())) {
+                    if (gate() != null) {
                         loaded = ad
                         loadedAt = clock()
                         lifecycle("loaded")
@@ -280,8 +297,18 @@ class AppOpenStore(private val prefs: SharedPreferences) {
         return AllowanceDay(prefs.getLong(DAY, Long.MIN_VALUE), prefs.getLong(COUNT, 0))
     }
 
-    /** commit() is intentional: a charge must be on disk before the present call (AL-8), and survive the process. */
-    fun allowance() = DailyAllowance(load = ::load, save = { day -> prefs.edit().putLong(DAY, day.date).putLong(COUNT, day.count).commit() })
+    /**
+     * commit() is intentional: a charge must be on disk before the present call (AL-8), and survive the process. Like
+     * every commit it updates memory before it reports the disk result, which [DailyAllowance] accounts for. None
+     * removes the record. One per installation: `TodayWeatherApp.appOpenAllowance`.
+     */
+    fun save(day: AllowanceDay?): Boolean {
+        val edit = prefs.edit()
+        if (day == null) edit.remove(DAY).remove(COUNT) else edit.putLong(DAY, day.date).putLong(COUNT, day.count)
+        return edit.commit()
+    }
+
+    fun allowance() = DailyAllowance(load = ::load, save = ::save)
 
     companion object {
         const val FILE = "app_open"

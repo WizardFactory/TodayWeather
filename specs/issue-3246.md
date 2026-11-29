@@ -71,7 +71,7 @@ An opportunity is one app entry. The client evaluates it once, then shows the ad
 ### Opportunity window
 
 - **Background return (E-2).** Evaluated once, at the foreground transition, with the state at that moment.
-- **Cold launch (E-1).** The window opens at process start and closes when weather becomes ready: the app holds weather content (cached or fetched) it can show for the selected place, before that content is drawn. It is evaluated once, at the first of: an ad finishes loading inside the window, or the window closes. A load completing after the window closed only serves a later opportunity. On Android the Ads SDK starts after the first content draw (#3234), so cold-launch impressions are expected to be rare there; the rule is the same.
+- **Cold launch (E-1).** The window opens at process start and closes when the first weather load for the selected place settles: either weather becomes ready (the app holds weather content, cached or fetched, it can show, before that content is drawn) or the load fails and its error or retry prompt is shown. Cold launch is a property of the process: a new activity or scene in a running process is never a cold launch. It is evaluated once, at the first of: an ad finishes loading inside the window, or the window closes. A load completing after the window closed only serves a later opportunity. On Android the Ads SDK starts after the first content draw (#3234), so cold-launch impressions are expected to be rare there; the rule is the same.
 
 ### Evaluation order
 
@@ -92,6 +92,8 @@ At the evaluation the client checks, in this order, and stops at the first failu
 | AO-5 | Ad loaded 4 hours ago or more | Discarded and reloaded when eligible; this opportunity is skipped |
 | AO-6 | Cold launch: weather becomes ready before an ad loads | Evaluated as "no loaded ad"; the opportunity ends; a load or presentation callback arriving later shows nothing |
 | AO-6a | Cold launch: cached weather becomes ready, then an ad loads, then the first weather frame is drawn | No present call |
+| AO-6b | Cold launch without cached weather: the weather request fails (retry prompt shown), then an ad loads | No present call; the ad is kept for a later opportunity |
+| AO-6c | The process is running and backgrounded; the activity is recreated on return, then an ad loads | Evaluated as a background return (AO-4): no present call |
 | AO-7 | Consent revoked, a switch turned off or the privacy form opened while a load is pending | The load result is discarded; no presentation from a stale callback |
 | AO-8 | One opportunity | At most one draw and one presentation |
 

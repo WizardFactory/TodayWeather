@@ -462,6 +462,8 @@ class AdsConsent(
     private val releaseAds: Boolean,
     private val track: (String, Map<String, Any?>) -> Boolean,
     private val startScheduler: SdkStartScheduler = AfterFirstFrameIdleScheduler(),
+    /** The ad privacy options form opened (true) or closed (false): App Open's process-level gate (#3258, AO-7). */
+    private val onPrivacyFormChanged: (Boolean) -> Unit = {},
     private val onReady: () -> Unit = {},
 ) {
     private val requestAllowed = MutableStateFlow(false)
@@ -519,7 +521,10 @@ class AdsConsent(
             cancelDrawObserver()
         }
         if (formActivity === activity) formActivity = null
-        if (privacyActivity === activity) privacyActivity = null
+        if (privacyActivity === activity) {
+            privacyActivity = null
+            onPrivacyFormChanged(false)
+        }
         if (current == null && privacyActivity == null) cancelPendingStart()
     }
 
@@ -571,6 +576,7 @@ class AdsConsent(
 
         // UMP can keep canRequestAds() true across a personalization change. Discard the old cards before showing it.
         privacyActivity = activity
+        onPrivacyFormChanged(true)
         onNativeEligibilityChanged()
         var settled = false
         fun finish(shown: Boolean) {
@@ -586,6 +592,7 @@ class AdsConsent(
                 false
             }
             privacyActivity = null
+            onPrivacyFormChanged(false)
             onNativeEligibilityChanged()
             if (!shown || !updated) {
                 Log.w(TAG, "privacy ad_choices form_unavailable")

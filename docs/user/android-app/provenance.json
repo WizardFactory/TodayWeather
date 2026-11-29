@@ -601,11 +601,11 @@
     }
   },
   "sources": {
-    "android/app/build.gradle.kts": "8e92c135a88d279cea93122d9fc40dc1342b78762d72fbc6a2e6ae74b8e2eb21",
+    "android/app/build.gradle.kts": "cd56a40fb5daa9ccb033613aeb107f3ff86e467e17055ede3dec420579ccfb2f",
     "android/app/src/androidTest/java/net/wizardfactory/todayweather/ManualCaptureTest.kt": "d3dcc5c35cd3a4ffc5779319ce5ed47313e69edfad40ee704a1c9ad6b7049a8d",
     "android/app/src/androidTest/java/net/wizardfactory/todayweather/NoAdsPlatform.kt": "4464819fe947132bc40be9a80a7779b2e2820957c7a7483919ecd6bc32ece45e",
     "android/app/src/androidTest/java/net/wizardfactory/todayweather/PullRefreshDeviceTest.kt": "18b73997d40b587a8e1ab2ace287a1a47940830174bbe2da491a93e86c1b5b7c",
-    "android/app/src/androidTest/java/net/wizardfactory/todayweather/TestRunner.kt": "88c302b1e07e3e245bcb76acd2ace764e1e311141a153e639d973035ccc1f56f",
+    "android/app/src/androidTest/java/net/wizardfactory/todayweather/TestRunner.kt": "a8fcfbe97493a1266259f2951fec5bac7d3d1d3a93b99c1539cf59de0536e8a8",
     "android/app/src/main/AndroidManifest.xml": "cbf922aab4dd6e5b9c390f446f0a66f7d98004bfbafbb34cbe9085e8a473edbf",
     "android/app/src/main/assets/data/towns.json": "d7465149c463fdbacbb0a52bad9a19cb37a7c7566d0d9134f37eef36fa51ac16",
     "android/app/src/main/assets/img/app_icon.png": "c10cdce6943ead714e5363d3a5da9574d578abd6dbed9eadf974fee84d76b976",
@@ -957,21 +957,24 @@
     "android/app/src/main/java/net/wizardfactory/todayweather/EntryIntents.kt": "bb39c58992bcfc4a0cbdb27677c1aefc6a2995904a1b875d702b242a0af6f14c",
     "android/app/src/main/java/net/wizardfactory/todayweather/HandBack.kt": "31cb04763c9458c28ebcafcc606fa6e466d9a59995c1f3745c45145a578520ff",
     "android/app/src/main/java/net/wizardfactory/todayweather/Handoff.kt": "f8e35d8a5c84329366bda6d92b27df93640527296103a484b05f1fc284b14293",
-    "android/app/src/main/java/net/wizardfactory/todayweather/MainActivity.kt": "aa6b05139a68db2bbffc8724653170c958e7ad6b4c64a71482744e0ebd42f2eb",
+    "android/app/src/main/java/net/wizardfactory/todayweather/MainActivity.kt": "c54842f8256258db4c9651e97d8f54d9f8c12ef469c008a3301510be11e0c618",
     "android/app/src/main/java/net/wizardfactory/todayweather/MessagingService.kt": "1d04d3d25e13d43da725bf43a7cd3d19f754d28c65a2de176b80fb71f555f800",
     "android/app/src/main/java/net/wizardfactory/todayweather/Push.kt": "a91e5a76a6c1303e4a7f63aa6d1cb6435f51ed1044a55015cbc9d22ddbb4ae13",
     "android/app/src/main/java/net/wizardfactory/todayweather/PushTokenWorker.kt": "c20de52940cf8619d1de7e9874d4c2234a206ea95592c94157d75c62222634e3",
     "android/app/src/main/java/net/wizardfactory/todayweather/Share.kt": "53df7642ad125b24c4b982046094bbbba927d0f931abb90606e79cc7431ad8d1",
-    "android/app/src/main/java/net/wizardfactory/todayweather/TodayWeatherApp.kt": "4acbb2ac9a3511582d6cb2647fddbf17f87012643b99ff8ba4271a980d2431bf",
+    "android/app/src/main/java/net/wizardfactory/todayweather/TodayWeatherApp.kt": "f74e6f916af91acedf053601fa02b0fe6fcc03b5080cb5d042b6d4747eea6d9b",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AdMobBanner.kt": "507f2ce153dbb610dd4d5eeb31d0bd753686d3a130386a9337bb38bf72e5a4a7",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ads/AdsConsent.kt": "114eff0ed6e6d75e0190fe5efa914419dff6fe92df1439eef7f0f2f66f8ea641",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ads/AdsConsent.kt": "d23b812ec3807e32074d9c8c0801edaa5e0899ef81ad1885998d3e09e2f42cc0",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenResume.kt": "67417ed0059d08ef9a782c6c446001562eda0aacc14e93409d77725870f50e53",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenService.kt": "e05c143761026cc1a39f74fa99d3df8b4a0e2dc1cf5b06042e0e67b45ef61868",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/ForecastInterstitial.kt": "166be653ed9c9602129f757597358c1be2f96f666b444f385248c0fd606d27dd",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/ForecastVisits.kt": "2a020e0181cd6847cec1f9ae1fee3d81b39930d0054df0cc41d1fd1d23d11041",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/NativeForecastAds.kt": "a8fb16d724f3b5c628a1d7d29782ced05c38e3687885b43efc057c0a3bdd13c3",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/NativeInventory.kt": "846e98c7e28a80d2d82b7f76db49580fb0f4f99a12ad162463432f8cbe7e361e",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/TwAds.kt": "eaef8e6daf88e24f4f5d4fea36895571d89cb4d72b9271abcab0e55feefcca66",
     "android/app/src/main/java/net/wizardfactory/todayweather/analytics/Analytics.kt": "a7cf691c7aec7a4de9c9a3995e8980f6a3cfbbc2ae80a377499e1bc0dc39dff8",
-    "android/app/src/main/java/net/wizardfactory/todayweather/analytics/RemoteBannerConfig.kt": "f19362109f945e551d857fdc9cfb5ac5ddff5345de53cdc8a2a620198c89a97e",
+    "android/app/src/main/java/net/wizardfactory/todayweather/analytics/AppOpenRemoteConfig.kt": "530f96fdd64d95a64b7be4f406aad34e9c0581f3e5e18b0d6c7d6d93d6bca577",
+    "android/app/src/main/java/net/wizardfactory/todayweather/analytics/RemoteBannerConfig.kt": "4708ea0d50f4a2a88bfb1d88072b05f6e68863db712a8203513f3673bc41221e",
     "android/app/src/main/java/net/wizardfactory/todayweather/location/AndroidLocationAccess.kt": "36ca21631ba18d20083963038a508a326475cd6dfa3beeb6288e30bbf18bd579",
     "android/app/src/main/java/net/wizardfactory/todayweather/location/LocationGlyph.kt": "a0b9ea053b7c80c02e79d0e51dc45c2a2249988f80f3a789bcff73139286252d",
     "android/app/src/main/java/net/wizardfactory/todayweather/notify/Notifications.kt": "e8994710c30198c5e9ad4a1fcd095db5e82e1a90ca7c2d82669bce1064f92107",
@@ -1301,6 +1304,13 @@
       "build_inputs": "private.properties from ~/.config/todayweather/android; no google-services.json (the Firebase file is not in ~/.config/todayweather/release on this host), so the debug build ran without the Firebase plugin; ads off through NoAdsPlatform as before",
       "image_processing": "Full frames reduced to 720x1600 using Lanczos and quantized to 256 colors (MEDIANCUT, no dithering).",
       "pdf": "Rebuilt with the screenshot-manual builder (ReportLab 5.0.1, pypdf 6.21.0, PDFium 5.14.0, Pillow 11.3.0) and the local Arial Unicode TTF; all 46 pages rendered and visually checked."
+    },
+    {
+      "id": "app-open-merge-rehash",
+      "issue": 3259,
+      "date": "2026-11-30 (Asia/Seoul)",
+      "base": "origin/feat/3258-android-app-open at 4847632ae (process-level App Open owner) merged into feat/3259-android-bottom-layout",
+      "scope": "No screenshot, source text or PDF changed. `sources` rehashed at the merge commit's tree; the merge changed android/app/build.gradle.kts, android/app/src/androidTest/java/net/wizardfactory/todayweather/TestRunner.kt, android/app/src/main/java/net/wizardfactory/todayweather/MainActivity.kt, android/app/src/main/java/net/wizardfactory/todayweather/TodayWeatherApp.kt, android/app/src/main/java/net/wizardfactory/todayweather/ads/AdsConsent.kt, android/app/src/main/java/net/wizardfactory/todayweather/analytics/RemoteBannerConfig.kt, and the new App Open owner files are listed. Those changes concern App Open, consent and Remote Config reading; the manual is captured with ads off (NoAdsPlatform), so App Open never shows and no captured screen depends on them. The capture was not rerun on the merged head."
     }
   ]
 }
