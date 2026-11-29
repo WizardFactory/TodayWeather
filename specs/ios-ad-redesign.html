@@ -81,14 +81,14 @@ showTab(1);
 const ad=document.querySelector('.ad'),toggle=document.querySelector('#toggle');
 toggle.onclick=()=>{ ad.hidden=!ad.hidden;toggle.textContent=ad.hidden?'배너 꺼짐':'배너 켜짐';toggle.setAttribute('aria-pressed',!ad.hidden); };
 const opening=document.querySelector('.open');
-function resumeBanner() { ad.style.visibility=''; }
+function resumeBanner() { ad.style.display=''; }
 document.querySelector('nav').addEventListener('click',resumeBanner);
 document.querySelector('.content').addEventListener('scroll',resumeBanner);
 document.querySelector('.content').addEventListener('click',resumeBanner);
 function setOpening(visible) {
   for(const element of document.querySelectorAll('.phone > header,.content,footer')) element.hidden=visible;
   opening.hidden=!visible;
-  if (!visible) ad.style.visibility='hidden';
+  if (!visible) ad.style.display='none';
   document.querySelector(visible?'#dismiss':'#resume').focus();
 }
 document.querySelector('#resume').onclick=()=>setOpening(true);

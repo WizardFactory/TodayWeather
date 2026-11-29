@@ -22,7 +22,7 @@ Both platforms implement every numbered case below in their own unit tests and n
 | `tw_app_banner_enabled` | only `"true"` enables | `false` | Anchored banner. Served to redesigned versions by a Firebase condition on their version/build ([procedure](../docs/operations/monetization.md)) | Same meaning (2.1.0 and later) |
 | `tw_app_open_enabled` | only `"true"` enables | `false` | App Open switch | Not read |
 | `tw_app_open_chance` | ASCII digits, 0–100 | `30` | Draw per eligible opportunity, percent | Not read |
-| `tw_app_open_daily_cap` | ASCII digits, any length; values above 2147483647 saturate to 2147483647 | `1` | Impressions per installation per local calendar day | Not read |
+| `tw_app_open_daily_cap` | ASCII digits, any length, read as a 64-bit integer; values above 9223372036854775807 saturate to it (no reachable count differs) | `1` | Impressions per installation per local calendar day | Not read |
 | `tw_native_enabled`, `tw_interstitial_enabled`, `tw_interstitial_chance` | existing | existing | Read until the retirement task (#3262, #3263), then ignored | Unchanged |
 
 The client reads the activated App Open values at every opportunity, so a fetched and activated change applies to the next opportunity without a new build. Offline clients use the last activated values, otherwise the defaults. `tw_banner_enabled=false` stops every format, App Open included.
@@ -37,7 +37,7 @@ The client reads the activated App Open values at every opportunity, so a fetche
 | RC-4 | `tw_app_open_chance` = absent, `""`, `"101"`, `"-1"`, `"3.5"`, `" 30"`, `"30%"` | 30 |
 | RC-5 | `tw_app_open_daily_cap` = `"0"`, `"1"`, `"3"` | 0, 1, 3 |
 | RC-6 | `tw_app_open_daily_cap` = absent, `""`, `"-1"`, `"x"`, `"1.5"`, `" 1"` | 1 |
-| RC-6a | `tw_app_open_daily_cap` = `"2147483647"`, `"2147483648"`, `"99999999999"`, `"0002"` | 2147483647, 2147483647, 2147483647, 2 (both platforms, never the default) |
+| RC-6a | `tw_app_open_daily_cap` = `"2147483648"`, `"99999999999"`, `"99999999999999999999"`, `"0002"` | 2147483648, 99999999999, 9223372036854775807, 2 (both platforms, never the default) |
 | RC-7 | A malformed chance with a valid cap (and the reverse) | Each key falls back independently |
 | RC-8 | `tw_banner_enabled=false` with `tw_app_open_enabled=true` | No App Open request or presentation |
 | RC-9 | Fetch fails after an earlier activation | The earlier activated values apply |
@@ -97,16 +97,17 @@ At the evaluation the client checks, in this order, and stops at the first failu
 
 ### Allowance
 
-The allowance is a persisted pair (latest impression date, count on that date). Dates are the device's local calendar dates. At an opportunity on date `d`: if `d` equals the stored date, the stored count applies; if `d` is later, the count is 0; if `d` is earlier (clock or time zone moved back), the opportunity is skipped, so no earlier date regains an allowance. A reservation is an in-memory flag, set immediately before the SDK's present call and cleared on the SDK's dismissal or presentation-error callback.
+The allowance is a persisted pair (latest impression date, count on that date). Dates are the device's local calendar dates. Each opportunity takes its date `d` once, when it is evaluated, and an impression from it counts on that `d`, whatever the clock says when the impression callback arrives. At an opportunity on date `d`: if `d` equals the stored date, the stored count applies; if `d` is later, the count is 0; if `d` is earlier (clock or time zone moved back), the opportunity is skipped, so no earlier date regains an allowance. A reservation is an in-memory flag, set immediately before the SDK's present call and cleared on the SDK's dismissal or presentation-error callback.
 
 | ID | Case | Result |
 | --- | --- | --- |
-| AL-1 | Impression callback | Count for today +1, persisted before the next opportunity |
+| AL-1 | Impression callback | The count on the opportunity's date +1 (pair becomes that date and count), persisted before the next opportunity |
 | AL-2 | Restart after one impression, cap 1 | Next opportunity skipped |
 | AL-3 | Local midnight passes (today later than the stored date) | Count 0 |
 | AL-4 | No stored pair (fresh install) | Count 0 |
 | AL-4a | Cap 1: an impression on date A, then on date B, then a time-zone or clock change back to date A | Skipped (A is earlier than B) |
 | AL-4b | As AL-4a, then the clock returns to date B | Skipped (count on B is 1) |
+| AL-4c | Cap 2, stored (B, 1); an opportunity on B is reserved, then the time zone moves to date A before the impression callback | The impression counts on B: stored (B, 2); a later opportunity on B or A is skipped |
 | AL-5 | One impression, then cap 1→3, chance 100 | Two more impressions today, then skipped |
 | AL-6 | Three impressions with cap 3, then cap 3→1 | Next opportunity skipped, also after restart |
 | AL-6a | One impression with cap 3, then cap 3→1 | Next opportunity skipped (count equals the cap) |
