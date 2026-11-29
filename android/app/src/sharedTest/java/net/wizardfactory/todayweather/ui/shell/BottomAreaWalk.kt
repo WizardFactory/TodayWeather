@@ -4,8 +4,16 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.performSemanticsAction
 import kotlin.math.abs
@@ -52,10 +60,10 @@ import net.wizardfactory.todayweather.ui.settings.SettingsTags
 
 /**
  * BA-12 (#3259, specs/issue-3246.md) for the JVM and the emulator (src/sharedTest): the production pages over the
- * offline corpus fixtures with a [TestBanner] in one of its [Case]s. Hourly, Daily, Air and Saved Places scrolled to the
- * end lie entirely above the bottom area, and a tap at the bottom edge of the last actionable item runs that item's own
- * handler (Hourly's last row opens the air forecast's source popup, Daily's and Air's last cards take the tap, the last
- * place row opens its place), never a tab or the banner.
+ * offline corpus fixtures with a [TestBanner] in one of its [Case]s. Each of Hourly, Daily, Air and Saved Places is
+ * scrolled to its end: its last card or row lies whole above the bottom area, and its lowest action that shows runs its
+ * own handler (CODEX-3266-6): Hourly's air forecast source row opens its popup, Daily's daily air table opens Air, Air's
+ * last unselected station becomes selected and the last place row opens its place; no tap reaches a tab or the banner.
  */
 class BottomAreaWalk(
     private val rule: AndroidComposeTestRule<*, out ComponentActivity>,
@@ -143,6 +151,9 @@ class BottomAreaWalk(
     /** Whether the strip is reserved now. */
     fun stripShown() = rule.onAllNodesWithTag(ShellTags.BANNER_STRIP).fetchSemanticsNodes().isNotEmpty()
 
+    /** The selected place's index in the saved state. */
+    fun placeIndex() = memory.current().placeIndex
+
     /** Walks the four pages; returns what does not hold, with [name] in each line. */
     fun walk(name: String): List<String> {
         val problems = mutableListOf<String>()
@@ -186,24 +197,80 @@ class BottomAreaWalk(
         }
         fun selected(tab: Tab) = rule.onAllNodesWithTag(ShellTags.page(tab)).fetchSemanticsNodes().isNotEmpty()
 
-        fun lastBlock(tag: (Int) -> String) = (12 downTo 0).map(tag).first { rule.onAllNodesWithTag(it).fetchSemanticsNodes().isNotEmpty() }
-        // Seoul (KMA): the last card of Hourly and Daily, which takes its own tap.
-        for (tab in listOf(Tab.HOURLY, Tab.DAILY)) {
-            rule.onNodeWithTag(ShellTags.tab(tab)).performClick()
+        fun describe(node: SemanticsNode) = listOfNotNull(node.config.getOrNull(SemanticsProperties.TestTag),
+            node.config.getOrNull(SemanticsProperties.Text)?.joinToString(), node.config.getOrNull(SemanticsProperties.Selected)?.let { "selected=$it" },
+            node.boundsInRoot.toString()).joinToString(" ")
+        /**
+         * The page's last action: of its actionable elements, the one lowest on the page (scrolled into view, whole and
+         * above the bottom area, or reported), and on Air its last unselected station.
+         */
+        fun lastAction(page: String, where: String, unselected: Boolean = false): SemanticsNode? {
+            fun all() = rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick) and hasAnyAncestor(hasTestTag(page)))
+                .fetchSemanticsNodes().filter { !unselected || it.config.getOrNull(SemanticsProperties.Selected) == false }
+            val lowest = all().maxByOrNull { (it.positionInRoot.y + it.size.height) * 10_000 + it.positionInRoot.x } ?: run {
+                problems += "$name $where: no action on the page"
+                return null
+            }
+            val matcher = SemanticsMatcher("node ${lowest.id}") { it.id == lowest.id }
+            rule.onNode(matcher).performScrollTo()
             rule.waitForIdle()
-            val last = rule.onNodeWithTag(lastBlock(ForecastTags::block))
-            check("seoul-${tab.state}", last, ForecastTags.PAGE)
-            // Their last cards end with rows of their own (Hourly: the air forecast's source, whose popup opens).
-            val opened = tapLast("seoul-${tab.state}", last)
-            if (tab == Tab.HOURLY && !opened) problems += "$name ${tab.state}: the last row did not run its handler"
-            if (!selected(tab)) problems += "$name ${tab.state}: the tap left the tab"
+            quiet()
+            val node = rule.onNode(matcher).fetchSemanticsNode()
+            val top = rule.onNodeWithTag(ShellTags.BOTTOM_MENU).fetchSemanticsNode().boundsInRoot.top
+            val whole = Rect(node.positionInRoot, node.size.toSize())
+            if (whole.bottom > top + 1f || node.boundsInRoot.height < whole.height - 1f) {
+                problems += "$name $where: the last action ${describe(node)} is not whole above the bottom area (top $top)"
+            }
+            return node
         }
 
-        rule.onNodeWithTag(ShellTags.tab(Tab.AIR)).performClick()
+        fun lastBlock(tag: (Int) -> String) = (12 downTo 0).map(tag).first { rule.onAllNodesWithTag(it).fetchSemanticsNodes().isNotEmpty() }
+        fun tapNode(node: SemanticsNode) {
+            val clicks = banner?.clicks ?: 0
+            rule.onNode(SemanticsMatcher("node ${node.id}") { it.id == node.id }).performClick()
+            rule.waitForIdle()
+            if ((banner?.clicks ?: 0) != clicks) problems += "$name: the tap on ${describe(node)} reached the banner"
+        }
+
+        // Hourly (Seoul, KMA): scrolled to the end, its lowest action is the air forecast's source row; its popup opens.
+        rule.onNodeWithTag(ShellTags.tab(Tab.HOURLY)).performClick()
         rule.waitForIdle()
+        check("seoul-forecast", rule.onNodeWithTag(lastBlock(ForecastTags::block)), ForecastTags.PAGE)
+        val hourlyAction = lastAction(ForecastTags.PAGE, "forecast")
+        if (hourlyAction != null) {
+            tapNode(hourlyAction)
+            if (!shows(PopupTags.POPUP)) problems += "$name forecast: ${describe(hourlyAction)} did not open the source popup"
+            else {
+                capture("$name-seoul-forecast-handler")
+                rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+                rule.waitForIdle()
+                quiet()
+            }
+        }
+
+        // Daily: the last card (the day details) shows whole; the lowest action, the daily air table, opens Air (`goAirInfoPage`).
+        rule.onNodeWithTag(ShellTags.tab(Tab.DAILY)).performClick()
+        rule.waitForIdle()
+        check("seoul-dailyforecast", rule.onNodeWithTag(lastBlock(ForecastTags::block)), ForecastTags.PAGE)
+        val dailyAction = lastAction(ForecastTags.PAGE, "dailyforecast")
+        if (dailyAction != null) {
+            tapNode(dailyAction)
+            if (!selected(Tab.AIR)) problems += "$name dailyforecast: ${describe(dailyAction)} did not open Air"
+        }
+
+        // Air: the last card (the stations) shows whole; a tap on its last unselected station selects that station.
+        if (!selected(Tab.AIR)) {
+            rule.onNodeWithTag(ShellTags.tab(Tab.AIR)).performClick()
+            rule.waitForIdle()
+        }
         val lastCard = rule.onNodeWithTag(lastBlock(AirTags::block))
         check("air", lastCard, AirTags.PAGE)
-        tapLast("air", lastCard)
+        val station = lastAction(AirTags.PAGE, "air", unselected = true)
+        if (station != null) {
+            tapNode(station)
+            val now = rule.onNode(SemanticsMatcher("node ${station.id}") { it.id == station.id }).fetchSemanticsNode()
+            if (now.config.getOrNull(SemanticsProperties.Selected) != true) problems += "$name air: ${describe(station)} was not selected"
+        }
         if (!selected(Tab.AIR)) problems += "$name air: the tap left the tab"
 
         // Saved Places last: its last row opens that place (London) on the startup tab.

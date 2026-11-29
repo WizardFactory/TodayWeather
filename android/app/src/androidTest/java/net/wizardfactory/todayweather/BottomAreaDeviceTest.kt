@@ -4,16 +4,23 @@ import android.app.UiAutomation
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.os.Build
+import android.os.ParcelFileDescriptor
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpRect
+import androidx.compose.ui.unit.dp
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -31,9 +38,9 @@ import net.wizardfactory.todayweather.ui.shell.ShellTags
 import net.wizardfactory.todayweather.ui.shell.StripReservation
 import net.wizardfactory.todayweather.ui.shell.enableShellSystemBars
 import org.junit.After
-import org.junit.Before
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -41,10 +48,11 @@ import org.junit.runner.RunWith
 /**
  * BA-12 and BA-11 (#3259, specs/issue-3246.md) on an emulator, with the device's own insets, navigation mode, font
  * scale and keyboard: [BottomAreaWalk] over the production pages and the offline corpus with a stand-in banner that
- * loads, fills late, gets no fill or is absent; and the real keyboard in Saved Places' search. The runner sets the
- * navigation mode and font scale around each run, and `-e rotation 90` turns the display to landscape
- * (tools/release-ci/run-device-tests.sh runs it as the emulator is).
- * Screens go to the app's external files, `bottom-area/`.
+ * loads, fills late, gets no fill or is absent; and the real keyboard and editing in Saved Places. Runner arguments
+ * set the window (and are restored after each test): `-e font 2.0`, `-e nav threebutton|gestural` (API 29+),
+ * `-e rotation 90`; `-e strip present|omitted` is the banner state the window must give (BA-7), which every test
+ * asserts. Release CI runs the combinations named in tools/release-ci/run-device-tests.sh. Screens go to the app's
+ * external files, `bottom-area/`.
  */
 @RunWith(AndroidJUnit4::class)
 class BottomAreaDeviceTest {
@@ -52,25 +60,46 @@ class BottomAreaDeviceTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val out by lazy { File(instrumentation.targetContext.getExternalFilesDir(null), "bottom-area").apply { mkdirs() } }
-    private val label get() = TestRunner.args.getString("label", "device")
+    private fun arg(name: String): String? = TestRunner.args.getString(name)
+    private val label get() = arg("label") ?: listOfNotNull(arg("nav"), arg("font")?.let { "font$it" }, arg("rotation")?.let { "rot$it" })
+        .joinToString("-").ifEmpty { "device" }
+    private var restore = mutableListOf<String>()
 
-    /** `-e rotation 90`: the display turns to landscape before the screens are shown (compact landscape, BA-7). */
-    @Before fun rotate() {
-        // As MainActivity: edge to edge with the shell's bars, and the window resized for the keyboard (the manifest's
-        // adjustResize), so the shell gets the same insets on every API level.
+    private fun shell(command: String): String {
+        val pfd: ParcelFileDescriptor = instrumentation.uiAutomation.executeShellCommand(command)
+        return ParcelFileDescriptor.AutoCloseInputStream(pfd).bufferedReader().use { it.readText() }
+    }
+
+    /** The window the arguments ask for, set before the screens are shown; and the app's window as MainActivity sets it. */
+    @Before fun window() {
+        arg("font")?.let { font ->
+            restore += "settings put system font_scale ${shell("settings get system font_scale").trim().ifEmpty { "1.0" }}"
+            shell("settings put system font_scale $font")
+            rule.waitUntil(10_000) { rule.activity.resources.configuration.fontScale == font.toFloat() }
+        }
+        val nav = arg("nav")
+        if (nav != null && Build.VERSION.SDK_INT >= 29) {
+            val current = Regex("\\[x] com\\.android\\.internal\\.systemui\\.navbar\\.(\\w+)").find(shell("cmd overlay list android"))?.groupValues?.get(1)
+            if (current != null) restore += "cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.$current"
+            shell("cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.$nav")
+            Thread.sleep(1_500)
+        }
+        if (arg("rotation") == "90") {
+            instrumentation.uiAutomation.setRotation(UiAutomation.ROTATION_FREEZE_90)
+            rule.waitUntil(10_000) { rule.activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE }
+        }
+        // As MainActivity: edge to edge with the shell's bars, and the window resized for the keyboard (adjustResize).
         rule.runOnUiThread {
             rule.activity.enableShellSystemBars()
             rule.activity.window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         }
-        if (TestRunner.args.getString("rotation") == "90") {
-            instrumentation.uiAutomation.setRotation(UiAutomation.ROTATION_FREEZE_90)
-            rule.waitUntil(10_000) { rule.activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE }
-        }
+        rule.waitForIdle()
     }
 
     @After fun stop() {
         scope.cancel()
-        if (TestRunner.args.getString("rotation") == "90") instrumentation.uiAutomation.setRotation(UiAutomation.ROTATION_FREEZE_0)
+        if (arg("rotation") == "90") instrumentation.uiAutomation.setRotation(UiAutomation.ROTATION_FREEZE_0)
+        restore.reversed().forEach { shell(it) }
     }
 
     private fun quiet() {
@@ -89,11 +118,17 @@ class BottomAreaDeviceTest {
         read = { name -> instrumentation.context.assets.open("corpus/inputs/$name").bufferedReader().use { it.readText() } },
         quiet = ::quiet, capture = ::capture)
 
+    /** The banner state this window must give with a banner that fills (BA-7): the runner's `strip`, present by default. */
+    private val stripExpected get() = arg("strip") != "omitted"
+
     private fun pages(case: BottomAreaWalk.Case, name: String) {
         val walk = walk()
         walk.show(case)
         val config = rule.activity.resources.configuration
-        File(out, "$label-$name.txt").writeText("${config.screenWidthDp}x${config.screenHeightDp} dp font=${config.fontScale} strip=${walk.stripShown()}\n")
+        val strip = walk.stripShown()
+        File(out, "$label-$name.txt").writeText("${config.screenWidthDp}x${config.screenHeightDp} dp font=${config.fontScale} strip=$strip\n")
+        val filled = case == BottomAreaWalk.Case.LOADED || case == BottomAreaWalk.Case.LATE_FILL
+        assertEquals("$name: the strip in ${config.screenWidthDp}x${config.screenHeightDp} dp at ${config.fontScale}", filled && stripExpected, strip)
         assertEquals(name, emptyList<String>(), walk.walk("$label-$name"))
     }
 
@@ -102,42 +137,104 @@ class BottomAreaDeviceTest {
     @Test fun BA_12_withANoFill() = pages(BottomAreaWalk.Case.NO_FILL, "no-fill")
     @Test fun BA_12_withoutABanner() = pages(BottomAreaWalk.Case.NONE, "none")
 
-    /** BA-11 with the device's keyboard: hidden banner, the page ending at the keyboard, and the banner back once it closes. */
-    @Test
-    fun BA_11_theKeyboardHidesTheBannerAndThePageEndsAtItsTop() {
-        val walk = walk()
-        walk.show(BottomAreaWalk.Case.LOADED)
-        val hadStrip = walk.stripShown()
-        rule.onNodeWithTag(ShellTags.tab(Tab.LOCATIONS)).performClick()
-        rule.waitForIdle()
-        rule.onNodeWithTag(PlacesTags.INPUT).performClick()
-        rule.waitUntil(10_000) { imeBottom() > 0 }
-        // The shell hears the keyboard through Compose's insets, which can follow the window's by a frame or two.
-        val hidden = runCatching { rule.waitUntil(5_000) { rule.onAllNodesWithTag(ShellTags.BANNER).fetchSemanticsNodes().isEmpty() } }.isSuccess
-        val shown = rule.onNodeWithTag(ShellTags.page(Tab.LOCATIONS)).getBoundsInRoot()
-        assertTrue("the banner hides with the keyboard (ime ${imeBottom()} px, page ends at ${shown.bottom}, root ${rule.onRoot().getBoundsInRoot().bottom})", hidden)
-        quiet()
-        capture("keyboard")
-        assertTrue("its strip is released", rule.onAllNodesWithTag(ShellTags.BANNER_STRIP).fetchSemanticsNodes().isEmpty())
-        val density = rule.density.density
-        val root = rule.onRoot().getBoundsInRoot()
-        val page = rule.onNodeWithTag(ShellTags.page(Tab.LOCATIONS)).getBoundsInRoot()
-        assertEquals("the page ends at the keyboard's top", (root.bottom.value - imeBottom() / density), page.bottom.value, 1f)
-        rule.runOnUiThread {
-            WindowCompat.getInsetsController(rule.activity.window, rule.activity.window.decorView).hide(WindowInsetsCompat.Type.ime())
-        }
-        rule.waitUntil(10_000) { imeBottom() == 0 }
-        rule.waitForIdle()
-        quiet()
-        capture("keyboard-closed")
-        assertEquals("the strip returns once nothing hides it", hadStrip, walk.stripShown())
-    }
-
     private fun imeBottom(): Int {
         var bottom = 0
         rule.runOnUiThread {
             bottom = ViewCompat.getRootWindowInsets(rule.activity.window.decorView)?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0
         }
         return bottom
+    }
+
+    private fun hideKeyboard() {
+        rule.runOnUiThread {
+            WindowCompat.getInsetsController(rule.activity.window, rule.activity.window.decorView).hide(WindowInsetsCompat.Type.ime())
+        }
+        rule.waitUntil(10_000) { imeBottom() == 0 }
+        rule.waitForIdle()
+        quiet()
+    }
+
+    private fun bounds(tag: String): DpRect = rule.onNodeWithTag(tag).getUnclippedBoundsInRoot()
+    private fun shown(tag: String): DpRect = rule.onNodeWithTag(tag).getBoundsInRoot()
+    private fun bannerShows() = rule.onAllNodesWithTag(ShellTags.BANNER).fetchSemanticsNodes().isNotEmpty()
+    private fun near(a: Dp, b: Dp) = kotlin.math.abs((a - b).value) <= 1f
+
+    /**
+     * BA-11 with the device's keyboard (CODEX-3266-7): searching, the field and the last result row lie whole above the
+     * keyboard and the strip is released; with the keyboard closed (still searching) the strip returns; editing hides
+     * the banner and releases the strip with the last place row whole above the menu; leaving editing brings it back.
+     */
+    @Test
+    fun BA_11_theKeyboardAndEditingHideTheBannerAndTheRowsStayReachable() {
+        val walk = walk()
+        walk.show(BottomAreaWalk.Case.LOADED)
+        assertEquals("the window's strip before", stripExpected, walk.stripShown())
+        rule.onNodeWithTag(ShellTags.tab(Tab.LOCATIONS)).performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag(PlacesTags.INPUT).performClick()
+        rule.onNodeWithTag(PlacesTags.INPUT).performTextInput("부산")
+        rule.waitUntil(10_000) { imeBottom() > 0 && rule.onAllNodesWithTag(PlacesTags.TOWN_DIVIDER).fetchSemanticsNodes().isNotEmpty() }
+        // The shell hears the keyboard through Compose's insets or the window's, which can follow by a frame or two.
+        rule.waitUntil(5_000) { !bannerShows() }
+        quiet()
+        assertTrue("searching with the keyboard up: the strip is released", !walk.stripShown())
+        val keyboardTop = rule.onRoot().getBoundsInRoot().bottom - (imeBottom() / rule.density.density).dp
+        val field = shown(PlacesTags.INPUT)
+        assertTrue("the search field shows above the keyboard ($field, keyboard at $keyboardTop)", field.bottom <= keyboardTop && near(field.bottom, bounds(PlacesTags.INPUT).bottom))
+        rule.onNodeWithTag(PlacesTags.TOWN_DIVIDER).performScrollTo()
+        rule.waitForIdle()
+        val lastRow = bounds(PlacesTags.TOWN_DIVIDER)
+        assertTrue("the last result row lies whole above the keyboard ($lastRow, keyboard at $keyboardTop)",
+            lastRow.bottom <= keyboardTop + 1.dp && near(shown(PlacesTags.TOWN_DIVIDER).bottom, lastRow.bottom))
+        capture("keyboard-search")
+
+        hideKeyboard()
+        assertEquals("the keyboard closed, still searching: the strip returns", stripExpected, walk.stripShown())
+        rule.onNodeWithTag(PlacesTags.MODE).performClick() // 취소: leave the search
+        rule.waitForIdle()
+        quiet()
+
+        rule.onNodeWithTag(PlacesTags.MODE).performClick() // 편집
+        rule.waitForIdle()
+        assertTrue("editing hides the banner", !bannerShows())
+        quiet()
+        assertTrue("editing releases the strip", !walk.stripShown())
+        rule.onNodeWithTag(PlacesTags.row(3)).performScrollTo()
+        rule.waitForIdle()
+        val row = bounds(PlacesTags.row(3))
+        val menuTop = bounds(ShellTags.BOTTOM_MENU).top
+        assertTrue("the last place row lies whole above the menu while editing ($row, menu at $menuTop)",
+            row.bottom <= menuTop + 1.dp && near(shown(PlacesTags.row(3)).bottom, row.bottom))
+        capture("editing")
+        rule.onNodeWithTag(PlacesTags.MODE).performClick() // 확인
+        rule.waitForIdle()
+        quiet()
+        assertEquals("editing ended: the strip returns", stripExpected, walk.stripShown())
+    }
+
+    /**
+     * CODEX-3266-5: with the keyboard up a tap on a search result only closes the keyboard (as Cordova did), also where
+     * Compose does not report the keyboard (API 24 to 29); the next tap opens the place.
+     */
+    @Test
+    fun BA_11_aResultTapWithTheKeyboardUpOnlyClosesTheKeyboard() {
+        val walk = walk()
+        walk.show(BottomAreaWalk.Case.LOADED)
+        val before = walk.placeIndex()
+        rule.onNodeWithTag(ShellTags.tab(Tab.LOCATIONS)).performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag(PlacesTags.INPUT).performClick()
+        rule.onNodeWithTag(PlacesTags.INPUT).performTextInput("부산")
+        rule.waitUntil(10_000) { imeBottom() > 0 && rule.onAllNodesWithTag(PlacesTags.town(0)).fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(5_000) { !bannerShows() }
+        rule.onNodeWithTag(PlacesTags.town(0)).performClick()
+        rule.waitUntil(10_000) { imeBottom() == 0 }
+        rule.waitForIdle()
+        assertTrue("the first tap stays on Saved Places", rule.onAllNodesWithTag(ShellTags.page(Tab.LOCATIONS)).fetchSemanticsNodes().isNotEmpty())
+        assertEquals("and selects nothing", before, walk.placeIndex())
+        rule.onNodeWithTag(PlacesTags.town(0)).performClick()
+        rule.waitUntil(10_000) { rule.onAllNodesWithTag(ShellTags.page(Tab.LOCATIONS)).fetchSemanticsNodes().isEmpty() }
+        rule.waitForIdle()
+        assertTrue("the second tap opens the place", rule.onAllNodesWithTag(ShellTags.page(Tab.LOCATIONS)).fetchSemanticsNodes().isEmpty())
     }
 }

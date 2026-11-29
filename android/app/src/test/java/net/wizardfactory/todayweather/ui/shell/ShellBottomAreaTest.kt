@@ -8,6 +8,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.platform.testTag
+import androidx.compose.material3.Text
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -54,13 +62,23 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "ko-rKR-w384dp-h832dp-xhdpi")
 class ShellBottomAreaTest {
+    private companion object {
+        const val LONG_PAGE = "long-page"
+    }
+
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
-    private fun show(banner: TestBanner?, theme: Theme = Theme.LIGHT, width: () -> Dp? = { null }) {
+    private fun show(banner: TestBanner?, theme: Theme = Theme.LIGHT, width: () -> Dp? = { null }, longPage: Boolean = false) {
         rule.setContent {
             val w = width()
             Box(if (w != null) Modifier.width(w) else Modifier) {
-                TodayWeatherShell(ShellState(theme, "KR", Tab.HOURLY, "2.1.0"), onRefresh = {}, onMenuRow = {}, onExit = {}, banner = banner?.host())
+                TodayWeatherShell(ShellState(theme, "KR", Tab.HOURLY, "2.1.0"), onRefresh = {}, onMenuRow = {}, onExit = {}, banner = banner?.host()) {
+                    if (!longPage) TabContent() else TabContent(page = {
+                        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).testTag(LONG_PAGE)) {
+                            repeat(300) { Text("row $it", Modifier.height(48.dp)) }
+                        }
+                    })
+                }
             }
         }
         rule.waitForIdle()
@@ -255,7 +273,7 @@ class ShellBottomAreaTest {
     fun BA_9_aNewWidthReservesAStripOfThatWidth() {
         val banner = TestBanner()
         var width by mutableStateOf<Dp?>(null)
-        show(banner) { width }
+        show(banner, width = { width })
         assertEquals(384 - 32, banner.reserved)
         width = 300.dp
         rule.waitForIdle()
@@ -299,6 +317,32 @@ class ShellBottomAreaTest {
         quiet()
         assertTrue("the keyboard closed: the banner returns", exists(ShellTags.BANNER))
         assertEquals(menu, bounds(ShellTags.TAB_MENU))
+    }
+
+    /**
+     * BA-5 through the shell's nested scroll (CODEX-3266-8): a fling goes on after the finger lifts; a no-fill during it
+     * releases the strip only 300 ms after the last scroll, not 300 ms after the lift.
+     */
+    @Test
+    fun BA_5_aNoFillDuringAFlingWaitsForTheScrollToStop() {
+        val banner = TestBanner(loaded = false)
+        show(banner, longPage = true)
+        assertTrue(exists(ShellTags.BANNER_STRIP))
+        val menu = bounds(ShellTags.TAB_MENU)
+        fun scrolled() = rule.onNodeWithTag(LONG_PAGE).fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithTag(LONG_PAGE).performTouchInput { swipeUp(startY = bottom - 20f, endY = top + 20f, durationMillis = 60) }
+        banner.wanted = false
+        rule.mainClock.advanceTimeBy(StripReservation.QUIET_MS + 100)
+        val during = scrolled()
+        rule.mainClock.advanceTimeBy(100)
+        assertTrue("the fling still moves the page ($during -> ${scrolled()})", scrolled() > during)
+        assertTrue("the strip stays while the fling goes on", exists(ShellTags.BANNER_STRIP))
+        assertEquals("and the menu does not move", menu, bounds(ShellTags.TAB_MENU))
+        rule.mainClock.advanceTimeBy(10_000)
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        assertFalse("released once the scroll stopped", exists(ShellTags.BANNER_STRIP))
     }
 
     @Test
