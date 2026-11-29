@@ -26,9 +26,10 @@ class ForecastInterstitial internal constructor(
     private val request: ForecastAdRequest,
     draw: () -> Double,
     preferenceFile: String = "forecast_interstitial",
-    chance: () -> Int = { RemoteBannerConfig.DEFAULT_INTERSTITIAL_CHANCE },
     /** True when an ad is about to cover the app, false once it closed or could not show (#3259 BA-6: the banner hides). */
     private val fullScreen: (Boolean) -> Unit = {},
+    // Last, so a trailing lambda stays the chance.
+    chance: () -> Int = { RemoteBannerConfig.DEFAULT_INTERSTITIAL_CHANCE },
 ) {
     constructor(activity: Activity, unitId: String, track: (String, Map<String, Any?>) -> Boolean, chance: () -> Int,
                 fullScreen: (Boolean) -> Unit = {}) :
