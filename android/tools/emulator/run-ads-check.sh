@@ -3,8 +3,9 @@
 # 1. online: AdsDeviceTest waits until a Google native test ad loads on each of the four eligible pages; the log must show no analytics
 #    event, while it shows that Analytics ran (its own lines);
 #    then AppOpenOnlineDeviceTest (#3258) in a new install: Google's App Open test unit shows with an impression on a
-#    return from the background, its close returns to the same tab, and the banner returns only after a real touch
-#    (fixed Remote Config values, `adFormats` `appopen`); release CI runs only the offline App Open fixture;
+#    return from the background, its close returns to the same tab, and the banner stays hidden until a tab is selected
+#    by an accessibility click, without a touch (fixed Remote Config values, `adFormats` `appopen`); release CI runs only
+#    the offline App Open fixture;
 # 2. offline: AdsDeviceTest opts in through 이용 통계 and changes tabs; the log must now show logged events, so
 #    the first check cannot pass vacuously. Nothing is uploaded: the device has no network, and the app is removed before
 #    the network returns.
