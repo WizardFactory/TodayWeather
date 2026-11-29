@@ -178,6 +178,61 @@ class DailyAllowanceTest {
         assertTrue(allowance.permits(A, 2))
     }
 
+    @Test fun AL_4b_theClockReturningToBIsSkippedWithItsCount1() {
+        val disk = Disk(AllowanceDay(B, 1))
+        // After AL-4a's change back to A, the clock returns to B: its count is 1, cap 1.
+        assertFalse(disk.allowance().permits(A, 1))
+        assertEquals(1, disk.allowance().charged(B))
+        assertFalse(disk.allowance().permits(B, 1))
+        assertNull(disk.allowance().reserve(B, 1))
+    }
+
+    @Test fun AL_4d_aFailedSaveOfTheImpressionDateIsKeptAndRetriedBeforeTheNextReservation() {
+        val disk = Disk()
+        val allowance = disk.allowance()
+        val charge = assertNotNull(allowance.reserve(A, 1))
+        disk.failWrites = true
+        allowance.impression(charge, B)
+        assertEquals(AllowanceDay(A, 1), disk.stored, "the write failed")
+        // The impression on B still counts in this process.
+        assertFalse(allowance.permits(B, 1))
+        assertEquals(1, allowance.charged(B))
+        allowance.impression(charge, B)
+        disk.failWrites = false
+        // The next read retries the pending write before anything else.
+        assertFalse(allowance.permits(B, 1))
+        assertEquals(AllowanceDay(B, 1), disk.stored)
+        assertNull(allowance.reserve(B, 1))
+        assertTrue(allowance.permits(B, 2))
+        assertNotNull(allowance.reserve(B, 2))
+        assertEquals(AllowanceDay(B, 2), disk.stored)
+    }
+
+    @Test fun AL_9_aFailedSaveOfTheRefundIsKeptAndRetriedBeforeTheNextReservation() {
+        val disk = Disk()
+        val allowance = disk.allowance()
+        val charge = assertNotNull(allowance.reserve(A, 1))
+        disk.failWrites = true
+        allowance.refund(charge)
+        assertEquals(AllowanceDay(A, 1), disk.stored, "the write failed")
+        assertTrue(allowance.permits(A, 1), "the refund counts in this process")
+        disk.failWrites = false
+        val next = assertNotNull(allowance.reserve(A, 1))
+        assertEquals(A, next.date)
+        assertEquals(AllowanceDay(A, 1), disk.stored, "the refunded charge, then the new one")
+        assertEquals(listOf(AllowanceDay(A, 1), AllowanceDay(A, 0), AllowanceDay(A, 1)), disk.writes)
+    }
+
+    @Test fun AL_8_aReservationWhileAPendingWriteCannotBeSavedPresentsNothing() {
+        val disk = Disk()
+        val allowance = disk.allowance()
+        val charge = assertNotNull(allowance.reserve(A, 2))
+        disk.failWrites = true
+        allowance.refund(charge)
+        assertNull(allowance.reserve(A, 2))
+        assertEquals(AllowanceDay(A, 1), disk.stored)
+    }
+
     @Test fun RC_6a_aSaturatedCapNeverOverflowsTheCount() {
         val disk = Disk(AllowanceDay(A, Long.MAX_VALUE - 1))
         assertNotNull(disk.allowance().reserve(A, Long.MAX_VALUE))
