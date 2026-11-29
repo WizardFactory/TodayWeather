@@ -105,7 +105,7 @@ class AppOpenAds(
 
     /** The App Open switch may have changed: preload, or drop the loaded and pending ads. */
     fun refresh() {
-        if (gatesOpen(settings())) preload() else discard()
+        if (openSettings() != null) preload() else discard()
     }
 
     /** The activity that may present now (resumed), or null. */
@@ -123,7 +123,11 @@ class AppOpenAds(
             preload()
             return
         }
-        if (!cold || weatherShown || freshAd() != null) return evaluate(cold)
+        if (!cold) return evaluate(cold = false)
+        // The cold launch's window closed when weather became ready, with no ad loaded inside it (AO-6, AO-6a): this
+        // opportunity is over, and an ad loaded since then serves a later entry.
+        if (weatherShown) return preload()
+        if (freshAd() != null) return evaluate(cold = true)
         windowOpen = true
         preload()
     }
@@ -141,29 +145,32 @@ class AppOpenAds(
         windowOpen = false
     }
 
-    private fun gatesOpen(values: AppOpenSettings) = allowed && unitUsable && values.enabled
+    /**
+     * The activated App Open values while every gate is open, or null: consent and the all-ads switch ([setAllowed]) and
+     * the unit are checked first, so a closed gate never reads the values.
+     */
+    private fun openSettings(): AppOpenSettings? {
+        if (!allowed || !unitUsable) return null
+        return settings().takeIf { it.enabled }
+    }
 
     private fun evaluate(cold: Boolean) {
         if (presentation != null) return
         if (cold && !setupDone()) return
-        val values = settings()
-        val host = host
+        val values = openSettings() ?: return discard()
+        val host = host ?: return preload()
         val ad = freshAd()
         val age = if (ad != null) clock() - loadedAt else null
         val date = today()
-        val outcome = AppOpenPolicy.evaluate(gatesOpen(values) && host != null, age, { allowance.permits(date, values.dailyCap) },
-            values.chance, draw)
-        if (outcome != AppOpenPolicy.Outcome.SHOW) {
-            if (!gatesOpen(values)) discard() else preload()
-            return
-        }
+        val outcome = AppOpenPolicy.evaluate(true, age, { allowance.permits(date, values.dailyCap) }, values.chance, draw)
+        if (outcome != AppOpenPolicy.Outcome.SHOW) return preload()
         val charge = allowance.reserve(date, values.dailyCap) ?: return
         loaded = null
         val shown = Presentation(charge)
         presentation = shown
         listener?.presenting()
         try {
-            host!!.present(ad!!, shown)
+            host.present(ad!!, shown)
         } catch (_: RuntimeException) {
             shown.failedToShow()
         }
@@ -181,8 +188,8 @@ class AppOpenAds(
     }
 
     private fun preload() {
-        val values = settings()
-        if (!gatesOpen(values) || pendingLoad != null || presentation != null || freshAd() != null) return
+        val values = openSettings() ?: return
+        if (pendingLoad != null || presentation != null || freshAd() != null) return
         if (!allowance.permits(today(), values.dailyCap)) return
         if (retryAt?.let { clock() < it } == true) return
         val token = Any()
@@ -193,7 +200,7 @@ class AppOpenAds(
                 if (pendingLoad === token) {
                     pendingLoad = null
                     // A switch turned off without a refresh still drops the result (AO-7).
-                    if (gatesOpen(settings())) {
+                    if (openSettings() != null) {
                         loaded = ad
                         loadedAt = clock()
                         lifecycle("loaded")

@@ -384,4 +384,18 @@ class TwAdsTest {
         ads.releaseFullScreenHold()
         assertEquals(listOf("ad_policy_exposure 0", "show", "hide", "show"), events, "an interaction without a hold changes nothing")
     }
+
+    /** RC-13: an invalid pair after a valid off keeps the all-ads gate off, also for a late fetch. */
+    @Test
+    fun RC_13_anInvalidPairAfterAValidOffKeepsTheBannerOff() = runTest {
+        val source = Source(policy("false", "0"), policy("maybe", "0"), fetch = null)
+        val ads = ads(source)
+        val banner = Banner()
+        ads.attach(banner)
+        ads.onSdkReady()
+        source.pendingFetch!!(true)
+        advanceTimeBy(60_000)
+        assertTrue(banner.created.isEmpty(), "the stored valid off stays")
+        assertFalse(ads.shown.value)
+    }
 }

@@ -95,6 +95,25 @@ class AppOpenAdsTest {
         assertEquals(0, f.draws)
     }
 
+    @Test fun RC_14_closedGatesReadNoSettings() {
+        var reads = 0
+        val f = Fixture()
+        val ads = AppOpenAds({ _, _ -> error("no request") }, { reads++; f.settings }, f.allowance, { A }, { 0L }, { 0 }, { _, _ -> true },
+            unitUsable = true, setupDone = { true })
+        ads.attach(f.host)
+        ads.setAllowed(false)
+        ads.refresh()
+        ads.weatherReady()
+        ads.entry(opportunity = true)
+        ads.entry(opportunity = true)
+        assertEquals(0, reads, "consent or the all-ads switch closed: the App Open values are not read")
+        val unusable = AppOpenAds({ _, _ -> error("no request") }, { reads++; f.settings }, f.allowance, { A }, { 0L }, { 0 },
+            { _, _ -> true }, unitUsable = false, setupDone = { true })
+        unusable.setAllowed(true)
+        unusable.entry(opportunity = true)
+        assertEquals(0, reads, "no usable unit: the App Open values are not read")
+    }
+
     @Test fun RC_8_theAllAdsGateOrConsentClosedMakesNoRequest() {
         val f = Fixture()
         f.ads.setAllowed(false)
@@ -148,14 +167,6 @@ class AppOpenAdsTest {
         assertEquals(AllowanceDay(A, 2), f.disk)
     }
 
-    @Test fun RC_12_theBannerDelayDoesNotDelayAppOpen() {
-        // App Open reads no delay at all: an entry right after the start presents a ready ad.
-        val f = Fixture().warm()
-        f.ready()
-        f.ads.entry(opportunity = true)
-        assertEquals(1, f.presented.size)
-    }
-
     // Evaluation (AO).
 
     @Test fun AO_1_AO_2_AO_3_theDrawDecides() {
@@ -180,7 +191,7 @@ class AppOpenAdsTest {
         assertEquals(1, f.presented.size)
     }
 
-    @Test fun AO_4a_aColdLaunchLoadBeforeWeatherIsReadyIsEvaluatedAtTheLoad() {
+    @Test fun AO_4a_PR_1_aColdLaunchLoadBeforeWeatherIsReadyIsEvaluatedAtTheLoad() {
         val f = Fixture()
         f.ads.setAllowed(true)
         f.ads.entry(opportunity = true)
@@ -225,6 +236,40 @@ class AppOpenAdsTest {
         f.loads.last().loaded(Ad())
         assertTrue(f.presented.isEmpty())
         assertEquals(0, f.draws)
+    }
+
+    @Test fun AO_6a_weatherReadyThenALoadThenTheFirstEntryPresentsNothingAndKeepsTheAd() {
+        val f = Fixture()
+        f.ads.weatherReady()
+        f.ads.setAllowed(true)
+        f.loads.single().loaded(Ad())
+        f.ads.entry(opportunity = true)
+        assertTrue(f.presented.isEmpty(), "the cold opportunity closed when weather became ready")
+        assertEquals(0, f.draws)
+        assertNull(f.disk)
+        // The ad serves the next entry.
+        f.ads.entry(opportunity = true)
+        assertEquals(1, f.presented.size)
+        assertEquals(1, f.loads.size)
+    }
+
+    @Test fun PR_2_aReturnPresentsWithinTheEntryFromTheEnteringActivity() {
+        val f = Fixture().warm()
+        f.ready()
+        val entering = mutableListOf<ReadyAppOpenAd>()
+        f.ads.attach { ad, _ -> entering += ad }
+        f.ads.entry(opportunity = true)
+        assertEquals(1, entering.size, "presented during the entry call, by the host attached for it")
+        assertTrue(f.presented.isEmpty(), "not by the earlier host")
+    }
+
+    @Test fun PR_1_aColdLaunchAdLoadedBeforeTheEntryCoversTheLoadingSurface() {
+        val f = Fixture()
+        f.ads.setAllowed(true)
+        f.loads.single().loaded(Ad())
+        f.ads.entry(opportunity = true)
+        assertEquals(1, f.presented.size, "weather is not ready: the ad covers the loading surface")
+        assertEquals(listOf("presenting"), f.listened)
     }
 
     @Test fun AO_7_aPendingLoadIsDiscardedWhenEligibilityDrops() {

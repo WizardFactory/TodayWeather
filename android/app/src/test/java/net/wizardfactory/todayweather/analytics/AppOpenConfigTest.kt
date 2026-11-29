@@ -102,16 +102,73 @@ class AppOpenConfigTest {
         assertFalse(config.policy.value.nativeEnabled)
     }
 
-    @Test fun anUnreadableSourceKeepsTheLastValues() = runTest {
-        var broken = false
-        val source = object : RemoteConfigSource by Source(on, null) {
-            override fun values(): Map<String, String> = if (broken) throw IllegalStateException("bridge") else on
+    /**
+     * CODEX-3265-3: an opportunity reads the values the activation callbacks applied, never Firebase's cache (`getAll`
+     * can wait on the main thread before Firebase has initialized).
+     */
+    @Test fun RC_11_anOpportunityReadsTheAppliedValuesNotTheCache() = runTest {
+        var reads = 0
+        var ready = false
+        val inner = Source(on, null)
+        val source = object : RemoteConfigSource by inner {
+            override fun loadActivated(done: (Boolean) -> Unit) {
+                ready = true
+                inner.loadActivated(done)
+            }
+            override fun values(): Map<String, String> {
+                check(ready) { "the cache is read before the activated values were loaded" }
+                reads++
+                return inner.values()
+            }
         }
         val config = RemoteBannerConfig(source, backgroundScope)
+        assertEquals(AppOpenSettings.DEFAULT, config.appOpenSettings(), "before the load: the defaults, without a read")
         config.load()
-        assertEquals(AppOpenSettings(true, 100, 3), config.appOpenSettings())
-        broken = true
-        assertEquals(AppOpenSettings(true, 100, 3), config.appOpenSettings())
+        val afterLoad = reads
+        repeat(10) { assertEquals(AppOpenSettings(true, 100, 3), config.appOpenSettings()) }
+        assertEquals(afterLoad, reads)
+    }
+
+    /** RC-8, RC-15 (CODEX-3265-2): an all-ads switch-off activated after the 12 s timeout reaches App Open. */
+    @Test fun RC_8_RC_15_anAllAdsOffActivatedAfterTheTimeoutStopsAppOpen() = runTest {
+        val pair = mapOf("tw_banner_enabled" to "true", "tw_banner_delay_seconds" to "0")
+        val source = Source(pair + on, pair + on + ("tw_banner_enabled" to "false"))
+        val config = RemoteBannerConfig(source, backgroundScope)
+        config.load()
+        advanceTimeBy(RemoteBannerConfig.TIMEOUT_MS + 1)
+        assertTrue(config.appOpenAllowed(consent = true))
+        val finished = config.policy.value
+        source.fetch!!(true)
+        assertFalse(config.allAds.value)
+        assertFalse(config.appOpenAllowed(consent = true))
+        assertEquals(finished, config.policy.value, "the banner keeps its finished policy (existing timeout behaviour)")
+    }
+
+    @Test fun RC_13_anInvalidPairAfterAValidOffKeepsAppOpenOff() = runTest {
+        val off = mapOf("tw_banner_enabled" to "false", "tw_banner_delay_seconds" to "0")
+        val invalid = mapOf("tw_banner_enabled" to "maybe", "tw_banner_delay_seconds" to "0")
+        // Within the deadline and after it.
+        for (late in listOf(false, true)) {
+            val source = Source(off + on, invalid + on)
+            val config = RemoteBannerConfig(source, backgroundScope)
+            config.load()
+            assertFalse(config.allAds.value, "late $late: the stored valid off")
+            if (late) advanceTimeBy(RemoteBannerConfig.TIMEOUT_MS + 1)
+            source.fetch!!(true)
+            assertFalse(config.allAds.value, "late $late: the invalid pair keeps the last valid off")
+            assertFalse(config.appOpenAllowed(consent = true))
+        }
+    }
+
+    @Test fun RC_8_theAllAdsGateNeedsTheFinishedPolicyAndConsent() = runTest {
+        val pair = mapOf("tw_banner_enabled" to "true", "tw_banner_delay_seconds" to "0")
+        val source = Source(pair + on, null)
+        val config = RemoteBannerConfig(source, backgroundScope)
+        config.load()
+        assertFalse(config.appOpenAllowed(consent = true), "the fetch has not answered: the policy is not final")
+        source.fetch!!(true)
+        assertTrue(config.appOpenAllowed(consent = true))
+        assertFalse(config.appOpenAllowed(consent = false))
     }
 
     /**

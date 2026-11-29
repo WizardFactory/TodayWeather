@@ -10,7 +10,7 @@ import org.junit.Test
  */
 class AppEntriesTest {
     private var now = 0L
-    private val entries = AppEntries { now }
+    private val entries = AppEntries({ now })
 
     private fun background() {
         entries.mainPaused()
@@ -127,6 +127,89 @@ class AppEntriesTest {
         entries.activityStopped(changingConfigurations = false)
         entries.activityStarted(main = true)
         assertEquals(AppEntries.Entry(handoff = true, fromOtherActivity = false), entries.take())
+    }
+
+    /** The persisted mark, shared by the processes of one installation. */
+    private class Disk : AppEntries.HandoffStore {
+        var left = false
+        override fun load() = left
+        override fun save(left: Boolean) {
+            this.left = left
+        }
+    }
+
+    private fun leaveForAHandOff(entries: AppEntries) {
+        entries.activityStarted(main = true)
+        entries.take()
+        entries.mainResumed()
+        entries.expectReturn()
+        entries.mainPaused()
+        entries.activityStopped(changingConfigurations = false)
+    }
+
+    @Test fun E_9_aHandOffReturnAfterTheProcessEndedIsMarkedOnce() {
+        val disk = Disk()
+        leaveForAHandOff(AppEntries({ now }, disk))
+        assertEquals(true, disk.left)
+        // The process ends during the hand-off; Android restores the task in a new process.
+        val restored = AppEntries({ now }, disk)
+        restored.activityStarted(main = true)
+        assertEquals(AppEntries.Entry(handoff = true, fromOtherActivity = false), restored.take(restoredActivity = true))
+        assertEquals(false, disk.left, "consumed")
+        restored.mainResumed()
+        restored.mainPaused()
+        restored.activityStopped(changingConfigurations = false)
+        restored.activityStarted(main = true)
+        assertEquals(AppEntries.Entry(handoff = false, fromOtherActivity = false), restored.take(restoredActivity = true),
+            "a later ordinary return is evaluated normally")
+    }
+
+    @Test fun E_2_aFreshLaunchAfterAnUnreturnedHandOffIsOrdinaryAndConsumesTheMark() {
+        val disk = Disk()
+        leaveForAHandOff(AppEntries({ now }, disk))
+        val fresh = AppEntries({ now }, disk)
+        fresh.activityStarted(main = true)
+        assertEquals(AppEntries.Entry(handoff = false, fromOtherActivity = false), fresh.take(restoredActivity = false))
+        assertEquals(false, disk.left)
+    }
+
+    @Test fun E_9_aHandOffWithinAProcessClearsItsPersistedMarkOnReturn() {
+        val disk = Disk()
+        val entries = AppEntries({ now }, disk)
+        leaveForAHandOff(entries)
+        entries.activityStarted(main = true)
+        assertEquals(true, entries.take()?.handoff)
+        assertEquals(false, disk.left)
+    }
+
+    @Test fun E_2_aFailedHandOffStartClearsItsMarkForTheImmediateReturn() {
+        val disk = Disk()
+        val entries = AppEntries({ now }, disk)
+        entries.activityStarted(main = true)
+        entries.take()
+        entries.mainResumed()
+        kotlin.test.assertFailsWith<IllegalStateException> { entries.handOff { throw IllegalStateException("no app for the intent") } }
+        // Home within a second of the failure, then back.
+        now += 500
+        entries.mainPaused()
+        entries.activityStopped(changingConfigurations = false)
+        assertEquals(false, disk.left)
+        entries.activityStarted(main = true)
+        assertEquals(AppEntries.Entry(handoff = false, fromOtherActivity = false), entries.take())
+    }
+
+    @Test fun E_9_aSuccessfulHandOffStartKeepsItsMark() {
+        val entries = AppEntries({ now })
+        entries.activityStarted(main = true)
+        entries.take()
+        entries.mainResumed()
+        var started = false
+        entries.handOff { started = true }
+        assertEquals(true, started)
+        entries.mainPaused()
+        entries.activityStopped(changingConfigurations = false)
+        entries.activityStarted(main = true)
+        assertEquals(true, entries.take()?.handoff)
     }
 
     @Test fun E_11_twoForegroundSignalsForOneTransitionAreOneEntry() {

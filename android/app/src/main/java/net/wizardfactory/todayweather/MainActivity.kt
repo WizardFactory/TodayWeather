@@ -5,6 +5,10 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.Modifier
@@ -79,6 +83,7 @@ import java.util.Calendar
 import java.util.GregorianCalendar
 import kotlin.random.Random
 import net.wizardfactory.todayweather.ads.AppOpenAds
+import net.wizardfactory.todayweather.ads.AppOpenResume
 import net.wizardfactory.todayweather.ads.AppOpenStore
 import net.wizardfactory.todayweather.core.domain.ads.AppOpenEntries
 import net.wizardfactory.todayweather.core.domain.ads.AppOpenPolicy
@@ -163,6 +168,8 @@ class MainActivity : ComponentActivity() {
     private var resumedBefore = false
     /** The intent of this entry for App Open's routing (E-8): the launch intent or the latest new one, until resumed. */
     private var entryIntent: Intent? = null
+    /** This activity was restored from saved state, as Android restores a task after its process ended (E-9). */
+    private var restoredFromState = false
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(AppLocale.wrap(newBase))
@@ -180,6 +187,7 @@ class MainActivity : ComponentActivity() {
             app.entryIntents.submit(intent)
             entryIntent = intent
         }
+        restoredFromState = savedInstanceState != null
         val session = opened.session
         nativeAds = NativeForecastAds(this, BuildConfig.NATIVE_AD_UNIT, app.analytics::track)
         interstitial = ForecastInterstitial(this, BuildConfig.INTERSTITIAL_AD_UNIT, app.analytics::track) {
@@ -286,7 +294,7 @@ class MainActivity : ComponentActivity() {
                         // No confirmation: the star saves at once and says so (#3180).
                         if (opened.addPreview()) Toast.makeText(this, R.string.link_added_favorite, Toast.LENGTH_SHORT).show()
                     },
-                    share = weatherShare::share)
+                    share = weatherShare::share, onInteraction = ::interacted)
             }
         }
     }
@@ -311,9 +319,7 @@ class MainActivity : ComponentActivity() {
         WidgetAccess.mainAppOpened(this)
         // Cordova's `resume`: each return to the foreground reloads the selected place if the gate allows; the return
         // from an App Open ad resumes the entry already reloaded (PR-3).
-        val fromAppOpen = opened.appOpenReturn
-        opened.appOpenReturn = false
-        if (resumedBefore && !fromAppOpen) opened.session.reload(WeatherSession.Sender.RESUME)
+        if (opened.appOpenResume.reloadOnResume(resumedBefore)) opened.session.reload(WeatherSession.Sender.RESUME)
         resumedBefore = true
         app.foreground.resumed = true
         enterAppOpen()
@@ -325,7 +331,8 @@ class MainActivity : ComponentActivity() {
      */
     private fun enterAppOpen() {
         opened.appOpen.attach { ad, events -> ad.show(this, events) }
-        val entry = app.appEntries.take()
+        val entry = app.appEntries.take(restoredActivity = restoredFromState)
+        restoredFromState = false
         val route = appOpenRoute(entryIntent)
         entryIntent = null
         app.appEntries.mainResumed()
@@ -335,27 +342,34 @@ class MainActivity : ComponentActivity() {
         opened.appOpen.entry(AppOpenEntries.isOpportunity(signal))
     }
 
-    /** A touch is the user's: a cold launch's App Open window ends and a banner held for App Open returns (PR-4). */
+    /** A touch is the user's, as is a tab selected or a scroll by any input ([AppContent]'s `onInteraction`). */
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
-            opened.appOpen.endColdWindow()
-            opened.ads.releaseFullScreenHold()
-        }
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) interacted()
         return super.dispatchTouchEvent(ev)
+    }
+
+    /** A deliberate interaction: a cold launch's App Open window ends and a banner held for App Open returns (PR-4). */
+    private fun interacted() {
+        opened.appOpen.endColdWindow()
+        opened.ads.releaseFullScreenHold()
     }
 
     /** Every activity this one starts (hand-offs, shares, settings, ads) marks its return as no App Open entry (E-9). */
     @Suppress("OVERRIDE_DEPRECATION", "DEPRECATION")
     override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) {
-        app.appEntries.expectReturn()
-        super.startActivityForResult(intent, requestCode, options)
+        // A start that fails (no app for the intent) clears the mark, so the next real return still counts (E-2).
+        app.appEntries.handOff { super.startActivityForResult(intent, requestCode, options) }
     }
 
     @Suppress("OVERRIDE_DEPRECATION", "DEPRECATION")
     override fun startIntentSenderForResult(intent: IntentSender, requestCode: Int, fillInIntent: Intent?, flagsMask: Int, flagsValues: Int,
         extraFlags: Int, options: Bundle?) {
-        app.appEntries.expectReturn()
-        super.startIntentSenderForResult(intent, requestCode, fillInIntent, flagsMask, flagsValues, extraFlags, options)
+        try {
+            app.appEntries.handOff { super.startIntentSenderForResult(intent, requestCode, fillInIntent, flagsMask, flagsValues, extraFlags, options) }
+        } catch (e: IntentSender.SendIntentException) {
+            app.appEntries.cancelReturn()
+            throw e
+        }
     }
 
     override fun onPause() {
@@ -450,6 +464,8 @@ fun AppContent(
     onAddPreview: () -> Unit = {},
     /** The share button with the tab shared from and its pollutant; null: [host]'s. */
     share: ((WeatherView, String?) -> Unit)? = null,
+    /** A deliberate weather interaction: a tab selected or a scroll, by any input (PR-4, #3258). */
+    onInteraction: () -> Unit = {},
 ) {
     val theme = Theme.of(state.settings.theme)
     val forecastCharts = remember { ForecastCharts() }
@@ -624,6 +640,7 @@ fun AppContent(
         LocalForecastChartImages provides forecastImages,
         LocalPreparedCharts provides preparedCharts,
     ) {
+        DeliberateInteractions(onInteraction) {
         TodayWeatherShell(
             ShellState(
                 theme = theme,
@@ -689,6 +706,8 @@ fun AppContent(
             },
             // `doTabForecast`: with no enabled place a weather or Air tab asks how to start instead.
             onTabTap = { tab ->
+                // Any selection of a tab, by touch, keyboard or accessibility, is the user's (PR-4).
+                onInteraction()
                 val none = tab != Tab.LOCATIONS && PlaceIndex.enabledCount(state.places.map { it.disable }) == 0
                 if (none) session.openStartPopup()
                 none || (forecastRead && tabContentVisible && tab != navigation.selected &&
@@ -809,6 +828,7 @@ fun AppContent(
                 } ?: TabContent()
             }
         }
+        }
     }
 }
 
@@ -927,14 +947,14 @@ class OpenedModel(app: Application) : AndroidViewModel(app) {
         setupDone = { twApp.appState.current()?.startShows == false },
     )
 
-    /** The next resume returns from an App Open ad: the weather resumes once, as at the entry (PR-3). */
-    var appOpenReturn = false
+    /** The activity's resume reload around App Open: the weather resumes once per entry (PR-3). */
+    val appOpenResume = AppOpenResume()
 
-    /** App Open follows consent (no privacy form open), the finished policy and `tw_banner_enabled` (RC-8, RC-15, AO-7). */
-    fun refreshAppOpen() {
-        val config = adConfig.policy.value
-        appOpen.setAllowed(consent.nativeAllowed && config.ready && config.policy.enabled)
-    }
+    /**
+     * App Open follows consent (no privacy form open), the finished policy and the latest valid `tw_banner_enabled`, also
+     * from a fetch activated after the timeout (RC-8, RC-13, RC-15, AO-7).
+     */
+    fun refreshAppOpen() = appOpen.setAllowed(adConfig.appOpenAllowed(consent.nativeAllowed))
 
     /** The settings pages' changes; a unit change posts the push list again in the app's scope (`Push.updateUnits`). */
     val settings = SettingsActions(twApp.appState, session) { twApp.appScope.launch(Dispatchers.IO) { twApp.push.updateUnits() } }
@@ -949,16 +969,15 @@ class OpenedModel(app: Application) : AndroidViewModel(app) {
             // PR-4: the banner hides with the reservation and returns at the next deliberate interaction.
             override fun presenting() {
                 ads.holdForFullScreen()
-                appOpenReturn = true
+                appOpenResume.presenting()
             }
             override fun ended(failed: Boolean) {
-                if (!failed) return
-                ads.releaseFullScreenHold()
-                appOpenReturn = false
+                appOpenResume.ended(failed)
+                if (failed) ads.releaseFullScreenHold()
             }
             override fun clickedThrough() = twApp.appEntries.expectReturn(leaving = true)
         }
-        viewModelScope.launch { combine(consent.allowed, adConfig.policy, adConfig.appOpen) { _, _, _ -> }.collect { refreshAppOpen() } }
+        viewModelScope.launch { combine(consent.allowed, adConfig.policy, adConfig.appOpen, adConfig.allAds) { _, _, _, _ -> }.collect { refreshAppOpen() } }
         // `todayweather://N`: the place is selected and loads (`branchInit`, `reloadEvent 'deeplink'`), once the start page has closed.
         // An index from outside names saved places only: one past them is no place, never the unsaved one (CODEX-3190-3).
         viewModelScope.launch { twApp.entryLinks.deliver(twApp.appState.state, ready = { !it.startShows }) { session.openPlace(savedOnly(it)) } }
@@ -1016,4 +1035,22 @@ internal fun languages(): List<String> = LocaleListCompat.getAdjustedDefault().t
 interface AlertIntro {
     fun due(): Boolean
     fun answer(enable: Boolean)
+}
+
+/**
+ * Reports the user's scrolls inside [content] to [onInteraction] (PR-4, #3258): touch, mouse, keyboard and accessibility
+ * scrolls all reach the scrollables' nested scroll as user input, while no touch need reach the activity.
+ */
+@Composable
+fun DeliberateInteractions(onInteraction: () -> Unit, content: @Composable () -> Unit) {
+    val report by rememberUpdatedState(onInteraction)
+    val connection = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && available != Offset.Zero) report()
+                return Offset.Zero
+            }
+        }
+    }
+    Box(Modifier.nestedScroll(connection), propagateMinConstraints = true) { content() }
 }

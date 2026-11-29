@@ -81,7 +81,7 @@ open class TodayWeatherApp : Application() {
     open fun appOpenRequest(): AppOpenRequest = adMobAppOpenRequest(this, BuildConfig.APP_OPEN_AD_UNIT)
 
     /** Process-level entries of App Open (#3258): every activity of the process reports to it from [onCreate]. */
-    val appEntries = AppEntries(SystemClock::elapsedRealtime)
+    val appEntries = AppEntries(SystemClock::elapsedRealtime, AppEntries.preferencesStore { getSharedPreferences(AppEntries.FILE, MODE_PRIVATE) })
 
     /** Remote Config of the banner policy; none without the Firebase configuration. */
     open fun remoteConfigSource(): RemoteConfigSource? =

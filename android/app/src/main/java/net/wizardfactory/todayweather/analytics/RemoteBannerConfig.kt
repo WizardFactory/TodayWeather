@@ -83,18 +83,25 @@ class RemoteBannerConfig(private val source: RemoteConfigSource?, private val sc
     val appOpen: StateFlow<AppOpenSettings> = appOpenState.asStateFlow()
 
     /**
-     * The activated App Open values now (RC-11): read again at every opportunity, so a fetch activated in the running
-     * process applies to the next one. Without Firebase the defaults; an unreadable source keeps the last values.
+     * The activated App Open values now (RC-11): every activation callback applies them, including a fetch that answers
+     * after the timeout, so the next opportunity reads them without touching Firebase's cache (whose `getAll` can wait
+     * on the main thread before Firebase has initialized). Before any activation, and without Firebase, the defaults.
      */
-    fun appOpenSettings(): AppOpenSettings {
-        val source = source ?: return AppOpenSettings.DEFAULT
-        val values = try {
-            source.values()
-        } catch (_: Exception) {
-            return appOpenState.value
-        }
-        return AppOpenPolicy.parse(values).also { appOpenState.value = it }
-    }
+    fun appOpenSettings(): AppOpenSettings = appOpenState.value
+
+    private val allAdsState = MutableStateFlow(BannerPolicy.DEFAULT.enabled)
+
+    /**
+     * `tw_banner_enabled` of the latest valid pair (RC-8, RC-13), also from a fetch activated after the timeout: App
+     * Open follows it, while the other formats keep the policy finished at the deadline.
+     */
+    val allAds: StateFlow<Boolean> = allAdsState.asStateFlow()
+
+    /**
+     * App Open's gate besides its own switch: consent permits requests ([consent], no privacy form open), the policy
+     * is final and the all-ads switch is on. `tw_banner_delay_seconds` does not apply (RC-12).
+     */
+    fun appOpenAllowed(consent: Boolean): Boolean = consent && state.value.ready && allAds.value
 
     fun load() {
         if (started) return
@@ -125,8 +132,9 @@ class RemoteBannerConfig(private val source: RemoteConfigSource?, private val sc
                                 // The finished policy and switches stay; only the next draws use the activated chance
                                 // and App Open its activated values.
                                 if (fetched) {
-                                    interstitialChance = interstitialChance(source.values()[INTERSTITIAL_CHANCE])
-                                    appOpenSettings()
+                                    val values = source.values()
+                                    interstitialChance = interstitialChance(values[INTERSTITIAL_CHANCE])
+                                    applyAppOpen(values)
                                 }
                                 return@fetchAndActivate
                             }
@@ -152,14 +160,19 @@ class RemoteBannerConfig(private val source: RemoteConfigSource?, private val sc
             appBannerEnabled = values[APP_BANNER_ENABLED] == "true",
         )
         interstitialChance = interstitialChance(values[INTERSTITIAL_CHANCE])
-        // App Open's keys fall back one by one and never invalidate the banner pair (RC-7).
-        appOpenState.value = AppOpenPolicy.parse(values)
+        applyAppOpen(values)
         val policy = RemoteBannerPolicy.parse(values)
         if (policy == null) {
             Log.i(TAG, "remote_config invalid_values")
             return
         }
         state.value = state.value.copy(policy = policy)
+    }
+
+    /** App Open's keys fall back one by one and never invalidate the banner pair (RC-7); a valid pair sets [allAds]. */
+    private fun applyAppOpen(values: Map<String, String>) {
+        appOpenState.value = AppOpenPolicy.parse(values)
+        RemoteBannerPolicy.parse(values)?.let { allAdsState.value = it.enabled }
     }
 
     private fun fail() = finish("bridge_or_fetch_failed")
