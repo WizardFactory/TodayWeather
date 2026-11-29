@@ -50,10 +50,10 @@ Every PR targets `master`. Merge a PR's moved base into its branch before pushin
 | PR-0 | T0 (#3257) | Shared contract | — | `specs/issue-3246.md`, this plan, the layout study |
 | PR-A1 | A1 (#3258) | Android App Open behind its switch | PR-0 | `android/core-domain/.../ads/` (new policy), `android/app/.../ads/` (new coordinator), `analytics/RemoteBannerConfig.kt`, `MainActivity.kt` entry wiring, `app/build.gradle.kts` unit, tests |
 | PR-A2 | A2 (#3259) | Android bottom layout | PR-0 | `ui/shell/Shell.kt` (menu, strip, inset ownership), `ads/TwAds.kt`, `ads/AdMobBanner.kt`, `MainActivity.kt` banner slot, tests |
-| PR-A3 | A3 (#3262) | Android retirement | PR-A1, PR-A2 | Remove `NativeForecastAds`, `NativeInventory`, `ForecastVisits`, `ForecastInterstitial` and tests; release validation; baseline profiles; docs |
+| PR-A3 | A3 (#3262) | Android retirement | PR-A1, PR-A2 | Remove `NativeForecastAds`, `NativeInventory`, `ForecastInterstitial`, the tab-visit tracking in `ForecastVisits` (its cap store stays, used by App Open) and tests; release validation; baseline profiles; docs |
 | PR-I1 | I1 (#3260) | iOS App Open behind its switch | PR-0 | `ios/Core/Sources/TWDomain/Ads/` (new policy), `ios/TodayWeather/Ads/` (coordinator, `Monetization`, `FirebaseBridges`, `AdsSettings`), `Shell/ShellView.swift` + `AppScenes.swift` entry routing, `Support/*`, tests |
 | PR-I2 | I2 (#3261) | iOS bottom layout | PR-0 | `Shell/ShellView.swift` (`ShellFrame`, `TabBar`), `Ads/AdMobBanner.swift`, `TwAds.swift`, tests |
-| PR-I3 | I3 (#3263) | iOS retirement | PR-I1, PR-I2 | Remove `ForecastNativeAds`, `ForecastCreativeHost`, `ForecastInterstitial`, `ForecastAdVisits`, `NativeAdVisit`, page slots and tests; release validation; docs |
+| PR-I3 | I3 (#3263) | iOS retirement | PR-I1, PR-I2 | Remove `ForecastNativeAds`, `ForecastCreativeHost`, `ForecastInterstitial`, the tab-visit tracking in `ForecastAdVisits` (its cap store stays, used by App Open), `NativeAdVisit`, page slots and tests; release validation; docs |
 
 P1 and P2 of a platform are independent in behaviour but share `MainActivity`/`ShellView`; they may be built in parallel and merge in either order, the second rebasing on the first. Ops tasks O1–O4 are human-owned and outside PRs; their checklist is in the #3246 body. Issue tracker: [#3246 sub-issues](https://github.com/WizardFactory/TodayWeather/issues/3246) own task status; this plan owns the decomposition.
 
@@ -66,7 +66,7 @@ P1 and P2 of a platform are independent in behaviour but share `MainActivity`/`S
 ### A1 / I1 · App Open behind `tw_app_open_enabled` (one per platform)
 
 - **Outcome.** With the switch on, S3–S7 and S10 hold; with it off (default) the build behaves exactly as before. Existing formats untouched.
-- **Domain (pure, test-first).** `AppOpenPolicy`: parse chance/cap/switch per T0 cases; draw with an injected random source; allowance keyed by local calendar day with an injected clock; reservation before present, consumption on impression, release on presentation error. Persisted allowance store survives restart. Read the activated values at each eligible entry, so a fetched change applies to the next opportunity without a new binary.
+- **Domain (pure, test-first).** `AppOpenPolicy`: parse chance/cap/switch per the spec's RC cases; draw with an injected random source; evaluate opportunities in the spec's order. The allowance generalizes the existing cap store (D8: iOS `ForecastAdVisits`, Android `ForecastVisits`) from one display to the cap: durable charge at reservation, refund on a presentation error before an impression, charge of a later impression date, earlier dates skipped (spec AL cases). The interstitial keeps cap 1 through the same store until retirement. Read the activated values at each eligible entry, so a fetched change applies to the next opportunity without a new binary.
 - **Coordinator.** Preload when consent and the request policy allow and the switch is on; discard after 4 h; invalidate pending loads and callbacks when eligibility drops; present only on the entering scene/activity before weather interaction; resume the intended destination exactly once; never delay ready weather.
 - **Entry classification.** iOS: one opportunity per app background→foreground transition across scenes (`scenePhase` in `RootView`, `AppScenes`), ignoring inactive/active cycles, extra scenes and ad dismissal. Android: process-level foreground (`ProcessLifecycleOwner` or equivalent) with activity recreation and permission dialogs ignored. Both: skip first-use setup, widget, notification and deep-link entries (existing intent/URL routing).
 - **Banner interplay.** Hide the existing banner while App Open is presented and until the next deliberate weather interaction.
@@ -104,7 +104,8 @@ P1 and P2 of a platform are independent in behaviour but share `MainActivity`/`S
 
 ## Risks and replan triggers
 
-- Revenue gap if a release ships P3 with App Open still off and no banner condition: guarded by D3 and O3.
+- A release with P3 but no banner condition or App Open defaults would serve no ad by default: guarded by D3 and O3.
+- Revenue may fall after the switch; AK accepts this and no rollback is planned for it (D6). Format-level analytics still report the change.
 - Google policy on banner spacing gives no fixed value: confirm the gap on device in O4; adjust the constant in a follow-up commit, not a redesign.
 - iPad multi-scene and Android split-screen widths can make the banner unavailable often; acceptable by the issue (omit when short), but record the share in analytics after release.
 - Two fix-on-fix review rounds on any PR return that PR to design.
