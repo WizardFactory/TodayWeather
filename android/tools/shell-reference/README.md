@@ -4,7 +4,7 @@ The native shell (tab bar, header bar and side menu) is compared with the Cordov
 
 | File | Contents |
 | --- | --- |
-| `<lang>/<theme>-{tabs,header,menu}.png` | The tab bar, the header bar and the open side menu on the Hourly tab of a saved place, at density 2, for `ko-KR` and `en-US` and the light, dark, photo and old themes |
+| `<lang>/<theme>-{tabs,header,menu}.png` | The tab bar, the header bar and the open side menu on the Hourly tab of a saved place, at density 2, for `ko-KR` and `en-US` and the light, dark, photo and old themes. The tab bar captures are kept as captured evidence but no longer compared: the rounded menu replaced the Cordova tab bar (#3259) |
 | `<lang>/<theme>.json` | For each part: its rect, computed colors and font, the tab items and menu rows with their texts and rects, the header title, and where the image was cut from the screen |
 | `provenance.json` | Cordova APK (hash, version, the shell sources inside it with the matching `client/` files and their last commits), the tracked inputs of the generated stylesheet and Ionic, the emulator and the SHA-256 of every reference file |
 | `tolerances.json` | Screenshot tolerance of each comparison, the metric, the reasons and the measured sensitivity (maintained with the tests; a capture keeps it) |
