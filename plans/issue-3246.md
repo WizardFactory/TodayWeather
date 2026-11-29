@@ -63,7 +63,7 @@ P1 and P2 of a platform are independent in behaviour but share `MainActivity`/`S
 
 ### T0 · Shared contract (docs PR)
 
-- **Outcome.** One canonical spec for both platforms: bottom area, App Open entry rules, the Remote Config table (D1, D2), allowance semantics and a numbered case table that both platforms' unit tests implement verbatim (parsing of each key; cap transitions 1→3, 3→1, 0; day boundary; reservation and impression consumption; entry classification).
+- **Outcome.** One canonical spec for both platforms: bottom area, App Open entry rules, the Remote Config table (D1, D2), allowance semantics and a numbered case table that both platforms' unit tests implement verbatim (parsing of each key; cap transitions 1→3, 3→1, 0; day boundary; durable charge at reservation, refund on a presentation error before an impression, charge of a later impression date; entry classification).
 - **Checks.** Link check; the case table covers every Remote Config bullet and every C2/C3 item of the issue. No runtime check.
 - **Allowed.** Docs commit and PR; no code.
 

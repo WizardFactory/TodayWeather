@@ -102,7 +102,7 @@ The allowance follows the daily cap both apps already enforce for the forecast i
 - An opportunity takes its date `d` once, at evaluation. If `d` is earlier than the stored date (clock or time zone moved back), it is skipped. If `d` is later, the count for `d` is 0.
 - The charge is made when presentation is reserved, durably, before the SDK's present call: the count on `d` goes up by one. A presentation error before an impression refunds it.
 - The SDK's impression callback (not the start of presentation) reads the clock again. If its date is later than the stored date (the presentation crossed midnight), that date is charged too: the pair becomes (impression date, 1). An earlier impression date changes nothing.
-- A reservation whose outcome is unknown because the process ended keeps its charge on its own date only; a later date starts at 0.
+- A reservation that ends without any impression callback because the process ended keeps its charge on its own date only; a later date starts at 0. A charge already moved to an impression date stays there.
 - A presentation in progress is also held in memory, so a second opportunity cannot present over it.
 
 The cap compares against charged counts. Impressions are counted separately in analytics (`ad_lifecycle` `impression`); a charge without an impression (AL-10) is possible and intended.
@@ -124,8 +124,9 @@ The cap compares against charged counts. Impressions are counted separately in a
 | AL-8 | Present call | Called once per opportunity, after the charge is persisted; a failed persist means no present call |
 | AL-8a | A second opportunity signal while a presentation is in progress | Ignored: no draw, no present call |
 | AL-9 | Presentation error before an impression | Charge refunded; weather opens directly; no second draw for this entry |
-| AL-10 | The process ends after the reservation, before or after the impression | The charge stays on the reservation date |
-| AL-10a | Cap 1; reservation on A, the process ends, first restart on B | Count on B is 0; the opportunity is evaluated normally |
+| AL-10 | The process ends after the reservation, before any impression callback | The charge stays on the reservation date |
+| AL-10a | Cap 1; reservation on A, the process ends before any impression callback, first restart on B | Count on B is 0; the opportunity is evaluated normally |
+| AL-10b | Cap 1; reservation on A, impression callback on B persisted as (B, 1), the process ends, restart on B | Stored (B, 1); the opportunity is skipped |
 | AL-11 | Two impression callbacks for one presentation | No extra charge |
 | AL-12 | Dismissal, with or without an impression callback | The charge stays; the next opportunity is evaluated normally |
 | AL-13 | Cap 1 for App Open; the interstitial is shown, then an App Open opportunity the same day (both formats present) | App Open is evaluated with its own count 0; the interstitial's record is unchanged |
