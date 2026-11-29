@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -62,7 +63,11 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 import net.wizardfactory.todayweather.languages
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -220,6 +225,24 @@ internal fun rememberWeatherTab(tab: Tab, state: AppState, entries: Map<String, 
     val page = remember(applied, units, texts) {
         ForecastPage(visit, PageUnits(units.temperatureUnit, units.windSpeedUnit, units.pressureUnit, units.distanceUnit,
             units.precipitationUnit, units.airUnit), texts)
+    }
+    if (type == ForecastType.SHORT && record != null) {
+        // Hourly decodes the Daily page's images in the background once it has drawn and the main thread is idle, so
+        // the first Daily entry does not decode them inside its frame (#3249).
+        val pageUnits = PageUnits(units.temperatureUnit, units.windSpeedUnit, units.pressureUnit, units.distanceUnit,
+            units.precipitationUnit, units.airUnit)
+        val fahrenheit = units.temperatureUnit == "F"
+        val view = LocalView.current
+        LaunchedEffect(record, metrics, texts, pageUnits, theme, images) {
+            if (!awaitDrawAndIdle(view)) return@LaunchedEffect
+            withContext(Dispatchers.Default) {
+                // A new place, theme or tab cancels this run: it stops before the next decode (CODEX-3252-3).
+                val paths = runCatching { dailyImagePaths(record, metrics, texts, pageUnits, theme, fahrenheit) }.getOrNull()
+                    ?: return@withContext
+                ensureActive()
+                runCatching { images.prewarm(paths) { isActive } }
+            }
+        }
     }
     val chartPlace = visit.chartPlace
     val content = remember(page, chartPlace, metrics) {
