@@ -1,6 +1,6 @@
 {
   "title": "TodayWeather for Android: native app user manual",
-  "scenario": "TodayWeather 2.0 on Android. Screens are in Korean. All journey screens were captured without ads from live data on 23 November 2026, the menu and usage analytics screens on 24 November 2026; the pull-to-refresh example uses sample Seoul data. Weather values and system dialogs may vary.",
+  "scenario": "TodayWeather 2.0 on Android. Screens are in Korean. The journey screens were captured without ads from live data on 30 November 2026 with the rounded bottom menu (#3259); the alarm screens keep their 23 November 2026 capture (those pages cover the menu); the pull-to-refresh example uses sample Seoul data. Weather values and system dialogs may vary.",
   "steps": [
     {
       "title": "Read the first-launch notice",
@@ -34,7 +34,7 @@
       "title": "Read hourly weather",
       "instruction": "Tap 시간별날씨 (Hourly weather). Read the current temperature and summary, then the hourly sky, precipitation probability and temperature chart. Swipe up to see lower cards.",
       "screenshot": "screenshots/05-hourly.png",
-      "caption": "The clock and Hourly label appear in blue. A short line above the clock also marks the selected tab.",
+      "caption": "The clock and Hourly label appear in blue on the filled pill that marks the selected tab in the rounded menu.",
       "expected": "The blue chart shows forecast temperatures; the gray comparison shows yesterday where available."
     },
     {
@@ -118,7 +118,7 @@
       "title": "Open saved places",
       "instruction": "Tap 즐겨찾기 (Favorites) to see saved places. Tap the search field to add another place.",
       "screenshot": "screenshots/16-places.png",
-      "caption": "The blue star, Favorites label and line above the star mark the selected tab.",
+      "caption": "The blue star and Favorites label on the filled pill mark the selected tab.",
       "expected": "The list shows the available locations and their alarm buttons."
     },
     {
@@ -126,14 +126,14 @@
       "instruction": "Enter 부산 (Busan). Review the result name and address before choosing it. If the keyboard is open, the first tap may only dismiss it; tap the result again to select.",
       "screenshot": "screenshots/17-place-search.png",
       "caption": "Search results for Busan.",
-      "expected": "Choosing a result adds the place and opens its weather. Duplicate places are not added again."
+      "expected": "Choosing a result opens its weather without saving it; a star stands in the bell’s position. Duplicate places are not added again."
     },
     {
-      "title": "Check the newly added place",
-      "instruction": "Confirm the new place name in the weather header.",
+      "title": "Save the new place",
+      "instruction": "Confirm the place name in the weather header, then tap the star (☆) beside the share button to save it.",
       "screenshot": "screenshots/18-busan.png",
-      "caption": "Weather after selecting Busan from search.",
-      "expected": "The saved-place list gains Busan and weather loads for its coordinates."
+      "caption": "Busan saved from the search: 즐겨찾기에 추가했습니다 (Added to favorites).",
+      "expected": "The star becomes the alarm bell, the saved-place list gains Busan and weather loads for its coordinates."
     },
     {
       "title": "Switch between saved places",
@@ -144,9 +144,9 @@
     },
     {
       "title": "Add an overseas place",
-      "instruction": "Return to 즐겨찾기 (Favorites), enter London, and select the matching search prediction. Check its country/address before choosing.",
+      "instruction": "Return to 즐겨찾기 (Favorites), enter London, and select the matching search prediction. Check its country/address before choosing, then tap the star to save it.",
       "screenshot": "screenshots/20-london.png",
-      "caption": "Weather for the selected London result.",
+      "caption": "Weather for the selected London result, saved with the star.",
       "expected": "The app loads overseas weather. Forecast sources and available details can differ from Korea."
     },
     {
