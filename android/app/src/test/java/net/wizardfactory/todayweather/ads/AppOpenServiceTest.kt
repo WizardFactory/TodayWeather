@@ -239,13 +239,14 @@ class AppOpenServiceTest {
         twAds.place(328, 328, covered = false)
         runCurrent()
         twAds.onSdkReady()
-        banner.created.last()()
         owner.service.sdkReady()
         owner.warm()
         owner.service.entry(owner.presenter, opportunity = true, cold = false)
         assertEquals(1, owner.presenter.shown.size, "App Open shows at the first return, at once")
         assertFalse(twAds.shown.value, "the banner waits its 60 s")
+        assertTrue(banner.created.isEmpty(), "and is requested only into its strip after them (#3259)")
         advanceTimeBy(60_001)
+        banner.created.last()()
         assertTrue(twAds.shown.value)
     }
 
