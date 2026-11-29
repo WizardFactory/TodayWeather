@@ -25,7 +25,7 @@ Planning choices (recommended defaults; AK may override before the affected task
 | D5 | Banner position | Below the rounded menu at the bottom of the app, separated by a non-interactive gap (AK, 2026-11-29). The reference video's banner-above-menu layout is the placement Google discourages. | P2, spec BA-1 |
 | D6 | Revenue after the switch | No rollback because revenue drops (AK, 2026-11-29). Retirement stays in the same release as planned. | P3, risks |
 | D7 | First App Open | No warm-up: the first eligible entry after first-use setup draws. Only the setup itself is excluded (spec E-7). | P1 |
-| D8 | Daily allowance | Apply the existing interstitial cap rules (iOS `ForecastAdVisits`, Android `ForecastVisits`) generalized to N charges in a separate allowance type with its own record (Android `core-domain` `DailyAllowance`, #3258), so the formats never share an allowance (spec AL-13). The interstitial store stays unchanged until retirement removes it. | P1, P3 |
+| D8 | Daily allowance | Generalize the existing interstitial cap store rules (iOS `ForecastAdVisits`, Android `ForecastVisits`) from one display to N charges; App Open uses its own record beside the interstitial's, so the formats never share an allowance (spec AL-13). Android (#3258) implements the generalized rules in a separate type with its own record (`core-domain` `DailyAllowance`) and leaves `ForecastVisits` unchanged until A3 removes it. iOS keeps generalizing its cap store (PR-I3 keeps it) unless #3260 decides otherwise. | P1, P3 |
 | D4 | App Open unit in release validation | Optional at runtime (absent or malformed: App Open off, like the banner unit in #3211), required by the release checks once O1 has created the unit. | P1, P3, O2 |
 
 ## User scenarios
