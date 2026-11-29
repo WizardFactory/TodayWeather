@@ -19,7 +19,8 @@ emulator_guard
 OUT=${1:?pass an evidence directory}
 shift
 # EntryIntentTest holds the migration, as tools/upgrade/run-upgrade-test.sh runs it after the Cordova upgrade.
-[ $# -gt 0 ] || set -- CoreOnDeviceTest PullRefreshDeviceTest ForecastInterstitialDeviceTest EntryIntentTest:migration=hold
+# AppOpenDeviceTest replaces App Open's SDK boundary with its offline fixture (#3258).
+[ $# -gt 0 ] || set -- CoreOnDeviceTest PullRefreshDeviceTest ForecastInterstitialDeviceTest EntryIntentTest:migration=hold AppOpenDeviceTest:appOpen=fixture
 APP=$HERE/../../app/build/outputs/apk
 SOURCES=$HERE/../../app/src/androidTest/java/net/wizardfactory/todayweather
 trap offline_cleanup EXIT

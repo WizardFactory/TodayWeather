@@ -88,8 +88,16 @@ class TestTodayWeatherApp : TodayWeatherApp() {
         BuildConfig.WEATHER_PHOTOS_URL else ""
     override fun deviceRegion() = TestRunner.args.getString("analyticsRegion") ?: super.deviceRegion()
 
-    /** `adFormats` `banner`, `native` or `off` (#3211): fixed Remote Config values instead of Firebase's. */
-    override fun remoteConfigSource() = TestRunner.args.getString("adFormats")?.let(::FixedRemoteConfig) ?: super.remoteConfigSource()
+    /**
+     * `adFormats` `banner`, `native`, `appopen` or `off` (#3211, #3258): fixed Remote Config values instead of Firebase's;
+     * `appOpen` `fixture` uses the `appopen` values.
+     */
+    override fun remoteConfigSource() = (TestRunner.args.getString("adFormats") ?: "appopen".takeIf { appOpenFixture() })
+        ?.let(::FixedRemoteConfig) ?: super.remoteConfigSource()
+
+    /** `appOpen` `fixture` (#3258): App Open ads come from [FixtureAppOpen]; otherwise Google's, recorded by [AppOpenRecorder]. */
+    override fun appOpenRequest(): net.wizardfactory.todayweather.ads.AppOpenRequest =
+        if (appOpenFixture()) FixtureAppOpen.request else AppOpenRecorder.wrap(super.appOpenRequest())
     // Manual and store captures read live data but never send analytics.
     override fun analyticsSdk() = (if (TestRunner.args.getString("manual") == "true") SilentAnalyticsSdk else super.analyticsSdk())
         .also { analyticsSdkInUse = it }
@@ -102,7 +110,7 @@ class TestTodayWeatherApp : TodayWeatherApp() {
     override fun startAnalytics() {}
     fun startAnalyticsWithArguments() = analytics.start()
     // An ad-free capture (manual and store screenshots, #3122): no consent request, no SDK start, no ads.
-    override fun adsPlatform() = if (adsOff()) NoAdsPlatform else super.adsPlatform()
+    override fun adsPlatform() = if (adsOff()) NoAdsPlatform else if (appOpenFixture()) GrantedAdsPlatform else super.adsPlatform()
     override fun tokenSource() = TokenSource { TestRunner.args.getString("token") }
     override fun pushTransport() = net.wizardfactory.todayweather.core.data.PushTransport {
         sent += it
@@ -162,17 +170,21 @@ fun PushRequest.records(): List<JsonElement> = (body as kotlinx.serialization.js
 
 /**
  * Remote Config answering with fixed format switches (#3211), so a device run can show each format without changing
- * the Firebase console: `banner` (anchored banner only), `native` (native card only), `off` (`tw_banner_enabled`
- * false, every format off).
+ * the Firebase console: `banner` (anchored banner only), `native` (native card only), `appopen` (App Open at chance 100
+ * and the anchored banner, #3258), `off` (`tw_banner_enabled` false, every format off).
  */
 class FixedRemoteConfig(mode: String) : net.wizardfactory.todayweather.analytics.RemoteConfigSource {
     private val values = mapOf(
         "tw_banner_enabled" to (mode != "off").toString(),
         "tw_banner_delay_seconds" to "0",
         "tw_app_banner_enabled" to (mode != "native").toString(),
-        "tw_native_enabled" to (mode != "banner").toString(),
+        "tw_native_enabled" to (mode !in setOf("banner", "appopen")).toString(),
         // All off: every format switch stays on, so only tw_banner_enabled can stop them.
         "tw_interstitial_enabled" to (mode == "off").toString(),
+        // `appopen` (#3258): App Open on every eligible entry, with a cap no test run reaches, and the anchored banner.
+        "tw_app_open_enabled" to (mode in setOf("appopen", "off")).toString(),
+        "tw_app_open_chance" to "100",
+        "tw_app_open_daily_cap" to "99999999999",
     )
 
     override fun setDefaults(defaults: Map<String, Any>, done: (Boolean) -> Unit) = done(true)
@@ -180,4 +192,75 @@ class FixedRemoteConfig(mode: String) : net.wizardfactory.todayweather.analytics
     override fun loadActivated(done: (Boolean) -> Unit) = done(true)
     override fun fetchAndActivate(done: (Boolean) -> Unit) = done(true)
     override fun values() = values
+}
+
+/** `appOpen` `fixture` (#3258): the offline App Open device test. */
+fun appOpenFixture(): Boolean = TestRunner.args.getString("appOpen") == "fixture"
+
+/**
+ * The ads platform of the offline App Open test: consent is not required and the Ads SDK counts as started without
+ * contacting Google, so App Open's gates open on an offline emulator. Only the test APK has it.
+ */
+object GrantedAdsPlatform : net.wizardfactory.todayweather.ads.AdsPlatform {
+    override fun canRequestAds() = true
+    override fun requestConsentUpdate(activity: android.app.Activity, onUpdated: () -> Unit, onFailed: (String) -> Unit) = onUpdated()
+    override fun consentFormRequired() = false
+    override fun loadConsentForm(onLoaded: (net.wizardfactory.todayweather.ads.ConsentFormHandle) -> Unit, onFailed: () -> Unit) = onFailed()
+    override fun startSdk(onReady: () -> Unit) = onReady()
+    override fun privacyOptionsRequired() = false
+    override fun showPrivacyOptionsForm(activity: android.app.Activity, onDone: (Boolean) -> Unit) = onDone(false)
+}
+
+/**
+ * App Open's SDK boundary in the offline device test: every load answers at once, and a presentation starts a plain
+ * full-screen activity of this process (`ComponentActivity`, declared for debug builds by the Compose test manifest)
+ * over the app, as the SDK starts its `AdActivity`, then reports the SDK's show and impression callbacks. The test closes
+ * it ([dismiss]), as the user closes an ad.
+ */
+object FixtureAppOpen {
+    @Volatile var loads = 0
+    @Volatile var presentations = 0
+    @Volatile private var events: net.wizardfactory.todayweather.ads.AppOpenEvents? = null
+
+    val request = net.wizardfactory.todayweather.ads.AppOpenRequest { onLoaded, _ ->
+        loads++
+        onLoaded(net.wizardfactory.todayweather.ads.ReadyAppOpenAd { activity, shown ->
+            presentations++
+            events = shown
+            activity.startActivity(Intent(activity, androidx.activity.ComponentActivity::class.java))
+            shown.showed()
+            shown.impression()
+        })
+    }
+
+    /** Closes the presented ad (on the main thread): its activity finishes and the SDK reports the dismissal. */
+    fun dismiss(adActivity: android.app.Activity) {
+        adActivity.finish()
+        events?.dismissed()
+        events = null
+    }
+}
+
+/** The SDK callbacks of Google's App Open ads in an online device run, in order (#3258). */
+object AppOpenRecorder {
+    val callbacks: MutableList<String> = java.util.Collections.synchronizedList(mutableListOf())
+
+    fun wrap(request: net.wizardfactory.todayweather.ads.AppOpenRequest) = net.wizardfactory.todayweather.ads.AppOpenRequest { onLoaded, onFailed ->
+        callbacks += "request"
+        request.load(onLoaded = { ad ->
+            callbacks += "loaded"
+            onLoaded(net.wizardfactory.todayweather.ads.ReadyAppOpenAd { activity, events ->
+                ad.show(activity, object : net.wizardfactory.todayweather.ads.AppOpenEvents {
+                    override fun showed() { callbacks += "showed"; events.showed() }
+                    override fun impression() { callbacks += "impression"; events.impression() }
+                    override fun clicked() { callbacks += "clicked"; events.clicked() }
+                    override fun dismissed() { callbacks += "dismissed"; events.dismissed() }
+                    override fun failedToShow() { callbacks += "failedToShow"; events.failedToShow() }
+                })
+            })
+        }, onFailed = { code ->
+            callbacks += "failed $code"
+            onFailed(code)
+        })
+    }
 }
