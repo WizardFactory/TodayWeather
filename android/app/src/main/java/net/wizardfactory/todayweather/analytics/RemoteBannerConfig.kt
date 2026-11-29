@@ -10,6 +10,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import net.wizardfactory.todayweather.core.domain.ads.AppOpenPolicy
+import net.wizardfactory.todayweather.core.domain.ads.AppOpenSettings
 import net.wizardfactory.todayweather.core.domain.ads.BannerPolicy
 import net.wizardfactory.todayweather.core.domain.ads.RemoteBannerPolicy
 
@@ -71,6 +73,29 @@ class RemoteBannerConfig(private val source: RemoteConfigSource?, private val sc
     var interstitialChance: Int = DEFAULT_INTERSTITIAL_CHANCE
         private set
 
+    private val appOpenState = MutableStateFlow(AppOpenSettings.DEFAULT)
+
+    /**
+     * The App Open values (#3258) as last read: `tw_app_open_enabled`, `tw_app_open_chance`, `tw_app_open_daily_cap`.
+     * Like the interstitial chance it is not part of [State], so a change never restarts the other formats, and an
+     * activation after the timeout still updates it; the switch's collectors request or discard App Open with it.
+     */
+    val appOpen: StateFlow<AppOpenSettings> = appOpenState.asStateFlow()
+
+    /**
+     * The activated App Open values now (RC-11): read again at every opportunity, so a fetch activated in the running
+     * process applies to the next one. Without Firebase the defaults; an unreadable source keeps the last values.
+     */
+    fun appOpenSettings(): AppOpenSettings {
+        val source = source ?: return AppOpenSettings.DEFAULT
+        val values = try {
+            source.values()
+        } catch (_: Exception) {
+            return appOpenState.value
+        }
+        return AppOpenPolicy.parse(values).also { appOpenState.value = it }
+    }
+
     fun load() {
         if (started) return
         started = true
@@ -84,7 +109,7 @@ class RemoteBannerConfig(private val source: RemoteConfigSource?, private val sc
         }
         try {
             source.setDefaults(RemoteBannerPolicy.DEFAULTS + mapOf(NATIVE_ENABLED to true, INTERSTITIAL_ENABLED to true,
-                APP_BANNER_ENABLED to false, INTERSTITIAL_CHANCE to DEFAULT_INTERSTITIAL_CHANCE)) { ok ->
+                APP_BANNER_ENABLED to false, INTERSTITIAL_CHANCE to DEFAULT_INTERSTITIAL_CHANCE) + AppOpenPolicy.DEFAULTS) { ok ->
                 if (closed) return@setDefaults
                 if (!ok) return@setDefaults fail()
                 source.setSettings(FETCH_TIMEOUT_S, MINIMUM_INTERVAL_S) { set ->
@@ -97,8 +122,12 @@ class RemoteBannerConfig(private val source: RemoteConfigSource?, private val sc
                         apply(source.values())
                         source.fetchAndActivate { fetched ->
                             if (closed) {
-                                // The finished policy and switches stay; only the next draws use the activated chance.
-                                if (fetched) interstitialChance = interstitialChance(source.values()[INTERSTITIAL_CHANCE])
+                                // The finished policy and switches stay; only the next draws use the activated chance
+                                // and App Open its activated values.
+                                if (fetched) {
+                                    interstitialChance = interstitialChance(source.values()[INTERSTITIAL_CHANCE])
+                                    appOpenSettings()
+                                }
                                 return@fetchAndActivate
                             }
                             if (!fetched) return@fetchAndActivate fail()
@@ -123,6 +152,8 @@ class RemoteBannerConfig(private val source: RemoteConfigSource?, private val sc
             appBannerEnabled = values[APP_BANNER_ENABLED] == "true",
         )
         interstitialChance = interstitialChance(values[INTERSTITIAL_CHANCE])
+        // App Open's keys fall back one by one and never invalidate the banner pair (RC-7).
+        appOpenState.value = AppOpenPolicy.parse(values)
         val policy = RemoteBannerPolicy.parse(values)
         if (policy == null) {
             Log.i(TAG, "remote_config invalid_values")
