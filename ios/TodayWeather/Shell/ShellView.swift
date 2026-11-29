@@ -7,8 +7,13 @@ import UIKit
 /// shell's own default shows the selected place's name over an empty page.
 struct TabContent {
     var title: String = ""
-    /// What follows the title inside it (IN-08: the current position's location glyph or the loading spinner).
+    /// What precedes the title inside it (#3180: the current position's location glyph).
+    var titleLeading: AnyView? = nil
+    /// What follows the title inside it (IN-08: the loading spinner; #3180: the search button).
     var titleAccessory: AnyView? = nil
+    /// The room the centered title leaves on each side for the bar's buttons (#3180: the weather pages' title with its
+    /// search button gives way before the bell and share); 0 keeps the Cordova margins.
+    var titleClearance: CGFloat = 0
     var actions: AnyView = AnyView(EmptyView())
     var page: AnyView = AnyView(Color.clear)
     /// What fills the header bar after the menu button instead of the title (IN-11: S02's search field and mode button,
@@ -50,6 +55,8 @@ struct ShellInsets: Equatable {
 struct RootView: View {
     let launch: AppLaunch
     @Environment(\.scenePhase) private var phase
+    /// This window, for the one anchored banner (#3211): only the first open window shows it.
+    @State private var window = UUID()
 
     var body: some View {
         Group {
@@ -59,6 +66,7 @@ struct RootView: View {
                     // S01 (IN-10), created with the shell while the start gate holds.
                     if let start = launch.startPage { StartView(page: start) } else { SplashView() }
                 case .tab: ShellView(model: shell, content: { launch.tabContent($0) },
+                                     banner: Monetization.shared.bannerView(for: window),
                                      page: launch.pageView)
                         .environment(\.forecastNativeAds, launch.pageScreen == nil ? Monetization.shared.nativeAds : nil)
                         .environment(\.forecastChartRead, { tab in Monetization.shared.chartRead(tab) })
@@ -73,6 +81,10 @@ struct RootView: View {
                 Monetization.shared.nativeAds?.prepareSpare()
             }
         }
+        // #3211: a new width of the window showing the anchored banner loads a new one for it.
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { Monetization.shared.windowWidthChanged(window, $0) }
+        .onAppear { Monetization.shared.bannerWindowAppeared(window) }
+        .onDisappear { Monetization.shared.bannerWindowDisappeared(window) }
         .task { launch.start(); Monetization.shared.uiStarted() }
     }
 }
@@ -129,13 +141,17 @@ struct ShellView: View {
     let model: ShellModel
     /// The page of a tab; IN-08 and later give it. Nil (or nil for a tab): the shell's default.
     var content: ((ShellTab) -> TabContent?)? = nil
+    /// The anchored banner while it shows (#3211, as IN-15 placed it). The slot is under the tab bar, above the home
+    /// indicator, as the AdMob plugin put it (`EmiBannerManager.updateBannerLayout`: the WebView ends at the banner's
+    /// top, the banner sits on the home indicator's inset, black below and beside it). Nil: no slot and no reserved space.
+    var banner: AnyView? = nil
     /// A page over the tabs and the tab bar, from the status bar down, in the given insets (IN-12's settings pages); nil
     /// while none shows.
     var page: ((ShellInsets) -> AnyView?)? = nil
 
     var body: some View {
         GeometryReader { geometry in
-            ShellFrame(model: model, insets: .live(geometry.safeAreaInsets), content: content, page: page)
+            ShellFrame(model: model, insets: .live(geometry.safeAreaInsets), content: content, banner: banner, page: page)
                 .ignoresSafeArea()
         }
         // `KeyboardResize` false (config.xml): the keyboard covers the page; the tab bar and the layout stay.
@@ -149,12 +165,26 @@ struct ShellFrame: View {
     let model: ShellModel
     let insets: ShellInsets
     var content: ((ShellTab) -> TabContent?)? = nil
+    var banner: AnyView? = nil
     var page: ((ShellInsets) -> AnyView?)? = nil
+    /// The banner with the strip below it (#3211).
+    @State private var bannerHeight: CGFloat = 0
+
+    /// The insets inside the WebView: with a banner the WebView no longer reaches the home indicator.
+    private var webViewInsets: ShellInsets {
+        banner == nil ? insets : ShellInsets(statusBar: insets.statusBar, top: insets.top, bottom: 0, leading: insets.leading,
+                                             trailing: insets.trailing)
+    }
+
+    /// The space the banner takes at the bottom, 0 without one.
+    private var bannerSpace: CGFloat { banner == nil ? 0 : bannerHeight }
+
     var body: some View {
         let colors = ShellColors.of(model.theme, tab: model.selected)
         let catalog = Catalog(code: model.locale.catalog)
         let tab = content.flatMap { $0(model.selected) } ?? defaultContent(model.selected)
-        let over = page.flatMap { $0(insets) }
+        // A page over the tabs is in the WebView too: with a banner it ends at the banner's top.
+        let over = page.flatMap { $0(webViewInsets) }
         ZStack(alignment: .topLeading) {
             VStack(spacing: 0) {
                 colors.statusBar.color.frame(height: insets.statusBar)
@@ -162,32 +192,59 @@ struct ShellFrame: View {
                     tab.page.modifier(ForecastNativeVisitHost()).id(model.adVisit).frame(maxWidth: .infinity, maxHeight: .infinity)
                         .environment(\.shellInsets, insets)
                         .accessibilityIdentifier("shell-page-\(model.selected.rawValue)")
-                    HeaderBar(colors: colors, title: tab.title, titleAccessory: tab.titleAccessory, titleView: tab.titleView,
+                    HeaderBar(colors: colors, title: tab.title, titleLeading: tab.titleLeading, titleAccessory: tab.titleAccessory,
+                              titleClearance: tab.titleClearance, titleView: tab.titleView,
                               insets: insets, onMenu: model.openMenu) { tab.actions }
                 }
                 .frame(maxHeight: .infinity)
                 // The WebView's area: a page scrolled up must not draw over the status bar (IN-18, seen in the manual's
                 // captures of S03 and S05 scrolled down).
                 .clipped()
-                TabBar(selected: model.selected, colors: colors, catalog: catalog, insets: insets,
+                TabBar(selected: model.selected, colors: colors, catalog: catalog, insets: webViewInsets,
                        onTap: model.tapTab)
                     .modifier(CordovaChromeTextSize())
+                if let banner {
+                    // Black below the banner, over the home indicator's inset (the plugin's root view).
+                    banner.frame(maxWidth: .infinity).padding(.bottom, insets.bottom).background(Color.black)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bannerHeight = $0 }
+                        .accessibilityIdentifier("shell-banner")
+                }
             }
             .accessibilityHidden(over != nil)
-            if let over { over }
+            if let over { over.padding(.bottom, bannerSpace) }
             // The menu covers the WebView's area; the status bar keeps the tab's color (Cordova does not change it).
             GeometryReader { area in
-                SideMenu(model: model, catalog: catalog, insets: insets)
+                SideMenu(model: model, catalog: catalog, insets: webViewInsets)
                     .offset(x: model.menuOpen ? 0 : -area.size.width)
                     .animation(.easeInOut(duration: 0.2), value: model.menuOpen)
                     .accessibilityHidden(!model.menuOpen)
             }
             .padding(.top, insets.statusBar)
+            .padding(.bottom, bannerSpace)
             if let overlay = tab.overlay {
-                overlay.padding(.top, insets.statusBar)
+                overlay.padding(.top, insets.statusBar).padding(.bottom, bannerSpace)
+            }
+            if let notice = model.notice {
+                // The star's short notice (#3180), above the tab bar.
+                VStack {
+                    Spacer()
+                    Text(notice)
+                        .font(.system(size: 15))
+                        .foregroundStyle(.white)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 16).padding(.vertical, 10)
+                        .background(Capsule().fill(Color.black.opacity(0.8)))
+                        .padding(.horizontal, 24)
+                        .padding(.bottom, ShellMetrics.tabBarHeight + webViewInsets.bottom + bannerSpace + 16)
+                }
+                .frame(maxWidth: .infinity)
+                .allowsHitTesting(false)
+                .accessibilityIdentifier("shell-notice")
+                .transition(.opacity)
             }
             if let popup = model.popups.first {
                 IonicPopupView(popup: popup, onTap: model.tapPopupButton).padding(.top, insets.statusBar)
+                    .padding(.bottom, bannerSpace)
             }
         }
         .background(CssColor(0xF5F5F5).color)
@@ -195,7 +252,7 @@ struct ShellFrame: View {
 
     /// The shell's own content: the selected place's name in the header bar of the weather and air tabs.
     private func defaultContent(_ tab: ShellTab) -> TabContent {
-        guard tab != .search, let state = model.holder.state, state.places.indices.contains(state.placeIndex) else {
+        guard tab != .search, let state = model.shownState() ?? model.holder.state, state.places.indices.contains(state.placeIndex) else {
             return TabContent()
         }
         let place = state.places[state.placeIndex]
@@ -209,7 +266,10 @@ struct ShellFrame: View {
 struct BarFrame<Leading: View, Trailing: View>: View {
     let colors: ShellColors
     let title: String
+    var titleLeading: AnyView? = nil
     var titleAccessory: AnyView? = nil
+    /// The room the title leaves on each side (`TabContent.titleClearance`); the Cordova margins when smaller.
+    var titleClearance: CGFloat = 0
     /// Instead of the title: a view from 50 pt to 10 pt before the bar's end (S02's search header, IN-11).
     var titleView: AnyView? = nil
     let insets: ShellInsets
@@ -235,18 +295,23 @@ struct BarFrame<Leading: View, Trailing: View>: View {
                     .padding(.leading, 50).padding(.trailing, 10)
             } else {
                 HStack(spacing: 0) {
+                    if let titleLeading { titleLeading }
+                    // The name gives way with an ellipsis; the glyph and the buttons beside it keep their size (#3180).
                     Text(title)
                         .font(.system(size: displayedTitleSize, weight: .medium))
                         .foregroundStyle(colors.headerText.color)
                         .outlined(colors.headerOutline)
                         .lineLimit(1)
+                        .truncationMode(.tail)
+                        .layoutPriority(-1)
+                        // On the name only: the glyph and buttons beside it keep their own identifiers (#3180).
+                        .accessibilityIdentifier(titleIdentifier)
                     if let titleAccessory { titleAccessory }
                 }
                     // WebKit puts the baseline of a 44 pt line 1 pt lower than SwiftUI centers the text (measured).
                     .offset(y: titleOffset)
                     .frame(maxWidth: .infinity, minHeight: ShellMetrics.headerHeight)
-                    .padding(.horizontal, ShellMetrics.titleMargin)
-                    .accessibilityIdentifier(titleIdentifier)
+                    .padding(.horizontal, max(ShellMetrics.titleMargin, titleClearance))
             }
             HStack(alignment: .top, spacing: 0) {
                 leading()
@@ -272,14 +337,17 @@ struct BarFrame<Leading: View, Trailing: View>: View {
 struct HeaderBar<Actions: View>: View {
     let colors: ShellColors
     let title: String
+    var titleLeading: AnyView? = nil
     var titleAccessory: AnyView? = nil
+    var titleClearance: CGFloat = 0
     var titleView: AnyView? = nil
     let insets: ShellInsets
     let onMenu: () -> Void
     @ViewBuilder let actions: () -> Actions
 
     var body: some View {
-        BarFrame(colors: colors, title: title, titleAccessory: titleAccessory, titleView: titleView, insets: insets,
+        BarFrame(colors: colors, title: title, titleLeading: titleLeading, titleAccessory: titleAccessory,
+                 titleClearance: titleClearance, titleView: titleView, insets: insets,
                  titleIdentifier: "shell-title", usesCordovaTitleSize: true) {
             BarButton(glyph: Glyphs.navicon, colors: colors, width: 40, action: onMenu)
                 .accessibilityLabel("menu")

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- The photo feed loads again when a network comes back (the Cordova online event). -->
@@ -128,6 +129,45 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="todayweather" />
             </intent-filter>
+            <!--
+              Verified App Links of link.todayweather.ai only (specs/deeplink.md §3.2); todayweather.ai and
+              app.todayweather.ai stay in the browser. The paths are the canonical routes, with the tolerated trailing slash.
+            -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="link.todayweather.ai" />
+                <data android:path="/" />
+                <data android:path="/open" />
+                <data android:path="/open/" />
+                <data android:pathPrefix="/place/" />
+                <data android:path="/loc" />
+                <data android:path="/loc/" />
+                <data android:pathPrefix="/air/" />
+                <data android:path="/nation/weather" />
+                <data android:path="/nation/weather/" />
+                <data android:path="/nation/air" />
+                <data android:path="/nation/air/" />
+                <data android:path="/warnings" />
+                <data android:path="/warnings/" />
+            </intent-filter>
         </activity>
+        <!--
+          Unused Google Places Autocomplete / place-details widget activities (#3235): the app uses only
+          PlacesClient and FindAutocompletePredictionsRequest (PlaceSearch.kt), so removing them lets R8
+          and resource shrinking drop the unused widget UI. Re-check the merged release manifest after
+          Places SDK upgrades and remove these entries if the widget UI is ever adopted.
+        -->
+        <activity
+            android:name="com.google.android.libraries.places.widget.BasicPlaceAutocompleteActivity"
+            tools:node="remove" />
+        <activity
+            android:name="com.google.android.libraries.places.widget.PlaceAutocompleteActivity"
+            tools:node="remove" />
+        <activity
+            android:name="com.google.android.libraries.places.widget.internal.placedetails.photoviewer.PlacesLightboxActivity"
+            tools:node="remove" />
     </application>
 </manifest>

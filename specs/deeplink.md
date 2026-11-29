@@ -9,7 +9,7 @@ Date: 2026-11-21. Governs URL grammar, domain verification, static edge routing,
 | `https://link.todayweather.ai` | Canonical deep-link and share hub | **Enabled** (iOS AASA + Android `assetlinks.json`) | Dedicated private S3 + OAC + CloudFront stack (`infra/deeplink/`). Isolates deep links from marketing, policies, and PWA shell; enables future `/s/{code}` short links or dynamic OG previews without touching other hosts. |
 | `https://todayweather.ai` | Brand landing, `/app-ads.txt`, `/mobile/*` policy pages | **Disabled** | Preserves [store policy and app-ads hosting](../docs/operations/cordova-store-release.md); prevents in-app policy links from looping back into the app. |
 | `https://app.todayweather.ai` | Static Web PWA (`web/`) | **Disabled** | Preserves intentional browser/PWA access; web share buttons emit `https://link.todayweather.ai/...`. |
-| `todayweather://` | Internal widget and legacy entry scheme | Custom scheme only (not for external sharing) | Retains iOS `todayweather://widget?place={id}` ([WidgetSharing.swift](../ios/TodayWeather/Weather/WidgetSharing.swift)) and Android `todayweather://{index}` ([ShareMessage.kt](../android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/share/ShareMessage.kt)). |
+| `todayweather://` | Internal widget, legacy entry, and Android web-fallback handoff scheme | Custom scheme only (not for external sharing) | Retains iOS `todayweather://widget?place={id}` ([WidgetSharing.swift](../ios/TodayWeather/Weather/WidgetSharing.swift)) and Android `todayweather://{index}` ([ShareMessage.kt](../android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/share/ShareMessage.kt)), plus Android web-fallback handoffs `todayweather://link.todayweather.ai/{pathAndQuery}` emitted by `app.todayweather.ai` "Open in app" (#3219). |
 
 ## 2. Canonical URL contract
 
@@ -165,7 +165,7 @@ The edge applies `sharelink` whenever it answers with a store URL: a request wit
    - Support optional `view` (`hourly`/`daily`/`air`) and `pollutant` query parameters while preserving current behavior when absent.
 3. **Mobile "Open in app" (`앱에서 보기`) action & iOS Smart App Banner:**
    - On mobile web visitors, identified by a mobile User-Agent (or iPadOS touch Macintosh), not by viewport width, display a slim top bar offering **"앱에서 보기"** ("Open in app") that targets the **current screen's canonical `link.todayweather.ai` URL** (preserving place, coordinates, view, and air pollutant rather than hard-coding `/open`):
-     - **Android:** `intent://link.todayweather.ai/{pathAndQuery}#Intent;scheme=https;package=net.wizardfactory.todayweather;S.browser_fallback_url=<encoded Google Play URL with the `webapp` campaign>;end` (launches the installed app on the current screen, or falls back directly to Google Play if uninstalled).
+     - **Android:** `intent://link.todayweather.ai/{pathAndQuery}#Intent;scheme=todayweather;package=net.wizardfactory.todayweather;S.browser_fallback_url=<encoded Google Play URL with the `webapp` campaign>;end` (launches the installed app on the current screen via Android's `todayweather` scheme filter, or falls back to Google Play if uninstalled; `scheme=https` sends users to Google Play in Chrome and Samsung Internet even when App Links are verified, #3219).
      - **iOS / iPadOS:** `https://link.todayweather.ai/{pathAndQuery}?fallback=store` (appending `&store=ios` when desktop-class iPadOS Safari reports a Macintosh User-Agent). In Safari, Universal Links open the installed app on the current screen and uninstalled devices receive `302` to the App Store. Because iOS does not expose app installation state to web pages, in-app browsers that suppress Universal Links redirect to the App Store (where installed users see "Open" with no error popup, though the place context is not carried across the Store).
    - Include `<meta name="apple-itunes-app" content="app-id=1041700694, app-argument=https://link.todayweather.ai/...">` in [web/index.html](../web/index.html) and update `app-argument` to the current route's canonical deep link for Safari's native Smart App Banner. Safari may read the meta only at page load, so route-preserving behavior of the native banner is best effort and is verified on devices in #3098; the custom bar is the guaranteed route-preserving action.
    - Hide the bar in the installed PWA (`display-mode: standalone` or `navigator.standalone`) and on narrow desktop windows, where a store fallback would only resolve back to the web app. The bar is dismissible per browser session via `sessionStorage`.
@@ -190,10 +190,12 @@ Both iOS (`ios/Core/Sources/TWDomain/Share/DeepLink.swift`) and Android (`androi
 - `warnings`
 - `legacyWidget(placeID: String?)` (iOS `todayweather://widget?place=...`) / `legacyWidgetIndex(index: Double)` (Android `todayweather://N`)
 
-### 6.2 Navigation, overlay cleanup, and ephemeral preview
+On Android only, `DeepLink.parse` and `EntryLinks.accept` ([Share.kt](../android/app/src/main/java/net/wizardfactory/todayweather/Share.kt)) also accept `todayweather://link.todayweather.ai/{pathAndQuery}` (case-insensitive scheme and host, including path-less root `todayweather://link.todayweather.ai`) under the exact same host, path, and parameter rules as `https://link.todayweather.ai/{pathAndQuery}`, queuing the parsed target alongside App Links (including `S01` bypass and `FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY` replay suppression) while keeping `todayweather://N` and ignored `todayweather://widget...` unchanged. iOS does not accept `todayweather://link.todayweather.ai/...` and returns `nil`.
+
+### 6.2 Navigation, overlay cleanup, and unsaved places
 
 When a valid `DeepLinkTarget` arrives (cold start or warm start, after Cordova migration completes):
-1. **Dismiss transient UI:** close the side menu, settings stack, nationwide/warning overlays, and alarm editor (preserving unsaved-alarm confirmation semantics on iOS as in [AppLaunch.swift](../ios/TodayWeather/Shell/AppLaunch.swift#L269-L273)).
+1. **Dismiss transient UI:** close the side menu, settings stack, nationwide/warning overlays, and alarm editor (preserving unsaved-alarm confirmation semantics on iOS as in [AppLaunch.swift](../ios/TodayWeather/Shell/AppLaunch.swift#L315-L320)).
 2. **Route execution:**
    - `open`: bring app forward on the current/default tab; no destructive state change.
    - `nationWeather` / `nationAir` / `warnings`: open `S10` / `S11` / `S12` overlay directly (on non-KR regions, allow viewing the explicitly linked Korean nationwide/warning page without crashing).
@@ -201,10 +203,10 @@ When a valid `DeepLinkTarget` arrives (cold start or warm start, after Cordova m
      - Resolve catalog `slug` to canonical `(lat, lon, localizedName)`.
      - Search enabled saved places for a nearby coordinate match (threshold `0.01°` on both latitude and longitude; catalog ID match takes precedence if stored).
      - **If matched:** select that saved place, switch to the requested tab (`HOURLY` / `DAILY` / `AIR` with `pollutant` when `AIR`), and reload weather (reason `.deeplink`).
-     - **If unmatched (ephemeral preview):** open the target weather/air screen in an **ephemeral preview state** (not written to persisted `places[]`), displaying a prominent non-blocking **"즐겨찾기 추가" (Add to favorites)** bar/button. Tapping "Add" persists the place (respecting the existing 30-place limit and showing the existing limit message if full) and promotes the preview to a normal saved place. Navigating away via the Locations tab or swiping to another saved place clears the ephemeral preview cleanly.
+     - **If unmatched (unsaved place, [#3180](https://github.com/WizardFactory/TodayWeather/issues/3180)):** open the target weather/air screen on the place **without writing it to persisted `places[]`**. In the header an **outline star stands in the bell's position**; tapping it saves the place at once, with a short notice and no confirmation, and the bell returns. The same state serves a place chosen in the native search, which no longer saves a result directly. **One unsaved place is kept**: it is the last place of the swipe order, stays while the user moves to saved places and back and while the Locations tab shows, is replaced by the next unsaved place (another link or search result), and is gone after the app starts again. It is not in the Locations list and has no alarms or widget. The add respects the platform's place limit and its limit message where the platform has one: the web app's limit is 30; the native iOS and Android apps have none, as their saved-places screens and the Cordova app had none, so their add never refuses for a count. The WebApp keeps its "Add to favorites" button in the weather header ([§5](#5-web-pwa-behavior-web--infrawebstatic)).
 3. **Onboarding gate (`S01`) bypass on location deep link:**
    - If the app starts in `S01` (`startShows == true`, zero saved places) and a valid `place` or `coordinate` deep link is queued:
-     - Temporarily bypass `S01` and open the requested tab in an ephemeral preview. Keep the saved list empty and onboarding pending until the user explicitly taps Add to favorites. A successful Add uses the existing first-place completion path. Leaving the preview without adding returns to `S01`.
+     - Temporarily bypass `S01` and open the requested tab on the unsaved place. Keep the saved list empty and onboarding pending until the user taps the star. A successful add uses the existing first-place completion path. Without an add, `S01` shows again when the app next starts.
    - For `open` or non-location deep links (`nation*`, `warnings`) while `S01` is active: keep `S01` visible and defer or ignore until onboarding completes.
 4. **Platform-specific guards:**
    - **iOS ([AppScenes.swift](../ios/TodayWeather/AppScenes.swift)):** accept `userActivity` only when `activityType == NSUserActivityTypeBrowsingWeb` and `webpageURL != nil`, submitting into `AppLaunch.shared.entries`.
@@ -243,7 +245,7 @@ Required vector categories:
 - Unknown catalog slug (syntactic parse succeeds, catalog lookup fails; edge redirects to the matching PWA route),
 - Unknown paths (`/unknown`, `/mobile/privacy.html` on `link.todayweather.ai`), path traversal (`/../etc/passwd`, `%00`),
 - Non-matching hosts (`https://todayweather.ai/mobile/privacy.html`, `https://app.todayweather.ai/weather/seoul/hourly`) → rejected by native deep-link parser,
-- Legacy custom schemes (`todayweather://widget?place=...`, `todayweather://2`, bare `todayweather://`).
+- Legacy custom schemes (`todayweather://widget?place=...`, `todayweather://2`, bare `todayweather://`) and Android web-fallback custom-scheme handoffs (`todayweather://link.todayweather.ai/...`, `legacyPlatform: "android"`, rejected by iOS and edge).
 
 ## 9. Acceptance criteria
 

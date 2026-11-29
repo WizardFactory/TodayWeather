@@ -1,5 +1,7 @@
 package net.wizardfactory.todayweather.ui.shell
 
+import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.semantics.semantics
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -26,7 +28,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -62,7 +63,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
@@ -73,7 +73,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.LineHeightStyle
@@ -86,7 +85,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
 import kotlin.math.max
-import kotlin.math.roundToInt
 import net.wizardfactory.todayweather.R
 import net.wizardfactory.todayweather.core.domain.shell.Tab
 import net.wizardfactory.todayweather.core.domain.shell.Theme
@@ -174,8 +172,8 @@ class ShellNavigation(initial: Tab, menuOpen: Boolean = false) {
 fun rememberShellNavigation(startup: Tab): ShellNavigation = rememberSaveable(saver = ShellNavigation.Saver) { ShellNavigation(startup) }
 
 /**
- * What a tab shows: its page, and in the header bar its title with what follows it (the weather pages' location
- * glyph) and its buttons. [scrolled] is the page's scroll in dp: the photo theme's bar darkens with it.
+ * What a tab shows: its page, and in the header bar its title with what stands before it (the weather pages' location
+ * glyph), what follows it (their search button) and its buttons. [scrolled] is the page's scroll in dp: the photo theme's bar darkens with it.
  */
 class TabContent(
     val title: String = "",
@@ -183,6 +181,7 @@ class TabContent(
     val refreshing: Boolean? = null,
     /** A header of the tab's own in place of the title bar (S02's search field), given the colors and the menu's opener. */
     val header: (@Composable (ShellColors, () -> Unit) -> Unit)? = null,
+    val beforeTitle: @Composable RowScope.(ShellColors) -> Unit = {},
     val afterTitle: @Composable RowScope.(ShellColors) -> Unit = {},
     val actions: @Composable RowScope.(ShellColors) -> Unit = {},
     val scrolled: () -> Float = { 0f },
@@ -226,7 +225,10 @@ fun TodayWeatherShell(
     BackHandler(enabled = menuOpen) { navigation.menuOpen = false }
     BackHandler(enabled = !menuOpen && !exitAsked) { exitAsked = true }
 
-    Box(Modifier.fillMaxSize().background(colors.page)) {
+    Box(Modifier.fillMaxSize().background(colors.page)
+        // Test tags as resource IDs for UiAutomator: the baseline profile journeys find tabs and pages in any language
+        // (#3224). Semantics only; nothing is laid out or drawn differently.
+        .semantics { testTagsAsResourceId = true }) {
         Column(Modifier.fillMaxSize()) {
             // The WebView's area. With a banner under it, the navigation bar is below the banner, not in this area.
             val web = if (banner != null) Modifier.consumeWindowInsets(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)) else Modifier
@@ -242,7 +244,8 @@ fun TodayWeatherShell(
                                 if (header != null) {
                                     header(colors) { navigation.menuOpen = true }
                                 } else {
-                                    HeaderBar(colors, tab.title, onMenu = { navigation.menuOpen = true }, afterTitle = { tab.afterTitle(this, colors) },
+                                    HeaderBar(colors, tab.title, onMenu = { navigation.menuOpen = true }, beforeTitle = { tab.beforeTitle(this, colors) },
+                                        afterTitle = { tab.afterTitle(this, colors) },
                                         scrolled = if (state.theme == Theme.PHOTO) tab.scrolled else ({ 0f })) { tab.actions(this, colors) }
                                 }
                             }
@@ -314,13 +317,14 @@ fun HeaderBar(
     onMenu: () -> Unit,
     afterTitle: @Composable RowScope.() -> Unit = {},
     scrolled: () -> Float = { 0f },
+    beforeTitle: @Composable RowScope.() -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     Layout(
         content = {
             BarButton(Glyphs.NAVICON, colors, onMenu, Modifier.testTag(ShellTags.MENU_BUTTON))
             Row { actions() }
-            BarTitle(title, colors, afterTitle = afterTitle)
+            BarTitle(title, colors, beforeTitle = beforeTitle, afterTitle = afterTitle)
         },
         modifier = Modifier.fillMaxWidth().height(HeaderHeight).background(colors.headerBar).drawBehind {
             val y = scrolled()
@@ -361,12 +365,18 @@ fun BarButton(glyph: String, colors: ShellColors, onClick: () -> Unit, modifier:
     }
 }
 
-/** `.bar .title` on Android: 19 sp, medium, on one line of 44 dp; what follows it is centered on the line. */
+/**
+ * `.bar .title` on Android: 19 sp, medium, on one line of 44 dp; what stands before and after it is centered on the
+ * line. A title too long for the bar gives way first, so the glyph and the button beside it keep their size.
+ */
 @Composable
-private fun BarTitle(title: String, colors: ShellColors, modifier: Modifier = Modifier, afterTitle: @Composable RowScope.() -> Unit = {}) {
+private fun BarTitle(title: String, colors: ShellColors, modifier: Modifier = Modifier, beforeTitle: @Composable RowScope.() -> Unit = {},
+                     afterTitle: @Composable RowScope.() -> Unit = {}) {
     FixedLine(44.dp, modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedText(title, line(19.sp, TextUnit.Unspecified, colors.headerText, FontWeight.Medium), colors.headerOutline)
+            beforeTitle()
+            OutlinedText(title, line(19.sp, TextUnit.Unspecified, colors.headerText, FontWeight.Medium), colors.headerOutline,
+                Modifier.weight(1f, fill = false))
             afterTitle()
         }
     }
@@ -585,30 +595,15 @@ internal fun LineText(text: String, style: TextStyle, modifier: Modifier = Modif
 /** [LineText] of styled text, such as [net.wizardfactory.todayweather.ui.text.chromeRuns]' font runs. */
 @Composable
 internal fun LineText(text: AnnotatedString, style: TextStyle, modifier: Modifier = Modifier, baselineOf: TextStyle = style, maxLines: Int = 1) {
-    val measurer = rememberTextMeasurer()
-    val reference = if (baselineOf.fontFamily == null) AnnotatedString("x") else text
-    val line = remember(baselineOf, reference, measurer) { measurer.measure(reference, baselineOf) }
-    Text(text, modifier.layout { measurable, constraints ->
-        val placeable = measurable.measure(constraints)
-        // Lines of a set height keep it; a line of the font's own height is as tall as one in the style's own font,
-        // so a taller fallback line centers as a Latin one.
-        val height = if (style.lineHeight.isSpecified) placeable.height else line.size.height
-        layout(placeable.width, height) { placeable.place(0, line.firstBaseline.roundToInt() - placeable[FirstBaseline]) }
-    }, maxLines = maxLines, overflow = TextOverflow.Ellipsis, style = style)
+    ShellLine(text, style, modifier, baselineOf, maxLines, outline = null)
 }
 
-/** [text] in [style] with the photo theme's [outline]: four 0.5 dp diagonal shadows (`text-shadow`). */
+/** The text matches the width of its box when the header aligns it across the whole row. */
 @Composable
 internal fun OutlinedText(text: String, style: TextStyle, outline: Color?, modifier: Modifier = Modifier, maxLines: Int = 1, fill: Boolean = false) {
-    // [fill]: the text takes the whole width, so its alignment applies (centered lines of the weather header).
-    val width = if (fill) Modifier.fillMaxWidth() else Modifier
     Box(modifier) {
-        if (outline != null) {
-            for ((dx, dy) in listOf(-0.5f to -0.5f, 0.5f to -0.5f, -0.5f to 0.5f, 0.5f to 0.5f)) {
-                LineText(text, style.copy(color = outline), width.offset(dx.dp, dy.dp), maxLines = maxLines)
-            }
-        }
-        LineText(text, style, width, maxLines = maxLines)
+        ShellLine(AnnotatedString(text), style, if (fill) Modifier.fillMaxWidth() else Modifier,
+            style, maxLines, outline)
     }
 }
 

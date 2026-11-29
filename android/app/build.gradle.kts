@@ -6,6 +6,7 @@ import java.util.Properties
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.androidx.baselineprofile)
 }
 
 // The Firebase configuration is a private input (README.md). Without it the app builds and runs
@@ -30,6 +31,7 @@ fun adSetting(name: String): String = System.getenv(name) ?: privateProps.getPro
 val admobAppId = adSetting("TW_ADMOB_APP_ID_ANDROID")
 val admobNative = adSetting("TW_ADMOB_NATIVE_ANDROID")
 val admobInterstitial = adSetting("TW_ADMOB_INTERSTITIAL_ANDROID")
+val admobBanner = adSetting("TW_ADMOB_BANNER_ANDROID")
 val sampleAppId = "ca-app-pub-3940256099942544~3347511713"
 
 // Place search (AN-10): the Android-restricted key of Places API (New), TW_PLACES_API_KEY_ANDROID (private input, as
@@ -47,8 +49,8 @@ android {
         targetSdk = 36
         // Above the Cordova 1.1.1 build (100091) so the native build installs as an update.
         // AN-19 sets the release value above every active Play track.
-        versionCode = 200010
-        versionName = "2.0.1"
+        versionCode = 201001
+        versionName = "2.1.0"
         testInstrumentationRunner = "net.wizardfactory.todayweather.TestRunner"
         buildConfigField("String", "SERVER_URL", "\"" + serverUrl.trimEnd('/') + "\"")
         buildConfigField("String", "WEATHER_PHOTOS_URL", "\"" + weatherPhotosUrl + "\"")
@@ -67,6 +69,8 @@ android {
             manifestPlaceholders["admobAppId"] = sampleAppId
             buildConfigField("String", "NATIVE_AD_UNIT", "\"ca-app-pub-3940256099942544/2247696110\"")
             buildConfigField("String", "INTERSTITIAL_AD_UNIT", "\"ca-app-pub-3940256099942544/1033173712\"")
+            // Google's adaptive banner test unit (#3211).
+            buildConfigField("String", "BANNER_AD_UNIT", "\"ca-app-pub-3940256099942544/9214589741\"")
             buildConfigField("boolean", "RELEASE_ADS", "false")
         }
         release {
@@ -80,6 +84,7 @@ android {
             manifestPlaceholders["admobAppId"] = admobAppId.ifBlank { sampleAppId }
             buildConfigField("String", "NATIVE_AD_UNIT", "\"$admobNative\"")
             buildConfigField("String", "INTERSTITIAL_AD_UNIT", "\"$admobInterstitial\"")
+            buildConfigField("String", "BANNER_AD_UNIT", "\"$admobBanner\"")
             buildConfigField("boolean", "RELEASE_ADS", "true")
         }
     }
@@ -100,6 +105,15 @@ android {
         unitTests.isIncludeAndroidResources = true
         unitTests.all { it.systemProperty("tw.projectDir", project.projectDir.absolutePath) }
     }
+}
+
+// The app's baseline profile (#3224): :baselineprofile generates it on a connected device by hand
+// (`./gradlew :app:generateBaselineProfile`, android/README.md) and the rules are kept in src/main/generated/baselineProfiles,
+// which every build merges with the libraries' profiles. Building never runs the generator.
+baselineProfile {
+    automaticGenerationDuringBuild = false
+    saveInSrc = true
+    mergeIntoMain = true
 }
 
 // Robolectric's Android runtimes (one per SDK level the tests name in @Config) are fetched by Gradle, kept in
@@ -168,7 +182,7 @@ tasks.withType<Test>().configureEach {
 
 // A release package refuses Google's sample IDs, as client/scripts/build-release.mjs does.
 val releaseAdsMissing = listOf("TW_ADMOB_APP_ID_ANDROID" to admobAppId, "TW_ADMOB_NATIVE_ANDROID" to admobNative,
-    "TW_ADMOB_INTERSTITIAL_ANDROID" to admobInterstitial)
+    "TW_ADMOB_INTERSTITIAL_ANDROID" to admobInterstitial, "TW_ADMOB_BANNER_ANDROID" to admobBanner)
     .filter { (_, value) -> value.isBlank() || "3940256099942544" in value }.map { it.first }
 tasks.matching { it.name == "packageRelease" || it.name == "bundleRelease" }.configureEach {
     doFirst {
@@ -188,6 +202,8 @@ dependencies {
     implementation(libs.firebase.config)
     implementation(libs.firebase.crashlytics)
     implementation(libs.play.services.ads)
+    implementation(libs.androidx.profileinstaller)
+    baselineProfile(project(":baselineprofile"))
     implementation(libs.user.messaging.platform)
     implementation(libs.play.services.location)
     implementation(libs.places)

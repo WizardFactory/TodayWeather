@@ -25,7 +25,7 @@ Treat repository claims as revision-bound and AWS claims as timestamped observat
 
 ## Product scope
 
-Use the [product lifecycle](docs/architecture/service-overview.md#product-lifecycle) when scoping features, operations and verification. Cover the affected TodayWeather surfaces: WebApp (PWA and desktop modes), native iOS, native Android and the current server1 backend under `server/`. Preserve client contracts when porting features to the future Rust server2 backend. Treat TodayAir and Cordova as historical references outside ongoing operations. For Korean solar terms, follow the [#3050 delivery plan](plans/issue-3050.md).
+Use the [product lifecycle](docs/architecture/service-overview.md#product-lifecycle) when scoping features, operations and verification. Cover the affected TodayWeather surfaces: WebApp (PWA and desktop modes), native iOS, native Android and the current server1 backend under `server/`. Preserve client contracts when porting features to the future Rust server2 backend. Treat TodayAir and Cordova as historical references outside ongoing operations. AK decided on 2026-11-26 that no new Cordova build will be released on any store, including a fallback or rollback build. Installed Cordova versions stay in the field until users update; do not plan Cordova fixes, experiments or releases, and judge their effect only through native releases. For Korean solar terms, follow the [#3050 delivery plan](plans/issue-3050.md).
 
 ## Repository map and edit locations
 
@@ -73,8 +73,19 @@ These rules govern server2 work. Ordinary maintenance of legacy behavior in `ser
 - Place every CI check by the [PR CI and release CI](docs/development/ci-tiers.md) tiers: a pull-request workflow finishes in minutes and needs no emulator, simulator or secret; slow and exact checks go to the target's release CI, which reruns the PR checks on the release commit. Do not move a check out of PR CI without placing it in release CI in the same change.
 - Historical build/CI commands are not proof of current compatibility. Gulp tasks may replace configuration/resources and run Cordova operations; Travis contains an old deployment recipe. Read commands before executing them and distinguish local build authorization from deployment authorization.
 - Keep credentials and private release configuration out of docs, logs and commits. Record environment variable names and prerequisites rather than secret values.
+- When you add or change a private input (ad unit IDs, keys, `private.properties`, `Private.xcconfig`, Firebase files), store a new S3 snapshot with `scripts/private-inputs.py snapshot` in the same task, before reporting completion. Before a native release build, run `scripts/private-inputs.py verify`. See [private inputs](docs/operations/private-inputs.md).
 - When changing a route, collector, response, mode or storage contract, update the affected architecture document and Archify JSON. Regenerate HTML through the installed Archify skill and verify artifact, browser and visual results separately. Do not manually patch generated HTML.
 - Report what changed, the checks actually executed, and material limitations. Do not claim a live provider call, mobile build, deployment, Claude execution or cross-provider review based only on source inspection or adapter presence.
+
+## Android device and profiling skills
+
+The Android skills under `.agents/skills/` are unchanged upstream copies; each `PROVENANCE.md` names its source. These rules take precedence over their text:
+
+- Target an emulator only. Before any Gradle install or connected task, `adb`, Simpleperf, Perfetto or `android-emulator-qa` step, set `ANDROID_SERIAL` to an online `emulator-<port>` listed by `adb devices`; stop if there is none. Pass that serial to every command: `adb -s "$ANDROID_SERIAL"`, `simpleperf_hotspots.sh --serial "$ANDROID_SERIAL"`, Gradle with `ANDROID_SERIAL` exported. A physical phone needs AK's approval for that run.
+- Do not download Perfetto's helper scripts (`record_android_trace`, `cpu_profile`, `heap_profile`, `java_heap_dump`), from `main` or any other ref. Record with the device's own `perfetto` (`adb -s "$ANDROID_SERIAL" shell perfetto ...`) and analyse with the skill's bundled `trace_processor` wrapper, which pins its download and checks the SHA-256. Run it as `python3 <skill>/references/perfetto/bin/trace_processor`; do not `chmod` tracked skill files.
+- Keep device-path overrides such as `ANDROID_PERF_DEVICE_DATA` at their defaults.
+- Write skill outputs (traces, profiles, heap dumps, `r8-analyzer`'s `tmp/` files) under ignored `reports/`, passing those paths where a skill names `tmp/`. Install Python packages a skill needs into a temporary virtual environment, not the ambient Python.
+- This project uses AGP 9.3 or later, so `r8-analyzer` takes Path A. Do not follow Path B's edits of Gradle settings.
 
 ## Rust build artifacts and disk capacity
 

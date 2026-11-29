@@ -1,0 +1,20 @@
+{
+ "tool": "ios/tools/import_deeplink_golden.py",
+ "license": "Same repository and license as specs/ and packages/ (TodayWeather, WizardFactory)",
+ "files": [
+  {
+   "source": "specs/deeplink.golden.json",
+   "commit": "085c607cd18791a7c25dd6f9c3604007e32c66e6",
+   "source_sha256": "b5fda80bd3252511f731e4fbec6227a3a22e6b6383182dc870d76738a0068c02",
+   "output": "Core/Tests/TWDomainTests/DeepLink/deeplink.golden.json",
+   "output_sha256": "b5fda80bd3252511f731e4fbec6227a3a22e6b6383182dc870d76738a0068c02"
+  },
+  {
+   "source": "packages/weather-core/src/index.ts",
+   "commit": "eb1c47d0f8cd23203c91fcceb058ce9c03377098",
+   "source_sha256": "145f03660ab17e54fdae13b875dcdb4bfaf08bc08a30e4a79d9cc3d1a4ba544a",
+   "output": "Core/Tests/TWDomainTests/DeepLink/places.json",
+   "output_sha256": "c923136f514b36b9ee2cbe29ebbd28eee82140ba455c4b8a8c79880bb9cc1706"
+  }
+ ]
+}

@@ -5,12 +5,14 @@ as the revenue source and Crashlytics for crash health. Remote Config controls
 the existing banner; PostHog remains deferred to [#2655](https://github.com/WizardFactory/TodayWeather/issues/2655).
 No new interstitial, purchase or widget flow is introduced.
 
+AK decided on 2026-11-26 that no new Cordova build will be released on any store, including a fallback or rollback build. Cordova-specific steps below (banner policy, experiments, the #2871 store-release step) apply only to installed 1.x versions. Remote Config changes still reach those installed builds; code changes reach users only through the native apps.
+
 ## Repository behavior and assets
 
 - [Event dictionary](../../client/analytics/events.md): fixed enum/field allowlist, no raw location/identity/error labels, route-screen deduplication.
 - [Remote Config parameter fragment](../../client/analytics/remote-config-defaults.json): merge these two parameters into the existing template; never replace an account template wholesale.
 - [Experiment specification](../../client/analytics/banner-experiment.json): a draft 0-vs-30-second first-banner-delay experiment, not a deployable Firebase REST payload.
-- [Daily monetization query](../../client/analytics/daily-monetization.sql) and [retention query](../../client/analytics/retention.sql): GoogleSQL templates requiring the actual dataset and parameters.
+- [Daily monetization query](../../client/analytics/daily-monetization.sql) and [retention query](../../client/analytics/retention.sql): GoogleSQL templates requiring the actual dataset and parameters. The daily query counts impressions, not revenue; see [measurement sources](#measurement-sources).
 
 The pinned `cordova-plugin-firebasex-config@2.0.2` shares Firebase SDK versions
 with existing modules. Config is fetched once per WebView service lifetime with
@@ -26,6 +28,31 @@ SDK leaves defaults. Invalid pairs are rejected atomically.
 | --- | --- | --- | --- |
 | `tw_banner_enabled` | `true` | `true`/`false` | Remote kill switch; can only restrict existing SDK/screen eligibility. |
 | `tw_banner_delay_seconds` | `0` | integer 0..120 | Earliest banner opportunity since service creation. Guide/start hiding remains authoritative. |
+
+### Native apps (Android and iOS 2.0.x)
+
+The native apps read the same pair plus per-format switches (#3041, #3059, #3211). Remote Config applies at app open from the stored activated values, then after the fetch; iOS also activates published changes to the format switches and `tw_banner_enabled` in an open app (Realtime API), and applies them from a fetch that answers after the 12-second deadline; the delay stays as it was at the deadline.
+
+| Parameter | Local default | Accepted values | Effect in the native apps |
+| --- | --- | --- | --- |
+| `tw_banner_enabled` | `true` | `true`/`false` (whole pair) | Every ad format off when `false` (native card, interstitial, anchored banner). iOS builds from #3061 to before #3216 apply it to no format; Cordova clients apply it to their banner. |
+| `tw_banner_delay_seconds` | `0` | integer 0..120 (whole pair) | Android: every format waits this long after the app opened. iOS: the anchored banner only. |
+| `tw_app_banner_enabled` | `false` | `true`/`false`; anything but `true` is off | The anchored adaptive banner under the tab bar (#3211). |
+| `tw_native_enabled` | `true` | `true`/`false`; anything but `true` is off | The in-content native card. |
+| `tw_interstitial_enabled` | `true` | `true`/`false`; anything but `true` is off | The forecast interstitial. |
+| `tw_interstitial_chance` | `30` | integer 0..100 (ASCII digits); anything else uses `30` | Chance in percent that an eligible repeat Hourly/Daily transition shows the forecast interstitial (#3213); `0` never, `100` every eligible transition, still at most one display per day. Each draw reads the current value: Android from the activated values at opening and from a fetch that answers after the 12-second deadline; iOS also from published changes in an open app (Realtime API). A chance-only change does not restart ad loading. |
+
+The apps do not arbitrate between the banner and the native card: both `true` shows both. A release build needs the banner's ad unit (`TW_ADMOB_BANNER_ANDROID`, `TW_ADMOB_BANNER_IOS`, private inputs) for the banner switch to serve.
+
+On Android, UMP consent starts as soon as the tabs open (after the start page), while the Google Mobile Ads SDK start (`MobileAds.initialize`, traced as `ads.startSdk`) is deferred until after the activity's first content draw, a 1-second minimum delay (not waiting for user input), and a main-thread idle point (capped at 3 seconds total after the first content draw, even if the post-frame delay runs late) so `WebViewChromium.init` does not block early post-launch interactions (#3234). `tw_banner_delay_seconds` is still measured from app open, and consent, native-card, interstitial and analytics rules are unchanged; because the SDK becomes ready later, more first visits to a tab can finish without a preloaded native card (`specs/android-native-slot-reach.md`).
+
+The native-card builds released before #3216 (merge `c460c76c5`) have no banner and do not read `tw_app_banner_enabled`. These are Android 2.0.0 and 2.0.1, and the iOS builds from #3061 (merge `39385687a`, which removed the early banner) up to but excluding `c460c76c5`. They still read `tw_native_enabled`, so `false` published to every user leaves them without any in-content ad. To serve the banner instead of the native card:
+
+1. Identify the banner-capable release of each app by an identifier the older builds do not share. Firebase conditions evaluate the app version and the build number, one condition per Android or iOS app. `master` at `c460c76c5` still carries Android `2.0.1`/`200010`, the same as the store release, so the banner-capable Android release needs a new `versionCode` (Firebase's build number), and usually a new version name as well. For iOS, take the version and build from the release record, because the archive step sets them. If no identifier separates the builds, keep the native card until such a release ships.
+2. Publish `tw_app_banner_enabled=true` and `tw_native_enabled=false` as conditional values under that condition only. Keep the defaults (`false` and `true`) for everyone else.
+3. Roll back the switch on the same condition. Either remove both conditional values, or publish `tw_app_banner_enabled=false` and `tw_native_enabled=true` under it. Changing only the default, or only the banner value, leaves the conditional native-off value in force.
+
+Keep the condition and the defaults while the banner is served. Removing the condition reverts the banner-capable builds to the defaults, the native card, so it is a rollback. Publishing `tw_native_enabled=false` as the default turns the card off in every older build still in use, which have no banner to replace it. That is a separate decision to give up in-content ads in those builds, not a cleanup step.
 
 Rollback: end the experiment and restore `true`/`0`; restart/fetch on the client.
 Emergency hide: publish `tw_banner_enabled=false`. Offline clients retain their
@@ -84,8 +111,9 @@ Record app version, platform, stream ID, timestamp and sanitized evidence:
 - Offline config startup, invalid config, timed-out callback, guide hide while
   delay is pending, orientation recreation and remote hide/restore all preserve
   screen intent. Validate native layouts on devices.
-- Confirm one automatic `ad_impression` per native impression and monetary values
-  after AdMob/Firebase linkage. Test ads may yield zero/no eligible revenue;
+- Confirm one `ad_lifecycle` `impression` per SDK impression for each ad format.
+  The automatic `ad_impression` in DebugView confirms AdMob/Firebase linkage only;
+  it never reaches BigQuery. Test ads may yield zero/no eligible revenue;
   production revenue evidence requires real eligible traffic, not fabricated data.
 - Rotate twice while a destroy/create callback is pending; recreation stays serialized.
   Native load failure must release the pending callback, and a stale callback must
@@ -97,21 +125,137 @@ Record app version, platform, stream ID, timestamp and sanitized evidence:
 
 ## Metrics and experiment interpretation
 
-Use the GA4 property's `event_date` timezone; the retention query currently
-assumes Asia/Seoul for completed-window checks and must be changed if the property
-differs. Report revenue in USD through `event_value_in_usd`. Missing revenue
-values remain NULL; check value coverage before interpreting eCPM/ARPDAU.
-DAU is distinct non-null installation pseudonyms with `is_active_user=true` in
-completed daily exports; it is not a person count. Restrict to the intended
-app version/streams and exclude known developer installations (both templates
-exclude installation pseudonyms carrying `traffic_type=development` or integer
-`debug_mode=1`, including their native automatic events). Consent loss,
+### Measurement sources
+
+GA4 does not export the automatic AdMob `ad_impression` event to BigQuery, and the
+default integration passes no value or currency with it
+([GA4 automatically collected events](https://support.google.com/analytics/answer/9234069)).
+A BigQuery query over `ad_impression` therefore returns no rows and no revenue even
+when AdMob reports impressions and earnings. Each number has one source:
+
+| Number | Source | Split by |
+| --- | --- | --- |
+| Estimated earnings, impression RPM (eCPM) | AdMob report or API | Date, platform, ad format (`FORMAT`) |
+| Requests, matched requests, impressions, match rate, show rate | AdMob report or API | Date, platform, format, app version (`APP_VERSION_NAME`) |
+| Impressions per reporting installation | [daily query](../../client/analytics/daily-monetization.sql) over the apps' `ad_lifecycle` `impression` events | Date, platform, version group (`cordova` = 1.x, `native` = 2.0+, `other` = older or missing), format |
+| Next-day return rate | Same daily query | Date, platform, version group (not format) |
+
+The `ad_lifecycle` events come from the Mobile Ads SDK impression callbacks and
+are exported because the apps log them. They cover only installations with
+Analytics collection on (an opt-in, or the native apps' region default since
+#2660), so their totals are lower than AdMob's; use them for
+per-installation rates, not totals. Do not use show rate (impressions/matched)
+as an engagement metric: it depends on how many ads an app preloads, not only on
+what users see. Placement and frequency decisions use impressions per reporting
+installation with the next-day return rate as the guardrail.
+
+Use the GA4 property's `event_date` timezone; the retention and daily queries
+assume Asia/Seoul for completed-window checks and must be changed if the property
+differs. Active installations are distinct non-null installation pseudonyms with
+`is_active_user=true` in completed daily exports; they are not a person count.
+Rates divide by reporting installations: active installations that sent at least
+one event carrying `measurement_version` that day (any value type; iOS Cordova
+stores it as a double). Automatic events also come from installations that can
+never report `ad_lifecycle`: Cordova builds before 1.1 (on 2026-11-14..25 most
+of the Cordova actives, Android 1.0.8 and iOS 1.0.10) and sessions without the
+apps' measurement events. Counting them would understate impressions per
+installation. `active_installations` stays in the output for context.
+The next-day return rate is the share of a day's reporting installations active
+again the next day on the same platform, with any event; it stays NULL until the next day's export table
+exists (read from the dataset's `INFORMATION_SCHEMA.TABLES`, so the query needs
+metadata read access) and that day has ended. Late events can still raise it, so rerun the last
+three days. A return counts in either version group, so an update from 1.x
+to 2.x counts as a return when the installation pseudonym survives it (not
+verified on devices). Exclude known developer and team installations: the
+templates drop every event, native automatic events included, of an installation
+pseudonym that carried `traffic_type=development` or `internal` or integer
+`debug_mode=1`, or that ran a native version before its release
+([team installations](#team-installations-3228)). Consent loss,
 identity reset/reinstall and filtered samples limit comparison with AdMob.
 
-eCPM = estimated revenue / impressions * 1000. ARPDAU = estimated revenue / DAU.
-Reconcile by identical date range, currency, native app, ad unit and reporting
-lag against AdMob estimated reports; select a tolerance after baseline analysis.
-Final payout is a separate accounting value. Diagnostic banner load counts do
+### Team installations (#3228)
+
+The queries drop all events of a team installation, on every date, by two signals
+(AK, 2026-11-27):
+
+- **`traffic_type=internal`.** It is sent by Release builds with real ad units
+  (debug builds and test units send `development`). On Android, the app is tagged
+  `internal` only for the team's sideload paths, by the installer that
+  `PackageManager.getInstallSourceInfo()` reports: none (`adb install -r` on the
+  API 36 emulator recorded none), `com.android.shell`, or a package installer
+  (`com.android.packageinstaller`, `com.google.android.packageinstaller`; an APK
+  opened from Downloads on the emulator recorded the latter). Google Play and
+  every other installer give `production`, because real users arrive through them
+  too: a phone moved with Samsung Smart Switch (believed to report
+  `com.sec.android.easyMover`; not verified on a device), Galaxy Store or another
+  store. An `internal` tag would drop them on every date. A failed read gives
+  `production`. On iOS,
+  the app is tagged `internal` when its bundle carries `embedded.mobileprovision`
+  (Xcode, ad hoc, enterprise; Apple strips it from store downloads), or when the
+  App Store receipt is TestFlight's `sandboxReceipt`. The receipt name comes from
+  `Bundle.appStoreReceiptURL`, deprecated from iOS 18. StoreKit 2's
+  `AppTransaction` was tried first and gave no answer on a TestFlight install on
+  the team iPhone XR (`storekitd`: no context to handle authentication). Both
+  checks run synchronously at launch. An installation that sent `internal`
+  (or `development`, or `debug_mode=1`) in any daily table since the export began
+  is dropped entirely, on every date.
+- **Release-date rule.** The queries' `release_dates` list holds each native
+  version's production release. An installation that ran a listed version before
+  that release is a team installation. The queries' `excluded` step reads both
+  signals in every daily table since the export began (2026-10-01), not only the
+  reported range, and no streaming tables (`events_intraday_*`). This covers Play testing tracks, whose installs come from Play
+  and are tagged `production`: the [release runbook](android-release.md#7-store-declarations-and-test-tracks)
+  promotes the same APK from internal testing to open testing to production. It
+  also covers TestFlight builds of unreleased versions. A version with no
+  release time (`NULL`) is unreleased, and every installation that ran it counts.
+
+Known limitations, accepted:
+
+- Real users on Play's open testing track, and any external TestFlight testers,
+  who ran a version before its production release are excluded too. The open
+  test window is short (AK, 2026-11-27).
+- A team phone running a store build from Play or the App Store sends
+  `production`, and after the release it cannot be told from a real user. So does
+  a team device that installed a released build through another installer
+  outside the Android allowlist.
+- Older native builds (Android 2.0.0 and 2.0.1, iOS 2.0.1 to 2.0.3, TestFlight
+  2.0.4 (1) and (2)) send no `internal`. Before their release the release-date
+  rule covers them; after it, sideloaded or TestFlight copies of those versions
+  count as users.
+
+**Release dates.** Add a native version to the list when its first build is
+distributed, with `NULL`. Set its time when production serves it, with the
+source in the table below. These are release steps in the
+[Android runbook](android-release.md#8-production-rollout) and the
+[iOS release section](../../ios/README.md#analytics-release-list). The list is
+repeated in the three queries, because BigQuery runs each template on its own.
+`client/test/monetization.test.cjs` fails when the copies differ, a version is
+listed twice, or this table does not name the same versions and days. A version
+missing from the list is not checked.
+
+The time compared is `event_timestamp`, and also `event_date` against the
+release day. GA4's schema page defines `event_timestamp` as the time Google
+Analytics received the event. A sample of this export (native events of
+November, checked 2026-11-27) behaved like device times: timestamps differed per
+event within an installation, and the server offset was a few seconds at most.
+An event dated the release day that was logged before the release time and
+received after it counts as after the release.
+
+| Platform | Version | Production release (KST) | Source |
+| --- | --- | --- | --- |
+| Android | 2.0.0 | 2026-11-20 17:00 | Play Console production release history (read 2026-11-24) |
+| Android | 2.0.1 | 2026-11-24 13:39 | Play Console publishing overview ([GTM log](../../gtm/log.md)) |
+| iOS | 2.0.1 | 2026-11-21 (day only, from 00:00) | Apple lookup API release date ([GTM log](../../gtm/log.md)) |
+| iOS | 2.0.2 | 2026-11-24 (day only, from 00:00) | App Store install of 2.0.2 in the GA4 export at 00:08 KST on 2026-11-24, the version's first day there; the GTM log's 10:48 KST is the phased-release start, not availability |
+| iOS | 2.0.3 | 2026-11-25 00:05:47 | Apple lookup API `currentVersionReleaseDate` 2026-11-24T15:05:47Z (read 2026-11-27) |
+| iOS | 2.0.4 | not released | TestFlight builds only; builds (2) and later hold unmerged #3228 code and must not ship |
+| Android | 2.1.0 | not released | Internal testing since 2026-11-29 (201001, [`android/v2.1.0-rc.2`](https://github.com/WizardFactory/TodayWeather/releases/tag/android/v2.1.0-rc.2)) |
+| iOS | 2.1.0 | not released | TestFlight 2.1.0 (1) since 2026-11-29 |
+
+eCPM and ARPDAU come from AdMob earnings, not from BigQuery: ARPDAU = AdMob
+estimated earnings / Firebase active users for the same date range and platform.
+Reconcile by identical date range, timezone, currency, app and ad unit; AdMob
+estimated earnings are not the final payout. Diagnostic banner load counts do
 not yield AdMob fill rate because SDK refresh requests are not observed by the
 app; use AdMob reports/API for true request/match/show-rate metrics.
 
@@ -131,11 +275,12 @@ session without an Ads SDK start. It also records the unchanged configuration (i
 [store runbook](cordova-store-release.md#developer-website-and-app-adstxt). Do not
 claim restoration until each AK step below is recorded in #2871:
 
-1. Ship the fixed client in the next store release (#2605). Older builds keep both
-   defects. iOS 1.0.10 (GMA 7.49.0 per the #2871 AdMob report) stays on a deprecated SDK until users update.
+1. No further Cordova release carries these fixes: AK decided on 2026-11-26 that no Cordova build is released on any store (2026-11-26).
+   Installed builds keep the behaviour they shipped with, and users move to the native
+   apps. Older builds keep both defects. iOS 1.0.10 (GMA 7.49.0 per the #2871 AdMob report) stays on a deprecated SDK until users update.
 2. Confirm app-ads.txt authorization for both apps in AdMob.
 3. In the AdMob Policy center, request a review for each weather app's "Site Behavior:
-   Navigation" restriction after the release is live
+   Navigation" restriction for the apps as published now (native 2.0.x)
    ([AdMob help](https://support.google.com/admob/answer/10448709)). Record the
    request date and the outcome. A pending or rejected review keeps #2871 open.
 4. Report before/after cohorts with an explicit date range and timezone, app version,
@@ -159,9 +304,11 @@ them in separate tables.
    lower bound of the ATT allow rate; take the status mix from the Analytics query below. Keep match rate
    (matched/requests) and show rate (impressions/matched) in separate columns.
 2. **Analytics query (ATT status detail).** [ios-att-monetization.sql](../../client/analytics/ios-att-monetization.sql)
-   groups iOS active installations, initial banner requests, load failures, impressions, estimated revenue and eCPM by
-   date, app version and the `att_status` user property. It covers only installations that opted in to Analytics, so
-   use it for the status mix and per-status eCPM, not for totals. It cannot give match rate or show rate.
+   groups iOS active and reporting installations, initial banner requests, load failures, `ad_lifecycle` impressions per
+   format and impressions per reporting installation by date, app version and the `att_status` user property. It covers only
+   installations with Analytics collection on (an opt-in, or the native apps' region default since #2660), so use it
+   for the status mix and per-status impressions, not for totals.
+   It cannot give revenue, eCPM, match rate or show rate (see [measurement sources](#measurement-sources)).
 
 Before/after comparison: use the last full 14 days of the previous iOS version and the first full 14 days after the ATT
 release reaches most active users, same weekdays, same countries, same ad unit. State the date range and timezone, app

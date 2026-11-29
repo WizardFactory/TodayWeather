@@ -120,7 +120,7 @@ class WeatherTabTest {
         memory = Memory(AppState(places = places ?: listOf(Place.currentPositionPlaceholder(), seoul, london), placeIndex = index,
             units = UnitSettings.defaults("KR")))
         repository = WeatherRepository("https://server.test.invalid", null, HttpGet { url, _ -> requests += url; answer(url) },
-            io = Dispatchers.Unconfined)
+            io = Dispatchers.Unconfined, compute = Dispatchers.Unconfined)
         session = WeatherSession(repository, scope, memory, { languageTags }, { null })
         // The activity's glyph: a tap with location off clears the selected place's gate, as MainActivity's does.
         val glyph = LocationGlyph(rule.activity) { memory.current().let { s -> s.places.getOrNull(s.placeIndex)?.let(repository::invalidate) } }
@@ -373,7 +373,7 @@ class WeatherTabTest {
     fun theLocationGlyphFollowsTheLocationSetting() {
         location(on = false)
         show(places = listOf(here, london), index = 0)
-        assertEquals(setOf(" $LOCATION_OFF"), glyphs())
+        assertEquals(setOf("$LOCATION_OFF "), glyphs())
         location(on = true)
         rule.onNodeWithTag(ForecastTags.NEXT).performClick()
         rule.waitForIdle()
@@ -382,7 +382,7 @@ class WeatherTabTest {
         rule.onNodeWithTag(ForecastTags.NEXT).performClick()
         rule.waitForIdle()
         assertEquals(0, memory.current().placeIndex)
-        assertEquals(setOf(" $LOCATION_ON"), glyphs())
+        assertEquals(setOf("$LOCATION_ON "), glyphs())
     }
 
     /**

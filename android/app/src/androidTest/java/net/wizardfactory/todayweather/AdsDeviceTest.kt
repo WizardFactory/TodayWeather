@@ -2,6 +2,8 @@ package net.wizardfactory.todayweather
 
 import android.graphics.Bitmap
 import android.os.SystemClock
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
@@ -11,9 +13,15 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.launch
+import net.wizardfactory.todayweather.analytics.ConsentStore
 import net.wizardfactory.todayweather.core.domain.shell.Tab
 import net.wizardfactory.todayweather.ui.forecast.RETRY_DIALOG
 import net.wizardfactory.todayweather.ui.forecast.ForecastTags
@@ -100,6 +108,40 @@ class AdsDeviceTest {
         }
     }
 
+    /**
+     * #3211: with `-e adFormats banner` the anchored test banner shows under the tab bar on each tab and no native card
+     * loads; with `-e adFormats off` (`tw_banner_enabled` false) neither format appears.
+     */
+    @Test
+    fun theRemoteSwitchesSelectTheAnchoredBanner() {
+        val formats = TestRunner.args.getString("adFormats")
+        assumeTrue("needs -e ads online -e adFormats banner|off", TestRunner.args.getString("ads") == "online" && formats in setOf("banner", "off"))
+        assertEquals("debug builds request Google's adaptive banner test unit", "ca-app-pub-3940256099942544/9214589741", BuildConfig.BANNER_AD_UNIT)
+        rule.closeStartChoice()
+        ScreenFitWalk(rule).seed()
+        for (tab in listOf(Tab.HOURLY, Tab.DAILY, Tab.AIR, Tab.LOCATIONS)) {
+            select(tab)
+            if (formats == "banner") {
+                rule.waitUntil(120_000) { rule.onAllNodes(hasTestTag(ShellTags.BANNER)).fetchSemanticsNodes().isNotEmpty() }
+                val banner = rule.onNodeWithTag(ShellTags.BANNER).getBoundsInRoot()
+                val tabs = rule.onNodeWithTag(ShellTags.tab(tab)).getBoundsInRoot()
+                assertTrue("the banner sits under the tab bar", banner.top >= tabs.bottom)
+            } else {
+                Thread.sleep(10_000)
+                rule.onNodeWithTag(ShellTags.BANNER).assertDoesNotExist()
+            }
+            val content = when (tab) {
+                Tab.DAILY, Tab.HOURLY -> ForecastTags.block(2)
+                Tab.AIR -> AirTags.INFO
+                Tab.LOCATIONS -> PlacesTags.row(0)
+            }
+            rule.onNodeWithTag(content).performScrollTo()
+            Thread.sleep(3_000)
+            assertFalse("no native card while tw_native_enabled is false or ads are off", hasCard())
+            capture("${tab.name.lowercase()}-$formats")
+        }
+    }
+
     private fun hasCard() = rule.onAllNodes(hasTestTag("admob-native-card")).fetchSemanticsNodes().isNotEmpty()
 
     private fun select(tab: Tab) {
@@ -115,6 +157,7 @@ class AdsDeviceTest {
     fun anOptInStartsCollection() {
         assumeTrue("needs -e ads optin", TestRunner.args.getString("ads") == "optin")
         rule.closeStartChoice()
+        ScreenFitWalk(rule).seed()
         rule.waitUntil(30_000) { app.appState.current() != null }
         assertFalse(app.analytics.choice.value)
         rule.onNodeWithTag(ShellTags.MENU_BUTTON).performClick()
@@ -124,8 +167,10 @@ class AdsDeviceTest {
         capture("analytics-popup")
         rule.onNode(hasText(rule.activity.getString(R.string.analytics_consent_allow)) and hasAnyAncestor(hasTestTag(PopupTags.POPUP)), useUnmergedTree = true)
             .performClick()
+        rule.waitUntil(5_000) { app.analytics.collecting.value }
         rule.waitForIdle()
         assertTrue(app.analytics.choice.value)
+        assertTrue(app.analytics.collecting.value)
         rule.activity.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         rule.waitForIdle()
         for (tab in listOf(Tab.DAILY, Tab.AIR, Tab.HOURLY)) {
@@ -135,6 +180,66 @@ class AdsDeviceTest {
         }
         capture("opted-in")
         Thread.sleep(3_000)
+    }
+
+    @Test
+    fun aWithdrawalShowsProgressWhileTheWriterIsBusy() {
+        assumeTrue("needs -e ads withdrawal", TestRunner.args.getString("ads") == "withdrawal")
+        rule.closeStartChoice()
+        ScreenFitWalk(rule).seed()
+        rule.waitUntil(30_000) { app.appState.current() != null }
+        rule.onNodeWithTag(ShellTags.MENU_BUTTON).performClick()
+        rule.runOnIdle {
+            val window = rule.activity.window
+            WindowCompat.getInsetsController(window, window.decorView).hide(WindowInsetsCompat.Type.ime())
+        }
+        val analyticsRow = rule.onNodeWithTag(ShellTags.row(MenuRow.ANALYTICS))
+        analyticsRow.performScrollTo().performClick()
+        fun popupButton(text: Int) = rule.onNode(
+            hasText(rule.activity.getString(text)) and hasAnyAncestor(hasTestTag(PopupTags.POPUP)),
+            useUnmergedTree = true,
+        )
+        popupButton(R.string.analytics_consent_allow).performClick()
+        rule.waitUntil(5_000) { app.analytics.collecting.value }
+
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val blocker = app.appScope.launch(app.analyticsWriter) {
+            entered.countDown()
+            release.await(20, TimeUnit.SECONDS)
+        }
+        assertTrue("the background writer must be held", entered.await(5, TimeUnit.SECONDS))
+        try {
+            analyticsRow.performClick()
+            popupButton(R.string.analytics_consent_deny).performClick()
+            rule.waitForIdle()
+            assertFalse(app.analytics.collecting.value)
+            assertEquals("true", ConsentStore(app).storedChoice())
+            rule.onNode(
+                SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo) and
+                    hasAnyAncestor(hasTestTag(PopupTags.POPUP)),
+                useUnmergedTree = true,
+            ).assertIsDisplayed()
+            capture("analytics-withdrawal-pending")
+        } finally {
+            release.countDown()
+            blocker.cancel()
+        }
+        rule.waitUntil(5_000) { !app.analyticsChoices.savingWithdrawal.value }
+        rule.waitForIdle()
+        assertEquals(null, app.analyticsChoices.saveFailure.value)
+        rule.onNodeWithTag(PopupTags.POPUP).assertDoesNotExist()
+        assertEquals("false", ConsentStore(app).storedChoice())
+        assertFalse(app.analytics.collecting.value)
+        capture("analytics-withdrawal-saved")
+    }
+
+    @Test
+    fun aSavedWithdrawalRemainsOffInANewProcess() {
+        assumeTrue("needs -e ads withdrawal-restart after the withdrawal test", TestRunner.args.getString("ads") == "withdrawal-restart")
+        assertEquals("false", ConsentStore(app).storedChoice())
+        assertFalse(app.analytics.choice.value)
+        assertFalse(app.analytics.collecting.value)
     }
 
     private fun capture(name: String) {

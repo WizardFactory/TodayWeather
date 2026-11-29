@@ -103,7 +103,7 @@ class AirTabTest {
                      index: Int = 1) {
         memory = Memory(AppState(places = places, placeIndex = index, units = UnitSettings.defaults("KR"), settings = Settings(startupPage = startupPage)))
         val repository = WeatherRepository("https://server.test.invalid", null, HttpGet { url, _ -> requests += url; body },
-            io = Dispatchers.Unconfined)
+            io = Dispatchers.Unconfined, compute = Dispatchers.Unconfined)
         session = WeatherSession(repository, scope, memory, { listOf("ko-KR") }, { null })
         // The activity's glyph, as MainActivity gives it to every weather tab.
         val glyph = LocationGlyph(rule.activity) { memory.current().let { s -> s.places.getOrNull(s.placeIndex)?.let(repository::invalidate) } }
@@ -239,7 +239,7 @@ class AirTabTest {
         rule.onNodeWithTag(AirTags.PAGE).assertExists()
         val glyph = rule.onAllNodes(hasAnyAncestor(hasTestTag(WeatherTabTags.LOCATION)) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Text),
             useUnmergedTree = true).fetchSemanticsNodes().flatMap { node -> node.config[SemanticsProperties.Text].map { it.text } }.toSet()
-        assertEquals(setOf(" $LOCATION_OFF"), glyph)
+        assertEquals(setOf("$LOCATION_OFF "), glyph)
         rule.onNodeWithTag(WeatherTabTags.LOCATION).performClick()
         rule.waitForIdle()
         assertNull("no hand-off", shadowOf(rule.activity).nextStartedActivity)
