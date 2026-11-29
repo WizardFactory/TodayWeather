@@ -267,8 +267,10 @@ fun TodayWeatherShell(
     val sides = WindowInsets.sides.let { it.getLeft(density, direction) + it.getRight(density, direction) }.dp()
     val window = WindowSize(windowPx.width.dp(), windowPx.height.dp(), WindowInsets.statusBars.getTop(density).dp(),
         WindowInsets.navigationBars.getBottom(density).dp(), sides)
-    val imeVisible = WindowInsets.isImeVisible
-    val imeDp = WindowInsets.ime.getBottom(density).dp()
+    // Compose's keyboard insets, or the window's where Compose does not report them (API 24 to 29).
+    val windowKeyboard = rememberWindowKeyboardPx()
+    val imeVisible = WindowInsets.isImeVisible || windowKeyboard > 0
+    val imeDp = maxOf(WindowInsets.ime.getBottom(density), windowKeyboard).dp()
     val strip = reservation.reserved
     val latestBanner by rememberUpdatedState(banner)
     DisposableEffect(reservation) { onDispose { latestBanner?.place?.invoke(null, null, false) } }

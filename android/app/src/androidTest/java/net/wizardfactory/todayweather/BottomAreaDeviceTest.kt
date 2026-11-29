@@ -3,6 +3,8 @@ package net.wizardfactory.todayweather
 import android.app.UiAutomation
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.os.Build
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
@@ -27,6 +29,7 @@ import net.wizardfactory.todayweather.ui.places.PlacesTags
 import net.wizardfactory.todayweather.ui.shell.BottomAreaWalk
 import net.wizardfactory.todayweather.ui.shell.ShellTags
 import net.wizardfactory.todayweather.ui.shell.StripReservation
+import net.wizardfactory.todayweather.ui.shell.enableShellSystemBars
 import org.junit.After
 import org.junit.Before
 import org.junit.Assert.assertEquals
@@ -53,6 +56,12 @@ class BottomAreaDeviceTest {
 
     /** `-e rotation 90`: the display turns to landscape before the screens are shown (compact landscape, BA-7). */
     @Before fun rotate() {
+        // As MainActivity: edge to edge with the shell's bars, and the window resized for the keyboard (the manifest's
+        // adjustResize), so the shell gets the same insets on every API level.
+        rule.runOnUiThread {
+            rule.activity.enableShellSystemBars()
+            rule.activity.window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        }
         if (TestRunner.args.getString("rotation") == "90") {
             instrumentation.uiAutomation.setRotation(UiAutomation.ROTATION_FREEZE_90)
             rule.waitUntil(10_000) { rule.activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE }
@@ -70,6 +79,8 @@ class BottomAreaDeviceTest {
     }
 
     private fun capture(name: String) {
+        // Compose captures need PixelCopy (API 26).
+        if (Build.VERSION.SDK_INT < 26) return
         val image = rule.onRoot().captureToImage().asAndroidBitmap()
         File(out, "$label-$name.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
@@ -101,8 +112,10 @@ class BottomAreaDeviceTest {
         rule.waitForIdle()
         rule.onNodeWithTag(PlacesTags.INPUT).performClick()
         rule.waitUntil(10_000) { imeBottom() > 0 }
-        rule.waitForIdle()
-        assertTrue("the banner hides with the keyboard", rule.onAllNodesWithTag(ShellTags.BANNER).fetchSemanticsNodes().isEmpty())
+        // The shell hears the keyboard through Compose's insets, which can follow the window's by a frame or two.
+        val hidden = runCatching { rule.waitUntil(5_000) { rule.onAllNodesWithTag(ShellTags.BANNER).fetchSemanticsNodes().isEmpty() } }.isSuccess
+        val shown = rule.onNodeWithTag(ShellTags.page(Tab.LOCATIONS)).getBoundsInRoot()
+        assertTrue("the banner hides with the keyboard (ime ${imeBottom()} px, page ends at ${shown.bottom}, root ${rule.onRoot().getBoundsInRoot().bottom})", hidden)
         quiet()
         capture("keyboard")
         assertTrue("its strip is released", rule.onAllNodesWithTag(ShellTags.BANNER_STRIP).fetchSemanticsNodes().isEmpty())

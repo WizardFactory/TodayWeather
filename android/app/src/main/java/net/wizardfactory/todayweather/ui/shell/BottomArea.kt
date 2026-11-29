@@ -18,7 +18,11 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Velocity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import android.view.ViewTreeObserver
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -153,4 +157,26 @@ fun CoverBanner() {
         covers.add()
         onDispose { covers.remove() }
     }
+}
+
+/**
+ * The keyboard's height from the window's bottom in pixels, from the root view's insets at each layout (0: none). On
+ * API 24 to 29 Compose's `WindowInsets.ime` can stay empty while the window reports the keyboard (#3259, BA-11 on API
+ * 24); the shell takes whichever is larger.
+ */
+@Composable
+internal fun rememberWindowKeyboardPx(): Int {
+    val view = LocalView.current
+    var height by remember { mutableIntStateOf(0) }
+    DisposableEffect(view) {
+        fun read() {
+            val insets = ViewCompat.getRootWindowInsets(view)
+            height = if (insets?.isVisible(WindowInsetsCompat.Type.ime()) == true) insets.getInsets(WindowInsetsCompat.Type.ime()).bottom else 0
+        }
+        val listener = ViewTreeObserver.OnGlobalLayoutListener { read() }
+        view.viewTreeObserver.addOnGlobalLayoutListener(listener)
+        read()
+        onDispose { view.viewTreeObserver.removeOnGlobalLayoutListener(listener) }
+    }
+    return height
 }
