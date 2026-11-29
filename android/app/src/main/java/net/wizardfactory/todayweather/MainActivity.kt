@@ -40,6 +40,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -101,6 +102,9 @@ import net.wizardfactory.todayweather.ui.forecast.WeatherTabHost
 import net.wizardfactory.todayweather.ui.forecast.forecastTexts
 import net.wizardfactory.todayweather.ui.chart.ForecastChartImages
 import net.wizardfactory.todayweather.ui.chart.LocalForecastChartImages
+import net.wizardfactory.todayweather.ui.shell.LocalLineMeasurer
+import net.wizardfactory.todayweather.ui.chart.LocalPreparedCharts
+import net.wizardfactory.todayweather.ui.chart.PreparedChartCache
 import net.wizardfactory.todayweather.ui.forecast.ForecastCharts
 import net.wizardfactory.todayweather.ui.forecast.rememberWeatherTab
 import net.wizardfactory.todayweather.ui.nation.IonicLoading
@@ -110,6 +114,7 @@ import net.wizardfactory.todayweather.ui.nation.NationScreen
 import net.wizardfactory.todayweather.ui.settings.SettingsRoutes
 import net.wizardfactory.todayweather.ui.settings.SettingsScreen
 import net.wizardfactory.todayweather.ui.shell.AnalyticsPopup
+import net.wizardfactory.todayweather.ui.shell.AnalyticsWithdrawalProgress
 import net.wizardfactory.todayweather.ui.shell.IonicAlert
 import net.wizardfactory.todayweather.ui.shell.IonicPopup
 import net.wizardfactory.todayweather.ui.shell.MenuRow
@@ -187,7 +192,15 @@ class MainActivity : ComponentActivity() {
             app.appState.state.first { it != null && !it.startShows }
             opened.consent.start(this@MainActivity)
         }
-        val privacy = PrivacyActions(app.analytics.choice, app.analytics::setCollectionEnabled, app.analytics.optInRegion) { onUnavailable ->
+        val privacy = PrivacyActions(
+            choice = app.analytics.choice,
+            setAnalytics = app.analyticsChoices::submit,
+            optIn = app.analytics.optInRegion,
+            saveFailure = app.analyticsChoices.saveFailure,
+            consumeFailure = app.analyticsChoices::consumeFailure,
+            onPopupOpened = app.analyticsChoices::onPopupOpened,
+            savingWithdrawal = app.analyticsChoices.savingWithdrawal,
+        ) { onUnavailable ->
             opened.consent.openPrivacyOptions(this, ::refreshNativeEligibility, onUnavailable)
         }
         setContent {
@@ -199,7 +212,8 @@ class MainActivity : ComponentActivity() {
             val link by opened.links.requests.collectAsState()
             // The start page closed in this app open: the tabs open on Hourly (`close()`).
             var afterStart by rememberSaveable { mutableStateOf(false) }
-            state?.let { s ->
+            val s = state ?: return@setContent
+            CompositionLocalProvider(LocalLineMeasurer provides rememberTextMeasurer(cacheSize = 64)) {
                 if (s.startShows && previewPlace == null) {
                     LaunchedEffect(Unit) {
                         afterStart = true
@@ -208,7 +222,7 @@ class MainActivity : ComponentActivity() {
                     StartScreen(opened.start, app.places, { app.towns.await() }, onExit = ::finish,
                         openAppSettings = { AndroidLocationAccess.openAppSettings(this) },
                         openLocationSettings = { AndroidLocationAccess.openLocationSettings(this) })
-                    return@let
+                    return@CompositionLocalProvider
                 }
                 val entries by app.weather.weather.collectAsState()
                 val loading by app.weather.loading.collectAsState()
@@ -371,6 +385,8 @@ fun AppContent(
     val context = LocalContext.current.applicationContext
     // The activity's decoded asset images (#3224), provided around the shell so every tab, page and popup reads through them.
     val forecastImages = remember(context) { ForecastChartImages(context) }
+    // The activity's draw-ready chart layouts and paths (#3232), kept across tab visits and rebuilt on activity recreation.
+    val preparedCharts = remember { PreparedChartCache() }
     val navigation = rememberShellNavigation(startTab ?: StartupPage.tab(state.settings.startupPage))
     // `?code=` of /tab/air: the pollutant S03 or S04 opened S05 on. The weather tabs keep it in the URL (`$location.path`),
     // so S05 opens on it again; the Locations tab replaces the URL (`href="#/tab/search"`) and clears it.
@@ -412,6 +428,9 @@ fun AppContent(
     // 이용 통계's popup and the privacy alerts (`showAlert('TodayWeather', …)`), by their message.
     var analyticsPopup by rememberSaveable { mutableStateOf(false) }
     var privacyAlert by rememberSaveable { mutableStateOf<Int?>(null) }
+    val saveFailure by (privacy?.saveFailure ?: remember { MutableStateFlow(null) }).collectAsState()
+    val savingWithdrawal by (privacy?.savingWithdrawal ?: remember { MutableStateFlow(false) }).collectAsState()
+    val activeSaveFailure = if (analyticsPopup || savingWithdrawal) null else saveFailure
     val analyticsChoice by (privacy?.choice ?: remember { MutableStateFlow(false) }).collectAsState()
     val applies by session.applies.collectAsState()
     val locating by session.locating.collectAsState()
@@ -511,7 +530,7 @@ fun AppContent(
     val screen = pages.lastOrNull()?.let(::screenName) ?: "tab.${navigation.selected.state}"
     LaunchedEffect(screen) { onScreen(screen) }
     val tabContentVisible = pages.isEmpty() && !navigation.menuOpen && !retry && !startPopup &&
-        positionRetry == null && !about && !intro && !analyticsPopup && privacyAlert == null && foregroundMessages.isEmpty()
+        positionRetry == null && !about && !intro && !analyticsPopup && !savingWithdrawal && privacyAlert == null && activeSaveFailure == null && foregroundMessages.isEmpty()
     val selected = navigation.selected
     var forecastRead by remember(selected, state.placeIndex, tabContentVisible) { mutableStateOf(false) }
     LaunchedEffect(selected, tabContentVisible) { if (tabContentVisible) onVisit(selected) }
@@ -530,7 +549,10 @@ fun AppContent(
     }
     val texts = host.texts
     val openUnits = { open(SettingsRoutes.UNITS) }
-    CompositionLocalProvider(LocalForecastChartImages provides forecastImages) {
+    CompositionLocalProvider(
+        LocalForecastChartImages provides forecastImages,
+        LocalPreparedCharts provides preparedCharts,
+    ) {
         TodayWeatherShell(
             ShellState(
                 theme = theme,
@@ -577,7 +599,10 @@ fun AppContent(
                     MenuRow.NATIONAL_WEATHER -> openNation(NationRoutes.NATION)
                     MenuRow.NATIONAL_AIR -> openNation(NationRoutes.NATION_AIR)
                     // The privacy rows leave the menu open.
-                    MenuRow.ANALYTICS -> analyticsPopup = true
+                    MenuRow.ANALYTICS -> {
+                        privacy?.onPopupOpened?.invoke()
+                        analyticsPopup = true
+                    }
                     MenuRow.AD_PRIVACY -> privacy?.openAdPrivacy?.invoke { privacyAlert = R.string.LOC_AD_PRIVACY_UNAVAILABLE }
                     MenuRow.PRIVACY_POLICY, MenuRow.TERMS ->
                         handoffs.openSystem(Handoffs.policyPage(if (row == MenuRow.TERMS) "terms" else "privacy", AppLanguage.catalog(AppLocale.systemTags().firstOrNull())))
@@ -635,13 +660,19 @@ fun AppContent(
                         foregroundMessages.removeAt(0)
                     }), onBack = { foregroundMessages.removeAt(0) })
                 }
-                if (analyticsPopup) {
+                if (savingWithdrawal) {
+                    AnalyticsWithdrawalProgress()
+                } else if (analyticsPopup) {
                     // `chooseAnalytics`: back closes it without a choice.
                     fun choose(value: Boolean) {
                         analyticsPopup = false
-                        if (privacy?.setAnalytics?.invoke(value) == false) privacyAlert = R.string.LOC_PRIVACY_SAVE_FAILED
+                        privacy?.setAnalytics?.invoke(value)
                     }
                     AnalyticsPopup(privacy?.optIn ?: true, ::choose, onBack = { analyticsPopup = false })
+                }
+                activeSaveFailure?.let { failure ->
+                    IonicAlert("TodayWeather", listOf(stringResource(failure.messageRes)), stringResource(R.string.LOC_OK),
+                        onClose = { privacy?.consumeFailure?.invoke(failure.requestId) })
                 }
                 privacyAlert?.let { message -> IonicAlert("TodayWeather", listOf(stringResource(message)), stringResource(R.string.LOC_OK), onClose = { privacyAlert = null }) }
                 if (startPopup) {
@@ -807,7 +838,7 @@ class OpenedModel(app: Application) : AndroidViewModel(app) {
 
     /** The anchored banner of this app open (#3211): `tw_app_banner_enabled`, under the all-ads policy and its delay. */
     val ads = TwAds(viewModelScope, adConfig, twApp.analytics::track, SystemClock::elapsedRealtime)
-    val consent = AdsConsent(twApp.adsPlatform(), BuildConfig.RELEASE_ADS, twApp.analytics::track) {}
+    val consent = AdsConsent(twApp.adsPlatform(), BuildConfig.RELEASE_ADS, twApp.analytics::track)
 
     /** The settings pages' changes; a unit change posts the push list again in the app's scope (`Push.updateUnits`). */
     val settings = SettingsActions(twApp.appState, session) { twApp.appScope.launch(Dispatchers.IO) { twApp.push.updateUnits() } }

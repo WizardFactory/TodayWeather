@@ -15,6 +15,7 @@ hourly/daily charts, air quality and stations, saved places, alarms, units,
 startup/refresh settings, themes, nationwide information, privacy, sharing and exit.
 The app screens are Korean; the instructions are English with Korean control labels.
 The [home-screen widget guide](widgets/README.md) covers configuration, resizing, the five-day visit interval and recovery.
+The [usage analytics supplement](usage-analytics/manual.pdf) shows the withdrawal progress dialog and how to confirm the saved choice. See the [editable source](usage-analytics/manual.json) and [capture record](usage-analytics/provenance.json).
 The [older Cordova app manual](../cordova-app/README.md) describes version 1.1.1.
 
 All 45 journey screenshots were captured from the running native app **without ads**: 40 on
@@ -33,6 +34,8 @@ The pull-to-refresh page keeps its 19 November capture with sample Seoul weather
 [Read the header-search supplement](header-search/README.md) for the search button beside the place name and places shown without being saved (#3180): a search result or a shared `link.todayweather.ai` link opens a place with a star in the bell's position, and the star saves it. The screenshots of this main manual were taken before that change and show the earlier header.
 
 [Read the current-temperature supplement](current-temperature/manual.pdf) for the updated fractional reading in the forecast header. Its [editable source](current-temperature/manual.json) uses a Korean Seoul fixture rendered with the native Android Compose screen under Robolectric SDK 34.
+
+[Read the nationwide weather supplement](nation-narrow/manual.pdf) to see how the full mode names wrap in a narrow window. The [editable source](nation-narrow/manual.json) uses the [split-screen capture](nation-narrow/provenance.json) from #3247.
 
 ## Refresh the selected place
 
