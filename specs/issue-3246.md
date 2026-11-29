@@ -22,7 +22,7 @@ Both platforms implement every numbered case below in their own unit tests and n
 | `tw_app_banner_enabled` | only `"true"` enables | `false` | Anchored banner. Served to redesigned versions by a Firebase condition on their version/build ([procedure](../docs/operations/monetization.md)) | Same meaning (2.1.0 and later) |
 | `tw_app_open_enabled` | only `"true"` enables | `false` | App Open switch | Not read |
 | `tw_app_open_chance` | ASCII digits, 0–100 | `30` | Draw per eligible opportunity, percent | Not read |
-| `tw_app_open_daily_cap` | ASCII digits, any length | `1` | Impressions per installation per local calendar day | Not read |
+| `tw_app_open_daily_cap` | ASCII digits, any length; values above 2147483647 saturate to 2147483647 | `1` | Impressions per installation per local calendar day | Not read |
 | `tw_native_enabled`, `tw_interstitial_enabled`, `tw_interstitial_chance` | existing | existing | Read until the retirement task (#3262, #3263), then ignored | Unchanged |
 
 The client reads the activated App Open values at every opportunity, so a fetched and activated change applies to the next opportunity without a new build. Offline clients use the last activated values, otherwise the defaults. `tw_banner_enabled=false` stops every format, App Open included.
@@ -37,12 +37,12 @@ The client reads the activated App Open values at every opportunity, so a fetche
 | RC-4 | `tw_app_open_chance` = absent, `""`, `"101"`, `"-1"`, `"3.5"`, `" 30"`, `"30%"` | 30 |
 | RC-5 | `tw_app_open_daily_cap` = `"0"`, `"1"`, `"3"` | 0, 1, 3 |
 | RC-6 | `tw_app_open_daily_cap` = absent, `""`, `"-1"`, `"x"`, `"1.5"`, `" 1"` | 1 |
-| RC-6a | `tw_app_open_daily_cap` = `"2147483648"`, `"99999999999"` | The platform's largest integer (no practical limit), never the default |
+| RC-6a | `tw_app_open_daily_cap` = `"2147483647"`, `"2147483648"`, `"99999999999"`, `"0002"` | 2147483647, 2147483647, 2147483647, 2 (both platforms, never the default) |
 | RC-7 | A malformed chance with a valid cap (and the reverse) | Each key falls back independently |
 | RC-8 | `tw_banner_enabled=false` with `tw_app_open_enabled=true` | No App Open request or presentation |
 | RC-9 | Fetch fails after an earlier activation | The earlier activated values apply |
 | RC-10 | No activation ever (fresh offline install) | Defaults: off, 30, 1 |
-| RC-11 | One impression today, chance 30, then chance 100 is activated in the running process | Count stays 1; the next opportunity draws with 100 |
+| RC-11 | Cap 2, one impression today, injected `r = 30`. Chance 30: not shown. Then chance 100 is activated in the running process | Count stays 1 after the activation; the next opportunity with `r = 30` is shown and the count becomes 2 |
 | RC-12 | `tw_banner_delay_seconds=60` in a valid pair | App Open timing unchanged; the banner waits 60 s |
 | RC-13 | Invalid `tw_banner_enabled`/`tw_banner_delay_seconds` pair after a valid one | The all-ads gate keeps the last valid value (existing pair rule) |
 | RC-14 | `tw_app_open_enabled` absent or off | Zero App Open SDK requests; banner behaviour unchanged |
@@ -71,7 +71,7 @@ An opportunity is one app entry. The client evaluates it once, then shows the ad
 ### Opportunity window
 
 - **Background return (E-2).** Evaluated once, at the foreground transition, with the state at that moment.
-- **Cold launch (E-1).** The window opens at process start and closes when the first weather content is shown. It is evaluated once, at the first of: an ad finishes loading inside the window, or the window closes. A load completing after the window closed only serves a later opportunity. On Android the Ads SDK starts after the first content draw (#3234), so cold-launch impressions are expected to be rare there; the rule is the same.
+- **Cold launch (E-1).** The window opens at process start and closes when weather becomes ready: the app holds weather content (cached or fetched) it can show for the selected place, before that content is drawn. It is evaluated once, at the first of: an ad finishes loading inside the window, or the window closes. A load completing after the window closed only serves a later opportunity. On Android the Ads SDK starts after the first content draw (#3234), so cold-launch impressions are expected to be rare there; the rule is the same.
 
 ### Evaluation order
 
@@ -79,7 +79,7 @@ At the evaluation the client checks, in this order, and stops at the first failu
 
 1. Consent permits requests, `tw_banner_enabled` and `tw_app_open_enabled` are on, and no privacy form is open.
 2. A loaded ad exists and was loaded less than 4 hours ago.
-3. The day's impression count is below the cap.
+3. The allowance permits: today's count (Allowance) is below the cap, and today is not earlier than the stored date.
 4. Draw: an integer `r` uniform in 0–99 from an injected source; show when `r < chance`.
 
 | ID | Case | Result |
@@ -90,21 +90,23 @@ At the evaluation the client checks, in this order, and stops at the first failu
 | AO-4 | Background return with no loaded ad | Weather stays; no draw; a later load serves a later opportunity only |
 | AO-4a | Cold launch: the ad loads before the first weather content | Evaluated at the load; if shown, it covers the loading surface (PR-1) |
 | AO-5 | Ad loaded 4 hours ago or more | Discarded and reloaded when eligible; this opportunity is skipped |
-| AO-6 | Cold launch: the first weather content is shown before an ad loads | Evaluated as "no loaded ad"; the opportunity ends; a load or presentation callback arriving later shows nothing |
+| AO-6 | Cold launch: weather becomes ready before an ad loads | Evaluated as "no loaded ad"; the opportunity ends; a load or presentation callback arriving later shows nothing |
+| AO-6a | Cold launch: cached weather becomes ready, then an ad loads, then the first weather frame is drawn | No present call |
 | AO-7 | Consent revoked, a switch turned off or the privacy form opened while a load is pending | The load result is discarded; no presentation from a stale callback |
 | AO-8 | One opportunity | At most one draw and one presentation |
 
 ### Allowance
 
-The allowance is a persisted map from local calendar date to impression count, keeping at least the last 7 dates. The date is the device's local date at the impression. A reservation is an in-memory flag, set immediately before the SDK's present call and cleared on the SDK's dismissal or presentation-error callback.
+The allowance is a persisted pair (latest impression date, count on that date). Dates are the device's local calendar dates. At an opportunity on date `d`: if `d` equals the stored date, the stored count applies; if `d` is later, the count is 0; if `d` is earlier (clock or time zone moved back), the opportunity is skipped, so no earlier date regains an allowance. A reservation is an in-memory flag, set immediately before the SDK's present call and cleared on the SDK's dismissal or presentation-error callback.
 
 | ID | Case | Result |
 | --- | --- | --- |
 | AL-1 | Impression callback | Count for today +1, persisted before the next opportunity |
 | AL-2 | Restart after one impression, cap 1 | Next opportunity skipped |
-| AL-3 | Local midnight passes | Count for the new date is 0 |
-| AL-4 | Today's date has no entry | Count 0 |
-| AL-4a | Cap 1: an impression on date A, then on date B, then a time-zone or clock change back to date A | A's count is 1; the opportunity is skipped |
+| AL-3 | Local midnight passes (today later than the stored date) | Count 0 |
+| AL-4 | No stored pair (fresh install) | Count 0 |
+| AL-4a | Cap 1: an impression on date A, then on date B, then a time-zone or clock change back to date A | Skipped (A is earlier than B) |
+| AL-4b | As AL-4a, then the clock returns to date B | Skipped (count on B is 1) |
 | AL-5 | One impression, then cap 1→3, chance 100 | Two more impressions today, then skipped |
 | AL-6 | Three impressions with cap 3, then cap 3→1 | Next opportunity skipped, also after restart |
 | AL-6a | One impression with cap 3, then cap 3→1 | Next opportunity skipped (count equals the cap) |
@@ -138,12 +140,12 @@ The shell owns everything below the page viewport. Pages keep their normal readi
 | BA-3 | When the banner is eligible, the strip is reserved before the request at the adaptive banner's height for that width. Loading leaves it inert. |
 | BA-4 | After a no-fill or suppression, the strip is reclaimed at a stable transition: no touch or scroll in progress. |
 | BA-5 | Tab frames are identical while the banner is absent, loading, loaded or failed. |
-| BA-6 | The banner is hidden for the keyboard, saved-place editing, menus, sheets, dialogs, consent and privacy UI, and any full-screen ad (PR-4). |
+| BA-6 | The banner is hidden for the keyboard, saved-place editing, menus, sheets, dialogs, consent and privacy UI, and any full-screen ad (PR-4). While hidden, its strip is released (BA-10). It returns at a stable transition once none of these conditions holds and BA-7 allows it. |
 | BA-7 | The banner is omitted when, with the measured menu height at the current text size, the adaptive banner height for the strip's width, the gaps and the bottom inset, the page viewport would be shorter than 360 pt/dp. The same window can therefore show the banner at default text and omit it at the largest text. 360 is a tunable constant confirmed on device. |
 | BA-8 | Menu: the four destinations in today's order, localized labels always visible, today's routes, identifiers and startup destination. Rounded outer surface, filled selected indicator in light and dark appearance, selected-tab accessibility semantics. Targets at least 44 × 44 pt (iOS) and 48 × 48 dp (Android). Labels wrap and the menu grows at large text sizes. |
 | BA-9 | iOS: only the owning window hosts the banner view; width is re-evaluated on rotation and window handover. Android: width is re-evaluated on configuration change and window resize. |
 | BA-10 | With the banner absent, the viewport extends to the menu; no banner-height gap remains. |
-| BA-11 | Keyboard open (Saved Places search or editing): the banner is hidden and the page viewport ends at the top of the keyboard; the focused field and the list's last row can be scrolled into view above it. Keyboard closed: the strip returns at a stable transition and BA-12 holds again. |
+| BA-11 | Keyboard open (Saved Places search or editing): the banner is hidden and the page viewport ends at the top of the keyboard; the focused field and the list's last row can be scrolled into view above it. Keyboard closed: the banner conditions are evaluated again. Editing still active: banner stays hidden, no banner-height gap. Editing ended too: the strip returns at a stable transition and BA-12 holds again. |
 | BA-12 | On each of Saved Places, Hourly, Daily and Air scrolled to the end: the last row, chart labels and any bottom action lie entirely above the top of the bottom area, and a tap on the last actionable item runs that item's own handler (not a tab or the banner). Holds with a loaded banner, a late fill, a no-fill and no banner. |
 
 **Acceptance on each platform.** BA-12 and BA-11 on a device, repeated at large text, in compact landscape, with Android gesture and three-button navigation and with the iPhone home indicator.
