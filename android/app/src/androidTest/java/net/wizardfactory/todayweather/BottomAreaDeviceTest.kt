@@ -8,6 +8,8 @@ import android.os.ParcelFileDescriptor
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -154,15 +156,29 @@ class BottomAreaDeviceTest {
         quiet()
     }
 
+    /** Taps S02's mode button until it reads [label] (its next state shown), as a user taps again after a missed tap. */
+    private fun mode(label: Int) {
+        val text = rule.activity.getString(label)
+        fun now() = rule.onNodeWithTag(PlacesTags.MODE).fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)?.joinToString { it.text }
+        val seen = mutableListOf(now())
+        repeat(3) {
+            if (seen.last() == text) return
+            rule.onNodeWithTag(PlacesTags.MODE).performClick()
+            rule.waitForIdle()
+            seen += now()
+        }
+        assertEquals("the mode button after taps: $seen, ime ${imeBottom()}", text, seen.last())
+    }
+
     private fun bounds(tag: String): DpRect = rule.onNodeWithTag(tag).getUnclippedBoundsInRoot()
     private fun shown(tag: String): DpRect = rule.onNodeWithTag(tag).getBoundsInRoot()
     private fun bannerShows() = rule.onAllNodesWithTag(ShellTags.BANNER).fetchSemanticsNodes().isNotEmpty()
     private fun near(a: Dp, b: Dp) = kotlin.math.abs((a - b).value) <= 1f
 
     /**
-     * BA-11 with the device's keyboard (CODEX-3266-7): searching, the field and the last result row lie whole above the
-     * keyboard and the strip is released; with the keyboard closed (still searching) the strip returns; editing hides
-     * the banner and releases the strip with the last place row whole above the menu; leaving editing brings it back.
+     * BA-11 with the device's keyboard (CODEX-3266-7): editing hides the banner and releases the strip with the last place
+     * row whole above the menu, and leaving editing brings it back; searching, the field and the last result row lie
+     * whole above the keyboard and the strip is released; with the keyboard closed (still searching) the strip returns.
      */
     @Test
     fun BA_11_theKeyboardAndEditingHideTheBannerAndTheRowsStayReachable() {
@@ -171,31 +187,9 @@ class BottomAreaDeviceTest {
         assertEquals("the window's strip before", stripExpected, walk.stripShown())
         rule.onNodeWithTag(ShellTags.tab(Tab.LOCATIONS)).performClick()
         rule.waitForIdle()
-        rule.onNodeWithTag(PlacesTags.INPUT).performClick()
-        rule.onNodeWithTag(PlacesTags.INPUT).performTextInput("부산")
-        rule.waitUntil(10_000) { imeBottom() > 0 && rule.onAllNodesWithTag(PlacesTags.TOWN_DIVIDER).fetchSemanticsNodes().isNotEmpty() }
-        // The shell hears the keyboard through Compose's insets or the window's, which can follow by a frame or two.
-        rule.waitUntil(5_000) { !bannerShows() }
-        quiet()
-        assertTrue("searching with the keyboard up: the strip is released", !walk.stripShown())
-        val keyboardTop = rule.onRoot().getBoundsInRoot().bottom - (imeBottom() / rule.density.density).dp
-        val field = shown(PlacesTags.INPUT)
-        assertTrue("the search field shows above the keyboard ($field, keyboard at $keyboardTop)", field.bottom <= keyboardTop && near(field.bottom, bounds(PlacesTags.INPUT).bottom))
-        rule.onNodeWithTag(PlacesTags.TOWN_DIVIDER).performScrollTo()
-        rule.waitForIdle()
-        val lastRow = bounds(PlacesTags.TOWN_DIVIDER)
-        assertTrue("the last result row lies whole above the keyboard ($lastRow, keyboard at $keyboardTop)",
-            lastRow.bottom <= keyboardTop + 1.dp && near(shown(PlacesTags.TOWN_DIVIDER).bottom, lastRow.bottom))
-        capture("keyboard-search")
 
-        hideKeyboard()
-        assertEquals("the keyboard closed, still searching: the strip returns", stripExpected, walk.stripShown())
-        rule.onNodeWithTag(PlacesTags.MODE).performClick() // 취소: leave the search
-        rule.waitForIdle()
-        quiet()
-
-        rule.onNodeWithTag(PlacesTags.MODE).performClick() // 편집
-        rule.waitForIdle()
+        // Editing (no keyboard): the banner hides, its strip goes, the last place row lies whole above the menu.
+        mode(R.string.LOC_OK) // 편집: the button reads 확인
         assertTrue("editing hides the banner", !bannerShows())
         quiet()
         assertTrue("editing releases the strip", !walk.stripShown())
@@ -206,11 +200,35 @@ class BottomAreaDeviceTest {
         assertTrue("the last place row lies whole above the menu while editing ($row, menu at $menuTop)",
             row.bottom <= menuTop + 1.dp && near(shown(PlacesTags.row(3)).bottom, row.bottom))
         capture("editing")
-        rule.onNodeWithTag(PlacesTags.MODE).performClick() // 확인
-        rule.waitForIdle()
+        mode(R.string.LOC_EDIT) // 확인: editing ends
         quiet()
         assertEquals("editing ended: the strip returns", stripExpected, walk.stripShown())
+
+        // Searching with the keyboard up: the strip goes; the field and the last result row lie whole above the keyboard.
+        rule.onNodeWithTag(PlacesTags.INPUT).performClick()
+        rule.onNodeWithTag(PlacesTags.INPUT).performTextInput("부산")
+        rule.waitUntil(10_000) { imeBottom() > 0 && rule.onAllNodesWithTag(PlacesTags.TOWN_DIVIDER).fetchSemanticsNodes().isNotEmpty() }
+        // The shell hears the keyboard through Compose's insets or the window's, which can follow by a frame or two.
+        rule.waitUntil(5_000) { !bannerShows() }
+        quiet()
+        assertTrue("searching with the keyboard up: the strip is released", !walk.stripShown())
+        val keyboardTop = rule.onRoot().getBoundsInRoot().bottom - (imeBottom() / rule.density.density).dp
+        val field = shown(PlacesTags.INPUT)
+        assertTrue("the search field shows above the keyboard ($field, keyboard at $keyboardTop)", field.bottom <= keyboardTop && near(field.bottom, bounds(PlacesTags.INPUT).bottom))
+        // The last result row loaded now (more towns load as the list scrolls, so the divider keeps moving down).
+        val last = PlacesTags.town((0 until 100).last { rule.onAllNodesWithTag(PlacesTags.town(it)).fetchSemanticsNodes().isNotEmpty() })
+        rule.onNodeWithTag(last).performScrollTo()
+        rule.waitForIdle()
+        val lastRow = bounds(last)
+        assertTrue("the last result row lies whole above the keyboard ($lastRow, keyboard at $keyboardTop)",
+            lastRow.bottom <= keyboardTop + 1.dp && near(shown(last).bottom, lastRow.bottom))
+        capture("keyboard-search")
+
+        // The keyboard closed, still searching (not editing): the strip returns at the stable moment.
+        hideKeyboard()
+        assertEquals("the keyboard closed, still searching: the strip returns", stripExpected, walk.stripShown())
     }
+
 
     /**
      * CODEX-3266-5: with the keyboard up a tap on a search result only closes the keyboard (as Cordova did), also where
