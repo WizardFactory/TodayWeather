@@ -604,7 +604,7 @@
     "android/app/build.gradle.kts": "cd56a40fb5daa9ccb033613aeb107f3ff86e467e17055ede3dec420579ccfb2f",
     "android/app/src/androidTest/java/net/wizardfactory/todayweather/ManualCaptureTest.kt": "d3dcc5c35cd3a4ffc5779319ce5ed47313e69edfad40ee704a1c9ad6b7049a8d",
     "android/app/src/androidTest/java/net/wizardfactory/todayweather/NoAdsPlatform.kt": "4464819fe947132bc40be9a80a7779b2e2820957c7a7483919ecd6bc32ece45e",
-    "android/app/src/androidTest/java/net/wizardfactory/todayweather/PullRefreshDeviceTest.kt": "18b73997d40b587a8e1ab2ace287a1a47940830174bbe2da491a93e86c1b5b7c",
+    "android/app/src/androidTest/java/net/wizardfactory/todayweather/PullRefreshDeviceTest.kt": "eb8a05ae2d6d0f89d87b3a1528aed759296d5af36e0017bb0c8e6e2734e331e4",
     "android/app/src/androidTest/java/net/wizardfactory/todayweather/TestRunner.kt": "a8fcfbe97493a1266259f2951fec5bac7d3d1d3a93b99c1539cf59de0536e8a8",
     "android/app/src/main/AndroidManifest.xml": "cbf922aab4dd6e5b9c390f446f0a66f7d98004bfbafbb34cbe9085e8a473edbf",
     "android/app/src/main/assets/data/towns.json": "d7465149c463fdbacbb0a52bad9a19cb37a7c7566d0d9134f37eef36fa51ac16",
@@ -1310,7 +1310,7 @@
       "issue": 3259,
       "date": "2026-11-30 (Asia/Seoul)",
       "base": "origin/feat/3258-android-app-open at 4847632ae (process-level App Open owner) merged into feat/3259-android-bottom-layout",
-      "scope": "No screenshot, source text or PDF changed. `sources` rehashed at the merge commit's tree; the merge changed android/app/build.gradle.kts, android/app/src/androidTest/java/net/wizardfactory/todayweather/TestRunner.kt, android/app/src/main/java/net/wizardfactory/todayweather/MainActivity.kt, android/app/src/main/java/net/wizardfactory/todayweather/TodayWeatherApp.kt, android/app/src/main/java/net/wizardfactory/todayweather/ads/AdsConsent.kt, android/app/src/main/java/net/wizardfactory/todayweather/analytics/RemoteBannerConfig.kt, and the new App Open owner files are listed. Those changes concern App Open, consent and Remote Config reading; the manual is captured with ads off (NoAdsPlatform), so App Open never shows and no captured screen depends on them. The capture was not rerun on the merged head."
+      "scope": "No screenshot, source text or PDF changed. `sources` rehashed at the merge commit's tree; the merge changed android/app/build.gradle.kts, android/app/src/androidTest/java/net/wizardfactory/todayweather/TestRunner.kt, android/app/src/main/java/net/wizardfactory/todayweather/MainActivity.kt, android/app/src/main/java/net/wizardfactory/todayweather/TodayWeatherApp.kt, android/app/src/main/java/net/wizardfactory/todayweather/ads/AdsConsent.kt, android/app/src/main/java/net/wizardfactory/todayweather/analytics/RemoteBannerConfig.kt, and the new App Open owner files are listed. Those changes concern App Open, consent and Remote Config reading; the manual is captured with ads off (NoAdsPlatform), so App Open never shows and no captured screen depends on them. The capture was not rerun on the merged head. Rehashed again after the merge of 83406f9e7, which changed android/app/src/androidTest/java/net/wizardfactory/todayweather/PullRefreshDeviceTest.kt (a test-only wait for the applied response); the pull-to-refresh capture was not rerun."
     }
   ]
 }
