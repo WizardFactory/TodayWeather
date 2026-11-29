@@ -40,11 +40,12 @@ fun interface AppOpenHost {
 }
 
 /**
- * App Open ads of an app open (#3258, specs/issue-3246.md "App Open"), on the main thread. One ad is preloaded while
- * [setAllowed] (consent permits requests, no privacy form is open, the Remote Config policy is final and
- * `tw_banner_enabled` is on), the activated `tw_app_open_enabled` ([settings]) is on, the unit is usable and the
- * allowance has room; it is discarded after four hours. When eligibility drops, the loaded ad and any pending load are
- * dropped, so a late callback shows nothing.
+ * App Open's coordinator (#3258, specs/issue-3246.md "App Open"), one per process inside [AppOpenService], on the main
+ * thread. One ad is preloaded while [gate] answers values (the owner's gates read now: a usable unit, the Ads SDK
+ * started, consent, no privacy form open, the latest activation's `tw_banner_enabled` and `tw_app_open_enabled`; no
+ * Remote Config deadline applies) and the allowance has room; it is discarded after four hours. A [refresh] after any
+ * gate change drops the loaded ad and any pending load when the gate is closed, and a load's answer is accepted only
+ * if the gate is open when it arrives, so a late callback shows nothing.
  *
  * Each [entry] is one opportunity, evaluated once in the spec's order ([AppOpenPolicy.evaluate]). A return from the
  * background is evaluated at the entry. The process's first entry is the cold launch ([AppEntries.Entry.cold]): its

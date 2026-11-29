@@ -7,13 +7,16 @@ import net.wizardfactory.todayweather.core.domain.ads.DailyAllowance
 
 /**
  * The main activity while it is resumed, as App Open's presenter: it shows the ad over itself and answers what only it
- * knows now.
+ * knows now. The owner holds it only while it is registered.
  */
 interface AppOpenPresenter {
-    fun present(ad: ReadyAppOpenAd, events: AppOpenEvents)
+    /**
+     * Its view model's identity, which outlives the activity (a configuration change, an activity under the ad): the end
+     * of a presentation goes to the presenter with this token. It must not reference the activity.
+     */
+    val token: Any
 
-    /** Its ad privacy options form is open (AO-7). */
-    val privacyFormOpen: Boolean
+    fun present(ad: ReadyAppOpenAd, events: AppOpenEvents)
 
     /** The selected place's first weather load has settled: its weather is held, or the load failed with a retry prompt. */
     fun weatherSettled(): Boolean
@@ -28,12 +31,16 @@ interface AppOpenPresenter {
 /**
  * App Open's one owner per process (#3258, plan "State ownership"), held by the `Application`: the coordinator with its
  * loaded ad and cold-launch window, the installation's allowance, the process's entries ([entries]) and its Remote Config
- * reader ([config]). Main activities only register as the presenter while resumed ([attach], [detach]); no App Open state
- * lives in an activity or its view model.
+ * reader ([config]). Main activities only register as the presenter while resumed ([attach], [detach]); the owner keeps
+ * no reference to an activity after it detached, only its view model's token for the end of a presentation.
  *
  * Every decision reads its gates now ([gate]): the unit, the Ads SDK started in this process ([sdkReady]), consent from
- * the consent SDK ([canRequestAds]), the presenter's privacy form, and the latest activation's all-ads value and App
- * Open values. A change of any of them only asks the coordinator to read them again ([refresh]).
+ * the consent SDK ([canRequestAds]), whether an ad privacy options form is open in the process ([privacyFormChanged]),
+ * and the latest activation's all-ads value and App Open values. A change of any of them only asks the coordinator to
+ * read them again ([refresh]).
+ *
+ * An opportunity belongs to the presenter that took its entry ([entry]). Another presenter that registers before it
+ * was evaluated (a second main activity, one opened by a widget or a link) ends it; the ad stays for a later entry.
  */
 @MainThread
 class AppOpenService(
@@ -51,8 +58,14 @@ class AppOpenService(
     setupDone: () -> Boolean,
 ) {
     private var sdkStarted = false
+    private var privacyForms = 0
     private var presenter: AppOpenPresenter? = null
-    private var presentedBy: AppOpenPresenter? = null
+    /** The token of the presenter whose entry opened the pending (cold) opportunity. */
+    private var opportunityToken: Any? = null
+    /** The token of the presenter a presentation started from, until its end is delivered. */
+    private var presentedToken: Any? = null
+    /** A presentation's end ([failed]) not yet delivered: its presenter detached before it ended. */
+    private var undeliveredEnd: Pair<Any, Boolean>? = null
 
     val ads = AppOpenAds(request, ::gate, allowance, today, clock, draw, track, setupDone,
         weatherSettledNow = { presenter?.weatherSettled() == true })
@@ -61,13 +74,16 @@ class AppOpenService(
         config.onChange = ::refresh
         ads.listener = object : AppOpenAds.Listener {
             override fun presenting() {
-                presentedBy = presenter
-                presenter?.presenting()
+                val current = presenter ?: return
+                presentedToken = current.token
+                current.presenting()
             }
 
             override fun ended(failed: Boolean) {
-                presentedBy?.ended(failed)
-                presentedBy = null
+                val token = presentedToken ?: return
+                presentedToken = null
+                val current = presenter
+                if (current != null && current.token === token) current.ended(failed) else undeliveredEnd = token to failed
             }
 
             // E-10: the return from the advertiser is no entry.
@@ -80,8 +96,7 @@ class AppOpenService(
 
     /** The gates now, in order; null when one is closed. */
     fun gate(): AppOpenSettings? {
-        if (!unitUsable || !sdkStarted) return null
-        if (presenter?.privacyFormOpen == true) return null
+        if (!unitUsable || !sdkStarted || privacyForms > 0) return null
         val consent = try {
             canRequestAds()
         } catch (_: RuntimeException) {
@@ -99,25 +114,54 @@ class AppOpenService(
         refresh()
     }
 
-    /** Consent, the privacy form or another gate may have changed. */
+    /**
+     * An ad privacy options form opened ([open]) or closed (AO-7): process state, independent of which presenter is
+     * registered, so a pause, a resume or another activity cannot reopen requests while a form is open.
+     */
+    fun privacyFormChanged(open: Boolean) {
+        privacyForms = if (open) privacyForms + 1 else (privacyForms - 1).coerceAtLeast(0)
+        refresh()
+    }
+
+    /** Consent or another gate may have changed. */
     fun refresh() = ads.refresh()
 
-    /** [presenter] is resumed: it presents from now on. */
+    /**
+     * [presenter] is resumed: it presents from now on. A pending opportunity another presenter took ends here; an end
+     * of a presentation from this presenter's view model that it missed reaches it now.
+     */
     fun attach(presenter: AppOpenPresenter) {
         this.presenter = presenter
         ads.attach(presenter::present)
+        if (opportunityToken != null && opportunityToken !== presenter.token) {
+            opportunityToken = null
+            ads.endColdWindow()
+        }
+        val end = undeliveredEnd
+        if (end != null && end.first === presenter.token) {
+            undeliveredEnd = null
+            presenter.ended(end.second)
+        }
     }
 
-    /** [presenter] paused: it presents no more. */
+    /** [presenter] paused: it presents no more, and the owner no longer holds it. */
     fun detach(presenter: AppOpenPresenter) {
         if (this.presenter !== presenter) return
         this.presenter = null
         ads.attach(null)
     }
 
-    fun entry(opportunity: Boolean, cold: Boolean) = ads.entry(opportunity, cold)
+    /** [presenter] took an entry: [opportunity] after classification, [cold] for the process's first. */
+    fun entry(presenter: AppOpenPresenter, opportunity: Boolean, cold: Boolean) {
+        if (this.presenter !== presenter) attach(presenter)
+        opportunityToken = if (opportunity) presenter.token else null
+        ads.entry(opportunity, cold)
+    }
 
     fun weatherSettled() = ads.weatherSettled()
 
-    fun endColdWindow() = ads.endColdWindow()
+    fun endColdWindow() {
+        opportunityToken = null
+        ads.endColdWindow()
+    }
 }

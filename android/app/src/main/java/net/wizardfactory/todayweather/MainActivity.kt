@@ -170,8 +170,9 @@ class MainActivity : ComponentActivity() {
     private var resumedBefore = false
     /** This activity as App Open's presenter while resumed (#3258); the owner is the application's. */
     private val appOpenPresenter = object : AppOpenPresenter {
+        // The view model's token, not the activity: the owner keeps it after this activity is gone (CODEX-3265-26).
+        override val token: Any get() = opened.appOpenToken
         override fun present(ad: ReadyAppOpenAd, events: AppOpenEvents) = ad.show(this@MainActivity, events)
-        override val privacyFormOpen get() = opened.consent.privacyFormOpen
         override fun weatherSettled() = opened.weatherSettled()
 
         // PR-4: the banner hides with the reservation and returns at the next deliberate interaction; PR-3: one reload.
@@ -357,7 +358,7 @@ class MainActivity : ComponentActivity() {
         if (entry == null) return
         val signal = EntrySignal(transition = true, fromAd = entry.fromOtherActivity || app.appOpen.presenting, handoff = entry.handoff,
             route = route, setupDone = app.appState.current()?.let { !it.startShows })
-        app.appOpen.entry(AppOpenEntries.isOpportunity(signal), cold = entry.cold)
+        app.appOpen.entry(appOpenPresenter, AppOpenEntries.isOpportunity(signal), cold = entry.cold)
     }
 
     /** A touch is the user's, as is a tab selected or a scroll by any input ([AppContent]'s `onInteraction`). */
@@ -953,7 +954,11 @@ class OpenedModel(app: Application) : AndroidViewModel(app) {
     /** The anchored banner of this app open (#3211): `tw_app_banner_enabled`, under the all-ads policy and its delay. */
     val ads = TwAds(viewModelScope, adConfig, twApp.analytics::track, SystemClock::elapsedRealtime)
     // The Ads SDK start is process-wide: App Open's owner learns it here.
-    val consent = AdsConsent(twApp.adsPlatform(), BuildConfig.RELEASE_ADS, twApp.analytics::track, onReady = twApp.appOpen::sdkReady)
+    val consent = AdsConsent(twApp.adsPlatform(), BuildConfig.RELEASE_ADS, twApp.analytics::track, onReady = twApp.appOpen::sdkReady,
+        onPrivacyFormChanged = twApp.appOpen::privacyFormChanged)
+
+    /** This app open's identity for App Open's owner: the end of a presentation reaches its next activity (PR-3, PR-4). */
+    val appOpenToken = Any()
 
     /** The activity's resume reload around App Open: the weather resumes once per entry (PR-3). */
     val appOpenResume = AppOpenResume()

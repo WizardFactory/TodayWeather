@@ -31,10 +31,10 @@ class AppOpenServiceTest {
         override fun show(activity: Activity, events: AppOpenEvents) = error("the presenter presents")
     }
 
-    private class Presenter : AppOpenPresenter {
+    /** A main activity as presenter; [token] stands for its view model, which outlives the activity. */
+    private class Presenter(override val token: Any = Any()) : AppOpenPresenter {
         val shown = mutableListOf<AppOpenEvents>()
         val calls = mutableListOf<String>()
-        override var privacyFormOpen = false
         var settled = false
         override fun present(ad: ReadyAppOpenAd, events: AppOpenEvents) {
             shown += events
@@ -81,7 +81,7 @@ class AppOpenServiceTest {
         /** The process's first entry (cold) has passed with its weather ready. */
         fun warm(): Owner {
             presenter.settled = true
-            service.entry(opportunity = true, cold = true)
+            service.entry(presenter, opportunity = true, cold = true)
             service.weatherSettled()
             assertTrue(presenter.shown.isEmpty(), "the cold launch had its weather first")
             return this
@@ -146,7 +146,7 @@ class AppOpenServiceTest {
         advanceTimeBy(RemoteBannerConfig.TIMEOUT_MS + 1)
         second.fetch!!()
         assertNull(owner.service.gate())
-        owner.service.entry(opportunity = true, cold = false)
+        owner.service.entry(owner.presenter, opportunity = true, cold = false)
         assertTrue(owner.presenter.shown.isEmpty(), "the loaded ad was dropped and nothing shows")
     }
 
@@ -157,11 +157,10 @@ class AppOpenServiceTest {
         owner.service.sdkReady()
         owner.warm()
         val answer = owner.pending.single()
-        owner.presenter.privacyFormOpen = true
-        owner.service.refresh()
+        owner.service.privacyFormChanged(open = true)
         answer(Ad())
-        owner.presenter.privacyFormOpen = false
-        owner.service.entry(opportunity = true, cold = false)
+        owner.service.privacyFormChanged(open = false)
+        owner.service.entry(owner.presenter, opportunity = true, cold = false)
         assertTrue(owner.presenter.shown.isEmpty())
         assertEquals(2, owner.requests, "the form closed: a new load, the old answer never used")
     }
@@ -171,28 +170,35 @@ class AppOpenServiceTest {
         val owner = Owner()
         owner.reader.activated(pair + appOpenOn)
         owner.service.sdkReady()
-        owner.service.entry(opportunity = true, cold = true)
+        owner.service.entry(owner.presenter, opportunity = true, cold = true)
         owner.presenter.settled = true
         owner.pending.single()(Ad())
         assertTrue(owner.presenter.shown.isEmpty())
-        owner.service.entry(opportunity = true, cold = false)
+        owner.service.entry(owner.presenter, opportunity = true, cold = false)
         assertEquals(1, owner.presenter.shown.size, "the ad was kept")
     }
 
-    /** The presenter that presented hears the end, also after it paused under the ad; a detached presenter presents nothing. */
+    /**
+     * The presenter that presented hears the end when it registers again after its pause under the ad (the activity
+     * resumes after the close); an attached presenter hears it at once.
+     */
     @Test fun PR_3_PR_4_thePresentingActivityHearsTheEndAfterItPaused() {
         val owner = Owner(answerLoads = true)
         owner.reader.activated(pair + appOpenOn)
         owner.service.sdkReady()
         owner.warm()
-        owner.service.entry(opportunity = true, cold = false)
+        owner.service.entry(owner.presenter, opportunity = true, cold = false)
         val events = owner.presenter.shown.single()
         owner.service.detach(owner.presenter)
         events.dismissed()
-        assertEquals(listOf("presenting", "ended failed=false"), owner.presenter.calls)
-        owner.service.entry(opportunity = true, cold = false)
-        assertEquals(1, owner.presenter.shown.size, "no presenter: nothing presents")
+        assertEquals(listOf("presenting"), owner.presenter.calls, "not while it is paused")
         assertFalse(owner.service.presenting)
+        owner.service.attach(owner.presenter)
+        assertEquals(listOf("presenting", "ended failed=false"), owner.presenter.calls)
+        // A failure while attached is heard at once.
+        owner.service.entry(owner.presenter, opportunity = true, cold = false)
+        owner.presenter.shown.last().failedToShow()
+        assertEquals(listOf("presenting", "ended failed=false", "presenting", "ended failed=true"), owner.presenter.calls)
     }
 
     /** E-10: a click-through from the ad marks the return. */
@@ -201,7 +207,7 @@ class AppOpenServiceTest {
         owner.reader.activated(pair + appOpenOn)
         owner.service.sdkReady()
         owner.warm()
-        owner.service.entry(opportunity = true, cold = false)
+        owner.service.entry(owner.presenter, opportunity = true, cold = false)
         owner.presenter.shown.single().clicked()
         owner.entries.activityStarted(main = true)
         assertEquals(true, owner.entries.take()?.handoff)
@@ -234,10 +240,113 @@ class AppOpenServiceTest {
         banner.created.last()()
         owner.service.sdkReady()
         owner.warm()
-        owner.service.entry(opportunity = true, cold = false)
+        owner.service.entry(owner.presenter, opportunity = true, cold = false)
         assertEquals(1, owner.presenter.shown.size, "App Open shows at the first return, at once")
         assertFalse(twAds.shown.value, "the banner waits its 60 s")
         advanceTimeBy(60_001)
         assertTrue(twAds.shown.value)
+    }
+
+    /**
+     * AO-7 (CODEX-3265-24): the privacy form is process state, set when it opens and cleared only when it closes: the
+     * activity's pause, a refresh before it registers again and its return change nothing.
+     */
+    @Test fun AO_7_anOpenPrivacyFormKeepsRequestsOffAcrossPauseAndResume() {
+        val owner = Owner()
+        owner.reader.activated(pair + appOpenOn)
+        owner.service.sdkReady()
+        owner.warm()
+        assertEquals(1, owner.requests)
+        val answer = owner.pending.single()
+        owner.service.privacyFormChanged(open = true)
+        // onPause, then onResume's refresh before the presenter registers again.
+        owner.service.detach(owner.presenter)
+        owner.service.refresh()
+        answer(Ad())
+        owner.service.attach(owner.presenter)
+        owner.service.refresh()
+        assertEquals(1, owner.requests, "no request while the form is open")
+        owner.service.privacyFormChanged(open = false)
+        assertEquals(2, owner.requests, "the form closed: requests resume")
+        owner.service.entry(owner.presenter, opportunity = true, cold = false)
+        assertTrue(owner.presenter.shown.isEmpty(), "the answer received while the form was open was dropped")
+    }
+
+    /**
+     * CODEX-3265-25: the cold opportunity belongs to the presenter that took the entry. Another main activity that
+     * registers without that entry (opened over it, or by a widget or a link) ends it; the ad waits for a later entry.
+     */
+    @Test fun E_11_aPresenterWithoutTheEntryNeverReceivesAnotherOnesColdOpportunity() {
+        for (route in listOf("no entry", "widget entry")) {
+            val owner = Owner()
+            owner.reader.activated(pair + appOpenOn)
+            owner.service.sdkReady()
+            owner.service.entry(owner.presenter, opportunity = true, cold = true)
+            val answer = owner.pending.single()
+            val other = Presenter()
+            owner.service.attach(other)
+            if (route == "widget entry") owner.service.entry(other, opportunity = false, cold = false)
+            answer(Ad())
+            assertTrue(owner.presenter.shown.isEmpty(), route)
+            assertTrue(other.shown.isEmpty(), route)
+            assertNull(owner.disk, "$route: nothing charged")
+            owner.service.entry(other, opportunity = true, cold = false)
+            assertEquals(1, other.shown.size, "$route: the ad was kept for the next entry")
+            assertEquals(1, owner.requests)
+        }
+    }
+
+    /**
+     * CODEX-3265-26: the owner keeps no presenter after it detached, also while its ad is presented; the end of that
+     * presentation reaches the view model's next presenter (same token) when it registers.
+     */
+    @Test fun PR_3_PR_4_theOwnerKeepsNoDetachedPresenterAndDeliversTheEndByToken() {
+        val owner = Owner(answerLoads = true)
+        owner.reader.activated(pair + appOpenOn)
+        owner.service.sdkReady()
+        owner.warm()
+        val token = Any()
+        var events: AppOpenEvents? = null
+        val calls = mutableListOf<String>()
+        val weak = presentAndDetach(owner, token, calls) { events = it }
+        repeat(20) {
+            if (weak.get() == null) return@repeat
+            System.gc()
+            Thread.sleep(20)
+        }
+        assertNull(weak.get(), "the detached activity's presenter is collectable while its ad is presented")
+        events!!.dismissed()
+        val stranger = Presenter()
+        owner.service.attach(stranger)
+        assertTrue(stranger.calls.isEmpty(), "another view model's presenter hears nothing")
+        owner.service.detach(stranger)
+        val recreated = Presenter(token)
+        owner.service.attach(recreated)
+        assertEquals(listOf("ended failed=false"), recreated.calls, "the same view model's new activity hears the end")
+        owner.service.detach(recreated)
+        owner.service.attach(recreated)
+        assertEquals(listOf("ended failed=false"), recreated.calls, "once")
+        assertEquals(listOf("presenting"), calls)
+    }
+
+    /** Presents from a presenter of [token] and detaches it; returns a weak reference to it. */
+    private fun presentAndDetach(owner: Owner, token: Any, calls: MutableList<String>, events: (AppOpenEvents) -> Unit):
+        java.lang.ref.WeakReference<AppOpenPresenter> {
+        val activity = object : AppOpenPresenter {
+            override val token = token
+            override fun present(ad: ReadyAppOpenAd, events: AppOpenEvents) = events(events)
+            override fun weatherSettled() = true
+            override fun presenting() {
+                calls += "presenting"
+            }
+            override fun ended(failed: Boolean) {
+                calls += "ended failed=$failed"
+            }
+        }
+        owner.service.detach(owner.presenter)
+        owner.service.attach(activity)
+        owner.service.entry(activity, opportunity = true, cold = false)
+        owner.service.detach(activity)
+        return java.lang.ref.WeakReference(activity)
     }
 }
