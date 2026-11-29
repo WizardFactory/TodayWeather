@@ -5,6 +5,10 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.Modifier
@@ -14,6 +18,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.key
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
+import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.Flow
 import net.wizardfactory.todayweather.core.domain.alarms.ForegroundMessage
@@ -73,6 +79,18 @@ import net.wizardfactory.todayweather.analytics.RemoteBannerConfig
 import net.wizardfactory.todayweather.ads.AdMobBanner
 import net.wizardfactory.todayweather.ads.BannerSlot
 import net.wizardfactory.todayweather.ads.TwAds
+import android.content.IntentSender
+import android.view.MotionEvent
+import java.util.Calendar
+import java.util.GregorianCalendar
+import kotlin.random.Random
+import net.wizardfactory.todayweather.ads.AppOpenEvents
+import net.wizardfactory.todayweather.ads.AppOpenPresenter
+import net.wizardfactory.todayweather.ads.AppOpenResume
+import net.wizardfactory.todayweather.ads.onActivityResumed
+import net.wizardfactory.todayweather.ads.ReadyAppOpenAd
+import net.wizardfactory.todayweather.core.domain.ads.AppOpenEntries
+import net.wizardfactory.todayweather.core.domain.ads.EntrySignal
 import net.wizardfactory.todayweather.core.data.PlacesPage
 import net.wizardfactory.todayweather.core.data.SettingsActions
 import net.wizardfactory.todayweather.core.data.StartFlow
@@ -151,6 +169,29 @@ class MainActivity : ComponentActivity() {
     private lateinit var interstitial: ForecastInterstitial
     private lateinit var banner: AdMobBanner
     private var resumedBefore = false
+    /** This activity as App Open's presenter while resumed (#3258); the owner is the application's. */
+    private val appOpenPresenter = object : AppOpenPresenter {
+        // The view model's token, not the activity: the owner keeps it after this activity is gone (CODEX-3265-26).
+        override val token: Any get() = opened.appOpenToken
+        override fun present(ad: ReadyAppOpenAd, events: AppOpenEvents) = ad.show(this@MainActivity, events)
+        override fun weatherSettled() = opened.weatherSettled()
+
+        // PR-4: the banner hides with the reservation and returns at the next deliberate interaction; PR-3: one reload.
+        override fun presenting() {
+            opened.ads.holdForFullScreen()
+            opened.appOpenResume.presenting()
+        }
+
+        override fun ended(failed: Boolean) {
+            opened.appOpenResume.ended(failed)
+            if (failed) opened.ads.releaseFullScreenHold()
+        }
+    }
+
+    /** The intent of this entry for App Open's routing (E-8): the launch intent or the latest new one, until resumed. */
+    private var entryIntent: Intent? = null
+    /** This activity was restored from saved state, as Android restores a task after its process ended (E-9). */
+    private var restoredFromState = false
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(AppLocale.wrap(newBase))
@@ -164,14 +205,18 @@ class MainActivity : ComponentActivity() {
         opened = ViewModelProvider(this)[OpenedModel::class.java]
         app.location.attach(this)
         app.notifications.attach(this)
-        if (savedInstanceState == null) app.entryIntents.submit(intent)
+        if (savedInstanceState == null) {
+            app.entryIntents.submit(intent)
+            entryIntent = intent
+        }
+        restoredFromState = savedInstanceState != null
         val session = opened.session
         nativeAds = NativeForecastAds(this, BuildConfig.NATIVE_AD_UNIT, app.analytics::track)
         interstitial = ForecastInterstitial(this, BuildConfig.INTERSTITIAL_AD_UNIT, app.analytics::track) {
             opened.adConfig.interstitialChance
         }
         // The anchored banner (#3211) belongs to this activity: a configuration change loads a new one at the new width.
-        banner = AdMobBanner(this, BuildConfig.BANNER_AD_UNIT, app.analytics::track)
+        banner = AdMobBanner(this, BuildConfig.BANNER_AD_UNIT, app.analytics::track, onClicked = { app.appEntries.expectReturn() })
         opened.ads.attach(banner)
         lifecycleScope.launch {
             combine(opened.consent.allowed, opened.adConfig.policy) { consent, config -> consent to config }
@@ -186,6 +231,12 @@ class MainActivity : ComponentActivity() {
                         interstitial.setEnabled(config.interstitialEnabled)
                     }
                 }
+        }
+        // App Open's cold launch ends when the selected place's first weather load settles, held or failed (AO-6..AO-6b);
+        // the owner also reads it at each decision, so this signal may come late.
+        lifecycleScope.launch {
+            combine(app.appState.state, opened.preview.unsaved, app.weather.weather, opened.session.retry, opened.session.positionRetry) { _ -> }
+                .collect { if (opened.weatherSettled()) app.appOpen.weatherSettled() }
         }
         // UMP and the Ads SDK start with the tabs, after the start page (TabCtrl's `TwAds.init`).
         lifecycleScope.launch {
@@ -263,7 +314,7 @@ class MainActivity : ComponentActivity() {
                         // No confirmation: the star saves at once and says so (#3180).
                         if (opened.addPreview()) Toast.makeText(this, R.string.link_added_favorite, Toast.LENGTH_SHORT).show()
                     },
-                    share = weatherShare::share)
+                    share = weatherShare::share, onInteraction = ::interacted)
             }
         }
     }
@@ -274,6 +325,7 @@ class MainActivity : ComponentActivity() {
     private fun refreshNativeEligibility() {
         // The banner has its own switch and delay (TwAds); it shares the consent and privacy-form gate.
         opened.ads.setPermitted(!isFinishing && !isDestroyed && opened.consent.nativeAllowed)
+        app.appOpen.refresh()
         val config = opened.adConfig.policy.value
         nativeAds.setEnabled(!isFinishing && !isDestroyed && opened.consent.nativeAllowed &&
             config.ready && config.policy.enabled && config.nativeEnabled && adDelayRemaining(config) == 0L)
@@ -285,13 +337,67 @@ class MainActivity : ComponentActivity() {
         nativeAds.setForeground(true)
         banner.resume()
         WidgetAccess.mainAppOpened(this)
-        // Cordova's `resume`: each return to the foreground reloads the selected place if the gate allows.
-        if (resumedBefore) opened.session.reload(WeatherSession.Sender.RESUME)
+        // Cordova's `resume`: each return to the foreground reloads the selected place if the gate allows; the return
+        // from an App Open ad resumes the entry already reloaded (PR-3).
+        // Registering with App Open's owner first applies a presentation end missed in the background (PR-3).
+        if (opened.appOpenResume.onActivityResumed(app.appOpen, appOpenPresenter, resumedBefore)) {
+            opened.session.reload(WeatherSession.Sender.RESUME)
+        }
         resumedBefore = true
         app.foreground.resumed = true
+        enterAppOpen()
+    }
+
+    /**
+     * One App Open opportunity per process-level entry (#3258, E-1..E-11), from this activity, before the user can
+     * interact: the entry's hand-off and ad marks, its intent's route and first-use setup decide whether it is one.
+     */
+    private fun enterAppOpen() {
+        val entry = app.appEntries.take(restoredActivity = restoredFromState)
+        restoredFromState = false
+        val route = appOpenRoute(entryIntent)
+        entryIntent = null
+        app.appEntries.mainResumed()
+        if (entry == null) return
+        val signal = EntrySignal(transition = true, fromAd = entry.fromOtherActivity || app.appOpen.presenting, handoff = entry.handoff,
+            route = route, setupDone = app.appState.current()?.let { !it.startShows })
+        app.appOpen.entry(appOpenPresenter, AppOpenEntries.isOpportunity(signal), cold = entry.cold)
+    }
+
+    /** A touch is the user's, as is a tab selected or a scroll by any input ([AppContent]'s `onInteraction`). */
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) interacted()
+        return super.dispatchTouchEvent(ev)
+    }
+
+    /** A deliberate interaction: a cold launch's App Open window ends and a banner held for App Open returns (PR-4). */
+    private fun interacted() {
+        app.appOpen.endColdWindow()
+        opened.ads.releaseFullScreenHold()
+    }
+
+    /** Every activity this one starts (hand-offs, shares, settings, ads) marks its return as no App Open entry (E-9). */
+    @Suppress("OVERRIDE_DEPRECATION", "DEPRECATION")
+    override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) {
+        // A start that fails (no app for the intent) clears the mark, so the next real return still counts (E-2).
+        app.appEntries.handOff { super.startActivityForResult(intent, requestCode, options) }
+    }
+
+    @Suppress("OVERRIDE_DEPRECATION", "DEPRECATION")
+    override fun startIntentSenderForResult(intent: IntentSender, requestCode: Int, fillInIntent: Intent?, flagsMask: Int, flagsValues: Int,
+        extraFlags: Int, options: Bundle?) {
+        try {
+            app.appEntries.handOff { super.startIntentSenderForResult(intent, requestCode, fillInIntent, flagsMask, flagsValues, extraFlags, options) }
+        } catch (e: IntentSender.SendIntentException) {
+            app.appEntries.cancelReturn()
+            throw e
+        }
     }
 
     override fun onPause() {
+        app.appEntries.mainPaused()
+        app.appOpen.detach(appOpenPresenter)
+        app.appOpen.endColdWindow()
         nativeAds.setForeground(false)
         banner.pause()
         app.foreground.resumed = false
@@ -313,6 +419,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         app.entryIntents.submit(intent)
+        entryIntent = intent
     }
 
 }
@@ -379,6 +486,8 @@ fun AppContent(
     onAddPreview: () -> Unit = {},
     /** The share button with the tab shared from and its pollutant; null: [host]'s. */
     share: ((WeatherView, String?) -> Unit)? = null,
+    /** A deliberate weather interaction: a tab selected or a scroll, by any input (PR-4, #3258). */
+    onInteraction: () -> Unit = {},
 ) {
     val theme = Theme.of(state.settings.theme)
     val forecastCharts = remember { ForecastCharts() }
@@ -388,6 +497,10 @@ fun AppContent(
     // The activity's draw-ready chart layouts and paths (#3232), kept across tab visits and rebuilt on activity recreation.
     val preparedCharts = remember { PreparedChartCache() }
     val navigation = rememberShellNavigation(startTab ?: StartupPage.tab(state.settings.startupPage))
+    // PR-4 (#3258): every change of the selected tab is the user's deliberate interaction, from the tab bar or a page's
+    // own link (S03's air cells, S05's current weather), by any input; the tab the composition opens on is not.
+    val interaction by rememberUpdatedState(onInteraction)
+    LaunchedEffect(navigation) { snapshotFlow { navigation.selected }.drop(1).collect { interaction() } }
     // `?code=` of /tab/air: the pollutant S03 or S04 opened S05 on. The weather tabs keep it in the URL (`$location.path`),
     // so S05 opens on it again; the Locations tab replaces the URL (`href="#/tab/search"`) and clears it.
     var airCode by rememberSaveable { mutableStateOf<String?>(null) }
@@ -553,6 +666,7 @@ fun AppContent(
         LocalForecastChartImages provides forecastImages,
         LocalPreparedCharts provides preparedCharts,
     ) {
+        DeliberateInteractions(onInteraction) {
         TodayWeatherShell(
             ShellState(
                 theme = theme,
@@ -618,6 +732,8 @@ fun AppContent(
             },
             // `doTabForecast`: with no enabled place a weather or Air tab asks how to start instead.
             onTabTap = { tab ->
+                // Any selection of a tab, by touch, keyboard or accessibility, is the user's (PR-4).
+                onInteraction()
                 val none = tab != Tab.LOCATIONS && PlaceIndex.enabledCount(state.places.map { it.disable }) == 0
                 if (none) session.openStartPopup()
                 none || (forecastRead && tabContentVisible && tab != navigation.selected &&
@@ -738,6 +854,7 @@ fun AppContent(
                 } ?: TabContent()
             }
         }
+        }
     }
 }
 
@@ -834,11 +951,31 @@ class OpenedModel(app: Application) : AndroidViewModel(app) {
     private val locationSwitch = LocationSwitch(app) { session.reload(WeatherSession.Sender.LOCATION_ON) }
 
     val adStart = SystemClock.elapsedRealtime()
-    val adConfig = RemoteBannerConfig(twApp.remoteConfigSource(), viewModelScope).apply { load() }
+    // Every activation this screen's configuration sees also reaches App Open's process-level reader (#3258).
+    val adConfig = RemoteBannerConfig(twApp.remoteConfigSource(), viewModelScope, twApp.appOpen.config::activated).apply { load() }
 
     /** The anchored banner of this app open (#3211): `tw_app_banner_enabled`, under the all-ads policy and its delay. */
     val ads = TwAds(viewModelScope, adConfig, twApp.analytics::track, SystemClock::elapsedRealtime)
-    val consent = AdsConsent(twApp.adsPlatform(), BuildConfig.RELEASE_ADS, twApp.analytics::track)
+    // The Ads SDK start is process-wide: App Open's owner learns it here.
+    val consent = AdsConsent(twApp.adsPlatform(), BuildConfig.RELEASE_ADS, twApp.analytics::track, onReady = twApp.appOpen::sdkReady,
+        onPrivacyFormChanged = twApp.appOpen::privacyFormChanged)
+
+    /** This app open's identity for App Open's owner: the end of a presentation reaches its next activity (PR-3, PR-4). */
+    val appOpenToken = Any()
+
+    /** The activity's resume reload around App Open: the weather resumes once per entry (PR-3). */
+    val appOpenResume = AppOpenResume()
+
+    /**
+     * The selected place's first weather load has settled (App Open's cold window, AO-6..AO-6b): its weather is held, or
+     * the load failed and its retry prompt shows; read from the repository and the session now.
+     */
+    fun weatherSettled(): Boolean {
+        if (session.retry.value || session.positionRetry.value != null) return true
+        val shown = preview.current() ?: return false
+        val place = shown.places.getOrNull(shown.placeIndex) ?: return false
+        return twApp.weather.weather.value.containsKey(WeatherRepository.key(place))
+    }
 
     /** The settings pages' changes; a unit change posts the push list again in the app's scope (`Push.updateUnits`). */
     val settings = SettingsActions(twApp.appState, session) { twApp.appScope.launch(Dispatchers.IO) { twApp.push.updateUnits() } }
@@ -849,6 +986,8 @@ class OpenedModel(app: Application) : AndroidViewModel(app) {
     init {
         twApp.onOpened()
         twApp.analytics.onOpened()
+        // A consent change asks App Open's owner to read its gates again.
+        viewModelScope.launch { consent.allowed.collect { twApp.appOpen.refresh() } }
         // `todayweather://N`: the place is selected and loads (`branchInit`, `reloadEvent 'deeplink'`), once the start page has closed.
         // An index from outside names saved places only: one past them is no place, never the unsaved one (CODEX-3190-3).
         viewModelScope.launch { twApp.entryLinks.deliver(twApp.appState.state, ready = { !it.startShows }) { session.openPlace(savedOnly(it)) } }
@@ -893,6 +1032,12 @@ private fun screenName(route: String): String = when {
     else -> route // the nationwide and warning pages are named as their states
 }
 
+/** The device's local calendar date as a number in date order, as the forecast interstitial's cap store keys it. */
+internal fun localDate(): Long {
+    val calendar = GregorianCalendar()
+    return calendar.get(Calendar.YEAR) * 1000L + calendar.get(Calendar.DAY_OF_YEAR)
+}
+
 /** The device's languages for `Accept-Language`, as the WebView sent them. */
 internal fun languages(): List<String> = LocaleListCompat.getAdjustedDefault().toLanguageTags().split(",").filter { it.isNotEmpty() }
 
@@ -900,4 +1045,22 @@ internal fun languages(): List<String> = LocaleListCompat.getAdjustedDefault().t
 interface AlertIntro {
     fun due(): Boolean
     fun answer(enable: Boolean)
+}
+
+/**
+ * Reports the user's scrolls inside [content] to [onInteraction] (PR-4, #3258): touch, mouse, keyboard and accessibility
+ * scrolls all reach the scrollables' nested scroll as user input, while no touch need reach the activity.
+ */
+@Composable
+fun DeliberateInteractions(onInteraction: () -> Unit, content: @Composable () -> Unit) {
+    val report by rememberUpdatedState(onInteraction)
+    val connection = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && available != Offset.Zero) report()
+                return Offset.Zero
+            }
+        }
+    }
+    Box(Modifier.nestedScroll(connection), propagateMinConstraints = true) { content() }
 }

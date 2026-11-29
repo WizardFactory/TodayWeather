@@ -70,7 +70,7 @@ Release CI is [Android release verification](../../.github/workflows/android-rel
 
 | Suite | Runner under `android/tools/` | Tests |
 | --- | --- | --- |
-| `device-tests` | `release-ci/run-device-tests.sh` | `CoreOnDeviceTest`, `PullRefreshDeviceTest`, `ForecastInterstitialDeviceTest`, `EntryIntentTest` with the migration held |
+| `device-tests` | `release-ci/run-device-tests.sh` | `CoreOnDeviceTest`, `PullRefreshDeviceTest`, `ForecastInterstitialDeviceTest`, `EntryIntentTest` with the migration held, `AppOpenDeviceTest` with its offline App Open fixture |
 | `parity` | `parity-reference/run-native-smoke.sh` | `ParityDeviceTest` in Korean and English |
 | `shell-fit` | `large-screen/run-shell-fit.sh` | `ShellFitDeviceTest` with gesture and three-button navigation, on the tablet and the foldable |
 | `window-fit` | `large-screen/run-window-fit.sh` | `WindowFitDeviceTest`: split screen, rotation, fold, font scale 1.0 and 1.3 |

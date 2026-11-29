@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import net.wizardfactory.todayweather.core.domain.ads.AppOpenPolicy
 import net.wizardfactory.todayweather.core.domain.ads.BannerPolicy
 import net.wizardfactory.todayweather.core.domain.ads.RemoteBannerPolicy
 
@@ -51,9 +52,14 @@ class FirebaseRemoteConfigSource(private val config: FirebaseRemoteConfig) : Rem
 /**
  * The banner policy of an app open (`Monetization.loadConfig`): the defaults, then the activated values, then a fetch;
  * each valid pair applies. It is ready ([State.ready]) when the fetch has applied or failed, or after 12 s; answers
- * after that are ignored. Without Firebase ([source] null) the defaults apply at once.
+ * after that are ignored. Without Firebase ([source] null) the defaults apply at once. Every activation it sees also
+ * goes to [onActivated], App Open's process-level reader (`AppOpenRemoteConfig`, #3258), which has no deadline.
  */
-class RemoteBannerConfig(private val source: RemoteConfigSource?, private val scope: CoroutineScope) {
+class RemoteBannerConfig(
+    private val source: RemoteConfigSource?,
+    private val scope: CoroutineScope,
+    private val onActivated: (Map<String, String>) -> Unit = {},
+) {
     data class State(val policy: BannerPolicy, val ready: Boolean, val nativeEnabled: Boolean = true, val interstitialEnabled: Boolean = true,
         val appBannerEnabled: Boolean = false)
 
@@ -84,7 +90,7 @@ class RemoteBannerConfig(private val source: RemoteConfigSource?, private val sc
         }
         try {
             source.setDefaults(RemoteBannerPolicy.DEFAULTS + mapOf(NATIVE_ENABLED to true, INTERSTITIAL_ENABLED to true,
-                APP_BANNER_ENABLED to false, INTERSTITIAL_CHANCE to DEFAULT_INTERSTITIAL_CHANCE)) { ok ->
+                APP_BANNER_ENABLED to false, INTERSTITIAL_CHANCE to DEFAULT_INTERSTITIAL_CHANCE) + AppOpenPolicy.DEFAULTS) { ok ->
                 if (closed) return@setDefaults
                 if (!ok) return@setDefaults fail()
                 source.setSettings(FETCH_TIMEOUT_S, MINIMUM_INTERVAL_S) { set ->
@@ -94,15 +100,15 @@ class RemoteBannerConfig(private val source: RemoteConfigSource?, private val sc
                     source.loadActivated { loaded ->
                         if (closed) return@loadActivated
                         if (!loaded) return@loadActivated fail()
-                        apply(source.values())
+                        apply(source.values().also(onActivated))
                         source.fetchAndActivate { fetched ->
                             if (closed) {
                                 // The finished policy and switches stay; only the next draws use the activated chance.
-                                if (fetched) interstitialChance = interstitialChance(source.values()[INTERSTITIAL_CHANCE])
+                                if (fetched) interstitialChance = interstitialChance(source.values().also(onActivated)[INTERSTITIAL_CHANCE])
                                 return@fetchAndActivate
                             }
                             if (!fetched) return@fetchAndActivate fail()
-                            apply(source.values())
+                            apply(source.values().also(onActivated))
                             finish("applied")
                         }
                     }

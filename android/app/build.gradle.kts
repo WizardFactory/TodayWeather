@@ -32,6 +32,10 @@ val admobAppId = adSetting("TW_ADMOB_APP_ID_ANDROID")
 val admobNative = adSetting("TW_ADMOB_NATIVE_ANDROID")
 val admobInterstitial = adSetting("TW_ADMOB_INTERSTITIAL_ANDROID")
 val admobBanner = adSetting("TW_ADMOB_BANNER_ANDROID")
+// App Open (#3258): optional until its unit exists (plan D4). Absent or malformed turns only App Open off at runtime
+// (AppOpenPolicy.unitUsable); it is not in releaseAdsMissing yet. A value that is not an AdMob unit ID becomes empty
+// before it reaches BuildConfig, so no input can break the generated Java (CODEX-3265-4).
+val admobAppOpen = adSetting("TW_ADMOB_APP_OPEN_ANDROID").takeIf { Regex("ca-app-pub-[0-9]{16}/[0-9]{10}").matches(it) } ?: ""
 val sampleAppId = "ca-app-pub-3940256099942544~3347511713"
 
 // Place search (AN-10): the Android-restricted key of Places API (New), TW_PLACES_API_KEY_ANDROID (private input, as
@@ -71,6 +75,8 @@ android {
             buildConfigField("String", "INTERSTITIAL_AD_UNIT", "\"ca-app-pub-3940256099942544/1033173712\"")
             // Google's adaptive banner test unit (#3211).
             buildConfigField("String", "BANNER_AD_UNIT", "\"ca-app-pub-3940256099942544/9214589741\"")
+            // Google's App Open test unit (developers.google.com/admob/android/test-ads, #3258).
+            buildConfigField("String", "APP_OPEN_AD_UNIT", "\"ca-app-pub-3940256099942544/9257395921\"")
             buildConfigField("boolean", "RELEASE_ADS", "false")
         }
         release {
@@ -85,6 +91,7 @@ android {
             buildConfigField("String", "NATIVE_AD_UNIT", "\"$admobNative\"")
             buildConfigField("String", "INTERSTITIAL_AD_UNIT", "\"$admobInterstitial\"")
             buildConfigField("String", "BANNER_AD_UNIT", "\"$admobBanner\"")
+            buildConfigField("String", "APP_OPEN_AD_UNIT", "\"$admobAppOpen\"")
             buildConfigField("boolean", "RELEASE_ADS", "true")
         }
     }

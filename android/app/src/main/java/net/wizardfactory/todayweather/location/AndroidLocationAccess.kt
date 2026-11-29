@@ -53,7 +53,11 @@ import net.wizardfactory.todayweather.core.storage.Location
  * The system's prompt and dialog belong to an activity: each new one [attach]es its launchers in `onCreate`, and an
  * answer reaches the request through the launcher of whichever activity is shown when it comes.
  */
-class AndroidLocationAccess(private val context: Context) : LocationAccess {
+class AndroidLocationAccess(
+    private val context: Context,
+    /** A system prompt is about to cover the activity: its return is no App Open entry (#3258, E-3, E-9). */
+    private val onPrompt: () -> Unit = {},
+) : LocationAccess {
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val locationManager = context.getSystemService(LocationManager::class.java)
     private var activity: Activity? = null
@@ -98,6 +102,7 @@ class AndroidLocationAccess(private val context: Context) : LocationAccess {
         val answer = CompletableDeferred<Map<String, Boolean>>()
         permissionAnswer?.cancel()
         permissionAnswer = answer
+        onPrompt()
         launcher.launch(PERMISSIONS)
         if (answer.await().isEmpty()) return status()
         val status = status()
@@ -126,6 +131,7 @@ class AndroidLocationAccess(private val context: Context) : LocationAccess {
             val answer = CompletableDeferred<Boolean>()
             settingsAnswer?.cancel()
             settingsAnswer = answer
+            onPrompt()
             launcher.launch(IntentSenderRequest.Builder(e.resolution).build())
             answer.await()
         } catch (e: Exception) {

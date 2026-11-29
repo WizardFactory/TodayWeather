@@ -46,6 +46,23 @@ class AnalyticsSchemaTest {
             AnalyticsSchema.validate("weather_load", mapOf("outcome" to "invalid_response", "duration_ms" to 600_000)))
     }
 
+    /** #3258 (specs/issue-3246.md "Units, validation and analytics"): App Open events and presentation errors pass. */
+    @Test
+    fun appOpenLifecycleEventsAndShowFailedPassValidation() {
+        for (action in listOf("request", "loaded", "failed", "impression", "show", "hide", "show_failed")) {
+            val event = mapOf("action" to action, "ad_format" to "app_open")
+            assertEquals(event, AnalyticsSchema.validate("ad_lifecycle", event), action)
+        }
+        assertEquals(mapOf("ad_format" to "app_open", "error_code" to 3L),
+            AnalyticsSchema.validate("ad_load_error", mapOf("ad_format" to "app_open", "error_code" to 3)))
+        for (format in listOf("banner", "native", "interstitial")) {
+            val failed = mapOf("action" to "show_failed", "ad_format" to format)
+            assertEquals(failed, AnalyticsSchema.validate("ad_lifecycle", failed), format)
+        }
+        assertNull(AnalyticsSchema.validate("ad_lifecycle", mapOf("action" to "show_failed", "ad_format" to "appopen")))
+        assertNull(AnalyticsSchema.validate("ad_lifecycle", mapOf("action" to "showfailed", "ad_format" to "app_open")))
+    }
+
     @Test
     fun anythingOutsideTheSchemaDropsTheEvent() {
         val dropped = listOf(

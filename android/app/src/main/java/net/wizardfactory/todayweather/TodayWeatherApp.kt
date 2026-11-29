@@ -25,7 +25,17 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import android.os.SystemClock
 import net.wizardfactory.todayweather.ads.AdsPlatform
+import net.wizardfactory.todayweather.ads.AppEntries
+import net.wizardfactory.todayweather.ads.AppOpenRequest
+import net.wizardfactory.todayweather.ads.AppOpenService
+import net.wizardfactory.todayweather.analytics.AppOpenRemoteConfig
+import net.wizardfactory.todayweather.core.domain.ads.AppOpenPolicy
+import kotlin.random.Random
+import net.wizardfactory.todayweather.ads.AppOpenStore
+import net.wizardfactory.todayweather.core.domain.ads.DailyAllowance
+import net.wizardfactory.todayweather.ads.adMobAppOpenRequest
 import net.wizardfactory.todayweather.ads.GoogleAdsPlatform
 import net.wizardfactory.todayweather.analytics.Analytics
 import net.wizardfactory.todayweather.analytics.AnalyticsSdk
@@ -35,7 +45,10 @@ import net.wizardfactory.todayweather.analytics.FirebaseAnalyticsSdk
 import net.wizardfactory.todayweather.analytics.FirebaseRemoteConfigSource
 import net.wizardfactory.todayweather.analytics.RemoteConfigSource
 import net.wizardfactory.todayweather.core.data.GeocodeClient
+import net.wizardfactory.todayweather.core.data.HttpGet
 import net.wizardfactory.todayweather.core.data.HttpPushTransport
+import net.wizardfactory.todayweather.core.data.OkHttpGet
+import net.wizardfactory.todayweather.core.data.WeatherRequests
 import net.wizardfactory.todayweather.core.data.NationSource
 import net.wizardfactory.todayweather.core.data.PushSync
 import net.wizardfactory.todayweather.core.data.PushTransport
@@ -67,11 +80,47 @@ open class TodayWeatherApp : Application() {
     }
 
     open fun serverUrl(): String = BuildConfig.SERVER_URL
+    /** The weather requests' transport; device tests may hold its answers. */
+    open fun weatherHttp(): HttpGet = OkHttpGet(WeatherRequests.TIMEOUT_MS)
     open fun weatherPhotosUrl(): String = BuildConfig.WEATHER_PHOTOS_URL
     open fun tokenSource(): TokenSource = FirebaseTokenSource(this)
     open fun pushTransport(): PushTransport = HttpPushTransport(serverUrl())
     open fun analyticsSdk(): AnalyticsSdk = FirebaseAnalyticsSdk(this)
     open fun adsPlatform(): AdsPlatform = GoogleAdsPlatform(this)
+
+    /** The App Open ad loads (#3258); device tests may replace the SDK boundary. */
+    open fun appOpenRequest(): AppOpenRequest = adMobAppOpenRequest(this, BuildConfig.APP_OPEN_AD_UNIT)
+
+    /** Process-level entries of App Open (#3258): every activity of the process reports to it from [onCreate]. */
+    /**
+     * App Open's daily allowance (#3258): the installation's one owner of its record, shared by every app open's
+     * coordinator, so retries and reservations never pass each other (CODEX-3265-15).
+     */
+    val appOpenAllowance: DailyAllowance by lazy { AppOpenStore(getSharedPreferences(AppOpenStore.FILE, MODE_PRIVATE)).allowance() }
+
+    val appEntries = AppEntries(SystemClock::elapsedRealtime, AppEntries.preferencesStore { getSharedPreferences(AppEntries.FILE, MODE_PRIVATE) })
+
+    /**
+     * App Open's one owner in the process (#3258, plan "State ownership"): the coordinator, its loaded ad and cold window,
+     * [appOpenAllowance], [appEntries] and the process's App Open Remote Config reader. Main activities register as its
+     * presenter while resumed. Debug builds use Google's test unit, release builds `TW_ADMOB_APP_OPEN_ANDROID`.
+     */
+    val appOpen: AppOpenService by lazy {
+        val platform = adsPlatform()
+        AppOpenService(
+            request = appOpenRequest(),
+            allowance = appOpenAllowance,
+            entries = appEntries,
+            config = AppOpenRemoteConfig(remoteConfigSource()).also { it.start() },
+            canRequestAds = platform::canRequestAds,
+            unitUsable = AppOpenPolicy.unitUsable(BuildConfig.APP_OPEN_AD_UNIT, BuildConfig.RELEASE_ADS),
+            today = ::localDate,
+            clock = SystemClock::elapsedRealtime,
+            draw = { Random.nextInt(100) },
+            track = analytics::track,
+            setupDone = { appState.current()?.startShows == false },
+        )
+    }
 
     /** Remote Config of the banner policy; none without the Firebase configuration. */
     open fun remoteConfigSource(): RemoteConfigSource? =
@@ -139,7 +188,7 @@ open class TodayWeatherApp : Application() {
     }
 
     /** The notification permission for S09 (AN-14); the shown activity lends it the system's prompt. */
-    val notifications: AndroidNotificationAccess by lazy { AndroidNotificationAccess(this) }
+    val notifications: AndroidNotificationAccess by lazy { AndroidNotificationAccess(this, appEntries::expectReturn) }
 
     /** Messages while the app shows (O07). */
     val foreground = ForegroundNotifications()
@@ -171,14 +220,14 @@ open class TodayWeatherApp : Application() {
 
     /** Each place's weather, cached in files so a cold start shows the last weather while it loads (#2887). */
     val weather: WeatherRepository by lazy {
-        WeatherRepository(serverUrl(), File(filesDir, "weather"), telemetry = Telemetry { name, params -> analytics.track(name, params) })
+        WeatherRepository(serverUrl(), File(filesDir, "weather"), weatherHttp(), telemetry = Telemetry { name, params -> analytics.track(name, params) })
     }
 
     /** The geocoding of the start page (#2889). */
     val geocode: GeocodeClient by lazy { GeocodeClient(serverUrl()) }
 
     /** The device's location (#2889); the shown activity lends it the system's prompts. */
-    val location: AndroidLocationAccess by lazy { AndroidLocationAccess(this) }
+    val location: AndroidLocationAccess by lazy { AndroidLocationAccess(this, appEntries::expectReturn) }
 
     /** Google's place predictions with the build's Places key; none without one (#2889). */
     open fun placeSearch(): PlaceSearch? = BuildConfig.PLACES_API_KEY.takeIf { it.isNotBlank() }?.let { GooglePlaceSearch(this, it) }
@@ -211,6 +260,7 @@ open class TodayWeatherApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        appEntries.register(this) { it is MainActivity }
         migration.start()
         NotificationChannels.ensure(this)
         // User choice saves commit the suite hand-back on analyticsWriter before returning success;

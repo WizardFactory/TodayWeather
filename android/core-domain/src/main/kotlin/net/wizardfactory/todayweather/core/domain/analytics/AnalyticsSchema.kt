@@ -17,9 +17,10 @@ object AnalyticsSchema {
         "weather_load" to mapOf("outcome" to listOf("success", "network_error", "invalid_response"), "duration_ms" to DURATION),
         "favorite_change" to mapOf("action" to listOf("add", "remove")),
         "location_permission" to mapOf("outcome" to listOf("granted", "denied", "unknown")),
-        "ad_lifecycle" to mapOf("action" to listOf("request", "loaded", "failed", "impression", "show", "hide", "consent_failed"),
-            "ad_format" to listOf("banner", "native", "interstitial")),
-        "ad_load_error" to mapOf("ad_format" to listOf("banner", "native", "interstitial"), "error_code" to CODE),
+        // App Open (#3258): `app_open` and its presentation error `show_failed` (specs/issue-3246.md).
+        "ad_lifecycle" to mapOf("action" to listOf("request", "loaded", "failed", "impression", "show", "hide", "consent_failed",
+            "show_failed"), "ad_format" to listOf("banner", "native", "interstitial", "app_open")),
+        "ad_load_error" to mapOf("ad_format" to listOf("banner", "native", "interstitial", "app_open"), "error_code" to CODE),
         "ad_policy_exposure" to mapOf("delay_seconds" to DELAY),
     )
 

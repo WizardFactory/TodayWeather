@@ -50,6 +50,8 @@ class TwAds(
     private var lastLoadAt: Long? = null
     private var pendingLoad: Job? = null
     private var delayTimer: Job? = null
+    /** Hidden for a full-screen App Open ad until the next interaction ([holdForFullScreen]). */
+    private var held = false
     private val shownFlow = MutableStateFlow(false)
 
     /** The banner is in the layout (the plugin's `showBannerAd`). */
@@ -124,6 +126,23 @@ class TwAds(
         applyVisibility()
     }
 
+    /**
+     * A full-screen App Open ad is presented (#3258, spec PR-4): the banner is hidden, and stays loaded, until
+     * [releaseFullScreenHold].
+     */
+    fun holdForFullScreen() {
+        if (held) return
+        held = true
+        applyVisibility()
+    }
+
+    /** The next deliberate weather interaction (a tap, a scroll, a tab switch) after a hold shows the banner again. */
+    fun releaseFullScreenHold() {
+        if (!held) return
+        held = false
+        applyVisibility()
+    }
+
     /** `createBannerView`, at least 5 s after the previous load; a later attach or destroy cancels a waiting one. */
     private fun createBanner() {
         val banner = adapter ?: return
@@ -169,10 +188,11 @@ class TwAds(
             exposed = true
             track("ad_policy_exposure", mapOf("delay_seconds" to policy.policy.delaySeconds))
         }
-        if (showAds == decision.show) return
-        showAds = decision.show
-        shownFlow.value = decision.show
-        track("ad_lifecycle", mapOf("action" to if (decision.show) "show" else "hide", "ad_format" to "banner"))
+        val show = decision.show && !held
+        if (showAds == show) return
+        showAds = show
+        shownFlow.value = show
+        track("ad_lifecycle", mapOf("action" to if (show) "show" else "hide", "ad_format" to "banner"))
     }
 
     companion object {
