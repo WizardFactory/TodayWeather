@@ -83,7 +83,8 @@ toggle.onclick=()=>{ ad.hidden=!ad.hidden;toggle.textContent=ad.hidden?'배너 �
 const opening=document.querySelector('.open');
 function resumeBanner() { ad.style.display=''; }
 document.querySelector('nav').addEventListener('click',resumeBanner);
-document.querySelector('.content').addEventListener('scroll',resumeBanner);
+let scrollIdle;
+document.querySelector('.content').addEventListener('scroll',()=>{clearTimeout(scrollIdle);scrollIdle=setTimeout(resumeBanner,200);});
 document.querySelector('.content').addEventListener('click',resumeBanner);
 function setOpening(visible) {
   for(const element of document.querySelectorAll('.phone > header,.content,footer')) element.hidden=visible;
