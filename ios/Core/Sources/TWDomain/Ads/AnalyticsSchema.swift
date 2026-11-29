@@ -34,9 +34,11 @@ public enum AnalyticsSchema {
         ("weather_load", [("outcome", .oneOf(["success", "network_error", "invalid_response"])), ("duration_ms", duration)]),
         ("favorite_change", [("action", .oneOf(["add", "remove"]))]),
         ("location_permission", [("outcome", .oneOf(["granted", "denied", "unknown"]))]),
-        ("ad_lifecycle", [("action", .oneOf(["request", "loaded", "failed", "impression", "show", "hide", "consent_failed"])),
-                          ("ad_format", .oneOf(["banner", "native", "interstitial", "consent"]))]),
-        ("ad_load_error", [("ad_format", .oneOf(["banner", "native", "interstitial"])), ("error_code", .upTo(999))]),
+        // #3260: App Open (`app_open`) and its presentation error (`show_failed`).
+        ("ad_lifecycle", [("action", .oneOf(["request", "loaded", "failed", "impression", "show", "hide", "consent_failed",
+                                             "show_failed"])),
+                          ("ad_format", .oneOf(["banner", "native", "interstitial", "consent", "app_open"]))]),
+        ("ad_load_error", [("ad_format", .oneOf(["banner", "native", "interstitial", "app_open"])), ("error_code", .upTo(999))]),
         ("ad_policy_exposure", [("delay_seconds", .upTo(120))]),
     ]
 

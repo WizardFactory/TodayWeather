@@ -1,0 +1,400 @@
+import Foundation
+import Testing
+import TWDomain
+
+/// App Open's one owner per process (#3260, plan "State ownership"): gates pulled at each decision, scenes registering
+/// as presenters, opportunities bound to the entering scene, ends delivered per token, the privacy form as process
+/// state and the deferred evaluation that lets a late route skip an entry. Case for case with the Android
+/// `AppOpenServiceTest` (#3258), with the iOS scene life cycle.
+@MainActor
+struct AppOpenServiceTests {
+    final class Ad: AppOpenCreative {}
+
+    @MainActor final class Scene: AppOpenPresenter {
+        let token: String
+        var shown: [any AppOpenEvents] = []
+        var log: [String] = []
+        var presentThrows = false
+        init(_ token: String) { self.token = token }
+        func present(_ ad: any AppOpenCreative, events: any AppOpenEvents) throws {
+            if presentThrows { throw CocoaError(.featureUnsupported) }
+            shown.append(events)
+            log.append("present")
+        }
+        func presenting() { log.append("presenting") }
+        func ended(failed: Bool) { log.append("ended failed=\(failed)") }
+    }
+
+    @MainActor final class Fixture {
+        var loads: [(loaded: @MainActor (any AppOpenCreative) -> Void, failed: @MainActor (Int) -> Void)] = []
+        var consent = true
+        var disk: AllowanceDay?
+        var setupDone: Bool? = true
+        var weatherSettled = false
+        var otherFullScreen = false
+        var r = 0
+        var draws = 0
+        var queue: [@MainActor () -> Void] = []
+        var appLog: [String] = []
+        let reader = AppOpenRemoteConfig()
+        let entries = AppOpenEntries(clock: { 0 })
+        let service: AppOpenService
+
+        init(unitUsable: Bool = true) {
+            var me: Fixture?
+            let allowance = DailyAllowance(load: { me?.disk }, save: { me?.disk = $0; return true })
+            service = AppOpenService(request: { loaded, failed in me?.loads.append((loaded, failed)) }, allowance: allowance,
+                                     entries: entries, config: reader, canRequestAds: { me?.consent ?? false },
+                                     unitUsable: unitUsable, today: { 20_261_130 }, clock: { 0 },
+                                     draw: { me?.draws += 1; return me?.r ?? 0 }, track: { _, _ in },
+                                     setupDone: { me?.setupDone }, weatherSettledNow: { me?.weatherSettled ?? false },
+                                     otherFullScreen: { me?.otherFullScreen ?? false },
+                                     later: { me?.queue.append($0) })
+            me = self
+            service.onPresenting = { [unowned self] in appLog.append("hold banner") }
+            service.onEnded = { [unowned self] failed in appLog.append("ended failed=\(failed)") }
+        }
+
+        /// The main-actor turns after the current one run.
+        func turn() {
+            while !queue.isEmpty { queue.removeFirst()() }
+        }
+
+        /// Remote Config turns App Open on at 100 % and the SDK starts: every gate is open.
+        func open(chance: String = "100", cap: String = "1") {
+            reader.activated(["tw_app_open_enabled": "true", "tw_app_open_chance": chance, "tw_app_open_daily_cap": cap])
+            service.sdkReady()
+        }
+
+        func load() { loads.last?.loaded(Ad()) }
+
+        /// The cold launch has passed in `scene`: weather was ready before any ad loaded.
+        func warm(_ scene: Scene) {
+            service.activated(scene)
+            turn()
+            service.weatherSettled()
+        }
+
+        /// Every scene resigns active and the app enters the background.
+        func background(_ scenes: Scene...) {
+            for scene in scenes { service.detach(scene) }
+            service.appEnteredBackground()
+        }
+    }
+
+    @Test("RC-14: closed gates make no request") func rc14() {
+        let f = Fixture()
+        f.service.sdkReady()
+        #expect(f.loads.isEmpty, "the switch is off by default")
+        f.reader.activated(["tw_app_open_enabled": "true"])
+        #expect(f.loads.count == 1)
+        let unusable = Fixture(unitUsable: false)
+        unusable.open()
+        #expect(unusable.loads.isEmpty)
+        let noSdk = Fixture()
+        noSdk.reader.activated(["tw_app_open_enabled": "true"])
+        #expect(noSdk.loads.isEmpty, "no request before the Ads SDK started")
+        let noConsent = Fixture()
+        noConsent.consent = false
+        noConsent.open()
+        #expect(noConsent.loads.isEmpty)
+    }
+
+    @Test("RC-8: one activation turning all ads off and App Open on requests nothing") func rc8() {
+        let f = Fixture()
+        f.service.sdkReady()
+        f.reader.activated(["tw_banner_enabled": "false", "tw_banner_delay_seconds": "0", "tw_app_open_enabled": "true"])
+        #expect(f.loads.isEmpty && f.service.gate() == nil)
+    }
+
+    @Test("RC-15: an activation closing a gate drops the loaded ad; consent revoked too") func rc15() {
+        let f = Fixture()
+        f.open()
+        f.load()
+        #expect(f.service.ads.hasFreshAd)
+        f.reader.activated(["tw_app_open_enabled": "false"])
+        #expect(!f.service.ads.hasFreshAd)
+        f.reader.activated(["tw_app_open_enabled": "true"])
+        f.load()
+        f.consent = false
+        f.service.refresh()
+        #expect(!f.service.ads.hasFreshAd)
+        #expect(f.service.gate() == nil, "consent is read from the consent SDK at each decision")
+    }
+
+    @Test("AO-7: the privacy form drops the pending load and keeps requests off across scene changes") func ao7() {
+        let f = Fixture()
+        let s = Scene("s")
+        f.open()
+        f.warm(s)
+        let pending = f.loads.last
+        f.service.privacyFormChanged(open: true)
+        pending?.loaded(Ad())
+        #expect(!f.service.ads.hasFreshAd)
+        // The scene resigns and becomes active again with the form open; another scene registers.
+        f.service.detach(s)
+        f.service.activated(s)
+        f.service.activated(Scene("t"))
+        f.turn()
+        f.service.refresh()
+        #expect(f.loads.count == 1, "no request while the form is open, whichever scene is in front")
+        f.service.privacyFormChanged(open: false)
+        #expect(f.loads.count == 2)
+    }
+
+    @Test("PR-2: a return is evaluated on the next turn and presents from the entering scene") func pr2() {
+        let f = Fixture()
+        let s = Scene("s")
+        f.open()
+        f.warm(s)
+        f.load()
+        f.background(s)
+        f.service.activated(s)
+        #expect(s.shown.isEmpty, "evaluated on the next main-actor turn")
+        f.turn()
+        #expect(s.shown.count == 1 && s.log == ["presenting", "present"])
+        #expect(f.appLog == ["hold banner"])
+        #expect(f.draws == 1)
+    }
+
+    @Test("E-8: a notification response delivered right after the activation skips the entry") func e8Late() {
+        let f = Fixture()
+        let s = Scene("s")
+        f.open()
+        f.warm(s)
+        f.load()
+        f.background(s)
+        f.service.activated(s)
+        f.service.routed(.notification)
+        f.turn()
+        #expect(s.shown.isEmpty && f.draws == 0)
+        #expect(f.service.ads.hasFreshAd, "the ad serves a later entry")
+    }
+
+    @Test("E-8: a route at the scene's connection skips the cold entry; a late one ends a waiting cold window") func e8Cold() {
+        let f = Fixture()
+        let s = Scene("s")
+        f.open()
+        f.service.routed(.widget)
+        f.service.activated(s)
+        f.turn()
+        f.load()
+        #expect(s.shown.isEmpty && f.draws == 0)
+        let g = Fixture()
+        let t = Scene("t")
+        g.open()
+        g.service.activated(t)
+        g.turn()
+        #expect(g.service.ads.coldWindowOpen)
+        g.service.routed(.notification)
+        g.load()
+        #expect(t.shown.isEmpty && g.draws == 0)
+    }
+
+    @Test("E-6, E-10: a return while a full-screen ad is presented is no opportunity") func e6() {
+        let f = Fixture()
+        let s = Scene("s")
+        f.open(cap: "5")
+        f.warm(s)
+        f.load()
+        f.otherFullScreen = true
+        f.background(s)
+        f.service.activated(s)
+        f.turn()
+        #expect(s.shown.isEmpty, "the forecast interstitial is presented")
+    }
+
+    @Test("E-7: first-use setup still showing is no opportunity") func e7() {
+        let f = Fixture()
+        let s = Scene("s")
+        f.open()
+        f.warm(s)
+        f.load()
+        f.setupDone = false
+        f.background(s)
+        f.service.activated(s)
+        f.turn()
+        #expect(s.shown.isEmpty && f.draws == 0)
+    }
+
+    @Test("AO-6c: a new scene in a running app is never cold") func ao6c() {
+        let f = Fixture()
+        let s = Scene("s")
+        f.open()
+        f.warm(s)
+        f.background(s)
+        // A new scene session takes the entry; the ad loads after it.
+        let t = Scene("t")
+        f.service.activated(t)
+        f.turn()
+        f.load()
+        #expect(t.shown.isEmpty, "a return without a loaded ad: no present call at the later load")
+    }
+
+    @Test("AO-4a: the cold opportunity is evaluated at the load, over the entering scene") func ao4a() {
+        let f = Fixture()
+        let s = Scene("s")
+        f.open()
+        f.service.activated(s)
+        f.turn()
+        f.load()
+        #expect(s.shown.count == 1)
+    }
+
+    @Test("AO-6b: weather that settled (held or failed) before the load ends the cold opportunity") func ao6b() {
+        let f = Fixture()
+        let s = Scene("s")
+        f.open()
+        f.service.activated(s)
+        f.turn()
+        f.weatherSettled = true
+        f.load()
+        #expect(s.shown.isEmpty && f.service.ads.hasFreshAd)
+    }
+
+    @Test("The cold window ends when the entering scene resigns active or the user interacts") func coldEnds() {
+        let f = Fixture()
+        let s = Scene("s")
+        f.open()
+        f.service.activated(s)
+        f.turn()
+        f.service.detach(s)
+        f.service.activated(s)
+        f.load()
+        #expect(s.shown.isEmpty)
+        let g = Fixture()
+        let t = Scene("t")
+        g.open()
+        g.service.activated(t)
+        g.turn()
+        g.service.interacted()
+        g.load()
+        #expect(t.shown.isEmpty)
+    }
+
+    @Test("E-5, E-11: a second scene activating keeps the entering scene's opportunity and never presents") func e5() {
+        let f = Fixture()
+        let s = Scene("s"), t = Scene("t")
+        f.open()
+        f.service.activated(s)
+        f.service.activated(t)
+        f.turn()
+        f.load()
+        #expect(s.shown.count == 1 && t.shown.isEmpty)
+        #expect(f.draws == 1)
+    }
+
+    @Test("The entering scene leaving before its turn ends the opportunity") func leavesBeforeTurn() {
+        let f = Fixture()
+        let s = Scene("s")
+        f.open()
+        f.warm(s)
+        f.load()
+        f.background(s)
+        f.service.activated(s)
+        f.service.detach(s)
+        f.turn()
+        #expect(s.shown.isEmpty && f.draws == 0)
+    }
+
+    @Test("A scene that detached is not held; its missed end reaches it once by token") func tokens() {
+        let f = Fixture()
+        let s = Scene("s")
+        f.open()
+        f.service.activated(s)
+        f.turn()
+        f.load()
+        #expect(s.shown.count == 1)
+        f.background(s)
+        #expect(f.service.registeredTokens.isEmpty)
+        s.shown[0].dismissed()
+        #expect(f.service.pendingEndTokens == ["s"])
+        #expect(f.appLog == ["hold banner", "ended failed=false"], "the app-level side hears the end at once")
+        // The scene comes back as a new object with the same session.
+        let back = Scene("s")
+        f.service.activated(back)
+        #expect(back.log == ["ended failed=false"])
+        #expect(f.service.pendingEndTokens.isEmpty)
+        f.service.detach(back)
+        f.service.activated(back)
+        #expect(back.log == ["ended failed=false"], "delivered once")
+    }
+
+    @Test("Two missed ends are kept per token") func twoTokens() {
+        let f = Fixture()
+        let s = Scene("s"), t = Scene("t")
+        f.open(cap: "5")
+        f.service.activated(s)
+        f.turn()
+        f.load()
+        f.background(s)
+        s.shown[0].failedToShow()
+        f.load()
+        f.service.activated(t)
+        f.turn()
+        f.background(t)
+        t.shown[0].dismissed()
+        #expect(f.service.pendingEndTokens == ["s", "t"])
+        f.service.activated(t)
+        #expect(t.log.last == "ended failed=false")
+        f.service.activated(s)
+        #expect(s.log.last == "ended failed=true")
+    }
+
+    @Test("A presenter that cannot present is a presentation error: refund, weather opens") func presentFails() {
+        let f = Fixture()
+        let s = Scene("s")
+        s.presentThrows = true
+        f.open()
+        f.service.activated(s)
+        f.turn()
+        f.load()
+        #expect(f.disk == AllowanceDay(date: 20_261_130, count: 0))
+        #expect(f.appLog == ["hold banner", "ended failed=true"])
+        #expect(!f.service.presenting)
+    }
+
+    @Test("E-10: a click-through from App Open marks the return") func e10() {
+        let f = Fixture()
+        let s = Scene("s")
+        f.open(cap: "5")
+        f.service.activated(s)
+        f.turn()
+        f.load()
+        s.shown[0].clicked()
+        s.shown[0].dismissed()
+        f.load()
+        f.background(s)
+        f.service.activated(s)
+        f.turn()
+        #expect(s.shown.count == 1, "the return from the advertiser is no entry")
+    }
+
+    @Test("RC-11: the next opportunity reads the chance activated in the running process") func rc11() {
+        let f = Fixture()
+        let s = Scene("s")
+        f.disk = AllowanceDay(date: 20_261_130, count: 1)
+        f.open(chance: "30", cap: "2")
+        f.warm(s)
+        f.load()
+        f.r = 30
+        f.background(s)
+        f.service.activated(s)
+        f.turn()
+        #expect(s.shown.isEmpty && f.disk?.count == 1)
+        f.reader.activated(["tw_app_open_enabled": "true", "tw_app_open_chance": "100", "tw_app_open_daily_cap": "2"])
+        #expect(f.disk?.count == 1)
+        f.background(s)
+        f.service.activated(s)
+        f.turn()
+        #expect(s.shown.count == 1 && f.disk?.count == 2)
+    }
+
+    @Test("A changed request rule replaces the loaded ad") func requestRule() {
+        let f = Fixture()
+        f.open()
+        f.load()
+        f.service.requestRuleChanged()
+        #expect(!f.service.ads.hasFreshAd && f.loads.count == 2)
+    }
+}

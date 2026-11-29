@@ -45,6 +45,10 @@ public final class RemoteBannerConfig {
     public private(set) var ready = false
     /// Publishes activated and fetched switches, policy and readiness (`notifyPolicy`).
     public var onChange: @MainActor () -> Void = {}
+    /// Every activation this configuration reads, before `onChange`: the stored values, the fetch, a fetch that answers
+    /// after the deadline and each Realtime update. App Open's process-level reader (`AppOpenRemoteConfig`, #3260) takes
+    /// them all; the banner, native and interstitial decisions here keep their timing.
+    public var onActivated: @MainActor ([String: String]) -> Void = { _ in }
 
     private let source: (any BannerConfigSource)?
     private let clock: any AdsClock
@@ -73,6 +77,8 @@ public final class RemoteBannerConfig {
         defaults[Self.interstitialEnabledKey] = "true"
         defaults[Self.appBannerEnabledKey] = "false"
         defaults[Self.interstitialChanceKey] = String(Self.defaultInterstitialChance)
+        // #3260: the App Open keys' in-app defaults (off, 30, 1); the other formats do not read them.
+        defaults.merge(AppOpenPolicy.defaults) { current, _ in current }
         source.setDefaults(defaults) { [weak self] ok in
             guard let self, !self.closed else { return }
             guard ok else { return self.finish("bridge_or_fetch_failed") }
@@ -103,6 +109,7 @@ public final class RemoteBannerConfig {
             return false
         }
         let values = source.values()
+        onActivated(values)
         applyFormats(values)
         if let parsed = RemoteBannerPolicy.parse(values) {
             policy = parsed
@@ -146,7 +153,10 @@ public final class RemoteBannerConfig {
 
     private func refreshFormats() {
         // Read the current activated values when a callback arrives, including when multiple updates completed together.
-        if let source, applyFormats(source.values()) { onChange() }
+        guard let source else { return }
+        let values = source.values()
+        onActivated(values)
+        if applyFormats(values) { onChange() }
     }
 
     private func finish(_ result: String) {
