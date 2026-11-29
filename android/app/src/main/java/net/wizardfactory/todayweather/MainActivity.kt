@@ -213,9 +213,9 @@ class MainActivity : ComponentActivity() {
         restoredFromState = savedInstanceState != null
         val session = opened.session
         nativeAds = NativeForecastAds(this, BuildConfig.NATIVE_AD_UNIT, app.analytics::track)
-        interstitial = ForecastInterstitial(this, BuildConfig.INTERSTITIAL_AD_UNIT, app.analytics::track) {
-            opened.adConfig.interstitialChance
-        }
+        // BA-6 (#3259): the banner hides, and its strip goes, while a forecast interstitial covers the app.
+        interstitial = ForecastInterstitial(this, BuildConfig.INTERSTITIAL_AD_UNIT, app.analytics::track,
+            chance = { opened.adConfig.interstitialChance }, fullScreen = opened.ads::setInterstitialShowing)
         // The anchored banner (#3211) belongs to this activity: a configuration change loads a new one at the new width.
         banner = AdMobBanner(this, BuildConfig.BANNER_AD_UNIT, app.analytics::track, onClicked = { app.appEntries.expectReturn() })
         opened.ads.attach(banner)
