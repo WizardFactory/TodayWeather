@@ -19,6 +19,8 @@ WITH raw AS (
   UNION ALL SELECT 'IOS', '2.0.2', TIMESTAMP '2026-11-24 00:00:00+09'
   UNION ALL SELECT 'IOS', '2.0.3', TIMESTAMP '2026-11-25 00:05:47+09'
   UNION ALL SELECT 'IOS', '2.0.4', CAST(NULL AS TIMESTAMP)
+  UNION ALL SELECT 'ANDROID', '2.1.0', CAST(NULL AS TIMESTAMP)
+  UNION ALL SELECT 'IOS', '2.1.0', CAST(NULL AS TIMESTAMP)
 ), excluded AS (
   -- Developer and team installations, all their events dropped including native automatic events, found in every
   -- daily table since the export began (2026-10-01), whatever range the query reports: a later table can reveal a
