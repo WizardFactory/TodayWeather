@@ -41,7 +41,6 @@ import net.wizardfactory.todayweather.core.data.NotificationAccess
 import net.wizardfactory.todayweather.core.data.StateAccess
 import net.wizardfactory.todayweather.core.data.WeatherRepository
 import net.wizardfactory.todayweather.core.data.WeatherSession
-import net.wizardfactory.todayweather.core.domain.shell.Theme
 import net.wizardfactory.todayweather.core.domain.shell.Tab
 import net.wizardfactory.todayweather.core.storage.Settings
 import net.wizardfactory.todayweather.core.storage.AppState
@@ -60,9 +59,8 @@ import net.wizardfactory.todayweather.ui.forecast.WeatherTabHost
 import net.wizardfactory.todayweather.ui.forecast.WeatherTabTags
 import net.wizardfactory.todayweather.ui.forecast.forecastTexts
 import net.wizardfactory.todayweather.ui.shell.PopupTags
-import net.wizardfactory.todayweather.ui.shell.ShellColors
-import net.wizardfactory.todayweather.ui.shell.withTabAccent
-import net.wizardfactory.todayweather.ui.shell.withCurrentTabIconsFrom
+import net.wizardfactory.todayweather.ui.shell.withNativeBottomArea
+import net.wizardfactory.todayweather.ui.shell.bottomAreaTop
 import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -439,9 +437,9 @@ class AlarmsScreenshotTest {
         }
         val cordova = image.toPixels()
         val reference = if (showsHourlyTabs) {
-            // Both notification popups cover the light Hourly page with a 40% black backdrop.
-            cordova.withTabAccent(Tab.HOURLY, ShellColors.of(Theme.LIGHT, Tab.HOURLY), blackScrimAlpha = 0.4f)
-                .withCurrentTabIconsFrom(native, Tab.HOURLY, Tab.DAILY)
+            // Both notification popups cover the light Hourly page with a 40% black backdrop; the native bottom area
+            // under it replaces the Cordova tab bar (#3259).
+            cordova.withNativeBottomArea(native, rule.bottomAreaTop())
         } else cordova
         val diff = ImageDiff.of(native, reference)
         val base = (matrixSize?.let { "$it-" } ?: "") + name.replace('/', '-')

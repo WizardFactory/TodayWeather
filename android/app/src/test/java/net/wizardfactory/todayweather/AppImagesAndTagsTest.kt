@@ -25,6 +25,7 @@ import net.wizardfactory.todayweather.ui.chart.LocalForecastChartImages
 import net.wizardfactory.todayweather.ui.forecast.PhotoLoader
 import net.wizardfactory.todayweather.ui.forecast.WeatherTabHost
 import net.wizardfactory.todayweather.ui.forecast.forecastTexts
+import net.wizardfactory.todayweather.ui.shell.TestBanner
 import net.wizardfactory.todayweather.ui.shell.ShellState
 import net.wizardfactory.todayweather.ui.shell.ShellTags
 import net.wizardfactory.todayweather.ui.shell.TodayWeatherShell
@@ -54,9 +55,10 @@ class AppImagesAndTagsTest {
         val repository = WeatherRepository("https://fixture.invalid", null, HttpGet { _, _ -> error("No request expected") }, io = Dispatchers.Unconfined, compute = Dispatchers.Unconfined)
         val session = WeatherSession(repository, scope, memory, { listOf("ko-KR") }, { null })
         var seen: ForecastChartImages? = null
+        val banner = TestBanner()
         rule.setContent {
             val host = WeatherTabHost(forecastTexts(rule.activity), PhotoLoader(rule.activity), {}, {}, {}, {})
-            AppContent(state, emptyMap(), emptySet(), false, session, host, "test", onExit = {}, banner = { seen = LocalForecastChartImages.current })
+            AppContent(state, emptyMap(), emptySet(), false, session, host, "test", onExit = {}, banner = banner.host { seen = LocalForecastChartImages.current })
         }
         rule.waitForIdle()
         assertNotNull("the shell sees no shared image cache", seen)

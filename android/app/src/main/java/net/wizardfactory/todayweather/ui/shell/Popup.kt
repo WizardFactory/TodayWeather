@@ -101,6 +101,8 @@ fun IonicPopup(title: String, lines: List<String>, buttons: List<PopupButton>, o
     bodyHeightFraction: Float = 1f, body: (@Composable () -> Unit)? = null,
 ) {
     BackHandler(onBack = onBack)
+    // BA-6: the banner hides under a dialog and its strip is released.
+    CoverBanner()
     BoxWithConstraints(modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars).background(Color(0x66000000)).pointerInput(Unit) {},
         contentAlignment = Alignment.Center) {
         // `.popup`: at most 90 % of the area high; the body scrolls (`.popup-body { overflow: auto }`), the head and the

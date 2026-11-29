@@ -1,12 +1,9 @@
 package net.wizardfactory.todayweather.ads
 
 import android.app.Activity
-import android.os.Build
-import android.util.DisplayMetrics
 import android.util.Log
 import android.view.ViewGroup
-import android.view.WindowInsets
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -22,9 +19,9 @@ import com.google.android.gms.ads.LoadAdError
 
 /**
  * The AdMob banner of an activity (the emi plugin's banner with `size: 'adaptive'`, `autoShow: false`): the anchored
- * adaptive size for the window's width without the side system bars, the unit [unitId]. It reports `ad_lifecycle`
- * request, loaded, failed and impression and `ad_load_error` with the SDK's numeric code only (the message can carry
- * ad unit IDs) to [track]. [BannerSlot] shows it.
+ * adaptive size for the inner width of the strip the shell reserved for it below the menu (#3259, spec BA-2), the unit
+ * [unitId]. It reports `ad_lifecycle` request, loaded, failed and impression and `ad_load_error` with the SDK's numeric
+ * code only (the message can carry ad unit IDs) to [track]. [BannerSlot] shows it.
  */
 class AdMobBanner(
     private val activity: Activity,
@@ -37,12 +34,12 @@ class AdMobBanner(
     var view: AdView? by mutableStateOf(null)
         private set
 
-    override fun create(onLoaded: () -> Unit, onFailed: () -> Unit) {
+    override fun create(widthDp: Int, onLoaded: () -> Unit, onFailed: () -> Unit) {
         destroy()
         var settled = false
         val banner = AdView(activity)
         banner.adUnitId = unitId
-        banner.setAdSize(AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(activity, widthDp(activity)))
+        banner.setAdSize(AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(activity, widthDp))
         banner.adListener = object : AdListener() {
             override fun onAdLoaded() {
                 lifecycle("loaded")
@@ -91,29 +88,19 @@ class AdMobBanner(
         track("ad_lifecycle", mapOf("action" to action, "ad_format" to "banner"))
     }
 
-    companion object {
-        /** The plugin's `adWidth`: the window's width without the side system bars, in whole dp. */
-        fun widthDp(activity: Activity): Int {
-            val density = activity.resources.displayMetrics.density
-            val px = if (Build.VERSION.SDK_INT >= 30) {
-                val metrics = activity.windowManager.currentWindowMetrics
-                val insets = metrics.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars())
-                metrics.bounds.width() - insets.left - insets.right
-            } else {
-                @Suppress("DEPRECATION")
-                DisplayMetrics().also { activity.windowManager.defaultDisplay.getMetrics(it) }.widthPixels
-            }
-            return (px / density).toInt()
-        }
-    }
+    /**
+     * The anchored adaptive banner's height for a strip [widthDp] wide, as the Ads SDK sizes it for the current
+     * orientation (spec BA-3: the strip is reserved at this height before the request).
+     */
+    fun heightDp(widthDp: Int): Int = AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(activity, widthDp).height
 }
 
-/** The banner view in the layout, full width with the ad centered, as tall as the ad. */
+/** The banner view in its reserved strip, centered, the strip's size (the shell gives it the strip's width and height). */
 @Composable
-fun BannerSlot(banner: AdMobBanner) {
+fun BannerSlot(banner: AdMobBanner, modifier: Modifier = Modifier) {
     val view = banner.view ?: return
     key(view) {
-        AndroidView(factory = { view.also { (it.parent as? ViewGroup)?.removeView(it) } }, modifier = Modifier.fillMaxWidth())
+        AndroidView(factory = { view.also { (it.parent as? ViewGroup)?.removeView(it) } }, modifier = modifier.fillMaxSize())
     }
 }
 

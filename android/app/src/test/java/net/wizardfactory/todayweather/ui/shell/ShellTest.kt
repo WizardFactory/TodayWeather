@@ -77,17 +77,17 @@ class ShellTest {
                 val button = rule.onNodeWithTag(ShellTags.tab(item))
                 if (item == tab) button.assertIsSelected() else button.assertIsNotSelected()
                 val pixels = button.captureToImage().asAndroidBitmap()
-                // At xhdpi the 24 dp line spans 48 px, centered above the glyph.
-                val center = pixels.width / 2
+                // #3259: the selected tab is a filled pill (its left edge at mid-height lies inside it, clear of the glyph).
+                val pill = ShellColors.of(Theme.LIGHT, item).tabIndicator.toArgb()
                 val accent = Color.rgb(17, 109, 155)
-                assertEquals("line at top of $item when $tab is selected", item == tab, pixels.getPixel(center, 1) == accent)
-                assertNotEquals(accent, pixels.getPixel(center - 26, 1))
-                assertNotEquals(accent, pixels.getPixel(center + 26, 1))
+                assertEquals("pill under $item when $tab is selected", item == tab, pixels.getPixel(4, pixels.height / 2) == pill)
+                assertTrue("at least 48 × 48 dp", pixels.width >= 96 && pixels.height >= 96)
                 fun containsAccent(rows: IntRange) = rows.any { y ->
                     (0 until pixels.width).any { x -> pixels.getPixel(x, y) == accent }
                 }
-                assertEquals("icon tint on $item", item == tab, containsAccent(5 until 64))
-                assertEquals("label tint on $item", item == tab, containsAccent(64 until pixels.height))
+                // At xhdpi the 24 dp glyph line spans rows 8–56 under the 4 dp padding, the label the rows below.
+                assertEquals("icon tint on $item", item == tab, containsAccent(8 until 56))
+                assertEquals("label tint on $item", item == tab, containsAccent(56 until pixels.height))
                 rule.onNode(hasText(glyph) and hasAnyAncestor(hasTestTag(ShellTags.tab(item))), useUnmergedTree = true).assertExists()
             }
             // The previous tab handler read wall time and ignored repeats within 700 ms.
@@ -106,6 +106,10 @@ class ShellTest {
                 val colors = ShellColors.of(theme, tab)
                 assertTrue("$theme $tab label contrast", ColorUtils.calculateContrast(
                     colors.tabSelected.toArgb(), colors.tabBar.toArgb()) >= 4.5)
+                // #3259 BA-8: also on the filled pill of the selected tab, in the light and the dark themes.
+                assertTrue("$theme $tab label contrast on the pill", ColorUtils.calculateContrast(
+                    colors.tabSelected.toArgb(), colors.tabIndicator.toArgb()) >= 4.5)
+                assertNotEquals("$theme $tab pill visible", colors.tabBar.toArgb(), colors.tabIndicator.toArgb())
             }
         }
     }

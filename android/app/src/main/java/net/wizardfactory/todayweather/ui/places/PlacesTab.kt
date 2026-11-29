@@ -235,6 +235,8 @@ fun rememberPlacesTab(state: AppState, entries: Map<String, WeatherEntry>, theme
     }
     val images = rememberChartImages()
     return TabContent(
+        // BA-6: saved-place editing hides the banner (the keyboard does too, in the shell).
+        hidesBanner = editing,
         header = { shell, onMenu ->
             SearchHeader(shell, field, onHeight = { headerHeight = it }, onChange = { value ->
                 if (value.text.trim() != field.text.trim()) {

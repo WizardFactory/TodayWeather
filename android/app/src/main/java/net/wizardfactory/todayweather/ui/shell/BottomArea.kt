@@ -1,0 +1,156 @@
+package net.wizardfactory.todayweather.ui.shell
+
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.Velocity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import net.wizardfactory.todayweather.core.domain.shell.BannerStrip
+import net.wizardfactory.todayweather.core.domain.shell.Strip
+
+/**
+ * The anchored banner the shell hosts in its strip below the menu (#3259, specs/issue-3246.md BA-1 to BA-12), as the
+ * app's [net.wizardfactory.todayweather.ads.TwAds] reports it: whether it [wanted]s a strip, whether it is [shown] in
+ * the reserved one (then [content] is drawn), the adaptive banner's height for a strip width ([heightDp], both dp), and
+ * [place], which hears the layout's strip: the width that fits (null: omitted, BA-7), the reserved width (null: none)
+ * and whether something covers it (BA-6).
+ */
+class ShellBanner(
+    val wanted: Boolean,
+    val shown: Boolean,
+    val heightDp: (Int) -> Int,
+    val place: (slotWidthDp: Int?, reservedWidthDp: Int?, covered: Boolean) -> Unit,
+    val content: @Composable () -> Unit,
+)
+
+/**
+ * The strip the shell has reserved (BA-3 to BA-6): it follows the layout's target only at a stable transition, with no
+ * finger down and no scroll for [QUIET_MS] (the lift of a tap that opened a dialog, the end of a fling), through
+ * [BannerStrip]. Touches come from [observeTouches] on the shell's root, scrolls from [scrolls] around the pages.
+ */
+@Stable
+internal class StripReservation(private val scope: CoroutineScope) {
+    private val machine = BannerStrip()
+    private var quietJob: Job? = null
+
+    /** The reserved strip; null: none, the page viewport extends to the menu (BA-10). */
+    var reserved: Strip? by mutableStateOf(null)
+        private set
+
+    fun target(strip: Strip?) {
+        reserved = machine.target(strip)
+    }
+
+    fun touchDown() {
+        quietJob?.cancel()
+        machine.touchDown()
+    }
+
+    fun touchUp() {
+        machine.touchUp()
+        restartQuiet()
+    }
+
+    fun scrolled() {
+        machine.scrolled()
+        restartQuiet()
+    }
+
+    private fun restartQuiet() {
+        quietJob?.cancel()
+        quietJob = scope.launch {
+            delay(QUIET_MS)
+            reserved = machine.quiet()
+        }
+    }
+
+    /** Every scroll of the content below, from a drag or a fling, without consuming any. */
+    val scrolls = object : NestedScrollConnection {
+        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+            if (available != Offset.Zero) scrolled()
+            return Offset.Zero
+        }
+
+        override suspend fun onPreFling(available: Velocity): Velocity {
+            scrolled()
+            return Velocity.Zero
+        }
+
+        override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+            scrolled()
+            return Velocity.Zero
+        }
+    }
+
+    companion object {
+        /** How long nothing may move before the strip is reserved or released (a fling's start, a tap's dialog). */
+        const val QUIET_MS = 300L
+    }
+}
+
+@Composable
+internal fun rememberStripReservation(): StripReservation {
+    val scope = rememberCoroutineScope()
+    return remember(scope) { StripReservation(scope) }
+}
+
+/** Every finger on the shell, seen before any child handles it and never consumed: a touch in progress holds the strip. */
+internal fun Modifier.observeTouches(reservation: StripReservation) = pointerInput(reservation) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        reservation.touchDown()
+        try {
+            do {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+            } while (event.changes.any { it.pressed })
+        } finally {
+            reservation.touchUp()
+        }
+    }
+}
+
+/** The dialogs, sheets and loading overlays drawn over the shell now; while any shows the banner is hidden (BA-6). */
+@Stable
+class BannerCovers {
+    private var count by mutableIntStateOf(0)
+    val any: Boolean get() = count > 0
+
+    internal fun add() {
+        count++
+    }
+
+    internal fun remove() {
+        count--
+    }
+}
+
+/** The shell's [BannerCovers]; null outside the shell (the start page has no banner). */
+val LocalBannerCovers = compositionLocalOf<BannerCovers?> { null }
+
+/** A dialog, sheet or loading overlay calls this while it shows: the banner is hidden under it and its strip released (BA-6). */
+@Composable
+fun CoverBanner() {
+    val covers = LocalBannerCovers.current ?: return
+    DisposableEffect(covers) {
+        covers.add()
+        onDispose { covers.remove() }
+    }
+}

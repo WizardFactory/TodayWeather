@@ -62,15 +62,21 @@ class TwAdsTest {
 
     private class Banner : BannerAdapter {
         val created = mutableListOf<Pair<() -> Unit, () -> Unit>>()
+        val widths = mutableListOf<Int>()
         var destroyed = 0
-        override fun create(onLoaded: () -> Unit, onFailed: () -> Unit) {
+        override fun create(widthDp: Int, onLoaded: () -> Unit, onFailed: () -> Unit) {
+            widths += widthDp
             created += onLoaded to onFailed
         }
         override fun destroy() {
             destroyed++
         }
         fun load() = created.last().first()
+        fun fail() = created.last().second()
     }
+
+    /** The shell reserved the strip of [width] for the banner (BA-3), with nothing covering it. */
+    private fun TwAds.reserve(width: Int = WIDTH) = place(width, width, covered = false)
 
     private val events = mutableListOf<String>()
     private val track: (String, Map<String, Any?>) -> Boolean = { name, params ->
@@ -91,6 +97,7 @@ class TwAdsTest {
         val ads = ads()
         val banner = Banner()
         ads.attach(banner)
+        ads.reserve()
         runCurrent()
         assertTrue(banner.created.isEmpty(), "no banner before the Ads SDK started")
         ads.onSdkReady()
@@ -107,6 +114,7 @@ class TwAdsTest {
         val ads = ads(source)
         val banner = Banner()
         ads.attach(banner)
+        ads.reserve()
         ads.onSdkReady()
         runCurrent()
         assertTrue(banner.created.isEmpty(), "no request while the fetch may still turn the banner off")
@@ -124,6 +132,7 @@ class TwAdsTest {
         val ads = ads(source)
         val banner = Banner()
         ads.attach(banner)
+        ads.reserve()
         ads.onSdkReady()
         advanceTimeBy(11_999)
         assertTrue(banner.created.isEmpty())
@@ -141,6 +150,7 @@ class TwAdsTest {
         val ads = ads(Source(policy("true", "30"), null))
         val banner = Banner()
         ads.attach(banner)
+        ads.reserve()
         advanceTimeBy(10_000)
         ads.onSdkReady()
         banner.load()
@@ -158,6 +168,7 @@ class TwAdsTest {
         val ads = ads(Source(policy("false", "0"), null, fetch = false))
         val banner = Banner()
         ads.attach(banner)
+        ads.reserve()
         ads.onSdkReady()
         advanceTimeBy(60_000)
         assertTrue(banner.created.isEmpty(), "tw_banner_enabled false: no ad format loads (#3211 AC4)")
@@ -170,6 +181,7 @@ class TwAdsTest {
         val ads = ads(source = null)
         val banner = Banner()
         ads.attach(banner)
+        ads.reserve()
         ads.onSdkReady()
         advanceTimeBy(60_000)
         assertTrue(banner.created.isEmpty(), "tw_app_banner_enabled ships false")
@@ -190,6 +202,7 @@ class TwAdsTest {
         val ads = ads(source)
         val banner = Banner()
         ads.attach(banner)
+        ads.reserve()
         ads.onSdkReady()
         advanceTimeBy(60_000)
         assertEquals(false, defaults[RemoteBannerConfig.APP_BANNER_ENABLED], "the new key is registered off")
@@ -225,6 +238,7 @@ class TwAdsTest {
         val ads = ads(Source(policy("true", "0", banner = "false"), null))
         val banner = Banner()
         ads.attach(banner)
+        ads.reserve()
         ads.onSdkReady()
         advanceTimeBy(60_000)
         assertTrue(banner.created.isEmpty())
@@ -238,6 +252,7 @@ class TwAdsTest {
         val ads = ads(source)
         val banner = Banner()
         ads.attach(banner)
+        ads.reserve()
         ads.onSdkReady()
         runCurrent()
         assertTrue(banner.created.isEmpty())
@@ -251,6 +266,7 @@ class TwAdsTest {
         val other = ads(off)
         val second = Banner()
         other.attach(second)
+        other.reserve()
         other.onSdkReady()
         off.pendingFetch!!(true)
         runCurrent()
@@ -263,6 +279,7 @@ class TwAdsTest {
         val ads = ads()
         val banner = Banner()
         ads.attach(banner)
+        ads.reserve()
         ads.onSdkReady()
         banner.load()
         assertTrue(ads.shown.value)
@@ -281,6 +298,7 @@ class TwAdsTest {
         val ads = ads()
         val banner = Banner()
         ads.attach(banner)
+        ads.reserve()
         runCurrent()
         ads.onSdkReady()
         banner.load()
@@ -296,12 +314,14 @@ class TwAdsTest {
         val ads = ads()
         val first = Banner()
         ads.attach(first)
+        ads.reserve()
         runCurrent()
         ads.onSdkReady()
         first.load()
         advanceTimeBy(2_000)
         val second = Banner()
         ads.attach(second)
+        ads.reserve()
         assertEquals(1, first.destroyed)
         assertFalse(ads.shown.value, "hidden until the new banner has loaded")
         assertTrue(second.created.isEmpty())
@@ -323,16 +343,19 @@ class TwAdsTest {
         val ads = ads()
         val first = Banner()
         ads.attach(first)
+        ads.reserve()
         runCurrent()
         ads.onSdkReady()
         first.load()
         val second = Banner()
         ads.attach(second)
+        ads.reserve()
         ads.detach(second)
         advanceTimeBy(10_000)
         assertTrue(second.created.isEmpty())
         val third = Banner()
         ads.attach(third)
+        ads.reserve()
         assertEquals(1, third.created.size, "more than 5 s after the last load")
         third.created.single().second()
         assertFalse(ads.shown.value, "a failed load shows nothing")
@@ -343,6 +366,7 @@ class TwAdsTest {
         val ads = ads()
         val banner = Banner()
         ads.attach(banner)
+        ads.reserve()
         runCurrent()
         ads.onSdkReady()
         ads.detach(banner)
@@ -367,6 +391,7 @@ class TwAdsTest {
         val ads = ads()
         val banner = Banner()
         ads.attach(banner)
+        ads.reserve()
         ads.onSdkReady()
         banner.load()
         assertTrue(ads.shown.value)
@@ -383,5 +408,142 @@ class TwAdsTest {
         assertEquals(listOf("ad_policy_exposure 0", "show", "hide", "show"), events)
         ads.releaseFullScreenHold()
         assertEquals(listOf("ad_policy_exposure 0", "show", "hide", "show"), events, "an interaction without a hold changes nothing")
+    }
+
+    @Test
+    fun BA_3_theBannerIsRequestedOnlyOnceItsStripIsReserved() = runTest {
+        val ads = ads()
+        val banner = Banner()
+        ads.attach(banner)
+        ads.onSdkReady()
+        runCurrent()
+        assertTrue(ads.wanted.value, "the banner wants its strip before any request")
+        assertTrue(banner.created.isEmpty(), "no request without a strip")
+        ads.place(WIDTH, null, covered = false)
+        assertTrue(banner.created.isEmpty(), "a slot alone is no reservation")
+        ads.reserve()
+        assertEquals(listOf(WIDTH), banner.widths, "requested at the strip's inner width")
+        assertFalse(ads.shown.value, "the reserved strip stays inert while the banner loads")
+        banner.load()
+        assertTrue(ads.shown.value)
+        assertTrue(ads.wanted.value)
+    }
+
+    @Test
+    fun BA_3_duringTheDelayTheBannerPreloadsIntoItsSlotAndShowsOnceTheStripIsReserved() = runTest {
+        val ads = ads(Source(policy("true", "30"), null))
+        val banner = Banner()
+        ads.attach(banner)
+        ads.place(WIDTH, null, covered = false)
+        ads.onSdkReady()
+        assertEquals(listOf(WIDTH), banner.widths, "the delay preloads, as before (#3211)")
+        banner.load()
+        assertFalse(ads.wanted.value, "no strip while the delay runs")
+        assertFalse(ads.shown.value)
+        assertEquals(listOf("ad_policy_exposure 30", "hide"), events, "the exposure keeps its meaning")
+        advanceTimeBy(30_001)
+        assertTrue(ads.wanted.value)
+        assertFalse(ads.shown.value, "shown only in a reserved strip")
+        ads.reserve()
+        assertTrue(ads.shown.value)
+        assertEquals(1, banner.created.size, "the preloaded banner fills the strip")
+    }
+
+    @Test
+    fun BA_4_aNoFillGivesUpTheStripAndRequestsNothingMore() = runTest {
+        val ads = ads()
+        val banner = Banner()
+        ads.attach(banner)
+        ads.reserve()
+        ads.onSdkReady()
+        banner.fail()
+        assertFalse(ads.wanted.value, "the shell reclaims the strip at a stable transition")
+        assertFalse(ads.shown.value)
+        ads.place(WIDTH, null, covered = false)
+        advanceTimeBy(60_000)
+        ads.reserve()
+        assertEquals(1, banner.created.size, "no retry in this activity, as before")
+    }
+
+    @Test
+    fun BA_5_aFillOrAFailureLeavesTheReservationToTheShell() = runTest {
+        val ads = ads()
+        val banner = Banner()
+        ads.attach(banner)
+        ads.reserve()
+        ads.onSdkReady()
+        assertTrue(ads.wanted.value)
+        banner.load()
+        assertTrue(ads.wanted.value, "a fill changes what shows inside the strip, not the strip")
+        assertTrue(ads.shown.value)
+    }
+
+    @Test
+    fun BA_6_aCoveredBannerIsHiddenAndStaysLoadedForItsReturn() = runTest {
+        val ads = ads()
+        val banner = Banner()
+        ads.attach(banner)
+        ads.reserve()
+        ads.onSdkReady()
+        banner.load()
+        ads.place(WIDTH, WIDTH, covered = true)
+        assertFalse(ads.shown.value, "hidden at once under a dialog, the menu or the keyboard")
+        ads.place(WIDTH, null, covered = true)
+        assertFalse(ads.shown.value)
+        assertTrue(ads.wanted.value, "still wanted: the shell decides when it may return")
+        ads.reserve()
+        assertTrue(ads.shown.value)
+        assertEquals(1, banner.created.size)
+        assertEquals(0, banner.destroyed)
+        assertEquals(listOf("ad_policy_exposure 0", "show", "hide", "show"), events)
+    }
+
+    @Test
+    fun BA_7_anOmittedBannerIsNeverRequested() = runTest {
+        val ads = ads()
+        val banner = Banner()
+        ads.attach(banner)
+        ads.onSdkReady()
+        ads.place(null, null, covered = false)
+        advanceTimeBy(60_000)
+        assertTrue(banner.created.isEmpty())
+        assertFalse(ads.shown.value)
+    }
+
+    @Test
+    fun BA_9_aNewStripWidthLoadsANewBannerAtThatWidth() = runTest {
+        val ads = ads()
+        val banner = Banner()
+        ads.attach(banner)
+        ads.reserve()
+        ads.onSdkReady()
+        banner.load()
+        ads.reserve(600)
+        assertFalse(ads.shown.value, "the old width's banner does not show in the new strip")
+        assertEquals(1, banner.destroyed)
+        advanceTimeBy(5_001)
+        assertEquals(listOf(WIDTH, 600), banner.widths)
+        banner.load()
+        assertTrue(ads.shown.value)
+    }
+
+    @Test
+    fun aNewActivityStartsWithoutAStrip() = runTest {
+        val ads = ads()
+        val first = Banner()
+        ads.attach(first)
+        ads.reserve()
+        ads.onSdkReady()
+        first.load()
+        advanceTimeBy(6_000)
+        val second = Banner()
+        ads.attach(second)
+        assertTrue(second.created.isEmpty(), "the new activity's shell reserves its own strip")
+        ads.reserve()
+        assertEquals(1, second.created.size)
+    }
+
+    private companion object {
+        const val WIDTH = 328
     }
 }

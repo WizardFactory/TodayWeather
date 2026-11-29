@@ -611,20 +611,12 @@
           "tolerance": "{lang}-light-header"
         },
         {
-          "image": "{lang}/light-tabs.png",
-          "tolerance": "{lang}-light-tabs"
-        },
-        {
           "image": "{lang}/light-menu.png",
           "tolerance": "{lang}-light-menu"
         },
         {
           "image": "{lang}/dark-header.png",
           "tolerance": "{lang}-dark-header"
-        },
-        {
-          "image": "{lang}/dark-tabs.png",
-          "tolerance": "{lang}-dark-tabs"
         },
         {
           "image": "{lang}/dark-menu.png",
@@ -635,20 +627,12 @@
           "tolerance": "{lang}-old-header"
         },
         {
-          "image": "{lang}/old-tabs.png",
-          "tolerance": "{lang}-old-tabs"
-        },
-        {
           "image": "{lang}/old-menu.png",
           "tolerance": "{lang}-old-menu"
         },
         {
           "image": "{lang}/photo-header.png",
           "tolerance": "{lang}-photo-header"
-        },
-        {
-          "image": "{lang}/photo-tabs.png",
-          "tolerance": "{lang}-photo-tabs"
         },
         {
           "image": "{lang}/photo-menu.png",
