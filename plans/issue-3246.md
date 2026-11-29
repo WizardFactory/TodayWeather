@@ -25,7 +25,7 @@ Planning choices (recommended defaults; AK may override before the affected task
 | D5 | Banner position | Below the rounded menu at the bottom of the app, separated by a non-interactive gap (AK, 2026-11-29). The reference video's banner-above-menu layout is the placement Google discourages. | P2, spec BA-1 |
 | D6 | Revenue after the switch | No rollback because revenue drops (AK, 2026-11-29). Retirement stays in the same release as planned. | P3, risks |
 | D7 | First App Open | No warm-up: the first eligible entry after first-use setup draws. Only the setup itself is excluded (spec E-7). | P1 |
-| D8 | Daily allowance | Generalize the existing interstitial cap store code (iOS `ForecastAdVisits`, Android `ForecastVisits`) from one display to N charges; App Open uses its own record beside the interstitial's, so the formats never share an allowance (spec AL-13). | P1, P3 |
+| D8 | Daily allowance | Apply the existing interstitial cap rules (iOS `ForecastAdVisits`, Android `ForecastVisits`) generalized to N charges in a separate allowance type with its own record (Android `core-domain` `DailyAllowance`, #3258), so the formats never share an allowance (spec AL-13). The interstitial store stays unchanged until retirement removes it. | P1, P3 |
 | D4 | App Open unit in release validation | Optional at runtime (absent or malformed: App Open off, like the banner unit in #3211), required by the release checks once O1 has created the unit. | P1, P3, O2 |
 
 ## User scenarios
@@ -54,7 +54,7 @@ Every PR targets `master`. Merge a PR's moved base into its branch before pushin
 | PR-0 | T0 (#3257) | Shared contract | — | `specs/issue-3246.md`, this plan, the layout study |
 | PR-A1 | A1 (#3258) | Android App Open behind its switch | PR-0 | `android/core-domain/.../ads/` (new policy), `android/app/.../ads/` (new coordinator), `analytics/RemoteBannerConfig.kt`, `MainActivity.kt` entry wiring, `app/build.gradle.kts` unit, tests |
 | PR-A2 | A2 (#3259) | Android bottom layout | PR-0 | `ui/shell/Shell.kt` (menu, strip, inset ownership), `ads/TwAds.kt`, `ads/AdMobBanner.kt`, `MainActivity.kt` banner slot, tests |
-| PR-A3 | A3 (#3262) | Android retirement | PR-A1, PR-A2 | Remove `NativeForecastAds`, `NativeInventory`, `ForecastInterstitial`, the tab-visit tracking in `ForecastVisits` (its cap store stays, used by App Open) and tests; release validation; baseline profiles; docs |
+| PR-A3 | A3 (#3262) | Android retirement | PR-A1, PR-A2 | Remove `NativeForecastAds`, `NativeInventory`, `ForecastInterstitial`, `ForecastVisits` (App Open uses `DailyAllowance`) and tests; release validation; baseline profiles; docs |
 | PR-I1 | I1 (#3260) | iOS App Open behind its switch | PR-0 | `ios/Core/Sources/TWDomain/Ads/` (new policy), `ios/TodayWeather/Ads/` (coordinator, `Monetization`, `FirebaseBridges`, `AdsSettings`), `Shell/ShellView.swift` + `AppScenes.swift` entry routing, `Support/*`, tests |
 | PR-I2 | I2 (#3261) | iOS bottom layout | PR-0 | `Shell/ShellView.swift` (`ShellFrame`, `TabBar`), `Ads/AdMobBanner.swift`, `TwAds.swift`, tests |
 | PR-I3 | I3 (#3263) | iOS retirement | PR-I1, PR-I2 | Remove `ForecastNativeAds`, `ForecastCreativeHost`, `ForecastInterstitial`, the tab-visit tracking in `ForecastAdVisits` (its cap store stays, used by App Open), `NativeAdVisit`, page slots and tests; release validation; docs |
