@@ -13,6 +13,10 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import net.wizardfactory.todayweather.ui.air.AirTags
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
@@ -73,6 +77,44 @@ class AppOpenInteractionTest {
         rule.waitForIdle()
         rule.onNodeWithTag(ShellTags.tab(Tab.DAILY)).assertIsSelected()
         assertTrue("the tab change releases the hold", interactions >= 1)
+    }
+
+    /**
+     * CODEX-3265-6: S05's current weather opens S03 from the page body (`onWeather`), by an accessibility click that
+     * makes no touch, no scroll and no tab bar call: the change of the selected tab itself is the interaction.
+     */
+    @Test fun PR_4_aTabChangedFromThePageBodyWithoutATouchIsADeliberateInteraction() {
+        val seoul = Place(false, false, "회현동", "대한민국 서울특별시 중구 회현동", "KR", Location(37.56, 126.98))
+        val body = java.io.File(java.io.File(System.getProperty("tw.projectDir")!!), "../core-domain/src/test/resources/corpus/inputs/kma-seoul.json")
+            .readText()
+        val memory = object : StateAccess {
+            val flow = kotlinx.coroutines.flow.MutableStateFlow(AppState(places = listOf(seoul), placeIndex = 0,
+                units = net.wizardfactory.todayweather.core.storage.UnitSettings.defaults("KR"),
+                settings = net.wizardfactory.todayweather.core.storage.Settings(startupPage = "3")).closeStart())
+            override fun current() = flow.value
+            override fun change(update: (AppState) -> AppState) { flow.value = update(flow.value) }
+        }
+        val repository = WeatherRepository("https://server.test.invalid", null, HttpGet { _, _ -> body },
+            io = Dispatchers.Unconfined, compute = Dispatchers.Unconfined)
+        val session = WeatherSession(repository, scope, memory, { listOf("ko-KR") }, { null })
+        var interactions = 0
+        rule.setContent {
+            val state by memory.flow.collectAsState()
+            val entries by repository.weather.collectAsState()
+            val loading by repository.loading.collectAsState()
+            val host = WeatherTabHost(forecastTexts(rule.activity), PhotoLoader(rule.activity), { repository.cached(it) }, {}, {}, {})
+            AppContent(state, entries, loading, false, session, host, "test", onExit = {}, onInteraction = { interactions++ })
+        }
+        session.reload(WeatherSession.Sender.INIT)
+        rule.waitForIdle()
+        rule.onNodeWithTag(ShellTags.tab(Tab.AIR)).assertIsSelected()
+        rule.onNodeWithTag(AirTags.WEATHER).performScrollTo()
+        rule.waitForIdle()
+        val before = interactions
+        rule.onNodeWithTag(AirTags.WEATHER).performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitForIdle()
+        rule.onNodeWithTag(ShellTags.tab(Tab.HOURLY)).assertIsSelected()
+        assertTrue("the body's tab change releases the hold", interactions > before)
     }
 
     @Test fun PR_4_aScrollIsADeliberateInteraction() {

@@ -49,14 +49,14 @@ class AppOpenConfigTest {
         assertEquals(30L, source.defaults[AppOpenPolicy.CHANCE])
         assertEquals(1L, source.defaults[AppOpenPolicy.DAILY_CAP])
         assertEquals(AppOpenSettings(false, 30, 1), config.appOpenSettings())
-        assertEquals(AppOpenSettings(false, 30, 1), config.appOpen.value)
+        assertEquals(AppOpenSettings(false, 30, 1), config.appOpen.value.settings)
     }
 
     @Test fun RC_10_withoutFirebaseTheDefaultsApply() = runTest {
         val config = RemoteBannerConfig(null, backgroundScope)
         config.load()
         assertEquals(AppOpenSettings.DEFAULT, config.appOpenSettings())
-        assertEquals(AppOpenSettings.DEFAULT, config.appOpen.value)
+        assertEquals(AppOpenSettings.DEFAULT, config.appOpen.value.settings)
     }
 
     @Test fun RC_9_aFailedFetchKeepsTheEarlierActivatedValues() = runTest {
@@ -65,7 +65,7 @@ class AppOpenConfigTest {
         config.load()
         source.fetch!!(false)
         assertEquals(AppOpenSettings(true, 100, 3), config.appOpenSettings())
-        assertEquals(AppOpenSettings(true, 100, 3), config.appOpen.value)
+        assertEquals(AppOpenSettings(true, 100, 3), config.appOpen.value.settings)
     }
 
     @Test fun RC_11_valuesActivatedInTheRunningProcessApplyToTheNextOpportunity() = runTest {
@@ -80,16 +80,16 @@ class AppOpenConfigTest {
         source.fetch!!(true)
         assertEquals(finished, config.policy.value)
         assertEquals(AppOpenSettings(true, 100, 2), config.appOpenSettings())
-        assertEquals(AppOpenSettings(true, 100, 2), config.appOpen.value, "the switch flow follows a late activation")
+        assertEquals(AppOpenSettings(true, 100, 2), config.appOpen.value.settings, "the switch flow follows a late activation")
     }
 
     @Test fun RC_15_aSwitchTurnedOffByAnActivationReachesTheFlow() = runTest {
         val source = Source(on, mapOf(AppOpenPolicy.ENABLED to "false"))
         val config = RemoteBannerConfig(source, backgroundScope)
         config.load()
-        assertTrue(config.appOpen.value.enabled)
+        assertTrue(config.appOpen.value.settings.enabled)
         source.fetch!!(true)
-        assertFalse(config.appOpen.value.enabled)
+        assertFalse(config.appOpen.value.settings.enabled)
         assertFalse(config.appOpenSettings().enabled)
     }
 
@@ -139,7 +139,7 @@ class AppOpenConfigTest {
         assertTrue(config.appOpenAllowed(consent = true))
         val finished = config.policy.value
         source.fetch!!(true)
-        assertFalse(config.allAds.value)
+        assertFalse(config.appOpen.value.allAds)
         assertFalse(config.appOpenAllowed(consent = true))
         assertEquals(finished, config.policy.value, "the banner keeps its finished policy (existing timeout behaviour)")
     }
@@ -152,10 +152,10 @@ class AppOpenConfigTest {
             val source = Source(off + on, invalid + on)
             val config = RemoteBannerConfig(source, backgroundScope)
             config.load()
-            assertFalse(config.allAds.value, "late $late: the stored valid off")
+            assertFalse(config.appOpen.value.allAds, "late $late: the stored valid off")
             if (late) advanceTimeBy(RemoteBannerConfig.TIMEOUT_MS + 1)
             source.fetch!!(true)
-            assertFalse(config.allAds.value, "late $late: the invalid pair keeps the last valid off")
+            assertFalse(config.appOpen.value.allAds, "late $late: the invalid pair keeps the last valid off")
             assertFalse(config.appOpenAllowed(consent = true))
         }
     }

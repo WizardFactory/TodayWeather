@@ -18,6 +18,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.key
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
+import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.Flow
 import net.wizardfactory.todayweather.core.domain.alarms.ForegroundMessage
@@ -84,7 +86,7 @@ import java.util.GregorianCalendar
 import kotlin.random.Random
 import net.wizardfactory.todayweather.ads.AppOpenAds
 import net.wizardfactory.todayweather.ads.AppOpenResume
-import net.wizardfactory.todayweather.ads.AppOpenStore
+import net.wizardfactory.todayweather.ads.bindAppOpen
 import net.wizardfactory.todayweather.core.domain.ads.AppOpenEntries
 import net.wizardfactory.todayweather.core.domain.ads.AppOpenPolicy
 import net.wizardfactory.todayweather.core.domain.ads.EntrySignal
@@ -475,6 +477,10 @@ fun AppContent(
     // The activity's draw-ready chart layouts and paths (#3232), kept across tab visits and rebuilt on activity recreation.
     val preparedCharts = remember { PreparedChartCache() }
     val navigation = rememberShellNavigation(startTab ?: StartupPage.tab(state.settings.startupPage))
+    // PR-4 (#3258): every change of the selected tab is the user's deliberate interaction, from the tab bar or a page's
+    // own link (S03's air cells, S05's current weather), by any input; the tab the composition opens on is not.
+    val interaction by rememberUpdatedState(onInteraction)
+    LaunchedEffect(navigation) { snapshotFlow { navigation.selected }.drop(1).collect { interaction() } }
     // `?code=` of /tab/air: the pollutant S03 or S04 opened S05 on. The weather tabs keep it in the URL (`$location.path`),
     // so S05 opens on it again; the Locations tab replaces the URL (`href="#/tab/search"`) and clears it.
     var airCode by rememberSaveable { mutableStateOf<String?>(null) }
@@ -938,13 +944,14 @@ class OpenedModel(app: Application) : AndroidViewModel(app) {
     val appOpen = AppOpenAds(
         request = twApp.appOpenRequest(),
         settings = adConfig::appOpenSettings,
-        allowance = AppOpenStore(app.getSharedPreferences(AppOpenStore.FILE, Context.MODE_PRIVATE)).allowance(),
+        allowance = twApp.appOpenAllowance,
         today = ::localDate,
         clock = SystemClock::elapsedRealtime,
         draw = { Random.nextInt(100) },
         track = twApp.analytics::track,
         unitUsable = AppOpenPolicy.unitUsable(BuildConfig.APP_OPEN_AD_UNIT, BuildConfig.RELEASE_ADS),
         setupDone = { twApp.appState.current()?.startShows == false },
+        weatherHeld = { preview.current()?.let { s -> s.places.getOrNull(s.placeIndex) }?.let { twApp.weather.weather.value.containsKey(WeatherRepository.key(it)) } == true },
     )
 
     /** The activity's resume reload around App Open: the weather resumes once per entry (PR-3). */
@@ -977,7 +984,7 @@ class OpenedModel(app: Application) : AndroidViewModel(app) {
             }
             override fun clickedThrough() = twApp.appEntries.expectReturn(leaving = true)
         }
-        viewModelScope.launch { combine(consent.allowed, adConfig.policy, adConfig.appOpen, adConfig.allAds) { _, _, _, _ -> }.collect { refreshAppOpen() } }
+        viewModelScope.bindAppOpen(appOpen, adConfig, consent.allowed) { consent.nativeAllowed }
         // `todayweather://N`: the place is selected and loads (`branchInit`, `reloadEvent 'deeplink'`), once the start page has closed.
         // An index from outside names saved places only: one past them is no place, never the unsaved one (CODEX-3190-3).
         viewModelScope.launch { twApp.entryLinks.deliver(twApp.appState.state, ready = { !it.startShows }) { session.openPlace(savedOnly(it)) } }

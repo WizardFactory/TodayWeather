@@ -14,7 +14,7 @@ import org.junit.Test
 class DailyAllowanceTest {
     private class Disk(var stored: AllowanceDay? = null) {
         var failWrites = false
-        val writes = mutableListOf<AllowanceDay>()
+        val writes = mutableListOf<AllowanceDay?>()
         fun allowance() = DailyAllowance(load = { stored }, save = { day ->
             if (failWrites) false else {
                 stored = day
@@ -220,7 +220,7 @@ class DailyAllowanceTest {
         val next = assertNotNull(allowance.reserve(A, 1))
         assertEquals(A, next.date)
         assertEquals(AllowanceDay(A, 1), disk.stored, "the refunded charge, then the new one")
-        assertEquals(listOf(AllowanceDay(A, 1), AllowanceDay(A, 0), AllowanceDay(A, 1)), disk.writes)
+        assertEquals(listOf<AllowanceDay?>(AllowanceDay(A, 1), AllowanceDay(A, 0), AllowanceDay(A, 1)), disk.writes)
     }
 
     @Test fun AL_8_aReservationWhileAPendingWriteCannotBeSavedPresentsNothing() {
@@ -231,6 +231,82 @@ class DailyAllowanceTest {
         allowance.refund(charge)
         assertNull(allowance.reserve(A, 2))
         assertEquals(AllowanceDay(A, 1), disk.stored)
+    }
+
+    /**
+     * SharedPreferences' `commit()`: the new values are in memory (what every later read sees) before the disk write
+     * reports its result; [diskFails] makes that result false. [disk] is what a new process would read.
+     */
+    private class CommitDisk(var memory: AllowanceDay? = null) {
+        var diskFails = false
+        var disk: AllowanceDay? = memory
+        fun allowance() = DailyAllowance(load = { memory }, save = { day ->
+            memory = day
+            if (!diskFails) disk = day
+            !diskFails
+        })
+    }
+
+    @Test fun AL_8_aFailedReservationCommitPutsThePreviousRecordBack() {
+        for (previous in listOf(null, AllowanceDay(A, 1))) {
+            val store = CommitDisk(previous)
+            val allowance = store.allowance()
+            store.diskFails = true
+            assertNull(allowance.reserve(A, 2), "previous $previous")
+            assertEquals(previous, store.memory, "previous $previous: the day's allowance is not consumed")
+            assertTrue(allowance.permits(A, 2))
+            // The disk recovers: the previous record is written again and the next reservation counts from it.
+            store.diskFails = false
+            assertNotNull(allowance.reserve(A, 2))
+            assertEquals(AllowanceDay(A, (previous?.count ?: 0) + 1), store.disk)
+        }
+    }
+
+    @Test fun AL_8_aFailedReservationCommitAtCap1LeavesTheAllowance() {
+        val store = CommitDisk()
+        val allowance = store.allowance()
+        store.diskFails = true
+        assertNull(allowance.reserve(A, 1))
+        assertTrue(allowance.permits(A, 1), "CODEX-3265-16: the failed reservation consumed nothing")
+    }
+
+    @Test fun AL_9_AL_4d_failedRefundAndImpressionCommitsStayPendingWithCommitSemantics() {
+        val store = CommitDisk()
+        val allowance = store.allowance()
+        val refunded = assertNotNull(allowance.reserve(A, 1))
+        store.diskFails = true
+        allowance.refund(refunded)
+        assertTrue(allowance.permits(A, 1))
+        store.diskFails = false
+        assertTrue(allowance.permits(A, 1))
+        assertEquals(AllowanceDay(A, 0), store.disk, "the refund reached the disk at the next read")
+        val shown = assertNotNull(allowance.reserve(A, 1))
+        store.diskFails = true
+        allowance.impression(shown, B)
+        assertFalse(allowance.permits(B, 1))
+        store.diskFails = false
+        assertFalse(allowance.permits(B, 1))
+        assertEquals(AllowanceDay(B, 1), store.disk)
+    }
+
+    /**
+     * CODEX-3265-15: two coordinators (two app opens, or an old and a new activity's) use the installation's one
+     * allowance, so a refund that failed on A is retried before the other's reservation on B, never after it.
+     */
+    @Test fun AL_9_aStaleRefundThroughTheOneOwnerCannotOverwriteANewerDate() {
+        val store = CommitDisk()
+        val owner = store.allowance()
+        val first = owner
+        val second = owner
+        val charge = assertNotNull(first.reserve(A, 1))
+        store.diskFails = true
+        first.refund(charge)
+        store.diskFails = false
+        assertNotNull(second.reserve(B, 1))
+        assertEquals(AllowanceDay(B, 1), store.disk)
+        assertFalse(first.permits(B, 1))
+        assertEquals(AllowanceDay(B, 1), store.disk, "reading again through the owner keeps the newer date")
+        assertEquals(AllowanceDay(B, 1), store.memory)
     }
 
     @Test fun RC_6a_aSaturatedCapNeverOverflowsTheCount() {

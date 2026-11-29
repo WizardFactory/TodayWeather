@@ -41,6 +41,7 @@ class AppOpenAdsTest {
         var r = 0
         var draws = 0
         var setupDone = true
+        var weatherHeld = false
         var hostAttached = true
         val allowance = DailyAllowance(load = { disk }, save = { day -> if (failWrites) false else { disk = day; true } })
         val host = AppOpenHost { ad, events -> presented += Presentation(ad, events) }
@@ -54,6 +55,7 @@ class AppOpenAdsTest {
             track = { name, params -> events += name to params; true },
             unitUsable = unitUsable,
             setupDone = { setupDone },
+            weatherHeld = { weatherHeld },
         ).also {
             it.listener = object : AppOpenAds.Listener {
                 override fun presenting() { listened += "presenting" }
@@ -99,7 +101,7 @@ class AppOpenAdsTest {
         var reads = 0
         val f = Fixture()
         val ads = AppOpenAds({ _, _ -> error("no request") }, { reads++; f.settings }, f.allowance, { A }, { 0L }, { 0 }, { _, _ -> true },
-            unitUsable = true, setupDone = { true })
+            unitUsable = true, setupDone = { true }, weatherHeld = { false })
         ads.attach(f.host)
         ads.setAllowed(false)
         ads.refresh()
@@ -108,7 +110,7 @@ class AppOpenAdsTest {
         ads.entry(opportunity = true)
         assertEquals(0, reads, "consent or the all-ads switch closed: the App Open values are not read")
         val unusable = AppOpenAds({ _, _ -> error("no request") }, { reads++; f.settings }, f.allowance, { A }, { 0L }, { 0 },
-            { _, _ -> true }, unitUsable = false, setupDone = { true })
+            { _, _ -> true }, unitUsable = false, setupDone = { true }, weatherHeld = { false })
         unusable.setAllowed(true)
         unusable.entry(opportunity = true)
         assertEquals(0, reads, "no usable unit: the App Open values are not read")
@@ -261,6 +263,34 @@ class AppOpenAdsTest {
         f.ads.entry(opportunity = true)
         assertEquals(1, entering.size, "presented during the entry call, by the host attached for it")
         assertTrue(f.presented.isEmpty(), "not by the earlier host")
+    }
+
+    /**
+     * CODEX-3265-1: the repository holds the selected place's weather before the activity's collector reports it; the
+     * load answering in between presents nothing, because the cold presentation reads the weather itself.
+     */
+    @Test fun AO_6a_weatherHeldBeforeTheCollectorReportsItEndsTheColdOpportunity() {
+        val f = Fixture()
+        f.ads.setAllowed(true)
+        f.ads.entry(opportunity = true)
+        f.weatherHeld = true
+        f.loads.single().loaded(Ad())
+        assertTrue(f.presented.isEmpty())
+        assertEquals(0, f.draws)
+        assertNull(f.disk)
+        f.ads.weatherReady()
+        f.ads.entry(opportunity = true)
+        assertEquals(1, f.presented.size, "the ad serves the next entry")
+    }
+
+    @Test fun AO_6a_weatherHeldAtTheColdEntryEndsTheColdOpportunity() {
+        val f = Fixture()
+        f.weatherHeld = true
+        f.ads.setAllowed(true)
+        f.loads.single().loaded(Ad())
+        f.ads.entry(opportunity = true)
+        assertTrue(f.presented.isEmpty())
+        assertEquals(0, f.draws)
     }
 
     @Test fun PR_1_aColdLaunchAdLoadedBeforeTheEntryCoversTheLoadingSurface() {

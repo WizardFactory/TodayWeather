@@ -9,6 +9,12 @@ import com.google.android.gms.ads.AdRequest
 import com.google.android.gms.ads.FullScreenContentCallback
 import com.google.android.gms.ads.LoadAdError
 import com.google.android.gms.ads.appopen.AppOpenAd
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
+import net.wizardfactory.todayweather.analytics.RemoteBannerConfig
 import net.wizardfactory.todayweather.core.domain.ads.AllowanceCharge
 import net.wizardfactory.todayweather.core.domain.ads.AllowanceDay
 import net.wizardfactory.todayweather.core.domain.ads.AppOpenPolicy
@@ -69,6 +75,11 @@ class AppOpenAds(
     private val unitUsable: Boolean,
     /** First-use setup has finished (E-7); checked when a cold launch is evaluated. */
     private val setupDone: () -> Boolean,
+    /**
+     * The selected place's weather is held now (the repository's current value): the cold launch's window has closed,
+     * whether or not [weatherReady] has been called yet.
+     */
+    private val weatherHeld: () -> Boolean,
 ) {
     /** The shell's side of a presentation: the banner and the activity's return. */
     interface Listener {
@@ -126,7 +137,7 @@ class AppOpenAds(
         if (!cold) return evaluate(cold = false)
         // The cold launch's window closed when weather became ready, with no ad loaded inside it (AO-6, AO-6a): this
         // opportunity is over, and an ad loaded since then serves a later entry.
-        if (weatherShown) return preload()
+        if (coldWindowClosed()) return preload()
         if (freshAd() != null) return evaluate(cold = true)
         windowOpen = true
         preload()
@@ -136,8 +147,9 @@ class AppOpenAds(
     fun weatherReady() {
         weatherShown = true
         if (!windowOpen) return
+        // Evaluated as "no loaded ad" (an ad loaded inside the window was evaluated at its load): the opportunity ends.
         windowOpen = false
-        evaluate(cold = true)
+        preload()
     }
 
     /** The user can interact, or the activity left the foreground: a cold launch's window ends without a presentation. */
@@ -154,9 +166,19 @@ class AppOpenAds(
         return settings().takeIf { it.enabled }
     }
 
+    /**
+     * The cold launch's window has closed: weather became ready, read from the source of truth ([weatherHeld]) at this
+     * moment rather than only from the activity's signal, which may not have run yet (CODEX-3265-1).
+     */
+    private fun coldWindowClosed(): Boolean {
+        if (!weatherShown && weatherHeld()) weatherShown = true
+        if (weatherShown) windowOpen = false
+        return weatherShown
+    }
+
     private fun evaluate(cold: Boolean) {
         if (presentation != null) return
-        if (cold && !setupDone()) return
+        if (cold && (coldWindowClosed() || !setupDone())) return preload()
         val values = openSettings() ?: return discard()
         val host = host ?: return preload()
         val ad = freshAd()
@@ -287,8 +309,18 @@ class AppOpenStore(private val prefs: SharedPreferences) {
         return AllowanceDay(prefs.getLong(DAY, Long.MIN_VALUE), prefs.getLong(COUNT, 0))
     }
 
-    /** commit() is intentional: a charge must be on disk before the present call (AL-8), and survive the process. */
-    fun allowance() = DailyAllowance(load = ::load, save = { day -> prefs.edit().putLong(DAY, day.date).putLong(COUNT, day.count).commit() })
+    /**
+     * commit() is intentional: a charge must be on disk before the present call (AL-8), and survive the process. Like
+     * every commit it updates memory before it reports the disk result, which [DailyAllowance] accounts for. None
+     * removes the record. One per installation: `TodayWeatherApp.appOpenAllowance`.
+     */
+    fun save(day: AllowanceDay?): Boolean {
+        val edit = prefs.edit()
+        if (day == null) edit.remove(DAY).remove(COUNT) else edit.putLong(DAY, day.date).putLong(COUNT, day.count)
+        return edit.commit()
+    }
+
+    fun allowance() = DailyAllowance(load = ::load, save = ::save)
 
     companion object {
         const val FILE = "app_open"
@@ -314,3 +346,13 @@ fun adMobAppOpenRequest(context: Context, unitId: String) = AppOpenRequest { onL
         override fun onAdFailedToLoad(error: LoadAdError) = onFailed(error.code)
     })
 }
+
+/**
+ * `OpenedModel`'s binding of App Open to its gate: every change of consent ([consent], read through [consentAllowed],
+ * which also closes for an open privacy form), of the Remote Config policy or of the App Open values sets
+ * [AppOpenAds.setAllowed] from [RemoteBannerConfig.appOpenAllowed].
+ */
+fun CoroutineScope.bindAppOpen(appOpen: AppOpenAds, config: RemoteBannerConfig, consent: Flow<Boolean>, consentAllowed: () -> Boolean): Job =
+    launch {
+        combine(consent, config.policy, config.appOpen) { _, _, _ -> }.collect { appOpen.setAllowed(config.appOpenAllowed(consentAllowed())) }
+    }

@@ -13,32 +13,40 @@ class AllowanceCharge internal constructor(val date: Long) {
  * The daily allowance of App Open (specs/issue-3246.md "Allowance"): the forecast interstitial's cap store
  * (`ForecastVisits`: durable charge at reservation, refund on a failure before display, charge of a later display date,
  * earlier dates skipped) generalized from one display to a cap of N charges. It keeps its own record, so it never
- * shares the interstitial's allowance (AL-13). [load] reads the stored pair (null: none, a fresh install); [save] writes
- * it durably and answers whether it did. Every read goes to [load], so a restart or a second instance sees the same
- * count; a failed write of a refund or an impression date is kept and written again first.
+ * shares the interstitial's allowance (AL-13).
+ *
+ * [load] reads the record (null: none, a fresh install); [save] writes it (null removes it) and answers whether it
+ * reached the disk. [save] may change what [load] reads even when it fails, as SharedPreferences' `commit()` updates
+ * memory before the disk write reports its result. So a reservation whose write fails puts the previous record back
+ * (CODEX-3265-16), and every write that failed (that restoration, a refund, a later impression date) stays pending: it
+ * counts in this process and is written again before any other read of the record (CODEX-3265-5).
+ *
+ * One instance owns the record of an installation (`TodayWeatherApp`): every coordinator reads, retries and reserves
+ * through it, so a pending write is never retried over a newer record written by another one (CODEX-3265-15).
  */
-class DailyAllowance(private val load: () -> AllowanceDay?, private val save: (AllowanceDay) -> Boolean) {
-    /**
-     * A refund or a later impression date whose write failed: it counts in this process and is written again before
-     * any other read of the record (CODEX-3265-5), so the next reservation starts from it.
-     */
-    private var pending: AllowanceDay? = null
+class DailyAllowance(private val load: () -> AllowanceDay?, private val save: (AllowanceDay?) -> Boolean) {
+    /** A record whose write failed: [day], or none (null) for a restored fresh install. */
+    private class Unwritten(val day: AllowanceDay?)
 
-    /** The record: the pending write, tried again now, or the stored pair. */
+    private var pending: Unwritten? = null
+
+    /** The record: the pending write, tried again now, or the stored one. */
     private fun current(): AllowanceDay? {
-        val unsaved = pending ?: return load()
-        if (save(unsaved)) pending = null
-        return unsaved
+        val unwritten = pending ?: return load()
+        if (save(unwritten.day)) pending = null
+        return unwritten.day
     }
 
     /** Writes [day] now, or keeps it pending when the write fails. */
-    private fun write(day: AllowanceDay) {
-        pending = if (save(day)) null else day
+    private fun write(day: AllowanceDay?) {
+        pending = if (save(day)) null else Unwritten(day)
     }
 
     /** The count charged on [date], or null when [date] is earlier than the stored date (the opportunity is skipped). */
-    fun charged(date: Long): Long? {
-        val stored = current() ?: return 0
+    fun charged(date: Long): Long? = charged(current(), date)
+
+    private fun charged(record: AllowanceDay?, date: Long): Long? {
+        val stored = record ?: return 0
         return when {
             date < stored.date -> null
             date == stored.date -> stored.count
@@ -51,13 +59,17 @@ class DailyAllowance(private val load: () -> AllowanceDay?, private val save: (A
 
     /**
      * Charges [date] before the SDK's present call (AL-1, AL-8): the count goes up by one and is written durably. Null
-     * when the allowance does not permit it or the write failed; then nothing may be presented. A pending write is
-     * replaced by this one, which includes it.
+     * when the allowance does not permit it or the write failed; then nothing may be presented, and the previous record
+     * is put back.
      */
     fun reserve(date: Long, cap: Long): AllowanceCharge? {
-        val count = charged(date) ?: return null
+        val before = current()
+        val count = charged(before, date) ?: return null
         if (count >= cap) return null
-        if (!save(AllowanceDay(date, count + 1))) return null
+        if (!save(AllowanceDay(date, count + 1))) {
+            write(before)
+            return null
+        }
         pending = null
         return AllowanceCharge(date)
     }
