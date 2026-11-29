@@ -269,7 +269,7 @@ fun TodayWeatherShell(
         WindowInsets.navigationBars.getBottom(density).dp(), sides)
     // Compose's keyboard insets, or the window's where Compose does not report them (API 24 to 29).
     val windowKeyboard = rememberWindowKeyboardPx()
-    val imeVisible = WindowInsets.isImeVisible || windowKeyboard > 0
+    val imeVisible = rememberKeyboardOpen()
     val imeDp = maxOf(WindowInsets.ime.getBottom(density), windowKeyboard).dp()
     val strip = reservation.reserved
     val latestBanner by rememberUpdatedState(banner)
@@ -493,9 +493,10 @@ private val MenuMaxWidth = 600.dp
 /**
  * The rounded, inset four-tab menu (#3259, spec BA-8): Locations, Hourly, Daily and Air in the Cordova order with their
  * outlined glyphs and labels, on the theme's tab-bar surface with a 1 dp outline and fully rounded ends, up to 600 dp
- * wide on large windows. The selected tab is a filled pill in its accent ([ShellColors.tabIndicator]); the others are at
- * 0.7 opacity, as the Cordova tabs were. Each tab is a selectable `Tab` of one group for TalkBack and at least 48 × 48 dp;
- * a 24 dp glyph over an 11 sp label, which wraps (balanced, hyphenated) and makes the menu taller at large text sizes.
+ * wide on large windows. The selected tab is a pill filled with its accent ([ShellColors.tabIndicator]), its icon and
+ * label in the surface color ([ShellColors.tabSelectedInk]); the others are at 0.7 opacity, as the Cordova tabs were.
+ * Each tab is a selectable `Tab` of one group for TalkBack and at least 48 × 48 dp; a 24 dp glyph over an 11 sp
+ * label, which wraps (balanced, hyphenated) and makes the menu taller at large text sizes.
  */
 @Composable
 fun TabMenu(selected: Tab, colors: ShellColors, onTab: (Tab) -> Unit) {
@@ -507,7 +508,7 @@ fun TabMenu(selected: Tab, colors: ShellColors, onTab: (Tab) -> Unit) {
     ) {
         for (tab in Tab.entries) {
             val on = tab == selected
-            val ink = if (on) colors.tabSelected else colors.tabText
+            val ink = if (on) colors.tabSelectedInk else colors.tabText
             val (glyph, label) = when (tab) {
                 Tab.LOCATIONS -> Glyphs.STAR_OUTLINE to R.string.LOC_SAVED_LOCATIONS
                 Tab.HOURLY -> Glyphs.CLOCK_OUTLINE to R.string.LOC_HOURLY_FORECAST

@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -89,6 +88,7 @@ import net.wizardfactory.todayweather.search.PlaceSearch
 import net.wizardfactory.todayweather.search.Prediction
 import net.wizardfactory.todayweather.ui.chart.ChartImages
 import net.wizardfactory.todayweather.ui.chart.rememberChartImages
+import net.wizardfactory.todayweather.ui.shell.rememberKeyboardOpen
 import net.wizardfactory.todayweather.ui.shell.BarButton
 import net.wizardfactory.todayweather.ui.shell.FixedLine
 import net.wizardfactory.todayweather.ui.shell.Glyphs
@@ -170,7 +170,8 @@ fun rememberPlacesTab(state: AppState, entries: Map<String, WeatherEntry>, theme
     val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
-    val imeVisible = WindowInsets.isImeVisible
+    // The shell's answer (#3259): on API 24 to 29 Compose may not report the keyboard the window has.
+    val imeVisible = rememberKeyboardOpen()
     val scroll = rememberScrollState()
     fun clearSearch() {
         field = TextFieldValue("")

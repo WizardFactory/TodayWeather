@@ -1,8 +1,6 @@
 package net.wizardfactory.todayweather.ui.shell
 
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.graphics.luminance
 import net.wizardfactory.todayweather.core.domain.shell.Tab
 import net.wizardfactory.todayweather.core.domain.shell.Theme
 
@@ -19,20 +17,13 @@ data class ShellColors(
     val headerOutline: Color? = null,
 ) {
     /**
-     * The selected tab's filled pill in the rounded menu (#3259, spec BA-8): its accent at 14 % over the menu's surface,
-     * a light tint in the light themes and a dark one in the dark theme, under the accent's icon and label. Where that
-     * tint would leave the label below 4.5:1 (the old theme's dark accent on its blue bars) the pill lightens the
-     * surface instead.
+     * The selected tab's filled pill in the rounded menu (#3259, spec BA-8): the tab's accent itself, at least 3:1 against
+     * the menu's surface as a non-text indicator (WCAG 1.4.11, CODEX-3266-11) in every theme.
      */
-    val tabIndicator: Color get() {
-        val tint = tabSelected.copy(alpha = 0.14f).compositeOver(tabBar)
-        return if (contrast(tabSelected, tint) >= 4.5f) tint else Color.White.copy(alpha = 0.4f).compositeOver(tabBar)
-    }
+    val tabIndicator: Color get() = tabSelected
 
-    private fun contrast(a: Color, b: Color): Float {
-        val (light, dark) = listOf(a.luminance(), b.luminance()).sortedDescending()
-        return (light + 0.05f) / (dark + 0.05f)
-    }
+    /** The selected tab's icon and label on its pill: the menu's surface color, at least 4.5:1 on the accent. */
+    val tabSelectedInk: Color get() = tabBar
 
     companion object {
         /** Status bar color of the Cordova build (config.xml). */

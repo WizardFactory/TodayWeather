@@ -1,6 +1,9 @@
 package net.wizardfactory.todayweather.ui.shell
 
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -180,3 +183,11 @@ internal fun rememberWindowKeyboardPx(): Int {
     }
     return height
 }
+
+/**
+ * Whether the soft keyboard is up, the one answer the shell and its pages share (#3259, CODEX-3266-5): Compose's
+ * `WindowInsets.isImeVisible`, or the window's own IME insets where Compose reports none (API 24 to 29).
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun rememberKeyboardOpen(): Boolean = WindowInsets.isImeVisible || rememberWindowKeyboardPx() > 0
