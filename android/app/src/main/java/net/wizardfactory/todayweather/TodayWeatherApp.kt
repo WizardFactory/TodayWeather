@@ -29,6 +29,10 @@ import android.os.SystemClock
 import net.wizardfactory.todayweather.ads.AdsPlatform
 import net.wizardfactory.todayweather.ads.AppEntries
 import net.wizardfactory.todayweather.ads.AppOpenRequest
+import net.wizardfactory.todayweather.ads.AppOpenService
+import net.wizardfactory.todayweather.analytics.AppOpenRemoteConfig
+import net.wizardfactory.todayweather.core.domain.ads.AppOpenPolicy
+import kotlin.random.Random
 import net.wizardfactory.todayweather.ads.AppOpenStore
 import net.wizardfactory.todayweather.core.domain.ads.DailyAllowance
 import net.wizardfactory.todayweather.ads.adMobAppOpenRequest
@@ -95,6 +99,28 @@ open class TodayWeatherApp : Application() {
     val appOpenAllowance: DailyAllowance by lazy { AppOpenStore(getSharedPreferences(AppOpenStore.FILE, MODE_PRIVATE)).allowance() }
 
     val appEntries = AppEntries(SystemClock::elapsedRealtime, AppEntries.preferencesStore { getSharedPreferences(AppEntries.FILE, MODE_PRIVATE) })
+
+    /**
+     * App Open's one owner in the process (#3258, plan "State ownership"): the coordinator, its loaded ad and cold window,
+     * [appOpenAllowance], [appEntries] and the process's App Open Remote Config reader. Main activities register as its
+     * presenter while resumed. Debug builds use Google's test unit, release builds `TW_ADMOB_APP_OPEN_ANDROID`.
+     */
+    val appOpen: AppOpenService by lazy {
+        val platform = adsPlatform()
+        AppOpenService(
+            request = appOpenRequest(),
+            allowance = appOpenAllowance,
+            entries = appEntries,
+            config = AppOpenRemoteConfig(remoteConfigSource()).also { it.start() },
+            canRequestAds = platform::canRequestAds,
+            unitUsable = AppOpenPolicy.unitUsable(BuildConfig.APP_OPEN_AD_UNIT, BuildConfig.RELEASE_ADS),
+            today = ::localDate,
+            clock = SystemClock::elapsedRealtime,
+            draw = { Random.nextInt(100) },
+            track = analytics::track,
+            setupDone = { appState.current()?.startShows == false },
+        )
+    }
 
     /** Remote Config of the banner policy; none without the Firebase configuration. */
     open fun remoteConfigSource(): RemoteConfigSource? =

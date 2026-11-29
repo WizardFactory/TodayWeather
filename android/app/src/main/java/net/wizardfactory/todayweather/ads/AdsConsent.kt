@@ -468,6 +468,9 @@ class AdsConsent(
     val allowed = requestAllowed.asStateFlow()
     private var privacyActivity: Activity? = null
     internal val nativeAllowed: Boolean get() = privacyActivity == null && allowed.value
+
+    /** The ad privacy options form is open on an activity of this app open (App Open's gate, #3258). */
+    internal val privacyFormOpen: Boolean get() = privacyActivity != null
     private var sdkReady = false
     private var requested = false
     private var updated = false

@@ -41,21 +41,22 @@ class AppOpenAdsTest {
         var r = 0
         var draws = 0
         var setupDone = true
-        var weatherHeld = false
-        var hostAttached = true
+        var weatherSettled = false
+        /** Consent, the Ads SDK start, no privacy form and the all-ads switch, as the owner's gate reads them. */
+        var allowed = false
+        private var entered = false
         val allowance = DailyAllowance(load = { disk }, save = { day -> if (failWrites) false else { disk = day; true } })
         val host = AppOpenHost { ad, events -> presented += Presentation(ad, events) }
         val ads = AppOpenAds(
             request = { loaded, failed -> loads += Load(loaded, failed) },
-            settings = { settings },
+            gate = { if (allowed && unitUsable && settings.enabled) settings else null },
             allowance = allowance,
             today = { today },
             clock = { clock },
             draw = { draws++; r },
             track = { name, params -> events += name to params; true },
-            unitUsable = unitUsable,
             setupDone = { setupDone },
-            weatherHeld = { weatherHeld },
+            weatherSettledNow = { weatherSettled },
         ).also {
             it.listener = object : AppOpenAds.Listener {
                 override fun presenting() { listened += "presenting" }
@@ -65,11 +66,24 @@ class AppOpenAdsTest {
             it.attach(host)
         }
 
+        /** A gate changed: the coordinator reads them again. */
+        fun allow(allowed: Boolean) {
+            this.allowed = allowed
+            ads.refresh()
+        }
+
+        /** An entry; the fixture's first is the process's first, the cold launch. */
+        fun enter(opportunity: Boolean) {
+            val cold = !entered
+            entered = true
+            ads.entry(opportunity, cold)
+        }
+
         fun lifecycle() = events.filter { it.first == "ad_lifecycle" }.map { it.second["action"] }
 
         /** Consent, the all-ads switch and the privacy form allow, and a loaded ad is ready. */
         fun ready(): Ad {
-            ads.setAllowed(true)
+            allow(true)
             val ad = Ad()
             loads.last().loaded(ad)
             return ad
@@ -77,8 +91,8 @@ class AppOpenAdsTest {
 
         /** A warm app: the cold launch has passed (weather was ready before any ad loaded). */
         fun warm(): Fixture {
-            ads.entry(opportunity = true)
-            ads.weatherReady()
+            enter(true)
+            ads.weatherSettled()
             return this
         }
     }
@@ -90,44 +104,25 @@ class AppOpenAdsTest {
 
     @Test fun RC_14_theSwitchOffMakesNoRequest() {
         val f = Fixture(settings = AppOpenSettings.DEFAULT)
-        f.ads.setAllowed(true)
-        f.warm().ads.entry(opportunity = true)
+        f.allow(true)
+        f.warm().enter(true)
         assertTrue(f.loads.isEmpty())
         assertTrue(f.events.isEmpty())
         assertEquals(0, f.draws)
     }
 
-    @Test fun RC_14_closedGatesReadNoSettings() {
-        var reads = 0
-        val f = Fixture()
-        val ads = AppOpenAds({ _, _ -> error("no request") }, { reads++; f.settings }, f.allowance, { A }, { 0L }, { 0 }, { _, _ -> true },
-            unitUsable = true, setupDone = { true }, weatherHeld = { false })
-        ads.attach(f.host)
-        ads.setAllowed(false)
-        ads.refresh()
-        ads.weatherReady()
-        ads.entry(opportunity = true)
-        ads.entry(opportunity = true)
-        assertEquals(0, reads, "consent or the all-ads switch closed: the App Open values are not read")
-        val unusable = AppOpenAds({ _, _ -> error("no request") }, { reads++; f.settings }, f.allowance, { A }, { 0L }, { 0 },
-            { _, _ -> true }, unitUsable = false, setupDone = { true }, weatherHeld = { false })
-        unusable.setAllowed(true)
-        unusable.entry(opportunity = true)
-        assertEquals(0, reads, "no usable unit: the App Open values are not read")
-    }
-
     @Test fun RC_8_theAllAdsGateOrConsentClosedMakesNoRequest() {
         val f = Fixture()
-        f.ads.setAllowed(false)
-        f.warm().ads.entry(opportunity = true)
+        f.allow(false)
+        f.warm().enter(true)
         assertTrue(f.loads.isEmpty())
         assertEquals(0, f.draws)
     }
 
     @Test fun anUnusableUnitMakesNoRequest() {
         val f = Fixture(unitUsable = false)
-        f.ads.setAllowed(true)
-        f.warm().ads.entry(opportunity = true)
+        f.allow(true)
+        f.warm().enter(true)
         assertTrue(f.loads.isEmpty())
     }
 
@@ -135,21 +130,21 @@ class AppOpenAdsTest {
         for (turnOff in listOf("consent", "switch")) {
             val f = Fixture().warm()
             val first = f.ready()
-            if (turnOff == "consent") f.ads.setAllowed(false) else {
+            if (turnOff == "consent") f.allow(false) else {
                 f.settings = f.settings.copy(enabled = false)
                 f.ads.refresh()
             }
-            f.ads.entry(opportunity = true)
+            f.enter(true)
             assertTrue(f.presented.isEmpty(), turnOff)
             // Re-enabling starts a new load; the discarded ad is never presented.
             f.settings = f.settings.copy(enabled = true)
-            f.ads.setAllowed(true)
+            f.allow(true)
             assertEquals(2, f.loads.size, turnOff)
-            f.ads.entry(opportunity = true)
+            f.enter(true)
             assertTrue(f.presented.isEmpty(), "$turnOff: no ad loaded yet")
             val second = Ad()
             f.loads.last().loaded(second)
-            f.ads.entry(opportunity = true)
+            f.enter(true)
             assertEquals(1, f.presented.size, turnOff)
             assertSame(second, f.presented.single().ad)
             assertFalse(f.presented.any { it.ad === first })
@@ -160,11 +155,11 @@ class AppOpenAdsTest {
         val f = Fixture(settings = AppOpenSettings(true, chance = 30, dailyCap = 2), stored = AllowanceDay(A, 1)).warm()
         f.ready()
         f.r = 30
-        f.ads.entry(opportunity = true)
+        f.enter(true)
         assertTrue(f.presented.isEmpty())
         assertEquals(AllowanceDay(A, 1), f.disk)
         f.settings = f.settings.copy(chance = 100)
-        f.ads.entry(opportunity = true)
+        f.enter(true)
         assertEquals(1, f.presented.size)
         assertEquals(AllowanceDay(A, 2), f.disk)
     }
@@ -176,7 +171,7 @@ class AppOpenAdsTest {
             val f = Fixture(settings = AppOpenSettings(true, chance, 1)).warm()
             f.ready()
             f.r = r
-            f.ads.entry(opportunity = true)
+            f.enter(true)
             assertEquals(shown, f.presented.size == 1, "chance $chance r $r")
             assertEquals(1, f.draws)
         }
@@ -184,24 +179,24 @@ class AppOpenAdsTest {
 
     @Test fun AO_4_aReturnWithoutALoadedAdKeepsWeatherAndALaterLoadWaitsForALaterOpportunity() {
         val f = Fixture().warm()
-        f.ads.setAllowed(true)
-        f.ads.entry(opportunity = true)
+        f.allow(true)
+        f.enter(true)
         assertEquals(0, f.draws)
         f.loads.last().loaded(Ad())
         assertTrue(f.presented.isEmpty(), "a load after the evaluation shows nothing")
-        f.ads.entry(opportunity = true)
+        f.enter(true)
         assertEquals(1, f.presented.size)
     }
 
     @Test fun AO_4a_PR_1_aColdLaunchLoadBeforeWeatherIsReadyIsEvaluatedAtTheLoad() {
         val f = Fixture()
-        f.ads.setAllowed(true)
-        f.ads.entry(opportunity = true)
+        f.allow(true)
+        f.enter(true)
         assertTrue(f.presented.isEmpty())
         f.loads.last().loaded(Ad())
         assertEquals(1, f.presented.size)
         assertEquals(listOf("presenting"), f.listened)
-        f.ads.weatherReady()
+        f.ads.weatherSettled()
         assertEquals(1, f.presented.size)
         assertEquals(1, f.draws)
     }
@@ -210,21 +205,21 @@ class AppOpenAdsTest {
         val f = Fixture().warm()
         f.ready()
         f.clock = AppOpenPolicy.MAX_AGE_MS
-        f.ads.entry(opportunity = true)
+        f.enter(true)
         assertTrue(f.presented.isEmpty())
         assertEquals(0, f.draws)
         assertEquals(2, f.loads.size, "a new load replaces the expired ad")
         f.loads.last().loaded(Ad())
         assertTrue(f.presented.isEmpty())
-        f.ads.entry(opportunity = true)
+        f.enter(true)
         assertEquals(1, f.presented.size)
     }
 
     @Test fun AO_6_weatherReadyBeforeTheLoadEndsTheColdOpportunity() {
         val f = Fixture()
-        f.ads.setAllowed(true)
-        f.ads.entry(opportunity = true)
-        f.ads.weatherReady()
+        f.allow(true)
+        f.enter(true)
+        f.ads.weatherSettled()
         f.loads.last().loaded(Ad())
         assertTrue(f.presented.isEmpty())
         assertEquals(0, f.draws)
@@ -232,9 +227,9 @@ class AppOpenAdsTest {
 
     @Test fun AO_6a_cachedWeatherReadyBeforeEntryThenALoadPresentsNothing() {
         val f = Fixture()
-        f.ads.weatherReady()
-        f.ads.setAllowed(true)
-        f.ads.entry(opportunity = true)
+        f.ads.weatherSettled()
+        f.allow(true)
+        f.enter(true)
         f.loads.last().loaded(Ad())
         assertTrue(f.presented.isEmpty())
         assertEquals(0, f.draws)
@@ -242,15 +237,15 @@ class AppOpenAdsTest {
 
     @Test fun AO_6a_weatherReadyThenALoadThenTheFirstEntryPresentsNothingAndKeepsTheAd() {
         val f = Fixture()
-        f.ads.weatherReady()
-        f.ads.setAllowed(true)
+        f.ads.weatherSettled()
+        f.allow(true)
         f.loads.single().loaded(Ad())
-        f.ads.entry(opportunity = true)
+        f.enter(true)
         assertTrue(f.presented.isEmpty(), "the cold opportunity closed when weather became ready")
         assertEquals(0, f.draws)
         assertNull(f.disk)
         // The ad serves the next entry.
-        f.ads.entry(opportunity = true)
+        f.enter(true)
         assertEquals(1, f.presented.size)
         assertEquals(1, f.loads.size)
     }
@@ -260,7 +255,7 @@ class AppOpenAdsTest {
         f.ready()
         val entering = mutableListOf<ReadyAppOpenAd>()
         f.ads.attach { ad, _ -> entering += ad }
-        f.ads.entry(opportunity = true)
+        f.enter(true)
         assertEquals(1, entering.size, "presented during the entry call, by the host attached for it")
         assertTrue(f.presented.isEmpty(), "not by the earlier host")
     }
@@ -271,33 +266,83 @@ class AppOpenAdsTest {
      */
     @Test fun AO_6a_weatherHeldBeforeTheCollectorReportsItEndsTheColdOpportunity() {
         val f = Fixture()
-        f.ads.setAllowed(true)
-        f.ads.entry(opportunity = true)
-        f.weatherHeld = true
+        f.allow(true)
+        f.enter(true)
+        f.weatherSettled = true
         f.loads.single().loaded(Ad())
         assertTrue(f.presented.isEmpty())
         assertEquals(0, f.draws)
         assertNull(f.disk)
-        f.ads.weatherReady()
-        f.ads.entry(opportunity = true)
+        f.ads.weatherSettled()
+        f.enter(true)
         assertEquals(1, f.presented.size, "the ad serves the next entry")
     }
 
     @Test fun AO_6a_weatherHeldAtTheColdEntryEndsTheColdOpportunity() {
         val f = Fixture()
-        f.weatherHeld = true
-        f.ads.setAllowed(true)
+        f.weatherSettled = true
+        f.allow(true)
         f.loads.single().loaded(Ad())
-        f.ads.entry(opportunity = true)
+        f.enter(true)
         assertTrue(f.presented.isEmpty())
         assertEquals(0, f.draws)
     }
 
+    /** AO-6b (CODEX-3265-21): the first weather request failed and its retry prompt shows, then an ad loads. */
+    @Test fun AO_6b_aFailedFirstWeatherLoadEndsTheColdOpportunityAndKeepsTheAd() {
+        val f = Fixture()
+        f.allow(true)
+        f.enter(true)
+        // The request fails: the retry prompt shows (the session's state; the activity's signal has not run yet).
+        f.weatherSettled = true
+        f.loads.single().loaded(Ad())
+        assertTrue(f.presented.isEmpty(), "never over the retry prompt")
+        assertEquals(0, f.draws)
+        assertNull(f.disk)
+        f.enter(true)
+        assertEquals(1, f.presented.size, "the ad was kept for the next entry")
+        assertEquals(1, f.loads.size)
+    }
+
+    /** AO-6c (CODEX-3265-22): a main activity created anew in the live process enters as a return, not a cold launch. */
+    @Test fun AO_6c_aNewActivityInALiveProcessIsEvaluatedAsAReturn() {
+        val f = Fixture()
+        f.allow(true)
+        f.ads.entry(opportunity = true, cold = false)
+        assertEquals(0, f.draws, "no ad at the return")
+        f.loads.single().loaded(Ad())
+        assertTrue(f.presented.isEmpty(), "AO-4: a later load serves a later entry only")
+        f.ads.entry(opportunity = true, cold = false)
+        assertEquals(1, f.presented.size)
+    }
+
+    /**
+     * RC-8, AO-7 (CODEX-3265-19): every format turned off before anything asked the coordinator to refresh: the load's
+     * answer and the next reservation read the gate now and present nothing.
+     */
+    @Test fun RC_8_AO_7_aGateClosedBeforeAnyRefreshStopsTheLoadAndTheReservation() {
+        val cold = Fixture()
+        cold.allow(true)
+        cold.enter(true)
+        cold.allowed = false
+        cold.loads.single().loaded(Ad())
+        assertTrue(cold.presented.isEmpty())
+        assertEquals(0, cold.draws)
+
+        val warm = Fixture().warm()
+        warm.ready()
+        warm.allowed = false
+        warm.enter(true)
+        assertTrue(warm.presented.isEmpty())
+        assertEquals(0, warm.draws)
+        assertNull(warm.disk)
+    }
+
     @Test fun PR_1_aColdLaunchAdLoadedBeforeTheEntryCoversTheLoadingSurface() {
         val f = Fixture()
-        f.ads.setAllowed(true)
+        f.allow(true)
         f.loads.single().loaded(Ad())
-        f.ads.entry(opportunity = true)
+        f.enter(true)
         assertEquals(1, f.presented.size, "weather is not ready: the ad covers the loading surface")
         assertEquals(listOf("presenting"), f.listened)
     }
@@ -305,19 +350,19 @@ class AppOpenAdsTest {
     @Test fun AO_7_aPendingLoadIsDiscardedWhenEligibilityDrops() {
         for (drop in listOf("consent", "switch", "privacy form")) {
             val f = Fixture()
-            f.ads.setAllowed(true)
-            f.ads.entry(opportunity = true)
+            f.allow(true)
+            f.enter(true)
             val pending = f.loads.single()
             when (drop) {
                 "switch" -> { f.settings = f.settings.copy(enabled = false); f.ads.refresh() }
-                else -> f.ads.setAllowed(false)
+                else -> f.allow(false)
             }
             pending.loaded(Ad())
             assertTrue(f.presented.isEmpty(), drop)
             f.settings = f.settings.copy(enabled = true)
-            f.ads.setAllowed(true)
-            f.ads.weatherReady()
-            f.ads.entry(opportunity = true)
+            f.allow(true)
+            f.ads.weatherSettled()
+            f.enter(true)
             assertTrue(f.presented.isEmpty(), "$drop: the stale result never becomes the loaded ad")
             assertEquals(2, f.loads.size, drop)
         }
@@ -325,20 +370,20 @@ class AppOpenAdsTest {
 
     @Test fun AO_7_aLoadAnsweredAfterTheSwitchWasTurnedOffWithoutARefreshIsDropped() {
         val f = Fixture().warm()
-        f.ads.setAllowed(true)
+        f.allow(true)
         f.settings = f.settings.copy(enabled = false)
         f.loads.single().loaded(Ad())
         f.settings = f.settings.copy(enabled = true)
-        f.ads.entry(opportunity = true)
+        f.enter(true)
         assertTrue(f.presented.isEmpty())
     }
 
     @Test fun AO_8_oneOpportunityHasAtMostOneDrawAndOnePresentation() {
         val f = Fixture(settings = AppOpenSettings(true, 100, 5))
-        f.ads.setAllowed(true)
-        f.ads.entry(opportunity = true)
+        f.allow(true)
+        f.enter(true)
         f.loads.last().loaded(Ad())
-        f.ads.weatherReady()
+        f.ads.weatherSettled()
         f.ads.endColdWindow()
         assertEquals(1, f.draws)
         assertEquals(1, f.presented.size)
@@ -347,8 +392,8 @@ class AppOpenAdsTest {
     @Test fun E_7_firstUseSetupStillShowingAtTheColdEvaluationDrawsNothing() {
         val f = Fixture()
         f.setupDone = false
-        f.ads.setAllowed(true)
-        f.ads.entry(opportunity = true)
+        f.allow(true)
+        f.enter(true)
         f.loads.last().loaded(Ad())
         assertTrue(f.presented.isEmpty())
         assertEquals(0, f.draws)
@@ -356,14 +401,14 @@ class AppOpenAdsTest {
 
     @Test fun skippedEntriesDrawNothingButPreload() {
         val f = Fixture()
-        f.ads.setAllowed(true)
+        f.allow(true)
         f.loads.single().loaded(Ad())
-        f.ads.entry(opportunity = false)
-        f.ads.entry(opportunity = false)
+        f.enter(false)
+        f.enter(false)
         assertEquals(0, f.draws)
         assertTrue(f.presented.isEmpty())
         // The skipped cold entry ended the cold launch: the next entry is a return, evaluated at once.
-        f.ads.entry(opportunity = true)
+        f.enter(true)
         assertEquals(1, f.presented.size)
     }
 
@@ -371,18 +416,18 @@ class AppOpenAdsTest {
         val f = Fixture().warm()
         f.ready()
         f.ads.attach(null)
-        f.ads.entry(opportunity = true)
+        f.enter(true)
         assertEquals(0, f.draws)
         assertTrue(f.presented.isEmpty())
         f.ads.attach(f.host)
-        f.ads.entry(opportunity = true)
+        f.enter(true)
         assertEquals(1, f.presented.size)
     }
 
     @Test fun theColdWindowEndsWhenTheUserCanInteract() {
         val f = Fixture()
-        f.ads.setAllowed(true)
-        f.ads.entry(opportunity = true)
+        f.allow(true)
+        f.enter(true)
         f.ads.endColdWindow()
         f.loads.last().loaded(Ad())
         assertTrue(f.presented.isEmpty())
@@ -395,7 +440,7 @@ class AppOpenAdsTest {
         f.ready()
         var storedAtPresent: AllowanceDay? = null
         f.ads.attach { _, _ -> storedAtPresent = f.disk }
-        f.ads.entry(opportunity = true)
+        f.enter(true)
         assertEquals(AllowanceDay(A, 1), storedAtPresent)
     }
 
@@ -403,7 +448,7 @@ class AppOpenAdsTest {
         val f = Fixture().warm()
         f.ready()
         f.failWrites = true
-        f.ads.entry(opportunity = true)
+        f.enter(true)
         assertTrue(f.presented.isEmpty())
         assertEquals(1, f.draws)
         assertTrue(f.listened.isEmpty())
@@ -412,12 +457,12 @@ class AppOpenAdsTest {
     @Test fun AL_2_AL_10_aChargeSurvivesARestartWithCap1() {
         val f = Fixture().warm()
         f.ready()
-        f.ads.entry(opportunity = true)
+        f.enter(true)
         // The process ends before any impression callback; a new process on the same date and store.
         val restarted = Fixture(stored = f.disk).warm()
-        restarted.ads.setAllowed(true)
+        restarted.allow(true)
         assertTrue(restarted.loads.isEmpty(), "no request while the allowance is spent")
-        restarted.ads.entry(opportunity = true)
+        restarted.enter(true)
         assertTrue(restarted.presented.isEmpty())
         assertEquals(0, restarted.draws)
     }
@@ -426,7 +471,7 @@ class AppOpenAdsTest {
         val f = Fixture(stored = AllowanceDay(A, 1)).warm()
         f.today = B
         f.ready()
-        f.ads.entry(opportunity = true)
+        f.enter(true)
         assertEquals(1, f.presented.size)
         assertEquals(AllowanceDay(B, 1), f.disk)
     }
@@ -434,8 +479,8 @@ class AppOpenAdsTest {
     @Test fun AL_4a_anEarlierDateIsSkipped() {
         val f = Fixture(stored = AllowanceDay(B, 1), settings = AppOpenSettings(true, 100, 99)).warm()
         f.today = A
-        f.ads.setAllowed(true)
-        f.ads.entry(opportunity = true)
+        f.allow(true)
+        f.enter(true)
         assertTrue(f.presented.isEmpty())
         assertEquals(0, f.draws)
         assertTrue(f.loads.isEmpty())
@@ -444,15 +489,15 @@ class AppOpenAdsTest {
     @Test fun AL_4d_theImpressionDateIsCharged() {
         val f = Fixture().warm()
         f.ready()
-        f.ads.entry(opportunity = true)
+        f.enter(true)
         val events = f.presented.single().events
         events.showed()
         f.today = B
         events.impression()
         assertEquals(AllowanceDay(B, 1), f.disk)
         events.dismissed()
-        f.ads.setAllowed(true)
-        f.ads.entry(opportunity = true)
+        f.allow(true)
+        f.enter(true)
         assertEquals(1, f.presented.size, "the next opportunity on B is skipped")
         assertEquals(1, f.loads.size)
     }
@@ -461,12 +506,12 @@ class AppOpenAdsTest {
         val f = Fixture(stored = AllowanceDay(A, 1), settings = AppOpenSettings(true, 100, 3)).warm()
         repeat(2) {
             f.ready()
-            f.ads.entry(opportunity = true)
+            f.enter(true)
             f.presented.last().events.run { showed(); impression(); dismissed() }
         }
         assertEquals(2, f.presented.size)
         f.loads.lastOrNull()?.loaded(Ad())
-        f.ads.entry(opportunity = true)
+        f.enter(true)
         assertEquals(2, f.presented.size)
         assertEquals(AllowanceDay(A, 3), f.disk)
     }
@@ -474,8 +519,8 @@ class AppOpenAdsTest {
     @Test fun AL_6_AL_6a_aLoweredCapSkipsTheNextOpportunity() {
         for (count in listOf(3L, 1L)) {
             val f = Fixture(stored = AllowanceDay(A, count), settings = AppOpenSettings(true, 100, 1)).warm()
-            f.ads.setAllowed(true)
-            f.ads.entry(opportunity = true)
+            f.allow(true)
+            f.enter(true)
             assertTrue(f.presented.isEmpty(), "count $count")
             assertEquals(0, f.draws)
             assertTrue(f.loads.isEmpty(), "count $count: no request while the allowance is spent")
@@ -484,8 +529,8 @@ class AppOpenAdsTest {
 
     @Test fun AL_7_cap0NeverShowsAndLeavesTheCount() {
         val f = Fixture(settings = AppOpenSettings(true, 100, 0)).warm()
-        f.ads.setAllowed(true)
-        f.ads.entry(opportunity = true)
+        f.allow(true)
+        f.enter(true)
         assertTrue(f.presented.isEmpty())
         assertNull(f.disk)
     }
@@ -493,10 +538,10 @@ class AppOpenAdsTest {
     @Test fun AL_8a_aSecondOpportunityWhilePresentingIsIgnored() {
         val f = Fixture(settings = AppOpenSettings(true, 100, 5)).warm()
         f.ready()
-        f.ads.entry(opportunity = true)
+        f.enter(true)
         assertEquals(1, f.draws)
-        f.ads.entry(opportunity = true)
-        f.ads.weatherReady()
+        f.enter(true)
+        f.ads.weatherSettled()
         assertEquals(1, f.draws)
         assertEquals(1, f.presented.size)
         assertTrue(f.ads.presenting)
@@ -506,7 +551,7 @@ class AppOpenAdsTest {
     @Test fun AL_9_aPresentationErrorRefundsAndOpensWeatherWithoutASecondDraw() {
         val f = Fixture().warm()
         f.ready()
-        f.ads.entry(opportunity = true)
+        f.enter(true)
         f.presented.single().events.failedToShow()
         assertEquals(AllowanceDay(A, 0), f.disk)
         assertEquals(1, f.draws)
@@ -517,7 +562,7 @@ class AppOpenAdsTest {
         assertEquals(2, f.loads.size)
         f.loads.last().loaded(Ad())
         assertEquals(1, f.presented.size, "no second presentation for the same entry")
-        f.ads.entry(opportunity = true)
+        f.enter(true)
         assertEquals(2, f.presented.size)
     }
 
@@ -525,7 +570,7 @@ class AppOpenAdsTest {
         val f = Fixture().warm()
         f.ready()
         f.ads.attach { _, _ -> throw IllegalStateException("sdk") }
-        f.ads.entry(opportunity = true)
+        f.enter(true)
         assertEquals(AllowanceDay(A, 0), f.disk)
         assertFalse(f.ads.presenting)
         assertTrue(f.lifecycle().contains("show_failed"))
@@ -534,7 +579,7 @@ class AppOpenAdsTest {
     @Test fun AL_11_twoImpressionCallbacksChargeOnce() {
         val f = Fixture(settings = AppOpenSettings(true, 100, 5)).warm()
         f.ready()
-        f.ads.entry(opportunity = true)
+        f.enter(true)
         val events = f.presented.single().events
         events.impression()
         f.today = B
@@ -547,7 +592,7 @@ class AppOpenAdsTest {
         for (impression in listOf(true, false)) {
             val f = Fixture(settings = AppOpenSettings(true, 100, 2)).warm()
             f.ready()
-            f.ads.entry(opportunity = true)
+            f.enter(true)
             val events = f.presented.single().events
             events.showed()
             if (impression) events.impression()
@@ -556,7 +601,7 @@ class AppOpenAdsTest {
             assertFalse(f.ads.presenting)
             assertEquals(2, f.loads.size, "PR-5 preload after dismissal")
             f.loads.last().loaded(Ad())
-            f.ads.entry(opportunity = true)
+            f.enter(true)
             assertEquals(2, f.presented.size, "impression $impression: the next opportunity is evaluated normally")
         }
     }
@@ -564,7 +609,7 @@ class AppOpenAdsTest {
     @Test fun staleEventsOfAFinishedPresentationChangeNothing() {
         val f = Fixture(settings = AppOpenSettings(true, 100, 5)).warm()
         f.ready()
-        f.ads.entry(opportunity = true)
+        f.enter(true)
         val events = f.presented.single().events
         events.dismissed()
         events.failedToShow()
@@ -576,7 +621,7 @@ class AppOpenAdsTest {
     @Test fun E_10_aClickThroughIsReported() {
         val f = Fixture().warm()
         f.ready()
-        f.ads.entry(opportunity = true)
+        f.enter(true)
         f.presented.single().events.clicked()
         assertTrue("clicked" in f.listened)
     }
@@ -585,14 +630,14 @@ class AppOpenAdsTest {
 
     @Test fun lifecycleEventsAndLoadErrorsAreTrackedAsAppOpen() {
         val f = Fixture(settings = AppOpenSettings(true, 100, 2)).warm()
-        f.ads.setAllowed(true)
+        f.allow(true)
         f.loads.single().failed(3)
         assertEquals(listOf("request", "failed"), f.lifecycle())
         assertEquals("ad_load_error" to mapOf<String, Any?>("ad_format" to "app_open", "error_code" to 3), f.events.last())
         f.clock += AppOpenAds.RETRY_AFTER_FAILURE_MS
-        f.ads.entry(opportunity = true)
+        f.enter(true)
         f.loads.last().loaded(Ad())
-        f.ads.entry(opportunity = true)
+        f.enter(true)
         f.presented.single().events.run { showed(); impression(); dismissed() }
         assertEquals(listOf("request", "failed", "request", "loaded", "show", "impression", "hide", "request"), f.lifecycle())
         assertTrue(f.events.all { it.first != "ad_lifecycle" || it.second["ad_format"] == "app_open" })
@@ -600,13 +645,13 @@ class AppOpenAdsTest {
 
     @Test fun aFailedLoadIsRetriedAtLeastAMinuteLater() {
         val f = Fixture().warm()
-        f.ads.setAllowed(true)
+        f.allow(true)
         f.loads.single().failed(2)
-        f.ads.entry(opportunity = true)
-        f.ads.setAllowed(true)
+        f.enter(true)
+        f.allow(true)
         assertEquals(1, f.loads.size)
         f.clock += AppOpenAds.RETRY_AFTER_FAILURE_MS
-        f.ads.entry(opportunity = true)
+        f.enter(true)
         assertEquals(2, f.loads.size)
         f.loads.last().failed(-1)
         assertEquals("ad_lifecycle", f.events.last().first, "a code outside 0..999 is not reported")
@@ -614,10 +659,10 @@ class AppOpenAdsTest {
 
     @Test fun oneLoadAtATime() {
         val f = Fixture().warm()
-        f.ads.setAllowed(true)
-        f.ads.setAllowed(true)
+        f.allow(true)
+        f.allow(true)
         f.ads.refresh()
-        f.ads.entry(opportunity = true)
+        f.enter(true)
         assertEquals(1, f.loads.size)
     }
 }

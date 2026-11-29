@@ -23,7 +23,8 @@ import androidx.annotation.MainThread
  */
 @MainThread
 class AppEntries(private val clock: () -> Long, private val store: HandoffStore = HandoffStore.NONE) {
-    data class Entry(val handoff: Boolean, val fromOtherActivity: Boolean)
+    /** [cold]: the process's first foreground entry, the cold launch (E-1); every later one is a return (E-2, AO-6c). */
+    data class Entry(val handoff: Boolean, val fromOtherActivity: Boolean, val cold: Boolean = false)
 
     /** Whether a hand-off left the app, kept across the end of the process. */
     interface HandoffStore {
@@ -55,11 +56,12 @@ class AppEntries(private val clock: () -> Long, private val store: HandoffStore 
             recreating = false
             return
         }
+        val cold = firstEntry
         if (firstEntry) {
             firstEntry = false
             previousProcess = store.load()
         }
-        pending = Entry(handoff = handoffAt != null && handoffLeft, fromOtherActivity = !main)
+        pending = Entry(handoff = handoffAt != null && handoffLeft, fromOtherActivity = !main, cold = cold)
         clearHandoff()
     }
 

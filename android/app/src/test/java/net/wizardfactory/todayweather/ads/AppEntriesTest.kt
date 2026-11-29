@@ -19,7 +19,7 @@ class AppEntriesTest {
 
     @Test fun E_1_aColdStartIsAnEntry() {
         entries.activityStarted(main = true)
-        assertEquals(AppEntries.Entry(handoff = false, fromOtherActivity = false), entries.take())
+        assertEquals(AppEntries.Entry(handoff = false, fromOtherActivity = false, cold = true), entries.take())
     }
 
     @Test fun E_2_aReturnAfterAProcessLevelStopIsAnEntry() {
@@ -154,7 +154,7 @@ class AppEntriesTest {
         // The process ends during the hand-off; Android restores the task in a new process.
         val restored = AppEntries({ now }, disk)
         restored.activityStarted(main = true)
-        assertEquals(AppEntries.Entry(handoff = true, fromOtherActivity = false), restored.take(restoredActivity = true))
+        assertEquals(AppEntries.Entry(handoff = true, fromOtherActivity = false, cold = true), restored.take(restoredActivity = true))
         assertEquals(false, disk.left, "consumed")
         restored.mainResumed()
         restored.mainPaused()
@@ -169,7 +169,7 @@ class AppEntriesTest {
         leaveForAHandOff(AppEntries({ now }, disk))
         val fresh = AppEntries({ now }, disk)
         fresh.activityStarted(main = true)
-        assertEquals(AppEntries.Entry(handoff = false, fromOtherActivity = false), fresh.take(restoredActivity = false))
+        assertEquals(AppEntries.Entry(handoff = false, fromOtherActivity = false, cold = true), fresh.take(restoredActivity = false))
         assertEquals(false, disk.left)
     }
 
@@ -212,10 +212,30 @@ class AppEntriesTest {
         assertEquals(true, entries.take()?.handoff)
     }
 
+    /**
+     * AO-6c (CODEX-3265-22): the cold launch is a process property: only the process's first foreground entry is cold;
+     * a main activity created anew in the live process (after it finished, or recreated) enters as a return.
+     */
+    @Test fun AO_6c_onlyTheFirstEntryOfTheProcessIsCold() {
+        entries.activityStarted(main = true)
+        assertEquals(true, entries.take()?.cold)
+        entries.mainResumed()
+        background()
+        // The activity finished; a new one opens in the same process.
+        entries.activityStarted(main = true)
+        assertEquals(AppEntries.Entry(handoff = false, fromOtherActivity = false, cold = false), entries.take(restoredActivity = true))
+    }
+
+    @Test fun E_1_aProcessStartedInTheBackgroundIsColdAtItsFirstForegroundEntry() {
+        // A push or a worker started the process; nothing was in the foreground until now.
+        entries.activityStarted(main = true)
+        assertEquals(AppEntries.Entry(handoff = false, fromOtherActivity = false, cold = true), entries.take())
+    }
+
     @Test fun E_11_twoForegroundSignalsForOneTransitionAreOneEntry() {
         entries.activityStarted(main = true)
         entries.activityStarted(main = false)
-        assertEquals(AppEntries.Entry(false, false), entries.take())
+        assertEquals(AppEntries.Entry(false, false, cold = true), entries.take())
         assertNull(entries.take())
         entries.activityStopped(changingConfigurations = false)
         assertNull(entries.take(), "one of two activities stopping is not a background")
