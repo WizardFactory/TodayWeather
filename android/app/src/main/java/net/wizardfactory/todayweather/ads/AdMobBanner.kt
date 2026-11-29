@@ -30,6 +30,8 @@ class AdMobBanner(
     private val activity: Activity,
     private val unitId: String,
     private val track: (String, Map<String, Any?>) -> Boolean,
+    /** A click leaves the app for the advertiser: the return is no App Open entry (#3258, E-10). */
+    private val onClicked: () -> Unit = {},
 ) : BannerAdapter {
     /** The loaded or loading banner view. */
     var view: AdView? by mutableStateOf(null)
@@ -64,6 +66,8 @@ class AdMobBanner(
             override fun onAdImpression() {
                 lifecycle("impression")
             }
+
+            override fun onAdClicked() = onClicked()
         }
         view = banner
         lifecycle("request")

@@ -25,7 +25,11 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import android.os.SystemClock
 import net.wizardfactory.todayweather.ads.AdsPlatform
+import net.wizardfactory.todayweather.ads.AppEntries
+import net.wizardfactory.todayweather.ads.AppOpenRequest
+import net.wizardfactory.todayweather.ads.adMobAppOpenRequest
 import net.wizardfactory.todayweather.ads.GoogleAdsPlatform
 import net.wizardfactory.todayweather.analytics.Analytics
 import net.wizardfactory.todayweather.analytics.AnalyticsSdk
@@ -72,6 +76,12 @@ open class TodayWeatherApp : Application() {
     open fun pushTransport(): PushTransport = HttpPushTransport(serverUrl())
     open fun analyticsSdk(): AnalyticsSdk = FirebaseAnalyticsSdk(this)
     open fun adsPlatform(): AdsPlatform = GoogleAdsPlatform(this)
+
+    /** The App Open ad loads (#3258); device tests may replace the SDK boundary. */
+    open fun appOpenRequest(): AppOpenRequest = adMobAppOpenRequest(this, BuildConfig.APP_OPEN_AD_UNIT)
+
+    /** Process-level entries of App Open (#3258): every activity of the process reports to it from [onCreate]. */
+    val appEntries = AppEntries(SystemClock::elapsedRealtime)
 
     /** Remote Config of the banner policy; none without the Firebase configuration. */
     open fun remoteConfigSource(): RemoteConfigSource? =
@@ -139,7 +149,7 @@ open class TodayWeatherApp : Application() {
     }
 
     /** The notification permission for S09 (AN-14); the shown activity lends it the system's prompt. */
-    val notifications: AndroidNotificationAccess by lazy { AndroidNotificationAccess(this) }
+    val notifications: AndroidNotificationAccess by lazy { AndroidNotificationAccess(this, appEntries::expectReturn) }
 
     /** Messages while the app shows (O07). */
     val foreground = ForegroundNotifications()
@@ -178,7 +188,7 @@ open class TodayWeatherApp : Application() {
     val geocode: GeocodeClient by lazy { GeocodeClient(serverUrl()) }
 
     /** The device's location (#2889); the shown activity lends it the system's prompts. */
-    val location: AndroidLocationAccess by lazy { AndroidLocationAccess(this) }
+    val location: AndroidLocationAccess by lazy { AndroidLocationAccess(this, appEntries::expectReturn) }
 
     /** Google's place predictions with the build's Places key; none without one (#2889). */
     open fun placeSearch(): PlaceSearch? = BuildConfig.PLACES_API_KEY.takeIf { it.isNotBlank() }?.let { GooglePlaceSearch(this, it) }
@@ -211,6 +221,7 @@ open class TodayWeatherApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        appEntries.register(this) { it is MainActivity }
         migration.start()
         NotificationChannels.ensure(this)
         // User choice saves commit the suite hand-back on analyticsWriter before returning success;

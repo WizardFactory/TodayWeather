@@ -146,10 +146,9 @@ class NotificationTaps {
     val indexes = Channel<Double>(Channel.UNLIMITED)
 
     fun accept(intent: Intent): Boolean {
-        val extras = intent.extras ?: return false
-        if (!extras.containsKey("google.message_id") && !extras.getBoolean(MARKER)) return false
+        if (!matches(intent)) return false
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return true
-        NotificationTap.placeIndex(extras.getString("cityIndex"))?.let { indexes.trySend(it) }
+        NotificationTap.placeIndex(intent.extras?.getString("cityIndex"))?.let { indexes.trySend(it) }
         return true
     }
 
@@ -162,6 +161,12 @@ class NotificationTaps {
     companion object {
         /** On the tap intents of the notifications this app posts and of those the Cordova build posted itself. */
         const val MARKER = "net.wizardfactory.todayweather.NOTIFICATION_TAP"
+
+        /** [intent] is a notification tap ([accept]): FCM's `google.message_id` or the app's [MARKER]. */
+        fun matches(intent: Intent): Boolean {
+            val extras = intent.extras ?: return false
+            return extras.containsKey("google.message_id") || extras.getBoolean(MARKER)
+        }
     }
 }
 
@@ -170,7 +175,11 @@ class NotificationTaps {
  * whether the app's notifications are on; `grantPermission` asks on Android 13+ through the shown activity. The push
  * plugin runs ([available]) when Firebase is configured.
  */
-class AndroidNotificationAccess(private val context: Context) : NotificationAccess {
+class AndroidNotificationAccess(
+    private val context: Context,
+    /** The system prompt is about to cover the activity: its return is no App Open entry (#3258, E-3, E-9). */
+    private val onPrompt: () -> Unit = {},
+) : NotificationAccess {
     private var launcher: ActivityResultLauncher<String>? = null
     private var answer: CompletableDeferred<Boolean>? = null
 
@@ -197,6 +206,7 @@ class AndroidNotificationAccess(private val context: Context) : NotificationAcce
         val a = CompletableDeferred<Boolean>()
         answer?.cancel()
         answer = a
+        onPrompt()
         l.launch(Manifest.permission.POST_NOTIFICATIONS)
         return a.await()
     }

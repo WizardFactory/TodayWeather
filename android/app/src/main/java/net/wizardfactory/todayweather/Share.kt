@@ -63,11 +63,7 @@ class EntryLinks {
      * finished gets the link that started it again: that one opens nothing. Links of other hosts are not entry links.
      */
     fun accept(intent: Intent): Boolean {
-        if (intent.action != Intent.ACTION_VIEW) return false
-        val data = intent.data ?: return false
-        val custom = data.scheme.equals(EntryLink.SCHEME, ignoreCase = true)
-        val https = data.scheme.equals("https", ignoreCase = true)
-        if (!custom && !(https && data.host.equals(DeepLink.HOST, ignoreCase = true))) return false
+        if (!matches(intent)) return false
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return true
         val url = intent.dataString ?: return true
         when (val target = DeepLink.parse(url)) {
@@ -92,5 +88,16 @@ class EntryLinks {
     suspend fun deliverTargets(state: StateFlow<AppState?>, open: suspend (DeepLinkTarget) -> Unit) {
         state.first { it != null }
         for (target in targets) open(target)
+    }
+
+    companion object {
+        /** [intent] is an entry link ([accept]): `todayweather:` or an `https` link of `link.todayweather.ai`. */
+        fun matches(intent: Intent): Boolean {
+            if (intent.action != Intent.ACTION_VIEW) return false
+            val data = intent.data ?: return false
+            val custom = data.scheme.equals(EntryLink.SCHEME, ignoreCase = true)
+            val https = data.scheme.equals("https", ignoreCase = true)
+            return custom || (https && data.host.equals(DeepLink.HOST, ignoreCase = true))
+        }
     }
 }

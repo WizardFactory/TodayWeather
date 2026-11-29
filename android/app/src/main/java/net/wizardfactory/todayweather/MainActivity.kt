@@ -73,6 +73,16 @@ import net.wizardfactory.todayweather.analytics.RemoteBannerConfig
 import net.wizardfactory.todayweather.ads.AdMobBanner
 import net.wizardfactory.todayweather.ads.BannerSlot
 import net.wizardfactory.todayweather.ads.TwAds
+import android.content.IntentSender
+import android.view.MotionEvent
+import java.util.Calendar
+import java.util.GregorianCalendar
+import kotlin.random.Random
+import net.wizardfactory.todayweather.ads.AppOpenAds
+import net.wizardfactory.todayweather.ads.AppOpenStore
+import net.wizardfactory.todayweather.core.domain.ads.AppOpenEntries
+import net.wizardfactory.todayweather.core.domain.ads.AppOpenPolicy
+import net.wizardfactory.todayweather.core.domain.ads.EntrySignal
 import net.wizardfactory.todayweather.core.data.PlacesPage
 import net.wizardfactory.todayweather.core.data.SettingsActions
 import net.wizardfactory.todayweather.core.data.StartFlow
@@ -151,6 +161,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var interstitial: ForecastInterstitial
     private lateinit var banner: AdMobBanner
     private var resumedBefore = false
+    /** The intent of this entry for App Open's routing (E-8): the launch intent or the latest new one, until resumed. */
+    private var entryIntent: Intent? = null
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(AppLocale.wrap(newBase))
@@ -164,14 +176,17 @@ class MainActivity : ComponentActivity() {
         opened = ViewModelProvider(this)[OpenedModel::class.java]
         app.location.attach(this)
         app.notifications.attach(this)
-        if (savedInstanceState == null) app.entryIntents.submit(intent)
+        if (savedInstanceState == null) {
+            app.entryIntents.submit(intent)
+            entryIntent = intent
+        }
         val session = opened.session
         nativeAds = NativeForecastAds(this, BuildConfig.NATIVE_AD_UNIT, app.analytics::track)
         interstitial = ForecastInterstitial(this, BuildConfig.INTERSTITIAL_AD_UNIT, app.analytics::track) {
             opened.adConfig.interstitialChance
         }
         // The anchored banner (#3211) belongs to this activity: a configuration change loads a new one at the new width.
-        banner = AdMobBanner(this, BuildConfig.BANNER_AD_UNIT, app.analytics::track)
+        banner = AdMobBanner(this, BuildConfig.BANNER_AD_UNIT, app.analytics::track, onClicked = { app.appEntries.expectReturn() })
         opened.ads.attach(banner)
         lifecycleScope.launch {
             combine(opened.consent.allowed, opened.adConfig.policy) { consent, config -> consent to config }
@@ -186,6 +201,14 @@ class MainActivity : ComponentActivity() {
                         interstitial.setEnabled(config.interstitialEnabled)
                     }
                 }
+        }
+        // App Open's cold launch ends when the selected place's weather is held, before it is drawn (AO-6, AO-6a).
+        lifecycleScope.launch {
+            combine(app.appState.state, opened.preview.unsaved, app.weather.weather) { _, _, entries -> entries }.collect { entries ->
+                val shown = opened.preview.current() ?: return@collect
+                val place = shown.places.getOrNull(shown.placeIndex) ?: return@collect
+                if (entries.containsKey(WeatherRepository.key(place))) opened.appOpen.weatherReady()
+            }
         }
         // UMP and the Ads SDK start with the tabs, after the start page (TabCtrl's `TwAds.init`).
         lifecycleScope.launch {
@@ -274,6 +297,7 @@ class MainActivity : ComponentActivity() {
     private fun refreshNativeEligibility() {
         // The banner has its own switch and delay (TwAds); it shares the consent and privacy-form gate.
         opened.ads.setPermitted(!isFinishing && !isDestroyed && opened.consent.nativeAllowed)
+        opened.refreshAppOpen()
         val config = opened.adConfig.policy.value
         nativeAds.setEnabled(!isFinishing && !isDestroyed && opened.consent.nativeAllowed &&
             config.ready && config.policy.enabled && config.nativeEnabled && adDelayRemaining(config) == 0L)
@@ -285,13 +309,59 @@ class MainActivity : ComponentActivity() {
         nativeAds.setForeground(true)
         banner.resume()
         WidgetAccess.mainAppOpened(this)
-        // Cordova's `resume`: each return to the foreground reloads the selected place if the gate allows.
-        if (resumedBefore) opened.session.reload(WeatherSession.Sender.RESUME)
+        // Cordova's `resume`: each return to the foreground reloads the selected place if the gate allows; the return
+        // from an App Open ad resumes the entry already reloaded (PR-3).
+        val fromAppOpen = opened.appOpenReturn
+        opened.appOpenReturn = false
+        if (resumedBefore && !fromAppOpen) opened.session.reload(WeatherSession.Sender.RESUME)
         resumedBefore = true
         app.foreground.resumed = true
+        enterAppOpen()
+    }
+
+    /**
+     * One App Open opportunity per process-level entry (#3258, E-1..E-11), from this activity, before the user can
+     * interact: the entry's hand-off and ad marks, its intent's route and first-use setup decide whether it is one.
+     */
+    private fun enterAppOpen() {
+        opened.appOpen.attach { ad, events -> ad.show(this, events) }
+        val entry = app.appEntries.take()
+        val route = appOpenRoute(entryIntent)
+        entryIntent = null
+        app.appEntries.mainResumed()
+        if (entry == null) return
+        val signal = EntrySignal(transition = true, fromAd = entry.fromOtherActivity || opened.appOpen.presenting, handoff = entry.handoff,
+            route = route, setupDone = app.appState.current()?.let { !it.startShows })
+        opened.appOpen.entry(AppOpenEntries.isOpportunity(signal))
+    }
+
+    /** A touch is the user's: a cold launch's App Open window ends and a banner held for App Open returns (PR-4). */
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+            opened.appOpen.endColdWindow()
+            opened.ads.releaseFullScreenHold()
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
+    /** Every activity this one starts (hand-offs, shares, settings, ads) marks its return as no App Open entry (E-9). */
+    @Suppress("OVERRIDE_DEPRECATION", "DEPRECATION")
+    override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) {
+        app.appEntries.expectReturn()
+        super.startActivityForResult(intent, requestCode, options)
+    }
+
+    @Suppress("OVERRIDE_DEPRECATION", "DEPRECATION")
+    override fun startIntentSenderForResult(intent: IntentSender, requestCode: Int, fillInIntent: Intent?, flagsMask: Int, flagsValues: Int,
+        extraFlags: Int, options: Bundle?) {
+        app.appEntries.expectReturn()
+        super.startIntentSenderForResult(intent, requestCode, fillInIntent, flagsMask, flagsValues, extraFlags, options)
     }
 
     override fun onPause() {
+        app.appEntries.mainPaused()
+        opened.appOpen.attach(null)
+        opened.appOpen.endColdWindow()
         nativeAds.setForeground(false)
         banner.pause()
         app.foreground.resumed = false
@@ -313,6 +383,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         app.entryIntents.submit(intent)
+        entryIntent = intent
     }
 
 }
@@ -840,6 +911,31 @@ class OpenedModel(app: Application) : AndroidViewModel(app) {
     val ads = TwAds(viewModelScope, adConfig, twApp.analytics::track, SystemClock::elapsedRealtime)
     val consent = AdsConsent(twApp.adsPlatform(), BuildConfig.RELEASE_ADS, twApp.analytics::track)
 
+    /**
+     * App Open of this app open (#3258), behind `tw_app_open_enabled`: its own allowance record, the activated values at
+     * every opportunity, Google's test unit in debug builds and `TW_ADMOB_APP_OPEN_ANDROID` in release builds.
+     */
+    val appOpen = AppOpenAds(
+        request = twApp.appOpenRequest(),
+        settings = adConfig::appOpenSettings,
+        allowance = AppOpenStore(app.getSharedPreferences(AppOpenStore.FILE, Context.MODE_PRIVATE)).allowance(),
+        today = ::localDate,
+        clock = SystemClock::elapsedRealtime,
+        draw = { Random.nextInt(100) },
+        track = twApp.analytics::track,
+        unitUsable = AppOpenPolicy.unitUsable(BuildConfig.APP_OPEN_AD_UNIT, BuildConfig.RELEASE_ADS),
+        setupDone = { twApp.appState.current()?.startShows == false },
+    )
+
+    /** The next resume returns from an App Open ad: the weather resumes once, as at the entry (PR-3). */
+    var appOpenReturn = false
+
+    /** App Open follows consent (no privacy form open), the finished policy and `tw_banner_enabled` (RC-8, RC-15, AO-7). */
+    fun refreshAppOpen() {
+        val config = adConfig.policy.value
+        appOpen.setAllowed(consent.nativeAllowed && config.ready && config.policy.enabled)
+    }
+
     /** The settings pages' changes; a unit change posts the push list again in the app's scope (`Push.updateUnits`). */
     val settings = SettingsActions(twApp.appState, session) { twApp.appScope.launch(Dispatchers.IO) { twApp.push.updateUnits() } }
 
@@ -849,6 +945,20 @@ class OpenedModel(app: Application) : AndroidViewModel(app) {
     init {
         twApp.onOpened()
         twApp.analytics.onOpened()
+        appOpen.listener = object : AppOpenAds.Listener {
+            // PR-4: the banner hides with the reservation and returns at the next deliberate interaction.
+            override fun presenting() {
+                ads.holdForFullScreen()
+                appOpenReturn = true
+            }
+            override fun ended(failed: Boolean) {
+                if (!failed) return
+                ads.releaseFullScreenHold()
+                appOpenReturn = false
+            }
+            override fun clickedThrough() = twApp.appEntries.expectReturn(leaving = true)
+        }
+        viewModelScope.launch { combine(consent.allowed, adConfig.policy, adConfig.appOpen) { _, _, _ -> }.collect { refreshAppOpen() } }
         // `todayweather://N`: the place is selected and loads (`branchInit`, `reloadEvent 'deeplink'`), once the start page has closed.
         // An index from outside names saved places only: one past them is no place, never the unsaved one (CODEX-3190-3).
         viewModelScope.launch { twApp.entryLinks.deliver(twApp.appState.state, ready = { !it.startShows }) { session.openPlace(savedOnly(it)) } }
@@ -891,6 +1001,12 @@ private fun screenName(route: String): String = when {
     route == SettingsRoutes.UNITS -> "units"
     SettingsRoutes.known(route) -> "setting-radio"
     else -> route // the nationwide and warning pages are named as their states
+}
+
+/** The device's local calendar date as a number in date order, as the forecast interstitial's cap store keys it. */
+internal fun localDate(): Long {
+    val calendar = GregorianCalendar()
+    return calendar.get(Calendar.YEAR) * 1000L + calendar.get(Calendar.DAY_OF_YEAR)
 }
 
 /** The device's languages for `Accept-Language`, as the WebView sent them. */

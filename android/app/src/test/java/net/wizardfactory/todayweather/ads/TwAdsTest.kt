@@ -360,4 +360,28 @@ class TwAdsTest {
         assertEquals(RemoteBannerConfig.State(BannerPolicy.DEFAULT, ready = true, appBannerEnabled = true), invalid.policy.value,
             "an invalid pair is ignored whole")
     }
+
+    /** PR-4 (#3258): the banner is hidden while App Open is presented and stays hidden until the next deliberate interaction. */
+    @Test
+    fun PR_4_theBannerIsHiddenForAppOpenUntilTheNextInteraction() = runTest {
+        val ads = ads()
+        val banner = Banner()
+        ads.attach(banner)
+        ads.onSdkReady()
+        banner.load()
+        assertTrue(ads.shown.value)
+        ads.holdForFullScreen()
+        assertFalse(ads.shown.value)
+        // The ad's dismissal alone does not bring it back; the policy and loads go on underneath.
+        ads.setPermitted(true)
+        runCurrent()
+        assertFalse(ads.shown.value)
+        assertEquals(1, banner.created.size, "the loaded banner is kept, not destroyed")
+        assertEquals(0, banner.destroyed)
+        ads.releaseFullScreenHold()
+        assertTrue(ads.shown.value)
+        assertEquals(listOf("ad_policy_exposure 0", "show", "hide", "show"), events)
+        ads.releaseFullScreenHold()
+        assertEquals(listOf("ad_policy_exposure 0", "show", "hide", "show"), events, "an interaction without a hold changes nothing")
+    }
 }
