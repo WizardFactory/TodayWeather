@@ -84,6 +84,7 @@ const opening=document.querySelector('.open');
 function resumeBanner() { ad.style.visibility=''; }
 document.querySelector('nav').addEventListener('click',resumeBanner);
 document.querySelector('.content').addEventListener('scroll',resumeBanner);
+document.querySelector('.content').addEventListener('click',resumeBanner);
 function setOpening(visible) {
   for(const element of document.querySelectorAll('.phone > header,.content,footer')) element.hidden=visible;
   opening.hidden=!visible;

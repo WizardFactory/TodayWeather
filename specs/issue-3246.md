@@ -18,11 +18,11 @@ Both platforms implement every numbered case below in their own unit tests and n
 | Key | Valid values | In-app default | Redesigned builds | Older builds |
 | --- | --- | --- | --- | --- |
 | `tw_banner_enabled` | `true`/`false` with `tw_banner_delay_seconds` (existing pair rule) | `true` | All-ads gate, unchanged | Unchanged |
-| `tw_banner_delay_seconds` | existing | existing | Delay before the banner, unchanged | Unchanged |
+| `tw_banner_delay_seconds` | integer 0–120, valid only as a pair with `tw_banner_enabled` | `0` | Delay before the banner, counted from app open. App Open ignores it | Android: every format; iOS: banner only |
 | `tw_app_banner_enabled` | only `"true"` enables | `false` | Anchored banner. Served to redesigned versions by a Firebase condition on their version/build ([procedure](../docs/operations/monetization.md)) | Same meaning (2.1.0 and later) |
 | `tw_app_open_enabled` | only `"true"` enables | `false` | App Open switch | Not read |
 | `tw_app_open_chance` | ASCII digits, 0–100 | `30` | Draw per eligible opportunity, percent | Not read |
-| `tw_app_open_daily_cap` | ASCII digits, value fits a signed 32-bit integer | `1` | Impressions per installation per local calendar day | Not read |
+| `tw_app_open_daily_cap` | ASCII digits, any length | `1` | Impressions per installation per local calendar day | Not read |
 | `tw_native_enabled`, `tw_interstitial_enabled`, `tw_interstitial_chance` | existing | existing | Read until the retirement task (#3262, #3263), then ignored | Unchanged |
 
 The client reads the activated App Open values at every opportunity, so a fetched and activated change applies to the next opportunity without a new build. Offline clients use the last activated values, otherwise the defaults. `tw_banner_enabled=false` stops every format, App Open included.
@@ -36,11 +36,17 @@ The client reads the activated App Open values at every opportunity, so a fetche
 | RC-3 | `tw_app_open_chance` = `"0"`, `"30"`, `"100"` | 0, 30, 100 |
 | RC-4 | `tw_app_open_chance` = absent, `""`, `"101"`, `"-1"`, `"3.5"`, `" 30"`, `"30%"` | 30 |
 | RC-5 | `tw_app_open_daily_cap` = `"0"`, `"1"`, `"3"` | 0, 1, 3 |
-| RC-6 | `tw_app_open_daily_cap` = absent, `""`, `"-1"`, `"x"`, `"1.5"`, `"99999999999"` | 1 |
+| RC-6 | `tw_app_open_daily_cap` = absent, `""`, `"-1"`, `"x"`, `"1.5"`, `" 1"` | 1 |
+| RC-6a | `tw_app_open_daily_cap` = `"2147483648"`, `"99999999999"` | The platform's largest integer (no practical limit), never the default |
 | RC-7 | A malformed chance with a valid cap (and the reverse) | Each key falls back independently |
 | RC-8 | `tw_banner_enabled=false` with `tw_app_open_enabled=true` | No App Open request or presentation |
 | RC-9 | Fetch fails after an earlier activation | The earlier activated values apply |
 | RC-10 | No activation ever (fresh offline install) | Defaults: off, 30, 1 |
+| RC-11 | One impression today, chance 30, then chance 100 is activated in the running process | Count stays 1; the next opportunity draws with 100 |
+| RC-12 | `tw_banner_delay_seconds=60` in a valid pair | App Open timing unchanged; the banner waits 60 s |
+| RC-13 | Invalid `tw_banner_enabled`/`tw_banner_delay_seconds` pair after a valid one | The all-ads gate keeps the last valid value (existing pair rule) |
+| RC-14 | `tw_app_open_enabled` absent or off | Zero App Open SDK requests; banner behaviour unchanged |
+| RC-15 | An ad is loaded, then consent is revoked or `tw_app_open_enabled`/`tw_banner_enabled` is turned off | The loaded ad is discarded; re-enabling starts a new load and the discarded ad is never shown |
 
 ## App Open
 
@@ -62,9 +68,14 @@ An opportunity is one app entry. The client evaluates it once, then shows the ad
 | E-10 | Return from an ad click-through (banner or App Open) | No |
 | E-11 | Two foreground signals for one transition (duplicate callbacks, two scenes) | One opportunity |
 
+### Opportunity window
+
+- **Background return (E-2).** Evaluated once, at the foreground transition, with the state at that moment.
+- **Cold launch (E-1).** The window opens at process start and closes when the first weather content is shown. It is evaluated once, at the first of: an ad finishes loading inside the window, or the window closes. A load completing after the window closed only serves a later opportunity. On Android the Ads SDK starts after the first content draw (#3234), so cold-launch impressions are expected to be rare there; the rule is the same.
+
 ### Evaluation order
 
-At an opportunity the client checks, in this order, and stops at the first failure without drawing:
+At the evaluation the client checks, in this order, and stops at the first failure without drawing:
 
 1. Consent permits requests, `tw_banner_enabled` and `tw_app_open_enabled` are on, and no privacy form is open.
 2. A loaded ad exists and was loaded less than 4 hours ago.
@@ -76,28 +87,35 @@ At an opportunity the client checks, in this order, and stops at the first failu
 | AO-1 | Chance 0, all else eligible | Never shown |
 | AO-2 | Chance 100 | Shown |
 | AO-3 | Chance 30, `r = 29` / `r = 30` | Shown / not shown |
-| AO-4 | No loaded ad at the opportunity | Weather opens directly; no draw; a later load serves a later opportunity only |
+| AO-4 | Background return with no loaded ad | Weather stays; no draw; a later load serves a later opportunity only |
+| AO-4a | Cold launch: the ad loads before the first weather content | Evaluated at the load; if shown, it covers the loading surface (PR-1) |
 | AO-5 | Ad loaded 4 hours ago or more | Discarded and reloaded when eligible; this opportunity is skipped |
-| AO-6 | Weather becomes ready before a cold-launch ad is ready | Weather opens; the opportunity ends; a later load never covers it |
+| AO-6 | Cold launch: the first weather content is shown before an ad loads | Evaluated as "no loaded ad"; the opportunity ends; a load or presentation callback arriving later shows nothing |
 | AO-7 | Consent revoked, a switch turned off or the privacy form opened while a load is pending | The load result is discarded; no presentation from a stale callback |
 | AO-8 | One opportunity | At most one draw and one presentation |
 
 ### Allowance
 
-The allowance is a persisted pair (local calendar date, impression count). The date is the device's local date at the impression.
+The allowance is a persisted map from local calendar date to impression count, keeping at least the last 7 dates. The date is the device's local date at the impression. A reservation is an in-memory flag, set immediately before the SDK's present call and cleared on the SDK's dismissal or presentation-error callback.
 
 | ID | Case | Result |
 | --- | --- | --- |
 | AL-1 | Impression callback | Count for today +1, persisted before the next opportunity |
 | AL-2 | Restart after one impression, cap 1 | Next opportunity skipped |
 | AL-3 | Local midnight passes | Count for the new date is 0 |
-| AL-4 | Stored date differs from today (time zone or clock change, either direction) | Count treated as 0 for today |
+| AL-4 | Today's date has no entry | Count 0 |
+| AL-4a | Cap 1: an impression on date A, then on date B, then a time-zone or clock change back to date A | A's count is 1; the opportunity is skipped |
 | AL-5 | One impression, then cap 1→3, chance 100 | Two more impressions today, then skipped |
 | AL-6 | Three impressions with cap 3, then cap 3→1 | Next opportunity skipped, also after restart |
+| AL-6a | One impression with cap 3, then cap 3→1 | Next opportunity skipped (count equals the cap) |
 | AL-7 | Cap 0 | Never shown; count unchanged |
-| AL-8 | Presentation starts | A reservation blocks a second presentation; no count change yet |
+| AL-8 | Present call | Reservation set first; the SDK's present is called once per opportunity; no count change yet |
+| AL-8a | A second opportunity signal while the reservation is set | Ignored: no draw, no present call |
 | AL-9 | Presentation error | Reservation released, count unchanged, weather opens directly, no second draw for this entry |
 | AL-10 | Impression without a dismissal callback (process killed) | Count stays incremented |
+| AL-11 | Two impression callbacks for one presentation | Counted once |
+| AL-12 | Dismissal after an impression | Reservation cleared; count already incremented; the next opportunity is evaluated normally |
+| AL-13 | Dismissal without an impression callback | Reservation cleared; count unchanged; the next opportunity is evaluated normally |
 
 ### Presentation and return
 
@@ -121,18 +139,20 @@ The shell owns everything below the page viewport. Pages keep their normal readi
 | BA-4 | After a no-fill or suppression, the strip is reclaimed at a stable transition: no touch or scroll in progress. |
 | BA-5 | Tab frames are identical while the banner is absent, loading, loaded or failed. |
 | BA-6 | The banner is hidden for the keyboard, saved-place editing, menus, sheets, dialogs, consent and privacy UI, and any full-screen ad (PR-4). |
-| BA-7 | The banner is omitted when the available height after system bars is below 480 pt/dp (phone landscape, split screen). The threshold is a tunable constant confirmed on device. |
+| BA-7 | The banner is omitted when, with the measured menu height at the current text size, the adaptive banner height for the strip's width, the gaps and the bottom inset, the page viewport would be shorter than 360 pt/dp. The same window can therefore show the banner at default text and omit it at the largest text. 360 is a tunable constant confirmed on device. |
 | BA-8 | Menu: the four destinations in today's order, localized labels always visible, today's routes, identifiers and startup destination. Rounded outer surface, filled selected indicator in light and dark appearance, selected-tab accessibility semantics. Targets at least 44 × 44 pt (iOS) and 48 × 48 dp (Android). Labels wrap and the menu grows at large text sizes. |
 | BA-9 | iOS: only the owning window hosts the banner view; width is re-evaluated on rotation and window handover. Android: width is re-evaluated on configuration change and window resize. |
 | BA-10 | With the banner absent, the viewport extends to the menu; no banner-height gap remains. |
+| BA-11 | Keyboard open (Saved Places search or editing): the banner is hidden and the page viewport ends at the top of the keyboard; the focused field and the list's last row can be scrolled into view above it. Keyboard closed: the strip returns at a stable transition and BA-12 holds again. |
+| BA-12 | On each of Saved Places, Hourly, Daily and Air scrolled to the end: the last row, chart labels and any bottom action lie entirely above the top of the bottom area, and a tap on the last actionable item runs that item's own handler (not a tab or the banner). Holds with a loaded banner, a late fill, a no-fill and no banner. |
 
-**Acceptance on each platform.** Scroll Saved Places, Hourly, Daily and Air to the end. The last row, chart labels and any bottom action are fully visible above the bottom area; tapping the last actionable item runs its own handler. Repeat with a loaded banner, a late fill, a no-fill, large text and compact landscape; keyboard open/close in Saved Places; Android gesture and three-button navigation; the iPhone home indicator.
+**Acceptance on each platform.** BA-12 and BA-11 on a device, repeated at large text, in compact landscape, with Android gesture and three-button navigation and with the iPhone home indicator.
 
 ## Units, validation and analytics
 
 - Each platform gets one App Open unit: `TW_ADMOB_APP_OPEN_IOS` (`TWAdMobAppOpenUnit`) and `TW_ADMOB_APP_OPEN_ANDROID` (`APP_OPEN_AD_UNIT`). Debug builds use Google's documented App Open test unit. In a release build an absent or malformed unit turns only App Open off; the release checks require it once the unit exists. Private inputs follow [private inputs](../docs/operations/private-inputs.md).
 - The banner keeps its existing unit. After retirement, release checks require the app ID, banner and App Open units and no longer the native and interstitial units.
-- Analytics: `ad_lifecycle` and `ad_load_error` accept `ad_format=app_open`. A presentation error is `ad_lifecycle` `action=show_failed`. Banner and App Open loads, impressions and presentation errors are counted separately by build and format under the existing analytics consent rules. After retirement the redesigned build emits no `native` or `interstitial` format.
+- Analytics: both platforms' schemas (`ios/Core/Sources/TWDomain/Ads/AnalyticsSchema.swift`, `android/core-domain/.../analytics/AnalyticsSchema.kt`) add `app_open` to `ad_format` of `ad_lifecycle` and `ad_load_error`, and `show_failed` to `ad_lifecycle` `action`. A presentation error is `ad_lifecycle` `action=show_failed`, `ad_format=app_open`. Banner and App Open loads, impressions and presentation errors are counted separately by build and format under the existing analytics consent rules. After retirement the redesigned build emits no `native` or `interstitial` format.
 
 ## Older builds
 
