@@ -222,10 +222,16 @@ object FixtureAppOpen {
     @Volatile var presentations = 0
     @Volatile private var events: net.wizardfactory.todayweather.ads.AppOpenEvents? = null
 
+    /** The activity the last presentation started from, and when (`SystemClock.uptimeMillis`). */
+    @Volatile var presentedFrom: android.app.Activity? = null
+    @Volatile var presentedAt = 0L
+
     val request = net.wizardfactory.todayweather.ads.AppOpenRequest { onLoaded, _ ->
         loads++
         onLoaded(net.wizardfactory.todayweather.ads.ReadyAppOpenAd { activity, shown ->
             presentations++
+            presentedFrom = activity
+            presentedAt = android.os.SystemClock.uptimeMillis()
             events = shown
             activity.startActivity(Intent(activity, androidx.activity.ComponentActivity::class.java))
             shown.showed()

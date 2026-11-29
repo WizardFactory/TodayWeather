@@ -5,12 +5,10 @@ import android.accessibilityservice.AccessibilityServiceInfo
 import androidx.test.runner.lifecycle.Stage
 import android.app.Activity
 import android.graphics.Bitmap
-import android.os.SystemClock
-import android.view.InputDevice
-import android.view.MotionEvent
-import androidx.compose.ui.geometry.Offset
 import android.view.accessibility.AccessibilityNodeInfo
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -30,9 +28,10 @@ import org.junit.runner.RunWith
  * Google's App Open test ad on an emulator with network (#3258): with `-e ads online -e adFormats appopen` (fixed Remote
  * Config values, `FixedRemoteConfig`), the debug build's test unit loads after the consent flow, shows on a return from
  * the background with an impression, and its close returns to the same activity and tab once; the anchored banner stays
- * hidden until the next touch (PR-4). The SDK's callbacks are recorded by [AppOpenRecorder] around Google's request.
- * Release CI's device suites run offline; this check is run on an online emulator like `tools/emulator/run-ads-check.sh`
- * (README, Ads). Each state is captured to the app's files (ads/).
+ * hidden until the next deliberate interaction, here a tab selected without a touch (PR-4). The SDK's callbacks are
+ * recorded by [AppOpenRecorder] around Google's request. Release CI's device suites run offline; the manual online
+ * release gate `tools/emulator/run-ads-check.sh` runs this check (README, Ads). Each state is captured to the app's files
+ * (ads/).
  */
 @RunWith(AndroidJUnit4::class)
 class AppOpenOnlineDeviceTest {
@@ -41,7 +40,7 @@ class AppOpenOnlineDeviceTest {
     private val device = AppOpenDevice()
 
     @Test
-    fun anAppOpenTestAdShowsOnAReturnAndClosesToTheSameTab() {
+    fun PR_2_PR_3_PR_4_googlesTestAdShowsOnAReturnAndClosesToTheSameTab() {
         assumeTrue("needs -e ads online -e adFormats appopen",
             TestRunner.args.getString("ads") == "online" && TestRunner.args.getString("adFormats") == "appopen")
         assertEquals("debug builds request Google's App Open test unit", "ca-app-pub-3940256099942544/9257395921", BuildConfig.APP_OPEN_AD_UNIT)
@@ -74,8 +73,8 @@ class AppOpenOnlineDeviceTest {
         if (bannerBefore) {
             // PR-4: hidden until the next deliberate interaction, then back.
             compose.onNodeWithTag(ShellTags.BANNER).assertDoesNotExist()
-            // A real touch through the window and the activity, as the user's (Compose's performClick skips the activity).
-            tap(compose.onNodeWithTag(ShellTags.tab(Tab.DAILY)).fetchSemanticsNode().boundsInWindow.center)
+            // A tab selected without any touch of the activity (the accessibility click, as TalkBack or a keyboard's Enter).
+            compose.onNodeWithTag(ShellTags.tab(Tab.HOURLY)).performSemanticsAction(SemanticsActions.OnClick)
             compose.waitUntil(30_000) { compose.onAllNodes(hasTestTag(ShellTags.BANNER)).fetchSemanticsNodes().isNotEmpty() }
             capture("app-open-banner-back")
         }
@@ -97,16 +96,6 @@ class AppOpenOnlineDeviceTest {
             if (control != null) control.performAction(AccessibilityNodeInfo.ACTION_CLICK)
             else if (it % 5 == 4) automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
             Thread.sleep(1_000)
-        }
-    }
-
-    private fun tap(at: Offset) {
-        val automation = device.instrumentation.uiAutomation
-        val time = SystemClock.uptimeMillis()
-        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
-            val event = MotionEvent.obtain(time, SystemClock.uptimeMillis(), action, at.x, at.y, 0).apply { source = InputDevice.SOURCE_TOUCHSCREEN }
-            automation.injectInputEvent(event, true)
-            event.recycle()
         }
     }
 
