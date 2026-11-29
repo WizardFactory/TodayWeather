@@ -305,4 +305,42 @@ class WeatherSessionTest {
         assertEquals("https://photos.test.invalid/moon-1.jpg", state.value.places[0].photo)
         assertEquals(null, state.value.places[1].photo, "London has no weather yet")
     }
+
+    /**
+     * The repository's loading ends with the HTTP answer; parsing and conversion run after it, and the session applies
+     * the response (its second `applyEvent`) last. A check that waits only for the loading to end can count that late
+     * apply with its next step (PullRefreshDeviceTest, #3258 round 7): it must wait for [WeatherSession.applies].
+     */
+    @Test
+    fun aResponseAppliesAfterTheLoadingEnds() = runTest {
+        val seoul = current.copy(currentPosition = false)
+        val state = Memory(AppState(places = listOf(seoul), placeIndex = 0, units = UnitSettings.defaults("KR")))
+        // The repository's parsing and conversion run here, held until the test runs them.
+        val conversion = object : kotlinx.coroutines.CoroutineDispatcher() {
+            val queue = ArrayDeque<Runnable>()
+            override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: Runnable) {
+                queue += block
+            }
+            fun runAll() {
+                while (queue.isNotEmpty()) queue.removeFirst().run()
+            }
+        }
+        val asked = mutableListOf<String>()
+        val repository = WeatherRepository("https://server.test.invalid", null, { url, _ -> asked += url; seoulBody }, { testScheduler.currentTime },
+            StandardTestDispatcher(testScheduler), conversion)
+        val session = WeatherSession(repository, backgroundScope, state, { listOf("ko-KR") }, { null }) { 0.5 }
+        session.reload(WeatherSession.Sender.INIT)
+        runCurrent()
+        assertEquals(1, asked.size, "the request was answered")
+        assertTrue(repository.loading.value.isEmpty(), "the loading has ended with the answer")
+        assertEquals(1, session.applies.value, "only loadWeatherData's event: the response is not applied yet")
+        // The conversion runs; the response then applies.
+        repeat(10) {
+            conversion.runAll()
+            runCurrent()
+        }
+        assertFalse(session.retry.value, "the response was not refused")
+        assertTrue(repository.weather.value.isNotEmpty())
+        assertEquals(2, session.applies.value, "the applied response")
+    }
 }
