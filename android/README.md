@@ -403,7 +403,7 @@ The build and the unit tests run without them.
 
 ## Version
 
-`versionCode` 201000 and `versionName` 2.1.0 are the next release (2.1.0 candidate 1). Debug builds carry the same values; a debug APK installs as an update only over a build signed with the same debug key, never over the Play release. The 2.0.1 release on Play is `versionCode` 200010 ([`android/v2.0.1`](https://github.com/WizardFactory/TodayWeather/releases/tag/android/v2.0.1)), and 2.0.0 is `versionCode` 200003 ([`android/v2.0.0`](https://github.com/WizardFactory/TodayWeather/releases/tag/android/v2.0.0)); 200000–200003 and 200010 are spent. A release sets both values in a pull request, with a `versionCode` above every active Play track that has not been uploaded before ([runbook, step 1](../docs/operations/android-release.md#1-freeze-the-version)).
+`versionCode` 201001 and `versionName` 2.1.0 are the next release (2.1.0 candidate 2; candidate 1, 201000, was superseded before any upload to add #3230). Debug builds carry the same values; a debug APK installs as an update only over a build signed with the same debug key, never over the Play release. The 2.0.1 release on Play is `versionCode` 200010 ([`android/v2.0.1`](https://github.com/WizardFactory/TodayWeather/releases/tag/android/v2.0.1)), and 2.0.0 is `versionCode` 200003 ([`android/v2.0.0`](https://github.com/WizardFactory/TodayWeather/releases/tag/android/v2.0.0)); 200000–200003 and 200010 are spent. A release sets both values in a pull request, with a `versionCode` above every active Play track that has not been uploaded before ([runbook, step 1](../docs/operations/android-release.md#1-freeze-the-version)).
 
 ## Release
 
