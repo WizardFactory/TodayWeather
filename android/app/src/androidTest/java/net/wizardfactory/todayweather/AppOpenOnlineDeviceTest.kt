@@ -52,7 +52,10 @@ class AppOpenOnlineDeviceTest {
         device.closeRetry(compose)
         compose.onNodeWithTag(ShellTags.tab(Tab.DAILY)).performClick()
         compose.waitForIdle()
-        val bannerBefore = compose.onAllNodes(hasTestTag(ShellTags.BANNER)).fetchSemanticsNodes().isNotEmpty()
+        // PR-4 needs the anchored test banner on screen before the ad: wait for it, and fail rather than skip the check.
+        device.until("the anchored test banner showed before the App Open check (PR-4 needs it)", BANNER_WAIT_MS) {
+            compose.onAllNodes(hasTestTag(ShellTags.BANNER)).fetchSemanticsNodes().isNotEmpty()
+        }
         capture("app-open-before")
 
         device.home(main)
@@ -70,14 +73,12 @@ class AppOpenOnlineDeviceTest {
         assertEquals("one presentation, dismissed once", listOf("showed", "impression", "dismissed"),
             AppOpenRecorder.callbacks.filter { it in setOf("showed", "impression", "dismissed", "failedToShow") })
         capture("app-open-closed")
-        if (bannerBefore) {
-            // PR-4: hidden until the next deliberate interaction, then back.
-            compose.onNodeWithTag(ShellTags.BANNER).assertDoesNotExist()
-            // A tab selected without any touch of the activity (the accessibility click, as TalkBack or a keyboard's Enter).
-            compose.onNodeWithTag(ShellTags.tab(Tab.HOURLY)).performSemanticsAction(SemanticsActions.OnClick)
-            compose.waitUntil(30_000) { compose.onAllNodes(hasTestTag(ShellTags.BANNER)).fetchSemanticsNodes().isNotEmpty() }
-            capture("app-open-banner-back")
-        }
+        // PR-4: hidden until the next deliberate interaction, then back.
+        compose.onNodeWithTag(ShellTags.BANNER).assertDoesNotExist()
+        // A tab selected without any touch of the activity (the accessibility click, as TalkBack or a keyboard's Enter).
+        compose.onNodeWithTag(ShellTags.tab(Tab.HOURLY)).performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitUntil(30_000) { compose.onAllNodes(hasTestTag(ShellTags.BANNER)).fetchSemanticsNodes().isNotEmpty() }
+        capture("app-open-banner-back")
     }
 
     /**
@@ -114,6 +115,9 @@ class AppOpenOnlineDeviceTest {
 
     private companion object {
         const val AD_ACTIVITY = "com.google.android.gms.ads.AdActivity"
+
+        /** Google's test banner loads within this on a working network; longer is a failed gate, not a skipped check. */
+        const val BANNER_WAIT_MS = 120_000L
 
         /** The system's immersive-mode notice first, then the ad's close controls. */
         val CLOSE_LABELS = listOf("Got it", "Continue to app", "Close ad", "Close", "close", "Skip")

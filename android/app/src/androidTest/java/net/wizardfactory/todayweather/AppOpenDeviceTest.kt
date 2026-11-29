@@ -7,6 +7,7 @@ import android.app.Instrumentation
 import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
+import androidx.lifecycle.ViewModelProvider
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsSelected
@@ -78,18 +79,22 @@ class AppOpenDeviceTest {
         device.launcher()
         val main = device.await("the app opened") { device.resumed<MainActivity>() }
 
-        // PR-1 / AO-4a: nothing cached and the test server unreachable, so weather is not ready when the ad loads after
-        // the Ads SDK start: the cold launch's ad covers the loading surface.
+        // PR-1 / AO-4a: nothing cached and the weather request held (HeldWeather), so the loading surface is up when
+        // the ad loads after the Ads SDK start: the cold launch's ad covers it.
+        var atPresentation: String? = null
+        FixtureAppOpen.onPresent = { atPresentation = device.surface(main) }
         val cold = device.await("the cold launch's App Open ad", 60_000) { fixtureAd() }
+        FixtureAppOpen.onPresent = null
         assertSame(main, FixtureAppOpen.presentedFrom)
-        assertFalse("PR-1: weather was not ready", app.weather.weather.value.containsKey(WeatherRepository.key(device.place)))
+        assertEquals("PR-1: presented over the loading surface", "loading", atPresentation)
         assertEquals(1, FixtureAppOpen.presentations)
         assertEquals("AL-1: charged before the present call", 1L, device.stored())
         instrumentation.runOnMainSync { FixtureAppOpen.dismiss(cold) }
         device.await("back to the app") { device.resumed<MainActivity>() }
 
         // The place's weather arrives for the rest of the test.
-        device.cacheWeather()
+        HeldWeather.release()
+        device.until("the weather arrived") { app.weather.weather.value.containsKey(WeatherRepository.key(device.place)) }
         device.closeRetry(compose)
         compose.onNodeWithTag(ShellTags.tab(Tab.DAILY)).performClick()
         compose.waitForIdle()
@@ -191,6 +196,22 @@ internal class AppOpenDevice {
         app.getSharedPreferences(AppEntries.FILE, Context.MODE_PRIVATE).edit().clear().commit()
         FixtureAppOpen.loads = 0
         FixtureAppOpen.presentations = 0
+        HeldWeather.hold()
+    }
+
+    /**
+     * What [main] shows now, on the main thread: `loading` while the selected place's weather is requested and neither
+     * its weather nor the retry dialog shows, else `weather`, `retry` or `idle`.
+     */
+    fun surface(main: MainActivity): String {
+        val key = WeatherRepository.key(place)
+        val retry = ViewModelProvider(main)[OpenedModel::class.java].session.retry.value
+        return when {
+            app.weather.weather.value.containsKey(key) -> "weather"
+            retry -> "retry"
+            key in app.weather.loading.value -> "loading"
+            else -> "idle"
+        }
     }
 
     /** The retry dialog the unreachable test server leaves over the tabs is closed, as `AdsDeviceTest` closes it. */
@@ -205,12 +226,6 @@ internal class AppOpenDevice {
         val body = instrumentation.context.assets.open("corpus/inputs/kma-seoul.json").bufferedReader().use { it.readText() }
         WeatherRepository("https://fixture.invalid", File(app.filesDir, "weather"), HttpGet { _, _ -> body })
             .load(place, UnitSettings.defaults("KR"), listOf("ko-KR"), true)
-    }
-
-    /** The place's weather is cached now, and the open app reads it. */
-    fun cacheWeather() = runBlocking {
-        writeWeather()
-        app.weather.cached(place)
     }
 
     /** The main activity's resumes, as the activity's resumed callback reports them ([SystemClock.uptimeMillis]). */
