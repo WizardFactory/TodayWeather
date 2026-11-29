@@ -104,6 +104,9 @@ class AppOpenAds(
     private var windowOpen = false
     private var weatherShown = false
 
+    /** An activity is attached to present ([attach]). */
+    internal val hasHost: Boolean get() = host != null
+
     /** A presentation is in progress (AL-8a: a second opportunity cannot present over it). */
     val presenting: Boolean get() = presentation != null
 

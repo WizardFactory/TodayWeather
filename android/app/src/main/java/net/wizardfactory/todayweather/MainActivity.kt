@@ -87,6 +87,7 @@ import kotlin.random.Random
 import net.wizardfactory.todayweather.ads.AppOpenEvents
 import net.wizardfactory.todayweather.ads.AppOpenPresenter
 import net.wizardfactory.todayweather.ads.AppOpenResume
+import net.wizardfactory.todayweather.ads.onActivityResumed
 import net.wizardfactory.todayweather.ads.ReadyAppOpenAd
 import net.wizardfactory.todayweather.core.domain.ads.AppOpenEntries
 import net.wizardfactory.todayweather.core.domain.ads.EntrySignal
@@ -338,7 +339,10 @@ class MainActivity : ComponentActivity() {
         WidgetAccess.mainAppOpened(this)
         // Cordova's `resume`: each return to the foreground reloads the selected place if the gate allows; the return
         // from an App Open ad resumes the entry already reloaded (PR-3).
-        if (opened.appOpenResume.reloadOnResume(resumedBefore)) opened.session.reload(WeatherSession.Sender.RESUME)
+        // Registering with App Open's owner first applies a presentation end missed in the background (PR-3).
+        if (opened.appOpenResume.onActivityResumed(app.appOpen, appOpenPresenter, resumedBefore)) {
+            opened.session.reload(WeatherSession.Sender.RESUME)
+        }
         resumedBefore = true
         app.foreground.resumed = true
         enterAppOpen()
@@ -349,7 +353,6 @@ class MainActivity : ComponentActivity() {
      * interact: the entry's hand-off and ad marks, its intent's route and first-use setup decide whether it is one.
      */
     private fun enterAppOpen() {
-        app.appOpen.attach(appOpenPresenter)
         val entry = app.appEntries.take(restoredActivity = restoredFromState)
         restoredFromState = false
         val route = appOpenRoute(entryIntent)

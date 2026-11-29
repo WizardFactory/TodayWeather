@@ -308,14 +308,12 @@ class AppOpenServiceTest {
         val token = Any()
         var events: AppOpenEvents? = null
         val calls = mutableListOf<String>()
-        val weak = presentAndDetach(owner, token, calls) { events = it }
-        repeat(20) {
-            if (weak.get() == null) return@repeat
-            System.gc()
-            Thread.sleep(20)
-        }
-        assertNull(weak.get(), "the detached activity's presenter is collectable while its ad is presented")
+        presentAndDetach(owner, token, calls) { events = it }
+        // CODEX-3265-30: deterministic: after detach the owner and its coordinator hold no presenter or host.
+        assertNull(owner.service.heldPresenter, "the detached activity's presenter is not kept while its ad is presented")
+        assertFalse(owner.service.ads.hasHost)
         events!!.dismissed()
+        assertEquals(setOf<Any>(token), owner.service.pendingEndTokens, "only the view model's token waits for the end")
         val stranger = Presenter()
         owner.service.attach(stranger)
         assertTrue(stranger.calls.isEmpty(), "another view model's presenter hears nothing")
@@ -329,9 +327,8 @@ class AppOpenServiceTest {
         assertEquals(listOf("presenting"), calls)
     }
 
-    /** Presents from a presenter of [token] and detaches it; returns a weak reference to it. */
-    private fun presentAndDetach(owner: Owner, token: Any, calls: MutableList<String>, events: (AppOpenEvents) -> Unit):
-        java.lang.ref.WeakReference<AppOpenPresenter> {
+    /** Presents from a presenter of [token] and detaches it. */
+    private fun presentAndDetach(owner: Owner, token: Any, calls: MutableList<String>, events: (AppOpenEvents) -> Unit) {
         val activity = object : AppOpenPresenter {
             override val token = token
             override fun present(ad: ReadyAppOpenAd, events: AppOpenEvents) = events(events)
@@ -347,6 +344,69 @@ class AppOpenServiceTest {
         owner.service.attach(activity)
         owner.service.entry(activity, opportunity = true, cold = false)
         owner.service.detach(activity)
-        return java.lang.ref.WeakReference(activity)
+    }
+
+    /**
+     * CODEX-3265-28: each view model's missed end waits under its own token: A's failure while it was paused and B's
+     * dismissal while B was paused both arrive, once each, when they register again; A's banner hold is released.
+     */
+    @Test fun PR_3_PR_4_twoMissedEndsAreKeptPerToken() {
+        val owner = Owner(answerLoads = true)
+        owner.reader.activated(pair + appOpenOn)
+        owner.service.sdkReady()
+        owner.warm()
+        owner.service.detach(owner.presenter)
+        val a = Presenter()
+        val b = Presenter()
+        owner.service.attach(a)
+        owner.service.entry(a, opportunity = true, cold = false)
+        owner.service.detach(a)
+        a.shown.single().failedToShow()
+        owner.service.attach(b)
+        owner.service.entry(b, opportunity = true, cold = false)
+        owner.service.detach(b)
+        b.shown.single().dismissed()
+        assertEquals(setOf(a.token, b.token), owner.service.pendingEndTokens)
+        owner.service.attach(b)
+        owner.service.detach(b)
+        owner.service.attach(a)
+        owner.service.detach(a)
+        owner.service.attach(b)
+        owner.service.attach(a)
+        assertEquals(listOf("presenting", "ended failed=true"), a.calls, "A's failure: its banner hold is released")
+        assertEquals(listOf("presenting", "ended failed=false"), b.calls)
+        assertTrue(owner.service.pendingEndTokens.isEmpty())
+    }
+
+    /**
+     * PR-3 (CODEX-3265-29): a presentation that fails while the activity is in the background was no ad covering it: its
+     * next resume reloads, because the activity registers (and hears the failure) before it decides.
+     */
+    @Test fun PR_3_aFailureConfirmedInTheBackgroundKeepsTheNextResumeReload() {
+        for (end in listOf("failed", "dismissed")) {
+            val owner = Owner(answerLoads = true)
+            owner.reader.activated(pair + appOpenOn)
+            owner.service.sdkReady()
+            owner.warm()
+            owner.service.detach(owner.presenter)
+            val resume = AppOpenResume()
+            val activity = object : AppOpenPresenter {
+                val shown = mutableListOf<AppOpenEvents>()
+                override val token = Any()
+                override fun present(ad: ReadyAppOpenAd, events: AppOpenEvents) {
+                    shown += events
+                }
+                override fun weatherSettled() = true
+                override fun presenting() = resume.presenting()
+                override fun ended(failed: Boolean) = resume.ended(failed)
+            }
+            assertFalse(resume.onActivityResumed(owner.service, activity, resumedBefore = false))
+            owner.service.entry(activity, opportunity = true, cold = false)
+            // Home before the ad shows; the SDK answers while the activity is in the background.
+            owner.service.detach(activity)
+            if (end == "failed") activity.shown.single().failedToShow() else activity.shown.single().dismissed()
+            val reloads = resume.onActivityResumed(owner.service, activity, resumedBefore = true)
+            assertEquals(end == "failed", reloads, end)
+        }
     }
 }

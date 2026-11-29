@@ -30,3 +30,13 @@ class AppOpenResume {
         return reload
     }
 }
+
+/**
+ * The main activity resumed: it registers with App Open's owner first, so the end of a presentation it missed in the
+ * background (a failure there means no ad covered it) is applied before the resume reload is decided (PR-3,
+ * CODEX-3265-29). True when the selected place reloads now, before the entry is evaluated.
+ */
+fun AppOpenResume.onActivityResumed(service: AppOpenService, presenter: AppOpenPresenter, resumedBefore: Boolean): Boolean {
+    service.attach(presenter)
+    return reloadOnResume(resumedBefore)
+}

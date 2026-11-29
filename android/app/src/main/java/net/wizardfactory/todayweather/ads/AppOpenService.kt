@@ -64,8 +64,12 @@ class AppOpenService(
     private var opportunityToken: Any? = null
     /** The token of the presenter a presentation started from, until its end is delivered. */
     private var presentedToken: Any? = null
-    /** A presentation's end ([failed]) not yet delivered: its presenter detached before it ended. */
-    private var undeliveredEnd: Pair<Any, Boolean>? = null
+    /**
+     * Presentation ends not yet delivered, per token (CODEX-3265-28): whether each failed. A token's presenter detached
+     * before its presentation ended; it hears the end once when a presenter with that token registers. Weak keys, so a
+     * view model that is gone leaves nothing behind.
+     */
+    private val undeliveredEnds = java.util.WeakHashMap<Any, Boolean>()
 
     val ads = AppOpenAds(request, ::gate, allowance, today, clock, draw, track, setupDone,
         weatherSettledNow = { presenter?.weatherSettled() == true })
@@ -83,13 +87,19 @@ class AppOpenService(
                 val token = presentedToken ?: return
                 presentedToken = null
                 val current = presenter
-                if (current != null && current.token === token) current.ended(failed) else undeliveredEnd = token to failed
+                if (current != null && current.token === token) current.ended(failed) else undeliveredEnds[token] = failed
             }
 
             // E-10: the return from the advertiser is no entry.
             override fun clickedThrough() = entries.expectReturn(leaving = true)
         }
     }
+
+    /** The registered presenter (none after [detach]). */
+    internal val heldPresenter: AppOpenPresenter? get() = presenter
+
+    /** The tokens whose presentation end waits for their next presenter. */
+    internal val pendingEndTokens: Set<Any> get() = undeliveredEnds.keys.toSet()
 
     /** A presentation is in progress. */
     val presenting: Boolean get() = ads.presenting
@@ -137,11 +147,7 @@ class AppOpenService(
             opportunityToken = null
             ads.endColdWindow()
         }
-        val end = undeliveredEnd
-        if (end != null && end.first === presenter.token) {
-            undeliveredEnd = null
-            presenter.ended(end.second)
-        }
+        undeliveredEnds.remove(presenter.token)?.let(presenter::ended)
     }
 
     /** [presenter] paused: it presents no more, and the owner no longer holds it. */
