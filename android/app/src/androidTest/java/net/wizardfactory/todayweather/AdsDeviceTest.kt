@@ -79,9 +79,6 @@ class AdsDeviceTest {
     fun hourlyDailySwitchesRequestNoNativeOrInterstitialAdWhileTheBannerShowsAndAnalyticsStaysOff() {
         assumeTrue("needs -e ads online -e adFormats banner", TestRunner.args.getString("ads") == "online" &&
             TestRunner.args.getString("adFormats") == "banner")
-        val fields = BuildConfig::class.java.declaredFields.map { it.name }
-        assertFalse("no native unit in the build", "NATIVE_AD_UNIT" in fields)
-        assertFalse("no interstitial unit in the build", "INTERSTITIAL_AD_UNIT" in fields)
         val others = java.util.Collections.synchronizedList(mutableListOf<String>())
         val monitor = ActivityLifecycleCallback { activity, stage ->
             if (stage == Stage.RESUMED && activity !is MainActivity) others += activity.javaClass.name
@@ -113,6 +110,9 @@ class AdsDeviceTest {
             rule.onNodeWithTag(ShellTags.BANNER).assertIsDisplayed()
             assertFalse(app.analytics.choice.value)
             capture("retired-${tab.name.lowercase()}-after-switches")
+            val fields = BuildConfig::class.java.declaredFields.map { it.name }
+            assertFalse("no native unit in the build", "NATIVE_AD_UNIT" in fields)
+            assertFalse("no interstitial unit in the build", "INTERSTITIAL_AD_UNIT" in fields)
         } finally {
             ActivityLifecycleMonitorRegistry.getInstance().removeLifecycleCallback(monitor)
         }

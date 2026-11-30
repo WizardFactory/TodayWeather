@@ -1,6 +1,9 @@
 #!/bin/sh
-# The debug build's ads and analytics on an emulator (#2894 AC2), with the Analytics debug log (FA and FA-SVC verbose):
-# 1. online: AdsDeviceTest waits until a Google native test ad loads on each of the four eligible pages; the log must show no analytics
+# The debug build's ads and analytics on an emulator (#2894 AC2), with the Analytics debug log (FA and FA-SVC verbose)
+# and the Ads SDK's request log (Ads verbose: `AdRequestServiceImpl: Sending request: <url>` per ad request):
+# 1. online: AdsDeviceTest shows Google's anchored test banner below the menu and switches Hourly <-> Daily twelve times,
+#    each after a read past the chart (#3262); the SDK's log must show the banner's request (`format=<w>x<h>_as`) and
+#    no native or interstitial request (classified below), and the Analytics log no
 #    event, while it shows that Analytics ran (its own lines);
 #    then AppOpenOnlineDeviceTest (#3258) in a new install: Google's App Open test unit shows with an impression on a
 #    return from the background, its close returns to the same tab, and the banner stays hidden until a tab is selected
@@ -38,10 +41,12 @@ install() {
 }
 adb shell setprop log.tag.FA VERBOSE
 adb shell setprop log.tag.FA-SVC VERBOSE
+adb shell setprop log.tag.Ads VERBOSE
 
 install
 adb logcat -c
-adb shell am instrument -w -e ads online -e analyticsRegion DE -e class $PKG.AdsDeviceTest#aTestNativeCardLoadsOnAllFourPagesWhileAnalyticsStaysOff $RUNNER | tee "$OUT/online.txt"
+adb shell am instrument -w -e ads online -e adFormats banner -e analyticsRegion DE \
+    -e class $PKG.AdsDeviceTest#hourlyDailySwitchesRequestNoNativeOrInterstitialAdWhileTheBannerShowsAndAnalyticsStaysOff $RUNNER | tee "$OUT/online.txt"
 adb logcat -d > "$OUT/logcat-online.txt"
 adb pull "/sdcard/Android/data/$PKG/files/ads/." "$OUT/" >/dev/null
 install
@@ -62,10 +67,20 @@ adb pull "/sdcard/Android/data/$PKG/files/ads/." "$OUT/" >/dev/null
 grep -q "^OK (1 test)" "$OUT/online.txt"
 grep -q "^OK (1 test)" "$OUT/app-open.txt"
 grep -q "^OK (1 test)" "$OUT/optin.txt"
+REQUESTS=$(grep "AdRequestServiceImpl: Sending request" "$OUT/logcat-online.txt" || true)
+BANNER=$(printf '%s\n' "$REQUESTS" | grep -cE 'format=[0-9]+x[0-9]+_as' || true)
+# Native: the native ad templates or Google's native test unit. Interstitial: Google's interstitial test unit, or the
+# interstitial format without the App Open marker (`aot=`: App Open requests use the interstitial format too).
+NATIVE=$(printf '%s\n' "$REQUESTS" | grep -cE 'native_templates=|slotname=2247696110' || true)
+INTERSTITIAL=$(printf '%s\n' "$REQUESTS" | grep -E 'slotname=1033173712|format=interstitial' | grep -cvE '[?&]aot=' || true)
+echo "online run: Ads SDK requests: $BANNER banner, $NATIVE native, $INTERSTITIAL interstitial"
 ONLINE=$(grep -c "Logging event" "$OUT/logcat-online.txt" || true)
 FA=$(grep -c -E " (FA|FA-SVC) *: " "$OUT/logcat-online.txt" || true)
 OPTIN=$(grep -c "Logging event" "$OUT/logcat-optin.txt" || true)
 echo "online run: $ONLINE analytics events logged, $FA Analytics log lines; opted-in run: $OPTIN events logged"
+test "$BANNER" -gt 0
+test "$NATIVE" -eq 0
+test "$INTERSTITIAL" -eq 0
 test "$FA" -gt 0
 test "$ONLINE" -eq 0
 test "$OPTIN" -gt 0

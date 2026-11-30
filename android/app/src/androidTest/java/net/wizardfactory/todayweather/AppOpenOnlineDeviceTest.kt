@@ -9,13 +9,16 @@ import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.File
 import net.wizardfactory.todayweather.core.domain.shell.Tab
+import net.wizardfactory.todayweather.ui.forecast.RETRY_DIALOG
 import net.wizardfactory.todayweather.ui.shell.ShellTags
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
@@ -53,9 +56,9 @@ class AppOpenOnlineDeviceTest {
         compose.onNodeWithTag(ShellTags.tab(Tab.DAILY)).performClick()
         compose.waitForIdle()
         // PR-4 needs the anchored test banner on screen before the ad: wait for it, and fail rather than skip the check.
-        device.until("the anchored test banner showed before the App Open check (PR-4 needs it)", BANNER_WAIT_MS) {
-            compose.onAllNodes(hasTestTag(ShellTags.BANNER)).fetchSemanticsNodes().isNotEmpty()
-        }
+        // The wait advances the compose test clock: the shell reserves the banner's strip only after its quiet period
+        // (StripReservation), a delay that a plain poll with Thread.sleep never lets run under the compose rule.
+        compose.waitUntil(BANNER_WAIT_MS) { compose.onAllNodes(hasTestTag(ShellTags.BANNER)).fetchSemanticsNodes().isNotEmpty() }
         capture("app-open-before")
 
         device.home(main)
@@ -72,12 +75,19 @@ class AppOpenOnlineDeviceTest {
         Thread.sleep(3_000)
         assertEquals("one presentation, dismissed once", listOf("showed", "impression", "dismissed"),
             AppOpenRecorder.callbacks.filter { it in setOf("showed", "impression", "dismissed", "failedToShow") })
+        // The return's one reload fails (the test app has no weather server) and its retry dialog covers the banner
+        // whatever the hold (BA-6, #3259). Close it with an accessibility click: a touch would itself release the hold.
+        if (compose.onAllNodes(hasTestTag(RETRY_DIALOG)).fetchSemanticsNodes().isNotEmpty()) {
+            compose.onNode(hasText(device.app.getString(R.string.LOC_CLOSE)) and hasAnyAncestor(hasTestTag(RETRY_DIALOG)))
+                .performSemanticsAction(SemanticsActions.OnClick)
+            compose.waitForIdle()
+        }
         capture("app-open-closed")
         // PR-4: hidden until the next deliberate interaction, then back.
         compose.onNodeWithTag(ShellTags.BANNER).assertDoesNotExist()
         // A tab selected without any touch of the activity (the accessibility click, as TalkBack or a keyboard's Enter).
         compose.onNodeWithTag(ShellTags.tab(Tab.HOURLY)).performSemanticsAction(SemanticsActions.OnClick)
-        compose.waitUntil(30_000) { compose.onAllNodes(hasTestTag(ShellTags.BANNER)).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(BANNER_WAIT_MS) { compose.onAllNodes(hasTestTag(ShellTags.BANNER)).fetchSemanticsNodes().isNotEmpty() }
         capture("app-open-banner-back")
     }
 
