@@ -58,6 +58,11 @@ class TwAds(
     /** Answers of an earlier request or adapter count for nothing. */
     private var revision = 0
     private var load: BannerDecision.Load = BannerDecision.Load.None
+    /**
+     * The adapter holds a view from a request (loading, loaded or failed) that [release] destroys; a failed load keeps its
+     * view until then (CODEX-3266-23), whatever [load] says.
+     */
+    private var adapterHolds = false
     private val noFillWidths = mutableSetOf<Int>()
     private var lastRequestAt: Long? = null
     private var waitTimer: Job? = null
@@ -121,6 +126,7 @@ class TwAds(
         waitTimer?.cancel()
         adapter?.destroy()
         adapter = banner
+        adapterHolds = false
         load = BannerDecision.Load.None
         noFillWidths.clear()
         slotWidth = null
@@ -223,7 +229,7 @@ class TwAds(
             BannerDecision.Action.Discard -> {
                 if (gate != null) setShown(false)
                 revision++
-                if (load != BannerDecision.Load.None) adapter?.destroy()
+                release()
                 load = BannerDecision.Load.None
                 noFillWidths.clear()
             }
@@ -237,8 +243,9 @@ class TwAds(
         // Before the call: an answer inside it decides the visibility (CODEX-3266-21).
         if (showAds == true) setShown(false)
         val run = ++revision
-        if (load != BannerDecision.Load.None) banner.destroy()
+        release()
         load = BannerDecision.Load.Loading(width)
+        adapterHolds = true
         lastRequestAt = now
         banner.create(
             width,
@@ -256,6 +263,12 @@ class TwAds(
                 }
             },
         )
+    }
+
+    /** Destroys the adapter's view, whenever it holds one: loading, loaded or failed. */
+    private fun release() {
+        if (adapterHolds) adapter?.destroy()
+        adapterHolds = false
     }
 
     /** Tracks `ad_lifecycle` show and hide on a change (the first evaluation's hide too, as the plugin's first). */

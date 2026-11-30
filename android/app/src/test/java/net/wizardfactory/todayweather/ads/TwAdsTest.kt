@@ -296,6 +296,32 @@ class TwAdsTest {
         assertTrue(ads.shown.value)
     }
 
+    /**
+     * CODEX-3266-23: a no-fill leaves the adapter holding its failed view; a withdrawal after the strip went releases it
+     * once, and a new request after it replaces nothing more.
+     */
+    @Test
+    fun aWithdrawalAfterANoFillReleasesTheFailedBanner() = runTest {
+        val ads = ads()
+        val banner = Banner()
+        ads.attach(banner)
+        ads.reserve()
+        ads.onSdkReady()
+        banner.fail()
+        ads.place(WIDTH, null, covered = false)
+        ads.setPermitted(false)
+        assertFalse(ads.shown.value)
+        assertEquals(1, banner.destroyed, "the failed view is released")
+        ads.setPermitted(true)
+        ads.setPermitted(false)
+        assertEquals(1, banner.destroyed, "nothing more to release")
+        advanceTimeBy(5_001)
+        ads.setPermitted(true)
+        ads.reserve()
+        assertEquals(listOf(WIDTH, WIDTH), banner.widths, "the no-fill was forgotten with the eligibility")
+        assertEquals(1, banner.destroyed, "a request after a release has nothing to replace")
+    }
+
     @Test
     fun aPageCanHideTheBannerAndShowItAgain() = runTest {
         val ads = ads()
@@ -692,6 +718,7 @@ class TwAdsTest {
         ads.reserve(600)
         advanceTimeBy(5_001)
         assertEquals(listOf(WIDTH, 600), banner.widths)
+        assertEquals(1, banner.destroyed, "the failed 328 dp view is released by the next request (CODEX-3266-23)")
         banner.load()
         assertTrue(ads.shown.value)
         advanceTimeBy(6_000)
@@ -699,7 +726,7 @@ class TwAdsTest {
         assertEquals(listOf(WIDTH, 600), banner.widths, "the no-fill width is not requested again")
         assertFalse(ads.shown.value)
         assertFalse(ads.wanted.value)
-        assertEquals(0, banner.destroyed, "the valid 600 dp banner is kept for its width")
+        assertEquals(1, banner.destroyed, "the valid 600 dp banner is kept for its width")
         ads.reserve(600)
         assertTrue(ads.shown.value, "back to its width, it shows again")
     }
