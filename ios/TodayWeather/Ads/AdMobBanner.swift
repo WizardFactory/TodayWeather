@@ -43,12 +43,17 @@ final class AdMobBanner: NSObject, BannerAdapter, BannerViewDelegate {
         let banner = BannerView(adSize: currentOrientationAnchoredAdaptiveBanner(width: width))
         banner.adUnitID = unitID
         banner.rootViewController = root
-        banner.delegate = self
+        adopt(banner)
         self.onLoaded = onLoaded
         self.onFailed = onFailed
-        view = banner
         lifecycle("request")
         banner.load(platform.makeRequest())
+    }
+
+    /// `banner` becomes the banner whose delegate calls count (hosted tests adopt one without loading it).
+    func adopt(_ banner: BannerView) {
+        banner.delegate = self
+        view = banner
     }
 
     func destroy() {

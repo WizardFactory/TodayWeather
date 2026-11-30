@@ -228,6 +228,58 @@ struct AppOpenEntriesTests {
         #expect(Fixture(mark: mark).entries.activated()?.handoff == false)
     }
 
+    @Test("E-10, CODEX-3267-31: a click reported after the background joins the open snapshot: the next return is a hand-off, then ordinary")
+    func e10ClickAfterBackground() {
+        let f = Fixture()
+        _ = f.entries.activated()
+        f.entries.appEnteredBackground()
+        // The click callback arrives after the background notification.
+        f.entries.clickedThrough()
+        #expect(f.mark.value != nil, "persisted at once")
+        #expect(f.entries.activated()?.handoff == true)
+        #expect(f.leaveAndReturn()?.handoff == false, "the following return draws")
+    }
+
+    @Test("E-10, CODEX-3267-31: a click reported after the background survives the end of the process")
+    func e10ClickAfterBackgroundProcessDeath() {
+        let mark = Mark()
+        let first = Fixture(mark: mark)
+        _ = first.entries.activated()
+        first.entries.appEnteredBackground()
+        first.entries.clickedThrough()
+        let second = Fixture(mark: mark)
+        #expect(second.entries.activated()?.handoff == true)
+        #expect(Fixture(mark: mark).entries.activated()?.handoff == false)
+    }
+
+    @Test("E-10, CODEX-3267-31: clicks before and after the background make one hand-off return only")
+    func e10ClicksAroundBackground() {
+        let f = Fixture()
+        _ = f.entries.activated()
+        f.entries.clickedThrough()
+        f.entries.appEnteredBackground()
+        f.entries.clickedThrough()
+        f.entries.clickedThrough()
+        #expect(f.entries.activated()?.handoff == true)
+        #expect(f.leaveAndReturn()?.handoff == false)
+        #expect(f.leaveAndReturn()?.handoff == false)
+    }
+
+    @Test("E-9, CODEX-3267-31: an open started and failed between the background and the return leaves nothing; launched counts")
+    func e9OperationsInTheOpenSnapshot() {
+        let f = Fixture()
+        _ = f.entries.activated()
+        f.entries.appEnteredBackground()
+        let refused = f.entries.begin(.open)
+        f.entries.failed(refused)
+        #expect(f.entries.activated()?.handoff == false)
+        f.entries.appEnteredBackground()
+        let late = f.entries.begin(.open)
+        f.entries.launched(late)
+        #expect(f.entries.activated()?.handoff == true)
+        #expect(f.leaveAndReturn()?.handoff == false)
+    }
+
     @Test("E-2: a fresh launch with no snapshot is ordinary") func e2Fresh() {
         let f = Fixture()
         #expect(f.entries.activated()?.handoff == false)

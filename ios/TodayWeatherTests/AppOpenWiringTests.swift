@@ -226,6 +226,26 @@ extension HostedShellTests {
             }
         }
 
+        @Test("E-10, CODEX-3267-32: a banner click through the banner's delegate, then the banner destroyed: only the first return is a hand-off")
+        func aBannerClickReachesTheEntries() {
+            var mark: String?
+            let entries = AppOpenEntries(loadMark: { mark }, saveMark: { mark = $0 })
+            _ = entries.activated()
+            let banner = AdMobBanner(unitID: AdsSettings.testBannerUnit, platform: StatePlatform(), track: { _, _ in },
+                                     handoffs: entries)
+            // A banner view that is never loaded: no SDK request.
+            let view = BannerView()
+            banner.adopt(view)
+            banner.bannerViewDidRecordClick(view)
+            banner.destroy()
+            entries.appEnteredBackground()
+            #expect(entries.activated()?.handoff == true, "the click's return")
+            for i in 1...3 {
+                entries.appEnteredBackground()
+                #expect(entries.activated()?.handoff == false, "ordinary return \(i)")
+            }
+        }
+
         @Test("E-8, CODEX-3267-24: a Home Screen quick action on a connected scene ends the entry waiting for its evaluation")
         func aQuickActionIsARoute() throws {
             let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)

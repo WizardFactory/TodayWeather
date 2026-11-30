@@ -21,6 +21,12 @@ import Foundation
 ///   next return consumes, whether or not the click left the app and whatever the ad shows or dismisses meanwhile: it
 ///   errs toward skipping that return's opportunity once (E-10, CODEX-3267-28 … -30).
 ///
+/// The owner has two states (plan "the hand-off snapshot stays open until the next return", CODEX-3267-31): while the
+/// app is in the foreground it collects operations in its live list; from a background until the next entry the
+/// snapshot is open, and every operation or click-through reported in that interval (a click callback that arrives
+/// after the background notification, an open the system answers late) is added to the snapshot and persisted, never
+/// to the live list. The entry consumes everything collected.
+///
 /// When the app enters the background it snapshots every operation alive then (any sheet still showing; any open not
 /// failed and not ended, however long ago it started) and persists the snapshot, merged with a snapshot an earlier
 /// process persisted and no entry has consumed yet (CODEX-3267-26). The next entry, from any scene and also in a new
@@ -59,6 +65,9 @@ public final class AppOpenEntries {
     private let loadMark: () -> String?
     private let saveMark: (String?) -> Void
     private var inForeground = false
+    /// Where a reported operation goes: the live list while the app is in the foreground, else the open snapshot.
+    private enum Phase { case collectingLive, snapshotOpen }
+    private var phase = Phase.snapshotOpen
     private var firstEntry = true
     private var previousLoaded = false
     private var route = EntryRoute.launcher
@@ -79,6 +88,7 @@ public final class AppOpenEntries {
     public func appEnteredBackground() {
         loadPrevious()
         inForeground = false
+        phase = .snapshotOpen
         route = .launcher
         for (id, operation) in live where !operation.failed { snapshot[id] = false }
         // Opens are spent by the background; sheets still showing keep counting.
@@ -98,6 +108,7 @@ public final class AppOpenEntries {
         guard !inForeground else { return nil }
         loadPrevious()
         inForeground = true
+        phase = .collectingLive
         let cold = firstEntry
         firstEntry = false
         let handoff = snapshot.values.contains(false)
@@ -110,14 +121,21 @@ public final class AppOpenEntries {
     @discardableResult
     public func begin(_ kind: HandoffKind) -> UUID {
         let id = UUID()
-        live[id] = Operation(kind: kind)
+        switch phase {
+        case .collectingLive:
+            live[id] = Operation(kind: kind)
+        case .snapshotOpen:
+            loadPrevious()
+            snapshot[id] = false
+            persist()
+        }
         return id
     }
 
     /// An ad was clicked through: the next return of the app (after a background, also in a new process) is a hand-off
     /// return. More clicks before it add nothing.
     public func clickedThrough() {
-        if let click = clickOperation, live[click] != nil { return }
+        if let click = clickOperation, live[click] != nil || snapshot[click] == false { return }
         clickOperation = begin(.open)
     }
 
