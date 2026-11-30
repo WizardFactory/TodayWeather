@@ -48,279 +48,279 @@
   "processing": "RGB, Lanczos 1080x2400 -> 720x1600, 256-color MEDIANCUT without dithering; no screen content replaced or redrawn",
   "screenshots": {
     "screenshots/01-access-notice.png": {
-      "sha256": "7346fd1aaa37f867b750a6f06bdfdf7c2948550575e543302a1ccd0dfea696b1",
+      "sha256": "eeafc20d8f4efbed6e5372eebf3ea6b5921ac49eb7998c1d68c4b7e02b5366eb",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "1b5a163a9017c222fb46291a82e940bd824fe8c1c0a695a8f6e654aae0860843",
-      "capture_update": "bottom-menu-recapture",
-      "captured_at": "2026-11-29T20:57:45.154Z",
+      "raw_sha256": "bfd3e97690e0a586f6e643800b827b35940a98333ae6a84515698f3184785f9d",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:02:21.040Z",
       "ads": "off"
     },
     "screenshots/02-start.png": {
-      "sha256": "9a5f8c0c18bd2f01a71b80d14488eebb26e540bbe42c932c4fba964f4a71dbcb",
+      "sha256": "59227a719195db500f34cfab8684f565b2302513203dcc40948d04af26a5f829",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "12627e3a37be34c05b1c17077a5aa20bf53f974773a8272c063610055e1b27a3",
-      "capture_update": "bottom-menu-recapture",
-      "captured_at": "2026-11-29T20:57:45.998Z",
+      "raw_sha256": "0bb9a694a6629af68741f0b90d3162a0a160a606cf0fbd78000abe60ce6f9cb5",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:02:22.117Z",
       "ads": "off"
     },
     "screenshots/03-location-permission.png": {
-      "sha256": "a2b33bcc47c4b6031b082665fc806babd1b97c25f725436d042272406e663283",
+      "sha256": "1bfb950a3b27349281ea0b2f90302c46f98fe9dff5e8c1ee25272a43a110e89b",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "29b7207ed12759a603b478e8d0e5d5e69f100ca85c0adb844daaab601600eb7c",
-      "capture_update": "bottom-menu-recapture",
-      "captured_at": "2026-11-29T20:57:47.966Z",
+      "raw_sha256": "800e3d9bbdfeae0e1843ed823b3a4239c429247b796fab54ce4a8dac3d2ebea3",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:02:24.695Z",
       "ads": "off"
     },
     "screenshots/04-current-location.png": {
-      "sha256": "25b9d040623e91c18008a72fde123ee5b85743bf1010170caf609cf2a7ff3a13",
+      "sha256": "4f4d8f41f6c307bdad95792ccfb30be1f6c481ea98ead35f4ba621b00f291efd",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "021ece653cc675e78a71b165291e049af535e4079e8c7f103636e618de7e635b",
-      "capture_update": "bottom-menu-recapture",
-      "captured_at": "2026-11-29T20:57:55.787Z",
+      "raw_sha256": "b6f1a19dd281e34a0bfbee9336233081b557df1c4d43c9a405206fc12d8b67a5",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:02:33.393Z",
       "ads": "off"
     },
     "screenshots/05-hourly.png": {
-      "sha256": "91aad2bf428fbf5c85f9888b6d63fba7b46ef121decad9c4fb863b1e2dbd961b",
+      "sha256": "ec7714ca660bb553fe898191b7e7dafc5ae8b1351a6d5615ad3e51e53954af4c",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "1518780d516a4ac9e4466ab497d859fd2da7b9efdc4a5600b94706887bbc667a",
-      "capture_update": "bottom-menu-recapture",
-      "captured_at": "2026-11-29T20:58:05.776Z",
+      "raw_sha256": "432ae7990282c906a21c180133c120de72cf4454de1f74ec38718c4138196c47",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:02:53.232Z",
       "ads": "off"
     },
     "screenshots/pull-to-refresh.png": {
-      "sha256": "3954da58662ceaf5a1e6cc018f916e10420afa2443b3384dbad066691215e443",
+      "sha256": "f13b7da8391765729bbcbd463ac6212ee8296bc6ac851d577235e4173d411ed9",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "6d6e0ad2fbbaefe005bcf208611010fdeaf709943bf7fc5f1302b391af860709",
-      "capture_update": "bottom-menu-recapture",
+      "raw_sha256": "3e3d702d7415b1c66e2f8f575848f689bb6f065365272993104517a893a61252",
+      "capture_update": "accent-pill-recapture",
       "captured_at": "PullRefreshDeviceTest -e capture true, 2026-11-30 (Asia/Seoul), offline Seoul fixture",
       "ads": "none (no ad platform in the test)"
     },
     "screenshots/06-hourly-expanded.png": {
-      "sha256": "c99374867a80bcf9fe1bc3675711fba8ce44bb6d62218c5986ec7ade39b3d0ec",
+      "sha256": "eecc15e264ea218eede055dd31c3751c9c9b0f7e2adc66cd3c8e2a974f1f7694",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "51be3477b35a16fb20f39f48d7641d7b9f1c8a543015c008e10f69e82a3b34e0",
-      "capture_update": "bottom-menu-recapture",
-      "captured_at": "2026-11-29T20:58:06.660Z",
+      "raw_sha256": "11ac50f055906c0cedcfbba35d849a5810eea7bd78a9770ed0955512386c2b07",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:02:54.224Z",
       "ads": "off"
     },
     "screenshots/07-hourly-past.png": {
-      "sha256": "aab94b6f778f13ef647147bbae90d8e29110cca774c5bb754f0ac28b6a2a308f",
+      "sha256": "4aee3f7a652ba13a74bfdd9675d785331ca21908e7ddbefe0b4b95a63fe9240e",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "8774fadeb7d37f8e264e1458eba43478bf7f64f96ed778105df3a4a8459a1c56",
-      "capture_update": "bottom-menu-recapture",
-      "captured_at": "2026-11-29T20:58:08.167Z",
+      "raw_sha256": "4988961091530d712d2ff59c0ec6b8b4b32237a149cc85cf0dccc5ebc0981f44",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:02:55.845Z",
       "ads": "off"
     },
     "screenshots/08-hourly-future.png": {
-      "sha256": "70ea64047f5a36c724df54031c779ad8e6142fde9dfa01af0eb15af1cb8cbe46",
+      "sha256": "3599d11786230043145d43bb4035189a6c8f4d8fa68140c75ef7a40556d72cf6",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "46805f0387fcc2046562f580da6e47c639ad2f7478453f5e6e43737fbba387aa",
-      "capture_update": "bottom-menu-recapture",
-      "captured_at": "2026-11-29T20:58:09.701Z",
+      "raw_sha256": "f4d54fc07599985a5d4d53432447efab06791bce8f175cc126336f6d0c2a0dda",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:02:57.521Z",
       "ads": "off"
     },
     "screenshots/09-daily.png": {
-      "sha256": "befb52f133fab737d9afce880c43b58124c6e125148620b139dfec3964e57c36",
+      "sha256": "743619d877f0e786dac4777f5658635c9454d5e46ed1c044c8c5817a41a53ae7",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "56bc65e6b8d0ac8df2234f239065d90f5d0d24217ebb7cf46a32d71027224e08",
-      "capture_update": "bottom-menu-recapture",
-      "captured_at": "2026-11-29T20:58:10.622Z",
+      "raw_sha256": "f923900056d4dd29ac8df1e2b72620e256aec4dbd0e2a7f148b3dcbb5aa076cf",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:02:58.559Z",
       "ads": "off"
     },
     "screenshots/10-daily-past.png": {
-      "sha256": "2b810760b901f0718e7f925ab1822abd2b42df9ba693c96ea7fb397762ff2d1c",
+      "sha256": "6f3f370740af52a7d08520e499568ecaf6bb4c6a3d31100e6143d65a237ad630",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "533afa9f19ac59c1e0c5544968069596000333a09d1e0122ecc8d92070383e1f",
-      "capture_update": "bottom-menu-recapture",
-      "captured_at": "2026-11-29T20:58:11.963Z",
+      "raw_sha256": "55d3da0850a4492a0c59b368f11bd1fce10a18ba514b10d1c612df5f2e0daea6",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:03:00.110Z",
       "ads": "off"
     },
     "screenshots/11-daily-future.png": {
-      "sha256": "a921cbd02b264df9b70a8f73176ffcb9320056102daef81ab860fa72214c03fb",
+      "sha256": "16b8a6c3862403d382f1c692e8c7335a1ed7739ed1a3f486c4a9259bfb1611a5",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "f1b033dade15e5234070c27bd04d81620c2b85dbaabf73d514471cce6733e552",
-      "capture_update": "bottom-menu-recapture",
-      "captured_at": "2026-11-29T20:58:13.247Z",
+      "raw_sha256": "3e9c07518eab5e1a101059df7f8dacf0a01567ee569aa074e0f426372ed2cf08",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:03:01.693Z",
       "ads": "off"
     },
     "screenshots/12-air.png": {
-      "sha256": "12264a8b0ab41b14828876febce86297959fe4b3661d007d8ae3378ba430d55f",
+      "sha256": "98badcbb248cbe0cede9310fd25dc947e9a7a4e345974a82cea19146dae11ef9",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "6016333647926865d0cf4072ea129c0f602d2aa77611cbddfcf62afeb56a2011",
-      "capture_update": "bottom-menu-recapture",
-      "captured_at": "2026-11-29T20:58:14.254Z",
+      "raw_sha256": "32bf419df248c5fad93c931ed043f51113c00041cf5b4e0a1864eb92dc082cd9",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:03:02.788Z",
       "ads": "off"
     },
     "screenshots/13-air-pm25.png": {
-      "sha256": "8833c221e120fc5be1c04402f6a8a65e4abac41c27c2420de96e4d80eecf55a6",
+      "sha256": "1c3ad04c2601ba7063e22fb0b21195a3b1cdbd0d683270d4b31645f74044bbf0",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "4dfd54ba2e5d780e88a768132565d5841cb1c2468ffb1510c7aac7e596a400d5",
-      "capture_update": "bottom-menu-recapture",
-      "captured_at": "2026-11-29T20:58:15.146Z",
+      "raw_sha256": "ad692eaf363758e918d7364b57dabe61795f77ef2d37dfd1604df3dd9d4cd299",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:03:03.820Z",
       "ads": "off"
     },
     "screenshots/14-stations.png": {
-      "sha256": "54e6c1b44fdd32aa453dbeea62f656c3cfcfa3814538cdbe74d51b53784bc90e",
+      "sha256": "6eb8d6a4e5ae39417f5f715003d51a3a9c346d0d46003c6838dd478b77ca2c5b",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "7f1580f66eeb59e26b26284c24f505dffb80a0092d477b4da6ce0ef59c186409",
-      "capture_update": "bottom-menu-recapture",
-      "captured_at": "2026-11-29T20:58:15.979Z",
+      "raw_sha256": "e1d206df8fa469e0e9de66ab4b15214c7792b879612e73ac74a8bc4fbe55d940",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:03:04.836Z",
       "ads": "off"
     },
     "screenshots/15-station-selected.png": {
-      "sha256": "e39954b6b78c0a8ba2476da989914ad5c53e192bdc35c5c397b93ab710c92fad",
+      "sha256": "44c1242c21741462686ee31449f415f98f82b0e128d6bb2af57aa8434c446a91",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "5565f03dc351dde7c25b88d374865f068f8029ed5bfa9cc9dba5047c55c115c0",
-      "capture_update": "bottom-menu-recapture",
-      "captured_at": "2026-11-29T20:58:16.824Z",
+      "raw_sha256": "9b9ccbaae3b0ac708211ef3d3c7c31cd9f6da132cec04c3190d39177f76d2274",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:03:05.878Z",
       "ads": "off"
     },
     "screenshots/16-places.png": {
-      "sha256": "935199eb7363511d0d5266216e1d9fb5b4fd5c33865377f4f491ca845e992ffd",
+      "sha256": "399f58695f23a8e0580fa8627fbdc39cc3bc5a2574ca0b27fc32e29245dd1ff7",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "9b533b4aef0a4f6e76aa4ff43c6af6540683eccc03ff2b6215c952f0d155fad2",
-      "capture_update": "bottom-menu-recapture",
-      "captured_at": "2026-11-29T21:00:17.611Z",
+      "raw_sha256": "9bf8a6ef4620319d420641f32a165c52d6257c249b9d44e83036e7a273634fae",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:03:26.431Z",
       "ads": "off"
     },
     "screenshots/17-place-search.png": {
-      "sha256": "f6e7e4dcd8182b1a48e29592f812e86c8fcde1638a930873ab0b361dcd7df503",
+      "sha256": "87abe2b6c559670449992af9a1027c9a6aa788338712fb3e7c3b21c705bee507",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "193595ff4bb4f8a281ba297d1bfb31b228e4da0dd80f42f9f0c59ce005454967",
-      "capture_update": "bottom-menu-recapture",
-      "captured_at": "2026-11-29T21:00:20.322Z",
+      "raw_sha256": "5f7090c30b741adac81a30cbe2ef22ad55100124394eaf75a7a99ff843734b3c",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:03:29.463Z",
       "ads": "off"
     },
     "screenshots/18-busan.png": {
-      "sha256": "4d115c0560bae8e8e26d41a344a5895e8ea7fcc11c31311abad03ba09ca2b497",
+      "sha256": "cf350770d5a6b179bce6235d2ff2c8e6e7a84d387b95266df757abae7ed41241",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "c6a899e44a03a4d55ffc5feb4d821a84ebbde991ba140b6cc5ad01baf73f7031",
-      "capture_update": "bottom-menu-recapture",
-      "captured_at": "2026-11-29T21:00:21.989Z",
+      "raw_sha256": "6b9716e55303d08f5d0486bdc56dc7cf68ae03121a80861febedd2ae3325fd21",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:03:31.474Z",
       "ads": "off"
     },
     "screenshots/19-switch-seoul.png": {
-      "sha256": "30432d02b15417898d8dacd75ffb854a3490c3386566d8f4be56d0b7ec6028dd",
+      "sha256": "958187ce2439d2a91d2aecd2b0456d45278c2b953adbf085c648c9d20ab12728",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "05aad895527094b8ffe0af5705632d0455e45fde6e1946c03113114d0a209979",
-      "capture_update": "bottom-menu-recapture",
-      "captured_at": "2026-11-29T21:00:23.004Z",
+      "raw_sha256": "e773edb120e69a34fe3d2bf36ff8da447330c876412fd9502a00c715e8609787",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:03:32.504Z",
       "ads": "off"
     },
     "screenshots/20-london.png": {
-      "sha256": "8a486439dcdfa5582ab29c6df75034632c9efdd1facd8f0cc3617bc2fdfcffd6",
+      "sha256": "5e06e566e448555d8f5e96c5a37ed93312469418b8f1fcfbf7234ec23c81f885",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "ddf15a5cacc4196fc56208b7b307a87d99b15502d78454f03c615048ed584be1",
-      "capture_update": "bottom-menu-recapture",
-      "captured_at": "2026-11-29T21:00:31.048Z",
+      "raw_sha256": "5353297214b457a29aadb89d7773dd4abeba989aeb6b64b8e04a74f925f1e84d",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:03:41.250Z",
       "ads": "off"
     },
     "screenshots/21-delete-place.png": {
-      "sha256": "682e4dfe783e2d28eed953ae2ad54dde736200af7c692ac55385956cbab2ce9e",
+      "sha256": "e74b96976addc17cb9985a78d27125c220bdaf01e0b11341c16bc1ad2145a1f5",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "c9a5332cd011ec1bd72d71a82e4a7e4033fb9458b64d73cd752116ac35d90405",
-      "capture_update": "bottom-menu-recapture",
-      "captured_at": "2026-11-29T21:00:32.874Z",
+      "raw_sha256": "e555b4d3f595c6baf752d00fa1ef7a33f18fdb4984e51c9f3762593421bdc97e",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:03:43.257Z",
       "ads": "off"
     },
     "screenshots/22-place-deleted.png": {
-      "sha256": "7e9b52eb212677dc93bac8266a64ffa5486baaa69ac83fe08c21dd83ac17fa84",
+      "sha256": "283660c66db204cbcc7e5cb63de7a91d3f4429a92c77bde10e2e793e9e1ee695",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "fc3a48b2176c8cdabfe89276b66e645b984626cdfe4e9202b5c0ea3aaf2b4707",
-      "capture_update": "bottom-menu-recapture",
-      "captured_at": "2026-11-29T21:00:33.777Z",
+      "raw_sha256": "5e6105c8f1005736607130e86f70d75fc7324ceff7f28c83fbbf148bf9296ccf",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:03:44.146Z",
       "ads": "off"
     },
     "screenshots/23a-notification-permission.png": {
@@ -372,231 +372,231 @@
       "retained_from": "ad-free-recapture (2026-11-23)"
     },
     "screenshots/26-menu.png": {
-      "sha256": "687d95bcbafa59c42e0b309ae7a8502b5876fcf108663086fd9e49f2fa0ce9de",
+      "sha256": "9883d150d3a95caec63e164192802248901e287b6d8841e5f8ea93e08e602eb0",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "3a95f028dda4bebbd21c567912212ac194bc03359a59284635c43cfff5de9431",
-      "capture_update": "bottom-menu-recapture",
-      "captured_at": "2026-11-29T21:01:25.013Z",
+      "raw_sha256": "9b303ece341d8d7d9ca088ea4bc182c78d78c842a92191657e116d26b30346c9",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:04:03.453Z",
       "ads": "off"
     },
     "screenshots/27-units.png": {
-      "sha256": "aa3e3064f2fb26277254d0bfc26a34574a6e3eb50c43cf6c18f52d09922027c0",
+      "sha256": "c7c5c4e3d6cd98a366e38e203c0323e3fea44c4d9d06618b499409487a9ef8ce",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "0a963f2cc342589dfbe71d8eb2f40581bb349771a1576ad93566242cf4ec35be",
-      "capture_update": "bottom-menu-recapture",
-      "captured_at": "2026-11-29T21:01:26.379Z",
+      "raw_sha256": "2c059870eb7af0ed809d4c14650c1e649ec184546e0dc4321dd83043e0233e59",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:04:04.881Z",
       "ads": "off"
     },
     "screenshots/28-temperature.png": {
-      "sha256": "2ce27dc836e6877ff8374f993dea3d4e69964d485bdf16ee037ce1e0caf90da3",
+      "sha256": "55a7c5d8415e487eb493ce124e2dadbf61fe0b923ac664faaa43123916fd7312",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "3da1c7f05ecd1792db1161c12ea4f095e23504028682a2f66090fff78f255ebe",
-      "capture_update": "bottom-menu-recapture",
-      "captured_at": "2026-11-29T21:01:27.216Z",
+      "raw_sha256": "dcf995e9609b3743504040eabfa6857e6d2c6752443d94b987d9468882df8134",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:04:05.792Z",
       "ads": "off"
     },
     "screenshots/29-fahrenheit.png": {
-      "sha256": "2d55bc7190b2f118147fbd6be38dbb62b6d119f5ce1579df63fcf1b190b07e7b",
+      "sha256": "55f1a8ea4c641a0b8b59c0aad73a14a2d6443726317cef7df0e7b0350c700add",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "66e8ba330907bdd6d62e113029f62c9ecebf856987cd9e512c89eb795385da28",
-      "capture_update": "bottom-menu-recapture",
-      "captured_at": "2026-11-29T21:01:28.318Z",
+      "raw_sha256": "dc380b464576cbbf12da566840cabb09cc9852bca6bb35e2962167ffe3537fe1",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:04:07.109Z",
       "ads": "off"
     },
     "screenshots/30-startup-page.png": {
-      "sha256": "68db1a59108710f3cb3e031f487043dc0b110fdde3172762babb74c581eeba05",
+      "sha256": "f17131b9f6bc071639350adcd15075d121c70d50a9fa76a10519b8303e67bea0",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "9cb083e14cc79e1efaf3cfa7cb27ceff5fbb110576d9233625151c1c42ff085e",
-      "capture_update": "bottom-menu-recapture",
-      "captured_at": "2026-11-29T21:01:29.720Z",
+      "raw_sha256": "eb672ff8cc0d7e8b3dd49e5fe209a59ea167faa9771b80b024b56514bc5fae57",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:04:08.725Z",
       "ads": "off"
     },
     "screenshots/31-refresh.png": {
-      "sha256": "542b29537ef1ecffccbdb36c132412031ad4115085536b1ad8d5029505e8dfa4",
+      "sha256": "7cdeb548f4f1a318540e9d5678db66ea1d4f1272b16682b304ed4e367b443535",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "1976ad189d6a9744620a4f82397474919f19c8b5b9b2fd8f7a93d2a3d1690891",
-      "capture_update": "bottom-menu-recapture",
-      "captured_at": "2026-11-29T21:01:30.886Z",
+      "raw_sha256": "89814cd6a3d3e854bac04f031483cae2c90c565311c240e5c6df2db5f396d615",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:04:10.034Z",
       "ads": "off"
     },
     "screenshots/32-dark-theme.png": {
-      "sha256": "3128b69af1034c1a14256797e9b998474d208268ee5f834ee1b6ce910f094238",
+      "sha256": "92d86adb548abd6be94a42c39c63b784923af750a30767d09f64d50c2892fc2a",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "a8650f92cbb5f8b0a09420c22c9604c6c037825455aab070876ab8668e245dcb",
-      "capture_update": "bottom-menu-recapture",
-      "captured_at": "2026-11-29T21:01:32.504Z",
+      "raw_sha256": "4cdebd9f0e5500bf2d068ae3831ef2d709ebd26b5fce8cf6293134d08f9f8fa9",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:04:11.854Z",
       "ads": "off"
     },
     "screenshots/33-dark-weather.png": {
-      "sha256": "afd0117448d6bf8701de5558047a4b97d3f439ffb23e761f0d5bbfa4505d7cd7",
+      "sha256": "f21557848409be4ff1400242f266b05bd060dc92ff0db6c852a305dbb036304f",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "bdf876abdc1423ba3a5b40dc150606464cdb4deaa64fca201f3c30d21ef802aa",
-      "capture_update": "bottom-menu-recapture",
-      "captured_at": "2026-11-29T21:01:33.385Z",
+      "raw_sha256": "59c9312aa1392f0e1b4aaa0282c80f05741851b751b990c8da1bc10d66137cfa",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:04:12.755Z",
       "ads": "off"
     },
     "screenshots/34-photo-theme.png": {
-      "sha256": "0e0a9a540dda023f031a2ad0eeea31603f7101b8854bcee8056d93814154d7c6",
+      "sha256": "5b21791cabd7e02090a3958d7c45a4ca3a34a3a2a27771fb906c39fa7dbbb942",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "de91ea2e134bfb2f042adefedfed971df5c160588af00c292db4cd576545c22f",
-      "capture_update": "bottom-menu-recapture",
-      "captured_at": "2026-11-29T21:01:35.852Z",
+      "raw_sha256": "85be22ab9e71067ddd312e73c0575b03baf9ab4173b4d32498b4437fc7c58a27",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:04:15.855Z",
       "ads": "off"
     },
     "screenshots/35-warnings.png": {
-      "sha256": "1b110fc93cd4bba1bab677df6843c7cb4539a0dc93403ff4e5c53e3d68f2872e",
+      "sha256": "868aa41e995ea1418a3b6abd88d061e8a843287a990bcc2bdf391a51f57ae25e",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "a736b7dd6c57d79e91e8519e07d80e6ea3e5e6143c2e2c9aa75793e28a1d7a37",
-      "capture_update": "bottom-menu-recapture",
-      "captured_at": "2026-11-29T21:01:53.751Z",
+      "raw_sha256": "38f1cc895c65dbe6e0b0da398657aa0cac3775747c6c6b8d059934468857f703",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:04:36.838Z",
       "ads": "off"
     },
     "screenshots/36-national-weather.png": {
-      "sha256": "5f5ef81ee701688c4282b3019b965560bb10ddef86fa07b833a9b880c57db22d",
+      "sha256": "c7e88bf3e1694d5e3e1a20f4ff59056364bfaf0bd30bd4e774cb9cb73efa7369",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "d79c5c3152817f3ffa13d320b03b20f376e0c7f0d168422f2a09985a2f94c3fe",
-      "capture_update": "bottom-menu-recapture",
-      "captured_at": "2026-11-29T21:01:58.414Z",
+      "raw_sha256": "e876ca314ff97af015862363670f3eb35b4f3b004ad0914483be4335556bbf72",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:04:42.494Z",
       "ads": "off"
     },
     "screenshots/37-national-wind.png": {
-      "sha256": "a75c2e4186128eadcd2ba0a4881107f198e19a4e4da0d0f7591dfb72107dbb17",
+      "sha256": "c3aacd69280aa17930c433bc737dbd37934e5a249495ae525acb53f140c0c825",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "60193802ff15c9d834431f858e69a3cc9b128142c44d0c9ff18237dffad42028",
-      "capture_update": "bottom-menu-recapture",
-      "captured_at": "2026-11-29T21:01:59.387Z",
+      "raw_sha256": "ae998fe7267394b9155c7f68618cb7979000b8bde6aca6ab56bdba36bf819442",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:04:43.615Z",
       "ads": "off"
     },
     "screenshots/38-national-air.png": {
-      "sha256": "4dc520953ea9aadcd65c7f50219f6be5ba8d6537e758866c79f27865118e3b67",
+      "sha256": "74ed8d82a00fed555954f64ffeb50d5e3b6cfeb7c4e8ab9fd6827d947ed1d9fb",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "024de9027a7a0188ec9aed0c857c7934d8fc9e8c8dbff19a0f6fdf4008bb4b86",
-      "capture_update": "bottom-menu-recapture",
-      "captured_at": "2026-11-29T21:02:01.511Z",
+      "raw_sha256": "8d864e7e7a559ec2300331594aaa7fe01921a2835a2a6e40add9ca8f0d78a364",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:04:45.857Z",
       "ads": "off"
     },
     "screenshots/39-about.png": {
-      "sha256": "51050a0040258d93e390327add79962fcb088296202de6152fba3f1e79457953",
+      "sha256": "96e0fbcedafaffba48aa879bce03b7e1ca3d4b2d02e021500d3ed42464eee963",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "b9df9b36cc547ac1133dbeb8042482c26bd56d74a2498cddc03cbc668536284f",
-      "capture_update": "bottom-menu-recapture",
-      "captured_at": "2026-11-29T21:02:17.811Z",
+      "raw_sha256": "56cfe42913c38882177375d8edab9a4e0952069b2c44064b784cb77d22eb67f0",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:05:06.111Z",
       "ads": "off"
     },
     "screenshots/40-analytics.png": {
-      "sha256": "b894b65a08e6b0393ad64cfa85968ded1ce763171b16b3d58637a169355ee3b8",
+      "sha256": "9026e516ca1182cf1b96ff03afdd18898452ad712a1719a356223f73f3566b9b",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "906175bdfc832cb2f97fd3b241d6461155be16e2e759e1ab4b60de0dfff2a612",
-      "capture_update": "bottom-menu-recapture",
-      "captured_at": "2026-11-29T21:02:19.249Z",
+      "raw_sha256": "00a39ed61c6c29f2164fb745aa52b23eb60dca352290dcb5542062ee77fb02a1",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:05:07.916Z",
       "ads": "off"
     },
     "screenshots/41-ad-privacy.png": {
-      "sha256": "6bec4fc83e779932d287220574e9d0f6fbd90ebe56453af140dbc6389dff162a",
+      "sha256": "da765cf24809883cb9ccfde6eb70256ce457bf3bec73d0e927a6ce20ad3aba63",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "1d562ce741e650d42835c26922c3089434b341dad9361416a8e6e773dbf96abc",
-      "capture_update": "bottom-menu-recapture",
-      "captured_at": "2026-11-29T21:02:20.566Z",
+      "raw_sha256": "f9d0723a5323ac7c913683dbf626d23cadb8510062a6d5c1b76c13283174ce59",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:05:09.589Z",
       "ads": "off"
     },
     "screenshots/42-share-chooser.png": {
-      "sha256": "352ae8778340c0d5b65228796cbf38d03d950feb28203e4fc3c8331318b0ea06",
+      "sha256": "823443f0f472b8a85f4c1fc57d116ecc28d8f78d9077753956f0b98b17b04dc1",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "da9a4d102c9bda1099194b421efdf175bc01df4b047c85dfe1e33d3e27ba9966",
-      "capture_update": "bottom-menu-recapture",
-      "captured_at": "2026-11-29T21:02:23.559Z",
+      "raw_sha256": "fdc09c971986e2443cd8a69efe7825d992f6d31950e030723d9438613886e733",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:05:14.677Z",
       "ads": "off"
     },
     "screenshots/43-exit.png": {
-      "sha256": "e9ade699888c9ed47d5dc40b47e9b490075701c59ca53b7b8f40967e4c4f48d8",
+      "sha256": "b648fc1c819d5c3c007025078780cbfd5a37553af84ffb42b0c97429cd523e30",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "166aeb4591b9b36250e8a6be14bc07a10fcb28b75643506efa6e4e3375065770",
-      "capture_update": "bottom-menu-recapture",
-      "captured_at": "2026-11-29T21:02:25.415Z",
+      "raw_sha256": "58d9a6c77301fc03b73ec1eedc19e3380efbcab796fee81debd21214f3780be9",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:05:16.536Z",
       "ads": "off"
     },
     "screenshots/40a-analytics-opt-in.png": {
-      "sha256": "55a045aa51de57756068963b75d7ab42bdc31a9d991d378a60a86edf489a58de",
+      "sha256": "cfdf49a2fc9479e4e0e6a226c580bd434d0cbc2a89b7cbeca677381bd82b8a87",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "9e3c7452471738beb6cfc50d85445593b411e6f33f8dfa53d4bb2095c3408f49",
-      "capture_update": "bottom-menu-recapture",
-      "captured_at": "2026-11-29T21:02:40.673Z",
+      "raw_sha256": "b30059e76cf422a1a519bdadbf21319720b60c6c115491602ee672b05578bdcd",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:05:36.525Z",
       "ads": "off"
     }
   },
@@ -957,7 +957,7 @@
     "android/app/src/main/java/net/wizardfactory/todayweather/EntryIntents.kt": "bb39c58992bcfc4a0cbdb27677c1aefc6a2995904a1b875d702b242a0af6f14c",
     "android/app/src/main/java/net/wizardfactory/todayweather/HandBack.kt": "31cb04763c9458c28ebcafcc606fa6e466d9a59995c1f3745c45145a578520ff",
     "android/app/src/main/java/net/wizardfactory/todayweather/Handoff.kt": "f8e35d8a5c84329366bda6d92b27df93640527296103a484b05f1fc284b14293",
-    "android/app/src/main/java/net/wizardfactory/todayweather/MainActivity.kt": "c54842f8256258db4c9651e97d8f54d9f8c12ef469c008a3301510be11e0c618",
+    "android/app/src/main/java/net/wizardfactory/todayweather/MainActivity.kt": "9ddd3d6b012b7dba7ef263acab080c13c7ecafadcd359efa76457b0d88dc6533",
     "android/app/src/main/java/net/wizardfactory/todayweather/MessagingService.kt": "1d04d3d25e13d43da725bf43a7cd3d19f754d28c65a2de176b80fb71f555f800",
     "android/app/src/main/java/net/wizardfactory/todayweather/Push.kt": "a91e5a76a6c1303e4a7f63aa6d1cb6435f51ed1044a55015cbc9d22ddbb4ae13",
     "android/app/src/main/java/net/wizardfactory/todayweather/PushTokenWorker.kt": "c20de52940cf8619d1de7e9874d4c2234a206ea95592c94157d75c62222634e3",
@@ -967,11 +967,11 @@
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AdsConsent.kt": "d23b812ec3807e32074d9c8c0801edaa5e0899ef81ad1885998d3e09e2f42cc0",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenResume.kt": "67417ed0059d08ef9a782c6c446001562eda0aacc14e93409d77725870f50e53",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenService.kt": "e05c143761026cc1a39f74fa99d3df8b4a0e2dc1cf5b06042e0e67b45ef61868",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ads/ForecastInterstitial.kt": "166be653ed9c9602129f757597358c1be2f96f666b444f385248c0fd606d27dd",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ads/ForecastInterstitial.kt": "c8de9e66f4c8b4fb1da38ce538f023bca26b442587a7776a67b45a771496c623",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/ForecastVisits.kt": "2a020e0181cd6847cec1f9ae1fee3d81b39930d0054df0cc41d1fd1d23d11041",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/NativeForecastAds.kt": "a8fb16d724f3b5c628a1d7d29782ced05c38e3687885b43efc057c0a3bdd13c3",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/NativeInventory.kt": "846e98c7e28a80d2d82b7f76db49580fb0f4f99a12ad162463432f8cbe7e361e",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ads/TwAds.kt": "eaef8e6daf88e24f4f5d4fea36895571d89cb4d72b9271abcab0e55feefcca66",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ads/TwAds.kt": "3dc302d24da8d2a3cf79f64e97eae465904f60de23e1f8d956b58beb9f4082d6",
     "android/app/src/main/java/net/wizardfactory/todayweather/analytics/Analytics.kt": "a7cf691c7aec7a4de9c9a3995e8980f6a3cfbbc2ae80a377499e1bc0dc39dff8",
     "android/app/src/main/java/net/wizardfactory/todayweather/analytics/AppOpenRemoteConfig.kt": "530f96fdd64d95a64b7be4f406aad34e9c0581f3e5e18b0d6c7d6d93d6bca577",
     "android/app/src/main/java/net/wizardfactory/todayweather/analytics/RemoteBannerConfig.kt": "4708ea0d50f4a2a88bfb1d88072b05f6e68863db712a8203513f3673bc41221e",
@@ -1001,14 +1001,14 @@
     "android/app/src/main/java/net/wizardfactory/todayweather/ui/forecast/WeatherTab.kt": "d5ae14042122c4ae2f24bb66bcaa069889a601d50ea8bc39d88c52f35fb191da",
     "android/app/src/main/java/net/wizardfactory/todayweather/ui/nation/NationLoads.kt": "5ce63801523c5b5277d90aca29278954b4fbf4d8ec984cb109f23b64c66385a3",
     "android/app/src/main/java/net/wizardfactory/todayweather/ui/nation/NationScreens.kt": "41a59fed5751bd7c2843221f71c17c1f17625a0a23545c3016b341190807cb5a",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ui/places/PlacesTab.kt": "2ac77bca03fa01ccd6eef15e75a317f2b285e451661d50127ab2a28b014d73fb",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ui/places/PlacesTab.kt": "4ea32dc2b0fbd56406590e996598eb67a0fb47ba95b7405d96e053323a1849d1",
     "android/app/src/main/java/net/wizardfactory/todayweather/ui/settings/SettingsPages.kt": "ad54ccbc98bcc03b6e270834d500f98deba30967ebc42eca201d197675e61aa1",
     "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/AnalyticsPopup.kt": "0697a795663f328387d019238c25918110f0a98e560409f079946bc64af59761",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt": "07ac86cf9a7203f788f62888f11ee77af9c296f9ece4b87544f6c7e4fcc7c5fb",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt": "f6f1408505a416e00a8b576914e820c8938436a76586e5cab32c124d6c981718",
     "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Glyphs.kt": "75f207c3ff789a9301c303aa7d60e3aa5ea6b4912b1de5e71a9ff7724d09da21",
     "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Popup.kt": "44384acd336dbe4969b382b1a6956ee28ff6617b343bbb99d33603d743603f97",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt": "457dfe64d72273d33d305844f3d4950c1ed1732b23156400ae61676e54f5171b",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/ShellColors.kt": "f84e159625ee1b69a3a020adba80d161048910e182fbfca03154e30ec3af0589",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt": "a31e577925629556160b37ddcff2955fcb410543a9f0c9f682da27f2e4c4fc2e",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/ShellColors.kt": "f1b709235f497ebb355b72eae2c56312cecb0c9d116038b4e6adb3a3ab9652a4",
     "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/SystemBars.kt": "09520a8ccf1aff7b0818ff2daf29d382aedccab7552c91a4f23da4a9cba498d2",
     "android/app/src/main/java/net/wizardfactory/todayweather/ui/start/LocationPopups.kt": "da51561865338e046444e7e441e75de9fa6eb3e7fda8d7f0c18c76ebc1473be5",
     "android/app/src/main/java/net/wizardfactory/todayweather/ui/start/StartBanner.kt": "19a47677d2c9754212e690a45d6a941cd057473499d2c7aa6d75cfd68f63345b",
@@ -1225,6 +1225,7 @@
     "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/settings/SettingLists.kt": "c7f34c0c05b314d4d0d788ab23e1812969982d2fef01b2cbe7b72a474802e618",
     "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/share/ShareMessage.kt": "1e5f895a24cb88744634904ff0166fcd7cfe8db8975bc0ae30d20f5b0bdb2c78",
     "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/AppLanguage.kt": "8eca06cebb743283054e18878409b9f9e7b72675b6de88cb84679a7922c0a721",
+    "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BannerLoads.kt": "37f9931d3fd83b62cd1d89e05bf8b5444011cfe818e010c2880aa114a554b604",
     "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BottomArea.kt": "599a8048b6f2370321335907d017b061591a2c33d518b2b287b43a0b14824051",
     "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/Shell.kt": "17121030c37b58e140837b87e7520f7f38cad87c32e92b91808b1d8a37730a48",
     "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/WeatherPhotos.kt": "e21486816ec6e774c7693d92e85542b398d7769a0f9b6d3c70ed68b5a037d11a",
@@ -1248,8 +1249,8 @@
     "android/tools/emulator/offline.sh": "f73b57b4c98e19f8cf8cd6b8bae4048a4c22f23e45b70446a43c79f444e08bbe",
     "android/tools/manual/capture.sh": "7a718acd8aac75a3d162a2dc4c7f6c1971b853dd6f18d474392b7385d4b599ca"
   },
-  "manual_sha256": "539d9bbb99f533dfbfe4017bd0802a1acfbd00823d23179ee02d971db6affd91",
-  "pdf_sha256": "1b27d8fd37e40004564ea0e874afccb9a38e98e08a1b742421ab079df769eab5",
+  "manual_sha256": "e3dcb0220fafaa1bc42ec380359cb8c640ec2d16e3b101ec4951e1e0cde5cd0e",
+  "pdf_sha256": "39d62be0468c1ff80285526854144f8db1145baeae64d1ca28a8580d9c454ffc",
   "limitations": [
     "API36 emulator captures; not a release APK or physical-device certification",
     "No actual notification delivery, analytics opt-in, or share recipient exercised",
@@ -1311,6 +1312,21 @@
       "date": "2026-11-30 (Asia/Seoul)",
       "base": "origin/feat/3258-android-app-open at 4847632ae (process-level App Open owner) merged into feat/3259-android-bottom-layout",
       "scope": "No screenshot, source text or PDF changed. `sources` rehashed at the merge commit's tree; the merge changed android/app/build.gradle.kts, android/app/src/androidTest/java/net/wizardfactory/todayweather/TestRunner.kt, android/app/src/main/java/net/wizardfactory/todayweather/MainActivity.kt, android/app/src/main/java/net/wizardfactory/todayweather/TodayWeatherApp.kt, android/app/src/main/java/net/wizardfactory/todayweather/ads/AdsConsent.kt, android/app/src/main/java/net/wizardfactory/todayweather/analytics/RemoteBannerConfig.kt, and the new App Open owner files are listed. Those changes concern App Open, consent and Remote Config reading; the manual is captured with ads off (NoAdsPlatform), so App Open never shows and no captured screen depends on them. The capture was not rerun on the merged head. Rehashed again after the merge of 83406f9e7, which changed android/app/src/androidTest/java/net/wizardfactory/todayweather/PullRefreshDeviceTest.kt (a test-only wait for the applied response); the pull-to-refresh capture was not rerun."
+    },
+    {
+      "id": "accent-pill-recapture",
+      "issue": 3259,
+      "review": "CODEX-3266-10, CODEX-3266-11",
+      "date": "2026-11-30 (Asia/Seoul)",
+      "capture_commit": "ec23506bbb579a30248591b8d18aad53bab2264c",
+      "scope": "41 journey screenshots and screenshots/pull-to-refresh.png replaced: the selected tab became a pill filled with the accent, its icon and label in the surface color (WCAG non-text contrast), so every screen with the menu changed. Same sections and method as bottom-menu-recapture; the alarm screens 23a-25 keep their 2026-11-23 capture (those pages cover the menu; the section's permission prompt still did not appear). The captions of steps 5, 10, 13 and 17 describe the pill. `sources` holds the hashes of the capture commit's tree.",
+      "apk_sha256": {
+        "app-debug.apk": "b8f95100c95256fef220b5e49283773fa61eb147ab67acdbd383b9be8bd9fff9",
+        "app-debug-androidTest.apk": "5f7acc352272ae2160f307887444126aa0a46c543cd43ee2498b0b4e1e256509"
+      },
+      "device": "owned API 36 emulator tw_api36_capture, ko-KR, Asia/Seoul, 1080x2400, 420 dpi, font scale 1.0, gesture navigation",
+      "image_processing": "Full frames reduced to 720x1600 using Lanczos and quantized to 256 colors (MEDIANCUT, no dithering).",
+      "pdf": "Rebuilt with the screenshot-manual builder (ReportLab 5.0.1, pypdf 6.21.0, PDFium 5.14.0, Pillow 11.3.0) and the local Arial Unicode TTF; all 46 pages rendered and visually checked."
     }
   ]
 }
