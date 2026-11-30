@@ -46,8 +46,8 @@ The bottom tabs switch between pages. You can set the automatic refresh interval
 under 업데이트 주기 in the menu.
 
 All four tabs use outline icons in a rounded menu above the bottom of the screen
-(#3259). The selected tab is a filled pill, with its icon and label in the
-theme’s accent color, on the pages that show the menu (the start, alarm, settings
+(#3259). The selected tab is a pill filled with the theme’s accent color, with its
+icon and label in the menu’s surface color (white in the light themes), on the pages that show the menu (the start, alarm, settings
 and nationwide pages have none). When the app shows a banner ad, it sits in its
 own strip below the menu; this manual's screens are captured without ads.
 The 45 journey screenshots of this edition are full device frames; the

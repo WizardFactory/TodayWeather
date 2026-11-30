@@ -971,7 +971,7 @@
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/ForecastVisits.kt": "2a020e0181cd6847cec1f9ae1fee3d81b39930d0054df0cc41d1fd1d23d11041",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/NativeForecastAds.kt": "a8fb16d724f3b5c628a1d7d29782ced05c38e3687885b43efc057c0a3bdd13c3",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/NativeInventory.kt": "846e98c7e28a80d2d82b7f76db49580fb0f4f99a12ad162463432f8cbe7e361e",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ads/TwAds.kt": "3dc302d24da8d2a3cf79f64e97eae465904f60de23e1f8d956b58beb9f4082d6",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ads/TwAds.kt": "ca1375f12b691af736c4f85649c183a8beb993a496e5d65b2d223a243ce72c49",
     "android/app/src/main/java/net/wizardfactory/todayweather/analytics/Analytics.kt": "a7cf691c7aec7a4de9c9a3995e8980f6a3cfbbc2ae80a377499e1bc0dc39dff8",
     "android/app/src/main/java/net/wizardfactory/todayweather/analytics/AppOpenRemoteConfig.kt": "530f96fdd64d95a64b7be4f406aad34e9c0581f3e5e18b0d6c7d6d93d6bca577",
     "android/app/src/main/java/net/wizardfactory/todayweather/analytics/RemoteBannerConfig.kt": "4708ea0d50f4a2a88bfb1d88072b05f6e68863db712a8203513f3673bc41221e",
@@ -1327,6 +1327,13 @@
       "device": "owned API 36 emulator tw_api36_capture, ko-KR, Asia/Seoul, 1080x2400, 420 dpi, font scale 1.0, gesture navigation",
       "image_processing": "Full frames reduced to 720x1600 using Lanczos and quantized to 256 colors (MEDIANCUT, no dithering).",
       "pdf": "Rebuilt with the screenshot-manual builder (ReportLab 5.0.1, pypdf 6.21.0, PDFium 5.14.0, Pillow 11.3.0) and the local Arial Unicode TTF; all 46 pages rendered and visually checked."
+    },
+    {
+      "id": "usable-strip-rehash",
+      "issue": 3259,
+      "review": "CODEX-3266-13, CODEX-3266-14",
+      "date": "2026-11-30 (Asia/Seoul)",
+      "scope": "No screenshot, source text or PDF changed. `sources` rehashed after android/app/src/main/java/net/wizardfactory/todayweather/ads/TwAds.kt changed (which banner requests run and when the banner shows); the manual is captured with ads off (NoAdsPlatform), so no captured screen depends on it. The capture was not rerun."
     }
   ]
 }

@@ -360,6 +360,16 @@ collection are verified; iOS experimentation follows the Android pilot.
 No production experiment has been activated. Real revenue/export table checks require actual
 eligible traffic after app linkage and release.
 
+**`ad_policy_exposure` differs by build (#3259).** [`client/analytics/banner-experiment.json`](../../client/analytics/banner-experiment.json)
+uses it as the activation event as the Cordova app and the native Android builds before #3259 log it: once per app open,
+when the anchored banner has loaded while the policy applies, which happens during `tw_banner_delay_seconds` because those
+builds preload the banner. Native Android builds with #3259 request the banner only into its reserved strip after the
+delay, so the event is logged once the delay has ended and that load has succeeded. A user who leaves before the delay
+ends (30 s in the `delay30` variant), or whose banner gets no fill, is not activated in those builds, while the same user
+is activated in the `baseline` (0 s) variant as soon as a banner loads. Compare variants within one build range, or use
+assignment rather than activation for builds with #3259; do not pool activation counts across the two definitions. The
+JSON file is unchanged (`client/` stays as released).
+
 Official sources: [Analytics collection settings](https://firebase.google.com/docs/analytics/configure-data-collection),
 [Remote Config A/B setup](https://firebase.google.com/docs/ab-testing/abtest-config),
 [GA4 export schema](https://support.google.com/analytics/answer/7029846),
