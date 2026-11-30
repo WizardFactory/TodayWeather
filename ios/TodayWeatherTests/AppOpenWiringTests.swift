@@ -227,7 +227,7 @@ extension HostedShellTests {
         }
 
         @Test("E-10, CODEX-3267-32: a banner click through the banner's delegate, then the banner destroyed: only the first return is a hand-off")
-        func aBannerClickReachesTheEntries() {
+        func aBannerClickReachesTheEntries() throws {
             var mark: String?
             let entries = AppOpenEntries(loadMark: { mark }, saveMark: { mark = $0 })
             _ = entries.activated()
@@ -236,7 +236,10 @@ extension HostedShellTests {
             // A banner view that is never loaded: no SDK request.
             let view = BannerView()
             banner.adopt(view)
-            banner.bannerViewDidRecordClick(view)
+            // CODEX-3267-35: the SDK reaches the banner through the view's delegate, as it does in the app.
+            let delegate = try #require(view.delegate)
+            #expect(delegate === banner, "the adopter is the view's registered delegate")
+            delegate.bannerViewDidRecordClick?(view)
             banner.destroy()
             entries.appEnteredBackground()
             #expect(entries.activated()?.handoff == true, "the click's return")

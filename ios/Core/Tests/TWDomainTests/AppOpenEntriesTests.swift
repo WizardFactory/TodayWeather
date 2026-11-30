@@ -280,6 +280,20 @@ struct AppOpenEntriesTests {
         #expect(f.leaveAndReturn()?.handoff == false)
     }
 
+    @Test("E-9, CODEX-3267-34: a sheet reported after the background keeps counting after the return until it ends")
+    func e9SheetAfterBackground() {
+        let f = Fixture()
+        _ = f.entries.activated()
+        f.entries.appEnteredBackground()
+        let sheet = f.entries.begin(.sheet)
+        #expect(f.entries.activated()?.handoff == true)
+        // The app leaves again with the sheet still showing; it closes while the app is in the background.
+        f.entries.appEnteredBackground()
+        f.entries.ended(sheet)
+        #expect(f.entries.activated()?.handoff == true, "the sheet was showing at that background")
+        #expect(f.leaveAndReturn()?.handoff == false, "ended: the next return is ordinary")
+    }
+
     @Test("E-2: a fresh launch with no snapshot is ordinary") func e2Fresh() {
         let f = Fixture()
         #expect(f.entries.activated()?.handoff == false)

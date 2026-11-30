@@ -60,21 +60,23 @@ public final class AppOpenEntries {
     private struct Operation {
         let kind: HandoffKind
         var failed = false
+        /// A sheet reported closed (`ended`).
+        var ended = false
     }
 
     private let loadMark: () -> String?
     private let saveMark: (String?) -> Void
-    private var inForeground = false
-    /// Where a reported operation goes: the live list while the app is in the foreground, else the open snapshot.
+    /// Where a reported operation goes: the live list while the app is in the foreground, else the open snapshot. The
+    /// one record of whether the app is in the foreground (CODEX-3267-36).
     private enum Phase { case collectingLive, snapshotOpen }
     private var phase = Phase.snapshotOpen
     private var firstEntry = true
     private var previousLoaded = false
     private var route = EntryRoute.launcher
-    /// Operations started since the last background (and sheets still showing).
+    /// Operations reported while the app is in the foreground (and sheets still showing since an earlier return).
     private var live: [UUID: Operation] = [:]
-    /// The operations alive when the app went to the background, until an entry consumes them: whether each failed.
-    private var snapshot: [UUID: Bool] = [:]
+    /// The operations alive at the background or reported since, until an entry consumes them, with their kind.
+    private var snapshot: [UUID: Operation] = [:]
     /// The click-through mark while it waits for the next background.
     private var clickOperation: UUID?
 
@@ -87,31 +89,33 @@ public final class AppOpenEntries {
     /// Every scene is in the background: the operations alive now join the snapshot, persisted.
     public func appEnteredBackground() {
         loadPrevious()
-        inForeground = false
         phase = .snapshotOpen
         route = .launcher
-        for (id, operation) in live where !operation.failed { snapshot[id] = false }
-        // Opens are spent by the background; sheets still showing keep counting.
-        live = live.filter { $0.value.kind == .sheet && !$0.value.failed }
+        // Everything alive moves into the snapshot; a sheet still showing returns to the live list at the entry.
+        for (id, operation) in live where !operation.failed { snapshot[id] = operation }
+        live = [:]
         persist()
     }
 
     /// The entry comes from a widget, a notification or a link (E-8); a route while the app is in the foreground is no
     /// entry's.
     public func routed(_ route: EntryRoute) {
-        guard !inForeground, route != .launcher else { return }
+        guard phase == .snapshotOpen, route != .launcher else { return }
         self.route = route
     }
 
     /// A scene became foreground-active: the entry, once per transition, or nil. It never clears an operation.
     public func activated() -> Entry? {
-        guard !inForeground else { return nil }
+        guard phase == .snapshotOpen else { return nil }
         loadPrevious()
-        inForeground = true
         phase = .collectingLive
         let cold = firstEntry
         firstEntry = false
-        let handoff = snapshot.values.contains(false)
+        let handoff = snapshot.values.contains { !$0.failed }
+        // A sheet that has not ended keeps counting until it ends (CODEX-3267-34).
+        for (id, operation) in snapshot where operation.kind == .sheet && !operation.ended && !operation.failed {
+            live[id] = Operation(kind: .sheet)
+        }
         snapshot = [:]
         persist()
         return Entry(handoff: handoff, cold: cold, route: route)
@@ -126,7 +130,7 @@ public final class AppOpenEntries {
             live[id] = Operation(kind: kind)
         case .snapshotOpen:
             loadPrevious()
-            snapshot[id] = false
+            snapshot[id] = Operation(kind: kind)
             persist()
         }
         return id
@@ -135,7 +139,7 @@ public final class AppOpenEntries {
     /// An ad was clicked through: the next return of the app (after a background, also in a new process) is a hand-off
     /// return. More clicks before it add nothing.
     public func clickedThrough() {
-        if let click = clickOperation, live[click] != nil || snapshot[click] == false { return }
+        if let click = clickOperation, live[click] != nil || snapshot[click]?.failed == false { return }
         clickOperation = begin(.open)
     }
 
@@ -146,7 +150,7 @@ public final class AppOpenEntries {
     public func failed(_ id: UUID) {
         live[id]?.failed = true
         if snapshot[id] != nil {
-            snapshot[id] = true
+            snapshot[id]?.failed = true
             persist()
         }
     }
@@ -156,6 +160,7 @@ public final class AppOpenEntries {
     /// background stays in that snapshot.
     public func ended(_ id: UUID) {
         live[id] = nil
+        snapshot[id]?.ended = true
     }
 
     /// The snapshot a process persisted before it ended, once, before this process's first background or entry: its
@@ -164,12 +169,13 @@ public final class AppOpenEntries {
         guard !previousLoaded else { return }
         previousLoaded = true
         guard let stored = loadMark(), !stored.isEmpty else { return }
-        for text in stored.split(separator: ",") { snapshot[UUID(uuidString: String(text)) ?? UUID()] = false }
+        // The previous process's operations: no sheet of it is still showing.
+        for text in stored.split(separator: ",") { snapshot[UUID(uuidString: String(text)) ?? UUID()] = Operation(kind: .open) }
     }
 
     /// The persisted snapshot: the operations that have not failed, or nil.
     private func persist() {
-        let alive = snapshot.filter { !$0.value }.keys.map(\.uuidString).sorted()
+        let alive = snapshot.filter { !$0.value.failed }.keys.map(\.uuidString).sorted()
         saveMark(alive.isEmpty ? nil : alive.joined(separator: ","))
     }
 }
