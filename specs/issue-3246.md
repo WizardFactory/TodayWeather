@@ -64,7 +64,7 @@ An opportunity is one app entry. The client evaluates it once, then shows the ad
 | E-6 | Return from the App Open ad or any other full-screen ad | No |
 | E-7 | First-use setup not completed (start page, onboarding) | No |
 | E-8 | Entry from a widget, notification or deep link, cold or warm, whose route is known within the settle period after activation (iOS: 500 ms; Android: before the activity resumes) | No. A route that arrives after the settle period is treated as an ordinary entry: an accepted, documented limit, measured on a real device in O4 |
-| E-9 | Return from a hand-off the app started: system settings, store page, mail, browser, share sheet, privacy form | No |
+| E-9 | Return from a hand-off the app started: system settings, store page, mail, browser, share sheet, privacy form. App-level: the next return of the app, from any window or scene, while a hand-off that was pending, launched or showing when the app went to the background has not reported failure (also after the process ended) | No |
 | E-10 | Return from an ad click-through (banner or App Open) | No |
 | E-11 | Two foreground signals for one transition (duplicate callbacks, two scenes) | One opportunity |
 
