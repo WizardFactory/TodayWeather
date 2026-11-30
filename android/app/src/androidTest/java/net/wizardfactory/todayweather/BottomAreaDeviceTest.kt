@@ -80,11 +80,17 @@ class BottomAreaDeviceTest {
             rule.waitUntil(10_000) { rule.activity.resources.configuration.fontScale == font.toFloat() }
         }
         val nav = arg("nav")
-        if (nav != null && Build.VERSION.SDK_INT >= 29) {
-            val current = Regex("\\[x] com\\.android\\.internal\\.systemui\\.navbar\\.(\\w+)").find(shell("cmd overlay list android"))?.groupValues?.get(1)
-            if (current != null) restore += "cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.$current"
-            shell("cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.$nav")
-            Thread.sleep(1_500)
+        if (Build.VERSION.SDK_INT >= 29) {
+            // CODEX-3266-15: the mode asked for is the one in effect, by the overlay and by the window's inset.
+            val current = activeNav()
+            if (nav != null && nav != current) {
+                if (current != null) restore += "cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.$current"
+                shell("cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.$nav")
+            }
+            if (nav != null) rule.waitUntil(15_000) { activeNav() == nav && navInsetMatches(nav) }
+        } else {
+            // API 24 to 28 have three-button navigation only; the runner's nav argument cannot change it.
+            rule.waitUntil(5_000) { navInsetMatches("threebutton") }
         }
         if (arg("rotation") == "90") {
             instrumentation.uiAutomation.setRotation(UiAutomation.ROTATION_FREEZE_90)
@@ -96,6 +102,20 @@ class BottomAreaDeviceTest {
             rule.activity.window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         }
         rule.waitForIdle()
+    }
+
+    /** The navigation-bar overlay in effect (API 29+): gestural, threebutton or twobutton. */
+    private fun activeNav(): String? =
+        Regex("\\[x] com\\.android\\.internal\\.systemui\\.navbar\\.(\\w+)").find(shell("cmd overlay list android"))?.groupValues?.get(1)
+
+    /** The window's bottom navigation inset fits [nav] in portrait: the gesture handle's strip under 40 dp, buttons 40 dp or more. */
+    private fun navInsetMatches(nav: String): Boolean {
+        var bottom = 0f
+        rule.runOnUiThread {
+            val px = ViewCompat.getRootWindowInsets(rule.activity.window.decorView)?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
+            bottom = px / rule.activity.resources.displayMetrics.density
+        }
+        return if (nav == "gestural") bottom in 1f..39f else bottom >= 40f
     }
 
     @After fun stop() {
@@ -213,6 +233,9 @@ class BottomAreaDeviceTest {
         quiet()
         assertTrue("searching with the keyboard up: the strip is released", !walk.stripShown())
         val keyboardTop = rule.onRoot().getBoundsInRoot().bottom - (imeBottom() / rule.density.density).dp
+        // CODEX-3266-16: the page ends at the keyboard's top, neither under it nor short of it.
+        val page = shown(ShellTags.page(Tab.LOCATIONS))
+        assertTrue("the page ends at the keyboard's top (page ${page.bottom}, keyboard $keyboardTop)", near(page.bottom, keyboardTop))
         val field = shown(PlacesTags.INPUT)
         assertTrue("the search field shows above the keyboard ($field, keyboard at $keyboardTop)", field.bottom <= keyboardTop && near(field.bottom, bounds(PlacesTags.INPUT).bottom))
         // The last result row loaded now (more towns load as the list scrolls, so the divider keeps moving down).
