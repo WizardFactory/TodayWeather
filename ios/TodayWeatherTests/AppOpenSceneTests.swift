@@ -86,12 +86,13 @@ extension HostedShellTests {
             var events: [String] = []
             let reader = AppOpenRemoteConfig()
             let service = AppOpenService(
-                request: { loaded, _ in loaded(ad) }, allowance: file.allowance(), entries: AppOpenEntries(clock: { 0 }),
+                request: { wanted, loaded, _ in if wanted() { loaded(ad) } }, allowance: file.allowance(),
+                entries: AppOpenEntries(clock: { 0 }),
                 config: reader, canRequestAds: { true }, unitUsable: true, today: { 20_261_130 }, clock: { 0 }, draw: { 0 },
                 track: { name, params in
                     if name == "ad_lifecycle", case .text(let action)? = params["action"] { events.append(action) }
                 }, setupDone: { true }, weatherSettledNow: { false },
-                later: { action in DispatchQueue.main.async { MainActor.assumeIsolated { action() } } })
+                scheduler: MainClock())
             let presenter = ScenePresenter(token: "hosted-scene") { [weak host = hosted.host] in host }
             reader.activated(["tw_app_open_enabled": "true", "tw_app_open_chance": "100", "tw_app_open_daily_cap": "1"])
             service.sdkReady()
@@ -116,6 +117,28 @@ extension HostedShellTests {
             service.activated(presenter)
             try await Task.sleep(for: .milliseconds(100))
             #expect(hosted.host.presentedViewController == nil)
+        }
+
+        @Test("CODEX-3267-1: Google's adapter starts no SDK request unless the owner still wants the load right then")
+        func theAdapterAsksRightBeforeTheSdkCall() async throws {
+            var requests = 0, loads = 0
+            var failures: [Int] = []
+            for wanted in [false, true] {
+                let request = GoogleAppOpenCreative.request(unitID: AdsSettings.testAppOpenUnit, makeRequest: {
+                    requests += 1
+                    return Request()
+                }, load: { _, _ in
+                    loads += 1
+                    throw NSError(domain: "test", code: 3)
+                })
+                var asked = 0
+                request({ asked += 1; return wanted }, { _ in Issue.record("no ad loads here") }, { failures.append($0) })
+                #expect(asked == 0 && loads == 0, "the SDK call waits for its task")
+                for _ in 0..<50 where asked == 0 || (wanted && failures.isEmpty) { try await Task.sleep(for: .milliseconds(20)) }
+                #expect(asked == 1)
+            }
+            #expect(requests == 1 && loads == 1, "only the wanted load built a request and called the SDK")
+            #expect(failures == [3])
         }
 
         @Test("E-8: a widget link routes as a widget, other entry links as deep links")

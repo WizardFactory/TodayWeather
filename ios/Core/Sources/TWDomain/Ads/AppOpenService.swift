@@ -28,12 +28,19 @@ public protocol AppOpenPresenter: AnyObject {
 /// (`privacyFormChanged`), and the latest activation's all-ads value and App Open values. A change of any of them only
 /// asks the coordinator to read them again (`refresh`).
 ///
-/// An opportunity belongs to the presenter that took its entry. Its evaluation waits one main-actor turn (`defer`), so a
-/// route UIKit delivers right after the activation (a notification response) still skips it (E-8); it ends when that
-/// presenter leaves the foreground before it was evaluated. Other scenes activating meanwhile do not take it (E-5,
-/// E-11): on iPad several scenes are foreground-active together.
+/// An opportunity belongs to the presenter that took its entry and is decided by the state at the entry: a return from
+/// the background with no loaded ad is over, even when a load completes before it is evaluated (AO-4, CODEX-3267-2).
+/// Its evaluation waits `routeSettleMs` after the activation, because UIKit can deliver the entry's route (a notification
+/// response, a URL, a user activity) after it: a route within that period makes it a route entry (E-8, CODEX-3267-4).
+/// A deliberate interaction within it ends it, as it ends a cold launch's window (CODEX-3267-3), and so does its scene
+/// leaving the foreground. Other scenes activating meanwhile do not take it (E-5, E-11): on iPad several scenes are
+/// foreground-active together.
 @MainActor
 public final class AppOpenService {
+    /// How long after an activation a route can still arrive and make the entry a route entry (E-8); the evaluation
+    /// waits this long.
+    public static let routeSettleMs: Int64 = 500
+
     public let entries: AppOpenEntries
     public let config: AppOpenRemoteConfig
     public let ads: AppOpenAds
@@ -43,44 +50,50 @@ public final class AppOpenService {
     /// App-level side: the presentation ended; `failed` before an impression.
     public var onEnded: @MainActor (Bool) -> Void = { _ in }
 
+    /// An entry waiting for its evaluation: its scene, what it is, and whether an ad was loaded at the entry.
+    private struct Waiting {
+        let token: String
+        let entry: AppOpenEntries.Entry
+        let hadAd: Bool
+        let timer: any AdsTimer
+    }
+
     private let canRequestAds: @MainActor () -> Bool
     private let unitUsable: Bool
     private let otherFullScreen: @MainActor () -> Bool
     private let setupDone: @MainActor () -> Bool?
-    private let later: @MainActor (@escaping @MainActor () -> Void) -> Void
+    private let scheduler: any AdsClock
     private var sdkStarted = false
     private var privacyForms = 0
     /// Registered presenters, most recently activated last.
     private var presenters: [any AppOpenPresenter] = []
-    /// The token of the scene that was foreground-active last, for the hand-off mark when the app leaves.
+    /// The token of the scene that was foreground-active last: the hand-off mark's scene when its operation named none.
     private var lastToken: String?
     /// The token of the presenter whose entry opened the current opportunity.
     private var opportunityToken: String?
-    /// An entry waiting for its evaluation (one main-actor turn).
-    private var deferred: (token: String, entry: AppOpenEntries.Entry)?
+    private var waiting: Waiting?
     /// The token of the presenter a presentation started from, until its end is delivered.
     private var presentedToken: String?
     /// Presentation ends not yet delivered, per token: whether each failed. The token's presenter left the foreground
     /// before its presentation ended; it hears the end once when a presenter with that token registers.
     private var undeliveredEnds: [String: Bool] = [:]
 
-    /// `later` runs its action on a later main-actor turn (the app: the main queue). `otherFullScreen`: another
-    /// full-screen ad (the forecast interstitial) is presented. `setupDone`: first-use setup has finished; nil while the
-    /// state is not read yet.
+    /// `scheduler` runs the evaluation `routeSettleMs` after an activation (the app: `MainClock`). `otherFullScreen`:
+    /// another full-screen ad (the forecast interstitial) is presented. `setupDone`: first-use setup has finished (the
+    /// start gate passed); nil while the state is not read yet.
     public init(request: @escaping AppOpenRequest, allowance: DailyAllowance, entries: AppOpenEntries, config: AppOpenRemoteConfig,
                 canRequestAds: @escaping @MainActor () -> Bool, unitUsable: Bool, today: @escaping @MainActor () -> Int,
                 clock: @escaping @MainActor () -> Int64, draw: @escaping @MainActor () -> Int,
                 track: @escaping @MainActor (String, [String: AnalyticsValue]) -> Void,
                 setupDone: @escaping @MainActor () -> Bool?, weatherSettledNow: @escaping @MainActor () -> Bool,
-                otherFullScreen: @escaping @MainActor () -> Bool = { false },
-                later: @escaping @MainActor (@escaping @MainActor () -> Void) -> Void) {
+                otherFullScreen: @escaping @MainActor () -> Bool = { false }, scheduler: any AdsClock) {
         self.entries = entries
         self.config = config
         self.canRequestAds = canRequestAds
         self.unitUsable = unitUsable
         self.otherFullScreen = otherFullScreen
         self.setupDone = setupDone
-        self.later = later
+        self.scheduler = scheduler
         var gate: @MainActor () -> AppOpenSettings? = { nil }
         ads = AppOpenAds(request: request, gate: { gate() }, allowance: allowance, today: today, clock: clock, draw: draw,
                          track: track, setupDone: { setupDone() == true }, weatherSettledNow: weatherSettledNow)
@@ -88,8 +101,11 @@ public final class AppOpenService {
         config.onChange = { [weak self] in self?.refresh() }
         ads.onPresenting = { [weak self] in self?.presentationStarted() }
         ads.onEnded = { [weak self] failed in self?.presentationEnded(failed: failed) }
-        // E-10: the return from the advertiser is no entry.
-        ads.onClickedThrough = { [weak self] in self?.entries.expectReturn() }
+        // E-10: the return from the advertiser is no entry; the presenting scene left.
+        ads.onClickedThrough = { [weak self] in
+            guard let self else { return }
+            self.entries.expectReturn(session: self.presentedToken ?? self.opportunityToken)
+        }
     }
 
     /// The registered presenters' tokens, in activation order.
@@ -98,6 +114,8 @@ public final class AppOpenService {
     public var pendingEndTokens: Set<String> { Set(undeliveredEnds.keys) }
     /// A presentation is in progress.
     public var presenting: Bool { ads.presenting }
+    /// An entry waits for its evaluation (within `routeSettleMs` of its activation).
+    public var entryWaiting: Bool { waiting != nil }
 
     /// The gates now, in order; nil when one is closed.
     public func gate() -> AppOpenSettings? {
@@ -137,13 +155,13 @@ public final class AppOpenService {
     }
 
     /// `presenter` resigned active: it presents no more, and the owner no longer holds it. An opportunity it took and
-    /// that is not evaluated yet ends.
+    /// that is not evaluated yet ends, as does a cold window waiting for a load.
     public func detach(_ presenter: any AppOpenPresenter) {
         guard presenters.contains(where: { $0 === presenter }) else { return }
         presenters.removeAll { $0 === presenter }
         guard presenter.token == opportunityToken else { return }
         ads.attach(nil)
-        if deferred?.token == presenter.token { deferred = nil }
+        if waiting?.token == presenter.token { endWaiting() }
         ads.endColdWindow()
     }
 
@@ -152,44 +170,59 @@ public final class AppOpenService {
         entries.appEnteredBackground(session: lastToken)
     }
 
-    /// The entry comes from a widget, a notification or a link (E-8): an entry not evaluated yet is skipped, and a cold
-    /// window still waiting for a load ends.
+    /// The entry comes from a widget, a notification, a link, a URL, a user activity or a shortcut (E-8): an entry still
+    /// within its settle period is a route entry, and a cold window still waiting for a load ends. A decision already made
+    /// stands.
     public func routed(_ route: EntryRoute) {
         guard route != .launcher else { return }
         entries.routed(route)
-        if var waiting = deferred {
-            waiting.entry.route = route
-            deferred = waiting
-        }
+        endWaiting()
         if ads.coldWindowOpen { ads.endColdWindow() }
     }
 
-    /// `presenter`'s scene became foreground-active: it registers, and an app-level entry it took is evaluated on the
-    /// next main-actor turn.
+    /// `presenter`'s scene became foreground-active: it registers, and an app-level entry it took is evaluated
+    /// `routeSettleMs` later.
     public func activated(_ presenter: any AppOpenPresenter) {
         attach(presenter)
         guard let entry = entries.activated(session: presenter.token) else { return }
+        endWaiting()
         opportunityToken = presenter.token
         ads.attach(host(presenter))
-        deferred = (presenter.token, entry)
-        later { [weak self] in self?.evaluateDeferred() }
+        let timer = scheduler.after(Self.routeSettleMs) { [weak self] in self?.settled() }
+        waiting = Waiting(token: presenter.token, entry: entry, hadAd: ads.hasFreshAd, timer: timer)
     }
 
-    private func evaluateDeferred() {
-        guard let waiting = deferred else { return }
-        deferred = nil
-        let (token, entry) = (waiting.token, waiting.entry)
-        guard presenters.contains(where: { $0.token == token }) else { return ads.entry(opportunity: false, cold: entry.cold) }
-        let signal = EntrySignal(transition: true, fromAd: ads.presenting || otherFullScreen(), handoff: entry.handoff,
-                                 route: entry.route, setupDone: setupDone())
-        ads.entry(opportunity: AppOpenEntrySignals.isOpportunity(signal), cold: entry.cold)
+    /// The settle period passed: the entry is classified and evaluated.
+    private func settled() {
+        guard let entry = waiting else { return }
+        waiting = nil
+        guard presenters.contains(where: { $0.token == entry.token }) else {
+            return ads.entry(opportunity: false, cold: entry.entry.cold)
+        }
+        let signal = EntrySignal(transition: true, fromAd: ads.presenting || otherFullScreen(), handoff: entry.entry.handoff,
+                                 route: entry.entry.route, setupDone: setupDone())
+        // A return is decided by the inventory at the entry (AO-4): a load that completed since serves a later one.
+        let opportunity = AppOpenEntrySignals.isOpportunity(signal) && (entry.entry.cold || entry.hadAd)
+        ads.entry(opportunity: opportunity, cold: entry.entry.cold)
+    }
+
+    /// The waiting entry ends without a presentation (a route, an interaction, its scene left).
+    private func endWaiting() {
+        guard let entry = waiting else { return }
+        waiting = nil
+        entry.timer.cancel()
+        ads.entry(opportunity: false, cold: entry.entry.cold)
     }
 
     /// The selected place's first weather load settled, held or failed (AO-6 … AO-6b).
     public func weatherSettled() { ads.weatherSettled() }
 
-    /// A deliberate interaction (a touch, a scroll, a tab change): a cold launch's window ends.
-    public func interacted() { ads.endColdWindow() }
+    /// A deliberate interaction (a touch, a key press, a scroll, a tab change): an entry waiting for its evaluation and a
+    /// cold launch's window end (PR-1, PR-2).
+    public func interacted() {
+        endWaiting()
+        ads.endColdWindow()
+    }
 
     private func host(_ presenter: any AppOpenPresenter) -> AppOpenHost {
         { [weak presenter] ad, events in

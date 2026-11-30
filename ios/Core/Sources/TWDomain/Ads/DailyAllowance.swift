@@ -11,12 +11,13 @@ public struct AllowanceDay: Equatable, Codable, Sendable {
     }
 }
 
-/// One reservation: its date, and whether its first impression callback or its refund has been handled.
+/// One reservation: its date, and whether its first impression callback or its refund call has come (the work each
+/// owes the record is done, or kept and retried, by `DailyAllowance`).
 @MainActor
 public final class AllowanceCharge {
     public let date: Int
-    fileprivate var impressed = false
-    fileprivate var refunded = false
+    fileprivate var impressionCalled = false
+    fileprivate var refundCalled = false
 
     fileprivate init(date: Int) { self.date = date }
 }
@@ -30,8 +31,12 @@ public final class AllowanceCharge {
 /// `load` reads the record (nil: none, a fresh install; a throw: unreadable); `save` writes it (nil removes it) and
 /// answers whether it reached the disk. A reservation whose write fails puts the previous record back, and every write
 /// that failed (that restoration, a refund, a later impression date) stays pending: it counts in this process and is
-/// written again before any other read of the record (CODEX-3265-5, -16). An unreadable record fails closed for the day
-/// it is read on: that day is recorded as spent, so the next local day starts at 0.
+/// written again before any other read of the record (CODEX-3265-5, -16).
+///
+/// An unreadable record blocks every opportunity while it stays unreadable and is never overwritten: its date is
+/// unknown, so writing another one could reopen a spent day after a clock change (AL-4a, CODEX-3267-7). An impression's
+/// later date or a refund that arrives while the record cannot be read is owed: it is applied, in order, at the first
+/// read that succeeds, before anything else reads the record (CODEX-3267-6).
 ///
 /// One instance owns the record of an installation (`Monetization`'s App Open owner), so a pending write is never
 /// retried over a newer record written by another one (CODEX-3265-15).
@@ -40,9 +45,16 @@ public final class DailyAllowance {
     /// A record whose write failed: `day`, or none (nil) for a restored fresh install.
     private struct Unwritten { let day: AllowanceDay? }
 
+    /// Work a callback owes the record.
+    private enum Owed {
+        case impression(AllowanceCharge, date: Int)
+        case refund(AllowanceCharge)
+    }
+
     private let load: () throws -> AllowanceDay?
     private let save: (AllowanceDay?) -> Bool
     private var pending: Unwritten?
+    private var owed: [Owed] = []
 
     public init(load: @escaping () throws -> AllowanceDay?, save: @escaping (AllowanceDay?) -> Bool) {
         self.load = load
@@ -62,13 +74,35 @@ public final class DailyAllowance {
         case unreadable
     }
 
-    /// The record: the pending write, tried again now, or the stored one.
+    /// The record: the pending write, tried again now, or the stored one; then the owed work applied to it.
     private func current() -> Record {
+        var record: AllowanceDay?
         if let unwritten = pending {
             if save(unwritten.day) { pending = nil }
-            return .day(unwritten.day)
+            record = unwritten.day
+        } else {
+            do { record = try load() } catch { return .unreadable }
         }
-        do { return .day(try load()) } catch { return .unreadable }
+        while !owed.isEmpty {
+            if let next = Self.apply(owed.removeFirst(), to: record) {
+                write(next)
+                record = next
+            }
+        }
+        return .day(record)
+    }
+
+    /// The record after `work`, or nil when it changes nothing.
+    private static func apply(_ work: Owed, to record: AllowanceDay?) -> AllowanceDay? {
+        switch work {
+        case .impression(_, let date):
+            // A date later than the stored one (or none stored) is charged too (AL-4d); an earlier or equal one is not.
+            guard record.map({ date > $0.date }) ?? true else { return nil }
+            return AllowanceDay(date: date, count: 1)
+        case .refund(let charge):
+            guard let stored = record, stored.date == charge.date, stored.count > 0 else { return nil }
+            return AllowanceDay(date: stored.date, count: stored.count - 1)
+        }
     }
 
     /// Writes `day` now, or keeps it pending when the write fails.
@@ -79,13 +113,8 @@ public final class DailyAllowance {
     /// The count charged on `date`, or nil when `date` is earlier than the stored date or the record is unreadable (the
     /// opportunity is skipped).
     public func charged(_ date: Int) -> Int64? {
-        switch current() {
-        case .day(let record): return Self.charged(record, date)
-        case .unreadable:
-            // Fail closed for this day, and give the next one its own count.
-            write(AllowanceDay(date: date, count: .max))
-            return nil
-        }
+        guard case .day(let record) = current() else { return nil }
+        return Self.charged(record, date)
     }
 
     private static func charged(_ record: AllowanceDay?, _ date: Int) -> Int64? {
@@ -101,15 +130,10 @@ public final class DailyAllowance {
     }
 
     /// Charges `date` before the SDK's present call (AL-1, AL-8): the count goes up by one and is written durably. Nil
-    /// when the allowance does not permit it or the write failed; then nothing may be presented, and the previous
-    /// record is put back.
+    /// when the allowance does not permit it, the record is unreadable or the write failed; then nothing may be
+    /// presented, and the previous record is put back.
     public func reserve(_ date: Int, cap: Int64) -> AllowanceCharge? {
-        let before = current()
-        guard case .day(let record) = before else {
-            write(AllowanceDay(date: date, count: .max))
-            return nil
-        }
-        guard let count = Self.charged(record, date), count < cap else { return nil }
+        guard case .day(let record) = current(), let count = Self.charged(record, date), count < cap else { return nil }
         guard save(AllowanceDay(date: date, count: count + 1)) else {
             write(record)
             return nil
@@ -119,20 +143,22 @@ public final class DailyAllowance {
     }
 
     /// A presentation error before any impression gives the charge back (AL-9); once only, never after an impression.
+    /// While the record cannot be read the refund is owed and applied at the next successful read.
     public func refund(_ charge: AllowanceCharge) {
-        guard !charge.impressed, !charge.refunded else { return }
-        charge.refunded = true
-        guard case .day(let record) = current(), let stored = record, stored.date == charge.date, stored.count > 0 else { return }
-        write(AllowanceDay(date: stored.date, count: stored.count - 1))
+        guard !charge.impressionCalled, !charge.refundCalled else { return }
+        charge.refundCalled = true
+        owed.append(.refund(charge))
+        _ = current()
     }
 
     /// The SDK's first impression callback for `charge`, with the date read then (AL-4d, AL-11): a date later than the
     /// stored one is charged too, as (date, 1); an earlier or equal date changes nothing. Later callbacks are ignored.
+    /// While the record cannot be read the charge of that date is owed and applied at the next successful read.
     public func impression(_ charge: AllowanceCharge, date: Int) {
-        guard !charge.impressed else { return }
-        charge.impressed = true
-        guard case .day(let record) = current() else { return }
-        if record == nil || date > record!.date { write(AllowanceDay(date: date, count: 1)) }
+        guard !charge.impressionCalled else { return }
+        charge.impressionCalled = true
+        owed.append(.impression(charge, date: date))
+        _ = current()
     }
 }
 

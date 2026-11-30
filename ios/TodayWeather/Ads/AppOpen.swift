@@ -48,13 +48,19 @@ final class GoogleAppOpenCreative: NSObject, SceneAppOpenCreative, FullScreenCon
         presentation = nil
     }
 
-    /// One load of `unitID` with the request `makeRequest` gives now (nil: no platform, no request).
-    static func request(unitID: String, makeRequest: @escaping @MainActor () -> Request?) -> AppOpenRequest {
-        { loaded, failed in
-            guard let request = makeRequest() else { return failed(-1) }
+    /// One load of `unitID` with the request `makeRequest` gives now (nil: no platform, no request). The SDK's request
+    /// starts only if the owner still wants this load with every gate open at that moment (CODEX-3267-1); otherwise none
+    /// starts and nothing is reported.
+    static func request(unitID: String, makeRequest: @escaping @MainActor () -> Request?,
+                        load: @escaping @MainActor (String, Request) async throws -> AppOpenAd = { unit, request in
+                            try await AppOpenAd.load(with: unit, request: request)
+                        }) -> AppOpenRequest {
+        { stillWanted, loaded, failed in
             Task { @MainActor in
+                guard stillWanted() else { return }
+                guard let request = makeRequest() else { return failed(-1) }
                 do {
-                    let ad = try await AppOpenAd.load(with: unitID, request: request)
+                    let ad = try await load(unitID, request)
                     loaded(GoogleAppOpenCreative(ad: ad))
                 } catch {
                     failed((error as NSError).code)
@@ -100,13 +106,26 @@ final class ScenePresenter: AppOpenPresenter {
     func ended(failed: Bool) { log.notice("app_open ended in its scene failed=\(failed, privacy: .public)") }
 }
 
+/// The scene sessions App Open's hand-off marks name (CODEX-3267-8).
+@MainActor
+enum SceneTokens {
+    /// The session of the scene `view` is in.
+    static func of(_ view: UIView?) -> String? { view?.window?.windowScene?.session.persistentIdentifier }
+
+    /// The session of the scene whose window is the key window: the one the user acts in.
+    static var key: String? {
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.keyWindow?.isKeyWindow == true }?.session.persistentIdentifier
+    }
+}
+
 /// The hand-offs the app starts to the system (settings, the App Store, the browser, mail): the return is no App Open
-/// entry (E-9). A start that did not open anything clears its mark.
+/// entry (E-9), with the scene that opened it. A start that did not open anything clears its mark.
 @MainActor
 enum HandOff {
     static func open(_ url: URL) {
         let entries = Monetization.shared.appOpen.entries
-        entries.expectReturn()
+        entries.expectReturn(session: SceneTokens.key)
         UIApplication.shared.open(url) { opened in
             guard !opened else { return }
             Task { @MainActor in entries.cancelReturn() }
@@ -119,15 +138,16 @@ enum HandOff {
 /// shell as tab changes (`Monetization.observeSelection`).
 final class InteractionWindow: UIWindow {
     override func sendEvent(_ event: UIEvent) {
-        if Self.isInteraction(event) {
-            MainActor.assumeIsolated { Monetization.shared.userInteracted() }
+        if Self.reports(event.type, began: event.allTouches?.contains { $0.phase == .began } == true) {
+            Monetization.shared.userInteracted()
         }
         super.sendEvent(event)
     }
 
-    static func isInteraction(_ event: UIEvent) -> Bool {
-        switch event.type {
-        case .touches: event.allTouches?.contains { $0.phase == .began } == true
+    /// An event of `type` is a deliberate interaction: a touch that `began`, a key press, a pointer scroll.
+    static func reports(_ type: UIEvent.EventType, began: Bool) -> Bool {
+        switch type {
+        case .touches: began
         case .presses, .scroll: true
         default: false
         }

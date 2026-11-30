@@ -88,7 +88,7 @@ struct AppOpenEntriesTests {
     @Test("E-9: a hand-off that left the app marks the return") func e9() {
         let f = Fixture()
         _ = f.entries.activated(session: "s")
-        f.entries.expectReturn()
+        f.entries.expectReturn(session: "s")
         f.now = 300
         f.entries.appEnteredBackground(session: "s")
         #expect(f.mark.value == "s")
@@ -101,7 +101,7 @@ struct AppOpenEntriesTests {
     @Test("E-9: a hand-off that never left does not mark a later return") func e9Never() {
         let f = Fixture()
         _ = f.entries.activated(session: "s")
-        f.entries.expectReturn()
+        f.entries.expectReturn(session: "s")
         f.now = AppOpenEntries.handoffLeaveMs + 1
         f.entries.appEnteredBackground(session: "s")
         #expect(f.entries.activated(session: "s")?.handoff == false)
@@ -111,7 +111,7 @@ struct AppOpenEntriesTests {
     @Test("E-9: a hand-off returning without a background (a confirmation alert) clears its mark") func e9Alert() {
         let f = Fixture()
         _ = f.entries.activated(session: "s")
-        f.entries.expectReturn()
+        f.entries.expectReturn(session: "s")
         #expect(f.entries.activated(session: "s") == nil)
         f.entries.appEnteredBackground(session: "s")
         #expect(f.entries.activated(session: "s")?.handoff == false)
@@ -120,7 +120,7 @@ struct AppOpenEntriesTests {
     @Test("E-2: a failed hand-off start clears its mark for the next return") func e2Failed() {
         let f = Fixture()
         _ = f.entries.activated(session: "s")
-        f.entries.expectReturn()
+        f.entries.expectReturn(session: "s")
         f.entries.cancelReturn()
         f.entries.appEnteredBackground(session: "s")
         #expect(f.entries.activated(session: "s")?.handoff == false)
@@ -129,24 +129,53 @@ struct AppOpenEntriesTests {
     @Test("E-9: the share sheet or the privacy form open while the app leaves marks the return, however long it showed") func e9Sheet() {
         let f = Fixture()
         _ = f.entries.activated(session: "s")
-        f.entries.beginHandoff()
+        let sheet = f.entries.beginHandoff(session: "s")
         f.now = 60_000
         f.entries.appEnteredBackground(session: "s")
         #expect(f.entries.activated(session: "s")?.handoff == true)
-        f.entries.endHandoff()
-        // An app the sheet chose opens right after it closed.
+        f.entries.endHandoff(sheet)
+        f.entries.appEnteredBackground(session: "s")
+        #expect(f.entries.activated(session: "s")?.handoff == false, "closed: the next return is ordinary")
+    }
+
+    @Test("CODEX-3267-9, E-2: a share sheet or privacy form that closed without leaving marks nothing")
+    func e2ClosedWithoutLeaving() {
+        let f = Fixture()
+        _ = f.entries.activated(session: "s")
+        // The share sheet: cancelled, or completed inside the app.
+        let sheet = f.entries.beginHandoff(session: "s")
+        f.now = 30_000
+        f.entries.endHandoff(sheet)
+        // The user leaves by the home gesture right after.
         f.now += 1000
         f.entries.appEnteredBackground(session: "s")
-        #expect(f.entries.activated(session: "s")?.handoff == true)
-        f.now += AppOpenEntries.handoffLeaveMs + 1
+        #expect(f.entries.activated(session: "s")?.handoff == false)
+        // The privacy form: not required, so never shown.
+        let form = f.entries.beginHandoff(session: "s")
+        f.entries.endHandoff(form)
         f.entries.appEnteredBackground(session: "s")
         #expect(f.entries.activated(session: "s")?.handoff == false)
+        #expect(f.mark.writes.isEmpty)
+    }
+
+    @Test("CODEX-3267-8: each operation keeps its own scene; the mark names the scene that left") func operationScene() {
+        let f = Fixture()
+        _ = f.entries.activated(session: "A")
+        _ = f.entries.activated(session: "B")
+        f.entries.expectReturn(session: "A")
+        f.entries.appEnteredBackground(session: "B")
+        #expect(f.mark.value == "A", "the scene that opened settings, not the last active one")
+        let sheet = Fixture()
+        _ = sheet.entries.activated(session: "A")
+        sheet.entries.beginHandoff(session: "B")
+        sheet.entries.appEnteredBackground(session: "A")
+        #expect(sheet.mark.value == "B", "the scene whose share sheet left")
     }
 
     @Test("E-10: an ad click-through marks the return") func e10() {
         let f = Fixture()
         _ = f.entries.activated(session: "s")
-        f.entries.expectReturn()
+        f.entries.expectReturn(session: "s")
         f.entries.appEnteredBackground(session: "s")
         #expect(f.entries.activated(session: "s")?.handoff == true)
     }
@@ -155,7 +184,7 @@ struct AppOpenEntriesTests {
         let mark = Mark()
         let first = Fixture(mark: mark)
         _ = first.entries.activated(session: "s")
-        first.entries.expectReturn()
+        first.entries.expectReturn(session: "s")
         first.entries.appEnteredBackground(session: "s")
         // iOS ends the process in the background (a privacy setting changed); the user returns to the same scene.
         let second = Fixture(mark: mark)

@@ -89,6 +89,33 @@ struct AppOpenRemoteConfigTests {
         #expect(w.reader.current.allAds)
     }
 
+    @Test("CODEX-3267-10: a delay-only Realtime fix that makes the pair valid reaches App Open; the banner keeps its delay")
+    func delayOnlyFix() {
+        let w = Wired()
+        w.source.activated = ["tw_banner_enabled": "true", "tw_banner_delay_seconds": "10", "tw_app_open_enabled": "true"]
+        w.config.load()
+        #expect(w.config.ready && w.reader.current.allAds && w.config.policy.delaySeconds == 10)
+        // An invalid pair is published: the last valid gate holds.
+        w.source.publish(["tw_banner_enabled": "false", "tw_banner_delay_seconds": "999"])
+        #expect(w.reader.current.allAds)
+        // The operator fixes only the delay: the pair (false, 0) is valid.
+        w.source.publish(["tw_banner_delay_seconds": "0"])
+        #expect(!w.reader.current.allAds, "App Open's all-ads gate follows the fixed pair")
+        #expect(!w.config.policy.enabled, "so does every format's")
+        #expect(w.config.policy.delaySeconds == 10, "the banner's delay stays as it was at the deadline")
+    }
+
+    @Test("CODEX-3267-10: the Realtime filter covers both keys of the pair and App Open's keys, and nothing else")
+    func realtimeFilter() {
+        for key in ["tw_banner_enabled", "tw_banner_delay_seconds", "tw_native_enabled", "tw_interstitial_enabled",
+                    "tw_app_banner_enabled", "tw_interstitial_chance", "tw_app_open_enabled", "tw_app_open_chance",
+                    "tw_app_open_daily_cap"] {
+            #expect(RemoteBannerConfig.activatesUpdate([key]), "\(key)")
+        }
+        #expect(!RemoteBannerConfig.activatesUpdate(["unrelated_key"]))
+        #expect(!RemoteBannerConfig.activatesUpdate([]))
+    }
+
     @Test("RC-7: invalid App Open values fall back per key and leave the other formats alone") func rc7() {
         let w = Wired()
         w.source.activated = ["tw_app_open_enabled": "true", "tw_app_open_chance": "3.5", "tw_app_open_daily_cap": "7",

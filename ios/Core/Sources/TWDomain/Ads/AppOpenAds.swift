@@ -14,8 +14,11 @@ public protocol AppOpenEvents: AnyObject {
 @MainActor
 public protocol AppOpenCreative: AnyObject {}
 
-/// One App Open load: `loaded` or `failed` with the SDK's code, once.
-public typealias AppOpenRequest = @MainActor (_ loaded: @escaping @MainActor (any AppOpenCreative) -> Void,
+/// One App Open load: `loaded` or `failed` with the SDK's code, once. `stillWanted` answers, at the moment it is asked,
+/// whether this load is still the coordinator's and every gate is open: the SDK adapter asks it immediately before it
+/// starts the SDK's request and starts none when it answers false (CODEX-3267-1).
+public typealias AppOpenRequest = @MainActor (_ stillWanted: @escaping @MainActor () -> Bool,
+                                              _ loaded: @escaping @MainActor (any AppOpenCreative) -> Void,
                                               _ failed: @escaping @MainActor (Int) -> Void) -> Void
 
 /// Presents a creative over the entering scene; a throw is a presentation error.
@@ -193,8 +196,17 @@ public final class AppOpenAds {
         if let retryAt, clock() < retryAt { return }
         let token = UUID()
         pendingLoad = token
-        lifecycle("request")
-        request({ [weak self] ad in
+        request({ [weak self] in
+            // Asked by the SDK adapter immediately before the SDK's request (CODEX-3267-1): only this load, with every
+            // gate open now; a closed gate also ends the load, so a later refresh can start another one.
+            guard let self, self.pendingLoad == token else { return false }
+            guard self.gate() != nil else {
+                self.pendingLoad = nil
+                return false
+            }
+            self.lifecycle("request")
+            return true
+        }, { [weak self] ad in
             guard let self, self.pendingLoad == token else { return }
             self.pendingLoad = nil
             // A switch turned off without a refresh still drops the result (AO-7).

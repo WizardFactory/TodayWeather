@@ -115,11 +115,12 @@ final class AppLaunch {
         }
     }
 
-    /// App Open (#3260, E-7): first-use setup has finished and the tabs show; nil before the migration.
+    /// App Open (#3260, E-7): first-use setup has finished, as the start gate reads it from the saved state
+    /// (`startVersion`); nil before the migration. A place link that shows the tabs over S01 without saving
+    /// (`startBypassed`) has not finished it (CODEX-3267-5).
     var setupDone: Bool? {
-        guard let shell else { return nil }
-        if case .tab = shell.screen { return true }
-        return false
+        guard let state = holder.state else { return nil }
+        return !StartGate.shows(state.cordovaExtras["startVersion"])
     }
 
     /// App Open's cold-launch window (#3260, AO-6 … AO-6b): the selected place's first weather load has settled, its

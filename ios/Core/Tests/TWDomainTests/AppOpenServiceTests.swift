@@ -34,30 +34,51 @@ struct AppOpenServiceTests {
         var otherFullScreen = false
         var r = 0
         var draws = 0
-        var queue: [@MainActor () -> Void] = []
+        let clock: VirtualClock
+        /// SDK requests actually started (the adapter asked `stillWanted` and got true).
+        var started = 0
         var appLog: [String] = []
         let reader = AppOpenRemoteConfig()
-        let entries = AppOpenEntries(clock: { 0 })
+        let entries: AppOpenEntries
         let service: AppOpenService
+        /// The adapter's moment right before the SDK call is held until `runHeldStarts`.
+        var holdStarts = false
+        var heldStarts: [@MainActor () -> Void] = []
 
-        init(unitUsable: Bool = true) {
+        func runHeldStarts() {
+            let starts = heldStarts
+            heldStarts = []
+            starts.forEach { $0() }
+        }
+
+        init(unitUsable: Bool = true, entries: AppOpenEntries = AppOpenEntries(clock: { 0 }), clock: VirtualClock = VirtualClock()) {
+            self.entries = entries
+            self.clock = clock
             var me: Fixture?
             let allowance = DailyAllowance(load: { me?.disk }, save: { me?.disk = $0; return true })
-            service = AppOpenService(request: { loaded, failed in me?.loads.append((loaded, failed)) }, allowance: allowance,
+            let clock = self.clock
+            service = AppOpenService(request: { wanted, loaded, failed in
+                                         let start: @MainActor () -> Void = {
+                                             guard wanted() else { return }
+                                             me?.started += 1
+                                             me?.loads.append((loaded, failed))
+                                         }
+                                         if me?.holdStarts == true { me?.heldStarts.append(start) } else { start() }
+                                     }, allowance: allowance,
                                      entries: entries, config: reader, canRequestAds: { me?.consent ?? false },
                                      unitUsable: unitUsable, today: { 20_261_130 }, clock: { 0 },
                                      draw: { me?.draws += 1; return me?.r ?? 0 }, track: { _, _ in },
                                      setupDone: { me?.setupDone }, weatherSettledNow: { me?.weatherSettled ?? false },
                                      otherFullScreen: { me?.otherFullScreen ?? false },
-                                     later: { me?.queue.append($0) })
+                                     scheduler: clock)
             me = self
             service.onPresenting = { [unowned self] in appLog.append("hold banner") }
             service.onEnded = { [unowned self] failed in appLog.append("ended failed=\(failed)") }
         }
 
-        /// The main-actor turns after the current one run.
+        /// The route settle period after an activation passes.
         func turn() {
-            while !queue.isEmpty { queue.removeFirst()() }
+            clock.advance(AppOpenService.routeSettleMs)
         }
 
         /// Remote Config turns App Open on at 100 % and the SDK starts: every gate is open.
@@ -388,6 +409,181 @@ struct AppOpenServiceTests {
         f.service.activated(s)
         f.turn()
         #expect(s.shown.count == 1 && f.disk?.count == 2)
+    }
+
+    // MARK: Round 2 (CODEX-3267)
+
+    @Test("CODEX-3267-2, AO-4: a return without a loaded ad ends, even when a load completes before its evaluation")
+    func ao4LoadDuringSettle() {
+        let f = Fixture()
+        let s = Scene("s")
+        f.open()
+        f.warm(s)
+        f.background(s)
+        f.service.activated(s)
+        f.load()
+        f.turn()
+        #expect(s.shown.isEmpty && f.draws == 0)
+        #expect(f.service.ads.hasFreshAd, "the ad serves a later entry")
+        f.background(s)
+        f.service.activated(s)
+        f.turn()
+        #expect(s.shown.count == 1, "the next return had it at its entry")
+    }
+
+    @Test("CODEX-3267-2: a cold launch keeps its window: an ad loaded within the settle period is evaluated")
+    func coldLoadDuringSettle() {
+        let f = Fixture()
+        let s = Scene("s")
+        f.open()
+        f.service.activated(s)
+        f.load()
+        f.turn()
+        #expect(s.shown.count == 1)
+    }
+
+    @Test("CODEX-3267-3, PR-2: an interaction before a return's evaluation ends it") func interactionWarm() {
+        let f = Fixture()
+        let s = Scene("s")
+        f.open()
+        f.warm(s)
+        f.load()
+        f.background(s)
+        f.service.activated(s)
+        f.service.interacted()
+        f.turn()
+        #expect(s.shown.isEmpty && f.draws == 0 && !f.service.entryWaiting)
+    }
+
+    @Test("CODEX-3267-3, PR-1: an interaction before a cold launch's evaluation ends it, with or without an ad")
+    func interactionCold() {
+        for loadedFirst in [true, false] {
+            let f = Fixture()
+            let s = Scene("s")
+            f.open()
+            if loadedFirst { f.load() }
+            f.service.activated(s)
+            f.service.interacted()
+            f.turn()
+            if !loadedFirst { f.load() }
+            #expect(s.shown.isEmpty && f.draws == 0, "ad loaded first: \(loadedFirst)")
+        }
+    }
+
+    @Test("CODEX-3267-4, E-8: a notification route within the settle period after the activation makes a route entry")
+    func routeWithinSettle() {
+        for route in [EntryRoute.notification, .widget, .deepLink] {
+            let f = Fixture()
+            let s = Scene("s")
+            f.open()
+            f.warm(s)
+            f.load()
+            f.background(s)
+            f.service.activated(s)
+            #expect(f.service.entryWaiting, "evaluation pending")
+            f.clock.advance(AppOpenService.routeSettleMs - 1)
+            #expect(s.shown.isEmpty, "nothing before the settle period ends")
+            f.service.routed(route)
+            f.turn()
+            #expect(s.shown.isEmpty && f.draws == 0, "\(route)")
+        }
+    }
+
+    @Test("CODEX-3267-4: a route after the settle period does not undo a decision; cold and warm rules hold")
+    func routeAfterSettle() {
+        let f = Fixture()
+        let s = Scene("s")
+        f.open(cap: "5")
+        f.warm(s)
+        f.load()
+        f.background(s)
+        f.service.activated(s)
+        f.turn()
+        #expect(s.shown.count == 1, "presented at the end of the settle period")
+        f.service.routed(.notification)
+        #expect(f.service.presenting, "the presentation stands")
+        // A cold launch whose window still waits for a load: a late route ends it.
+        let g = Fixture()
+        let t = Scene("t")
+        g.open()
+        g.service.activated(t)
+        g.turn()
+        #expect(g.service.ads.coldWindowOpen)
+        g.service.routed(.deepLink)
+        g.load()
+        #expect(t.shown.isEmpty)
+    }
+
+    @Test("CODEX-3267-8: the hand-off mark keeps the scene that started the external open") func handoffScene() {
+        let mark = AppOpenEntriesTests.Mark()
+        let entries = AppOpenEntries(clock: { 0 }, loadMark: { mark.value }, saveMark: { mark.save($0) })
+        let first = Fixture(entries: entries)
+        let a = Scene("A"), b = Scene("B")
+        first.service.activated(a)
+        first.service.activated(b)
+        first.service.detach(b)
+        // Settings opened from A, the scene left in front; then every scene goes to the background.
+        first.entries.expectReturn(session: "A")
+        first.service.detach(a)
+        first.service.appEnteredBackground()
+        #expect(mark.value == "A")
+        // iOS ends the process; A is restored.
+        let second = AppOpenEntries(clock: { 0 }, loadMark: { mark.value }, saveMark: { mark.save($0) })
+        #expect(second.activated(session: "A")?.handoff == true)
+    }
+
+    @Test("CODEX-3267-1: no SDK request starts when the switch turns off before the adapter's request runs")
+    func noRequestAfterSwitchOff() {
+        let f = Fixture()
+        f.open()
+        #expect(f.started == 1)
+        f.loads.removeAll()
+        let g = Fixture()
+        g.holdStarts = true
+        g.open()
+        #expect(g.started == 0 && g.heldStarts.count == 1)
+        g.reader.activated(["tw_app_open_enabled": "false"])
+        g.runHeldStarts()
+        #expect(g.started == 0, "the switch closed before the SDK call")
+        g.reader.activated(["tw_app_open_enabled": "true", "tw_app_open_chance": "100"])
+        g.runHeldStarts()
+        #expect(g.started == 1, "re-enabling starts a new load")
+        let h = Fixture()
+        h.holdStarts = true
+        h.open()
+        h.consent = false
+        h.runHeldStarts()
+        #expect(h.started == 0, "consent revoked without a refresh: no SDK call either")
+        h.consent = true
+        h.service.refresh()
+        h.runHeldStarts()
+        #expect(h.started == 1, "the abandoned load did not block the next one")
+    }
+
+    @Test("CODEX-3267-12, RC-12: on one clock a ready App Open presents at once; the banner waits its 60 s")
+    func rc12OneClock() throws {
+        let run = BannerPolicyTests.Ads(policy: ["tw_banner_enabled": "true", "tw_banner_delay_seconds": "60"])
+        let f = Fixture(clock: run.clock)
+        f.service.onPresenting = { run.ads.holdForFullScreen() }
+        run.ads.onAdapterReady()
+        run.banner.load()
+        #expect(!run.ads.shown, "the banner waits for its delay")
+        f.reader.activated(["tw_banner_enabled": "true", "tw_banner_delay_seconds": "60", "tw_app_open_enabled": "true",
+                            "tw_app_open_chance": "100"])
+        f.service.sdkReady()
+        f.load()
+        let s = Scene("s")
+        f.service.activated(s)
+        run.clock.advance(AppOpenService.routeSettleMs)
+        #expect(s.shown.count == 1, "App Open at 0.5 s, not after the banner delay")
+        #expect(!run.ads.shown)
+        s.shown[0].dismissed()
+        run.ads.releaseFullScreenHold()
+        #expect(!run.ads.shown, "released, still within the banner's delay")
+        run.clock.advance(60_000 - AppOpenService.routeSettleMs - 1)
+        #expect(!run.ads.shown)
+        run.clock.advance(1)
+        #expect(run.ads.shown, "the banner at 60 s")
     }
 
     @Test("A changed request rule replaces the loaded ad") func requestRule() {

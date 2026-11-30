@@ -79,13 +79,9 @@ final class FirebaseBannerConfigSource: BannerConfigSource {
 
     func observeFormatUpdates(_ notify: @escaping @MainActor () -> Void) {
         guard registration == nil else { return }
-        let formatKeys: Set<String> = [RemoteBannerConfig.nativeEnabledKey, RemoteBannerConfig.interstitialEnabledKey,
-                                       RemoteBannerConfig.appBannerEnabledKey, RemoteBannerPolicy.enabledKey,
-                                       RemoteBannerConfig.interstitialChanceKey,
-                                       // #3260: App Open's keys; the other formats re-read theirs and keep their values.
-                                       AppOpenPolicy.enabledKey, AppOpenPolicy.chanceKey, AppOpenPolicy.dailyCapKey]
+        // The format switches, the all-ads pair and App Open's keys (`RemoteBannerConfig.realtimeKeys`, #3260).
         registration = config.addOnConfigUpdateListener { update, error in
-            guard error == nil, let update, !formatKeys.isDisjoint(with: update.updatedKeys) else { return }
+            guard error == nil, let update, RemoteBannerConfig.activatesUpdate(update.updatedKeys) else { return }
             Task { @MainActor in notify() }
         }
     }

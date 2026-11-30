@@ -28,13 +28,27 @@ public final class RemoteBannerConfig {
     public static let fetchTimeoutSeconds: Double = 10
     public static let minimumFetchIntervalSeconds: Double = 3600
 
-    public static let nativeEnabledKey = "tw_native_enabled"
-    public static let interstitialEnabledKey = "tw_interstitial_enabled"
+    public nonisolated static let nativeEnabledKey = "tw_native_enabled"
+    public nonisolated static let interstitialEnabledKey = "tw_interstitial_enabled"
     /// The anchored banner (#3211), off unless the value is exactly "true".
-    public static let appBannerEnabledKey = "tw_app_banner_enabled"
+    public nonisolated static let appBannerEnabledKey = "tw_app_banner_enabled"
     /// The forecast interstitial's chance per eligible return, an integer percentage (#3213).
-    public static let interstitialChanceKey = "tw_interstitial_chance"
+    public nonisolated static let interstitialChanceKey = "tw_interstitial_chance"
     public nonisolated static let defaultInterstitialChance = 30
+
+    /// The keys whose published change a foreground session activates (Realtime API, `observeFormatUpdates`): the format
+    /// switches, the interstitial chance, both keys of the all-ads pair (a delay-only fix can make the pair valid again,
+    /// CODEX-3267-10) and App Open's keys (#3260). An activation keeps the banner's delay as it was at the deadline.
+    public nonisolated static let realtimeKeys: Set<String> = [
+        nativeEnabledKey, interstitialEnabledKey, appBannerEnabledKey, interstitialChanceKey,
+        RemoteBannerPolicy.enabledKey, RemoteBannerPolicy.delayKey,
+        AppOpenPolicy.enabledKey, AppOpenPolicy.chanceKey, AppOpenPolicy.dailyCapKey,
+    ]
+
+    /// A published update with `updatedKeys` is activated in an open app.
+    public nonisolated static func activatesUpdate(_ updatedKeys: Set<String>) -> Bool {
+        !realtimeKeys.isDisjoint(with: updatedKeys)
+    }
     public private(set) var nativeEnabled = true
     public private(set) var interstitialEnabled = true
     public private(set) var appBannerEnabled = false

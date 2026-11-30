@@ -26,6 +26,9 @@ struct AppOpenAdsTests {
     @MainActor final class Fixture {
         var settings: AppOpenSettings
         var loads: [Load] = []
+        /// Loads whose SDK request has not started yet (`deferStart`).
+        var deferStart = false
+        var held: [(wanted: @MainActor () -> Bool, load: Load)] = []
         var presented: [Shown] = []
         var events: [(String, [String: AnalyticsValue])] = []
         var listened: [String] = []
@@ -52,7 +55,12 @@ struct AppOpenAdsTests {
             return true
         })
         lazy var ads: AppOpenAds = {
-            let ads = AppOpenAds(request: { [unowned self] loaded, failed in loads.append(Load(loaded: loaded, failed: failed)) },
+            let ads = AppOpenAds(request: { [unowned self] wanted, loaded, failed in
+                                     // The SDK adapter asks right before its request; `deferStart` holds that moment.
+                                     if deferStart { return held.append((wanted, Load(loaded: loaded, failed: failed))) }
+                                     guard wanted() else { return }
+                                     loads.append(Load(loaded: loaded, failed: failed))
+                                 },
                                  gate: { [unowned self] in allowed && unitUsable && settings.enabled ? settings : nil },
                                  allowance: allowance, today: { [unowned self] in today }, clock: { [unowned self] in clock },
                                  draw: { [unowned self] in draws += 1; return r },
@@ -546,6 +554,26 @@ struct AppOpenAdsTests {
         f.enter(true)
         f.enter(false)
         #expect(f.loads.count == 1)
+    }
+
+    @Test("CODEX-3267-1, AO-7: the adapter starts no SDK request when a gate closed before its request runs")
+    func stillWantedAtTheSdkCall() throws {
+        let f = Fixture().warm()
+        f.deferStart = true
+        f.allow(true)
+        let first = try #require(f.held.last)
+        f.allowed = false
+        #expect(!first.wanted(), "a gate closed without a refresh: not wanted")
+        #expect(f.lifecycle.isEmpty, "no request is reported")
+        f.allow(true)
+        let second = try #require(f.held.last)
+        #expect(f.held.count == 2, "the abandoned load did not block the next one")
+        f.allow(false)
+        #expect(!second.wanted(), "a refresh that closed the gate dropped the load")
+        f.allow(true)
+        #expect(try #require(f.held.last).wanted(), "the current load with open gates is wanted")
+        #expect(!first.wanted() && !second.wanted(), "older loads stay unwanted")
+        #expect(f.lifecycle == ["request"])
     }
 
     @Test("A changed request rule replaces the loaded ad") func requestRule() {

@@ -19,10 +19,9 @@ struct DailyAllowanceTests {
             DailyAllowance(load: { [self] in
                 if unreadable { throw CocoaError(.fileReadCorruptFile) }
                 return stored
-            }, save: { [unowned self] day in
+            }, save: { [self] day in
                 if failWrites { return false }
                 stored = day
-                unreadable = false
                 writes.append(day)
                 return true
             })
@@ -249,14 +248,74 @@ struct DailyAllowanceTests {
         #expect(disk.allowance().reserve(a, cap: .max) == nil)
     }
 
-    @Test("An unreadable record fails closed for its day and is replaced, so the next day starts at 0") func unreadable() {
+    @Test("CODEX-3267-7: an unreadable record blocks every opportunity and is never overwritten") func unreadable() {
         let disk = Disk(AllowanceDay(date: a, count: 0))
         disk.unreadable = true
         let allowance = disk.allowance()
         #expect(!allowance.permits(a, cap: .max))
+        #expect(!allowance.permits(b, cap: .max), "a later date is blocked too: the stored date is unknown")
         #expect(allowance.reserve(a, cap: .max) == nil)
-        #expect(disk.stored == AllowanceDay(date: a, count: .max))
-        #expect(disk.allowance().permits(b, cap: 1))
+        #expect(disk.writes.isEmpty && disk.stored == AllowanceDay(date: a, count: 0))
+        disk.unreadable = false
+        #expect(allowance.permits(a, cap: 1), "readable again: the stored record decides")
+    }
+
+    @Test("CODEX-3267-7, AL-4a, AL-4b: a clock moved back while the record is unreadable never reopens the spent date")
+    func unreadableClockBack() {
+        let disk = Disk(AllowanceDay(date: b, count: 1))
+        disk.unreadable = true
+        let allowance = disk.allowance()
+        // The clock moves back to A; the record cannot be read.
+        #expect(!allowance.permits(a, cap: 1))
+        #expect(allowance.reserve(a, cap: 1) == nil)
+        #expect(disk.writes.isEmpty, "no date is written over the unreadable record")
+        disk.unreadable = false
+        // The clock returns to B: its count is still 1 (AL-4b); A stays earlier than B (AL-4a).
+        #expect(!allowance.permits(b, cap: 1))
+        #expect(!allowance.permits(a, cap: 1))
+        #expect(disk.stored == AllowanceDay(date: b, count: 1))
+    }
+
+    @Test("CODEX-3267-6, AL-4d: an impression callback whose read fails charges its later date at the next read")
+    func impressionReadFails() throws {
+        let disk = Disk()
+        let allowance = disk.allowance()
+        let charge = try #require(allowance.reserve(a, cap: 1))
+        disk.unreadable = true
+        allowance.impression(charge, date: b)
+        #expect(disk.stored == AllowanceDay(date: a, count: 1), "nothing could be applied yet")
+        #expect(!allowance.permits(b, cap: 1), "blocked while unreadable")
+        disk.unreadable = false
+        #expect(!allowance.permits(b, cap: 1), "cap 1: the impression on B is charged once readable")
+        #expect(disk.stored == AllowanceDay(date: b, count: 1))
+        allowance.impression(charge, date: b)
+        #expect(disk.writes == [AllowanceDay(date: a, count: 1), AllowanceDay(date: b, count: 1)], "applied once")
+    }
+
+    @Test("CODEX-3267-6, AL-9: a refund whose read fails is applied at the next read") func refundReadFails() throws {
+        let disk = Disk()
+        let allowance = disk.allowance()
+        let charge = try #require(allowance.reserve(a, cap: 1))
+        disk.unreadable = true
+        allowance.refund(charge)
+        #expect(disk.stored == AllowanceDay(date: a, count: 1))
+        disk.unreadable = false
+        #expect(allowance.permits(a, cap: 1), "the refund reached the record")
+        #expect(disk.stored == AllowanceDay(date: a, count: 0))
+        allowance.refund(charge)
+        allowance.impression(charge, date: a)
+        #expect(disk.stored == AllowanceDay(date: a, count: 0), "a second refund changes nothing")
+    }
+
+    @Test("CODEX-3267-6: owed work is applied before a reservation reads the record") func owedBeforeReservation() throws {
+        let disk = Disk()
+        let allowance = disk.allowance()
+        let charge = try #require(allowance.reserve(a, cap: 2))
+        disk.unreadable = true
+        allowance.refund(charge)
+        disk.unreadable = false
+        _ = try #require(allowance.reserve(a, cap: 1), "the refunded charge makes room")
+        #expect(disk.writes == [AllowanceDay(date: a, count: 1), AllowanceDay(date: a, count: 0), AllowanceDay(date: a, count: 1)])
     }
 
     // MARK: The file record

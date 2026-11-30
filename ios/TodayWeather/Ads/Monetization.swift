@@ -70,7 +70,9 @@ final class Monetization {
     @ObservationIgnored private let log = Logger(subsystem: "net.wizardfactory.todayweather", category: "admob")
     @ObservationIgnored private var consent: AdsConsent?
     @ObservationIgnored private var config: RemoteBannerConfig?
-    @ObservationIgnored private var platform: GoogleAdsPlatform?
+    @ObservationIgnored private var platform: (any AdsPlatform)?
+    /// UMP and the Ads SDK: Google's in the app; hosted tests give a fixture (no network).
+    @ObservationIgnored private let makePlatform: @MainActor () -> any AdsPlatform
     @ObservationIgnored private var windowStarted = false
     @ObservationIgnored private var privacyFormOpen = false
     @ObservationIgnored private var previousPersonalization: Bool?
@@ -89,12 +91,14 @@ final class Monetization {
     /// `settings` nil: no ads. `openURL` opens the policy pages (the system browser).
     init(analytics: UsageAnalytics, settings: AdsSettings?, interstitial: ForecastInterstitial? = nil,
          openURL: @escaping @MainActor (URL) -> Void = { HandOff.open($0) },
-         appOpenDirectory folder: URL = Monetization.appOpenDirectory) {
+         appOpenDirectory folder: URL = Monetization.appOpenDirectory, appOpenRequest: AppOpenRequest? = nil,
+         platform makePlatform: @escaping @MainActor () -> any AdsPlatform = { GoogleAdsPlatform() }) {
+        self.makePlatform = makePlatform
         self.analytics = analytics
         self.settings = settings
         self.interstitial = interstitial
         self.openURL = openURL
-        appOpen = makeAppOpen(settings, folder: folder)
+        appOpen = makeAppOpen(settings, folder: folder, request: appOpenRequest)
     }
 
     /// The hand-off mark App Open keeps across the end of the process (E-9): the scene session the app left from.
@@ -104,7 +108,7 @@ final class Monetization {
 
     /// App Open's owner (#3260). Its allowance is `app-open-day.json` in `folder`, beside the forecast interstitial's own
     /// record. Debug builds use Google's App Open demo unit, Release `TW_ADMOB_APP_OPEN_IOS`.
-    private func makeAppOpen(_ settings: AdsSettings?, folder: URL) -> AppOpenService {
+    private func makeAppOpen(_ settings: AdsSettings?, folder: URL, request: AppOpenRequest?) -> AppOpenService {
         let unit = settings?.appOpenUnit
         let defaults = UserDefaults.standard
         let key = Self.appOpenHandoffKey
@@ -113,7 +117,8 @@ final class Monetization {
             if let session { defaults.set(session, forKey: key) } else { defaults.removeObject(forKey: key) }
         })
         let service = AppOpenService(
-            request: GoogleAppOpenCreative.request(unitID: unit ?? "", makeRequest: { [weak self] in self?.platform?.makeRequest() }),
+            request: request ?? GoogleAppOpenCreative.request(unitID: unit ?? "",
+                                                              makeRequest: { [weak self] in self?.platform?.makeRequest() }),
             allowance: AppOpenAllowanceFile(directory: folder).allowance(), entries: entries, config: AppOpenRemoteConfig(),
             canRequestAds: { [weak self] in self?.consent?.permitsRequests ?? false },
             unitUsable: AppOpenPolicy.unitUsable(unit, release: settings?.releaseAds ?? true),
@@ -122,7 +127,7 @@ final class Monetization {
             setupDone: { [weak self] in self?.setupDone() ?? nil },
             weatherSettledNow: { [weak self] in self?.weatherSettledNow() ?? false },
             otherFullScreen: { [weak self] in self?.interstitial?.presenting == true },
-            later: { action in DispatchQueue.main.async { MainActor.assumeIsolated { action() } } })
+            scheduler: clock)
         // PR-4: the banner hides with the reservation and returns at the next deliberate interaction; a presentation
         // error before an impression shows weather directly, so it returns at once.
         service.onPresenting = { [weak self] in self?.twAds?.holdForFullScreen() }
@@ -364,11 +369,11 @@ final class Monetization {
 
     private func startAdsIfShown() {
         guard consent == nil, windowStarted, let shell, case .tab = shell.screen, let settings else { return }
-        let platform = GoogleAdsPlatform()
+        let platform = makePlatform()
         let analytics = self.analytics
         let log = self.log
         let source = configSource()
-        platform.onTrackingRead = { [weak shell] status in
+        (platform as? GoogleAdsPlatform)?.onTrackingRead = { [weak shell] status in
             if shell?.trackingStatus != status { shell?.trackingStatus = status }
         }
         let config = RemoteBannerConfig(source: source, clock: clock, log: { log.notice("\($0, privacy: .public)") })
@@ -392,7 +397,7 @@ final class Monetization {
             let banner = AdMobBanner(unitID: unit, platform: platform, track: { name, params in analytics.track(name, params) },
                                      width: { [weak self] in self?.bannerWindowWidth },
                                      // E-10: the return from the advertiser is no App Open entry.
-                                     onClicked: { [weak self] in self?.appOpen.entries.expectReturn() })
+                                     onClicked: { [weak self] in self?.appOpen.entries.expectReturn(session: $0) })
             let ads = TwAds(adapter: banner, config: config, clock: clock, sessionStart: sessionStart ?? clock.nowMs,
                             track: { name, params in _ = trackAd(name, params) },
                             log: { log.notice("\($0, privacy: .public)") })
@@ -481,11 +486,12 @@ final class Monetization {
         privacyFormOpen = true
         // AO-7, E-9: the form is App Open's process-level gate, and a hand-off while it shows.
         appOpen.privacyFormChanged(open: true)
-        appOpen.entries.beginHandoff()
+        let handoff = appOpen.entries.beginHandoff(session: SceneTokens.key)
         refreshEligibility()
         consent.openPrivacyOptions(onDismiss: { [weak self] in
             self?.privacyFormOpen = false
-            self?.appOpen.entries.endHandoff()
+            // Closed without leaving the app (or never shown): no mark (CODEX-3267-9).
+            self?.appOpen.entries.endHandoff(handoff)
             self?.appOpen.privacyFormChanged(open: false)
             self?.refreshEligibility()
         }, onUnavailable: unavailable)

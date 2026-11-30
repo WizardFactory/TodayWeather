@@ -101,6 +101,8 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         guard let scene = scene as? UIWindowScene else { return }
         show(in: scene)
         if options.notificationResponse != nil { Monetization.shared.appOpenRouted(.notification) }
+        // E-8: any user activity (Handoff included) and a Home Screen quick action open the app on purpose.
+        if !options.userActivities.isEmpty || options.shortcutItem != nil { Monetization.shared.appOpenRouted(.deepLink) }
         submit(options.urlContexts.map(\.url) + Self.webLinks(options.userActivities))
     }
 
@@ -120,6 +122,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     func scene(_ scene: UIScene, continue userActivity: NSUserActivity) {
+        Monetization.shared.appOpenRouted(.deepLink)
         submit(Self.webLinks([userActivity]))
     }
 
