@@ -18,9 +18,9 @@ The [home-screen widget guide](widgets/README.md) covers configuration, resizing
 The [usage analytics supplement](usage-analytics/manual.pdf) shows the withdrawal progress dialog and how to confirm the saved choice. See the [editable source](usage-analytics/manual.json) and [capture record](usage-analytics/provenance.json).
 The [older Cordova app manual](../cordova-app/README.md) describes version 1.1.1.
 
-All 45 journey screenshots were captured from the running native app **without ads**: 40 on
-23 November 2026 and, after usage analytics became on by default outside the EEA, the United Kingdom and Switzerland
-(#3178), the menu, About, ad-privacy and both usage analytics screens on 24 November 2026 (`capture.sh --no-ads`: the test application replaces the consent and
+All 45 journey screenshots were captured from the running native app **without ads**: 41 on
+30 November 2026 for the rounded bottom menu (#3259), and the four alarm screens (23a–25, which cover the menu) on
+23 November 2026 (`capture.sh --no-ads`: the test application replaces the consent and
 Ads SDK platform; every capture asserts that the Ads SDK did not start, and every
 capture of an app screen also asserts that no native ad card is in it — the three
 system screens, the location and notification permission dialogs and the share
@@ -29,9 +29,9 @@ font scale 1.0, Korean app/system language and Asia/Seoul time. Saved places are
 for later sections. Weather, geocoding, nationwide data and Google Places search use the
 configured live services; weather values and warnings are dated examples. Images
 are reduced to 720×1600 and a 256-color palette without replacing screen content.
-The pull-to-refresh page keeps its 19 November capture with sample Seoul weather.
+The pull-to-refresh page was captured on 30 November 2026 by `PullRefreshDeviceTest` with sample Seoul weather.
 
-[Read the header-search supplement](header-search/README.md) for the search button beside the place name and places shown without being saved (#3180): a search result or a shared `link.todayweather.ai` link opens a place with a star in the bell's position, and the star saves it. The screenshots of this main manual were taken before that change and show the earlier header.
+[Read the header-search supplement](header-search/README.md) for the search button beside the place name and places shown without being saved (#3180): a search result or a shared `link.todayweather.ai` link opens a place with a star in the bell's position, and the star saves it. The main manual's screenshots of 30 November 2026 show this header: a search result opens unsaved and its star saves it (steps 18–21).
 
 [Read the current-temperature supplement](current-temperature/manual.pdf) for the updated fractional reading in the forecast header. Its [editable source](current-temperature/manual.json) uses a Korean Seoul fixture rendered with the native Android Compose screen under Robolectric SDK 34.
 
@@ -45,9 +45,11 @@ while the selected place refreshes. If the request fails, use the retry option.
 The bottom tabs switch between pages. You can set the automatic refresh interval
 under 업데이트 주기 in the menu.
 
-All four tabs use outline icons. On the selected tab, the icon and its label
-use the theme’s accent color, with a short line above the icon, on the pages
-that show the tab bar (the start, alarm, settings and nationwide pages have none).
+All four tabs use outline icons in a rounded menu above the bottom of the screen
+(#3259). The selected tab is a pill filled with the theme’s accent color, with its
+icon and label in the menu’s surface color (white in the light themes), on the pages that show the menu (the start, alarm, settings
+and nationwide pages have none). When the app shows a banner ad, it sits in its
+own strip below the menu; this manual's screens are captured without ads.
 The 45 journey screenshots of this edition are full device frames; the
 pull-to-refresh example is a capture of the app's own view from a device test,
 without the system bars. The earlier cropped captures are in the previous edition

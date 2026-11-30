@@ -54,6 +54,7 @@ import net.wizardfactory.todayweather.ui.forecast.PhotoLoader
 import net.wizardfactory.todayweather.ui.forecast.WeatherTabHost
 import net.wizardfactory.todayweather.ui.forecast.Zoomed
 import net.wizardfactory.todayweather.ui.forecast.forecastTexts
+import net.wizardfactory.todayweather.ui.shell.TestBanner
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -290,9 +291,10 @@ class PreparedChartCacheTest {
         val repository = WeatherRepository("https://fixture.invalid", null, HttpGet { _, _ -> error("No request expected") }, io = Dispatchers.Unconfined)
         val session = WeatherSession(repository, scope, memory, { listOf("ko-KR") }, { null })
         var seen: PreparedChartCache? = null
+        val banner = TestBanner()
         rule.setContent {
             val host = WeatherTabHost(forecastTexts(rule.activity), PhotoLoader(rule.activity), {}, {}, {}, {})
-            AppContent(state, emptyMap(), emptySet(), false, session, host, "test", onExit = {}, banner = { seen = LocalPreparedCharts.current })
+            AppContent(state, emptyMap(), emptySet(), false, session, host, "test", onExit = {}, banner = banner.host { seen = LocalPreparedCharts.current })
         }
         rule.waitForIdle()
         assertNotNull("the shell sees no activity-scoped PreparedChartCache", seen)

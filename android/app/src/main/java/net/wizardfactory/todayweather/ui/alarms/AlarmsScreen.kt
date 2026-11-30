@@ -78,6 +78,7 @@ import net.wizardfactory.todayweather.core.domain.alarms.AlarmRow
 import net.wizardfactory.todayweather.core.domain.alarms.TimePicker
 import net.wizardfactory.todayweather.core.domain.shell.Theme
 import net.wizardfactory.todayweather.core.storage.AlarmSettings
+import net.wizardfactory.todayweather.ui.shell.CoverBanner
 import net.wizardfactory.todayweather.ui.shell.FixedLine
 import net.wizardfactory.todayweather.ui.shell.Glyphs
 import net.wizardfactory.todayweather.ui.shell.Icon
@@ -532,6 +533,7 @@ private fun fmt(v: Double) = if (v == Math.floor(v)) v.toInt().toString() else v
 @Composable
 private fun TimePickerPopup(popup: AlarmPopup.Picker, page: AlarmPage) {
     BackHandler(onBack = page::back)
+    CoverBanner()
     val time = popup.time
     Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars).background(Color(0x66000000)).pointerInput(Unit) {}
         .testTag(AlarmsTags.PICKER_BACKDROP), contentAlignment = Alignment.Center) {

@@ -228,22 +228,25 @@ class AppOpenServiceTest {
         val config = RemoteBannerConfig(source, backgroundScope, owner.reader::activated)
         val banner = object : BannerAdapter {
             val created = mutableListOf<() -> Unit>()
-            override fun create(onLoaded: () -> Unit, onFailed: () -> Unit) {
+            override fun create(widthDp: Int, onLoaded: () -> Unit, onFailed: () -> Unit) {
                 created += onLoaded
             }
             override fun destroy() {}
         }
         val twAds = TwAds(backgroundScope, config, { _, _ -> true }) { testScheduler.currentTime }
         twAds.attach(banner)
+        // The shell's reserved strip below the menu (#3259).
+        twAds.place(328, 328, covered = false)
         runCurrent()
         twAds.onSdkReady()
-        banner.created.last()()
         owner.service.sdkReady()
         owner.warm()
         owner.service.entry(owner.presenter, opportunity = true, cold = false)
         assertEquals(1, owner.presenter.shown.size, "App Open shows at the first return, at once")
         assertFalse(twAds.shown.value, "the banner waits its 60 s")
+        assertTrue(banner.created.isEmpty(), "and is requested only into its strip after them (#3259)")
         advanceTimeBy(60_001)
+        banner.created.last()()
         assertTrue(twAds.shown.value)
     }
 

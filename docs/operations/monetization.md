@@ -36,8 +36,8 @@ The native apps read the same pair plus per-format switches (#3041, #3059, #3211
 | Parameter | Local default | Accepted values | Effect in the native apps |
 | --- | --- | --- | --- |
 | `tw_banner_enabled` | `true` | `true`/`false` (whole pair) | Every ad format off when `false` (native card, interstitial, anchored banner). iOS builds from #3061 to before #3216 apply it to no format; Cordova clients apply it to their banner. |
-| `tw_banner_delay_seconds` | `0` | integer 0..120 (whole pair) | Android: every format waits this long after the app opened. iOS: the anchored banner only. |
-| `tw_app_banner_enabled` | `false` | `true`/`false`; anything but `true` is off | The anchored adaptive banner under the tab bar (#3211). |
+| `tw_banner_delay_seconds` | `0` | integer 0..120 (whole pair) | Android: the anchored banner, the native card and the forecast interstitial wait this long after the app opened; App Open does not (see `tw_app_open_enabled`). iOS: the anchored banner only. |
+| `tw_app_banner_enabled` | `false` | `true`/`false`; anything but `true` is off | The anchored adaptive banner under the tab bar (#3211); on Android from #3259 in a reserved strip at the bottom of the app, below the rounded menu, omitted when the window is too short ([spec](../../specs/issue-3246.md#bottom-area)). |
 | `tw_native_enabled` | `true` | `true`/`false`; anything but `true` is off | The in-content native card. |
 | `tw_interstitial_enabled` | `true` | `true`/`false`; anything but `true` is off | The forecast interstitial. |
 | `tw_interstitial_chance` | `30` | integer 0..100 (ASCII digits); anything else uses `30` | Chance in percent that an eligible repeat Hourly/Daily transition shows the forecast interstitial (#3213); `0` never, `100` every eligible transition, still at most one display per day. Each draw reads the current value: Android from the activated values at opening and from a fetch that answers after the 12-second deadline; iOS also from published changes in an open app (Realtime API). A chance-only change does not restart ad loading. |
@@ -359,6 +359,19 @@ The draft must not be published/started until native assignment and monetary
 collection are verified; iOS experimentation follows the Android pilot.
 No production experiment has been activated. Real revenue/export table checks require actual
 eligible traffic after app linkage and release.
+
+**`ad_policy_exposure` differs by build (#3259).** [`client/analytics/banner-experiment.json`](../../client/analytics/banner-experiment.json)
+uses it as the activation event as the Cordova app and the native Android builds before #3259 log it: once per app open,
+when the anchored banner has loaded while the policy applies, which happens during `tw_banner_delay_seconds` because those
+builds preload the banner. Native Android builds with #3259 request the banner only into its reserved strip after the
+delay, so the event is logged once the delay has ended and that load has succeeded. A user who leaves before the delay
+ends (30 s in the `delay30` variant), or whose banner gets no fill, is not activated in those builds, while the same user
+is activated in the `baseline` (0 s) variant as soon as a banner loads. Evaluate the delay within one build range and with every
+assigned user of that range as the denominator (revenue and retention per assigned user, whether or not the user was
+activated): even within builds with #3259 a user who leaves after 10 s can be activated in `baseline` (0 s) and not in
+`delay30`, so comparing activated users only biases the result. Do not pool activation counts across the two
+definitions. The
+JSON file is unchanged (`client/` stays as released).
 
 Official sources: [Analytics collection settings](https://firebase.google.com/docs/analytics/configure-data-collection),
 [Remote Config A/B setup](https://firebase.google.com/docs/ab-testing/abtest-config),

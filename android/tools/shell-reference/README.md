@@ -1,10 +1,10 @@
 # Shell references (AN-07, #2886)
 
-The native shell (tab bar, header bar and side menu) is compared with the Cordova shell drawn by the Cordova debug build itself. The references live in [`app/src/test/resources/shell-reference/`](../../app/src/test/resources/shell-reference):
+The native shell's header bar and side menu are compared with the Cordova shell drawn by the Cordova debug build itself; its tab bar was compared until the rounded menu replaced it (#3259). The references live in [`app/src/test/resources/shell-reference/`](../../app/src/test/resources/shell-reference):
 
 | File | Contents |
 | --- | --- |
-| `<lang>/<theme>-{tabs,header,menu}.png` | The tab bar, the header bar and the open side menu on the Hourly tab of a saved place, at density 2, for `ko-KR` and `en-US` and the light, dark, photo and old themes |
+| `<lang>/<theme>-{tabs,header,menu}.png` | The tab bar, the header bar and the open side menu on the Hourly tab of a saved place, at density 2, for `ko-KR` and `en-US` and the light, dark, photo and old themes. The tab bar captures are kept as captured evidence but no longer compared: the rounded menu replaced the Cordova tab bar (#3259) |
 | `<lang>/<theme>.json` | For each part: its rect, computed colors and font, the tab items and menu rows with their texts and rects, the header title, and where the image was cut from the screen |
 | `provenance.json` | Cordova APK (hash, version, the shell sources inside it with the matching `client/` files and their last commits), the tracked inputs of the generated stylesheet and Ionic, the emulator and the SHA-256 of every reference file |
 | `tolerances.json` | Screenshot tolerance of each comparison, the metric, the reasons and the measured sensitivity (maintained with the tests; a capture keeps it) |
@@ -15,7 +15,7 @@ The images are cut from the screen (`screencap`) at the element rects. DevTools 
 
 ## Tests
 
-- `ShellScreenshotKoTest` and `ShellScreenshotEnTest` (app, Robolectric native graphics, SDK 34): the Compose tab bar, header bar and side menu in each theme against the PNGs; each comparison passes within the tolerance recorded for it (`ImageDiff`: the share of pixels that differ by more than 64 after a 3×3 blur, the mean difference and the height). Renders and difference overlays go to `app/build/shell-compare/`.
+- `ShellScreenshotKoTest` and `ShellScreenshotEnTest` (app, Robolectric native graphics, SDK 34): the Compose header bar and side menu in each theme against the PNGs (the tab captures are no longer compared, #3259); each comparison passes within the tolerance recorded for it (`ImageDiff`: the share of pixels that differ by more than 64 after a 3×3 blur, the mean difference and the height). Renders and difference overlays go to `app/build/shell-compare/`.
 - `ShellTest` (app): tabs, startup page, menu rows with their values and chevrons, back and the exit confirmation. It covers what the whole-image comparison misses (see `sensitivity` in `tolerances.json`).
 - CI runs the JVM tests in both Android jobs; the job with `client/` also runs [`tools/emulator/check-sources.mjs`](../emulator/check-sources.mjs), which fails when a shell source in `client/www` no longer matches the one in `provenance.json`.
 

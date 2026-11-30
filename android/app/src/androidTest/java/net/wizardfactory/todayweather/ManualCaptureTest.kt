@@ -163,6 +163,8 @@ class ManualCaptureTest {
         rule.waitUntil(30_000) { rule.onAllNodes(hasTestTag(PlacesTags.town(0))).fetchSemanticsNodes().isNotEmpty() }
         Espresso.closeSoftKeyboard(); walk.capture("17-place-search")
         walk.tap(PlacesTags.town(0))
+        // #3180: a result opens unsaved; its star saves it.
+        saveShownPlace()
         rule.waitUntil(30_000) { app.appState.current()!!.places.size == 3 }
         walk.weather(); walk.capture("18-busan")
         walk.tap(ForecastTags.PREVIOUS)
@@ -172,6 +174,7 @@ class ManualCaptureTest {
         rule.onNodeWithTag(PlacesTags.INPUT).performClick().performTextReplacement("London")
         rule.waitUntil(30_000) { rule.onAllNodes(hasTestTag(PlacesTags.prediction(0))).fetchSemanticsNodes().isNotEmpty() }
         Espresso.closeSoftKeyboard(); rule.waitForIdle(); Thread.sleep(800); walk.tap(PlacesTags.prediction(0))
+        saveShownPlace()
         rule.waitUntil(30_000) { app.appState.current()!!.places.size == 4 }
         walk.weather(); walk.capture("20-london")
         walk.tab(Tab.LOCATIONS); walk.tap(PlacesTags.MODE); walk.capture("21-delete-place")
@@ -179,6 +182,12 @@ class ManualCaptureTest {
         rule.waitUntil(10_000) { app.appState.current()!!.places.size == 3 }
         walk.capture("22-place-deleted")
     }
+    /** The star in the weather header of a place shown without being saved (#3180). */
+    private fun saveShownPlace() {
+        rule.waitUntil(30_000) { rule.onAllNodes(hasTestTag(WeatherTabTags.STAR)).fetchSemanticsNodes().isNotEmpty() }
+        walk.tap(WeatherTabTags.STAR)
+    }
+
     @Test fun alarms() {
         walk.tap(WeatherTabTags.BELL)
         walk.permission("permission_allow_button", "23a-notification-permission")

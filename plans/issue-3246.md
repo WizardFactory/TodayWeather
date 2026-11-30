@@ -92,6 +92,13 @@ P1 and P2 of a platform are independent in behaviour but share `MainActivity`/`S
 
 ### A2 / I2 · Bottom layout (one per platform)
 
+**Banner decision (design return after PR #3266 review rounds 1–3).** Three rounds found request/display defects of one kind: decisions were split between a load state machine and the banner owner, each path reading part of the inputs (strip width, slot, covered, failed widths, delay, consent). Both platforms use this shape:
+
+- **One pure decision function** evaluated on every input change: inputs are the reserved strip width, whether the window currently has a slot of exactly that width, whether the banner is wanted (consent, switches, delay elapsed, nothing hiding or covering it), the set of widths that got a no-fill in this activity/scene, the load state (none, loading width W, loaded width W) and the request-spacing deadline. Output is one action: request width W, wait until T, show the loaded banner, or hide.
+- **A request requires everything at once:** wanted and not covered, a slot of the reserved width, that width not in the no-fill set, and the spacing deadline passed. A load result is shown only if the same conditions (except spacing) still hold for its width.
+- **The executor only executes.** It hides the previous banner before issuing a request, so a synchronous load callback cannot be overwritten; callbacks feed the function as new inputs.
+- **Tests enumerate the input combinations** of the function (table-driven), plus a few executor tests for callback ordering.
+
 - **Outcome.** S1 and S9 hold: content viewport, rounded inset four-tab menu with a filled selected indicator, non-interactive gap, reserved adaptive banner strip at the bottom, system inset once (BA-1). Tab order, labels, routes, IDs and startup destination unchanged. Banner hidden for keyboard, editing, menus, dialogs, consent and full-screen ads; omitted when vertical space is short. Native cards and the interstitial keep working under their switches.
 - **Checks.** PR CI: unit/JVM tests of the bottom-area height model (menu at font scale, banner at width, gap, inset, keyboard, short-height omission) and banner reservation/reclaim; build. Release CI: Android `window-fit` and parity runners (`android/tools/release-ci/run-suites.sh`) across sizes, font scales and navigation modes; iOS simulator layout tests on a small iPhone and landscape with large text. Screenshots: shell/main-tab manuals via `screenshot-manual`, rendered PDF visually checked.
 - **Android specifics.** ≥ 48 × 48 dp targets, TalkBack selected-tab semantics retained, label wrapping at large fonts, gesture and three-button modes.

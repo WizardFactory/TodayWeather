@@ -48,257 +48,279 @@
   "processing": "RGB, Lanczos 1080x2400 -> 720x1600, 256-color MEDIANCUT without dithering; no screen content replaced or redrawn",
   "screenshots": {
     "screenshots/01-access-notice.png": {
-      "sha256": "96f9276746895d5e575e45a59a810d339f8e66f7e94f72e8b7900bc00adea8cd",
+      "sha256": "eeafc20d8f4efbed6e5372eebf3ea6b5921ac49eb7998c1d68c4b7e02b5366eb",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "6f4e585f521b1cfda033de5989540b24be9771c9f90366b3f14a7166cbf05b92",
-      "captured_at": "2026-11-23T03:19:02.449Z",
+      "raw_sha256": "bfd3e97690e0a586f6e643800b827b35940a98333ae6a84515698f3184785f9d",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:02:21.040Z",
       "ads": "off"
     },
     "screenshots/02-start.png": {
-      "sha256": "4723272840b3b3ee22185b71eab392e491bf613aeaf37c25a5d0473da68589f0",
+      "sha256": "59227a719195db500f34cfab8684f565b2302513203dcc40948d04af26a5f829",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "bf0f3d662e9389224ebefc2c4c249d378ad33131a94d459a238fe55eb1c67c9a",
-      "captured_at": "2026-11-23T03:19:03.236Z",
+      "raw_sha256": "0bb9a694a6629af68741f0b90d3162a0a160a606cf0fbd78000abe60ce6f9cb5",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:02:22.117Z",
       "ads": "off"
     },
     "screenshots/03-location-permission.png": {
-      "sha256": "0a22541fcb0cb7b4b9be0c63fa9efd0224bbd7718be9411d7dd92aea50a58db1",
+      "sha256": "1bfb950a3b27349281ea0b2f90302c46f98fe9dff5e8c1ee25272a43a110e89b",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "7c856737e9eedf736f82d8117cf902a4ae743f75d72fdc524db92abe8366aed0",
-      "captured_at": "2026-11-23T03:19:05.019Z",
+      "raw_sha256": "800e3d9bbdfeae0e1843ed823b3a4239c429247b796fab54ce4a8dac3d2ebea3",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:02:24.695Z",
       "ads": "off"
     },
     "screenshots/04-current-location.png": {
-      "sha256": "f806274e4ca1e98e0fdc45dd6cedc8913eeba7f9d2ec85299bdc0f2f99e29b27",
+      "sha256": "4f4d8f41f6c307bdad95792ccfb30be1f6c481ea98ead35f4ba621b00f291efd",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "01ff1de9653bc4452024043d96491253a900e3813d5acb80c5474bb5ea9859c1",
-      "captured_at": "2026-11-23T03:19:11.848Z",
+      "raw_sha256": "b6f1a19dd281e34a0bfbee9336233081b557df1c4d43c9a405206fc12d8b67a5",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:02:33.393Z",
       "ads": "off"
     },
     "screenshots/05-hourly.png": {
-      "sha256": "68c13e2c75e7cd8319093ecd948d1fd9bff9f39f444c935ab7d4e95e1d911332",
+      "sha256": "ec7714ca660bb553fe898191b7e7dafc5ae8b1351a6d5615ad3e51e53954af4c",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "fac145030d213f76d046395eba0507a8c832d2723c6b817293c8ef24d359ded9",
-      "captured_at": "2026-11-23T03:19:20.193Z",
+      "raw_sha256": "432ae7990282c906a21c180133c120de72cf4454de1f74ec38718c4138196c47",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:02:53.232Z",
       "ads": "off"
     },
     "screenshots/pull-to-refresh.png": {
-      "sha256": "331ef42cf72e8538acf25dc231dacc8e2dd958ea23dd776cf012b868f39fc3c9",
+      "sha256": "f13b7da8391765729bbcbd463ac6212ee8296bc6ac851d577235e4173d411ed9",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "61a02a6513146aa586cd328e1cd4ae16508fcf037c734494907c99c6f284cd90",
-      "exported_at": "2026-11-19T06:03:34.054843+00:00",
-      "capture_update": "outline-tab-selection",
-      "retained_from": "outline-tab-selection (2026-11-19)"
+      "raw_sha256": "3e3d702d7415b1c66e2f8f575848f689bb6f065365272993104517a893a61252",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "PullRefreshDeviceTest -e capture true, 2026-11-30 (Asia/Seoul), offline Seoul fixture",
+      "ads": "none (no ad platform in the test)"
     },
     "screenshots/06-hourly-expanded.png": {
-      "sha256": "2e168eabc7bfdd00ac7243131dc45015efbe9d4278a4687fe090cd3221c819ab",
+      "sha256": "eecc15e264ea218eede055dd31c3751c9c9b0f7e2adc66cd3c8e2a974f1f7694",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "57dcc03102a4fbec5eb11ad37ae3bb879e4eddd1a9531a27ca8ce3adc724dd6a",
-      "captured_at": "2026-11-23T03:19:20.996Z",
+      "raw_sha256": "11ac50f055906c0cedcfbba35d849a5810eea7bd78a9770ed0955512386c2b07",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:02:54.224Z",
       "ads": "off"
     },
     "screenshots/07-hourly-past.png": {
-      "sha256": "f81330163418c8d11da2cd39889bddd13583687d2eda3cbf24e920b21d40e4ec",
+      "sha256": "4aee3f7a652ba13a74bfdd9675d785331ca21908e7ddbefe0b4b95a63fe9240e",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "d2fa86a14878f00bf01ae90d26405bc8500f46d9dd4b9e1cf3e2d9f43a370f62",
-      "captured_at": "2026-11-23T03:19:22.258Z",
+      "raw_sha256": "4988961091530d712d2ff59c0ec6b8b4b32237a149cc85cf0dccc5ebc0981f44",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:02:55.845Z",
       "ads": "off"
     },
     "screenshots/08-hourly-future.png": {
-      "sha256": "311c2e2658379bbceff73b20882a234d276d5272a21299f2737de6bbcf6ef3b3",
+      "sha256": "3599d11786230043145d43bb4035189a6c8f4d8fa68140c75ef7a40556d72cf6",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "eaa914e09cc8b5291ec5b003ae362f2573847ea425860e22965b3765946eb8a8",
-      "captured_at": "2026-11-23T03:19:23.716Z",
+      "raw_sha256": "f4d54fc07599985a5d4d53432447efab06791bce8f175cc126336f6d0c2a0dda",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:02:57.521Z",
       "ads": "off"
     },
     "screenshots/09-daily.png": {
-      "sha256": "5d54e5cee900507cdc2c24fb2fb7bc7def03e97fdc739d35a0ff4b5480ed8319",
+      "sha256": "743619d877f0e786dac4777f5658635c9454d5e46ed1c044c8c5817a41a53ae7",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "a2de1608cbb10750ae6de7c8084317e2c65dde5c7462910bbdee5a3cb4796b2a",
-      "captured_at": "2026-11-23T03:19:24.554Z",
+      "raw_sha256": "f923900056d4dd29ac8df1e2b72620e256aec4dbd0e2a7f148b3dcbb5aa076cf",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:02:58.559Z",
       "ads": "off"
     },
     "screenshots/10-daily-past.png": {
-      "sha256": "b6d89015da2e86ae9d5632657893c45beb62f6af21c4b2c0c070f46cbc571eb4",
+      "sha256": "6f3f370740af52a7d08520e499568ecaf6bb4c6a3d31100e6143d65a237ad630",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "289ebd8c0d4329d648d5009dc8dc01480a8c0c19d940dc0b99e14d572029ca80",
-      "captured_at": "2026-11-23T03:19:25.776Z",
+      "raw_sha256": "55d3da0850a4492a0c59b368f11bd1fce10a18ba514b10d1c612df5f2e0daea6",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:03:00.110Z",
       "ads": "off"
     },
     "screenshots/11-daily-future.png": {
-      "sha256": "e790ea62ce7c61db91b7b2c32dd409112b1b420f607a9800c81779a178869fab",
+      "sha256": "16b8a6c3862403d382f1c692e8c7335a1ed7739ed1a3f486c4a9259bfb1611a5",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "a6aeec33f4e857c8183ddca6347b30ebe0de998d5a318de18d1f322984c1fd8f",
-      "captured_at": "2026-11-23T03:19:27.028Z",
+      "raw_sha256": "3e9c07518eab5e1a101059df7f8dacf0a01567ee569aa074e0f426372ed2cf08",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:03:01.693Z",
       "ads": "off"
     },
     "screenshots/12-air.png": {
-      "sha256": "1fb1e4f75c51bfd038eaa1d1b1cce63bc85a025230952cb6b7a3db3c6da0db4f",
+      "sha256": "98badcbb248cbe0cede9310fd25dc947e9a7a4e345974a82cea19146dae11ef9",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "ef12b1177dd6fb0941fd780136f69ee3df85b2d2ce2d483d70ae51c1e86f1072",
-      "captured_at": "2026-11-23T03:19:27.952Z",
+      "raw_sha256": "32bf419df248c5fad93c931ed043f51113c00041cf5b4e0a1864eb92dc082cd9",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:03:02.788Z",
       "ads": "off"
     },
     "screenshots/13-air-pm25.png": {
-      "sha256": "aa3d9800cbc086f8a9c5940ba465232d07a9e9337e23674fa44b0d3e8296b479",
+      "sha256": "1c3ad04c2601ba7063e22fb0b21195a3b1cdbd0d683270d4b31645f74044bbf0",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "dc227336b5b981bb8b5e0b984069ef87367e422fa8138dc09160f7358dd27b04",
-      "captured_at": "2026-11-23T03:19:28.825Z",
+      "raw_sha256": "ad692eaf363758e918d7364b57dabe61795f77ef2d37dfd1604df3dd9d4cd299",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:03:03.820Z",
       "ads": "off"
     },
     "screenshots/14-stations.png": {
-      "sha256": "277b0eb82e421466af9cdd6d9349b0e1c8fb135ddf558abcd0903a682c116fa9",
+      "sha256": "6eb8d6a4e5ae39417f5f715003d51a3a9c346d0d46003c6838dd478b77ca2c5b",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "b3aee6b38c054f65c661ef0c053a6545f01a3b375141859b08a64a5302202897",
-      "captured_at": "2026-11-23T03:19:29.590Z",
+      "raw_sha256": "e1d206df8fa469e0e9de66ab4b15214c7792b879612e73ac74a8bc4fbe55d940",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:03:04.836Z",
       "ads": "off"
     },
     "screenshots/15-station-selected.png": {
-      "sha256": "86d214621b2dee16e735473b270d1b660cb1080b11e2bdc5e0c8f2b27ad40a3d",
+      "sha256": "44c1242c21741462686ee31449f415f98f82b0e128d6bb2af57aa8434c446a91",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "94d736596445a080410b0e3d90ae0256628210347493584d67e6f6c4934fb419",
-      "captured_at": "2026-11-23T03:19:30.451Z",
+      "raw_sha256": "9b9ccbaae3b0ac708211ef3d3c7c31cd9f6da132cec04c3190d39177f76d2274",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:03:05.878Z",
       "ads": "off"
     },
     "screenshots/16-places.png": {
-      "sha256": "bc4f41dcad5c9a56d3d4962c5fd316aa9cb2a806967b3ef2517554726c2d682a",
+      "sha256": "399f58695f23a8e0580fa8627fbdc39cc3bc5a2574ca0b27fc32e29245dd1ff7",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "9f4f3d327806ff10f3899b7aebb691918f8e1902ad286ecc2e53dc6f1a6f7f0e",
-      "captured_at": "2026-11-23T03:19:40.567Z",
+      "raw_sha256": "9bf8a6ef4620319d420641f32a165c52d6257c249b9d44e83036e7a273634fae",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:03:26.431Z",
       "ads": "off"
     },
     "screenshots/17-place-search.png": {
-      "sha256": "da1e194423b369ed19c7bb2ada3f072be5fe34e5b3fcae9e659183708e4484ca",
+      "sha256": "87abe2b6c559670449992af9a1027c9a6aa788338712fb3e7c3b21c705bee507",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "4107798d748b56abd3568e4c18786322f1d4a9978fb582d89230ef569f490407",
-      "captured_at": "2026-11-23T03:19:42.148Z",
+      "raw_sha256": "5f7090c30b741adac81a30cbe2ef22ad55100124394eaf75a7a99ff843734b3c",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:03:29.463Z",
       "ads": "off"
     },
     "screenshots/18-busan.png": {
-      "sha256": "7e18b8e11edd0ee8d8a649e75ff6ce2e0b8fd4b255308258564e1bde72fed2f2",
+      "sha256": "cf350770d5a6b179bce6235d2ff2c8e6e7a84d387b95266df757abae7ed41241",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "ddb47551418f2a506b971587f9846e4aab96695b276b64e9a9d0c627b3531981",
-      "captured_at": "2026-11-23T03:19:43.278Z",
+      "raw_sha256": "6b9716e55303d08f5d0486bdc56dc7cf68ae03121a80861febedd2ae3325fd21",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:03:31.474Z",
       "ads": "off"
     },
     "screenshots/19-switch-seoul.png": {
-      "sha256": "f2609f2cc3f3b9394dfb7d7502ac25cbe84bfa48ef5730cd4d3d1a1921a1f6c1",
+      "sha256": "958187ce2439d2a91d2aecd2b0456d45278c2b953adbf085c648c9d20ab12728",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "d68e6da552451eee3054c6005106b8879ed43ffe20d292a93181eced582e1e7c",
-      "captured_at": "2026-11-23T03:19:44.105Z",
+      "raw_sha256": "e773edb120e69a34fe3d2bf36ff8da447330c876412fd9502a00c715e8609787",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:03:32.504Z",
       "ads": "off"
     },
     "screenshots/20-london.png": {
-      "sha256": "5e6b6e292a84d5f4deda3ae68f68db1f064e724a47c49506bb4f34e6e7eeb86e",
+      "sha256": "5e06e566e448555d8f5e96c5a37ed93312469418b8f1fcfbf7234ec23c81f885",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "cb330dcb9b9d127e39502682907c1c2dd3d57250125d7b00513ee89f6ee0e46c",
-      "captured_at": "2026-11-23T03:19:51.721Z",
+      "raw_sha256": "5353297214b457a29aadb89d7773dd4abeba989aeb6b64b8e04a74f925f1e84d",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:03:41.250Z",
       "ads": "off"
     },
     "screenshots/21-delete-place.png": {
-      "sha256": "e5b1dea1eb6d133b36847d8a795f2ad8bc67c0cc09ad4d3631667a2505e5b859",
+      "sha256": "e74b96976addc17cb9985a78d27125c220bdaf01e0b11341c16bc1ad2145a1f5",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "8b1c23fc6e633af5758501fccee7249122836755e1c7450d3ef8b490f42983d3",
-      "captured_at": "2026-11-23T03:19:53.527Z",
+      "raw_sha256": "e555b4d3f595c6baf752d00fa1ef7a33f18fdb4984e51c9f3762593421bdc97e",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:03:43.257Z",
       "ads": "off"
     },
     "screenshots/22-place-deleted.png": {
-      "sha256": "91c68a874490caabb1cfe66eb0d3b79b822b18c462da24e2e1b93b3113c2c3dc",
+      "sha256": "283660c66db204cbcc7e5cb63de7a91d3f4429a92c77bde10e2e793e9e1ee695",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "a26e1559668e08378e0e5d7a3115c6746a90ca257b542b13c32ddf9be729d58c",
-      "captured_at": "2026-11-23T03:19:54.292Z",
+      "raw_sha256": "5e6105c8f1005736607130e86f70d75fc7324ceff7f28c83fbbf148bf9296ccf",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:03:44.146Z",
       "ads": "off"
     },
     "screenshots/23a-notification-permission.png": {
@@ -310,7 +332,8 @@
       "app_language": "ko",
       "raw_sha256": "407f1d1fbc196e6f183bfe00263fc5707b07bef0a632876770e953a70d18b8fb",
       "captured_at": "2026-11-23T03:20:02.397Z",
-      "ads": "off"
+      "ads": "off",
+      "retained_from": "ad-free-recapture (2026-11-23)"
     },
     "screenshots/23-alarms.png": {
       "sha256": "23fa12e9385f9a64e68fc28eddf0714bd0b4e3b0162fa1b49bd7b112ed504741",
@@ -321,7 +344,8 @@
       "app_language": "ko",
       "raw_sha256": "7a36ec58ae562f26d434db057c981a372299e719ad786ed4a57211d2d226c01a",
       "captured_at": "2026-11-23T03:20:03.846Z",
-      "ads": "off"
+      "ads": "off",
+      "retained_from": "ad-free-recapture (2026-11-23)"
     },
     "screenshots/24-time-picker.png": {
       "sha256": "42da5fd0f1cd6d0a8aa1e557405409cb7f03148de1b3f91b023452ec715a7d4b",
@@ -332,7 +356,8 @@
       "app_language": "ko",
       "raw_sha256": "89519f1cb6b8edcd6c7010465681d992ff83f101d60ea703664daf4c92f4ee9b",
       "captured_at": "2026-11-23T03:20:04.651Z",
-      "ads": "off"
+      "ads": "off",
+      "retained_from": "ad-free-recapture (2026-11-23)"
     },
     "screenshots/25-alarm-confirmation.png": {
       "sha256": "41ba7f9d335c997ac2faeb01e628eefcadcb61c32bb0b2a05a2514abfe05dd3b",
@@ -343,224 +368,245 @@
       "app_language": "ko",
       "raw_sha256": "55adb8c8da5dab07b04c92d0300945dfd206c692623aa35e3430aebb9f2e99e5",
       "captured_at": "2026-11-23T03:20:05.606Z",
-      "ads": "off"
+      "ads": "off",
+      "retained_from": "ad-free-recapture (2026-11-23)"
     },
     "screenshots/26-menu.png": {
-      "sha256": "058c3438831a406fbb41ef7a6602ed8b8541d4804b1f657f519457952f181409",
+      "sha256": "9883d150d3a95caec63e164192802248901e287b6d8841e5f8ea93e08e602eb0",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "2e37ebaa6a250138800e7d7b08e4a88fe6b4aa8f919a5deffef0ecb20638779f",
-      "captured_at": "2026-11-24T08:15:09.209Z",
+      "raw_sha256": "9b303ece341d8d7d9ca088ea4bc182c78d78c842a92191657e116d26b30346c9",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:04:03.453Z",
       "ads": "off"
     },
     "screenshots/27-units.png": {
-      "sha256": "d291023c3d3c92e9930755aa44444191a7b3ce099ac556b8055abbaf7db99e66",
+      "sha256": "c7c5c4e3d6cd98a366e38e203c0323e3fea44c4d9d06618b499409487a9ef8ce",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "256d83b5b2d52d6ab085a2083687ab29e591423f1795280f6d2e4258cfcb6022",
-      "captured_at": "2026-11-23T03:20:15.227Z",
+      "raw_sha256": "2c059870eb7af0ed809d4c14650c1e649ec184546e0dc4321dd83043e0233e59",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:04:04.881Z",
       "ads": "off"
     },
     "screenshots/28-temperature.png": {
-      "sha256": "6f462291dfcce4840a7ccd6a5cf61fcd2cc40244427b0474c914dfc84408a680",
+      "sha256": "55a7c5d8415e487eb493ce124e2dadbf61fe0b923ac664faaa43123916fd7312",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "f9e83e3077f0bb4ba589aad216180d9f4457c10d2ce156855f27cac9bd786b4e",
-      "captured_at": "2026-11-23T03:20:16.067Z",
+      "raw_sha256": "dcf995e9609b3743504040eabfa6857e6d2c6752443d94b987d9468882df8134",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:04:05.792Z",
       "ads": "off"
     },
     "screenshots/29-fahrenheit.png": {
-      "sha256": "1b880d98e31055ee9324a0d6a52d8a2b4f52fae1469dc8585848393ec3d9e967",
+      "sha256": "55f1a8ea4c641a0b8b59c0aad73a14a2d6443726317cef7df0e7b0350c700add",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "fe56ea5b73fdad9e953c6c9e5f5953df6e20ad5f43e5ab2bbe4cfd7eced4344c",
-      "captured_at": "2026-11-23T03:20:16.984Z",
+      "raw_sha256": "dc380b464576cbbf12da566840cabb09cc9852bca6bb35e2962167ffe3537fe1",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:04:07.109Z",
       "ads": "off"
     },
     "screenshots/30-startup-page.png": {
-      "sha256": "9819f82f93409288f76e5f67508cc1cfe21344beb0c5a4518e06baab17674e7d",
+      "sha256": "f17131b9f6bc071639350adcd15075d121c70d50a9fa76a10519b8303e67bea0",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "0c8151e4d1f849a9031c4632d8abc65fafed159505047dc93b9323bf7e423570",
-      "captured_at": "2026-11-23T03:20:18.099Z",
+      "raw_sha256": "eb672ff8cc0d7e8b3dd49e5fe209a59ea167faa9771b80b024b56514bc5fae57",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:04:08.725Z",
       "ads": "off"
     },
     "screenshots/31-refresh.png": {
-      "sha256": "bdf609e08a5dc6b5810cad3ba1b1a82b5d246635f454833980c463d87049d280",
+      "sha256": "7cdeb548f4f1a318540e9d5678db66ea1d4f1272b16682b304ed4e367b443535",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "bb78220a1b5fcf612d2127ae37b1776bfb213de71c59f64e1523f7a68c1eddfc",
-      "captured_at": "2026-11-23T03:20:19.130Z",
+      "raw_sha256": "89814cd6a3d3e854bac04f031483cae2c90c565311c240e5c6df2db5f396d615",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:04:10.034Z",
       "ads": "off"
     },
     "screenshots/32-dark-theme.png": {
-      "sha256": "26069274796d62fe27615517ea417b6ff12a57ce23705907353271959207494b",
+      "sha256": "92d86adb548abd6be94a42c39c63b784923af750a30767d09f64d50c2892fc2a",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "d7f77a4d463004c2b4a4b7598e08c21fd57564a2f6f4e8139b772c7cb2be90cd",
-      "captured_at": "2026-11-23T03:20:20.397Z",
+      "raw_sha256": "4cdebd9f0e5500bf2d068ae3831ef2d709ebd26b5fce8cf6293134d08f9f8fa9",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:04:11.854Z",
       "ads": "off"
     },
     "screenshots/33-dark-weather.png": {
-      "sha256": "9ef80d32ec681c489de8c4e73f7f6b7193fc23aee154ec290458a4a49d58c9a7",
+      "sha256": "f21557848409be4ff1400242f266b05bd060dc92ff0db6c852a305dbb036304f",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "d0a5c4c80daec6670aabb307d3f2bfe7b5a47cc4f468a73f37ddbb14976fd543",
-      "captured_at": "2026-11-23T03:20:21.141Z",
+      "raw_sha256": "59c9312aa1392f0e1b4aaa0282c80f05741851b751b990c8da1bc10d66137cfa",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:04:12.755Z",
       "ads": "off"
     },
     "screenshots/34-photo-theme.png": {
-      "sha256": "e94a5c932d23a50a51b576d1dde14f5af04cc2fc690a15fa9cb6bb0b2099178f",
+      "sha256": "5b21791cabd7e02090a3958d7c45a4ca3a34a3a2a27771fb906c39fa7dbbb942",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "ffd27a50e9d915e5586a06fbfb7644be273784364ab4d1b30135625f88bb2a8b",
-      "captured_at": "2026-11-23T03:20:23.146Z",
+      "raw_sha256": "85be22ab9e71067ddd312e73c0575b03baf9ab4173b4d32498b4437fc7c58a27",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:04:15.855Z",
       "ads": "off"
     },
     "screenshots/35-warnings.png": {
-      "sha256": "603195aec6d210820db077b7710ec550ac2273c365a9147a17ade8e6c31b283c",
+      "sha256": "868aa41e995ea1418a3b6abd88d061e8a843287a990bcc2bdf391a51f57ae25e",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "e96675b1bde5bf265b6a1bc283e3db0b736d181f1721eaf57dab14b7bd88067f",
-      "captured_at": "2026-11-23T03:20:32.426Z",
+      "raw_sha256": "38f1cc895c65dbe6e0b0da398657aa0cac3775747c6c6b8d059934468857f703",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:04:36.838Z",
       "ads": "off"
     },
     "screenshots/36-national-weather.png": {
-      "sha256": "1ab5fd26e8a09e3d73f0790eaede3753a9712828e46f1ec2f1f740102ee87507",
+      "sha256": "c7e88bf3e1694d5e3e1a20f4ff59056364bfaf0bd30bd4e774cb9cb73efa7369",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "0a501a02141e2aacd17fdd13e81653174f61edb547283939227b334ebcff9bd3",
-      "captured_at": "2026-11-23T03:20:35.945Z",
+      "raw_sha256": "e876ca314ff97af015862363670f3eb35b4f3b004ad0914483be4335556bbf72",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:04:42.494Z",
       "ads": "off"
     },
     "screenshots/37-national-wind.png": {
-      "sha256": "069d5e2b673ccce923837a38a385e6e19a7b8d16fa83c471079de88e5a79e127",
+      "sha256": "c3aacd69280aa17930c433bc737dbd37934e5a249495ae525acb53f140c0c825",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "f15592d98d46588c00ca105a9139069abc57774ca47d6f7736195cb77a77edef",
-      "captured_at": "2026-11-23T03:20:36.764Z",
+      "raw_sha256": "ae998fe7267394b9155c7f68618cb7979000b8bde6aca6ab56bdba36bf819442",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:04:43.615Z",
       "ads": "off"
     },
     "screenshots/38-national-air.png": {
-      "sha256": "0e74d5d15bbd7d53e933915bca895ff9544d7bcac5e52f64a267e1e7cf5044f9",
+      "sha256": "74ed8d82a00fed555954f64ffeb50d5e3b6cfeb7c4e8ab9fd6827d947ed1d9fb",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "842180fa01d7d17ee242322916e889389fb72eeacb63d53cab8730b7d789889f",
-      "captured_at": "2026-11-23T03:20:38.296Z",
+      "raw_sha256": "8d864e7e7a559ec2300331594aaa7fe01921a2835a2a6e40add9ca8f0d78a364",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:04:45.857Z",
       "ads": "off"
     },
     "screenshots/39-about.png": {
-      "sha256": "6715e72f3404c7ba1b08096ed7756048794dee11388b682a201ddc24b2003280",
+      "sha256": "96e0fbcedafaffba48aa879bce03b7e1ca3d4b2d02e021500d3ed42464eee963",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "cf795cc24f2747b26062c901b9b4fa3bdcbc1f2da6811e3c29ff3d367826573a",
-      "captured_at": "2026-11-24T08:15:25.571Z",
+      "raw_sha256": "56cfe42913c38882177375d8edab9a4e0952069b2c44064b784cb77d22eb67f0",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:05:06.111Z",
       "ads": "off"
     },
     "screenshots/40-analytics.png": {
-      "sha256": "672949e874db6f46dd66b5e50f9aaa11804fae0667f3d6ea59387ae49c949bf0",
+      "sha256": "9026e516ca1182cf1b96ff03afdd18898452ad712a1719a356223f73f3566b9b",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "7e3468190b5f2dd7c75852ce4ea00e09edbc4d6210e95e2d011af91a0f8e791c",
-      "captured_at": "2026-11-24T08:15:26.608Z",
+      "raw_sha256": "00a39ed61c6c29f2164fb745aa52b23eb60dca352290dcb5542062ee77fb02a1",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:05:07.916Z",
       "ads": "off"
     },
     "screenshots/41-ad-privacy.png": {
-      "sha256": "885f8ec186624ea0b1eb0836ed8734da3d030175abdba084c54db669fb41c399",
+      "sha256": "da765cf24809883cb9ccfde6eb70256ce457bf3bec73d0e927a6ce20ad3aba63",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "23a0cc2cff066b2ad0eccee381e3972d54af94d130481093c772631d288ebf75",
-      "captured_at": "2026-11-24T08:15:27.631Z",
+      "raw_sha256": "f9d0723a5323ac7c913683dbf626d23cadb8510062a6d5c1b76c13283174ce59",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:05:09.589Z",
       "ads": "off"
     },
     "screenshots/42-share-chooser.png": {
-      "sha256": "9ff8170ee88117a39826a44696f7740b1c2f38478d306bc6099b8ec5c634bf46",
+      "sha256": "823443f0f472b8a85f4c1fc57d116ecc28d8f78d9077753956f0b98b17b04dc1",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "61336de3d2d04804c9104e2b3e34fc1e43beb66f7d33afbecb65712b08a0d45a",
-      "captured_at": "2026-11-23T03:20:53.768Z",
+      "raw_sha256": "fdc09c971986e2443cd8a69efe7825d992f6d31950e030723d9438613886e733",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:05:14.677Z",
       "ads": "off"
     },
     "screenshots/43-exit.png": {
-      "sha256": "959e9b63d1383a284e156b85ead99b1daf252fe5730072827f7c9cd11a2d745d",
+      "sha256": "b648fc1c819d5c3c007025078780cbfd5a37553af84ffb42b0c97429cd523e30",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "450f6170a7f6d23f817133eee77cf8a28af000a7422e20d6b591d876f2c949b0",
-      "captured_at": "2026-11-23T03:20:55.550Z",
+      "raw_sha256": "58d9a6c77301fc03b73ec1eedc19e3380efbcab796fee81debd21214f3780be9",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:05:16.536Z",
       "ads": "off"
     },
     "screenshots/40a-analytics-opt-in.png": {
-      "sha256": "393cda0549e4e29db7fa89d57ada55eb1b47731a5717ab4e5a690da83184e4dc",
+      "sha256": "cfdf49a2fc9479e4e0e6a226c580bd434d0cbc2a89b7cbeca677381bd82b8a87",
       "size": [
         720,
         1600
       ],
       "app_language": "ko",
-      "raw_sha256": "489f63feb1618f87109b787bc8a5ac9a95d1db8fce9da77aa7dd64f77a6e18a0",
-      "captured_at": "2026-11-24T08:15:39.729Z",
+      "raw_sha256": "b30059e76cf422a1a519bdadbf21319720b60c6c115491602ee672b05578bdcd",
+      "capture_update": "accent-pill-recapture",
+      "captured_at": "2026-11-30T00:05:36.525Z",
       "ads": "off"
     }
   },
   "sources": {
-    "android/app/build.gradle.kts": "1f9d4db665f46854c997c1f07510a49b63adf3c563b65fa97df6393df27f94fc",
-    "android/app/src/androidTest/java/net/wizardfactory/todayweather/ManualCaptureTest.kt": "08cc130823969649337ad495e87a1cfe28c9a9344d09f8afaf76c0e1001729c1",
+    "android/app/build.gradle.kts": "cd56a40fb5daa9ccb033613aeb107f3ff86e467e17055ede3dec420579ccfb2f",
+    "android/app/src/androidTest/java/net/wizardfactory/todayweather/ManualCaptureTest.kt": "d3dcc5c35cd3a4ffc5779319ce5ed47313e69edfad40ee704a1c9ad6b7049a8d",
     "android/app/src/androidTest/java/net/wizardfactory/todayweather/NoAdsPlatform.kt": "4464819fe947132bc40be9a80a7779b2e2820957c7a7483919ecd6bc32ece45e",
-    "android/app/src/androidTest/java/net/wizardfactory/todayweather/TestRunner.kt": "67b9a05800b0f3883832f4ebae9eb63d76e07c2a25d1d8399a210481d011406f",
-    "android/app/src/main/AndroidManifest.xml": "c1742ec4fa39560cb16778870aa64ab2e8f95374a8c4b7886d2ceaeb21c6dc3a",
+    "android/app/src/androidTest/java/net/wizardfactory/todayweather/PullRefreshDeviceTest.kt": "eb8a05ae2d6d0f89d87b3a1528aed759296d5af36e0017bb0c8e6e2734e331e4",
+    "android/app/src/androidTest/java/net/wizardfactory/todayweather/TestRunner.kt": "a8fcfbe97493a1266259f2951fec5bac7d3d1d3a93b99c1539cf59de0536e8a8",
+    "android/app/src/main/AndroidManifest.xml": "cbf922aab4dd6e5b9c390f446f0a66f7d98004bfbafbb34cbe9085e8a473edbf",
     "android/app/src/main/assets/data/towns.json": "d7465149c463fdbacbb0a52bad9a19cb37a7c7566d0d9134f37eef36fa51ac16",
     "android/app/src/main/assets/img/app_icon.png": "c10cdce6943ead714e5363d3a5da9574d578abd6dbed9eadf974fee84d76b976",
     "android/app/src/main/assets/img/bg.png": "247869fd255893887b263e7e231aacff990e21ed6fc18b78a6057d2c6e00641c",
@@ -905,65 +951,69 @@
     "android/app/src/main/assets/img/weather_old/sun_snow.png": "c0fb8c340c0600b414903eb50904b8d53cd0318b03a7f97bd64d9ae19e702e2e",
     "android/app/src/main/assets/img/weather_old/sun_snow_lightning.png": "6fa81ce55153cd2eeed87b3eb7728e36ffc3033d27a69e375c8a9a4620d5d44a",
     "android/app/src/main/assets/licenses/legacy-android-widget-MIT.txt": "198059fa677e7a6526c6bf747b4dea55e3980f81ca077be12d8433891d29dc62",
-    "android/app/src/main/java/net/wizardfactory/todayweather/AnalyticsGuard.kt": "398653422064498b1f2ef70a19185fdc3dc9c117fb9de0719067f464f1c40fe0",
+    "android/app/src/main/java/net/wizardfactory/todayweather/AnalyticsGuard.kt": "960fdc21aba128c356d7967388c474894e41177fdcfdbcccbaf445ded531e02e",
     "android/app/src/main/java/net/wizardfactory/todayweather/AppLocale.kt": "1c4e351f573444d1e3aaf3db3e6a17772fcd0c0a1641379b0c6e43bf972c7791",
-    "android/app/src/main/java/net/wizardfactory/todayweather/AppStateHolder.kt": "ab14017f4f288791b05df0a07478e80a58764608b471421a860c854da2e1c459",
-    "android/app/src/main/java/net/wizardfactory/todayweather/EntryIntents.kt": "ed08b7de8e6c859c6fbcc6c4cc27dc389dc735c40ac6e4c6fdec050d77ae1bd0",
-    "android/app/src/main/java/net/wizardfactory/todayweather/HandBack.kt": "2c91cb047354b86c9e3cf1be49d4c9a63b6504e7e0f622efbc489d3fa3e6742c",
-    "android/app/src/main/java/net/wizardfactory/todayweather/Handoff.kt": "2edad7e668b7c8c7e68e192cb079bf4c848696515beff52032ae2cef742d3724",
-    "android/app/src/main/java/net/wizardfactory/todayweather/MainActivity.kt": "61e8ed5efa9a6c56d716bc5efae4ccab0a190eaa43d611f0cf3b85caee10ee6f",
+    "android/app/src/main/java/net/wizardfactory/todayweather/AppStateHolder.kt": "adca48651fdfcbb32dce9f271088911ef08bd80943e8118eda07bfc586dbecd2",
+    "android/app/src/main/java/net/wizardfactory/todayweather/EntryIntents.kt": "bb39c58992bcfc4a0cbdb27677c1aefc6a2995904a1b875d702b242a0af6f14c",
+    "android/app/src/main/java/net/wizardfactory/todayweather/HandBack.kt": "31cb04763c9458c28ebcafcc606fa6e466d9a59995c1f3745c45145a578520ff",
+    "android/app/src/main/java/net/wizardfactory/todayweather/Handoff.kt": "f8e35d8a5c84329366bda6d92b27df93640527296103a484b05f1fc284b14293",
+    "android/app/src/main/java/net/wizardfactory/todayweather/MainActivity.kt": "9ddd3d6b012b7dba7ef263acab080c13c7ecafadcd359efa76457b0d88dc6533",
     "android/app/src/main/java/net/wizardfactory/todayweather/MessagingService.kt": "1d04d3d25e13d43da725bf43a7cd3d19f754d28c65a2de176b80fb71f555f800",
     "android/app/src/main/java/net/wizardfactory/todayweather/Push.kt": "a91e5a76a6c1303e4a7f63aa6d1cb6435f51ed1044a55015cbc9d22ddbb4ae13",
     "android/app/src/main/java/net/wizardfactory/todayweather/PushTokenWorker.kt": "c20de52940cf8619d1de7e9874d4c2234a206ea95592c94157d75c62222634e3",
-    "android/app/src/main/java/net/wizardfactory/todayweather/Share.kt": "8a6286843cb4accbfe80f5c174a9779fe33f9f34f4edee9e200811e488a5e534",
-    "android/app/src/main/java/net/wizardfactory/todayweather/TodayWeatherApp.kt": "21832ee39193a3c6bd0e1932e699563f4c3a56a5452b34d8a7e8868dee054068",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ads/AdMobBanner.kt": "d7582f79e977e7ece14ad8a2bd6f11035331f6f3b92db40ed04ee5e92bd7acd0",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ads/AdsConsent.kt": "b357adc47ffcd463456bf576df0d3a235b05b84c7bd901a44b7111eb5a7e38c2",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ads/ForecastInterstitial.kt": "29958a6c7059d4c0009d6fdbfc9532b6a575c50e39dc1cfb37dff42363f1446d",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ads/ForecastVisits.kt": "57cea79a95d006ea40531d8eb4cdf03b4deadc5d835c703c458b79d1006e8bb6",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ads/NativeForecastAds.kt": "69af2c459bd3d23fecb1a3fd8c3fbbf1664b12af97d5b68b92b9e8aedc770dca",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ads/NativeInventory.kt": "3c403a7bb32bc8b1d98864471e162f552cbf880499af68f641db4254823db86f",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ads/TwAds.kt": "ce8cfa146b4326c52df68f15db46ab66b6e3fd908aa5a9fb4ffc42dee4f3c3ba",
-    "android/app/src/main/java/net/wizardfactory/todayweather/analytics/Analytics.kt": "36273d043bd15f7e9a5d5b100f21c07f30f56a2c2497a7e45b8579bd935b184c",
-    "android/app/src/main/java/net/wizardfactory/todayweather/analytics/RemoteBannerConfig.kt": "bdbe176c325f78f3b577c4374f562f126b8fa5b8e10bf14be29dba58567030b6",
-    "android/app/src/main/java/net/wizardfactory/todayweather/location/AndroidLocationAccess.kt": "4d26ff3b9b0516f979bdc652c063f12140c161a96ed1d4d7073817119546d222",
+    "android/app/src/main/java/net/wizardfactory/todayweather/Share.kt": "53df7642ad125b24c4b982046094bbbba927d0f931abb90606e79cc7431ad8d1",
+    "android/app/src/main/java/net/wizardfactory/todayweather/TodayWeatherApp.kt": "f74e6f916af91acedf053601fa02b0fe6fcc03b5080cb5d042b6d4747eea6d9b",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ads/AdMobBanner.kt": "507f2ce153dbb610dd4d5eeb31d0bd753686d3a130386a9337bb38bf72e5a4a7",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ads/AdsConsent.kt": "d23b812ec3807e32074d9c8c0801edaa5e0899ef81ad1885998d3e09e2f42cc0",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenResume.kt": "67417ed0059d08ef9a782c6c446001562eda0aacc14e93409d77725870f50e53",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenService.kt": "e05c143761026cc1a39f74fa99d3df8b4a0e2dc1cf5b06042e0e67b45ef61868",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ads/ForecastInterstitial.kt": "c8de9e66f4c8b4fb1da38ce538f023bca26b442587a7776a67b45a771496c623",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ads/ForecastVisits.kt": "2a020e0181cd6847cec1f9ae1fee3d81b39930d0054df0cc41d1fd1d23d11041",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ads/NativeForecastAds.kt": "a8fb16d724f3b5c628a1d7d29782ced05c38e3687885b43efc057c0a3bdd13c3",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ads/NativeInventory.kt": "846e98c7e28a80d2d82b7f76db49580fb0f4f99a12ad162463432f8cbe7e361e",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ads/TwAds.kt": "4921e80b4d1271ae3a517af8e88ae4bfa7dd39680761d698425716cf6bdf017d",
+    "android/app/src/main/java/net/wizardfactory/todayweather/analytics/Analytics.kt": "a7cf691c7aec7a4de9c9a3995e8980f6a3cfbbc2ae80a377499e1bc0dc39dff8",
+    "android/app/src/main/java/net/wizardfactory/todayweather/analytics/AppOpenRemoteConfig.kt": "530f96fdd64d95a64b7be4f406aad34e9c0581f3e5e18b0d6c7d6d93d6bca577",
+    "android/app/src/main/java/net/wizardfactory/todayweather/analytics/RemoteBannerConfig.kt": "4708ea0d50f4a2a88bfb1d88072b05f6e68863db712a8203513f3673bc41221e",
+    "android/app/src/main/java/net/wizardfactory/todayweather/location/AndroidLocationAccess.kt": "36ca21631ba18d20083963038a508a326475cd6dfa3beeb6288e30bbf18bd579",
     "android/app/src/main/java/net/wizardfactory/todayweather/location/LocationGlyph.kt": "a0b9ea053b7c80c02e79d0e51dc45c2a2249988f80f3a789bcff73139286252d",
-    "android/app/src/main/java/net/wizardfactory/todayweather/notify/Notifications.kt": "385a35755fd1af57cc440d3ce69497e340e31e0ea1c891e88a3e5df10b25f4cc",
+    "android/app/src/main/java/net/wizardfactory/todayweather/notify/Notifications.kt": "e8994710c30198c5e9ad4a1fcd095db5e82e1a90ca7c2d82669bce1064f92107",
     "android/app/src/main/java/net/wizardfactory/todayweather/search/BundledTowns.kt": "53281c45c93c46cf77b02b105e10f16fd49daf6babd775be1e83216f2797bf3c",
     "android/app/src/main/java/net/wizardfactory/todayweather/search/PlaceSearch.kt": "a078a37b3fd30ff4245c855189435f9f3e130c37b554588168966d681b168836",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ui/air/AirChartView.kt": "c15736a3ec6d64925bb529d7bf718357b344651a02edf6024dbe7420ca976d73",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ui/air/AirChartView.kt": "93dd6e4eb687675b0b77620617edb5f9980c44d4f0ceb5ffe1178b6e050d1e6f",
     "android/app/src/main/java/net/wizardfactory/todayweather/ui/air/AirColors.kt": "35b715ac7b055398ac410c07e6c56443d9086266423be4bde1768a892da36a26",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ui/air/AirScreen.kt": "f3dab320907448271e2b341607a9eb749f5a3423e7bbb835b62ec639a2246e29",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ui/air/AirTab.kt": "31bec3845bd521d3aa80e0eb18c4f497d2c9ec5154ade9bf1ad7a1ecb70ffca5",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ui/alarms/AlarmsScreen.kt": "cbf5865d42bee39b67341a92539b8b960e097df603296f7bf167b010df73bd28",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ui/air/AirScreen.kt": "ef056b1c7b9b6ed69d27481225503ffaadb1fb42ee9698f1785e9ed8569ac53d",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ui/air/AirTab.kt": "f2859ec6c5782f76c2d021cd3795024be7751068a7f640f3d6f4aa10e7dbb48e",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ui/alarms/AlarmsScreen.kt": "894c036cc985c6ba1f2d93ff1978bd4ecc0385c056e4d3b7e62a997ff21a8449",
     "android/app/src/main/java/net/wizardfactory/todayweather/ui/chart/ChartIcons.kt": "f6f0e85791d761ca7f710cc0fffa5116e3f9072fb739c57fcadb5b4d94ba375d",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ui/chart/ChartImages.kt": "958c116ed09996f63580971971d9a4709e81834e4d25a967897fdaa83a5c95a3",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ui/chart/ChartImages.kt": "afdd6ef856fa400fe333880b7c767ccd22e3c578411aa43ca634e0b22c48ffa6",
     "android/app/src/main/java/net/wizardfactory/todayweather/ui/chart/ChartStrings.kt": "3b65b879fe3acac835f0293e7130a586144452f68c7374b70b5cd4b6f818f6d2",
     "android/app/src/main/java/net/wizardfactory/todayweather/ui/chart/ChartStyle.kt": "5dab7247262e2a0e7550de1622f04a8248bdadd66710c2fb31fb5b12027ccf9a",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ui/chart/DailyChartView.kt": "868d48caa4bf689b2b818c3217e5174220fb276565585f160432c61e928d84b0",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ui/chart/ForecastChartImages.kt": "93109cb3f69dcc7fe3e092f7b38e71d3f3854d1fbd26d040fb5769d30fd36f29",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ui/chart/HourlyChartView.kt": "03ab4d3868e2d480695ed33819d884b5f1d46946496a293258e1128291a1fdd9",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ui/chart/SvgDrawing.kt": "83dcbb14b496a3acd6fd582f794ffa6bac8d689d7adeaf7f19330914aa12ad8d",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ui/chart/DailyChartView.kt": "24b985656e4bf470f2a5b93829eaf574aadcbb7e801849d98410f72c265bf7f7",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ui/chart/ForecastChartImages.kt": "f994af15e4a6074f2e512cf7d7a7d14605706e7863470b42634a5004e7b8780f",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ui/chart/HourlyChartView.kt": "e686ccce3a418a358992d01cc7dce8f8b0bede03092598ad9061909a1943c621",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ui/chart/SvgDrawing.kt": "ad76da8c3bf76697cee7018034e4060d4042440d00c471b9174fb2cf244958bd",
     "android/app/src/main/java/net/wizardfactory/todayweather/ui/forecast/ForecastCharts.kt": "ff767116bd802db59250139d6b9c9e4040a3504c64bb785e52472e7d2d7e0db0",
     "android/app/src/main/java/net/wizardfactory/todayweather/ui/forecast/ForecastColors.kt": "ce1aae20d378c853c07bd1ff16a3f3d6fdc42795028924bf3a871dbd2e1ad49a",
     "android/app/src/main/java/net/wizardfactory/todayweather/ui/forecast/ForecastStrings.kt": "e3d187892080cdacd21a693a52d9ddc99c626c1409df7bfbbab44335aca119af",
     "android/app/src/main/java/net/wizardfactory/todayweather/ui/forecast/PhotoLoader.kt": "b304a8d2c37ef2aaf4f2b982ec33bc8a9b98ec62af4be79c41edfab12c3d13fe",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ui/forecast/WeatherPage.kt": "aa78a83c021e3c1e5f8664d6a5a694407a505485094a50b23c251a86ed1c1d35",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ui/forecast/WeatherTab.kt": "dceb02cac553d634d5feef8e6d7ad864ca08577440b5a5d2b4f4ae5d86836469",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ui/nation/NationLoads.kt": "957e5fec4bce187cd668728a407b6c2b83dca21b1825234f3ef54a4991d5f0d7",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ui/nation/NationScreens.kt": "697c07c3dbd7e0a7c0f31750dc3ec1ccebe749ca962469ad098cfde00d6d537e",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ui/places/PlacesTab.kt": "68da81a98687eeeaf6b5f3e436c3695d8f83f9c16ff7bddc3991a940e327391d",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ui/forecast/WeatherPage.kt": "e5d69d1ff0de3ccfda85a50e67bda64591811cf4549029924f9511d443d5bec4",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ui/forecast/WeatherTab.kt": "d5ae14042122c4ae2f24bb66bcaa069889a601d50ea8bc39d88c52f35fb191da",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ui/nation/NationLoads.kt": "5ce63801523c5b5277d90aca29278954b4fbf4d8ec984cb109f23b64c66385a3",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ui/nation/NationScreens.kt": "41a59fed5751bd7c2843221f71c17c1f17625a0a23545c3016b341190807cb5a",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ui/places/PlacesTab.kt": "4ea32dc2b0fbd56406590e996598eb67a0fb47ba95b7405d96e053323a1849d1",
     "android/app/src/main/java/net/wizardfactory/todayweather/ui/settings/SettingsPages.kt": "ad54ccbc98bcc03b6e270834d500f98deba30967ebc42eca201d197675e61aa1",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/AnalyticsPopup.kt": "aefec088f36e939dbcc52be3c24620368546f73f0c4ea2497a00697be56d1d61",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/AnalyticsPopup.kt": "0697a795663f328387d019238c25918110f0a98e560409f079946bc64af59761",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt": "f6f1408505a416e00a8b576914e820c8938436a76586e5cab32c124d6c981718",
     "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Glyphs.kt": "75f207c3ff789a9301c303aa7d60e3aa5ea6b4912b1de5e71a9ff7724d09da21",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Popup.kt": "b9902e4bae319182e85063f5f1859a69677e4a359aa73f16664b9d38ec17b034",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt": "17a8e060abceb3cfcc36984e3883ea1b27ad546a89b0f9405ac337e213fb1e65",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/ShellColors.kt": "9b32fe195fec072b740fea082eaac6c6c7ef3b6cd1cecfb8f0eda88a0bdef171",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Popup.kt": "44384acd336dbe4969b382b1a6956ee28ff6617b343bbb99d33603d743603f97",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt": "a31e577925629556160b37ddcff2955fcb410543a9f0c9f682da27f2e4c4fc2e",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/ShellColors.kt": "f1b709235f497ebb355b72eae2c56312cecb0c9d116038b4e6adb3a3ab9652a4",
     "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/SystemBars.kt": "09520a8ccf1aff7b0818ff2daf29d382aedccab7552c91a4f23da4a9cba498d2",
     "android/app/src/main/java/net/wizardfactory/todayweather/ui/start/LocationPopups.kt": "da51561865338e046444e7e441e75de9fa6eb3e7fda8d7f0c18c76ebc1473be5",
     "android/app/src/main/java/net/wizardfactory/todayweather/ui/start/StartBanner.kt": "19a47677d2c9754212e690a45d6a941cd057473499d2c7aa6d75cfd68f63345b",
     "android/app/src/main/java/net/wizardfactory/todayweather/ui/start/StartPage.kt": "e2a1837cf25abce1df351987ec69ec21c499acce01ea0169140f1b2bcc462dfc",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ui/start/StartScreen.kt": "58559d4e4ee488e42cd29b72aeaafb03208c1cea3fd4c886313b8177818ffb4d",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ui/start/StartScreen.kt": "a5deeadcabda380bcc57e245c7afbf830a4bbec97eaf7c1e4d07028c1289e0b4",
     "android/app/src/main/java/net/wizardfactory/todayweather/ui/text/CssText.kt": "f4719a63c3c1c2ede9214963f2b9a02451fdc8f3e1f65a1244ed278b1ca66c2b",
     "android/app/src/main/java/net/wizardfactory/todayweather/widget/WeatherWidgets.kt": "4b77b99e8abb970259fcc0a9ec269c24ea1eef17da5683e58afe832eea942499",
     "android/app/src/main/java/net/wizardfactory/todayweather/widget/WidgetAccess.kt": "37bf779009f193fd41a7100cc3d32c018ee19b44672f0b5160158e101b5e6440",
@@ -1120,7 +1170,7 @@
     "android/app/src/main/res/values/app_strings.xml": "c7576a8a0251c9a67b5d9e639706a09849ebe9911c01937916a6bd916b24b98e",
     "android/app/src/main/res/values/client_strings.xml": "f48cf3f941cdd09b9870731184c21396928dfe37ff5e0822635d94c3675d2301",
     "android/app/src/main/res/values/colors.xml": "c52616d9eccb7a7f747d34ff69d8209b5eb03ef1b15719261993bdba772fd3e6",
-    "android/app/src/main/res/values/themes.xml": "d73ff26ba3e8f38ca2cb162bef616684d4df21b1ae49970c8ab575f622babb1f",
+    "android/app/src/main/res/values/themes.xml": "ebf8b553fc1a32d2fd07a60c1be866c7560f80165051cf1cb211e8945f672230",
     "android/app/src/main/res/values/widget_configuration.xml": "672fe4f32519d152ea0b4c0aeacd73b113f182bdb0732ac75bf8f04a14120bb6",
     "android/app/src/main/res/values/widget_display.xml": "ebe104c0147c7b1d4ce5a0080fe497e37d584aa1bd62ebbfbcf4d5990ba06d84",
     "android/app/src/main/res/values/widget_display_preview.xml": "4ccdd11d1ac836e1117fab4ae596e707a2c9eb52c4441cd957cec491541e6cf6",
@@ -1130,22 +1180,22 @@
     "android/app/src/main/res/xml/widget_display_clock.xml": "c51bd21ca0c5b2137ce8649247ef8e8503fe3185d1a15f4d1965fa699e042ac2",
     "android/app/src/main/res/xml/widget_display_current.xml": "99a1fd1368dc9a9c076f84928cfaefc55eed0ecaf279170109425953f843fe55",
     "android/app/src/main/res/xml/widget_display_forecast.xml": "5196ca422686a7fd5c6a918631c84ba6312c111b78fbefbec92ebf930a20fbeb",
-    "android/build.gradle.kts": "2e1b856f19e50d550a830486351850881b527ef2fddd4ae27f86f71f8a775daf",
+    "android/build.gradle.kts": "3c626ef3955dc04c62dcca0bd56cc825c1ee8666f7768f2279285aec6c4a63f6",
     "android/core-data/src/main/AndroidManifest.xml": "571f2735faf5e857752ee057ac8ef63425576a721616c60b86ee5d4c0a2d682f",
-    "android/core-data/src/main/kotlin/net/wizardfactory/todayweather/core/data/AlarmPage.kt": "d5050067d60eb3ef875c5f6d1cd9a72f3318a48eb8e34f18e6d47c18fdbbb25c",
+    "android/core-data/src/main/kotlin/net/wizardfactory/todayweather/core/data/AlarmPage.kt": "cf2cc837a5c3560d153d99bd3089ee41c57bafae59931c07e599dcb2fe1a568a",
     "android/core-data/src/main/kotlin/net/wizardfactory/todayweather/core/data/CoordinateWarnings.kt": "dfe0fe4ef23255c70a90157ef97e7cdfc42df9758f459a43bbbf428ae0029e43",
     "android/core-data/src/main/kotlin/net/wizardfactory/todayweather/core/data/GeocodeClient.kt": "6d92ed76e13122edd072599880b799d44b856574be0b3c6df9502cc3cc652e96",
     "android/core-data/src/main/kotlin/net/wizardfactory/todayweather/core/data/Http.kt": "b68cf7f5a8303a0f3701a76731fa98245be65a0fac42146987d2459857730f96",
-    "android/core-data/src/main/kotlin/net/wizardfactory/todayweather/core/data/NationSource.kt": "3910aac8f95ebf088fc04e8c2fb622052092f03b6c1ac8dd8804176fb4b92d15",
-    "android/core-data/src/main/kotlin/net/wizardfactory/todayweather/core/data/PlacesPage.kt": "6a55cb541a80ff4a5e85dcebdbea0eed60c2990f9ba77c63bf03766a17f926a7",
+    "android/core-data/src/main/kotlin/net/wizardfactory/todayweather/core/data/NationSource.kt": "1809c748781f16162564fb16cb115ff6bbb00a5ebba39d3e63b5f7a3e06ce6f0",
+    "android/core-data/src/main/kotlin/net/wizardfactory/todayweather/core/data/PlacesPage.kt": "44e7f3bbd96581c6d957fc4877d282ef0717b199156caa289d1bdd311720c02a",
     "android/core-data/src/main/kotlin/net/wizardfactory/todayweather/core/data/PushSync.kt": "6759f07faa48bacd3c373c205fc335b4163399538366510fc581fafcad177567",
     "android/core-data/src/main/kotlin/net/wizardfactory/todayweather/core/data/PushTransport.kt": "0b8032d61c21f25356774eaae7a40aecb57a3ea29464c3194d1ccea2a415566c",
     "android/core-data/src/main/kotlin/net/wizardfactory/todayweather/core/data/SettingsActions.kt": "5ebc247073cd57bc41625bb0f1b502eee69f608ee5b5dd3c0fec0f40aadeb40a",
-    "android/core-data/src/main/kotlin/net/wizardfactory/todayweather/core/data/StartFlow.kt": "30eb999e07515fb314777bc8970f0fa227682f7e7032fb40f15ec73c46f850ec",
+    "android/core-data/src/main/kotlin/net/wizardfactory/todayweather/core/data/StartFlow.kt": "c10ba8e38d297db16d37383b62638ca3295821449b5483ae32204f8cafc51d2b",
     "android/core-data/src/main/kotlin/net/wizardfactory/todayweather/core/data/Telemetry.kt": "1daea2bcb6baebaf4b24f27783f93c2863e1a20181fae26d93b9a5bc608786d9",
     "android/core-data/src/main/kotlin/net/wizardfactory/todayweather/core/data/WeatherPhotoFeed.kt": "fb68e734a32c80abb038d9127b1619eca2ec79b8240157eed87f00adddec162e",
-    "android/core-data/src/main/kotlin/net/wizardfactory/todayweather/core/data/WeatherRepository.kt": "f64338caae7193d2b540808b9d563e3af5733cd26590a37391f6383495f0b2dc",
-    "android/core-data/src/main/kotlin/net/wizardfactory/todayweather/core/data/WeatherRequests.kt": "a3d9b26b8443984db085307d67cfb5e0166fc545d4c2429fa34a5109690998b1",
+    "android/core-data/src/main/kotlin/net/wizardfactory/todayweather/core/data/WeatherRepository.kt": "3887cb6054ee49602a06de1bfdf931bbcb248d316c723db8ee7e149c3f0db8c1",
+    "android/core-data/src/main/kotlin/net/wizardfactory/todayweather/core/data/WeatherRequests.kt": "839ca5ea005c96dbc8e8e55b412c55a1c7c82db0c45cc68355fcba37f0913787",
     "android/core-data/src/main/kotlin/net/wizardfactory/todayweather/core/data/WeatherSession.kt": "8531902b024572a1eb31989f1302ed12e2dda3a953a74d59a1797a3ea4cb03fb",
     "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/AirQuality.kt": "a4d6a4b4b57203e1b080855f7ce1ec2b38dbb3c260c36a37dde531c9a94e614e",
     "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/ChartPosition.kt": "51833dd576c1e5357be9de6181c07410ede4d30e33e7b9a109ca44577034b785",
@@ -1160,7 +1210,7 @@
     "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/air/AirScope.kt": "8794cebb2b60959d27a0f9a45cae6224e64d77cb1be68bd722e3deb6dd67e249",
     "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/alarms/Alarms.kt": "3db68dbc06e4f13398411c5c27be0e057d962016e9e10de8d218feb6cb69c013",
     "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/analytics/AnalyticsDefault.kt": "b93d526b159c55a7c061199373cdf6a60dbeb4e35157f6947423ae6364a3b8a3",
-    "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/analytics/AnalyticsSchema.kt": "93d97566123c0e8fcd3d1a530876cceaa4960fc62140441937897246a52e5d80",
+    "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/analytics/AnalyticsSchema.kt": "092c646651d22f049bd02e7c4bd47ecc0a2e1ae9fe3976d33bcc793aed3d2e6a",
     "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/chart/ChartMetrics.kt": "35839b1e675ae55b52762ce1f04f606bfbd319291ffb2809279278b6652e87aa",
     "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/chart/D3.kt": "ea0f1bc0ebffd5b9be56d2fdc8f2328c989d488c736873df801f669889adf3b9",
     "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/chart/DailyChart.kt": "dd2956675c06b4441eae9ec1d92ff4bf5eb75e13ee4ef15d8d49f87901026371",
@@ -1173,8 +1223,10 @@
     "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/places/Places.kt": "d7b85ee0a92683e6d57bfdbddf08cedd5dbd1da946f52661cf6f0da355d1044a",
     "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/settings/Handoffs.kt": "c039b1f126ee21003f7b9f839fb5f6e80835096ad4047856f8532cb3b8f6c3b9",
     "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/settings/SettingLists.kt": "c7f34c0c05b314d4d0d788ab23e1812969982d2fef01b2cbe7b72a474802e618",
-    "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/share/ShareMessage.kt": "0e2797940989dd833347b75e000ef8c34883a33a22a685f740a388cf91f98783",
+    "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/share/ShareMessage.kt": "1e5f895a24cb88744634904ff0166fcd7cfe8db8975bc0ae30d20f5b0bdb2c78",
     "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/AppLanguage.kt": "8eca06cebb743283054e18878409b9f9e7b72675b6de88cb84679a7922c0a721",
+    "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BannerDecision.kt": "3e8f365ddd4a83b6763af2b434909ed15c93074641000521ed1105f91773a4c9",
+    "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BottomArea.kt": "599a8048b6f2370321335907d017b061591a2c33d518b2b287b43a0b14824051",
     "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/Shell.kt": "17121030c37b58e140837b87e7520f7f38cad87c32e92b91808b1d8a37730a48",
     "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/WeatherPhotos.kt": "e21486816ec6e774c7693d92e85542b398d7769a0f9b6d3c70ed68b5a037d11a",
     "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/start/CityShortcuts.kt": "c67b55e81c32a3fcaa59680abb91eebfe02ef37e52daef960d4153e8964e6268",
@@ -1192,13 +1244,13 @@
     "android/core-storage/src/main/kotlin/net/wizardfactory/todayweather/core/storage/PlaceList.kt": "684a1be793b60b5dde3e33e213403b3be0524b74cedfbdeed6b98d3893032b5c",
     "android/core-storage/src/main/kotlin/net/wizardfactory/todayweather/core/storage/PushRegistration.kt": "9d0d51864b4be3ab5f0d85d0800bddb19731718637cb8ec30f02b7a18400ea93",
     "android/core-storage/src/main/kotlin/net/wizardfactory/todayweather/core/storage/WebViewLocalStorage.kt": "82ca04eeabbb9f598c66787dc89f4fbc85025d79f2030d64380a940c929e47db",
-    "android/gradle/libs.versions.toml": "abf78c4995ac4f4ac0b8b11acebde00008eb40f77ebe53ce66f799d5ae9ce927",
-    "android/settings.gradle.kts": "bebd82b1565efeb97319d8d900368f779736fde0c3ddb7a646183f2ff9a86bcf",
+    "android/gradle/libs.versions.toml": "f3361861f503b5ce3771a3ac430a141c3d5e701c59b71596c5420d9e33a78899",
+    "android/settings.gradle.kts": "1b6260aeff38ec763f5a32a8ef26a89d66ca1b9641b8f777806164047fe17f8c",
     "android/tools/emulator/offline.sh": "f73b57b4c98e19f8cf8cd6b8bae4048a4c22f23e45b70446a43c79f444e08bbe",
     "android/tools/manual/capture.sh": "7a718acd8aac75a3d162a2dc4c7f6c1971b853dd6f18d474392b7385d4b599ca"
   },
-  "manual_sha256": "b21d2b86779d4218839fbea2cee2aad4b0b2cb5bd955bca5e3ca1f4ee4be8790",
-  "pdf_sha256": "455aeb45f8939810bf8f4a4f6f504bdb863b1eca85d15da776c54a5edc8efa4f",
+  "manual_sha256": "e3dcb0220fafaa1bc42ec380359cb8c640ec2d16e3b101ec4951e1e0cde5cd0e",
+  "pdf_sha256": "39d62be0468c1ff80285526854144f8db1145baeae64d1ca28a8580d9c454ffc",
   "limitations": [
     "API36 emulator captures; not a release APK or physical-device certification",
     "No actual notification delivery, analytics opt-in, or share recipient exercised",
@@ -1238,6 +1290,57 @@
         "android/app/src/main/java/net/wizardfactory/todayweather/analytics/Analytics.kt"
       ],
       "assessment": "After the capture at 87a0ca3a0c55f7c61f549d1eaa0ab1e288050c02, the review of PR 3178 simplified how ConsentStore handles failed writes (the coordinator decision of 2026-11-24: the choice is read only through SharedPreferences, no pending-withdrawal record, a failed grant keeps the stored choice) and turned off the analytics SDK's TCF intake in the manifest. No screen, text or decision for an intact install changes, so the screenshots and instructions stay valid; the changed hashes are renewed with this assessment, not by a new capture."
+    },
+    {
+      "id": "bottom-menu-recapture",
+      "issue": 3259,
+      "date": "2026-11-30 (Asia/Seoul)",
+      "capture_commit": "e3aaae9ef4796afff8b42de8ae6fb5f7f7f3e8c5",
+      "scope": "41 journey screenshots replaced from capture.sh --no-ads runs of the firstLaunch, weatherAndAir, places, settings, nation, privacyAndShare and analyticsOptIn sections, and screenshots/pull-to-refresh.png from PullRefreshDeviceTest -e capture true (the app view without system bars, as before), for the rounded four-tab menu and bottom area of #3259. ManualCaptureTest#places now saves a search result with the header star (#3180 made results open unsaved), and steps 17, 18 and 20 say so. The alarms section did not capture: the notification permission prompt did not appear on opening S09 (Permission button absent: permission_allow_button), so 23a, 23, 24 and 25 keep the 2026-11-23 capture; the alarm page, its time picker, confirmation and the permission dialog cover the whole window and show no bottom menu. `sources` now holds the hashes of the capture commit's tree.",
+      "apk_sha256": {
+        "app-debug.apk": "50d85dd9e34b8b4500d06b650e7c98cc391ed18e057a244bfb364d5466eddbb4",
+        "app-debug-androidTest.apk": "fa643d7a3e19078b1f53615ae075b1324a73ef9967eb53e4eaad9977ea1266f8 (places and later sections; firstLaunch and weatherAndAir ran with the build before the ManualCaptureTest#places change, which differs only in that section)"
+      },
+      "device": "owned API 36 emulator tw_api36_capture, ko-KR, Asia/Seoul, 1080x2400, 420 dpi, font scale 1.0, gesture navigation; google/sdk_gphone64_arm64/emu64a:16/BE2A.250530.026.F3/13894323:userdebug/dev-keys",
+      "build_inputs": "private.properties from ~/.config/todayweather/android; no google-services.json (the Firebase file is not in ~/.config/todayweather/release on this host), so the debug build ran without the Firebase plugin; ads off through NoAdsPlatform as before",
+      "image_processing": "Full frames reduced to 720x1600 using Lanczos and quantized to 256 colors (MEDIANCUT, no dithering).",
+      "pdf": "Rebuilt with the screenshot-manual builder (ReportLab 5.0.1, pypdf 6.21.0, PDFium 5.14.0, Pillow 11.3.0) and the local Arial Unicode TTF; all 46 pages rendered and visually checked."
+    },
+    {
+      "id": "app-open-merge-rehash",
+      "issue": 3259,
+      "date": "2026-11-30 (Asia/Seoul)",
+      "base": "origin/feat/3258-android-app-open at 4847632ae (process-level App Open owner) merged into feat/3259-android-bottom-layout",
+      "scope": "No screenshot, source text or PDF changed. `sources` rehashed at the merge commit's tree; the merge changed android/app/build.gradle.kts, android/app/src/androidTest/java/net/wizardfactory/todayweather/TestRunner.kt, android/app/src/main/java/net/wizardfactory/todayweather/MainActivity.kt, android/app/src/main/java/net/wizardfactory/todayweather/TodayWeatherApp.kt, android/app/src/main/java/net/wizardfactory/todayweather/ads/AdsConsent.kt, android/app/src/main/java/net/wizardfactory/todayweather/analytics/RemoteBannerConfig.kt, and the new App Open owner files are listed. Those changes concern App Open, consent and Remote Config reading; the manual is captured with ads off (NoAdsPlatform), so App Open never shows and no captured screen depends on them. The capture was not rerun on the merged head. Rehashed again after the merge of 83406f9e7, which changed android/app/src/androidTest/java/net/wizardfactory/todayweather/PullRefreshDeviceTest.kt (a test-only wait for the applied response); the pull-to-refresh capture was not rerun."
+    },
+    {
+      "id": "accent-pill-recapture",
+      "issue": 3259,
+      "review": "CODEX-3266-10, CODEX-3266-11",
+      "date": "2026-11-30 (Asia/Seoul)",
+      "capture_commit": "ec23506bbb579a30248591b8d18aad53bab2264c",
+      "scope": "41 journey screenshots and screenshots/pull-to-refresh.png replaced: the selected tab became a pill filled with the accent, its icon and label in the surface color (WCAG non-text contrast), so every screen with the menu changed. Same sections and method as bottom-menu-recapture; the alarm screens 23a-25 keep their 2026-11-23 capture (those pages cover the menu; the section's permission prompt still did not appear). The captions of steps 5, 10, 13 and 17 describe the pill. `sources` holds the hashes of the capture commit's tree.",
+      "apk_sha256": {
+        "app-debug.apk": "b8f95100c95256fef220b5e49283773fa61eb147ab67acdbd383b9be8bd9fff9",
+        "app-debug-androidTest.apk": "5f7acc352272ae2160f307887444126aa0a46c543cd43ee2498b0b4e1e256509"
+      },
+      "device": "owned API 36 emulator tw_api36_capture, ko-KR, Asia/Seoul, 1080x2400, 420 dpi, font scale 1.0, gesture navigation",
+      "image_processing": "Full frames reduced to 720x1600 using Lanczos and quantized to 256 colors (MEDIANCUT, no dithering).",
+      "pdf": "Rebuilt with the screenshot-manual builder (ReportLab 5.0.1, pypdf 6.21.0, PDFium 5.14.0, Pillow 11.3.0) and the local Arial Unicode TTF; all 46 pages rendered and visually checked."
+    },
+    {
+      "id": "usable-strip-rehash",
+      "issue": 3259,
+      "review": "CODEX-3266-13, CODEX-3266-14",
+      "date": "2026-11-30 (Asia/Seoul)",
+      "scope": "No screenshot, source text or PDF changed. `sources` rehashed after android/app/src/main/java/net/wizardfactory/todayweather/ads/TwAds.kt changed (which banner requests run and when the banner shows); the manual is captured with ads off (NoAdsPlatform), so no captured screen depends on it. The capture was not rerun."
+    },
+    {
+      "id": "banner-decision-rehash",
+      "issue": 3259,
+      "review": "CODEX-3266-19, -20, -21 (design return: one banner decision)",
+      "date": "2026-11-30 (Asia/Seoul)",
+      "scope": "No screenshot, source text or PDF changed. BannerLoads.kt was replaced by BannerDecision.kt and android/app/src/main/java/net/wizardfactory/todayweather/ads/TwAds.kt changed (which banner requests run and when the banner shows); `sources` rehashed. The manual is captured with ads off (NoAdsPlatform), so no captured screen depends on them; the capture was not rerun. Rehashed again after android/app/src/main/java/net/wizardfactory/todayweather/ads/TwAds.kt changed for CODEX-3266-23 (a failed view released on discard); no screen changed."
     }
   ]
 }

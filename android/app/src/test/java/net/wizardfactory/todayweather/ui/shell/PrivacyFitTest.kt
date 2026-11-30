@@ -57,8 +57,8 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * The usage analytics popup, in the opt-in regions and where it is on by default, in a small window at font scale 1.3 with a
- * banner (#2894, review round 1 F2): as Ionic's
- * `.popup` it stays within 90 % of the area above the banner, its body scrolls, and its two buttons show whole (a long
+ * banner (#2894, review round 1 F2): the popup hides the banner and releases its strip (#3259, BA-6); as Ionic's
+ * `.popup` it stays within 90 % of the window, its body scrolls, and its two buttons show whole (a long
  * label wraps and the buttons grow) and work; no text is cut or ellipsized ([ShellFit]).
  */
 @RunWith(RobolectricTestRunner::class)
@@ -135,6 +135,7 @@ class PrivacyFitTest {
         val session = WeatherSession(repository, scope, memory, { listOf("ko-KR") }, { null })
         val chosen = mutableListOf<Boolean>()
         val privacy = PrivacyActions(MutableStateFlow(false), { chosen += it }, optIn) {}
+        val banner = TestBanner()
         rule.setContent {
             val state by memory.flow.collectAsState()
             val entries by repository.weather.collectAsState()
@@ -142,7 +143,7 @@ class PrivacyFitTest {
             val context = LocalContext.current
             val host = WeatherTabHost(forecastTexts(context), PhotoLoader(context), { repository.cached(it) }, session::previous, session::next, {})
             AppContent(state, entries, loading, false, session, host, "test", onExit = {}, privacy = privacy,
-                banner = { Box(Modifier.fillMaxWidth().height(60.dp).testTag(BANNER)) })
+                banner = banner.host())
         }
         rule.waitForIdle()
         rule.onNodeWithTag(ShellTags.MENU_BUTTON).performClick()
@@ -150,9 +151,13 @@ class PrivacyFitTest {
         rule.onNodeWithTag(ShellTags.row(MenuRow.ANALYTICS)).performScrollTo().performClick()
         rule.waitForIdle()
 
-        val area = rule.onNodeWithTag(BANNER).getBoundsInRoot().top.value
+        // BA-6: the menu and the popup hide the banner and release its strip; the popup has the whole window.
+        assertEquals(false, banner.shown, "no banner beside the popup")
+        rule.mainClock.advanceTimeBy(StripReservation.QUIET_MS + 50)
+        rule.waitForIdle()
+        val area = rule.onRoot().getBoundsInRoot().bottom.value
         val popup = rule.onNodeWithTag(PopupTags.POPUP).getUnclippedBoundsInRoot()
-        assertTrue(popup.bottom.value - popup.top.value <= area * 0.9f + 0.5f, "the popup stays within 90 % of the area above the banner")
+        assertTrue(popup.bottom.value - popup.top.value <= area * 0.9f + 0.5f, "the popup stays within 90 % of the window")
         assertTrue(popup.top.value >= 0f && popup.bottom.value <= area, "and inside it")
         val buttons = rule.onAllNodesWithTag(PopupTags.BUTTON)
         for (i in 0 until 2) {
@@ -175,9 +180,5 @@ class PrivacyFitTest {
         rule.onNode(hasText(rule.activity.getString(allow)) and hasAnyAncestor(hasTestTag(PopupTags.POPUP)), useUnmergedTree = true).performClick()
         rule.waitForIdle()
         assertEquals(listOf(true), chosen)
-    }
-
-    private companion object {
-        const val BANNER = "fit-banner"
     }
 }
