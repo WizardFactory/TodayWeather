@@ -971,7 +971,7 @@
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/ForecastVisits.kt": "2a020e0181cd6847cec1f9ae1fee3d81b39930d0054df0cc41d1fd1d23d11041",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/NativeForecastAds.kt": "a8fb16d724f3b5c628a1d7d29782ced05c38e3687885b43efc057c0a3bdd13c3",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/NativeInventory.kt": "846e98c7e28a80d2d82b7f76db49580fb0f4f99a12ad162463432f8cbe7e361e",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ads/TwAds.kt": "8a205dfd802f39f679fbdb5017f7c8ffb2fd7fad72c10ab7651803e354d97896",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ads/TwAds.kt": "4921e80b4d1271ae3a517af8e88ae4bfa7dd39680761d698425716cf6bdf017d",
     "android/app/src/main/java/net/wizardfactory/todayweather/analytics/Analytics.kt": "a7cf691c7aec7a4de9c9a3995e8980f6a3cfbbc2ae80a377499e1bc0dc39dff8",
     "android/app/src/main/java/net/wizardfactory/todayweather/analytics/AppOpenRemoteConfig.kt": "530f96fdd64d95a64b7be4f406aad34e9c0581f3e5e18b0d6c7d6d93d6bca577",
     "android/app/src/main/java/net/wizardfactory/todayweather/analytics/RemoteBannerConfig.kt": "4708ea0d50f4a2a88bfb1d88072b05f6e68863db712a8203513f3673bc41221e",
@@ -1340,7 +1340,7 @@
       "issue": 3259,
       "review": "CODEX-3266-19, -20, -21 (design return: one banner decision)",
       "date": "2026-11-30 (Asia/Seoul)",
-      "scope": "No screenshot, source text or PDF changed. BannerLoads.kt was replaced by BannerDecision.kt and android/app/src/main/java/net/wizardfactory/todayweather/ads/TwAds.kt changed (which banner requests run and when the banner shows); `sources` rehashed. The manual is captured with ads off (NoAdsPlatform), so no captured screen depends on them; the capture was not rerun."
+      "scope": "No screenshot, source text or PDF changed. BannerLoads.kt was replaced by BannerDecision.kt and android/app/src/main/java/net/wizardfactory/todayweather/ads/TwAds.kt changed (which banner requests run and when the banner shows); `sources` rehashed. The manual is captured with ads off (NoAdsPlatform), so no captured screen depends on them; the capture was not rerun. Rehashed again after android/app/src/main/java/net/wizardfactory/todayweather/ads/TwAds.kt changed for CODEX-3266-23 (a failed view released on discard); no screen changed."
     }
   ]
 }
