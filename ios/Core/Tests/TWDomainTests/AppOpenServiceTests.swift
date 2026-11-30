@@ -514,22 +514,26 @@ struct AppOpenServiceTests {
         #expect(t.shown.isEmpty)
     }
 
-    @Test("CODEX-3267-8: the hand-off mark keeps the scene that started the external open") func handoffScene() {
+    @Test("E-9, CODEX-3267-8, -22: a hand-off started while one scene was active makes any scene's return a hand-off, also after the process ended")
+    func handoffIsAppLevel() {
         let mark = AppOpenEntriesTests.Mark()
         let entries = AppOpenEntries(clock: { 0 }, loadMark: { mark.value }, saveMark: { mark.save($0) })
         let first = Fixture(entries: entries)
         let a = Scene("A"), b = Scene("B")
         first.service.activated(a)
+        first.entries.begin(.open)
         first.service.activated(b)
         first.service.detach(b)
-        // Settings opened from A, the scene left in front; then every scene goes to the background.
-        first.entries.expectReturn(session: "A")
         first.service.detach(a)
         first.service.appEnteredBackground()
-        #expect(mark.value == "A")
-        // iOS ends the process; A is restored.
-        let second = AppOpenEntries(clock: { 0 }, loadMark: { mark.value }, saveMark: { mark.save($0) })
-        #expect(second.activated(session: "A")?.handoff == true)
+        #expect(mark.value != nil)
+        // iOS ends the process; scene B is the one restored.
+        let second = Fixture(entries: AppOpenEntries(clock: { 0 }, loadMark: { mark.value }, saveMark: { mark.save($0) }))
+        second.open()
+        second.load()
+        second.service.activated(Scene("B"))
+        second.turn()
+        #expect(second.draws == 0, "a hand-off return: no draw")
     }
 
     @Test("CODEX-3267-1: no SDK request starts when the switch turns off before the adapter's request runs")

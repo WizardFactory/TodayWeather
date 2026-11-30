@@ -106,71 +106,52 @@ final class ScenePresenter: AppOpenPresenter {
     func ended(failed: Bool) { log.notice("app_open ended in its scene failed=\(failed, privacy: .public)") }
 }
 
-/// The scene sessions App Open's hand-off marks name (CODEX-3267-8).
-@MainActor
-enum SceneTokens {
-    /// The session of the scene `view` is in.
-    static func of(_ view: UIView?) -> String? { view?.window?.windowScene?.session.persistentIdentifier }
-
-}
-
 /// The input the scenes' windows deliver (`InteractionWindow.delivery`): each deliberate interaction reaches App Open
-/// (`onInteraction`), and the scene it happened in is kept as the scene the user acts in, which starts the action that
-/// follows (a button's hand-off to the system, the privacy form). Actions run in the app's shared models, which hold no
-/// view: the input event that triggered them names their window (CODEX-3267-8), never the key-window lookup.
+/// (`onInteraction`: the banner held for it returns, a cold launch's window ends).
 @MainActor
-final class InputScenes {
-    static let shared = InputScenes(onInteraction: { Monetization.shared.userInteracted() })
+final class WindowInput {
+    static let shared = WindowInput(onInteraction: { Monetization.shared.userInteracted() })
 
-    /// The scene session of the latest touch that began or key press; nil before any.
-    private(set) var acting: String?
     private let onInteraction: @MainActor () -> Void
 
     init(onInteraction: @escaping @MainActor () -> Void) {
         self.onInteraction = onInteraction
     }
 
-    /// A window of the scene `session` received an event of `type` (`began`: a touch began in it).
-    func deliver(_ type: UIEvent.EventType, began: Bool, scene session: String?) {
+    /// A window received an event of `type` (`began`: a touch began in it).
+    func deliver(_ type: UIEvent.EventType, began: Bool) {
         guard InteractionWindow.reports(type, began: began) else { return }
-        if type != .scroll { acting = session }
         onInteraction()
     }
 }
 
-/// The hand-offs the app starts to the system (settings, the App Store, the browser, mail): the return is no App Open
-/// entry (E-9), with the scene that started it (`from`). Each open is an operation of its own: a start that did not open
-/// anything clears only its own mark (CODEX-3267-18).
+/// The hand-offs the app starts to the system (settings, the App Store, the browser, mail, also after an asynchronous
+/// step such as the feedback mail's): each is an app-level operation of App Open's entries (E-9; plan "Hand-off returns
+/// are app-level"), launched or failed as the system answers, whenever that is.
 @MainActor
 enum HandOff {
-    static func open(_ url: URL, from session: String?, entries: AppOpenEntries = Monetization.shared.appOpen.entries,
+    static func open(_ url: URL, entries: AppOpenEntries = Monetization.shared.appOpen.entries,
                      system: @escaping @MainActor (URL, @escaping @MainActor (Bool) -> Void) -> Void = { url, done in
                          UIApplication.shared.open(url) { opened in Task { @MainActor in done(opened) } }
                      }) {
-        let operation = entries.expectReturn(session: session)
+        let operation = entries.begin(.open)
         system(url) { opened in
-            if !opened { entries.cancelReturn(operation) }
+            if opened { entries.launched(operation) } else { entries.failed(operation) }
         }
-    }
-
-    /// The system open of an action the user started in the scene of the latest input (`InputScenes.acting`).
-    static func openFromInput(_ url: URL) {
-        open(url, from: InputScenes.shared.acting)
     }
 }
 
 /// The window of a scene: each touch that begins, each key press and each pointer scroll is a deliberate interaction
-/// for App Open (PR-4: the banner held for it returns; a cold launch's window ends), delivered with this window's scene
-/// (`delivery`, `InputScenes`). VoiceOver activations reach the shell as tab changes (`Monetization.observeSelection`).
+/// for App Open (PR-4: the banner held for it returns; a cold launch's window ends), delivered through `delivery`
+/// (`WindowInput`). VoiceOver activations reach the shell as tab changes (`Monetization.observeSelection`).
 final class InteractionWindow: UIWindow {
-    /// Where the input goes: the app's `InputScenes`; hosted tests give their own.
-    var delivery: @MainActor (UIEvent.EventType, Bool, String?) -> Void = { type, began, scene in
-        InputScenes.shared.deliver(type, began: began, scene: scene)
+    /// Where the input goes: the app's `WindowInput`; hosted tests give their own.
+    var delivery: @MainActor (UIEvent.EventType, Bool) -> Void = { type, began in
+        WindowInput.shared.deliver(type, began: began)
     }
 
     override func sendEvent(_ event: UIEvent) {
-        delivery(event.type, event.allTouches?.contains { $0.phase == .began } == true,
-                 windowScene?.session.persistentIdentifier)
+        delivery(event.type, event.allTouches?.contains { $0.phase == .began } == true)
         super.sendEvent(event)
     }
 

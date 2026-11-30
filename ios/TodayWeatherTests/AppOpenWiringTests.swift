@@ -203,32 +203,44 @@ extension HostedShellTests {
             let scene = try #require(app.hosted.window.windowScene)
             let window = InteractionWindow(windowScene: scene)
             let monetization = app.monetization
-            let inputs = InputScenes(onInteraction: { monetization.userInteracted() })
-            window.delivery = { type, began, session in inputs.deliver(type, began: began, scene: session) }
+            let inputs = WindowInput(onInteraction: { monetization.userInteracted() })
+            window.delivery = { type, began in inputs.deliver(type, began: began) }
             window.sendEvent(KeyPress())
             #expect(!app.monetization.bannerHeldForAppOpen, "the window's input released the hold")
-            #expect(inputs.acting == scene.session.persistentIdentifier, "the input names its window's scene")
             window.isHidden = true
         }
 
-        @Test("CODEX-3267-8, -18: a system open names the scene of the input that started it; a failed open is its own")
-        func aSystemOpenNamesTheInputScene() throws {
-            var mark: String?
-            let entries = AppOpenEntries(clock: { 0 }, loadMark: { mark }, saveMark: { mark = $0 })
-            _ = entries.activated(session: "A")
-            _ = entries.activated(session: "B")
-            let inputs = InputScenes(onInteraction: {})
+        @Test("E-9, E-2: a system open is an app-level operation: launched leaves a hand-off return, failed leaves none")
+        func aSystemOpenIsAnAppOperation() throws {
             let url = try #require(URL(string: "https://example.invalid/"))
-            // A tap in B opens the browser; a tap in A opens a page that no app can open.
-            inputs.deliver(.touches, began: true, scene: "B")
-            HandOff.open(url, from: inputs.acting, entries: entries, system: { _, done in done(true) })
-            inputs.deliver(.presses, began: false, scene: "A")
-            HandOff.open(url, from: inputs.acting, entries: entries, system: { _, done in done(false) })
-            inputs.deliver(.scroll, began: false, scene: "C")
-            #expect(inputs.acting == "A", "a pointer scroll starts no action")
-            entries.appEnteredBackground(session: "A")
-            #expect(mark == "B", "B's open left the app; A's failure withdrew only its own mark")
-            #expect(entries.activated(session: "B")?.handoff == true)
+            for (opened, handoff) in [(true, true), (false, false)] {
+                var mark: String?
+                let entries = AppOpenEntries(clock: { 0 }, loadMark: { mark }, saveMark: { mark = $0 })
+                _ = entries.activated()
+                var answer: (@MainActor (Bool) -> Void)?
+                HandOff.open(url, entries: entries, system: { _, done in answer = done })
+                // The system answers after the app went to the background (a late failure, CODEX-3267-23).
+                entries.appEnteredBackground()
+                answer?(opened)
+                #expect(entries.activated()?.handoff == handoff, "opened \(opened)")
+            }
+        }
+
+        @Test("E-8, CODEX-3267-24: a Home Screen quick action on a connected scene ends the entry waiting for its evaluation")
+        func aQuickActionIsARoute() throws {
+            let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+            let presenter = ScenePresenter(token: "quick-action-scene") { nil }
+            let appOpen = Monetization.shared.appOpen!
+            // The app's own owner: every scene goes to the background, then this one returns.
+            appOpen.appEnteredBackground()
+            Monetization.shared.sceneActivated(presenter)
+            defer { Monetization.shared.sceneResigned(presenter) }
+            #expect(appOpen.entryWaiting, "the return waits for its settle period")
+            var handled: Bool?
+            SceneDelegate().windowScene(scene, performActionFor: UIApplicationShortcutItem(type: "test", localizedTitle: "Test"),
+                                        completionHandler: { handled = $0 })
+            #expect(!appOpen.entryWaiting, "the quick action made it a route entry")
+            #expect(handled == false, "the app declares no quick action to handle")
         }
 
         @Test("E-7: a place link over S01 shows the tabs without finishing setup: an ordinary return draws nothing")

@@ -92,7 +92,7 @@ final class Monetization {
 
     /// `settings` nil: no ads. `openURL` opens the policy pages (the system browser).
     init(analytics: UsageAnalytics, settings: AdsSettings?, interstitial: ForecastInterstitial? = nil,
-         openURL: @escaping @MainActor (URL) -> Void = { HandOff.openFromInput($0) },
+         openURL: @escaping @MainActor (URL) -> Void = { HandOff.open($0) },
          appOpenDirectory folder: URL = Monetization.appOpenDirectory, appOpenRequest: AppOpenRequest? = nil,
          platform makePlatform: @escaping @MainActor () -> any AdsPlatform = { GoogleAdsPlatform() },
          bannerAdapter makeBannerAdapter: (@MainActor () -> any BannerAdapter)? = nil) {
@@ -405,7 +405,7 @@ final class Monetization {
                 let banner = AdMobBanner(unitID: unit, platform: platform, track: { name, params in analytics.track(name, params) },
                                          width: { [weak self] in self?.bannerWindowWidth },
                                          // E-10: the return from the advertiser is no App Open entry.
-                                         onClicked: { [weak self] in self?.appOpen.entries.expectReturn(session: $0) })
+                                         onClicked: { [weak self] in self?.appOpen.entries.begin(.open) })
                 self.banner = banner
                 adapter = banner
             }
@@ -496,13 +496,12 @@ final class Monetization {
         privacyFormOpen = true
         // AO-7, E-9: the form is App Open's process-level gate, and a hand-off while it shows.
         appOpen.privacyFormChanged(open: true)
-        // The scene of the menu row's tap.
-        let handoff = appOpen.entries.beginHandoff(session: InputScenes.shared.acting)
+        let handoff = appOpen.entries.begin(.sheet)
         refreshEligibility()
         consent.openPrivacyOptions(onDismiss: { [weak self] in
             self?.privacyFormOpen = false
             // Closed without leaving the app (or never shown): no mark (CODEX-3267-9).
-            self?.appOpen.entries.endHandoff(handoff)
+            self?.appOpen.entries.ended(handoff)
             self?.appOpen.privacyFormChanged(open: false)
             self?.refreshEligibility()
         }, onUnavailable: unavailable)

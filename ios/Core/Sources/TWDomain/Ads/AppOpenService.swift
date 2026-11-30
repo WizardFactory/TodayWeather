@@ -69,8 +69,6 @@ public final class AppOpenService {
     private var privacyForms = 0
     /// Registered presenters, most recently activated last.
     private var presenters: [any AppOpenPresenter] = []
-    /// The token of the scene that was foreground-active last: the hand-off mark's scene when its operation named none.
-    private var lastToken: String?
     /// The token of the presenter whose entry opened the current opportunity.
     private var opportunityToken: String?
     private var waiting: Waiting?
@@ -104,11 +102,8 @@ public final class AppOpenService {
         config.onChange = { [weak self] in self?.refresh() }
         ads.onPresenting = { [weak self] in self?.presentationStarted() }
         ads.onEnded = { [weak self] failed in self?.presentationEnded(failed: failed) }
-        // E-10: the return from the advertiser is no entry; the presenting scene left.
-        ads.onClickedThrough = { [weak self] in
-            guard let self else { return }
-            self.entries.expectReturn(session: self.presentedToken ?? self.opportunityToken)
-        }
+        // E-10: the return from the advertiser is no entry (an app-level hand-off operation).
+        ads.onClickedThrough = { [weak self] in self?.entries.begin(.open) }
     }
 
     /// The registered presenters' tokens, in activation order.
@@ -152,7 +147,6 @@ public final class AppOpenService {
     public func attach(_ presenter: any AppOpenPresenter) {
         presenters.removeAll { $0 === presenter || $0.token == presenter.token }
         presenters.append(presenter)
-        lastToken = presenter.token
         if presenter.token == opportunityToken { ads.attach(host(presenter)) }
         if let failed = undeliveredEnds.removeValue(forKey: presenter.token) { presenter.ended(failed: failed) }
     }
@@ -170,7 +164,7 @@ public final class AppOpenService {
 
     /// Every scene is in the background.
     public func appEnteredBackground() {
-        entries.appEnteredBackground(session: lastToken)
+        entries.appEnteredBackground()
     }
 
     /// The entry comes from a widget, a notification, a link, a URL, a user activity or a shortcut (E-8): an entry still
@@ -187,7 +181,7 @@ public final class AppOpenService {
     /// `routeSettleMs` later.
     public func activated(_ presenter: any AppOpenPresenter) {
         attach(presenter)
-        guard let entry = entries.activated(session: presenter.token) else { return }
+        guard let entry = entries.activated() else { return }
         endWaiting()
         opportunityToken = presenter.token
         ads.attach(host(presenter))

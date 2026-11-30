@@ -46,7 +46,7 @@ final class StartPage {
     }
 
     init(shell: ShellModel, flow: StartFlow, search: (any PlaceSearch)?, towns: BundledTownLoader,
-         openURL: @escaping (URL) -> Void = { HandOff.openFromInput($0) }, closed: @escaping () -> Void) {
+         openURL: @escaping (URL) -> Void = { HandOff.open($0) }, closed: @escaping () -> Void) {
         self.shell = shell
         self.flow = flow
         // S01 searches the bundled towns only without the Places key (as on Android), keeping the last ones.

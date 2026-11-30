@@ -2,10 +2,11 @@ import Testing
 import TWDomain
 
 /// App-level entries (#3260, specs/issue-3246.md "Opportunities"), the iOS counterpart of the Android `AppEntriesTest`:
-/// background and scene activations as UIKit reports them, hand-off marks and the mark kept across the end of a process.
+/// background and scene activations as UIKit reports them, and app-level hand-off operations with their snapshot kept
+/// across the end of a process (plan "Hand-off returns are app-level").
 @MainActor
 struct AppOpenEntriesTests {
-    /// The hand-off mark a process leaves for the next one (`UserDefaults` in the app).
+    /// The snapshot a process leaves for the next one (`UserDefaults` in the app).
     @MainActor final class Mark {
         var value: String?
         private(set) var writes: [String?] = []
@@ -22,195 +23,163 @@ struct AppOpenEntriesTests {
             entries = AppOpenEntries(clock: { clock() }, loadMark: { mark.value }, saveMark: { mark.save($0) })
             clock = { [unowned self] in now }
         }
+
+        /// The app goes to the background, then a scene returns.
+        func leaveAndReturn() -> AppOpenEntries.Entry? {
+            entries.appEnteredBackground()
+            return entries.activated()
+        }
     }
 
     @Test("E-1: the process's first activation is the cold entry") func e1() {
         let f = Fixture()
-        #expect(f.entries.activated(session: "s") == .init(handoff: false, cold: true, route: .launcher))
+        #expect(f.entries.activated() == .init(handoff: false, cold: true, route: .launcher))
     }
 
     @Test("E-1: a process started in the background is cold at its first foreground entry") func e1Background() {
         let f = Fixture()
-        f.entries.appEnteredBackground(session: nil)
-        #expect(f.entries.activated(session: "s")?.cold == true)
+        f.entries.appEnteredBackground()
+        #expect(f.entries.activated()?.cold == true)
     }
 
     @Test("E-2, AO-6c: a return after every scene was in the background is an entry, not cold") func e2() {
         let f = Fixture()
-        _ = f.entries.activated(session: "s")
-        f.entries.appEnteredBackground(session: "s")
-        #expect(f.entries.activated(session: "s") == .init(handoff: false, cold: false, route: .launcher))
+        _ = f.entries.activated()
+        #expect(f.leaveAndReturn() == .init(handoff: false, cold: false, route: .launcher))
     }
 
-    @Test("E-3: an inactive→active cycle without a background is no entry") func e3() {
+    @Test("E-3, E-5, E-11: an activation without a background is no entry; one transition is one entry") func e3e5e11() {
         let f = Fixture()
-        _ = f.entries.activated(session: "s")
-        // Control Center, Notification Center, a system alert or permission prompt: resign active, become active.
-        #expect(f.entries.activated(session: "s") == nil)
+        _ = f.entries.activated()
+        #expect(f.entries.activated() == nil, "Control Center, a prompt, another scene")
+        #expect(f.leaveAndReturn() != nil)
+        #expect(f.entries.activated() == nil, "the second scene of the transition")
     }
 
-    @Test("E-5: another scene activating while one is in the foreground is no entry") func e5() {
-        let f = Fixture()
-        _ = f.entries.activated(session: "s")
-        #expect(f.entries.activated(session: "t") == nil)
-    }
-
-    @Test("E-11: two activations of one transition (two scenes, duplicate callbacks) are one entry") func e11() {
-        let f = Fixture()
-        _ = f.entries.activated(session: "s")
-        f.entries.appEnteredBackground(session: "s")
-        #expect(f.entries.activated(session: "s") != nil)
-        #expect(f.entries.activated(session: "t") == nil)
-        #expect(f.entries.activated(session: "s") == nil)
-    }
-
-    @Test("E-8: a widget, notification or link delivered before the activation routes the entry; then it resets") func e8() {
+    @Test("E-8: a route delivered before the activation routes the entry; then it resets") func e8() {
         for route in [EntryRoute.widget, .notification, .deepLink] {
             let f = Fixture()
             f.entries.routed(route)
-            #expect(f.entries.activated(session: "s")?.route == route, "cold \(route)")
-            f.entries.appEnteredBackground(session: "s")
+            #expect(f.entries.activated()?.route == route, "cold \(route)")
+            f.entries.appEnteredBackground()
             f.entries.routed(route)
-            #expect(f.entries.activated(session: "s")?.route == route, "warm \(route)")
-            f.entries.appEnteredBackground(session: "s")
-            #expect(f.entries.activated(session: "s")?.route == .launcher, "the next plain return")
+            #expect(f.entries.activated()?.route == route, "warm \(route)")
+            #expect(f.leaveAndReturn()?.route == .launcher, "the next plain return")
         }
     }
 
     @Test("E-8: a route while the app is in the foreground belongs to no entry") func e8Foreground() {
         let f = Fixture()
-        _ = f.entries.activated(session: "s")
+        _ = f.entries.activated()
         f.entries.routed(.deepLink)
-        f.entries.appEnteredBackground(session: "s")
-        #expect(f.entries.activated(session: "s")?.route == .launcher)
+        #expect(f.leaveAndReturn()?.route == .launcher)
     }
 
-    @Test("E-9: a hand-off that left the app marks the return") func e9() {
+    @Test("E-9: a system open that left the app makes the return a hand-off, from any scene, once") func e9() {
         let f = Fixture()
-        _ = f.entries.activated(session: "s")
-        f.entries.expectReturn(session: "s")
-        f.now = 300
-        f.entries.appEnteredBackground(session: "s")
-        #expect(f.mark.value == "s")
-        #expect(f.entries.activated(session: "s")?.handoff == true)
-        #expect(f.mark.value == nil, "the return within the process clears the kept mark")
-        f.entries.appEnteredBackground(session: "s")
-        #expect(f.entries.activated(session: "s")?.handoff == false, "the next return is ordinary")
+        _ = f.entries.activated()
+        let open = f.entries.begin(.open)
+        f.entries.launched(open)
+        #expect(f.leaveAndReturn()?.handoff == true)
+        #expect(f.mark.value == nil, "the return consumed the snapshot")
+        #expect(f.leaveAndReturn()?.handoff == false, "the next return is ordinary")
     }
 
-    @Test("E-9: a hand-off that never left does not mark a later return") func e9Never() {
+    @Test("E-9, CODEX-3267-8: an asynchronous open, with other scenes' input before it, is still the app's hand-off")
+    func e9AsyncOpen() {
         let f = Fixture()
-        _ = f.entries.activated(session: "s")
-        f.entries.expectReturn(session: "s")
-        f.now = AppOpenEntries.handoffLeaveMs + 1
-        f.entries.appEnteredBackground(session: "s")
-        #expect(f.entries.activated(session: "s")?.handoff == false)
-        #expect(f.mark.writes.isEmpty)
+        _ = f.entries.activated()
+        // The feedback mail waits for WebKit's answer; meanwhile another scene is activated and used.
+        _ = f.entries.activated()
+        f.now = 3000
+        let mail = f.entries.begin(.open)
+        _ = f.entries.activated()
+        f.entries.launched(mail)
+        #expect(f.leaveAndReturn()?.handoff == true)
     }
 
-    @Test("E-9: a hand-off returning without a background (a confirmation alert) clears its mark") func e9Alert() {
+    @Test("E-9, CODEX-3267-22: another scene's activation never clears an open in progress") func e9OtherScene() {
         let f = Fixture()
-        _ = f.entries.activated(session: "s")
-        f.entries.expectReturn(session: "s")
-        #expect(f.entries.activated(session: "s") == nil)
-        f.entries.appEnteredBackground(session: "s")
-        #expect(f.entries.activated(session: "s")?.handoff == false)
+        _ = f.entries.activated()
+        f.entries.begin(.open)
+        // Scene B is activated (no background), then the app leaves and A returns.
+        #expect(f.entries.activated() == nil)
+        #expect(f.leaveAndReturn()?.handoff == true)
     }
 
-    @Test("E-2: a failed hand-off start clears its mark for the next return") func e2Failed() {
+    @Test("E-9, CODEX-3267-23: a late failure of one open leaves another's hand-off; only failures make it ordinary")
+    func e9LateFailure() {
         let f = Fixture()
-        _ = f.entries.activated(session: "s")
-        let open = f.entries.expectReturn(session: "s")
-        f.entries.cancelReturn(open)
-        f.entries.appEnteredBackground(session: "s")
-        #expect(f.entries.activated(session: "s")?.handoff == false)
+        _ = f.entries.activated()
+        let a = f.entries.begin(.open)
+        f.entries.launched(a)
+        let b = f.entries.begin(.open)
+        f.entries.appEnteredBackground()
+        f.entries.failed(b)
+        #expect(f.mark.value == a.uuidString, "the persisted snapshot keeps A only")
+        #expect(f.entries.activated()?.handoff == true, "A has not failed")
+        // Only B, failing after the background: the return is ordinary.
+        let g = Fixture()
+        _ = g.entries.activated()
+        let only = g.entries.begin(.open)
+        g.entries.appEnteredBackground()
+        #expect(g.mark.value == only.uuidString)
+        g.entries.failed(only)
+        #expect(g.mark.value == nil)
+        #expect(g.entries.activated()?.handoff == false)
     }
 
-    @Test("E-9: the share sheet or the privacy form open while the app leaves marks the return, however long it showed") func e9Sheet() {
-        let f = Fixture()
-        _ = f.entries.activated(session: "s")
-        let sheet = f.entries.beginHandoff(session: "s")
-        f.now = 60_000
-        f.entries.appEnteredBackground(session: "s")
-        #expect(f.entries.activated(session: "s")?.handoff == true)
-        f.entries.endHandoff(sheet)
-        f.entries.appEnteredBackground(session: "s")
-        #expect(f.entries.activated(session: "s")?.handoff == false, "closed: the next return is ordinary")
-    }
-
-    @Test("CODEX-3267-9, E-2: a share sheet or privacy form that closed without leaving marks nothing")
-    func e2ClosedWithoutLeaving() {
-        let f = Fixture()
-        _ = f.entries.activated(session: "s")
-        // The share sheet: cancelled, or completed inside the app.
-        let sheet = f.entries.beginHandoff(session: "s")
-        f.now = 30_000
-        f.entries.endHandoff(sheet)
-        // The user leaves by the home gesture right after.
-        f.now += 1000
-        f.entries.appEnteredBackground(session: "s")
-        #expect(f.entries.activated(session: "s")?.handoff == false)
-        // The privacy form: not required, so never shown.
-        let form = f.entries.beginHandoff(session: "s")
-        f.entries.endHandoff(form)
-        f.entries.appEnteredBackground(session: "s")
-        #expect(f.entries.activated(session: "s")?.handoff == false)
-        #expect(f.mark.writes.isEmpty)
-    }
-
-    @Test("CODEX-3267-8: each operation keeps its own scene; the mark names the scene that left") func operationScene() {
-        let f = Fixture()
-        _ = f.entries.activated(session: "A")
-        _ = f.entries.activated(session: "B")
-        f.entries.expectReturn(session: "A")
-        f.entries.appEnteredBackground(session: "B")
-        #expect(f.mark.value == "A", "the scene that opened settings, not the last active one")
-        let sheet = Fixture()
-        _ = sheet.entries.activated(session: "A")
-        sheet.entries.beginHandoff(session: "B")
-        sheet.entries.appEnteredBackground(session: "A")
-        #expect(sheet.mark.value == "B", "the scene whose share sheet left")
-    }
-
-    @Test("CODEX-3267-18: a failed open withdraws only its own mark") func failedOpenIsItsOwn() {
-        let f = Fixture()
-        _ = f.entries.activated(session: "A")
-        _ = f.entries.activated(session: "B")
-        let a = f.entries.expectReturn(session: "A")
-        f.entries.expectReturn(session: "B")
-        f.entries.cancelReturn(a)
-        f.entries.appEnteredBackground(session: "B")
-        #expect(f.mark.value == "B")
-        #expect(f.entries.activated(session: "B")?.handoff == true, "B's open left the app")
-    }
-
-    @Test("E-10: an ad click-through marks the return") func e10() {
-        let f = Fixture()
-        _ = f.entries.activated(session: "s")
-        f.entries.expectReturn(session: "s")
-        f.entries.appEnteredBackground(session: "s")
-        #expect(f.entries.activated(session: "s")?.handoff == true)
-    }
-
-    @Test("E-9: a hand-off return to the same scene after the process ended is marked once") func e9ProcessDeath() {
+    @Test("E-9: a hand-off return after the process ended is marked once") func e9ProcessDeath() {
         let mark = Mark()
         let first = Fixture(mark: mark)
-        _ = first.entries.activated(session: "s")
-        first.entries.expectReturn(session: "s")
-        first.entries.appEnteredBackground(session: "s")
-        // iOS ends the process in the background (a privacy setting changed); the user returns to the same scene.
+        _ = first.entries.activated()
+        first.entries.begin(.open)
+        first.entries.appEnteredBackground()
+        #expect(mark.value != nil)
+        // iOS ends the process in the background; the app returns in a new process.
         let second = Fixture(mark: mark)
-        #expect(second.entries.activated(session: "s") == .init(handoff: true, cold: true, route: .launcher))
+        #expect(second.entries.activated() == .init(handoff: true, cold: true, route: .launcher))
         #expect(mark.value == nil)
         let third = Fixture(mark: mark)
-        #expect(third.entries.activated(session: "s")?.handoff == false, "consumed once")
+        #expect(third.entries.activated()?.handoff == false, "consumed once")
     }
 
-    @Test("E-2: a fresh launch after an unreturned hand-off (a new scene session) is ordinary and consumes the mark") func e2NewSession() {
-        let mark = Mark()
-        mark.value = "old"
-        let f = Fixture(mark: mark)
-        #expect(f.entries.activated(session: "new")?.handoff == false)
-        #expect(mark.value == nil)
+    @Test("E-2: an open that failed before the background, or never left within its window, leaves nothing") func e2Opens() {
+        let f = Fixture()
+        _ = f.entries.activated()
+        let refused = f.entries.begin(.open)
+        f.entries.failed(refused)
+        #expect(f.leaveAndReturn()?.handoff == false)
+        f.entries.begin(.open)
+        f.now += AppOpenEntries.handoffLeaveMs + 1
+        #expect(f.leaveAndReturn()?.handoff == false, "an open that did not leave within its window")
+        #expect(f.mark.writes.allSatisfy { $0 == nil })
+    }
+
+    @Test("E-9, E-2: a sheet or form counts while it shows; closed before the background it is dropped") func sheets() {
+        let f = Fixture()
+        _ = f.entries.activated()
+        let sheet = f.entries.begin(.sheet)
+        f.now = 60_000
+        #expect(f.leaveAndReturn()?.handoff == true, "an app chosen in the share sheet, however long it showed")
+        #expect(f.leaveAndReturn()?.handoff == true, "still open at the next background")
+        f.entries.ended(sheet)
+        #expect(f.leaveAndReturn()?.handoff == false, "closed: the next return is ordinary")
+        // Cancelled, completed in the app, or a privacy form that was never shown.
+        let cancelled = f.entries.begin(.sheet)
+        f.entries.ended(cancelled)
+        #expect(f.leaveAndReturn()?.handoff == false)
+    }
+
+    @Test("E-10: an ad click-through makes the return a hand-off") func e10() {
+        let f = Fixture()
+        _ = f.entries.activated()
+        f.entries.begin(.open)
+        #expect(f.leaveAndReturn()?.handoff == true)
+    }
+
+    @Test("E-2: a fresh launch with no snapshot is ordinary") func e2Fresh() {
+        let f = Fixture()
+        #expect(f.entries.activated()?.handoff == false)
     }
 }

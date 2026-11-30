@@ -82,11 +82,10 @@ struct SystemSharePresenter: SharePresenting {
         while let presented = top.presentedViewController, !presented.isBeingDismissed { top = presented }
         let sheet = Self.sheet(message, anchor: anchor, fallback: top.view)
         // E-9 (#3260): an app the sheet hands off to returns as no App Open entry, while it shows and right after.
-        // An app it switches to leaves while it shows; a cancel or an activity inside the app leaves no mark
-        // (CODEX-3267-9). The mark names this window's scene (CODEX-3267-8).
+        // An app it switches to leaves while it shows; a cancel or an activity inside the app leaves nothing (E-2).
         let entries = Monetization.shared.appOpen.entries
-        let handoff = entries.beginHandoff(session: SceneTokens.of(window))
-        sheet.completionWithItemsHandler = { _, _, _, _ in MainActor.assumeIsolated { entries.endHandoff(handoff) } }
+        let handoff = entries.begin(.sheet)
+        sheet.completionWithItemsHandler = { _, _, _, _ in MainActor.assumeIsolated { entries.ended(handoff) } }
         top.present(sheet, animated: true)
     }
 
