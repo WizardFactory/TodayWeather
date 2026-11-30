@@ -62,7 +62,7 @@ Installed builds keep the keys they shipped with: publishing a value changes onl
 | Android 2.0.0 (200003) and 2.0.1 (200010) | read | read | — | — | — |
 | Android 2.1.0 (201001, `android/v2.1.0-rc.2`) | read | read | read | read | — |
 | Android `master` with #3258 and #3259, before #3262 (no release) | read | read | read | read | read |
-| Android with #3262 (the next release after 2.1.0) | read | — (no default registered) | — | read | read |
+| Android 2.2.0 (202000) and later, with #3262 | read | — (no default registered) | — | read | read |
 | iOS native builds from #3061 until #3263 | read; applied to a format from #3216 | read | read from #3213 | read from #3216 | — (read from #3260) |
 
 The Android release that carries #3262 must have a version and `versionCode` that no older build shares, so the conditional `tw_app_banner_enabled=true` of the redesigned builds (plan D1 and D3 of [#3246](../../plans/issue-3246.md)) reaches only it. Leave the native and interstitial keys and their values in the template while older builds are installed.
