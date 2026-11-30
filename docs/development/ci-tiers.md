@@ -54,7 +54,7 @@ This document defines the tiers for all targets. Android and iOS are split as de
 
 ## Android
 
-PR CI runs the JVM suites of every module, the imported-asset, corpus, route-table and reference consistency checks, and the build without `client/`. It also compiles `:baselineprofile` (one variant; both share its sources), whose variants are release-type only, so `assembleDebug` alone would skip it (#3224); generating the profile needs a device and stays manual ([android/README.md](../../android/README.md#baseline-profile)).
+PR CI runs the JVM suites of every module, the imported-asset, corpus, route-table and reference consistency checks, the release tools' checks (among them `tools/release/test-release-ads.sh`: release packaging needs the app ID, banner and App Open units, with made-up IDs, #3262), and the build without `client/`. It also compiles `:baselineprofile` (one variant; both share its sources), whose variants are release-type only, so `assembleDebug` alone would skip it (#3224); generating the profile needs a device and stays manual ([android/README.md](../../android/README.md#baseline-profile)).
 
 Release CI is [Android release verification](../../.github/workflows/android-release.yml). It holds no secret, builds debug and test APKs only, and installs them on hosted emulators that stay offline while the app is installed. R8 shrinks only the release build, so neither tier runs it: the operator's release build is the first ([runbook, step 4](../operations/android-release.md#4-build-and-sign)), and the device gate the first run of the shrunk code.
 
@@ -70,7 +70,7 @@ Release CI is [Android release verification](../../.github/workflows/android-rel
 
 | Suite | Runner under `android/tools/` | Tests |
 | --- | --- | --- |
-| `device-tests` | `release-ci/run-device-tests.sh` | `CoreOnDeviceTest`, `PullRefreshDeviceTest`, `ForecastInterstitialDeviceTest`, `EntryIntentTest` with the migration held, `AppOpenDeviceTest` with its offline App Open fixture, `BottomAreaDeviceTest` (BA-11, BA-12 with a stand-in banner) with gesture navigation, at font 2.0 with three-button navigation and in landscape, each asserting the navigation mode in effect (API 29+; three-button on API 24) and its banner state |
+| `device-tests` | `release-ci/run-device-tests.sh` | `CoreOnDeviceTest`, `PullRefreshDeviceTest`, `EntryIntentTest` with the migration held, `AppOpenDeviceTest` with its offline App Open fixture, `BottomAreaDeviceTest` (BA-11, BA-12 with a stand-in banner) with gesture navigation, at font 2.0 with three-button navigation and in landscape, each asserting the navigation mode in effect (API 29+; three-button on API 24) and its banner state |
 | `parity` | `parity-reference/run-native-smoke.sh` | `ParityDeviceTest` in Korean and English |
 | `shell-fit` | `large-screen/run-shell-fit.sh` | `ShellFitDeviceTest` with gesture and three-button navigation, on the tablet and the foldable |
 | `window-fit` | `large-screen/run-window-fit.sh` | `WindowFitDeviceTest`: split screen, rotation, fold, font scale 1.0 and 1.3 |

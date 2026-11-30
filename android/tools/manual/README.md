@@ -6,7 +6,7 @@ state changes. It is an explicit **online** operation, separate from offline
 reference/parity capture. It does not run automatically in CI.
 
 Build `assembleDebug assembleDebugAndroidTest` from `android/` with the private
-inputs described in [the Android README](../../README.md#private-build-inputs):
+inputs described in [the Android README](../../README.md#private-inputs):
 `TW_SERVER_URL`, `TW_WEATHER_PHOTOS_URL`, `TW_PLACES_API_KEY_ANDROID` and the existing
 Firebase configuration. Debug builds use Google's sample advertising IDs. Never
 commit private inputs or the resulting APKs. Set the capture emulator's system
@@ -25,7 +25,7 @@ ANDROID_SERIAL=emulator-5574 android/tools/manual/capture.sh --no-ads /tmp/tw-na
 `--no-ads` passes `-e ads off`: the test application replaces Google's consent and
 Ads SDK platform with `NoAdsPlatform` (androidTest only). No consent request is made,
 the SDK never starts and no ad loads; every capture asserts that the SDK was not
-started and that no native ad card is on screen, and records `"ads": "off"`. The app
+started and that no banner is on screen (no native card before #3262), and records `"ads": "off"`. The app
 APK is the same debug build; neither it nor a release build has a switch that turns
 ads off. In Korea the 광고 개인정보 선택 response (no form required) is the same with
 or without ads.
