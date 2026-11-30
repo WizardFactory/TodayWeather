@@ -36,7 +36,7 @@ The native apps read the same pair plus per-format switches (#3041, #3059, #3211
 | Parameter | Local default | Accepted values | Effect in the native apps |
 | --- | --- | --- | --- |
 | `tw_banner_enabled` | `true` | `true`/`false` (whole pair) | Every ad format off when `false` (native card, interstitial, anchored banner). iOS builds from #3061 to before #3216 apply it to no format; Cordova clients apply it to their banner. |
-| `tw_banner_delay_seconds` | `0` | integer 0..120 (whole pair) | Android: every format waits this long after the app opened. iOS: the anchored banner only. |
+| `tw_banner_delay_seconds` | `0` | integer 0..120 (whole pair) | Android: the anchored banner, the native card and the forecast interstitial wait this long after the app opened; App Open does not (see `tw_app_open_enabled`). iOS: the anchored banner only. |
 | `tw_app_banner_enabled` | `false` | `true`/`false`; anything but `true` is off | The anchored adaptive banner under the tab bar (#3211); on Android from #3259 in a reserved strip at the bottom of the app, below the rounded menu, omitted when the window is too short ([spec](../../specs/issue-3246.md#bottom-area)). |
 | `tw_native_enabled` | `true` | `true`/`false`; anything but `true` is off | The in-content native card. |
 | `tw_interstitial_enabled` | `true` | `true`/`false`; anything but `true` is off | The forecast interstitial. |

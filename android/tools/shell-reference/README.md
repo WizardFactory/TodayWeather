@@ -1,6 +1,6 @@
 # Shell references (AN-07, #2886)
 
-The native shell (tab bar, header bar and side menu) is compared with the Cordova shell drawn by the Cordova debug build itself. The references live in [`app/src/test/resources/shell-reference/`](../../app/src/test/resources/shell-reference):
+The native shell's header bar and side menu are compared with the Cordova shell drawn by the Cordova debug build itself; its tab bar was compared until the rounded menu replaced it (#3259). The references live in [`app/src/test/resources/shell-reference/`](../../app/src/test/resources/shell-reference):
 
 | File | Contents |
 | --- | --- |
@@ -15,7 +15,7 @@ The images are cut from the screen (`screencap`) at the element rects. DevTools 
 
 ## Tests
 
-- `ShellScreenshotKoTest` and `ShellScreenshotEnTest` (app, Robolectric native graphics, SDK 34): the Compose tab bar, header bar and side menu in each theme against the PNGs; each comparison passes within the tolerance recorded for it (`ImageDiff`: the share of pixels that differ by more than 64 after a 3×3 blur, the mean difference and the height). Renders and difference overlays go to `app/build/shell-compare/`.
+- `ShellScreenshotKoTest` and `ShellScreenshotEnTest` (app, Robolectric native graphics, SDK 34): the Compose header bar and side menu in each theme against the PNGs (the tab captures are no longer compared, #3259); each comparison passes within the tolerance recorded for it (`ImageDiff`: the share of pixels that differ by more than 64 after a 3×3 blur, the mean difference and the height). Renders and difference overlays go to `app/build/shell-compare/`.
 - `ShellTest` (app): tabs, startup page, menu rows with their values and chevrons, back and the exit confirmation. It covers what the whole-image comparison misses (see `sensitivity` in `tolerances.json`).
 - CI runs the JVM tests in both Android jobs; the job with `client/` also runs [`tools/emulator/check-sources.mjs`](../emulator/check-sources.mjs), which fails when a shell source in `client/www` no longer matches the one in `provenance.json`.
 
