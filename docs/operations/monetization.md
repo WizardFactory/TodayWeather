@@ -45,7 +45,13 @@ The native apps read the same pair plus per-format switches (#3041, #3059, #3211
 | `tw_app_open_chance` | `30` | integer 0..100 (ASCII digits, leading zeros allowed); anything else uses `30` | Chance in percent that an eligible entry shows App Open; read again at every entry from the activated values, also after the 12-second deadline. Same builds as `tw_app_open_enabled`. |
 | `tw_app_open_daily_cap` | `1` | ASCII digits of any length, read as a 64-bit count (values above 9223372036854775807 saturate to it); anything else uses `1` | App Open charges per installation per local calendar day; `0` never shows. App Open keeps its own count, separate from the interstitial's daily cap (an installation updated from an older build keeps that build's interstitial record, which builds with #3262 never read). Each entry compares the current cap; lowering it stops further requests for the day but keeps an ad already loaded for a later day or a raised cap. Same builds as `tw_app_open_enabled`. |
 
-Builds with both formats do not arbitrate between the banner and the native card: both `true` shows both. A release build needs the banner's ad unit (`TW_ADMOB_BANNER_ANDROID`, `TW_ADMOB_BANNER_IOS`, private inputs) for the banner switch to serve. App Open needs `TW_ADMOB_APP_OPEN_ANDROID` in the Android release build; without it, or with a malformed value, App Open stays off whatever `tw_app_open_enabled` says. Android release packaging with #3262 requires the app ID, the banner unit and the App Open unit (`checkReleaseAds`, plan D4 of [#3246](../../plans/issue-3246.md)) and no longer the native and interstitial units; earlier Android builds required the app ID and the native, interstitial and banner units.
+Builds with both formats do not arbitrate between the banner and the native card: both `true` shows both. A build serves the banner only with the banner's ad unit (`TW_ADMOB_BANNER_ANDROID`, `TW_ADMOB_BANNER_IOS`, private inputs). App Open needs `TW_ADMOB_APP_OPEN_ANDROID` in the Android release build; without it, or with a malformed value, App Open stays off whatever `tw_app_open_enabled` says. What Android release packaging requires (`releaseAdsMissing` in `android/app/build.gradle.kts`; Google's sample IDs count as missing):
+
+| Android build range | Required ad inputs |
+| --- | --- |
+| 2.0.0 and 2.0.1 (before #3211) | App ID, native unit, interstitial unit |
+| #3211 up to before #3262 (2.1.0 and `master` with #3258 and #3259) | App ID, native unit, interstitial unit, banner unit |
+| #3262 and later | App ID, banner unit, App Open unit (`checkReleaseAds`, plan D4 of [#3246](../../plans/issue-3246.md)), each in its AdMob format (`ca-app-pub-<16 digits>~<10 digits>` for the app ID, `ca-app-pub-<16 digits>/<10 digits>` for a unit); the native and interstitial units are not read |
 
 #### Which builds read which keys
 
@@ -70,6 +76,13 @@ The native-card builds released before #3216 (merge `c460c76c5`) have no banner 
 3. Roll back the switch on the same condition. Either remove both conditional values, or publish `tw_app_banner_enabled=false` and `tw_native_enabled=true` under it. Changing only the default, or only the banner value, leaves the conditional native-off value in force.
 
 Keep the condition and the defaults while the banner is served. Removing the condition reverts the banner-capable builds to the defaults, the native card, so it is a rollback. Publishing `tw_native_enabled=false` as the default turns the card off in every older build still in use, which have no banner to replace it. That is a separate decision to give up in-content ads in those builds, not a cleanup step.
+
+This switch and its rollback apply only to builds that have both formats: Android 2.1.0 up to before #3262, and iOS from #3216 until #3263. Android builds with #3262 have no native card and ignore `tw_native_enabled`, so nothing above brings an in-content ad back to them. Their formats are the banner and App Open, and nothing replaces a format that is switched off:
+
+- `tw_app_banner_enabled=false` (or removing its conditional `true`) leaves only App Open, which is off by default (`tw_app_open_enabled`). With both off these builds show no ad.
+- To roll back App Open, publish `tw_app_open_enabled=false` (or lower `tw_app_open_chance` / `tw_app_open_daily_cap`); the banner keeps its own switch.
+- To stop every format in every build, publish `tw_banner_enabled=false` (Emergency hide below).
+- Serving them in-content ads again takes a new release; there is no remote switch for it. Keep the condition that serves `tw_app_banner_enabled=true` to these builds while they are installed.
 
 Rollback: end the experiment and restore `true`/`0`; restart/fetch on the client.
 Emergency hide: publish `tw_banner_enabled=false`. Offline clients retain their
