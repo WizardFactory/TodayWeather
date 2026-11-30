@@ -33,7 +33,9 @@ fun adSetting(name: String): String = System.getenv(name) ?: privateProps.getPro
 // Java (CODEX-3265-4), and release packaging refuses it as missing. At runtime an absent or malformed App Open unit
 // turns only App Open off (AppOpenPolicy.unitUsable).
 fun adUnit(name: String): String = adSetting(name).takeIf { Regex("ca-app-pub-[0-9]{16}/[0-9]{10}").matches(it) } ?: ""
-val admobAppId = adSetting("TW_ADMOB_APP_ID_ANDROID")
+// The app ID goes into the manifest (com.google.android.gms.ads.APPLICATION_ID): a value that is not an AdMob app ID
+// becomes empty the same way, so the manifest gets Google's sample app ID and release packaging refuses it (CODEX-3268-1).
+val admobAppId = adSetting("TW_ADMOB_APP_ID_ANDROID").takeIf { Regex("ca-app-pub-[0-9]{16}~[0-9]{10}").matches(it) } ?: ""
 val admobBanner = adUnit("TW_ADMOB_BANNER_ANDROID")
 val admobAppOpen = adUnit("TW_ADMOB_APP_OPEN_ANDROID")
 val sampleAppId = "ca-app-pub-3940256099942544~3347511713"
@@ -184,7 +186,7 @@ tasks.withType<Test>().configureEach {
 }
 
 // A release package needs the app ID, the banner unit and the App Open unit (#3262; plan D4 of #3246), and refuses
-// absent or malformed values and Google's sample IDs, as client/scripts/build-release.mjs does. `checkReleaseAds` runs
+// absent or malformed values (each checked for its AdMob format above) and Google's sample IDs, as client/scripts/build-release.mjs does. `checkReleaseAds` runs
 // before packaging; tools/release/test-release-ads.sh checks it.
 val releaseAdsMissing = listOf("TW_ADMOB_APP_ID_ANDROID" to admobAppId, "TW_ADMOB_BANNER_ANDROID" to admobBanner,
     "TW_ADMOB_APP_OPEN_ANDROID" to admobAppOpen)

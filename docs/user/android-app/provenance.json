@@ -601,7 +601,7 @@
     }
   },
   "sources": {
-    "android/app/build.gradle.kts": "f3e65a805951d2a18ce08fc8639e7877e4f5cf093bc3b597e017156c650eb046",
+    "android/app/build.gradle.kts": "a3a8fc9e1445731ce608937717a44c57bdf685e95074448e72dc1ddb0557c7ff",
     "android/app/src/androidTest/java/net/wizardfactory/todayweather/ManualCaptureTest.kt": "502dac2f769e89d25945c3fa4b0fde501348620ca6f03c328e9ba08dc6b71df7",
     "android/app/src/androidTest/java/net/wizardfactory/todayweather/NoAdsPlatform.kt": "259fb6d4badd8d1fc903f48d181b56d5da629f7e9217adfb696246eabd66cb66",
     "android/app/src/androidTest/java/net/wizardfactory/todayweather/PullRefreshDeviceTest.kt": "eb8a05ae2d6d0f89d87b3a1528aed759296d5af36e0017bb0c8e6e2734e331e4",
@@ -1335,6 +1335,16 @@
       "issue": 3262,
       "date": "2026-11-30 (Asia/Seoul)",
       "scope": "No screenshot, source text or PDF changed. #3262 retired the native cards and the forecast interstitial: their sources are removed from `sources` (android/app/src/main/java/net/wizardfactory/todayweather/ads/ForecastInterstitial.kt, android/app/src/main/java/net/wizardfactory/todayweather/ads/ForecastVisits.kt, android/app/src/main/java/net/wizardfactory/todayweather/ads/NativeForecastAds.kt, android/app/src/main/java/net/wizardfactory/todayweather/ads/NativeInventory.kt, android/app/src/main/res/layout/native_forecast_ad.xml, android/app/src/main/res/layout/native_forecast_ad_compact.xml, android/app/src/main/res/values-de/ad_strings.xml, android/app/src/main/res/values-ja/ad_strings.xml, android/app/src/main/res/values-ko/ad_strings.xml, android/app/src/main/res/values-zh-rCN/ad_strings.xml, android/app/src/main/res/values-zh-rTW/ad_strings.xml, android/app/src/main/res/values/ad_strings.xml) and the changed ones rehashed (android/app/build.gradle.kts, android/app/src/androidTest/java/net/wizardfactory/todayweather/ManualCaptureTest.kt, android/app/src/androidTest/java/net/wizardfactory/todayweather/NoAdsPlatform.kt, android/app/src/androidTest/java/net/wizardfactory/todayweather/TestRunner.kt, android/app/src/main/java/net/wizardfactory/todayweather/MainActivity.kt, android/app/src/main/java/net/wizardfactory/todayweather/ads/AdsConsent.kt, android/app/src/main/java/net/wizardfactory/todayweather/ads/TwAds.kt, android/app/src/main/java/net/wizardfactory/todayweather/analytics/AppOpenRemoteConfig.kt, android/app/src/main/java/net/wizardfactory/todayweather/analytics/RemoteBannerConfig.kt, android/app/src/main/java/net/wizardfactory/todayweather/ui/air/AirScreen.kt, android/app/src/main/java/net/wizardfactory/todayweather/ui/air/AirTab.kt, android/app/src/main/java/net/wizardfactory/todayweather/ui/forecast/WeatherPage.kt, android/app/src/main/java/net/wizardfactory/todayweather/ui/forecast/WeatherTab.kt, android/app/src/main/java/net/wizardfactory/todayweather/ui/places/PlacesTab.kt, android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt, android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/analytics/AnalyticsSchema.kt). The manual is captured with ads off (NoAdsPlatform), so no captured screen showed a native card or an interstitial; ManualCaptureTest now asserts that an ad-free capture shows no banner instead of no native card. The capture was not rerun."
+    },
+    {
+      "id": "release-app-id-rehash",
+      "issue": 3262,
+      "review": "CODEX-3268-1",
+      "date": "2026-11-30 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/build.gradle.kts"
+      ],
+      "scope": "No screenshot, source text or PDF changed. android/app/build.gradle.kts changed after the capture: release builds now also check the AdMob app ID format (CODEX-3268-1). Debug builds, which these captures use, are unchanged; the hash is renewed, the capture was not rerun."
     }
   ]
 }

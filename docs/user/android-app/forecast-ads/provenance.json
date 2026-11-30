@@ -103,7 +103,7 @@
     "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt": "1262ae38ed72a42552949b272a0985cfcdb2bcfad058856060a90dad7da4681d",
     "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt": "f6f1408505a416e00a8b576914e820c8938436a76586e5cab32c124d6c981718",
     "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BannerDecision.kt": "3e8f365ddd4a83b6763af2b434909ed15c93074641000521ed1105f91773a4c9",
-    "android/app/build.gradle.kts": "f3e65a805951d2a18ce08fc8639e7877e4f5cf093bc3b597e017156c650eb046"
+    "android/app/build.gradle.kts": "a3a8fc9e1445731ce608937717a44c57bdf685e95074448e72dc1ddb0557c7ff"
   },
   "manual_sha256": "83c2869345e711838b1810719f01aefc8e44800fee2c93f27d64553a49a291a1",
   "pdf_sha256": "2740b2ebda2b942b9d122ef054d3280cebfb5b20c5b847815e0ff05f6a86e453",
@@ -116,5 +116,17 @@
   "previous_edition": {
     "commit": "cfe3d4ff5",
     "scope": "The native-card edition (2026-11-19: hourly, daily, locations and air native cards; 2026-11-26: the anchored banner under the tab bar, #3211) is superseded by #3262; its record is in this file at that commit."
-  }
+  },
+  "source_updates": [
+    {
+      "id": "release-app-id-rehash",
+      "issue": 3262,
+      "review": "CODEX-3268-1",
+      "date": "2026-11-30 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/build.gradle.kts"
+      ],
+      "scope": "No screenshot, source text or PDF changed. android/app/build.gradle.kts changed after the capture: release builds now also check the AdMob app ID format (CODEX-3268-1). Debug builds, which these captures use, are unchanged; the hash is renewed, the capture was not rerun."
+    }
+  ]
 }
