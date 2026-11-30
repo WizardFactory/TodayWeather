@@ -36,6 +36,8 @@ expected = {
     "GADApplicationIdentifier": "ca-app-pub-3940256099942544~1458002511",
     "TWAdMobNativeUnit": "ca-app-pub-3940256099942544/3986624511",
     "TWAdMobInterstitialUnit": "ca-app-pub-3940256099942544/4411468910",
+    # #3260: Google's App Open demo unit; without Remote Config (dummy Firebase) App Open stays off and requests nothing.
+    "TWAdMobAppOpenUnit": "ca-app-pub-3940256099942544/5575463023",
 }
 if any(info.get(key) != value for key, value in expected.items()) or info.get("TWServerURL"):
     sys.exit("Expected a TodayWeather simulator build with iOS demo units and no TodayWeather server URL")

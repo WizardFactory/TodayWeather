@@ -24,6 +24,9 @@ TW_ADMOB_APP_ID_IOS = ca-app-pub-0000000000000000~0000000000
 TW_ADMOB_NATIVE_IOS =
 TW_ADMOB_INTERSTITIAL_IOS =
 TW_ADMOB_BANNER_IOS =
+// TW_ADMOB_APP_OPEN_IOS: the App Open unit (#3260), written into Info.plist as TWAdMobAppOpenUnit. Optional: without
+// it, or with a malformed value, App Open stays off whatever Remote Config says; the release check validates it when set.
+TW_ADMOB_APP_OPEN_IOS =
 
 // Release signing is scoped to the app target so Swift package resource bundles get no provisioning profile.
 CODE_SIGN_STYLE = Automatic
@@ -35,3 +38,4 @@ TW_ADMOB_APP_ID_IOS[config=Debug] = ca-app-pub-3940256099942544~1458002511
 TW_ADMOB_NATIVE_IOS[config=Debug] = ca-app-pub-3940256099942544/3986624511
 TW_ADMOB_INTERSTITIAL_IOS[config=Debug] = ca-app-pub-3940256099942544/4411468910
 TW_ADMOB_BANNER_IOS[config=Debug] = ca-app-pub-3940256099942544/2435281174
+TW_ADMOB_APP_OPEN_IOS[config=Debug] = ca-app-pub-3940256099942544/5575463023

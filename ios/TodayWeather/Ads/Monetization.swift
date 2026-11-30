@@ -16,6 +16,10 @@ import UIKit
 ///   Config and UMP gate native cards, forecast interstitials and the anchored banner under the tab bar (#3211,
 ///   `tw_app_banner_enabled`). `tw_banner_enabled` gates every format. A build without valid AdMob identifiers
 ///   (`AdsSettings`) requests no ads; one without a banner unit requests no banner.
+/// - App Open (#3260, `tw_app_open_enabled`, off by default) has one owner here, the app's, not a scene's
+///   (`appOpen`): scenes register as presenters while foreground-active (`sceneActivated`, `sceneResigned`), the app's
+///   background and the entry routes reach its entries, and every Remote Config activation reaches its reader. A build
+///   without a usable App Open unit requests none.
 /// - Events carry `traffic_type`: `development` for test units, else `internal` for builds with a provisioning profile
 ///   (Xcode, ad hoc) or TestFlight's receipt, and `production` for App Store installs (#3228, `InstallSource`).
 /// - Crashlytics collects crash reports with a configured Firebase app, independent of the analytics choice, as in
@@ -72,20 +76,135 @@ final class Monetization {
     @ObservationIgnored private var previousPersonalization: Bool?
     @ObservationIgnored private var readVisit: ShellModel.AdVisit?
     @ObservationIgnored private weak var shell: ShellModel?
+    /// App Open's one owner in the process (#3260): its coordinator, allowance, entries and Remote Config reader.
+    @ObservationIgnored private(set) var appOpen: AppOpenService!
+    /// First-use setup has finished (the tabs show); nil before the migration. `connect` reads it from the app's launch.
+    @ObservationIgnored var setupDone: @MainActor () -> Bool? = { nil }
+    /// The selected place's first weather load has settled (held, or the retry prompt); `connect` reads it from the
+    /// app's launch.
+    @ObservationIgnored var weatherSettledNow: @MainActor () -> Bool = { false }
+    @ObservationIgnored private var backgroundObserver: NSObjectProtocol?
+    @ObservationIgnored private var weatherSettledSeen = false
 
     /// `settings` nil: no ads. `openURL` opens the policy pages (the system browser).
     init(analytics: UsageAnalytics, settings: AdsSettings?, interstitial: ForecastInterstitial? = nil,
-         openURL: @escaping @MainActor (URL) -> Void = { UIApplication.shared.open($0) }) {
+         openURL: @escaping @MainActor (URL) -> Void = { HandOff.open($0) },
+         appOpenDirectory folder: URL = Monetization.appOpenDirectory) {
         self.analytics = analytics
         self.settings = settings
         self.interstitial = interstitial
         self.openURL = openURL
+        appOpen = makeAppOpen(settings, folder: folder)
+    }
+
+    /// The hand-off mark App Open keeps across the end of the process (E-9): the scene session the app left from.
+    static let appOpenHandoffKey = "TWAppOpenHandoffSession"
+    /// The folder of App Open's allowance record (`Library/Application Support/AppOpen`); tests give their own.
+    static let appOpenDirectory = URL.applicationSupportDirectory.appendingPathComponent("AppOpen", isDirectory: true)
+
+    /// App Open's owner (#3260). Its allowance is `app-open-day.json` in `folder`, beside the forecast interstitial's own
+    /// record. Debug builds use Google's App Open demo unit, Release `TW_ADMOB_APP_OPEN_IOS`.
+    private func makeAppOpen(_ settings: AdsSettings?, folder: URL) -> AppOpenService {
+        let unit = settings?.appOpenUnit
+        let defaults = UserDefaults.standard
+        let key = Self.appOpenHandoffKey
+        let clock = self.clock
+        let entries = AppOpenEntries(clock: { clock.nowMs }, loadMark: { defaults.string(forKey: key) }, saveMark: { session in
+            if let session { defaults.set(session, forKey: key) } else { defaults.removeObject(forKey: key) }
+        })
+        let service = AppOpenService(
+            request: GoogleAppOpenCreative.request(unitID: unit ?? "", makeRequest: { [weak self] in self?.platform?.makeRequest() }),
+            allowance: AppOpenAllowanceFile(directory: folder).allowance(), entries: entries, config: AppOpenRemoteConfig(),
+            canRequestAds: { [weak self] in self?.consent?.permitsRequests ?? false },
+            unitUsable: AppOpenPolicy.unitUsable(unit, release: settings?.releaseAds ?? true),
+            today: { DailyAllowance.today() }, clock: { clock.nowMs }, draw: { Int.random(in: 0..<100) },
+            track: { [weak self] name, params in self?.trackAd(name, params) },
+            setupDone: { [weak self] in self?.setupDone() ?? nil },
+            weatherSettledNow: { [weak self] in self?.weatherSettledNow() ?? false },
+            otherFullScreen: { [weak self] in self?.interstitial?.presenting == true },
+            later: { action in DispatchQueue.main.async { MainActor.assumeIsolated { action() } } })
+        // PR-4: the banner hides with the reservation and returns at the next deliberate interaction; a presentation
+        // error before an impression shows weather directly, so it returns at once.
+        service.onPresenting = { [weak self] in self?.twAds?.holdForFullScreen() }
+        service.onEnded = { [weak self] failed in if failed { self?.twAds?.releaseFullScreenHold() } }
+        return service
+    }
+
+    /// An ad event through the schema, with its lifecycle line in the log.
+    @discardableResult
+    private func trackAd(_ name: String, _ params: [String: AnalyticsValue]) -> Bool {
+        if name == "ad_lifecycle", case let .text(format) = params["ad_format"], case let .text(action) = params["action"] {
+            log.notice("\(format, privacy: .public) \(action, privacy: .public)")
+        }
+        return analytics.track(name, params)
+    }
+
+    // MARK: App Open entries (#3260)
+
+    /// A scene became foreground-active: it presents App Open from now on, and takes the app's entry if this is one.
+    func sceneActivated(_ presenter: any AppOpenPresenter) {
+        appOpen.activated(presenter)
+    }
+
+    /// A scene resigned active: it presents no more.
+    func sceneResigned(_ presenter: any AppOpenPresenter) {
+        appOpen.detach(presenter)
+    }
+
+    /// The entry comes from a widget, a notification or a link (E-8).
+    func appOpenRouted(_ route: EntryRoute) {
+        appOpen.routed(route)
+    }
+
+    /// A deliberate weather interaction (a touch, a key press, a scroll, a tab change): the banner held for App Open
+    /// returns and a cold launch's window ends (PR-4). Touches on the App Open ad itself are not the weather's.
+    func userInteracted() {
+        guard !appOpen.presenting else { return }
+        appOpen.interacted()
+        twAds?.releaseFullScreenHold()
+    }
+
+    /// The banner is held for a presented App Open ad (tests).
+    var bannerHeldForAppOpen: Bool { twAds?.heldForFullScreen == true }
+
+    /// Tab changes, by any input and from any page, are deliberate interactions (PR-4).
+    private func observeSelection(_ shell: ShellModel) {
+        _ = withObservationTracking { shell.selectionRevision } onChange: { [weak self, weak shell] in
+            Task { @MainActor in
+                guard let self, let shell, self.shell === shell else { return }
+                self.userInteracted()
+                self.observeSelection(shell)
+            }
+        }
+    }
+
+    /// The cold launch's window closes when the selected place's first weather load settles (AO-6 … AO-6b); the owner
+    /// also reads it at each decision, so this signal may come late.
+    private func observeWeatherSettled() {
+        let settled = withObservationTracking { weatherSettledNow() } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self, !self.weatherSettledSeen else { return }
+                self.observeWeatherSettled()
+            }
+        }
+        guard settled else { return }
+        // Once per process: the cold window never opens again.
+        weatherSettledSeen = true
+        appOpen.weatherSettled()
     }
 
     /// Connects to the app's launch: each new shell gets the analytics choice, the menu rows and the screens. The
     /// previous `onShell` hook keeps running first.
     func connect(_ launch: AppLaunch) {
         pageScreen = { [weak launch] in launch?.pageScreen }
+        setupDone = { [weak launch] in launch?.setupDone }
+        weatherSettledNow = { [weak launch] in launch?.weatherSettled ?? false }
+        observeWeatherSettled()
+        // E-2: the app is in the background once every scene is.
+        backgroundObserver = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification,
+                                                                    object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.appOpen.appEnteredBackground() }
+        }
         let previous = launch.onShell
         launch.onShell = { [weak self] shell in
             previous(shell)
@@ -212,6 +331,7 @@ final class Monetization {
             }
         }
         if observeInitialScreen { observeScreens(shell) }
+        observeSelection(shell)
     }
 
     // MARK: Screens
@@ -254,13 +374,11 @@ final class Monetization {
         let config = RemoteBannerConfig(source: source, clock: clock, log: { log.notice("\($0, privacy: .public)") })
         self.platform = platform
         self.config = config
-        let trackAd: (String, [String: AnalyticsValue]) -> Bool = { name, params in
-            if name == "ad_lifecycle", case let .text(format) = params["ad_format"],
-               case let .text(action) = params["action"] {
-                log.notice("\(format, privacy: .public) \(action, privacy: .public)")
-            }
-            return analytics.track(name, params)
+        let trackAd: (String, [String: AnalyticsValue]) -> Bool = { [weak self] name, params in
+            self?.trackAd(name, params) ?? false
         }
+        // #3260: every activation this configuration reads reaches App Open's reader, also after the 12-second deadline.
+        config.onActivated = { [weak self] values in self?.appOpen.config.activated(values) }
         nativeAds = ForecastNativeAds(unitID: settings.nativeUnit, request: { platform.makeRequest() },
                                       track: trackAd)
         interstitial = ForecastInterstitial(unitID: settings.interstitialUnit, request: { platform.makeRequest() },
@@ -272,7 +390,9 @@ final class Monetization {
         if let unit = settings.bannerUnit {
             // AdMobBanner logs its own lifecycle lines; TwAds' show and hide go through `trackAd`.
             let banner = AdMobBanner(unitID: unit, platform: platform, track: { name, params in analytics.track(name, params) },
-                                     width: { [weak self] in self?.bannerWindowWidth })
+                                     width: { [weak self] in self?.bannerWindowWidth },
+                                     // E-10: the return from the advertiser is no App Open entry.
+                                     onClicked: { [weak self] in self?.appOpen.entries.expectReturn() })
             let ads = TwAds(adapter: banner, config: config, clock: clock, sessionStart: sessionStart ?? clock.nowMs,
                             track: { name, params in _ = trackAd(name, params) },
                             log: { log.notice("\($0, privacy: .public)") })
@@ -289,6 +409,8 @@ final class Monetization {
                                  log: { log.notice("\($0, privacy: .public)") },
                                  onReady: { [weak self] status in
                                      analytics.setAdTrackingStatus(status.name)
+                                     // The Ads SDK has started and UMP answered: App Open may load (#3260).
+                                     self?.appOpen.sdkReady()
                                      self?.refreshEligibility()
                                  })
         self.consent = consent
@@ -306,6 +428,8 @@ final class Monetization {
             interstitial?.setEnabled(false)
             // The banner's request carries the old choice too: a new one loads with the current choice.
             twAds?.setPermitted(false)
+            // So does a loaded App Open ad (#3260).
+            if previousPersonalization != nil { appOpen.requestRuleChanged() }
             previousPersonalization = personalized
         }
         let permitted = consent.permitsRequests && !privacyFormOpen
@@ -316,6 +440,8 @@ final class Monetization {
         let allowed = permitted && config.ready && config.policy.enabled
         nativeAds?.setEnabled(allowed && config.nativeEnabled)
         interstitial?.setEnabled(allowed && config.interstitialEnabled)
+        // App Open reads its own gates now: consent, the privacy form, the latest activation (no deadline).
+        appOpen.refresh()
     }
 
     // MARK: Menu rows
@@ -353,9 +479,14 @@ final class Monetization {
             return unavailable()
         }
         privacyFormOpen = true
+        // AO-7, E-9: the form is App Open's process-level gate, and a hand-off while it shows.
+        appOpen.privacyFormChanged(open: true)
+        appOpen.entries.beginHandoff()
         refreshEligibility()
         consent.openPrivacyOptions(onDismiss: { [weak self] in
             self?.privacyFormOpen = false
+            self?.appOpen.entries.endHandoff()
+            self?.appOpen.privacyFormChanged(open: false)
             self?.refreshEligibility()
         }, onUnavailable: unavailable)
     }

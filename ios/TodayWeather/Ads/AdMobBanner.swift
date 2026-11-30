@@ -23,13 +23,16 @@ final class AdMobBanner: NSObject, BannerAdapter, BannerViewDelegate {
     @ObservationIgnored private var onFailed: (@MainActor () -> Void)?
     /// The width of the window that shows the banner (#3211); nil: the key window's.
     @ObservationIgnored private let width: @MainActor () -> CGFloat?
+    /// A click leaves the app for the advertiser: the return is no App Open entry (#3260, E-10).
+    @ObservationIgnored private let onClicked: @MainActor () -> Void
 
     init(unitID: String, platform: any AdsPlatform, track: @escaping @MainActor (String, [String: AnalyticsValue]) -> Void,
-         width: @escaping @MainActor () -> CGFloat? = { nil }) {
+         width: @escaping @MainActor () -> CGFloat? = { nil }, onClicked: @escaping @MainActor () -> Void = {}) {
         self.unitID = unitID
         self.platform = platform
         self.track = track
         self.width = width
+        self.onClicked = onClicked
     }
 
     func create(onLoaded: @escaping @MainActor () -> Void, onFailed: @escaping @MainActor () -> Void) {
@@ -85,6 +88,11 @@ final class AdMobBanner: NSObject, BannerAdapter, BannerViewDelegate {
     func bannerViewDidRecordImpression(_ bannerView: BannerView) {
         guard bannerView === view else { return }
         lifecycle("impression")
+    }
+
+    func bannerViewDidRecordClick(_ bannerView: BannerView) {
+        guard bannerView === view else { return }
+        onClicked()
     }
 
     private func lifecycle(_ action: String) {

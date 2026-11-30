@@ -115,6 +115,22 @@ final class AppLaunch {
         }
     }
 
+    /// App Open (#3260, E-7): first-use setup has finished and the tabs show; nil before the migration.
+    var setupDone: Bool? {
+        guard let shell else { return nil }
+        if case .tab = shell.screen { return true }
+        return false
+    }
+
+    /// App Open's cold-launch window (#3260, AO-6 … AO-6b): the selected place's first weather load has settled, its
+    /// weather held (cached or fetched, read by the pages before they draw it) or its retry prompt open.
+    var weatherSettled: Bool {
+        guard let session = weather?.session else { return false }
+        if session.retry || session.positionRetry != nil { return true }
+        guard let place = session.selected else { return false }
+        return session.repository.weather[WeatherRepository.key(place)] != nil
+    }
+
     /// The Cordova state of the page over the tabs (`screen_view`): `setting-push`, `nation`, `nation-air`, `kma-special`,
     /// `units` or `setting-radio`; nil while the tabs show.
     var pageScreen: String? {
@@ -229,7 +245,7 @@ final class AppLaunch {
         let alarms = AlarmsScreens(shell: shell, makePage: {
             AlarmPage(holder: holder, notifications: UserNotificationAccess(available: FirebasePush.configured),
                       post: { index in AppStartup.shared.push?.postPlace(index) },
-                      openSettings: { if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) } },
+                      openSettings: { if let url = URL(string: UIApplication.openSettingsURLString) { HandOff.open(url) } },
                       chosen: { [weak unsaved] in unsaved?.savedChosen() })
         }, postList: { AppStartup.shared.push?.postList() })
         weather.onBell = { [weak alarms, weak holder] in alarms?.open(fav: holder?.state?.placeIndex) }

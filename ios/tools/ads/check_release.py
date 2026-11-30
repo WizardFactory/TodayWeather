@@ -22,6 +22,14 @@ def check(info):
             raise ValueError(f"{key} needs a release unit from the same publisher")
     if len({native, interstitial, banner}) != 3:
         raise ValueError("Native, interstitial and banner require distinct units")
+    # App Open (#3260) is optional until its unit exists (plan D4 of #3246): validated when set, not yet required.
+    app_open = info.get("TWAdMobAppOpenUnit", "")
+    if app_open:
+        if not re.fullmatch(re.escape(app[1]) + r"/[0-9]{10}", app_open):
+            raise ValueError("TWAdMobAppOpenUnit needs a release unit from the same publisher")
+        if app_open in {native, interstitial, banner}:
+            raise ValueError("The App Open unit must differ from the native, interstitial and banner units")
+    return bool(app_open)
 
 
 def main():
@@ -30,10 +38,11 @@ def main():
     args = parser.parse_args()
     try:
         with (args.app / "Info.plist").open("rb") as f:
-            check(plistlib.load(f))
+            app_open = check(plistlib.load(f))
     except (OSError, ValueError, TypeError, plistlib.InvalidFileException) as error:
         parser.exit(1, f"Release ad configuration failed: {error}\n")
     print("Release ad configuration contains a production app ID and three distinct same-publisher units.")
+    print("App Open unit: valid and distinct." if app_open else "App Open unit: absent (App Open stays off in this build).")
     return 0
 
 

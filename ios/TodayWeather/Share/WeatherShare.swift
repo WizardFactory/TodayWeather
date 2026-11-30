@@ -80,7 +80,12 @@ struct SystemSharePresenter: SharePresenting {
             .flatMap(\.windows).first { $0.isKeyWindow }
         guard var top = window?.rootViewController else { return }
         while let presented = top.presentedViewController, !presented.isBeingDismissed { top = presented }
-        top.present(Self.sheet(message, anchor: anchor, fallback: top.view), animated: true)
+        let sheet = Self.sheet(message, anchor: anchor, fallback: top.view)
+        // E-9 (#3260): an app the sheet hands off to returns as no App Open entry, while it shows and right after.
+        let entries = Monetization.shared.appOpen.entries
+        entries.beginHandoff()
+        sheet.completionWithItemsHandler = { _, _, _, _ in MainActor.assumeIsolated { entries.endHandoff() } }
+        top.present(sheet, animated: true)
     }
 
     /// The plugin's `UIActivityViewController(activityItems: [message])`, anchored at `anchor`, else at the plugin's rect

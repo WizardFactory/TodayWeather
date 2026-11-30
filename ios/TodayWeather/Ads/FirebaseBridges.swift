@@ -81,7 +81,9 @@ final class FirebaseBannerConfigSource: BannerConfigSource {
         guard registration == nil else { return }
         let formatKeys: Set<String> = [RemoteBannerConfig.nativeEnabledKey, RemoteBannerConfig.interstitialEnabledKey,
                                        RemoteBannerConfig.appBannerEnabledKey, RemoteBannerPolicy.enabledKey,
-                                       RemoteBannerConfig.interstitialChanceKey]
+                                       RemoteBannerConfig.interstitialChanceKey,
+                                       // #3260: App Open's keys; the other formats re-read theirs and keep their values.
+                                       AppOpenPolicy.enabledKey, AppOpenPolicy.chanceKey, AppOpenPolicy.dailyCapKey]
         registration = config.addOnConfigUpdateListener { update, error in
             guard error == nil, let update, !formatKeys.isDisjoint(with: update.updatedKeys) else { return }
             Task { @MainActor in notify() }
@@ -99,7 +101,8 @@ final class FirebaseBannerConfigSource: BannerConfigSource {
         var values: [String: String] = [:]
         for key in [RemoteBannerPolicy.enabledKey, RemoteBannerPolicy.delayKey,
                     RemoteBannerConfig.nativeEnabledKey, RemoteBannerConfig.interstitialEnabledKey,
-                    RemoteBannerConfig.appBannerEnabledKey, RemoteBannerConfig.interstitialChanceKey] {
+                    RemoteBannerConfig.appBannerEnabledKey, RemoteBannerConfig.interstitialChanceKey,
+                    AppOpenPolicy.enabledKey, AppOpenPolicy.chanceKey, AppOpenPolicy.dailyCapKey] {
             values[key] = config.configValue(forKey: key).stringValue
         }
         return values

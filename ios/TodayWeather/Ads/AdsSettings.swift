@@ -1,7 +1,8 @@
 import Foundation
+import TWDomain
 
 /// A matching iOS app ID and two distinct format-specific ad units from the built app bundle, with an optional
-/// anchored banner unit (#3211).
+/// anchored banner unit (#3211) and an optional App Open unit (#3260).
 struct AdsSettings: Equatable {
     /// Google's iOS demo units for Native Advanced and Interstitial (developers.google.com/admob/ios/test-ads).
     static let testAppID = "ca-app-pub-3940256099942544~1458002511"
@@ -9,6 +10,8 @@ struct AdsSettings: Equatable {
     static let testInterstitialUnit = "ca-app-pub-3940256099942544/4411468910"
     /// Google's iOS adaptive banner demo unit.
     static let testBannerUnit = "ca-app-pub-3940256099942544/2435281174"
+    /// Google's iOS App Open demo unit (#3260).
+    static let testAppOpenUnit = AppOpenPolicy.testUnit
 
     /// The app ID of a Release build without the private value (Support/App.xcconfig): no AdMob app has it,
     /// and it only keeps the Ads SDK from stopping the app at launch.
@@ -18,6 +21,8 @@ struct AdsSettings: Equatable {
     let interstitialUnit: String
     /// The anchored banner's unit (#3211); nil when the build has none or a malformed one: then only the banner is off.
     var bannerUnit: String? = nil
+    /// The App Open unit (#3260); nil when the build has none or a malformed one: then only App Open is off (plan D4).
+    var appOpenUnit: String? = nil
     /// A Release build with real ad units (`clientConfig.releaseAds`): UMP is never bypassed.
     let releaseAds: Bool
 
@@ -44,7 +49,15 @@ struct AdsSettings: Equatable {
             let allowed = debug ? unit == testBannerUnit : unit != native && unit != interstitial
             if !valid || !allowed { banner = nil }
         }
-        return AdsSettings(nativeUnit: native, interstitialUnit: interstitial, bannerUnit: banner, releaseAds: !debug)
+        var appOpen = info["TWAdMobAppOpenUnit"] as? String
+        if let unit = appOpen {
+            let valid = unit.wholeMatch(of: /(ca-app-pub-[0-9]{16})\/[0-9]{10}/).map { $0.1 == app.1 } ?? false
+            let others = [native, interstitial, info["TWAdMobBannerUnit"] as? String]
+            let allowed = debug ? unit == testAppOpenUnit : !others.contains(unit)
+            if !valid || !allowed { appOpen = nil }
+        }
+        return AdsSettings(nativeUnit: native, interstitialUnit: interstitial, bannerUnit: banner, appOpenUnit: appOpen,
+                           releaseAds: !debug)
     }
 
     /// This build: `DEBUG` is the Debug configuration's compilation condition.

@@ -62,6 +62,9 @@ final class ForecastInterstitial {
         self.track = track
     }
 
+    /// A presentation is in progress: a return from the background lands on it, so it is no App Open entry (#3260, E-6).
+    var presenting: Bool { active != nil }
+
     func setEnabled(_ allowed: Bool) {
         enabled = allowed
         if allowed { preload() }
