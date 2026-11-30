@@ -53,6 +53,8 @@ public final class TwAds {
     private var lastLoadAt: Int64?
     private var pendingLoad: (any AdsTimer)?
     private var cancelPendingLoad: (@MainActor () -> Void)?
+    /// Hidden for a full-screen App Open ad until the next interaction (`holdForFullScreen`, #3260).
+    private var held = false
 
     /// `sessionStart` is the time the app opened; `config` loads now (`TwAds.init` calls `Monetization.loadConfig`).
     /// The owner of `config.onChange` calls `configChanged`.
@@ -117,6 +119,25 @@ public final class TwAds {
         guard ready, !(enableAds == false && show) else { return }
         applyVisibility()
     }
+
+    /// A full-screen App Open ad is presented (#3260, spec PR-4): the banner is hidden, and stays loaded, until
+    /// `releaseFullScreenHold`.
+    public func holdForFullScreen() {
+        guard !held else { return }
+        held = true
+        applyVisibility()
+    }
+
+    /// The next deliberate weather interaction after a hold (a touch, a scroll, a tab change) shows the banner again
+    /// when it is otherwise allowed.
+    public func releaseFullScreenHold() {
+        guard held else { return }
+        held = false
+        applyVisibility()
+    }
+
+    /// The banner is held for a full-screen App Open ad.
+    public var heldForFullScreen: Bool { held }
 
     /// `_admobCreateBanner`.
     private func createBanner() {
@@ -216,10 +237,11 @@ public final class TwAds {
             exposed = true
             track("ad_policy_exposure", ["delay_seconds": .number(Double(config.policy.delaySeconds))])
         }
-        guard showAds != decision.show else { return }
-        showAds = decision.show
-        shown = decision.show
-        track("ad_lifecycle", ["action": .text(decision.show ? "show" : "hide"), "ad_format": .text("banner")])
-        onShownChange(decision.show)
+        let show = decision.show && !held
+        guard showAds != show else { return }
+        showAds = show
+        shown = show
+        track("ad_lifecycle", ["action": .text(show ? "show" : "hide"), "ad_format": .text("banner")])
+        onShownChange(show)
     }
 }

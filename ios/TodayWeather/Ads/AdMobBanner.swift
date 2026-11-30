@@ -23,13 +23,17 @@ final class AdMobBanner: NSObject, BannerAdapter, BannerViewDelegate {
     @ObservationIgnored private var onFailed: (@MainActor () -> Void)?
     /// The width of the window that shows the banner (#3211); nil: the key window's.
     @ObservationIgnored private let width: @MainActor () -> CGFloat?
+    /// App Open's entries (#3260, E-10): a click marks the next return of the app as a hand-off return, whether or not
+    /// it left the app.
+    @ObservationIgnored private let handoffs: AppOpenEntries?
 
     init(unitID: String, platform: any AdsPlatform, track: @escaping @MainActor (String, [String: AnalyticsValue]) -> Void,
-         width: @escaping @MainActor () -> CGFloat? = { nil }) {
+         width: @escaping @MainActor () -> CGFloat? = { nil }, handoffs: AppOpenEntries? = nil) {
         self.unitID = unitID
         self.platform = platform
         self.track = track
         self.width = width
+        self.handoffs = handoffs
     }
 
     func create(onLoaded: @escaping @MainActor () -> Void, onFailed: @escaping @MainActor () -> Void) {
@@ -39,12 +43,17 @@ final class AdMobBanner: NSObject, BannerAdapter, BannerViewDelegate {
         let banner = BannerView(adSize: currentOrientationAnchoredAdaptiveBanner(width: width))
         banner.adUnitID = unitID
         banner.rootViewController = root
-        banner.delegate = self
+        adopt(banner)
         self.onLoaded = onLoaded
         self.onFailed = onFailed
-        view = banner
         lifecycle("request")
         banner.load(platform.makeRequest())
+    }
+
+    /// `banner` becomes the banner whose delegate calls count (hosted tests adopt one without loading it).
+    func adopt(_ banner: BannerView) {
+        banner.delegate = self
+        view = banner
     }
 
     func destroy() {
@@ -85,6 +94,11 @@ final class AdMobBanner: NSObject, BannerAdapter, BannerViewDelegate {
     func bannerViewDidRecordImpression(_ bannerView: BannerView) {
         guard bannerView === view else { return }
         lifecycle("impression")
+    }
+
+    func bannerViewDidRecordClick(_ bannerView: BannerView) {
+        guard bannerView === view else { return }
+        handoffs?.clickedThrough()
     }
 
     private func lifecycle(_ action: String) {
