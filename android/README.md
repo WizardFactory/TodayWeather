@@ -392,6 +392,7 @@ Regenerate after changes to start or the tabs, on one emulator or device with ne
 cd android
 export ANDROID_SERIAL=emulator-5554                    # one device: Gradle runs the journeys on every connected device
 export TW_SERVER_URL=...                               # private input (Private inputs); the journeys use production weather
+export TW_PLACES_API_KEY_ANDROID=...                   # private input: the start page creates the Places client, as in a release
 ./gradlew :app:generateBaselineProfile                 # :baselineprofile's BaselineProfileGenerator, then the rules into app/src/main
 ./gradlew :baselineprofile:connectedBenchmarkReleaseAndroidTest   # optional: TabSwitchBenchmark, frame timing without and with the profile
 ```
