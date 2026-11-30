@@ -61,9 +61,12 @@ struct AdPrivacyBundleTests {
     @Test func debugBuildUsesGoogleTestIdentifiers() {
         #expect(info["GADApplicationIdentifier"] as? String == AdsSettings.testAppID)
         #expect(info["TWAdMobBannerUnit"] as? String == AdsSettings.testBannerUnit)
+        // #3260: Google's iOS App Open demo unit (developers.google.com/admob/ios/test-ads).
+        #expect(info["TWAdMobAppOpenUnit"] as? String == "ca-app-pub-3940256099942544/5575463023")
         #expect(AdsSettings.current == AdsSettings(nativeUnit: AdsSettings.testNativeUnit,
                                                    interstitialUnit: AdsSettings.testInterstitialUnit,
-                                                   bannerUnit: AdsSettings.testBannerUnit, releaseAds: false))
+                                                   bannerUnit: AdsSettings.testBannerUnit,
+                                                   appOpenUnit: AdsSettings.testAppOpenUnit, releaseAds: false))
         #expect(AdsSettings.trafficType(AdsSettings.current) == "development")
         var swapped = info
         swapped["TWAdMobNativeUnit"] = AdsSettings.testInterstitialUnit
@@ -124,6 +127,36 @@ struct AdPrivacyBundleTests {
         let debug = ["GADApplicationIdentifier": AdsSettings.testAppID, "TWAdMobNativeUnit": AdsSettings.testNativeUnit,
                      "TWAdMobInterstitialUnit": AdsSettings.testInterstitialUnit, "TWAdMobBannerUnit": banner]
         #expect(AdsSettings.from(info: debug, debug: true)?.bannerUnit == nil, "debug builds take only Google's test unit")
+    }
+
+    /// The App Open unit (#3260) is optional at runtime (plan D4): absent, malformed, another publisher's, Google's
+    /// sample in Release or another format's unit turns only App Open off; the other formats keep their units.
+    @Test func theAppOpenUnitIsOptionalAndMustBeItsOwn() {
+        let native = "ca-app-pub-1234567890123456/1234567890"
+        let interstitial = "ca-app-pub-1234567890123456/1234567891"
+        let banner = "ca-app-pub-1234567890123456/1234567892"
+        let appOpen = "ca-app-pub-1234567890123456/1234567893"
+        let configured = ["GADApplicationIdentifier": "ca-app-pub-1234567890123456~1234567890", "TWAdMobNativeUnit": native,
+                          "TWAdMobInterstitialUnit": interstitial, "TWAdMobBannerUnit": banner, "TWAdMobAppOpenUnit": appOpen]
+        let release = AdsSettings.from(info: configured, debug: false)
+        #expect(release?.appOpenUnit == appOpen)
+        #expect(AppOpenPolicy.unitUsable(release?.appOpenUnit, release: true))
+        for invalid in ["", " ", native, interstitial, banner, "ca-app-pub-1111111111111111/1234567893", AdsSettings.testAppOpenUnit,
+                        "malformed", "$(TW_ADMOB_APP_OPEN_IOS)", "ca-app-pub-1234567890123456/123456789"] {
+            var candidate = configured
+            candidate["TWAdMobAppOpenUnit"] = invalid
+            let settings = AdsSettings.from(info: candidate, debug: false)
+            #expect(settings?.appOpenUnit == nil, "\(invalid)")
+            #expect(settings?.nativeUnit == native && settings?.bannerUnit == banner, "only App Open is off: \(invalid)")
+            #expect(!AppOpenPolicy.unitUsable(settings?.appOpenUnit, release: true))
+        }
+        var absent = configured
+        absent.removeValue(forKey: "TWAdMobAppOpenUnit")
+        #expect(AdsSettings.from(info: absent, debug: false)?.appOpenUnit == nil)
+        #expect(AdsSettings.from(info: absent, debug: false)?.bannerUnit == banner)
+        let debug = ["GADApplicationIdentifier": AdsSettings.testAppID, "TWAdMobNativeUnit": AdsSettings.testNativeUnit,
+                     "TWAdMobInterstitialUnit": AdsSettings.testInterstitialUnit, "TWAdMobAppOpenUnit": appOpen]
+        #expect(AdsSettings.from(info: debug, debug: true)?.appOpenUnit == nil, "debug builds take only Google's demo unit")
     }
 
     /// Every SDK request uses the live #2945 privacy decision.

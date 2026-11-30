@@ -3,7 +3,7 @@
   "diagram_type": "workflow",
   "meta": {
     "title": "TodayWeather iOS ad delivery",
-    "subtitle": "SwiftUI navigation, iOS privacy and the device-local day",
+    "subtitle": "SwiftUI navigation, iOS privacy, the device-local day and App Open (#3260)",
     "output": "docs/architecture/diagrams/ios-forecast-ad-delivery.html",
     "quality_profile": "showcase",
     "visual_preset": "signal-flow"
@@ -24,6 +24,10 @@
     {
       "id": "banner",
       "label": "Anchored banner"
+    },
+    {
+      "id": "appopen",
+      "label": "App Open entry (#3260)"
     }
   ],
   "mainPath": [
@@ -103,7 +107,7 @@
       "col": 0,
       "type": "security",
       "label": "Check banner switches",
-      "sublabel": "UMP ready, both flags, final policy",
+      "sublabel": "UMP ready, flags, final policy",
       "width": 156
     },
     {
@@ -113,6 +117,51 @@
       "type": "external",
       "label": "Show adaptive banner",
       "sublabel": "Under tab bar after delay",
+      "width": 156
+    },
+    {
+      "id": "entry",
+      "lane": "appopen",
+      "col": 0,
+      "type": "frontend",
+      "label": "Enter the app",
+      "sublabel": "Launch or scene after background",
+      "width": 156
+    },
+    {
+      "id": "opportunity",
+      "lane": "appopen",
+      "col": 1,
+      "type": "security",
+      "label": "Evaluate opportunity",
+      "sublabel": "Gates, ad < 4 h, allowance",
+      "width": 156
+    },
+    {
+      "id": "charge",
+      "lane": "appopen",
+      "col": 2,
+      "type": "database",
+      "label": "Charge App Open day",
+      "sublabel": "app-open-day.json, before show",
+      "width": 156
+    },
+    {
+      "id": "appopenshow",
+      "lane": "appopen",
+      "col": 3,
+      "type": "external",
+      "label": "Show App Open ad",
+      "sublabel": "Entering scene; banner held",
+      "width": 156
+    },
+    {
+      "id": "resume",
+      "lane": "appopen",
+      "col": 4,
+      "type": "frontend",
+      "label": "Resume same tab",
+      "sublabel": "Once; preload next ad",
       "width": 156
     }
   ],
@@ -153,6 +202,26 @@
       "from": "bannergate",
       "to": "bannershow",
       "label": "Loaded"
+    },
+    {
+      "from": "entry",
+      "to": "opportunity",
+      "label": "Not widget, link, notification, hand-off or setup"
+    },
+    {
+      "from": "opportunity",
+      "to": "charge",
+      "label": "draw < tw_app_open_chance (30%)"
+    },
+    {
+      "from": "charge",
+      "to": "appopenshow",
+      "label": "Saved"
+    },
+    {
+      "from": "appopenshow",
+      "to": "resume",
+      "label": "Closed, or failed and refunded"
     }
   ],
   "cards": [
@@ -181,6 +250,15 @@
         "tw_banner_enabled off stops every format. tw_app_banner_enabled (default off) and tw_native_enabled (default on) switch the banner and the card independently.",
         "Both on shows both. Banner requests follow the native card's ATT and TCF rule; a published switch change applies in an open app.",
         "Off or unfilled, the banner reserves no strip under the tab bar."
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "App Open (#3260)",
+      "items": [
+        "tw_app_open_enabled (default off) under the latest valid tw_banner_enabled; chance 30 and daily cap 1 come from every activation, also after the 12-second deadline, read at each decision.",
+        "One owner in the app (Monetization) holds the ad, its own allowance, entries and the cold window; scenes only present while active. Inactive cycles, other scenes, ad returns, hand-offs, widgets, notifications, links and setup draw nothing.",
+        "A missed evaluation opens weather directly: no ad, an expired ad, no allowance or a failed draw. The cold launch ends when the first weather load settles, ready or failed; the banner returns at the next touch, scroll or tab change."
       ]
     }
   ]

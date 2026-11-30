@@ -109,6 +109,7 @@ struct RequestSitesTests {
     @Test func sdksAreUsedWhereTheRegisterSays() {
         #expect(Self.filesMatching(Self.sdk) == [
             "TodayWeather/Ads/AdMobBanner.swift",
+            "TodayWeather/Ads/AppOpen.swift",
             "TodayWeather/Ads/FirebaseBridges.swift",
             "TodayWeather/Ads/ForecastCreativeHost.swift",
             "TodayWeather/Ads/ForecastInterstitial.swift",
@@ -127,6 +128,8 @@ struct RequestSitesTests {
     @Test func urlReadsAreTheReviewedLocalFiles() {
         #expect(Self.filesMatching(#"\b(?:Data|String|NSData|NSString)\(\s*contentsOf:"#) == [
             "Core/Sources/TWData/WeatherRepository.swift",
+            // App Open's allowance record (#3260), a local file beside the interstitial's.
+            "Core/Sources/TWDomain/Ads/DailyAllowance.swift",
             "Core/Sources/TWDomain/Ads/ForecastAdVisits.swift",
             "Core/Sources/TWStorage/AppStateStore.swift",
             "Core/Sources/TWStorage/FileProbe.swift",

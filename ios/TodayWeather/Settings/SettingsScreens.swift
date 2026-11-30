@@ -16,7 +16,7 @@ protocol URLOpening {
 }
 
 struct SystemURLOpener: URLOpening {
-    func open(_ url: URL) { UIApplication.shared.open(url) }
+    func open(_ url: URL) { HandOff.open(url) }
 }
 
 /// `navigator.userAgent` of a WKWebView, which the Cordova app sent in the feedback mail as its own (`ionic.Platform.ua`).

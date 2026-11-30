@@ -1,0 +1,286 @@
+import Foundation
+import GoogleMobileAds
+import SwiftUI
+import Testing
+import TWData
+import TWDomain
+import TWModel
+import TWStorage
+import UIKit
+@testable import TodayWeather
+
+/// App Open through the app's real wiring, without network (#3260, CODEX-3267-11, -13, -5): the app's `Monetization`
+/// with an injected `BannerConfigSource` (Remote Config), UMP and the Ads SDK as a fixture platform, and a fixture ad in
+/// place of Google's; the app's `AppLaunch` with its weather repository over a server double and a cache folder; the
+/// shell drawn with the launch's pages in a window of the test host's scene. iOS release verification runs these (no
+/// variable needed).
+extension HostedShellTests {
+    @MainActor struct AppOpenWiringTests {
+        /// UMP answered "not required" and the Ads SDK started: requests are allowed (no consent form, no network).
+        @MainActor final class ReadyPlatform: AdsPlatform {
+            var canRequestAds: Bool { true }
+            var consentStatus: AdsConsentStatus { .notRequired }
+            var privacyOptionsRequired: Bool { false }
+            func requestConsentUpdate(_ done: @escaping @MainActor (String?) -> Void) { done(nil) }
+            func loadConsentForm(_ done: @escaping @MainActor ((any AdsConsentForm)?, String?) -> Void) { done(nil, "unused") }
+            func startSdk(_ ready: @escaping @MainActor () -> Void) { ready() }
+            func presentPrivacyOptions(_ done: @escaping @MainActor (String?) -> Void) { done(nil) }
+            func privacyState() -> (TrackingStatus, AdConsentRecord) {
+                (.denied, AdConsentRecord(gdprApplies: 0, purposeConsents: nil))
+            }
+        }
+
+        /// The banner as a fixture: it loads at once and makes no SDK request (CODEX-3267-21).
+        @MainActor final class FixtureBanner: BannerAdapter {
+            private(set) var creates = 0
+            func create(onLoaded: @escaping @MainActor () -> Void, onFailed: @escaping @MainActor () -> Void) {
+                creates += 1
+                onLoaded()
+            }
+            func destroy() {}
+        }
+
+        /// A key press for `UIWindow.sendEvent` (UIKit makes no public input events; a press set that is empty reaches no
+        /// responder).
+        final class KeyPress: UIPressesEvent {
+            override var type: UIEvent.EventType { .presses }
+            override var allPresses: Set<UIPress> { [] }
+        }
+
+        static let settings = AdsSettings(nativeUnit: AdsSettings.testNativeUnit, interstitialUnit: AdsSettings.testInterstitialUnit,
+                                          bannerUnit: AdsSettings.testBannerUnit, appOpenUnit: AdsSettings.testAppOpenUnit,
+                                          releaseAds: false)
+
+        /// What the server double does with weather requests.
+        enum Weather { case hangs, fails }
+
+        /// The app as it runs: its launch over a server double and `cache`, `Monetization` connected to it, the shell drawn
+        /// with the launch's pages; ads started with App Open on at 100 % and a fixture ad loaded.
+        @MainActor final class App {
+            let launch: AppLaunch
+            let monetization: Monetization
+            let hosted: HostedView
+            let presenter: ScenePresenter
+            let folder: URL
+            let banner = FixtureBanner()
+            /// The fixture ads loaded so far.
+            let madeAds: () -> [AppOpenSceneTests.FixtureAd]
+
+            init(state: AppState, weather: Weather, cache: URL?, link: String? = nil) throws {
+                folder = FileManager.default.temporaryDirectory.appendingPathComponent("app-open-\(UUID().uuidString)")
+                let server = NationTests.Server { _ in
+                    switch weather {
+                    case .hangs: .answer(3600, Data())
+                    case .fails: .fail(0, 500)
+                    }
+                }
+                launch = AppLaunch(store: MemoryStore(),
+                                   environment: .init(preferredLanguages: ["ko-KR"], photosURL: nil, version: "test",
+                                                      serverURL: "https://server.test.invalid"),
+                                   weatherHTTP: server, weatherCache: cache,
+                                   location: { TestLocation(system: .authorizedWhenInUse) }, placeSearch: { nil })
+                let analytics = UsageAnalytics(sdk: PrivacyRowsTests.Sdk(), records: PrivacyRowsTests.Records(),
+                                               trafficType: "development", region: "KR")
+                var made: [AppOpenSceneTests.FixtureAd] = []
+                madeAds = { made }
+                monetization = Monetization(analytics: analytics, settings: AppOpenWiringTests.settings, openURL: { _ in }, appOpenDirectory: folder,
+                                            appOpenRequest: { wanted, loaded, _ in
+                                                guard wanted() else { return }
+                                                let ad = AppOpenSceneTests.FixtureAd()
+                                                made.append(ad)
+                                                loaded(ad)
+                                            }, platform: { ReadyPlatform() }, bannerAdapter: { [banner] in banner })
+                monetization.configSource = {
+                    BannerSwitchSmokeTests.FixedConfig(["tw_banner_enabled": "true", "tw_banner_delay_seconds": "0",
+                                                        "tw_app_banner_enabled": "true", "tw_native_enabled": "false",
+                                                        "tw_interstitial_enabled": "false", "tw_app_open_enabled": "true",
+                                                        "tw_app_open_chance": "100", "tw_app_open_daily_cap": "5"])
+                }
+                monetization.connect(launch)
+                if let link { launch.entries.submit(.link(try #require(URL(string: link)))) }
+                launch.migrationFinished(state)
+                let shell = try #require(launch.shell)
+                let launch = self.launch
+                hosted = try HostedView(ShellView(model: shell, content: { launch.tabContent($0) }, page: launch.pageView),
+                                        size: CGSize(width: 393, height: 852))
+                presenter = ScenePresenter(token: "wiring-scene") { [weak host = hosted.host] in host }
+                monetization.bannerWindowAppeared(UUID())
+                monetization.uiStarted()
+            }
+
+            func close() {
+                hosted.close()
+                try? FileManager.default.removeItem(at: folder)
+            }
+
+            /// The scene becomes active and the route settle period passes.
+            func activate() async throws {
+                monetization.sceneActivated(presenter)
+                try await hosted.settle(Int(AppOpenService.routeSettleMs) + 400)
+            }
+
+            /// Every scene goes to the background, then this one returns.
+            func returnFromBackground() async throws {
+                monetization.sceneResigned(presenter)
+                monetization.appOpen.appEnteredBackground()
+                try await activate()
+            }
+
+            var presented: Bool { hosted.host.presentedViewController != nil }
+        }
+
+        /// The cache folder holding the selected place's weather, written by the app's repository from the captured answer.
+        static func cachedWeather(for state: AppState) async throws -> URL {
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("weather-\(UUID().uuidString)")
+            let seoul = try References.data("forecast-kma-seoul.input.json")
+            let repository = WeatherRepository(baseURL: "https://server.test.invalid", cacheDirectory: folder,
+                                               http: NationTests.Server { _ in .answer(0, seoul) })
+            let place = state.places[state.placeIndex]
+            let result = await repository.load(place, units: state.units, acceptLanguage: "ko-KR", force: true)
+            guard case .loaded = result else { throw CocoaError(.fileWriteUnknown) }
+            return folder
+        }
+
+        @Test("AO-6a: cached weather of the selected place, drawn by the launch's pages, ends the cold launch: no present")
+        func cacheHitEndsTheColdLaunch() async throws {
+            let state = ShellFixture.state()
+            let cache = try await Self.cachedWeather(for: state)
+            defer { try? FileManager.default.removeItem(at: cache) }
+            let app = try App(state: state, weather: .hangs, cache: cache)
+            defer { app.close() }
+            try await app.hosted.settle(300)
+            #expect(app.launch.weatherSettled, "the pages hold the cached weather")
+            #expect(app.monetization.appOpen.ads.hasFreshAd, "the fixture ad loaded")
+            // CODEX-3267-21: no Google SDK request: the banner is the fixture, native and interstitial are off.
+            #expect(app.monetization.banner == nil && app.banner.creates >= 1)
+            #expect(app.monetization.nativeAds?.enabled == false && !app.monetization.interstitialEnabled)
+            try await app.activate()
+            #expect(!app.presented && !app.monetization.appOpen.presenting)
+        }
+
+        @Test("AO-6b: a failed first weather load (retry prompt) ends the cold launch: no present")
+        func failureEndsTheColdLaunch() async throws {
+            let app = try App(state: ShellFixture.state(), weather: .fails, cache: nil)
+            defer { app.close() }
+            for _ in 0..<50 where app.launch.weather?.session.retry != true { try await app.hosted.settle(100) }
+            #expect(app.launch.weather?.session.retry == true, "the retry prompt shows")
+            try await app.activate()
+            #expect(!app.presented && !app.monetization.appOpen.presenting)
+        }
+
+        @Test("PR-1, PR-4: weather still loading: the cold launch presents; the banner returns at the next tab change")
+        func loadingWeatherPresentsAndATabChangeReturnsTheBanner() async throws {
+            let app = try App(state: ShellFixture.state(), weather: .hangs, cache: nil)
+            defer { app.close() }
+            try await app.hosted.settle(300)
+            #expect(!app.launch.weatherSettled)
+            try await app.activate()
+            #expect(app.presented && app.monetization.appOpen.presenting, "App Open covers the loading shell")
+            #expect(app.monetization.bannerHeldForAppOpen)
+            let ad = try #require(app.madeAds().first)
+            await ad.close()
+            try await app.hosted.settle(300)
+            #expect(!app.monetization.appOpen.presenting)
+            #expect(app.monetization.bannerHeldForAppOpen, "PR-4: still hidden after the close")
+            let shell = try #require(app.launch.shell)
+            shell.tapTab(.dailyforecast)
+            for _ in 0..<20 where app.monetization.bannerHeldForAppOpen { try await app.hosted.settle(50) }
+            #expect(!app.monetization.bannerHeldForAppOpen, "a tab change is a deliberate interaction")
+        }
+
+        @Test("PR-4: the scene's window reports touches that begin, key presses and pointer scrolls; one returns the banner")
+        func aWindowInputReturnsTheBanner() async throws {
+            let app = try App(state: ShellFixture.state(), weather: .hangs, cache: nil)
+            defer { app.close() }
+            try await app.activate()
+            let ad = try #require(app.madeAds().first)
+            await ad.close()
+            #expect(app.monetization.bannerHeldForAppOpen)
+            #expect(InteractionWindow.reports(.touches, began: true) && InteractionWindow.reports(.presses, began: false)
+                    && InteractionWindow.reports(.scroll, began: false))
+            #expect(!InteractionWindow.reports(.touches, began: false) && !InteractionWindow.reports(.motion, began: false))
+            // CODEX-3267-11: an input event through the app's window class and its delivery returns the banner.
+            let scene = try #require(app.hosted.window.windowScene)
+            let window = InteractionWindow(windowScene: scene)
+            let monetization = app.monetization
+            let inputs = WindowInput(onInteraction: { monetization.userInteracted() })
+            window.delivery = { type, began in inputs.deliver(type, began: began) }
+            window.sendEvent(KeyPress())
+            #expect(!app.monetization.bannerHeldForAppOpen, "the window's input released the hold")
+            window.isHidden = true
+        }
+
+        @Test("E-9, E-2: a system open is an app-level operation: launched leaves a hand-off return, failed leaves none")
+        func aSystemOpenIsAnAppOperation() throws {
+            let url = try #require(URL(string: "https://example.invalid/"))
+            for (opened, handoff) in [(true, true), (false, false)] {
+                var mark: String?
+                let entries = AppOpenEntries(loadMark: { mark }, saveMark: { mark = $0 })
+                _ = entries.activated()
+                var answer: (@MainActor (Bool) -> Void)?
+                HandOff.open(url, entries: entries, system: { _, done in answer = done })
+                // The system answers after the app went to the background (a late failure, CODEX-3267-23).
+                entries.appEnteredBackground()
+                answer?(opened)
+                #expect(entries.activated()?.handoff == handoff, "opened \(opened)")
+            }
+        }
+
+        @Test("E-10, CODEX-3267-32: a banner click through the banner's delegate, then the banner destroyed: only the first return is a hand-off")
+        func aBannerClickReachesTheEntries() throws {
+            var mark: String?
+            let entries = AppOpenEntries(loadMark: { mark }, saveMark: { mark = $0 })
+            _ = entries.activated()
+            let banner = AdMobBanner(unitID: AdsSettings.testBannerUnit, platform: StatePlatform(), track: { _, _ in },
+                                     handoffs: entries)
+            // A banner view that is never loaded: no SDK request.
+            let view = BannerView()
+            banner.adopt(view)
+            // CODEX-3267-35: the SDK reaches the banner through the view's delegate, as it does in the app.
+            let delegate = try #require(view.delegate)
+            #expect(delegate === banner, "the adopter is the view's registered delegate")
+            delegate.bannerViewDidRecordClick?(view)
+            banner.destroy()
+            entries.appEnteredBackground()
+            #expect(entries.activated()?.handoff == true, "the click's return")
+            for i in 1...3 {
+                entries.appEnteredBackground()
+                #expect(entries.activated()?.handoff == false, "ordinary return \(i)")
+            }
+        }
+
+        @Test("E-8, CODEX-3267-24: a Home Screen quick action on a connected scene ends the entry waiting for its evaluation")
+        func aQuickActionIsARoute() throws {
+            let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+            let presenter = ScenePresenter(token: "quick-action-scene") { nil }
+            let appOpen = Monetization.shared.appOpen!
+            // The app's own owner: every scene goes to the background, then this one returns.
+            appOpen.appEnteredBackground()
+            Monetization.shared.sceneActivated(presenter)
+            defer { Monetization.shared.sceneResigned(presenter) }
+            #expect(appOpen.entryWaiting, "the return waits for its settle period")
+            var handled: Bool?
+            SceneDelegate().windowScene(scene, performActionFor: UIApplicationShortcutItem(type: "test", localizedTitle: "Test"),
+                                        completionHandler: { handled = $0 })
+            #expect(!appOpen.entryWaiting, "the quick action made it a route entry")
+            #expect(handled == false, "the app declares no quick action to handle")
+        }
+
+        @Test("E-7: a place link over S01 shows the tabs without finishing setup: an ordinary return draws nothing")
+        func aLinkOverTheStartPageIsNoSetup() async throws {
+            let app = try App(state: ShellFixture.state(startVersion: nil), weather: .hangs, cache: nil,
+                              link: "https://link.todayweather.ai/place/busan")
+            defer { app.close() }
+            let shell = try #require(app.launch.shell)
+            if case .start = shell.screen { Issue.record("the link shows the tabs over S01") }
+            #expect(app.launch.setupDone == false, "startVersion is not stored: setup is not done")
+            try await app.hosted.settle(300)
+            #expect(app.monetization.appOpen.ads.hasFreshAd, "the ads started with the tabs")
+            try await app.activate()
+            #expect(!app.presented, "cold: no draw")
+            try await app.returnFromBackground()
+            #expect(!app.presented, "an ordinary return: no draw")
+            #expect(app.launch.holder.state?.cordovaExtras["startVersion"] == nil, "nothing saved")
+        }
+    }
+}
