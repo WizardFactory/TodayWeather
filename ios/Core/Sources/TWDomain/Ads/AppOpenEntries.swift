@@ -14,10 +14,12 @@ import Foundation
 /// Hand-off returns are app-level (E-9, E-10; plan "Hand-off returns are app-level"). Each hand-off the app starts is an
 /// operation of its own (`begin`), never a scene's:
 /// - `.open`: a real switch to another app (`UIApplication.open` for settings, the store, the browser, mail, also after
-///   an asynchronous step; an ad click-through that leaves the app). It reports `launched` or `failed` when the system
-///   answers; it may also `end` when it turned out to show inside the app.
-/// - `.sheet`: something shown inside the app that can hand off while it shows (the share sheet, the privacy form, an
-///   ad's in-app store or browser overlay). It `end`s when it is dismissed.
+///   an asynchronous step). It reports `launched` or `failed` when the system answers.
+/// - `.sheet`: UI the app owns that can hand off while it shows (the share sheet, the privacy form). It `end`s when it
+///   closes.
+/// - An ad click-through (banner or App Open, any number of clicks, `clickedThrough`) is one mark of the app that the
+///   next return consumes, whether or not the click left the app and whatever the ad shows or dismisses meanwhile: it
+///   errs toward skipping that return's opportunity once (E-10, CODEX-3267-28 … -30).
 ///
 /// When the app enters the background it snapshots every operation alive then (any sheet still showing; any open not
 /// failed and not ended, however long ago it started) and persists the snapshot, merged with a snapshot an earlier
@@ -64,6 +66,8 @@ public final class AppOpenEntries {
     private var live: [UUID: Operation] = [:]
     /// The operations alive when the app went to the background, until an entry consumes them: whether each failed.
     private var snapshot: [UUID: Bool] = [:]
+    /// The click-through mark while it waits for the next background.
+    private var clickOperation: UUID?
 
     /// `loadMark` and `saveMark` keep the snapshot across the end of the process.
     public init(loadMark: @escaping () -> String? = { nil }, saveMark: @escaping (String?) -> Void = { _ in }) {
@@ -108,6 +112,13 @@ public final class AppOpenEntries {
         let id = UUID()
         live[id] = Operation(kind: kind)
         return id
+    }
+
+    /// An ad was clicked through: the next return of the app (after a background, also in a new process) is a hand-off
+    /// return. More clicks before it add nothing.
+    public func clickedThrough() {
+        if let click = clickOperation, live[click] != nil { return }
+        clickOperation = begin(.open)
     }
 
     /// The system reports that the open `id` launched: it stays an operation until the background, however late.

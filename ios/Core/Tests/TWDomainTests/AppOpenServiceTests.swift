@@ -375,8 +375,8 @@ struct AppOpenServiceTests {
         #expect(!f.service.presenting)
     }
 
-    @Test("E-10, CODEX-3267-25: a click that showed inside the ad ends with the presentation; the next return is ordinary")
-    func clickInsideTheAd() {
+    @Test("E-10, CODEX-3267-29: an App Open click, then its dismissal before the background: the return shows no App Open")
+    func clickThenDismissThenReturn() {
         let f = Fixture()
         let s = Scene("s")
         f.open(cap: "5")
@@ -389,7 +389,33 @@ struct AppOpenServiceTests {
         f.background(s)
         f.service.activated(s)
         f.turn()
-        #expect(s.shown.count == 2, "no background since the click: an ordinary return")
+        #expect(s.shown.count == 1, "the advertiser's return is a hand-off return")
+        f.background(s)
+        f.service.activated(s)
+        f.turn()
+        #expect(s.shown.count == 2, "the next ordinary return draws")
+    }
+
+    @Test("E-10, CODEX-3267-30: two clicks on one App Open: one hand-off return, then the next return draws")
+    func twoClicksOnOneAd() {
+        let f = Fixture()
+        let s = Scene("s")
+        f.open(cap: "5")
+        f.service.activated(s)
+        f.turn()
+        f.load()
+        s.shown[0].clicked()
+        s.shown[0].clicked()
+        s.shown[0].dismissed()
+        f.load()
+        f.background(s)
+        f.service.activated(s)
+        f.turn()
+        #expect(s.shown.count == 1)
+        f.background(s)
+        f.service.activated(s)
+        f.turn()
+        #expect(s.shown.count == 2)
     }
 
     @Test("E-10: a click-through from App Open marks the return") func e10() {
@@ -410,7 +436,7 @@ struct AppOpenServiceTests {
         f.background(s)
         f.service.activated(s)
         f.turn()
-        #expect(s.shown.count == 2, "the click's operation was spent by that return")
+        #expect(s.shown.count == 2, "the click's mark was spent by that return")
     }
 
     @Test("RC-11: the next opportunity reads the chance activated in the running process") func rc11() {

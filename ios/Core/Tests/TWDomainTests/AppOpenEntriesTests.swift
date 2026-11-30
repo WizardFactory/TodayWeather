@@ -140,15 +140,11 @@ struct AppOpenEntriesTests {
         #expect(third.entries.activated()?.handoff == false, "consumed once")
     }
 
-    @Test("E-2: an open that failed before the background, or ended inside the app, leaves nothing") func e2Opens() {
+    @Test("E-2: an open that failed before the background leaves nothing") func e2Opens() {
         let f = Fixture()
         _ = f.entries.activated()
         let refused = f.entries.begin(.open)
         f.entries.failed(refused)
-        #expect(f.leaveAndReturn()?.handoff == false)
-        // A click-through that showed inside the app ends when its screen is dismissed.
-        let inApp = f.entries.begin(.open)
-        f.entries.ended(inApp)
         #expect(f.leaveAndReturn()?.handoff == false)
         #expect(f.mark.writes.allSatisfy { $0 == nil })
     }
@@ -194,11 +190,42 @@ struct AppOpenEntriesTests {
         #expect(f.leaveAndReturn()?.handoff == false)
     }
 
-    @Test("E-10: an ad click-through makes the return a hand-off") func e10() {
+    @Test("E-10: an ad click-through makes the next return a hand-off, once") func e10() {
         let f = Fixture()
         _ = f.entries.activated()
-        f.entries.begin(.open)
+        f.entries.clickedThrough()
         #expect(f.leaveAndReturn()?.handoff == true)
+        #expect(f.leaveAndReturn()?.handoff == false)
+    }
+
+    @Test("E-10, CODEX-3267-28: a banner destroyed during its in-app screen: only the first return after the click is a hand-off")
+    func e10BannerDestroyed() {
+        let f = Fixture()
+        _ = f.entries.activated()
+        // The click shows the store inside the app; the banner is destroyed before that screen is dismissed.
+        f.entries.clickedThrough()
+        #expect(f.leaveAndReturn()?.handoff == true, "the click's mark, consumed")
+        for i in 1...3 { #expect(f.leaveAndReturn()?.handoff == false, "ordinary return \(i)") }
+    }
+
+    @Test("E-10, CODEX-3267-30: two clicks are one mark: hand-off once, then ordinary") func e10TwoClicks() {
+        let f = Fixture()
+        _ = f.entries.activated()
+        f.entries.clickedThrough()
+        f.entries.clickedThrough()
+        #expect(f.leaveAndReturn()?.handoff == true)
+        #expect(f.leaveAndReturn()?.handoff == false)
+    }
+
+    @Test("E-10: the click mark survives the end of the process") func e10ProcessDeath() {
+        let mark = Mark()
+        let first = Fixture(mark: mark)
+        _ = first.entries.activated()
+        first.entries.clickedThrough()
+        first.entries.appEnteredBackground()
+        let second = Fixture(mark: mark)
+        #expect(second.entries.activated()?.handoff == true)
+        #expect(Fixture(mark: mark).entries.activated()?.handoff == false)
     }
 
     @Test("E-2: a fresh launch with no snapshot is ordinary") func e2Fresh() {

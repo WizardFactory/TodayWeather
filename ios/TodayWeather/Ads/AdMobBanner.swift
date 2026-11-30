@@ -23,12 +23,9 @@ final class AdMobBanner: NSObject, BannerAdapter, BannerViewDelegate {
     @ObservationIgnored private var onFailed: (@MainActor () -> Void)?
     /// The width of the window that shows the banner (#3211); nil: the key window's.
     @ObservationIgnored private let width: @MainActor () -> CGFloat?
-    /// App Open's hand-off operations (#3260, E-10, CODEX-3267-25): a click is an open (it can leave the app); the
-    /// screen the banner presents inside the app (the store or browser overlay) is a sheet until it is dismissed, which
-    /// also ends the click's open.
+    /// App Open's entries (#3260, E-10): a click marks the next return of the app as a hand-off return, whether or not
+    /// it left the app.
     @ObservationIgnored private let handoffs: AppOpenEntries?
-    @ObservationIgnored private var clickOperation: UUID?
-    @ObservationIgnored private var screenOperation: UUID?
 
     init(unitID: String, platform: any AdsPlatform, track: @escaping @MainActor (String, [String: AnalyticsValue]) -> Void,
          width: @escaping @MainActor () -> CGFloat? = { nil }, handoffs: AppOpenEntries? = nil) {
@@ -96,18 +93,7 @@ final class AdMobBanner: NSObject, BannerAdapter, BannerViewDelegate {
 
     func bannerViewDidRecordClick(_ bannerView: BannerView) {
         guard bannerView === view else { return }
-        clickOperation = handoffs?.begin(.open)
-    }
-
-    func bannerViewWillPresentScreen(_ bannerView: BannerView) {
-        guard bannerView === view else { return }
-        screenOperation = handoffs?.begin(.sheet)
-    }
-
-    func bannerViewDidDismissScreen(_ bannerView: BannerView) {
-        for operation in [screenOperation, clickOperation].compactMap({ $0 }) { handoffs?.ended(operation) }
-        screenOperation = nil
-        clickOperation = nil
+        handoffs?.clickedThrough()
     }
 
     private func lifecycle(_ action: String) {
