@@ -624,6 +624,61 @@ class TwAdsTest {
         assertTrue(ads.wanted.value)
     }
 
+    /** CODEX-3266-13: a new width more than 5 s after the last load requests at once; the old banner does not show meanwhile. */
+    @Test
+    fun BA_3_aNewWidthAfterTheSpacingShowsNothingUntilItsLoad() = runTest {
+        val ads = ads()
+        val banner = Banner()
+        ads.attach(banner)
+        ads.reserve()
+        ads.onSdkReady()
+        banner.load()
+        assertTrue(ads.shown.value)
+        advanceTimeBy(6_000)
+        ads.reserve(600)
+        assertEquals(listOf(WIDTH, 600), banner.widths, "requested at once")
+        assertFalse(ads.shown.value, "the strip is inert while the new banner loads")
+        banner.load()
+        assertTrue(ads.shown.value)
+        assertEquals(listOf("ad_policy_exposure 0", "show", "hide", "show"), events)
+    }
+
+    /**
+     * CODEX-3266-14: during a fling the shell keeps the reserved strip although the window lost its slot
+     * (place(null, reserved)); a waiting request does not run when its timer ends, and nothing shows.
+     */
+    @Test
+    fun BA_5_aStripKeptWithoutASlotNeitherRequestsNorShows() = runTest {
+        val ads = ads()
+        val banner = Banner()
+        ads.attach(banner)
+        ads.reserve()
+        ads.onSdkReady()
+        banner.load()
+        ads.reserve(550)
+        ads.place(null, 550, covered = false)
+        advanceTimeBy(10_000)
+        assertEquals(listOf(WIDTH), banner.widths, "no request for a strip the window cannot hold")
+        assertFalse(ads.shown.value)
+    }
+
+    /** CODEX-3266-14: a load that answers after the slot went shows nothing in the strip kept for the fling. */
+    @Test
+    fun BA_5_aLateLoadAfterTheSlotWentShowsNothing() = runTest {
+        val ads = ads()
+        val banner = Banner()
+        ads.attach(banner)
+        ads.reserve(550)
+        ads.onSdkReady()
+        assertEquals(listOf(550), banner.widths)
+        ads.place(null, 550, covered = false)
+        banner.load()
+        assertFalse(ads.shown.value, "the window cannot hold it")
+        ads.reserve(550)
+        assertTrue(ads.shown.value, "the slot is back: the loaded banner shows")
+        assertEquals(1, banner.created.size)
+    }
+
     private companion object {
         const val WIDTH = 328
     }

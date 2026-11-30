@@ -30,8 +30,8 @@ class TestBanner(wanted: Boolean = true, loaded: Boolean = true, private val hei
     var clicks by mutableIntStateOf(0)
         private set
 
-    /** TwAds's `shown`: loaded, wanted, in a reserved strip, uncovered. */
-    val shown: Boolean get() = wanted && loaded && reserved != null && !covered
+    /** TwAds's `shown`: loaded, wanted, in a reserved strip the window still has a slot for, uncovered. */
+    val shown: Boolean get() = wanted && loaded && reserved != null && reserved == slot && !covered
 
     /** The host to pass to the shell; call it in composition so the shell follows these states. */
     fun host(content: @Composable () -> Unit = { Box(Modifier.fillMaxSize().background(Color.Magenta).clickable { clicks++ }) }) =

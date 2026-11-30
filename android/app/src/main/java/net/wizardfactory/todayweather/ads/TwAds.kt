@@ -181,13 +181,14 @@ class TwAds(
 
     /** Requests, waits or discards as [BannerLoads] decides for the reserved strip, then the visibility. */
     private fun update() {
-        val reserved = reservedWidth.takeIf { adapter != null && allowed() }
+        val reserved = usableStrip().takeIf { adapter != null && allowed() }
         when (val action = loads.next(reserved, eligible() && adapter != null, clock())) {
             BannerLoads.Action.None -> {}
             is BannerLoads.Action.Request -> {
                 request(action.widthDp)
-                // As `onAdapterReady`: the load's answer decides the visibility; only the strip's wish is refreshed now.
+                // As `onAdapterReady`: the load's answer decides the visibility; the old banner shows no more (BA-3).
                 wantedFlow.value = allowed() && loads.wantsStrip(slotWidth)
+                if (showAds == true) setShown(false)
                 return
             }
             is BannerLoads.Action.Wait -> {
@@ -244,7 +245,7 @@ class TwAds(
         delayTimer?.cancel()
         delayTimer = null
         val policy = config.policy.value
-        val loadedHere = reservedWidth?.let { loads.state == BannerLoads.State.Loaded(it) } == true
+        val loadedHere = usableStrip()?.let { loads.state == BannerLoads.State.Loaded(it) } == true
         val loadedAny = loads.state is BannerLoads.State.Loaded
         val decision = gate(loaded = loadedAny)
         wantedFlow.value = allowed() && loads.wantsStrip(slotWidth)
@@ -261,12 +262,21 @@ class TwAds(
             track("ad_policy_exposure", mapOf("delay_seconds" to policy.policy.delaySeconds))
         }
         val show = decision.show && loadedHere && !held && !interstitial && !covered
-        if (showAds != show) {
-            showAds = show
-            shownFlow.value = show
-            track("ad_lifecycle", mapOf("action" to if (show) "show" else "hide", "ad_format" to "banner"))
-        }
+        if (showAds != show) setShown(show)
     }
+
+    private fun setShown(show: Boolean) {
+        showAds = show
+        shownFlow.value = show
+        track("ad_lifecycle", mapOf("action" to if (show) "show" else "hide", "ad_format" to "banner"))
+    }
+
+    /**
+     * The one strip requests and the display may use: the reserved strip while the window still has a slot of its width
+     * (CODEX-3266-14). During a fling BA-5 keeps a strip whose slot went (the window got too short or narrower); the
+     * menu stays, but nothing is requested into it and nothing shows in it.
+     */
+    private fun usableStrip(): Int? = reservedWidth?.takeIf { it == slotWidth }
 
     companion object {
         /** The plugin's minimum time between banner loads, kept in the adapter (`loadInterval` 0). */
