@@ -10,8 +10,9 @@ public protocol BannerConfigSource: AnyObject {
     /// The stored activated values loaded, so an offline start keeps the last fetched policy.
     func loadActivated(done: @escaping @MainActor (Bool) -> Void)
     func fetchAndActivate(done: @escaping @MainActor (Bool) -> Void)
-    /// The source notifies when a new template containing format changes was fetched.
-    func observeFormatUpdates(_ notify: @escaping @MainActor () -> Void)
+    /// The source notifies, with the keys it changed, when a new template containing a change of
+    /// `RemoteBannerConfig.realtimeKeys` was fetched.
+    func observeFormatUpdates(_ notify: @escaping @MainActor (Set<String>) -> Void)
     func activateUpdate(done: @escaping @MainActor (Bool) -> Void)
     /// The currently activated values, including the defaults for absent keys.
     func values() -> [String: String]
@@ -36,14 +37,19 @@ public final class RemoteBannerConfig {
     public nonisolated static let interstitialChanceKey = "tw_interstitial_chance"
     public nonisolated static let defaultInterstitialChance = 30
 
-    /// The keys whose published change a foreground session activates (Realtime API, `observeFormatUpdates`): the format
-    /// switches, the interstitial chance, both keys of the all-ads pair (a delay-only fix can make the pair valid again,
-    /// CODEX-3267-10) and App Open's keys (#3260). An activation keeps the banner's delay as it was at the deadline.
-    public nonisolated static let realtimeKeys: Set<String> = [
-        nativeEnabledKey, interstitialEnabledKey, appBannerEnabledKey, interstitialChanceKey,
-        RemoteBannerPolicy.enabledKey, RemoteBannerPolicy.delayKey,
-        AppOpenPolicy.enabledKey, AppOpenPolicy.chanceKey, AppOpenPolicy.dailyCapKey,
+    /// The keys whose published change the banner, native card and interstitial apply in an open app (the format
+    /// switches, the interstitial chance and `tw_banner_enabled`), as before #3260.
+    public nonisolated static let formatKeys: Set<String> = [
+        nativeEnabledKey, interstitialEnabledKey, appBannerEnabledKey, interstitialChanceKey, RemoteBannerPolicy.enabledKey,
     ]
+
+    /// The keys whose published change a foreground session activates (Realtime API, `observeFormatUpdates`): the
+    /// format keys, and for App Open's reader only (#3260) its own keys and the pair's delay (a delay-only fix can make
+    /// the pair valid again, CODEX-3267-10). An update without a format key reaches App Open alone: the other formats
+    /// keep their timing (CODEX-3267-20).
+    public nonisolated static let realtimeKeys: Set<String> = formatKeys.union([
+        RemoteBannerPolicy.delayKey, AppOpenPolicy.enabledKey, AppOpenPolicy.chanceKey, AppOpenPolicy.dailyCapKey,
+    ])
 
     /// A published update with `updatedKeys` is activated in an open app.
     public nonisolated static func activatesUpdate(_ updatedKeys: Set<String>) -> Bool {
@@ -159,10 +165,17 @@ public final class RemoteBannerConfig {
         return percent
     }
 
-    private func activateFormatUpdate() {
+    private func activateFormatUpdate(_ updatedKeys: Set<String>) {
         source?.activateUpdate { [weak self] ok in
-            if ok { self?.refreshFormats() }
+            guard ok else { return }
+            // An update without a format key (App Open's keys, the delay alone) reaches App Open's reader only.
+            if updatedKeys.isDisjoint(with: Self.formatKeys) { self?.refreshAppOpen() } else { self?.refreshFormats() }
         }
+    }
+
+    private func refreshAppOpen() {
+        guard let source else { return }
+        onActivated(source.values())
     }
 
     private func refreshFormats() {
@@ -180,7 +193,7 @@ public final class RemoteBannerConfig {
         timeout = nil
         log("remote_config \(result)")
         ready = true
-        source?.observeFormatUpdates { [weak self] in self?.activateFormatUpdate() }
+        source?.observeFormatUpdates { [weak self] keys in self?.activateFormatUpdate(keys) }
         onChange()
     }
 }

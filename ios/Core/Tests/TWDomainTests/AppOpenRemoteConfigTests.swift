@@ -99,10 +99,19 @@ struct AppOpenRemoteConfigTests {
         w.source.publish(["tw_banner_enabled": "false", "tw_banner_delay_seconds": "999"])
         #expect(w.reader.current.allAds)
         // The operator fixes only the delay: the pair (false, 0) is valid.
+        let changes = w.changes
+        var formatChanges = 0
+        w.config.onChange = { formatChanges += 1 }
         w.source.publish(["tw_banner_delay_seconds": "0"])
         #expect(!w.reader.current.allAds, "App Open's all-ads gate follows the fixed pair")
-        #expect(!w.config.policy.enabled, "so does every format's")
+        #expect(w.changes == changes + 1)
+        // CODEX-3267-20: the banner, native card and interstitial keep their running state, as before #3260.
+        #expect(w.config.policy.enabled, "the other formats' gate is not re-read for a delay-only update")
+        #expect(formatChanges == 0, "no format eligibility re-runs")
         #expect(w.config.policy.delaySeconds == 10, "the banner's delay stays as it was at the deadline")
+        // A later format update re-reads the activated values, as the base build did after any activation.
+        w.source.publish(["tw_native_enabled": "false"])
+        #expect(!w.config.policy.enabled && !w.config.nativeEnabled && formatChanges == 1)
     }
 
     @Test("CODEX-3267-10: the Realtime filter covers both keys of the pair and App Open's keys, and nothing else")

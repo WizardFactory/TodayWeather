@@ -19,7 +19,7 @@ final class CurrentPositionPopups {
     private var retryPopupID: UUID?
     private var shownRetry: RetryConfirm?
 
-    init(session: WeatherSession, shell: ShellModel, openURL: @escaping (URL) -> Void = { HandOff.open($0) }) {
+    init(session: WeatherSession, shell: ShellModel, openURL: @escaping (URL) -> Void = { HandOff.openFromInput($0) }) {
         self.session = session
         self.shell = shell
         self.openURL = openURL

@@ -77,12 +77,13 @@ final class FirebaseBannerConfigSource: BannerConfigSource {
         }
     }
 
-    func observeFormatUpdates(_ notify: @escaping @MainActor () -> Void) {
+    func observeFormatUpdates(_ notify: @escaping @MainActor (Set<String>) -> Void) {
         guard registration == nil else { return }
         // The format switches, the all-ads pair and App Open's keys (`RemoteBannerConfig.realtimeKeys`, #3260).
         registration = config.addOnConfigUpdateListener { update, error in
             guard error == nil, let update, RemoteBannerConfig.activatesUpdate(update.updatedKeys) else { return }
-            Task { @MainActor in notify() }
+            let keys = update.updatedKeys
+            Task { @MainActor in notify(keys) }
         }
     }
 

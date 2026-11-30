@@ -20,7 +20,7 @@ extension HostedShellTests {
                              done: @escaping @MainActor (Bool) -> Void) { done(true) }
             func loadActivated(done: @escaping @MainActor (Bool) -> Void) { done(true) }
             func fetchAndActivate(done: @escaping @MainActor (Bool) -> Void) { done(true) }
-            func observeFormatUpdates(_ notify: @escaping @MainActor () -> Void) {}
+            func observeFormatUpdates(_ notify: @escaping @MainActor (Set<String>) -> Void) {}
             func activateUpdate(done: @escaping @MainActor (Bool) -> Void) { done(false) }
             func values() -> [String: String] { fixed }
         }

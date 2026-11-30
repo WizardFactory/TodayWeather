@@ -62,11 +62,15 @@ public final class AppOpenAds {
     private let track: @MainActor (String, [String: AnalyticsValue]) -> Void
     private let setupDone: @MainActor () -> Bool
     private let weatherSettledNow: @MainActor () -> Bool
+    /// Another full-screen ad (the forecast interstitial) is presented now: nothing presents over it (E-6).
+    private let otherFullScreen: @MainActor () -> Bool
 
     private var host: AppOpenHost?
     private var pendingLoad: UUID?
     private var loaded: (any AppOpenCreative)?
     private var loadedAt: Int64 = 0
+    /// Counts accepted loads: the serial of the loaded ad (an object identity can be reused after a release).
+    private var loads = 0
     private var retryAt: Int64?
     private var presentation: Presentation?
     private var windowOpen = false
@@ -80,7 +84,9 @@ public final class AppOpenAds {
     public init(request: @escaping AppOpenRequest, gate: @escaping @MainActor () -> AppOpenSettings?, allowance: DailyAllowance,
                 today: @escaping @MainActor () -> Int, clock: @escaping @MainActor () -> Int64,
                 draw: @escaping @MainActor () -> Int, track: @escaping @MainActor (String, [String: AnalyticsValue]) -> Void,
-                setupDone: @escaping @MainActor () -> Bool, weatherSettledNow: @escaping @MainActor () -> Bool) {
+                setupDone: @escaping @MainActor () -> Bool, weatherSettledNow: @escaping @MainActor () -> Bool,
+                otherFullScreen: @escaping @MainActor () -> Bool = { false }) {
+        self.otherFullScreen = otherFullScreen
         self.request = request
         self.gate = gate
         self.allowance = allowance
@@ -98,6 +104,8 @@ public final class AppOpenAds {
     public var presenting: Bool { presentation != nil }
     /// A loaded ad younger than four hours is held.
     public var hasFreshAd: Bool { freshAd() != nil }
+    /// The serial of the loaded ad younger than four hours, to tell a replacement from the ad an entry saw.
+    public var freshAdSerial: Int? { freshAd() == nil ? nil : loads }
     /// A load is in flight.
     public var loading: Bool { pendingLoad != nil }
     /// A cold launch's window is open, waiting for a load.
@@ -160,6 +168,8 @@ public final class AppOpenAds {
         guard presentation == nil else { return }
         if cold, coldWindowClosed() || !setupDone() { return preload() }
         guard let values = gate() else { return discard() }
+        // E-6: a full-screen ad presented now is never covered (CODEX-3267-16).
+        if otherFullScreen() { return preload() }
         guard let host else { return preload() }
         let ad = freshAd()
         let age = ad.map { _ in clock() - loadedAt }
@@ -200,7 +210,8 @@ public final class AppOpenAds {
             // Asked by the SDK adapter immediately before the SDK's request (CODEX-3267-1): only this load, with every
             // gate open now; a closed gate also ends the load, so a later refresh can start another one.
             guard let self, self.pendingLoad == token else { return false }
-            guard self.gate() != nil else {
+            // The allowance with the current cap too: a cap lowered to 0 or a spent day requests nothing (CODEX-3267-17).
+            guard let values = self.gate(), self.allowance.permits(self.today(), cap: values.dailyCap) else {
                 self.pendingLoad = nil
                 return false
             }
@@ -212,6 +223,7 @@ public final class AppOpenAds {
             // A switch turned off without a refresh still drops the result (AO-7).
             guard self.gate() != nil else { return }
             self.loaded = ad
+            self.loads += 1
             self.loadedAt = self.clock()
             self.lifecycle("loaded")
             if self.windowOpen {

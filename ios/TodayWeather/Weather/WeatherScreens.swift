@@ -443,7 +443,7 @@ final class WeatherScreens {
             shell.show(pollenPopup(rows))
         case .url(let url):
             // `openUrl`: the system browser (`window.open(src, '_system')` on the device).
-            if let url = URL(string: url) { HandOff.open(url) }
+            if let url = URL(string: url) { HandOff.openFromInput(url) }
         }
     }
 
@@ -480,7 +480,7 @@ final class WeatherScreens {
     /// settings; the selected place may load again (`reloadCity`).
     func locationGlyphTapped() {
         if !Self.locationEnabled, let url = URL(string: UIApplication.openSettingsURLString) {
-            HandOff.open(url)
+            HandOff.openFromInput(url)
         }
         if let place = session.selected { session.repository.invalidate(place) }
     }

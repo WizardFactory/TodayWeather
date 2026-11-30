@@ -57,7 +57,7 @@ final class PlacesScreens {
     @ObservationIgnored private var shownFinds = 0
 
     init(shell: ShellModel, session: WeatherSession, makePage: @escaping () -> PlacesPage, search: (any PlaceSearch)?,
-         towns: BundledTownLoader, openURL: @escaping (URL) -> Void = { HandOff.open($0) }) {
+         towns: BundledTownLoader, openURL: @escaping (URL) -> Void = { HandOff.openFromInput($0) }) {
         self.shell = shell
         self.session = session
         self.makePage = makePage

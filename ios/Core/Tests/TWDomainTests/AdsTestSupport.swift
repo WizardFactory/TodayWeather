@@ -231,9 +231,9 @@ final class FakeRemoteConfig: BannerConfigSource {
     }
 
     private(set) var formatListeners = 0
-    private var formatUpdate: (@MainActor () -> Void)?
+    private var formatUpdate: (@MainActor (Set<String>) -> Void)?
 
-    func observeFormatUpdates(_ notify: @escaping @MainActor () -> Void) {
+    func observeFormatUpdates(_ notify: @escaping @MainActor (Set<String>) -> Void) {
         formatListeners += 1
         formatUpdate = notify
     }
@@ -244,7 +244,7 @@ final class FakeRemoteConfig: BannerConfigSource {
         fetched = values
         if activationSucceeds { failing.remove("activate") } else { failing.insert("activate") }
         let updatedKeys = Set(values.filter { current[$0.key] != $0.value }.keys)
-        if RemoteBannerConfig.activatesUpdate(updatedKeys) { formatUpdate?() }
+        if RemoteBannerConfig.activatesUpdate(updatedKeys) { formatUpdate?(updatedKeys) }
     }
 
     func activateUpdate(done: @escaping @MainActor (Bool) -> Void) {

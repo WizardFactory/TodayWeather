@@ -30,6 +30,23 @@ extension HostedShellTests {
             }
         }
 
+        /// The banner as a fixture: it loads at once and makes no SDK request (CODEX-3267-21).
+        @MainActor final class FixtureBanner: BannerAdapter {
+            private(set) var creates = 0
+            func create(onLoaded: @escaping @MainActor () -> Void, onFailed: @escaping @MainActor () -> Void) {
+                creates += 1
+                onLoaded()
+            }
+            func destroy() {}
+        }
+
+        /// A key press for `UIWindow.sendEvent` (UIKit makes no public input events; a press set that is empty reaches no
+        /// responder).
+        final class KeyPress: UIPressesEvent {
+            override var type: UIEvent.EventType { .presses }
+            override var allPresses: Set<UIPress> { [] }
+        }
+
         static let settings = AdsSettings(nativeUnit: AdsSettings.testNativeUnit, interstitialUnit: AdsSettings.testInterstitialUnit,
                                           bannerUnit: AdsSettings.testBannerUnit, appOpenUnit: AdsSettings.testAppOpenUnit,
                                           releaseAds: false)
@@ -45,6 +62,7 @@ extension HostedShellTests {
             let hosted: HostedView
             let presenter: ScenePresenter
             let folder: URL
+            let banner = FixtureBanner()
             /// The fixture ads loaded so far.
             let madeAds: () -> [AppOpenSceneTests.FixtureAd]
 
@@ -71,7 +89,7 @@ extension HostedShellTests {
                                                 let ad = AppOpenSceneTests.FixtureAd()
                                                 made.append(ad)
                                                 loaded(ad)
-                                            }, platform: { ReadyPlatform() })
+                                            }, platform: { ReadyPlatform() }, bannerAdapter: { [banner] in banner })
                 monetization.configSource = {
                     BannerSwitchSmokeTests.FixedConfig(["tw_banner_enabled": "true", "tw_banner_delay_seconds": "0",
                                                         "tw_app_banner_enabled": "true", "tw_native_enabled": "false",
@@ -133,6 +151,9 @@ extension HostedShellTests {
             try await app.hosted.settle(300)
             #expect(app.launch.weatherSettled, "the pages hold the cached weather")
             #expect(app.monetization.appOpen.ads.hasFreshAd, "the fixture ad loaded")
+            // CODEX-3267-21: no Google SDK request: the banner is the fixture, native and interstitial are off.
+            #expect(app.monetization.banner == nil && app.banner.creates >= 1)
+            #expect(app.monetization.nativeAds?.enabled == false && !app.monetization.interstitialEnabled)
             try await app.activate()
             #expect(!app.presented && !app.monetization.appOpen.presenting)
         }
@@ -175,12 +196,39 @@ extension HostedShellTests {
             let ad = try #require(app.madeAds().first)
             await ad.close()
             #expect(app.monetization.bannerHeldForAppOpen)
-            // UIKit has no public way to make a touch event: the window's classification is checked, then what it calls.
             #expect(InteractionWindow.reports(.touches, began: true) && InteractionWindow.reports(.presses, began: false)
                     && InteractionWindow.reports(.scroll, began: false))
             #expect(!InteractionWindow.reports(.touches, began: false) && !InteractionWindow.reports(.motion, began: false))
-            app.monetization.userInteracted()
-            #expect(!app.monetization.bannerHeldForAppOpen)
+            // CODEX-3267-11: an input event through the app's window class and its delivery returns the banner.
+            let scene = try #require(app.hosted.window.windowScene)
+            let window = InteractionWindow(windowScene: scene)
+            let monetization = app.monetization
+            let inputs = InputScenes(onInteraction: { monetization.userInteracted() })
+            window.delivery = { type, began, session in inputs.deliver(type, began: began, scene: session) }
+            window.sendEvent(KeyPress())
+            #expect(!app.monetization.bannerHeldForAppOpen, "the window's input released the hold")
+            #expect(inputs.acting == scene.session.persistentIdentifier, "the input names its window's scene")
+            window.isHidden = true
+        }
+
+        @Test("CODEX-3267-8, -18: a system open names the scene of the input that started it; a failed open is its own")
+        func aSystemOpenNamesTheInputScene() throws {
+            var mark: String?
+            let entries = AppOpenEntries(clock: { 0 }, loadMark: { mark }, saveMark: { mark = $0 })
+            _ = entries.activated(session: "A")
+            _ = entries.activated(session: "B")
+            let inputs = InputScenes(onInteraction: {})
+            let url = try #require(URL(string: "https://example.invalid/"))
+            // A tap in B opens the browser; a tap in A opens a page that no app can open.
+            inputs.deliver(.touches, began: true, scene: "B")
+            HandOff.open(url, from: inputs.acting, entries: entries, system: { _, done in done(true) })
+            inputs.deliver(.presses, began: false, scene: "A")
+            HandOff.open(url, from: inputs.acting, entries: entries, system: { _, done in done(false) })
+            inputs.deliver(.scroll, began: false, scene: "C")
+            #expect(inputs.acting == "A", "a pointer scroll starts no action")
+            entries.appEnteredBackground(session: "A")
+            #expect(mark == "B", "B's open left the app; A's failure withdrew only its own mark")
+            #expect(entries.activated(session: "B")?.handoff == true)
         }
 
         @Test("E-7: a place link over S01 shows the tabs without finishing setup: an ordinary return draws nothing")

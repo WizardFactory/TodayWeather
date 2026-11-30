@@ -126,6 +126,13 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         submit(Self.webLinks([userActivity]))
     }
 
+    /// A Home Screen quick action on a connected scene is a route entry (E-8); the app declares no action to handle.
+    func windowScene(_ windowScene: UIWindowScene, performActionFor shortcutItem: UIApplicationShortcutItem,
+                     completionHandler: @escaping (Bool) -> Void) {
+        Monetization.shared.appOpenRouted(.deepLink)
+        completionHandler(false)
+    }
+
     /// The App Open route of an entry link (E-8): the configured widget's place link, else a deep link.
     static func route(_ url: URL) -> EntryRoute {
         WidgetSharing.Link(url) != nil ? .widget : .deepLink

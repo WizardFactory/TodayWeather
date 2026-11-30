@@ -43,8 +43,8 @@ public final class AppOpenEntries {
     private var inForeground = false
     private var firstEntry = true
     private var route = EntryRoute.launcher
-    /// The announced hand-off: when, and from which scene session.
-    private var timed: (at: Int64, session: String?)?
+    /// Announced hand-offs, each its own operation: when, and from which scene session (CODEX-3267-18).
+    private var timed: [(id: UUID, at: Int64, session: String?)] = []
     /// Sheets and forms open now, in the order they opened, each with its scene session.
     private var open: [(id: UUID, session: String?)] = []
     private var left = false
@@ -62,8 +62,9 @@ public final class AppOpenEntries {
     public func appEnteredBackground(session fallback: String?) {
         inForeground = false
         route = .launcher
-        let announced = timed.flatMap { clock() - $0.at <= Self.handoffLeaveMs ? $0 : nil }
-        timed = nil
+        let now = clock()
+        let announced = timed.last { now - $0.at <= Self.handoffLeaveMs }
+        timed = []
         guard announced != nil || !open.isEmpty else { return clearHandoff() }
         // The operation that left the app: the announced one, else the sheet or form opened last.
         let session = announced.map { $0.session } ?? open.last?.session
@@ -84,7 +85,7 @@ public final class AppOpenEntries {
     public func activated(session: String) -> Entry? {
         guard !inForeground else {
             // An activation without a background: a hand-off announced before it never left the app.
-            timed = nil
+            timed = []
             return nil
         }
         inForeground = true
@@ -104,14 +105,18 @@ public final class AppOpenEntries {
     }
 
     /// The app is about to hand off to the system (`UIApplication.open`) or an ad was clicked through, from the scene of
-    /// `session`.
-    public func expectReturn(session: String?) {
-        timed = (clock(), session)
+    /// `session`: an operation of its own, which `cancelReturn` with its id withdraws.
+    @discardableResult
+    public func expectReturn(session: String?) -> UUID {
+        let id = UUID()
+        timed.append((id, clock(), session))
+        return id
     }
 
-    /// The hand-off `expectReturn` announced did not start: nothing left the app (CODEX-3265-8).
-    public func cancelReturn() {
-        timed = nil
+    /// The hand-off announced as `id` did not start: nothing left the app for it (CODEX-3265-8); other operations
+    /// keep their marks (CODEX-3267-18).
+    public func cancelReturn(_ id: UUID) {
+        timed.removeAll { $0.id == id }
     }
 
     /// A sheet or form of the app that can hand off while it shows (the share sheet, the privacy form) opened in the
@@ -130,7 +135,7 @@ public final class AppOpenEntries {
     }
 
     private func clearHandoff() {
-        timed = nil
+        timed = []
         if left {
             left = false
             saveMark(nil)

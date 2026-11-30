@@ -50,11 +50,13 @@ public final class AppOpenService {
     /// App-level side: the presentation ended; `failed` before an impression.
     public var onEnded: @MainActor (Bool) -> Void = { _ in }
 
-    /// An entry waiting for its evaluation: its scene, what it is, and whether an ad was loaded at the entry.
+    /// An entry waiting for its evaluation, with the facts taken once at its activation: its scene, what it is, the ad
+    /// loaded then (its load serial) and whether a full-screen ad was presented then (CODEX-3267-15, -16).
     private struct Waiting {
         let token: String
         let entry: AppOpenEntries.Entry
-        let hadAd: Bool
+        let adAtEntry: Int?
+        let fullScreenAtEntry: Bool
         let timer: any AdsTimer
     }
 
@@ -96,7 +98,8 @@ public final class AppOpenService {
         self.scheduler = scheduler
         var gate: @MainActor () -> AppOpenSettings? = { nil }
         ads = AppOpenAds(request: request, gate: { gate() }, allowance: allowance, today: today, clock: clock, draw: draw,
-                         track: track, setupDone: { setupDone() == true }, weatherSettledNow: weatherSettledNow)
+                         track: track, setupDone: { setupDone() == true }, weatherSettledNow: weatherSettledNow,
+                         otherFullScreen: otherFullScreen)
         gate = { [weak self] in self?.gate() }
         config.onChange = { [weak self] in self?.refresh() }
         ads.onPresenting = { [weak self] in self?.presentationStarted() }
@@ -189,7 +192,8 @@ public final class AppOpenService {
         opportunityToken = presenter.token
         ads.attach(host(presenter))
         let timer = scheduler.after(Self.routeSettleMs) { [weak self] in self?.settled() }
-        waiting = Waiting(token: presenter.token, entry: entry, hadAd: ads.hasFreshAd, timer: timer)
+        waiting = Waiting(token: presenter.token, entry: entry, adAtEntry: ads.freshAdSerial,
+                          fullScreenAtEntry: ads.presenting || otherFullScreen(), timer: timer)
     }
 
     /// The settle period passed: the entry is classified and evaluated.
@@ -199,10 +203,14 @@ public final class AppOpenService {
         guard presenters.contains(where: { $0.token == entry.token }) else {
             return ads.entry(opportunity: false, cold: entry.entry.cold)
         }
-        let signal = EntrySignal(transition: true, fromAd: ads.presenting || otherFullScreen(), handoff: entry.entry.handoff,
-                                 route: entry.entry.route, setupDone: setupDone())
-        // A return is decided by the inventory at the entry (AO-4): a load that completed since serves a later one.
-        let opportunity = AppOpenEntrySignals.isOpportunity(signal) && (entry.entry.cold || entry.hadAd)
+        // E-6: a full-screen ad presented at the entry, or now, excludes it (CODEX-3267-16).
+        let fromAd = entry.fullScreenAtEntry || ads.presenting || otherFullScreen()
+        let signal = EntrySignal(transition: true, fromAd: fromAd, handoff: entry.entry.handoff, route: entry.entry.route,
+                                 setupDone: setupDone())
+        // A return is decided by the inventory at the entry (AO-4): only the ad loaded then may show; a replacement or a
+        // load that completed since serves a later entry (CODEX-3267-2, -15).
+        let sameAd = entry.adAtEntry != nil && entry.adAtEntry == ads.freshAdSerial
+        let opportunity = AppOpenEntrySignals.isOpportunity(signal) && (entry.entry.cold || sameAd)
         ads.entry(opportunity: opportunity, cold: entry.entry.cold)
     }
 

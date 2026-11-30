@@ -576,6 +576,27 @@ struct AppOpenAdsTests {
         #expect(f.lifecycle == ["request"])
     }
 
+    @Test("CODEX-3267-17: a cap lowered to 0, or a spent day, starts no SDK request and reports none")
+    func stillWantedReadsTheAllowance() throws {
+        let f = Fixture(settings: AppOpenSettings(enabled: true, chance: 100, dailyCap: 3)).warm()
+        f.deferStart = true
+        f.allow(true)
+        let held = try #require(f.held.last)
+        f.settings.dailyCap = 0
+        #expect(!held.wanted(), "cap 0 at the SDK call")
+        #expect(f.lifecycle.isEmpty)
+        f.settings.dailyCap = 3
+        f.disk = AllowanceDay(date: a, count: 3)
+        f.ads.refresh()
+        #expect(f.held.count == 1, "a spent day starts no load")
+        f.disk = AllowanceDay(date: a, count: 2)
+        f.ads.refresh()
+        let next = try #require(f.held.last)
+        f.disk = AllowanceDay(date: a, count: 3)
+        #expect(!next.wanted(), "spent between the load and the SDK call")
+        #expect(f.lifecycle.isEmpty)
+    }
+
     @Test("A changed request rule replaces the loaded ad") func requestRule() {
         let f = Fixture().warm()
         let old = f.ready()

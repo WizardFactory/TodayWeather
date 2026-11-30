@@ -73,6 +73,8 @@ final class Monetization {
     @ObservationIgnored private var platform: (any AdsPlatform)?
     /// UMP and the Ads SDK: Google's in the app; hosted tests give a fixture (no network).
     @ObservationIgnored private let makePlatform: @MainActor () -> any AdsPlatform
+    /// The anchored banner's adapter: nil, Google's (`AdMobBanner`); hosted tests give a fixture (no SDK request).
+    @ObservationIgnored private let makeBannerAdapter: (@MainActor () -> any BannerAdapter)?
     @ObservationIgnored private var windowStarted = false
     @ObservationIgnored private var privacyFormOpen = false
     @ObservationIgnored private var previousPersonalization: Bool?
@@ -90,10 +92,12 @@ final class Monetization {
 
     /// `settings` nil: no ads. `openURL` opens the policy pages (the system browser).
     init(analytics: UsageAnalytics, settings: AdsSettings?, interstitial: ForecastInterstitial? = nil,
-         openURL: @escaping @MainActor (URL) -> Void = { HandOff.open($0) },
+         openURL: @escaping @MainActor (URL) -> Void = { HandOff.openFromInput($0) },
          appOpenDirectory folder: URL = Monetization.appOpenDirectory, appOpenRequest: AppOpenRequest? = nil,
-         platform makePlatform: @escaping @MainActor () -> any AdsPlatform = { GoogleAdsPlatform() }) {
+         platform makePlatform: @escaping @MainActor () -> any AdsPlatform = { GoogleAdsPlatform() },
+         bannerAdapter makeBannerAdapter: (@MainActor () -> any BannerAdapter)? = nil) {
         self.makePlatform = makePlatform
+        self.makeBannerAdapter = makeBannerAdapter
         self.analytics = analytics
         self.settings = settings
         self.interstitial = interstitial
@@ -393,16 +397,22 @@ final class Monetization {
                                             })
         if pageScreen() == nil { interstitial?.markVisible(shell.selected) }
         if let unit = settings.bannerUnit {
-            // AdMobBanner logs its own lifecycle lines; TwAds' show and hide go through `trackAd`.
-            let banner = AdMobBanner(unitID: unit, platform: platform, track: { name, params in analytics.track(name, params) },
-                                     width: { [weak self] in self?.bannerWindowWidth },
-                                     // E-10: the return from the advertiser is no App Open entry.
-                                     onClicked: { [weak self] in self?.appOpen.entries.expectReturn(session: $0) })
-            let ads = TwAds(adapter: banner, config: config, clock: clock, sessionStart: sessionStart ?? clock.nowMs,
+            let adapter: any BannerAdapter
+            if let makeBannerAdapter {
+                adapter = makeBannerAdapter()
+            } else {
+                // AdMobBanner logs its own lifecycle lines; TwAds' show and hide go through `trackAd`.
+                let banner = AdMobBanner(unitID: unit, platform: platform, track: { name, params in analytics.track(name, params) },
+                                         width: { [weak self] in self?.bannerWindowWidth },
+                                         // E-10: the return from the advertiser is no App Open entry.
+                                         onClicked: { [weak self] in self?.appOpen.entries.expectReturn(session: $0) })
+                self.banner = banner
+                adapter = banner
+            }
+            let ads = TwAds(adapter: adapter, config: config, clock: clock, sessionStart: sessionStart ?? clock.nowMs,
                             track: { name, params in _ = trackAd(name, params) },
                             log: { log.notice("\($0, privacy: .public)") })
             ads.onShownChange = { [weak self] in self?.bannerShown = $0 }
-            self.banner = banner
             twAds = ads
         }
         config.onChange = { [weak self] in
@@ -486,7 +496,8 @@ final class Monetization {
         privacyFormOpen = true
         // AO-7, E-9: the form is App Open's process-level gate, and a hand-off while it shows.
         appOpen.privacyFormChanged(open: true)
-        let handoff = appOpen.entries.beginHandoff(session: SceneTokens.key)
+        // The scene of the menu row's tap.
+        let handoff = appOpen.entries.beginHandoff(session: InputScenes.shared.acting)
         refreshEligibility()
         consent.openPrivacyOptions(onDismiss: { [weak self] in
             self?.privacyFormOpen = false

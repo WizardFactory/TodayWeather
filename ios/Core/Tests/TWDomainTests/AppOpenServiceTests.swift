@@ -586,6 +586,66 @@ struct AppOpenServiceTests {
         #expect(run.ads.shown, "the banner at 60 s")
     }
 
+    // MARK: Round 3 (CODEX-3267)
+
+    @Test("CODEX-3267-15: a replacement loaded within the settle period is not the entry's ad") func replacementAd() {
+        let f = Fixture()
+        let s = Scene("s")
+        f.open(cap: "5")
+        f.warm(s)
+        f.load()
+        f.background(s)
+        f.service.activated(s)
+        // The ad the return saw is dropped (a changed ATT/TCF decision); a replacement loads before the evaluation.
+        f.service.requestRuleChanged()
+        f.load()
+        #expect(f.service.ads.hasFreshAd)
+        f.turn()
+        #expect(s.shown.isEmpty && f.draws == 0, "the replacement serves a later entry")
+        f.background(s)
+        f.service.activated(s)
+        f.turn()
+        #expect(s.shown.count == 1, "the next return saw it at its entry")
+    }
+
+    @Test("CODEX-3267-16, E-6: a full-screen ad at the return excludes it, even when it closes within the settle period")
+    func fullScreenAtTheReturn() {
+        let f = Fixture()
+        let s = Scene("s")
+        f.open(cap: "5")
+        f.warm(s)
+        f.load()
+        f.otherFullScreen = true
+        f.background(s)
+        f.service.activated(s)
+        f.otherFullScreen = false
+        f.turn()
+        #expect(s.shown.isEmpty && f.draws == 0)
+    }
+
+    @Test("CODEX-3267-16, E-6: a full-screen ad that opens within the settle period is never covered")
+    func fullScreenDuringSettle() {
+        let f = Fixture()
+        let s = Scene("s")
+        f.open(cap: "5")
+        f.warm(s)
+        f.load()
+        f.background(s)
+        f.service.activated(s)
+        f.otherFullScreen = true
+        f.turn()
+        #expect(s.shown.isEmpty && f.draws == 0)
+        // A cold launch whose ad loads while a full-screen ad shows draws nothing either.
+        let g = Fixture()
+        let t = Scene("t")
+        g.open()
+        g.service.activated(t)
+        g.turn()
+        g.otherFullScreen = true
+        g.load()
+        #expect(t.shown.isEmpty && g.draws == 0)
+    }
+
     @Test("A changed request rule replaces the loaded ad") func requestRule() {
         let f = Fixture()
         f.open()

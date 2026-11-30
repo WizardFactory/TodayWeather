@@ -120,8 +120,8 @@ struct AppOpenEntriesTests {
     @Test("E-2: a failed hand-off start clears its mark for the next return") func e2Failed() {
         let f = Fixture()
         _ = f.entries.activated(session: "s")
-        f.entries.expectReturn(session: "s")
-        f.entries.cancelReturn()
+        let open = f.entries.expectReturn(session: "s")
+        f.entries.cancelReturn(open)
         f.entries.appEnteredBackground(session: "s")
         #expect(f.entries.activated(session: "s")?.handoff == false)
     }
@@ -170,6 +170,18 @@ struct AppOpenEntriesTests {
         sheet.entries.beginHandoff(session: "B")
         sheet.entries.appEnteredBackground(session: "A")
         #expect(sheet.mark.value == "B", "the scene whose share sheet left")
+    }
+
+    @Test("CODEX-3267-18: a failed open withdraws only its own mark") func failedOpenIsItsOwn() {
+        let f = Fixture()
+        _ = f.entries.activated(session: "A")
+        _ = f.entries.activated(session: "B")
+        let a = f.entries.expectReturn(session: "A")
+        f.entries.expectReturn(session: "B")
+        f.entries.cancelReturn(a)
+        f.entries.appEnteredBackground(session: "B")
+        #expect(f.mark.value == "B")
+        #expect(f.entries.activated(session: "B")?.handoff == true, "B's open left the app")
     }
 
     @Test("E-10: an ad click-through marks the return") func e10() {

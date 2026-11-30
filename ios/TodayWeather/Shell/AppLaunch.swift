@@ -246,7 +246,7 @@ final class AppLaunch {
         let alarms = AlarmsScreens(shell: shell, makePage: {
             AlarmPage(holder: holder, notifications: UserNotificationAccess(available: FirebasePush.configured),
                       post: { index in AppStartup.shared.push?.postPlace(index) },
-                      openSettings: { if let url = URL(string: UIApplication.openSettingsURLString) { HandOff.open(url) } },
+                      openSettings: { if let url = URL(string: UIApplication.openSettingsURLString) { HandOff.openFromInput(url) } },
                       chosen: { [weak unsaved] in unsaved?.savedChosen() })
         }, postList: { AppStartup.shared.push?.postList() })
         weather.onBell = { [weak alarms, weak holder] in alarms?.open(fav: holder?.state?.placeIndex) }
