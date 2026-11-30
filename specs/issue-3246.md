@@ -70,7 +70,8 @@ An opportunity is one app entry. The client evaluates it once, then shows the ad
 
 ### Opportunity window
 
-- **Background return (E-2).** Evaluated once, at the foreground transition, with the state at that moment.
+- **Background return (E-2).** Evaluated once, at the foreground transition, with the state at that moment: an ad that was not loaded at the transition serves a later opportunity, even when its load completes before the evaluation (AO-4).
+- **Entry route (E-8).** A route that arrives within the settle period after activation makes the entry a route entry. The platform evaluates the opportunity only after that period, so a widget, notification, deep link, URL, user activity or shortcut that the system delivers just after the foreground transition still skips it. A deliberate interaction during the period ends the opportunity too. A route after the period does not undo a decision already made. iOS: 500 ms after the scene becomes active (`AppOpenService.routeSettleMs`), because the notification response and URL deliveries can follow the activation. Android delivers the entry intent before the activity resumes, so no period is needed.
 - **Cold launch (E-1).** The window opens at process start and closes when the first weather load for the selected place settles: either weather becomes ready (the app holds weather content, cached or fetched, it can show, before that content is drawn) or the load fails and its error or retry prompt is shown. Cold launch is a property of the process: a new activity or scene in a running process is never a cold launch. It is evaluated once, at the first of: an ad finishes loading inside the window, or the window closes. A load completing after the window closed only serves a later opportunity. On Android the Ads SDK starts after the first content draw (#3234), so cold-launch impressions are expected to be rare there; the rule is the same.
 
 ### Evaluation order
