@@ -26,10 +26,14 @@ class ForecastInterstitial internal constructor(
     private val request: ForecastAdRequest,
     draw: () -> Double,
     preferenceFile: String = "forecast_interstitial",
+    /** True when an ad is about to cover the app, false once it closed or could not show (#3259 BA-6: the banner hides). */
+    private val fullScreen: (Boolean) -> Unit = {},
+    // Last, so a trailing lambda stays the chance.
     chance: () -> Int = { RemoteBannerConfig.DEFAULT_INTERSTITIAL_CHANCE },
 ) {
-    constructor(activity: Activity, unitId: String, track: (String, Map<String, Any?>) -> Boolean, chance: () -> Int) :
-        this(activity, unitId, track, adMobRequest(activity, unitId), Random.Default::nextDouble, chance = chance)
+    constructor(activity: Activity, unitId: String, track: (String, Map<String, Any?>) -> Boolean, chance: () -> Int,
+                fullScreen: (Boolean) -> Unit = {}) :
+        this(activity, unitId, track, adMobRequest(activity, unitId), Random.Default::nextDouble, chance = chance, fullScreen = fullScreen)
     private val prefs = activity.getSharedPreferences(preferenceFile, Context.MODE_PRIVATE)
     private val visits = forecastVisits(
         prefs = prefs,
@@ -83,6 +87,7 @@ class ForecastInterstitial internal constructor(
         fun completed(failed: Boolean) {
             if (pending !== transition) return
             pending = null
+            fullScreen(false)
             transition.finish(failed)
         }
         val callback = object : FullScreenContentCallback() {
@@ -103,6 +108,7 @@ class ForecastInterstitial internal constructor(
                 completed(true)
             }
         }
+        fullScreen(true)
         try {
             ad.show(callback)
         } catch (_: RuntimeException) {
@@ -115,6 +121,8 @@ class ForecastInterstitial internal constructor(
     fun destroy() {
         destroyed = true
         setEnabled(false)
+        // The activity's ad ends with it: its close reaches no transition, so the banner is not left hidden (#3259).
+        if (pending != null) fullScreen(false)
         pending = null
     }
 

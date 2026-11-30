@@ -16,8 +16,8 @@ captured on 24 November 2026. They are not device captures. The short "added" me
 is a system toast and is not in the last image. App Link verification and opening from
 another app are checked on devices in #3098.
 
-The main manual's device captures were taken before this change and still show the
-earlier header.
+The main manual's device captures of 30 November 2026 (#3259) show this header and save
+searched places with the star.
 
 ## Rebuild
 

@@ -15,6 +15,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
@@ -109,7 +110,7 @@ class AdsDeviceTest {
     }
 
     /**
-     * #3211: with `-e adFormats banner` the anchored test banner shows under the tab bar on each tab and no native card
+     * #3211, #3259: with `-e adFormats banner` the anchored test banner shows in its strip below the menu on each tab and no native card
      * loads; with `-e adFormats off` (`tw_banner_enabled` false) neither format appears.
      */
     @Test
@@ -124,8 +125,12 @@ class AdsDeviceTest {
             if (formats == "banner") {
                 rule.waitUntil(120_000) { rule.onAllNodes(hasTestTag(ShellTags.BANNER)).fetchSemanticsNodes().isNotEmpty() }
                 val banner = rule.onNodeWithTag(ShellTags.BANNER).getBoundsInRoot()
-                val tabs = rule.onNodeWithTag(ShellTags.tab(tab)).getBoundsInRoot()
-                assertTrue("the banner sits under the tab bar", banner.top >= tabs.bottom)
+                val menu = rule.onNodeWithTag(ShellTags.TAB_MENU).getBoundsInRoot()
+                val strip = rule.onNodeWithTag(ShellTags.BANNER_STRIP).getBoundsInRoot()
+                // #3259: in its strip at the bottom, 16 dp of gap below the rounded menu (spec BA-1, BA-2).
+                assertTrue("the banner sits below the menu with the gap", banner.top - menu.bottom >= 15.5.dp)
+                assertTrue("inside its strip", banner.top >= strip.top && banner.bottom <= strip.bottom)
+                capture("${tab.name.lowercase()}-banner")
             } else {
                 Thread.sleep(10_000)
                 rule.onNodeWithTag(ShellTags.BANNER).assertDoesNotExist()

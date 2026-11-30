@@ -139,6 +139,7 @@ import net.wizardfactory.todayweather.ui.shell.MenuRow
 import net.wizardfactory.todayweather.ui.shell.PopupButton
 import net.wizardfactory.todayweather.ui.shell.ShellState
 import net.wizardfactory.todayweather.ui.shell.TabContent
+import net.wizardfactory.todayweather.ui.shell.ShellBanner
 import net.wizardfactory.todayweather.ui.shell.TodayWeatherShell
 import net.wizardfactory.todayweather.ui.shell.enableShellSystemBars
 import net.wizardfactory.todayweather.ui.shell.rememberShellNavigation
@@ -212,9 +213,9 @@ class MainActivity : ComponentActivity() {
         restoredFromState = savedInstanceState != null
         val session = opened.session
         nativeAds = NativeForecastAds(this, BuildConfig.NATIVE_AD_UNIT, app.analytics::track)
-        interstitial = ForecastInterstitial(this, BuildConfig.INTERSTITIAL_AD_UNIT, app.analytics::track) {
-            opened.adConfig.interstitialChance
-        }
+        // BA-6 (#3259): the banner hides, and its strip goes, while a forecast interstitial covers the app.
+        interstitial = ForecastInterstitial(this, BuildConfig.INTERSTITIAL_AD_UNIT, app.analytics::track,
+            chance = { opened.adConfig.interstitialChance }, fullScreen = opened.ads::setInterstitialShowing)
         // The anchored banner (#3211) belongs to this activity: a configuration change loads a new one at the new width.
         banner = AdMobBanner(this, BuildConfig.BANNER_AD_UNIT, app.analytics::track, onClicked = { app.appEntries.expectReturn() })
         opened.ads.attach(banner)
@@ -298,9 +299,12 @@ class MainActivity : ComponentActivity() {
                         lifecycleScope.launch { Handoff.openLink(this@MainActivity, withContext(Dispatchers.Default) { Handoff.feedbackMail(this@MainActivity) }) }
                     })
                 }
+                val bannerWanted by opened.ads.wanted.collectAsState()
                 val bannerShown by opened.ads.shown.collectAsState()
+                // #3259: the shell reserves the banner's strip below the menu and tells TwAds what it reserved.
+                val shellBanner = ShellBanner(bannerWanted, bannerShown, heightDp = banner::heightDp, place = opened.ads::place) { BannerSlot(banner) }
                 AppContent(s, entries, loading, retry, session, host, BuildConfig.VERSION_NAME, onExit = ::finish, settings = opened.settings,
-                    handoffs = handoffs, nation = opened.nation, privacy = privacy, banner = if (bannerShown) ({ BannerSlot(banner) }) else null,
+                    handoffs = handoffs, nation = opened.nation, privacy = privacy, banner = shellBanner,
                     nativeAd = { tab ->
                         rememberNativeAdSlot(nativeAds, tab, dark = Theme.of(s.settings.theme) == Theme.DARK)
                     },
@@ -429,7 +433,7 @@ class MainActivity : ComponentActivity() {
  * - the shell with the weather tabs (#2887) and the Air tab (#2888);
  * - over the tabs, the settings pages, the menu's hand-offs and About popup (#2891), and the nationwide and warning
  *   pages (#2892);
- * - the menu's privacy rows, the banner under the tab bar and the routes reported to analytics (#2894);
+ * - the menu's privacy rows, the banner in its strip below the menu (#3259) and the routes reported to analytics (#2894);
  * - the retry confirmation, the current position's confirmation (O03 `forecast`) and, with no enabled place, the start
  *   choice O02 that a weather page, a weather or Air tab tapped or a share opens (#2889).
  * - the saved places S02 in the Locations tab (#2890);
@@ -455,8 +459,8 @@ fun AppContent(
     handoffs: MenuHandoffs = MenuHandoffs(),
     nation: NationLoads? = null,
     privacy: PrivacyActions? = null,
-    /** The banner while it shows (AN-15). */
-    banner: (@Composable () -> Unit)? = null,
+    /** The anchored banner in its strip below the menu (AN-15, #3259); null: none. */
+    banner: ShellBanner? = null,
     /** The route shown, as the Cordova state names it (`$stateChangeSuccess`, `screen_view`). */
     onScreen: (String) -> Unit = {},
     /** The tab to open on instead of the startup page: Hourly after the start page (`close()`). */

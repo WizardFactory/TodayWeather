@@ -11,6 +11,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
@@ -62,7 +65,7 @@ import org.robolectric.annotation.Config
  * popup over the open menu (analytics default-on, 2026-11-24: 끄기 and 켜기 where it is on by default; the consent
  * question with 거부 / 철회 and 동의 in the opt-in regions; back changes nothing); a failed save shows the TodayWeather alert;
  * 광고 개인정보 선택 shows the form or the cannot-open message; the policy and terms open the page of the app's
- * language; `screen_view` gets the Cordova state names; with a banner, the menu and popups end at its top edge.
+ * language; `screen_view` gets the Cordova state names; with a banner, the menu and its popups hide it (BA-6).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "ko-rKR-w384dp-h832dp-xhdpi")
@@ -143,7 +146,7 @@ class PrivacyMenuTest {
             val host = WeatherTabHost(forecastTexts(context), PhotoLoader(context), { repository.cached(it) }, session::previous, session::next, {})
             AppContent(state, entries, loading, retry, session, host, "test", onExit = {}, handoffs = MenuHandoffs(openSystem = { opened += it }),
                 privacy = privacy, onScreen = { screens += it },
-                banner = if (banner) ({ Box(Modifier.fillMaxWidth().height(60.dp).testTag(FAKE_BANNER)) }) else null)
+                banner = if (banner) testBanner.host() else null)
         }
         rule.waitForIdle()
     }
@@ -504,20 +507,26 @@ class PrivacyMenuTest {
         assertEquals(listOf("tab.forecast", "tab.dailyforecast", "units", "setting-radio", "units", "tab.dailyforecast"), screens)
     }
 
+    /** BA-6: the side menu and its popups hide the banner, release its strip and cover the whole window; the banner returns after. */
     @Test
-    fun withABannerTheMenuAndPopupsEndAtItsTop() {
+    fun BA_6_theMenuAndItsPopupsHideTheBanner() {
         show(banner = true)
-        val banner = rule.onNodeWithTag(FAKE_BANNER).getBoundsInRoot()
-        val tabBar = rule.onNodeWithTag(ShellTags.tab(net.wizardfactory.todayweather.core.domain.shell.Tab.HOURLY)).getBoundsInRoot()
-        assertEquals(tabBar.bottom, banner.top, "the banner sits under the tab bar")
+        rule.onNodeWithTag(ShellTags.BANNER).assertExists()
+        val strip = rule.onNodeWithTag(ShellTags.BANNER_STRIP).getBoundsInRoot()
+        val menu = rule.onNodeWithTag(ShellTags.BOTTOM_MENU).getBoundsInRoot()
+        assertEquals(menu.bottom, strip.top, "the strip sits under the menu")
         openMenu()
-        assertEquals(banner.top, rule.onNodeWithTag(ShellTags.MENU).getBoundsInRoot().bottom)
+        rule.onAllNodesWithTag(ShellTags.BANNER).assertCountEquals(0)
+        rule.mainClock.advanceTimeBy(StripReservation.QUIET_MS + 50)
+        rule.waitForIdle()
+        rule.onAllNodesWithTag(ShellTags.BANNER_STRIP).assertCountEquals(0)
+        val window = rule.onRoot().getBoundsInRoot()
+        assertEquals(window.bottom, rule.onNodeWithTag(ShellTags.MENU).getBoundsInRoot().bottom, "the menu covers the whole window")
         tapRow(MenuRow.ANALYTICS)
         val popup = rule.onNodeWithTag(PopupTags.POPUP).getBoundsInRoot()
-        assertEquals((banner.top.value - (popup.bottom.value - popup.top.value)) / 2, popup.top.value, 0.6f, "centered in the area above the banner")
+        assertEquals((window.bottom.value - (popup.bottom.value - popup.top.value)) / 2, popup.top.value, 0.6f, "centered in the window")
+        assertEquals(0, testBanner.clicks)
     }
 
-    private companion object {
-        const val FAKE_BANNER = "test-banner"
-    }
+    private val testBanner = TestBanner()
 }

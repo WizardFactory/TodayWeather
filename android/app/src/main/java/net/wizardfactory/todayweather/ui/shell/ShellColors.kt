@@ -16,6 +16,15 @@ data class ShellColors(
     /** The photo theme's outline around the header's title and buttons, over the photo (`text-shadow`). */
     val headerOutline: Color? = null,
 ) {
+    /**
+     * The selected tab's filled pill in the rounded menu (#3259, spec BA-8): the tab's accent itself, at least 3:1 against
+     * the menu's surface as a non-text indicator (WCAG 1.4.11, CODEX-3266-11) in every theme.
+     */
+    val tabIndicator: Color get() = tabSelected
+
+    /** The selected tab's icon and label on its pill: the menu's surface color, at least 4.5:1 on the accent. */
+    val tabSelectedInk: Color get() = tabBar
+
     companion object {
         /** Status bar color of the Cordova build (config.xml). */
         val statusBar = Color(0xFF111111)

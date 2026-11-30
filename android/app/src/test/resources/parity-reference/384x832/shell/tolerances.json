@@ -11,13 +11,8 @@
   "heightDifference": 0
  },
  "recordedOn": "2026-11-13, API36 nominal display and Robolectric SDK34",
- "why": "Four-size Korean/English header, tabs, menu and partial/full photo scroll gradient. Inspected narrow Korean dark menu, wide English old tabs and photo scroll overlays. Text, rows, hairlines and artwork align; residuals are glyph rasterization/advances and fractional outline edges. The gradient independently matches glyph-free edge colors within 3 channel levels after reproducing active/cached surfaces; captured backdrop is explicitly component input. Historical margins retained; dimensions match. 2026-11-13 recapture from the #2945 Cordova build: en-US-light-menu re-measured (was strong 0.005004, mean 1.628); the capture shows the same menu, and 1.5% of its pixels changed at Latin glyph edges. 2026-11-15 (#2990): menu cases re-measured after the privacy rows moved to the end of the side menu; native and Cordova show the same rows, the residuals are glyph rasterization. 2026-11-24 (analytics default-on, B34): failing cases re-measured after the native menu row became 이용 통계 · 꺼짐 / 켜짐 (Usage analytics · Off / On) and the popup title 이용 통계, native texts the Cordova captures (선택적 이용 통계 · 꺼짐 / 동의함) cannot show; the added residual is that row's and title's text.",
+ "why": "Four-size Korean/English header, tabs, menu and partial/full photo scroll gradient. Inspected narrow Korean dark menu, wide English old tabs and photo scroll overlays. Text, rows, hairlines and artwork align; residuals are glyph rasterization/advances and fractional outline edges. The gradient independently matches glyph-free edge colors within 3 channel levels after reproducing active/cached surfaces; captured backdrop is explicitly component input. Historical margins retained; dimensions match. 2026-11-13 recapture from the #2945 Cordova build: en-US-light-menu re-measured (was strong 0.005004, mean 1.628); the capture shows the same menu, and 1.5% of its pixels changed at Latin glyph edges. 2026-11-15 (#2990): menu cases re-measured after the privacy rows moved to the end of the side menu; native and Cordova show the same rows, the residuals are glyph rasterization. 2026-11-24 (analytics default-on, B34): failing cases re-measured after the native menu row became 이용 통계 · 꺼짐 / 켜짐 (Usage analytics · Off / On) and the popup title 이용 통계, native texts the Cordova captures (선택적 이용 통계 · 꺼짐 / 동의함) cannot show; the added residual is that row's and title's text. 2026-11-30 (#3259): the tab cases are retired: the rounded inset menu replaced the Cordova tab bar by design (AK, 2026-11-29; specs/issue-3246.md BA-1, BA-8), so its captures (*-tabs.png, kept as captured evidence) have no native counterpart; the menu is checked by BottomAreaTest, ShellTest and the fit suites.",
  "cases": {
-  "en-US-dark-tabs": {
-   "heightDifference": 0,
-   "strong": 0.001249,
-   "mean": 1.821
-  },
   "en-US-dark-header": {
    "heightDifference": 0,
    "strong": 0.006659,
@@ -33,11 +28,6 @@
    "strong": 0.001554,
    "mean": 1.666
   },
-  "en-US-light-tabs": {
-   "heightDifference": 0,
-   "strong": 0.001489,
-   "mean": 2.003
-  },
   "en-US-light-header": {
    "heightDifference": 0,
    "strong": 0.008849,
@@ -47,11 +37,6 @@
    "heightDifference": 0,
    "strong": 0.00655,
    "mean": 1.813
-  },
-  "en-US-photo-tabs": {
-   "heightDifference": 0,
-   "strong": 0.001489,
-   "mean": 2.003
   },
   "en-US-photo-header": {
    "heightDifference": 0,
@@ -68,11 +53,6 @@
    "strong": 7.4e-05,
    "mean": 1.648
   },
-  "en-US-old-tabs": {
-   "heightDifference": 0,
-   "strong": 0.001768,
-   "mean": 2.011
-  },
   "en-US-old-header": {
    "heightDifference": 0,
    "strong": 0.008612,
@@ -82,11 +62,6 @@
    "heightDifference": 0,
    "strong": 0.008408,
    "mean": 2.019
-  },
-  "ko-KR-dark-tabs": {
-   "heightDifference": 0,
-   "strong": 0.001037,
-   "mean": 2.474
   },
   "ko-KR-dark-header": {
    "heightDifference": 0,
@@ -103,11 +78,6 @@
    "strong": 0.001584,
    "mean": 1.68
   },
-  "ko-KR-light-tabs": {
-   "heightDifference": 0,
-   "strong": 0.001382,
-   "mean": 2.575
-  },
   "ko-KR-light-header": {
    "heightDifference": 0,
    "strong": 0.009811,
@@ -117,11 +87,6 @@
    "heightDifference": 0,
    "strong": 0.009869,
    "mean": 2.418
-  },
-  "ko-KR-photo-tabs": {
-   "heightDifference": 0,
-   "strong": 0.001382,
-   "mean": 2.575
   },
   "ko-KR-photo-header": {
    "heightDifference": 0,
@@ -137,11 +102,6 @@
    "heightDifference": 0,
    "strong": 0.000163,
    "mean": 1.666
-  },
-  "ko-KR-old-tabs": {
-   "heightDifference": 0,
-   "strong": 0.001768,
-   "mean": 2.731
   },
   "ko-KR-old-header": {
    "heightDifference": 0,

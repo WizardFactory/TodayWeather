@@ -77,17 +77,20 @@ class ShellTest {
                 val button = rule.onNodeWithTag(ShellTags.tab(item))
                 if (item == tab) button.assertIsSelected() else button.assertIsNotSelected()
                 val pixels = button.captureToImage().asAndroidBitmap()
-                // At xhdpi the 24 dp line spans 48 px, centered above the glyph.
-                val center = pixels.width / 2
-                val accent = Color.rgb(17, 109, 155)
-                assertEquals("line at top of $item when $tab is selected", item == tab, pixels.getPixel(center, 1) == accent)
-                assertNotEquals(accent, pixels.getPixel(center - 26, 1))
-                assertNotEquals(accent, pixels.getPixel(center + 26, 1))
-                fun containsAccent(rows: IntRange) = rows.any { y ->
-                    (0 until pixels.width).any { x -> pixels.getPixel(x, y) == accent }
+                // #3259: the selected tab is a pill filled with the accent (its left edge at mid-height lies inside it, clear
+                // of the glyph); its icon and label take the menu's surface color, the others keep the tab text color.
+                val colors = ShellColors.of(Theme.LIGHT, item)
+                val accent = colors.tabSelected.toArgb()
+                val surface = colors.tabBar.toArgb()
+                assertEquals("pill under $item when $tab is selected", item == tab, pixels.getPixel(4, pixels.height / 2) == accent)
+                assertTrue("at least 48 × 48 dp", pixels.width >= 96 && pixels.height >= 96)
+                fun rowsWith(color: Int, rows: IntRange) = rows.any { y -> (8 until pixels.width - 8).any { x -> pixels.getPixel(x, y) == color } }
+                // At xhdpi the 24 dp glyph line spans rows 8–56 under the 4 dp padding, the label the rows below.
+                assertEquals("accent on $item", item == tab, rowsWith(accent, 0 until pixels.height))
+                if (item == tab) {
+                    assertTrue("icon in the surface color on the pill", rowsWith(surface, 8 until 56))
+                    assertTrue("label in the surface color on the pill", rowsWith(surface, 56 until pixels.height - 8))
                 }
-                assertEquals("icon tint on $item", item == tab, containsAccent(5 until 64))
-                assertEquals("label tint on $item", item == tab, containsAccent(64 until pixels.height))
                 rule.onNode(hasText(glyph) and hasAnyAncestor(hasTestTag(ShellTags.tab(item))), useUnmergedTree = true).assertExists()
             }
             // The previous tab handler read wall time and ignored repeats within 700 ms.
@@ -106,6 +109,12 @@ class ShellTest {
                 val colors = ShellColors.of(theme, tab)
                 assertTrue("$theme $tab label contrast", ColorUtils.calculateContrast(
                     colors.tabSelected.toArgb(), colors.tabBar.toArgb()) >= 4.5)
+                // #3259 BA-8, CODEX-3266-11: the selected label (the surface color) on its pill is text, at least 4.5:1;
+                // the pill against the menu's surface is a non-text indicator, at least 3:1 (WCAG 1.4.11).
+                assertTrue("$theme $tab label contrast on the pill", ColorUtils.calculateContrast(
+                    colors.tabSelectedInk.toArgb(), colors.tabIndicator.toArgb()) >= 4.5)
+                assertTrue("$theme $tab pill contrast against the menu", ColorUtils.calculateContrast(
+                    colors.tabIndicator.toArgb(), colors.tabBar.toArgb()) >= 3.0)
             }
         }
     }
