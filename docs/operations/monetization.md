@@ -366,8 +366,11 @@ when the anchored banner has loaded while the policy applies, which happens duri
 builds preload the banner. Native Android builds with #3259 request the banner only into its reserved strip after the
 delay, so the event is logged once the delay has ended and that load has succeeded. A user who leaves before the delay
 ends (30 s in the `delay30` variant), or whose banner gets no fill, is not activated in those builds, while the same user
-is activated in the `baseline` (0 s) variant as soon as a banner loads. Compare variants within one build range, or use
-assignment rather than activation for builds with #3259; do not pool activation counts across the two definitions. The
+is activated in the `baseline` (0 s) variant as soon as a banner loads. Evaluate the delay within one build range and with every
+assigned user of that range as the denominator (revenue and retention per assigned user, whether or not the user was
+activated): even within builds with #3259 a user who leaves after 10 s can be activated in `baseline` (0 s) and not in
+`delay30`, so comparing activated users only biases the result. Do not pool activation counts across the two
+definitions. The
 JSON file is unchanged (`client/` stays as released).
 
 Official sources: [Analytics collection settings](https://firebase.google.com/docs/analytics/configure-data-collection),
