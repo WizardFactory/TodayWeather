@@ -81,7 +81,7 @@ This switch and its rollback apply only to builds that have both formats: Androi
 
 - `tw_app_banner_enabled=false` (or removing its conditional `true`) leaves only App Open, which is off by default (`tw_app_open_enabled`). With both off these builds show no ad.
 - To roll back App Open, publish `tw_app_open_enabled=false` (or lower `tw_app_open_chance` / `tw_app_open_daily_cap`); the banner keeps its own switch.
-- To stop every format in every build, publish `tw_banner_enabled=false` (Emergency hide below).
+- To stop every format in these builds (Android 2.2.0, 202000, and later), publish `tw_banner_enabled=false` (Emergency hide below). Older iOS builds before #3216 apply it to no format; their native card and interstitial follow `tw_native_enabled` and `tw_interstitial_enabled`.
 - Serving them in-content ads again takes a new release; there is no remote switch for it. Keep the condition that serves `tw_app_banner_enabled=true` to these builds while they are installed.
 
 Rollback: end the experiment and restore `true`/`0`; restart/fetch on the client.
