@@ -10,11 +10,14 @@ import kotlinx.coroutines.launch
 import net.wizardfactory.todayweather.analytics.RemoteBannerConfig
 import net.wizardfactory.todayweather.core.domain.ads.BannerGate
 import net.wizardfactory.todayweather.core.domain.ads.BannerInputs
-import net.wizardfactory.todayweather.core.domain.shell.BannerLoads
+import net.wizardfactory.todayweather.core.domain.shell.BannerDecision
 
 /** One banner of the current activity (the AdMob plugin's banner view). */
 interface BannerAdapter {
-    /** Loads a banner [widthDp] wide without showing it: [onLoaded] or [onFailed], once, unless [destroy] runs first. */
+    /**
+     * Loads a banner [widthDp] wide without showing it: [onLoaded] or [onFailed], once, unless [destroy] runs first. Either
+     * may come inside this call or later.
+     */
     fun create(widthDp: Int, onLoaded: () -> Unit, onFailed: () -> Unit)
 
     fun destroy()
@@ -22,19 +25,21 @@ interface BannerAdapter {
 
 /**
  * The anchored banner of an app open (TwAds with the emi adapter, wired back by #3211), in the strip the shell reserves
- * for it below the menu (#3259, specs/issue-3246.md BA-1 to BA-12). It is eligible while the Ads SDK has started and
- * consent permits requests ([setPermitted]; [onSdkReady] is the first permit), the Remote Config policy is final, and
- * both `tw_banner_enabled` (every format) and `tw_app_banner_enabled` (this format) are on. It [wanted]s its strip once
- * [BannerGate] allows it (after `tw_banner_delay_seconds`), no page hides it ([setShowAds]), no full-screen ad covers the
- * app (App Open's hold, [holdForFullScreen], or a forecast interstitial, [setInterstitialShowing]) and its load has not
- * failed at the slot's width; the shell reserves the strip at a stable transition and reports it with [place].
- * [BannerLoads] decides the requests: only into a reserved strip the banner wants, at that strip's width, 5 s apart, a
- * waiting request dropped when the strip goes, no retry at a width whose load failed, a new width requesting again
- * (BA-3, BA-4, BA-7, BA-9). The banner [shown]s only in a reserved strip of its width that nothing covers (BA-6); a fill
- * or a failure never reserves or releases a strip itself (BA-5). When it stops being eligible the banner is hidden and
- * destroyed, and a later eligibility loads a new one. The banner belongs to the activity ([attach]), so a configuration
- * change destroys it and loads a new one at the new width. `ad_lifecycle` show and hide and the one
- * `ad_policy_exposure` go to [track].
+ * for it below the menu (#3259, specs/issue-3246.md BA-1 to BA-12). It holds the banner's inputs and executes what
+ * [BannerDecision] decides from all of them, evaluated on every change (plans/issue-3246.md "Banner decision"):
+ * - eligible: the Ads SDK has started and consent permits requests ([setPermitted]; [onSdkReady] is the first permit),
+ *   the Remote Config policy is final, and both `tw_banner_enabled` (every format) and `tw_app_banner_enabled` (this
+ *   format) are on;
+ * - wanted: [BannerGate] allows it (after `tw_banner_delay_seconds`), no page hides it ([setShowAds]) and no full-screen
+ *   ad covers the app (App Open's hold, [holdForFullScreen], or a forecast interstitial, [setInterstitialShowing]);
+ * - the shell's strip ([place]): the reserved width, whether the window has a slot of that width now, and whether
+ *   something covers it (BA-6);
+ * - the no-fill widths of this activity, the load (none, loading or loaded at a width) and the 5 s spacing.
+ * It hides the shown banner before every request, so an answer inside the adapter's call decides the visibility; the
+ * adapter's answers come back as inputs. [wanted] tells the shell whether to reserve a strip of the slot's width (BA-3,
+ * BA-7); [shown] whether the banner shows in it. The banner belongs to the activity ([attach]), so a configuration change
+ * destroys it and loads a new one at the new width. `ad_lifecycle` show and hide and the one `ad_policy_exposure` go to
+ * [track].
  */
 class TwAds(
     private val scope: CoroutineScope,
@@ -49,13 +54,13 @@ class TwAds(
     private var exposed = false
     private var showAds: Boolean? = null
     private var permitted = false
-    private val loads = BannerLoads(SPACING_MS)
+    private var adapter: BannerAdapter? = null
     /** Answers of an earlier request or adapter count for nothing. */
     private var revision = 0
-    private var adapter: BannerAdapter? = null
-    /** The adapter holds a requested banner (loading or loaded) that [drop] destroys. */
-    private var hasBanner = false
-    private var pendingLoad: Job? = null
+    private var load: BannerDecision.Load = BannerDecision.Load.None
+    private val noFillWidths = mutableSetOf<Int>()
+    private var lastRequestAt: Long? = null
+    private var waitTimer: Job? = null
     private var delayTimer: Job? = null
     /** Hidden for a full-screen App Open ad until the next interaction ([holdForFullScreen]). */
     private var held = false
@@ -76,7 +81,7 @@ class TwAds(
 
     init {
         config.load()
-        scope.launch { config.policy.collect { update() } }
+        scope.launch { config.policy.collect { evaluate() } }
     }
 
     /** The Ads SDK started and consent allows requests (`onAdapterReady`). */
@@ -93,12 +98,7 @@ class TwAds(
         }
         if (permitted == allowed) return
         permitted = allowed
-        update()
-    }
-
-    private fun eligible(): Boolean {
-        val state = config.policy.value
-        return enableAds == true && permitted && state.ready && state.policy.enabled && state.appBannerEnabled
+        evaluate()
     }
 
     /**
@@ -111,23 +111,22 @@ class TwAds(
         slotWidth = slotWidthDp
         reservedWidth = reservedWidthDp
         this.covered = covered
-        update()
+        evaluate()
     }
 
     /** The banner of a new activity, or null when the activity is gone; the old banner is destroyed. The new layout reports its own strip. */
     fun attach(banner: BannerAdapter?) {
         if (banner === adapter) return
         revision++
-        pendingLoad?.cancel()
-        pendingLoad = null
+        waitTimer?.cancel()
         adapter?.destroy()
         adapter = banner
-        hasBanner = false
-        loads.reset()
+        load = BannerDecision.Load.None
+        noFillWidths.clear()
         slotWidth = null
         reservedWidth = null
         covered = false
-        update()
+        evaluate()
     }
 
     /** The activity of [banner] is gone. */
@@ -139,7 +138,7 @@ class TwAds(
     fun setShowAds(show: Boolean) {
         requestShow = show
         if (!ready || (enableAds == false && show)) return
-        update()
+        evaluate()
     }
 
     /**
@@ -149,14 +148,14 @@ class TwAds(
     fun holdForFullScreen() {
         if (held) return
         held = true
-        update()
+        evaluate()
     }
 
     /** The next deliberate weather interaction (a tap, a scroll, a tab switch) after a hold shows the banner again. */
     fun releaseFullScreenHold() {
         if (!held) return
         held = false
-        update()
+        evaluate()
     }
 
     /**
@@ -166,7 +165,12 @@ class TwAds(
     fun setInterstitialShowing(showing: Boolean) {
         if (interstitial == showing) return
         interstitial = showing
-        update()
+        evaluate()
+    }
+
+    private fun eligible(): Boolean {
+        val state = config.policy.value
+        return adapter != null && enableAds == true && permitted && state.ready && state.policy.enabled && state.appBannerEnabled
     }
 
     /** [BannerGate]'s decision now, or as it would be with a loaded banner ([loaded]). */
@@ -176,107 +180,91 @@ class TwAds(
         BannerGate.decide(BannerInputs(ready, enableAds, requestShow, loaded, bannerPolicy, policy.ready, clock() - sessionStart))
     }
 
-    /** The gate allows the banner now apart from its load (the delay over, no page hiding it) and nothing covers the app. */
-    private fun allowed() = gate(loaded = true)?.show == true && eligible() && !held && !interstitial
-
-    /** Requests, waits or discards as [BannerLoads] decides for the reserved strip, then the visibility. */
-    private fun update() {
-        val reserved = usableStrip().takeIf { adapter != null && allowed() }
-        when (val action = loads.next(reserved, eligible() && adapter != null, clock())) {
-            BannerLoads.Action.None -> {}
-            is BannerLoads.Action.Request -> {
-                request(action.widthDp)
-                // As `onAdapterReady`: the load's answer decides the visibility; the old banner shows no more (BA-3).
-                wantedFlow.value = allowed() && loads.wantsStrip(slotWidth)
-                if (showAds == true) setShown(false)
-                return
-            }
-            is BannerLoads.Action.Wait -> {
-                drop()
-                pendingLoad = scope.launch {
-                    delay(action.ms)
-                    pendingLoad = null
-                    update()
+    /** Every input together, then the one decision, executed. */
+    private fun evaluate() {
+        val now = clock()
+        val gate = gate(loaded = load is BannerDecision.Load.Loaded)
+        // The delay: decide again when it ends (the gate's recheck).
+        delayTimer?.cancel()
+        delayTimer = gate?.recheckInMs?.let { wait -> scope.launch { delay(wait); evaluate() } }
+        if (gate?.eligible == true && !exposed) {
+            exposed = true
+            track("ad_policy_exposure", mapOf("delay_seconds" to config.policy.value.policy.delaySeconds))
+        }
+        val wanted = gate(loaded = true)?.show == true && !held && !interstitial
+        wantedFlow.value = BannerDecision.wantsStrip(eligible() && wanted, slotWidth, noFillWidths)
+        val action = BannerDecision.decide(BannerDecision.Inputs(
+            reservedWidthDp = reservedWidth,
+            slotMatches = reservedWidth != null && reservedWidth == slotWidth,
+            eligible = eligible(),
+            wanted = wanted,
+            covered = covered,
+            noFillWidths = noFillWidths.toSet(),
+            load = load,
+            requestNotBefore = lastRequestAt?.let { it + SPACING_MS },
+            now = now,
+        ))
+        if (action !is BannerDecision.Action.Wait) {
+            waitTimer?.cancel()
+            waitTimer = null
+        }
+        when (action) {
+            is BannerDecision.Action.Show -> setShown(true)
+            BannerDecision.Action.Hide -> if (gate != null) setShown(false)
+            is BannerDecision.Action.Wait -> {
+                if (gate != null) setShown(false)
+                waitTimer?.cancel()
+                waitTimer = scope.launch {
+                    delay(action.at - now)
+                    waitTimer = null
+                    evaluate()
                 }
             }
-            BannerLoads.Action.Cancel -> {
-                pendingLoad?.cancel()
-                pendingLoad = null
+            BannerDecision.Action.Discard -> {
+                if (gate != null) setShown(false)
+                revision++
+                if (load != BannerDecision.Load.None) adapter?.destroy()
+                load = BannerDecision.Load.None
+                noFillWidths.clear()
             }
-            BannerLoads.Action.Discard -> drop()
+            is BannerDecision.Action.Request -> request(action.widthDp, now)
         }
-        applyVisibility()
     }
 
-    /** Destroys the banner and any waiting request; their answers count for nothing. */
-    private fun drop() {
-        revision++
-        pendingLoad?.cancel()
-        pendingLoad = null
-        if (hasBanner) adapter?.destroy()
-        hasBanner = false
-    }
-
-    /** `createBannerView` at [width] into the reserved strip. */
-    private fun request(width: Int) {
+    /** Hides the shown banner, then `createBannerView` at [width]; the adapter's answer comes back as an input. */
+    private fun request(width: Int, now: Long) {
         val banner = adapter ?: return
-        drop()
-        val run = revision
-        hasBanner = true
+        // Before the call: an answer inside it decides the visibility (CODEX-3266-21).
+        if (showAds == true) setShown(false)
+        val run = ++revision
+        if (load != BannerDecision.Load.None) banner.destroy()
+        load = BannerDecision.Load.Loading(width)
+        lastRequestAt = now
         banner.create(
             width,
             onLoaded = {
                 if (run == revision) {
-                    loads.loaded(width)
-                    applyVisibility()
+                    load = BannerDecision.Load.Loaded(width)
+                    evaluate()
                 }
             },
             onFailed = {
                 if (run == revision) {
-                    loads.failed(width)
-                    applyVisibility()
+                    load = BannerDecision.Load.None
+                    noFillWidths += width
+                    evaluate()
                 }
             },
         )
     }
 
-    /** `applyVisibility`, with the strip: what is wanted, and what shows inside the reserved strip. */
-    private fun applyVisibility() {
-        delayTimer?.cancel()
-        delayTimer = null
-        val policy = config.policy.value
-        val loadedHere = usableStrip()?.let { loads.state == BannerLoads.State.Loaded(it) } == true
-        val loadedAny = loads.state is BannerLoads.State.Loaded
-        val decision = gate(loaded = loadedAny)
-        wantedFlow.value = allowed() && loads.wantsStrip(slotWidth)
-        if (decision == null) return
-        decision.recheckInMs?.let { wait ->
-            // The delay ends: the strip is wanted, and its reservation brings the request.
-            delayTimer = scope.launch {
-                delay(wait)
-                update()
-            }
-        }
-        if (decision.eligible && !exposed) {
-            exposed = true
-            track("ad_policy_exposure", mapOf("delay_seconds" to policy.policy.delaySeconds))
-        }
-        val show = decision.show && loadedHere && !held && !interstitial && !covered
-        if (showAds != show) setShown(show)
-    }
-
+    /** Tracks `ad_lifecycle` show and hide on a change (the first evaluation's hide too, as the plugin's first). */
     private fun setShown(show: Boolean) {
+        if (showAds == show) return
         showAds = show
         shownFlow.value = show
         track("ad_lifecycle", mapOf("action" to if (show) "show" else "hide", "ad_format" to "banner"))
     }
-
-    /**
-     * The one strip requests and the display may use: the reserved strip while the window still has a slot of its width
-     * (CODEX-3266-14). During a fling BA-5 keeps a strip whose slot went (the window got too short or narrower); the
-     * menu stays, but nothing is requested into it and nothing shows in it.
-     */
-    private fun usableStrip(): Int? = reservedWidth?.takeIf { it == slotWidth }
 
     companion object {
         /** The plugin's minimum time between banner loads, kept in the adapter (`loadInterval` 0). */

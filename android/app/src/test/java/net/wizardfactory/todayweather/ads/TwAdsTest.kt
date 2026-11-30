@@ -523,9 +523,10 @@ class TwAdsTest {
         banner.load()
         ads.reserve(600)
         assertFalse(ads.shown.value, "the old width's banner does not show in the new strip")
-        assertEquals(1, banner.destroyed)
+        assertEquals(0, banner.destroyed, "kept while the request waits for the spacing")
         advanceTimeBy(5_001)
         assertEquals(listOf(WIDTH, 600), banner.widths)
+        assertEquals(1, banner.destroyed, "replaced at the request")
         banner.load()
         assertTrue(ads.shown.value)
     }
@@ -677,6 +678,92 @@ class TwAdsTest {
         ads.reserve(550)
         assertTrue(ads.shown.value, "the slot is back: the loaded banner shows")
         assertEquals(1, banner.created.size)
+    }
+
+    /** CODEX-3266-19: a width that got a no-fill is not requested again when the window returns to it from another width. */
+    @Test
+    fun BA_4_aNoFillWidthIsNotRequestedAgainAfterAnotherWidthLoaded() = runTest {
+        val ads = ads()
+        val banner = Banner()
+        ads.attach(banner)
+        ads.reserve()
+        ads.onSdkReady()
+        banner.fail()
+        ads.reserve(600)
+        advanceTimeBy(5_001)
+        assertEquals(listOf(WIDTH, 600), banner.widths)
+        banner.load()
+        assertTrue(ads.shown.value)
+        advanceTimeBy(6_000)
+        ads.reserve(WIDTH)
+        assertEquals(listOf(WIDTH, 600), banner.widths, "the no-fill width is not requested again")
+        assertFalse(ads.shown.value)
+        assertFalse(ads.wanted.value)
+        assertEquals(0, banner.destroyed, "the valid 600 dp banner is kept for its width")
+        ads.reserve(600)
+        assertTrue(ads.shown.value, "back to its width, it shows again")
+    }
+
+    /** CODEX-3266-20: a request waiting for the spacing does not run while the strip is covered; it runs once uncovered. */
+    @Test
+    fun BA_6_aRequestWaitingWhileCoveredDoesNotRun() = runTest {
+        val ads = ads()
+        val banner = Banner()
+        ads.attach(banner)
+        ads.reserve()
+        ads.onSdkReady()
+        banner.load()
+        ads.reserve(700)
+        ads.place(700, 700, covered = true)
+        advanceTimeBy(10_000)
+        assertEquals(listOf(WIDTH), banner.widths, "no request under a dialog, the keyboard or the menu")
+        ads.reserve(700)
+        assertEquals(listOf(WIDTH, 700), banner.widths)
+    }
+
+    /** CODEX-3266-21: an adapter answering inside create() decides the visibility; nothing overwrites it afterwards. */
+    @Test
+    fun BA_3_aSynchronousLoadShowsTheNewBanner() = runTest {
+        val ads = ads()
+        val widths = mutableListOf<Int>()
+        val banner = object : BannerAdapter {
+            override fun create(widthDp: Int, onLoaded: () -> Unit, onFailed: () -> Unit) {
+                widths += widthDp
+                onLoaded()
+            }
+            override fun destroy() {}
+        }
+        ads.attach(banner)
+        ads.reserve()
+        ads.onSdkReady()
+        assertTrue(ads.shown.value)
+        advanceTimeBy(6_000)
+        ads.reserve(900)
+        assertEquals(listOf(WIDTH, 900), widths)
+        assertTrue(ads.shown.value, "the new banner loaded inside create() and shows")
+        assertEquals(listOf("ad_policy_exposure 0", "show", "hide", "show"), events)
+    }
+
+    /** The executor with an adapter that fails inside create(): the width is remembered, nothing loops or shows. */
+    @Test
+    fun BA_4_aSynchronousNoFillGivesUpTheStripOnce() = runTest {
+        val ads = ads()
+        val widths = mutableListOf<Int>()
+        val banner = object : BannerAdapter {
+            override fun create(widthDp: Int, onLoaded: () -> Unit, onFailed: () -> Unit) {
+                widths += widthDp
+                onFailed()
+            }
+            override fun destroy() {}
+        }
+        ads.attach(banner)
+        ads.reserve()
+        ads.onSdkReady()
+        advanceTimeBy(60_000)
+        ads.reserve()
+        assertEquals(listOf(WIDTH), widths)
+        assertFalse(ads.shown.value)
+        assertFalse(ads.wanted.value)
     }
 
     private companion object {
