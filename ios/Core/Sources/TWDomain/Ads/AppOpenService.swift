@@ -77,6 +77,8 @@ public final class AppOpenService {
     /// Presentation ends not yet delivered, per token: whether each failed. The token's presenter left the foreground
     /// before its presentation ended; it hears the end once when a presenter with that token registers.
     private var undeliveredEnds: [String: Bool] = [:]
+    /// The hand-off operation of a click on the presented App Open ad.
+    private var clickThrough: UUID?
 
     /// `scheduler` runs the evaluation `routeSettleMs` after an activation (the app: `MainClock`). `otherFullScreen`:
     /// another full-screen ad (the forecast interstitial) is presented. `setupDone`: first-use setup has finished (the
@@ -103,7 +105,10 @@ public final class AppOpenService {
         ads.onPresenting = { [weak self] in self?.presentationStarted() }
         ads.onEnded = { [weak self] failed in self?.presentationEnded(failed: failed) }
         // E-10: the return from the advertiser is no entry (an app-level hand-off operation).
-        ads.onClickedThrough = { [weak self] in self?.entries.begin(.open) }
+        ads.onClickedThrough = { [weak self] in
+            guard let self else { return }
+            self.clickThrough = self.entries.begin(.open)
+        }
     }
 
     /// The registered presenters' tokens, in activation order.
@@ -243,6 +248,12 @@ public final class AppOpenService {
 
     private func presentationEnded(failed: Bool) {
         onEnded(failed)
+        // A click-through that showed inside the ad (no background since) ends with it (CODEX-3267-25); one that left the
+        // app is in the background's snapshot already.
+        if let click = clickThrough {
+            clickThrough = nil
+            entries.ended(click)
+        }
         guard let token = presentedToken else { return }
         presentedToken = nil
         if let presenter = presenters.first(where: { $0.token == token }) {

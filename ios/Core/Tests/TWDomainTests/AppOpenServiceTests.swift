@@ -51,7 +51,7 @@ struct AppOpenServiceTests {
             starts.forEach { $0() }
         }
 
-        init(unitUsable: Bool = true, entries: AppOpenEntries = AppOpenEntries(clock: { 0 }), clock: VirtualClock = VirtualClock()) {
+        init(unitUsable: Bool = true, entries: AppOpenEntries = AppOpenEntries(), clock: VirtualClock = VirtualClock()) {
             self.entries = entries
             self.clock = clock
             var me: Fixture?
@@ -375,7 +375,8 @@ struct AppOpenServiceTests {
         #expect(!f.service.presenting)
     }
 
-    @Test("E-10: a click-through from App Open marks the return") func e10() {
+    @Test("E-10, CODEX-3267-25: a click that showed inside the ad ends with the presentation; the next return is ordinary")
+    func clickInsideTheAd() {
         let f = Fixture()
         let s = Scene("s")
         f.open(cap: "5")
@@ -388,7 +389,28 @@ struct AppOpenServiceTests {
         f.background(s)
         f.service.activated(s)
         f.turn()
+        #expect(s.shown.count == 2, "no background since the click: an ordinary return")
+    }
+
+    @Test("E-10: a click-through from App Open marks the return") func e10() {
+        let f = Fixture()
+        let s = Scene("s")
+        f.open(cap: "5")
+        f.service.activated(s)
+        f.turn()
+        f.load()
+        s.shown[0].clicked()
+        // The click leaves the app for the advertiser while the ad is presented; the user returns.
+        f.background(s)
+        f.service.activated(s)
+        f.turn()
         #expect(s.shown.count == 1, "the return from the advertiser is no entry")
+        s.shown[0].dismissed()
+        f.load()
+        f.background(s)
+        f.service.activated(s)
+        f.turn()
+        #expect(s.shown.count == 2, "the click's operation was spent by that return")
     }
 
     @Test("RC-11: the next opportunity reads the chance activated in the running process") func rc11() {
@@ -517,7 +539,7 @@ struct AppOpenServiceTests {
     @Test("E-9, CODEX-3267-8, -22: a hand-off started while one scene was active makes any scene's return a hand-off, also after the process ended")
     func handoffIsAppLevel() {
         let mark = AppOpenEntriesTests.Mark()
-        let entries = AppOpenEntries(clock: { 0 }, loadMark: { mark.value }, saveMark: { mark.save($0) })
+        let entries = AppOpenEntries(loadMark: { mark.value }, saveMark: { mark.save($0) })
         let first = Fixture(entries: entries)
         let a = Scene("A"), b = Scene("B")
         first.service.activated(a)
@@ -528,7 +550,7 @@ struct AppOpenServiceTests {
         first.service.appEnteredBackground()
         #expect(mark.value != nil)
         // iOS ends the process; scene B is the one restored.
-        let second = Fixture(entries: AppOpenEntries(clock: { 0 }, loadMark: { mark.value }, saveMark: { mark.save($0) }))
+        let second = Fixture(entries: AppOpenEntries(loadMark: { mark.value }, saveMark: { mark.save($0) }))
         second.open()
         second.load()
         second.service.activated(Scene("B"))

@@ -12,18 +12,20 @@ import Foundation
 /// a route that arrives within its settle period after the activation skip the entry (`AppOpenService.routeSettleMs`).
 ///
 /// Hand-off returns are app-level (E-9, E-10; plan "Hand-off returns are app-level"). Each hand-off the app starts is an
-/// operation of its own (`begin`): a system open (settings, the store, the browser, mail; also when it starts after an
-/// asynchronous step), an ad click-through, or a sheet or form that can hand off while it shows (the share sheet, the
-/// privacy form). An open reports its outcome (`launched`, `failed`); a sheet or form reports its close (`ended`). No
-/// operation belongs to a scene, and no scene activation clears one.
+/// operation of its own (`begin`), never a scene's:
+/// - `.open`: a real switch to another app (`UIApplication.open` for settings, the store, the browser, mail, also after
+///   an asynchronous step; an ad click-through that leaves the app). It reports `launched` or `failed` when the system
+///   answers; it may also `end` when it turned out to show inside the app.
+/// - `.sheet`: something shown inside the app that can hand off while it shows (the share sheet, the privacy form, an
+///   ad's in-app store or browser overlay). It `end`s when it is dismissed.
 ///
-/// When the app enters the background it snapshots the operations still alive (a sheet or form open now; an open or
-/// click-through not failed and started or reported launched within `handoffLeaveMs`) and persists the snapshot. The
-/// next entry, from any scene, is a hand-off return while the snapshot holds an operation that has not reported
-/// failure; a failure marks only its own operation, whenever it arrives, also after the background. The entry consumes
-/// the snapshot, and the process's first entry consumes a snapshot the previous process persisted (iOS ends the app in
-/// the background when a privacy setting changes). A sheet or form that closes before the app went to the background
-/// is dropped. Erring this way skips at most one opportunity.
+/// When the app enters the background it snapshots every operation alive then (any sheet still showing; any open not
+/// failed and not ended, however long ago it started) and persists the snapshot, merged with a snapshot an earlier
+/// process persisted and no entry has consumed yet (CODEX-3267-26). The next entry, from any scene and also in a new
+/// process, is a hand-off return while the snapshot holds an operation that has not reported failure; a failure marks
+/// only its own operation, whenever it arrives, also after the background; a late `launched` changes nothing
+/// (CODEX-3267-25). The entry consumes the snapshot. No scene activation clears an operation; an operation that ends
+/// before the app went to the background is dropped. Erring this way skips at most one opportunity.
 @MainActor
 public final class AppOpenEntries {
     /// One entry. `cold`: the process's first foreground entry, the cold launch (E-1); every later one is a return (E-2).
@@ -41,49 +43,41 @@ public final class AppOpenEntries {
 
     /// What a hand-off operation is.
     public enum HandoffKind: Sendable {
-        /// A system open or an ad click-through: it leaves the app at once, or not at all.
+        /// A real switch to another app.
         case open
-        /// A sheet or form of the app: it can hand off at any time while it shows.
+        /// Something shown inside the app that can hand off while it shows.
         case sheet
     }
 
-    /// An open that has not left the app this long after it started (or reported launched) left nothing.
-    public static let handoffLeaveMs: Int64 = 5000
-
     private struct Operation {
         let kind: HandoffKind
-        var at: Int64
         var failed = false
     }
 
-    private let clock: () -> Int64
     private let loadMark: () -> String?
     private let saveMark: (String?) -> Void
     private var inForeground = false
     private var firstEntry = true
+    private var previousLoaded = false
     private var route = EntryRoute.launcher
-    /// Operations started since the last background (and sheets still open).
+    /// Operations started since the last background (and sheets still showing).
     private var live: [UUID: Operation] = [:]
-    /// The operations alive when the app last went to the background, until an entry consumes them: whether each failed.
+    /// The operations alive when the app went to the background, until an entry consumes them: whether each failed.
     private var snapshot: [UUID: Bool] = [:]
 
     /// `loadMark` and `saveMark` keep the snapshot across the end of the process.
-    public init(clock: @escaping () -> Int64, loadMark: @escaping () -> String? = { nil },
-                saveMark: @escaping (String?) -> Void = { _ in }) {
-        self.clock = clock
+    public init(loadMark: @escaping () -> String? = { nil }, saveMark: @escaping (String?) -> Void = { _ in }) {
         self.loadMark = loadMark
         self.saveMark = saveMark
     }
 
-    /// Every scene is in the background: the operations alive now become the snapshot, persisted.
+    /// Every scene is in the background: the operations alive now join the snapshot, persisted.
     public func appEnteredBackground() {
+        loadPrevious()
         inForeground = false
         route = .launcher
-        let now = clock()
-        for (id, operation) in live where !operation.failed {
-            if operation.kind == .sheet || now - operation.at <= Self.handoffLeaveMs { snapshot[id] = false }
-        }
-        // Opens are spent by the background; sheets still open keep counting.
+        for (id, operation) in live where !operation.failed { snapshot[id] = false }
+        // Opens are spent by the background; sheets still showing keep counting.
         live = live.filter { $0.value.kind == .sheet && !$0.value.failed }
         persist()
     }
@@ -98,14 +92,11 @@ public final class AppOpenEntries {
     /// A scene became foreground-active: the entry, once per transition, or nil. It never clears an operation.
     public func activated() -> Entry? {
         guard !inForeground else { return nil }
+        loadPrevious()
         inForeground = true
         let cold = firstEntry
-        var handoff = snapshot.values.contains(false)
-        if firstEntry {
-            firstEntry = false
-            // The previous process's snapshot: its operations could no longer report a failure.
-            if let previous = loadMark(), !previous.isEmpty { handoff = true }
-        }
+        firstEntry = false
+        let handoff = snapshot.values.contains(false)
         snapshot = [:]
         persist()
         return Entry(handoff: handoff, cold: cold, route: route)
@@ -115,14 +106,12 @@ public final class AppOpenEntries {
     @discardableResult
     public func begin(_ kind: HandoffKind) -> UUID {
         let id = UUID()
-        live[id] = Operation(kind: kind, at: clock())
+        live[id] = Operation(kind: kind)
         return id
     }
 
-    /// The system reports that the open `id` launched.
-    public func launched(_ id: UUID) {
-        live[id]?.at = clock()
-    }
+    /// The system reports that the open `id` launched: it stays an operation until the background, however late.
+    public func launched(_ id: UUID) {}
 
     /// The open `id` failed: it never makes a hand-off return, whenever this arrives (CODEX-3267-23).
     public func failed(_ id: UUID) {
@@ -133,10 +122,20 @@ public final class AppOpenEntries {
         }
     }
 
-    /// The sheet or form `id` closed. Closed before the app went to the background (cancelled, completed in the app,
-    /// never shown), it is dropped (E-2); one that was open at a background stays in that snapshot.
+    /// The operation `id` ended inside the app: a sheet dismissed (cancelled, completed in the app, never shown) or an
+    /// open that showed inside the app. Ended before the app went to the background, it is dropped (E-2); one alive at a
+    /// background stays in that snapshot.
     public func ended(_ id: UUID) {
         live[id] = nil
+    }
+
+    /// The snapshot a process persisted before it ended, once, before this process's first background or entry: its
+    /// operations can no longer report a failure.
+    private func loadPrevious() {
+        guard !previousLoaded else { return }
+        previousLoaded = true
+        guard let stored = loadMark(), !stored.isEmpty else { return }
+        for text in stored.split(separator: ",") { snapshot[UUID(uuidString: String(text)) ?? UUID()] = false }
     }
 
     /// The persisted snapshot: the operations that have not failed, or nil.

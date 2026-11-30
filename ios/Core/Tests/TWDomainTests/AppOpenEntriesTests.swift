@@ -14,14 +14,11 @@ struct AppOpenEntriesTests {
     }
 
     @MainActor final class Fixture {
-        var now: Int64 = 0
         let mark: Mark
         let entries: AppOpenEntries
         init(mark: Mark = Mark()) {
             self.mark = mark
-            var clock: () -> Int64 = { 0 }
-            entries = AppOpenEntries(clock: { clock() }, loadMark: { mark.value }, saveMark: { mark.save($0) })
-            clock = { [unowned self] in now }
+            entries = AppOpenEntries(loadMark: { mark.value }, saveMark: { mark.save($0) })
         }
 
         /// The app goes to the background, then a scene returns.
@@ -91,7 +88,6 @@ struct AppOpenEntriesTests {
         _ = f.entries.activated()
         // The feedback mail waits for WebKit's answer; meanwhile another scene is activated and used.
         _ = f.entries.activated()
-        f.now = 3000
         let mail = f.entries.begin(.open)
         _ = f.entries.activated()
         f.entries.launched(mail)
@@ -144,23 +140,50 @@ struct AppOpenEntriesTests {
         #expect(third.entries.activated()?.handoff == false, "consumed once")
     }
 
-    @Test("E-2: an open that failed before the background, or never left within its window, leaves nothing") func e2Opens() {
+    @Test("E-2: an open that failed before the background, or ended inside the app, leaves nothing") func e2Opens() {
         let f = Fixture()
         _ = f.entries.activated()
         let refused = f.entries.begin(.open)
         f.entries.failed(refused)
         #expect(f.leaveAndReturn()?.handoff == false)
-        f.entries.begin(.open)
-        f.now += AppOpenEntries.handoffLeaveMs + 1
-        #expect(f.leaveAndReturn()?.handoff == false, "an open that did not leave within its window")
+        // A click-through that showed inside the app ends when its screen is dismissed.
+        let inApp = f.entries.begin(.open)
+        f.entries.ended(inApp)
+        #expect(f.leaveAndReturn()?.handoff == false)
         #expect(f.mark.writes.allSatisfy { $0 == nil })
+    }
+
+    @Test("E-9, CODEX-3267-25: an open still pending at the background counts, however late; a later launched still counts")
+    func e9LateLaunch() {
+        let f = Fixture()
+        _ = f.entries.activated()
+        let open = f.entries.begin(.open)
+        // 5,001 ms pass (WebKit's answer, a slow system), then the app leaves and the system reports the launch.
+        f.entries.appEnteredBackground()
+        f.entries.launched(open)
+        #expect(f.entries.activated()?.handoff == true)
+    }
+
+    @Test("E-9, CODEX-3267-26: a background before the new process's first entry keeps the persisted snapshot")
+    func e9BackgroundBeforeFirstEntry() {
+        let mark = Mark()
+        let first = Fixture(mark: mark)
+        _ = first.entries.activated()
+        first.entries.begin(.open)
+        first.entries.appEnteredBackground()
+        #expect(mark.value != nil)
+        // The new process starts in the background (a push, a background task) before the user returns.
+        let second = Fixture(mark: mark)
+        second.entries.appEnteredBackground()
+        #expect(mark.value != nil, "not overwritten by the new process's empty snapshot")
+        #expect(second.entries.activated() == .init(handoff: true, cold: true, route: .launcher))
+        #expect(mark.value == nil, "consumed by the entry")
     }
 
     @Test("E-9, E-2: a sheet or form counts while it shows; closed before the background it is dropped") func sheets() {
         let f = Fixture()
         _ = f.entries.activated()
         let sheet = f.entries.begin(.sheet)
-        f.now = 60_000
         #expect(f.leaveAndReturn()?.handoff == true, "an app chosen in the share sheet, however long it showed")
         #expect(f.leaveAndReturn()?.handoff == true, "still open at the next background")
         f.entries.ended(sheet)

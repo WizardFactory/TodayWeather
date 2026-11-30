@@ -215,7 +215,7 @@ extension HostedShellTests {
             let url = try #require(URL(string: "https://example.invalid/"))
             for (opened, handoff) in [(true, true), (false, false)] {
                 var mark: String?
-                let entries = AppOpenEntries(clock: { 0 }, loadMark: { mark }, saveMark: { mark = $0 })
+                let entries = AppOpenEntries(loadMark: { mark }, saveMark: { mark = $0 })
                 _ = entries.activated()
                 var answer: (@MainActor (Bool) -> Void)?
                 HandOff.open(url, entries: entries, system: { _, done in answer = done })

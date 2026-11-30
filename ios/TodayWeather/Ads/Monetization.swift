@@ -117,7 +117,7 @@ final class Monetization {
         let defaults = UserDefaults.standard
         let key = Self.appOpenHandoffKey
         let clock = self.clock
-        let entries = AppOpenEntries(clock: { clock.nowMs }, loadMark: { defaults.string(forKey: key) }, saveMark: { session in
+        let entries = AppOpenEntries(loadMark: { defaults.string(forKey: key) }, saveMark: { session in
             if let session { defaults.set(session, forKey: key) } else { defaults.removeObject(forKey: key) }
         })
         let service = AppOpenService(
@@ -405,7 +405,7 @@ final class Monetization {
                 let banner = AdMobBanner(unitID: unit, platform: platform, track: { name, params in analytics.track(name, params) },
                                          width: { [weak self] in self?.bannerWindowWidth },
                                          // E-10: the return from the advertiser is no App Open entry.
-                                         onClicked: { [weak self] in self?.appOpen.entries.begin(.open) })
+                                         handoffs: appOpen.entries)
                 self.banner = banner
                 adapter = banner
             }

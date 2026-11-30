@@ -87,7 +87,7 @@ extension HostedShellTests {
             let reader = AppOpenRemoteConfig()
             let service = AppOpenService(
                 request: { wanted, loaded, _ in if wanted() { loaded(ad) } }, allowance: file.allowance(),
-                entries: AppOpenEntries(clock: { 0 }),
+                entries: AppOpenEntries(),
                 config: reader, canRequestAds: { true }, unitUsable: true, today: { 20_261_130 }, clock: { 0 }, draw: { 0 },
                 track: { name, params in
                     if name == "ad_lifecycle", case .text(let action)? = params["action"] { events.append(action) }
