@@ -36,7 +36,7 @@
    "request": "SDK traffic: Places, Firebase (Messaging, Analytics, Remote Config, Crashlytics), Google Mobile Ads with UMP, and Google Play services location",
    "kind": "sdk",
    "reason": "The SDKs reach Google's endpoints themselves; the app builds no URL for them. Places runs only with a Places key, Firebase only with its configuration, Analytics only after the user's consent.",
-   "decision": "AN-06 (#2885) and AN-10, AN-14, AN-15 retain the providers through native SDKs. #3041 serves native cards and capped interstitials through the same Google Mobile Ads SDK after the consent and configuration gates; #3258 adds App Open ads behind tw_app_open_enabled through the same SDK and gates.",
+   "decision": "AN-06 (#2885) and AN-10, AN-14, AN-15 retain the providers through native SDKs. #3211 serves the anchored banner and #3258 App Open ads behind tw_app_open_enabled through the same Google Mobile Ads SDK after the consent and configuration gates; #3262 retired the native cards and capped interstitials of #3041.",
    "evidence": ["android/app/build.gradle.kts", "android/README.md"],
    "observedBy": "RequestSitesTest",
    "sites": [
@@ -46,8 +46,6 @@
     "app/src/main/java/net/wizardfactory/todayweather/ads/AdMobBanner.kt",
     "app/src/main/java/net/wizardfactory/todayweather/ads/AdsConsent.kt",
     "app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenAds.kt",
-    "app/src/main/java/net/wizardfactory/todayweather/ads/ForecastInterstitial.kt",
-    "app/src/main/java/net/wizardfactory/todayweather/ads/NativeForecastAds.kt",
     "app/src/main/java/net/wizardfactory/todayweather/analytics/Analytics.kt",
     "app/src/main/java/net/wizardfactory/todayweather/analytics/RemoteBannerConfig.kt",
     "app/src/main/java/net/wizardfactory/todayweather/location/AndroidLocationAccess.kt",

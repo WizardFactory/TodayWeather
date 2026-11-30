@@ -89,7 +89,7 @@ class TestTodayWeatherApp : TodayWeatherApp() {
     override fun deviceRegion() = TestRunner.args.getString("analyticsRegion") ?: super.deviceRegion()
 
     /**
-     * `adFormats` `banner`, `native`, `appopen` or `off` (#3211, #3258): fixed Remote Config values instead of Firebase's;
+     * `adFormats` `banner`, `appopen` or `off` (#3211, #3258): fixed Remote Config values instead of Firebase's;
      * `appOpen` `fixture` uses the `appopen` values.
      */
     override fun remoteConfigSource() = (TestRunner.args.getString("adFormats") ?: "appopen".takeIf { appOpenFixture() })
@@ -172,17 +172,21 @@ fun PushRequest.records(): List<JsonElement> = (body as kotlinx.serialization.js
 
 /**
  * Remote Config answering with fixed format switches (#3211), so a device run can show each format without changing
- * the Firebase console: `banner` (anchored banner only), `native` (native card only), `appopen` (App Open at chance 100
- * and the anchored banner, #3258), `off` (`tw_banner_enabled` false, every format off).
+ * the Firebase console: `banner` (anchored banner only), `appopen` (App Open at chance 100 and the anchored banner,
+ * #3258), `off` (`tw_banner_enabled` false, every format off). Every mode also serves the keys older builds read for
+ * their native card and interstitial, turned on (chance 100), as the published template may: this build ignores them
+ * (#3262).
  */
 class FixedRemoteConfig(mode: String) : net.wizardfactory.todayweather.analytics.RemoteConfigSource {
     private val values = mapOf(
         "tw_banner_enabled" to (mode != "off").toString(),
         "tw_banner_delay_seconds" to "0",
-        "tw_app_banner_enabled" to (mode != "native").toString(),
-        "tw_native_enabled" to (mode !in setOf("banner", "appopen")).toString(),
         // All off: every format switch stays on, so only tw_banner_enabled can stop them.
-        "tw_interstitial_enabled" to (mode == "off").toString(),
+        "tw_app_banner_enabled" to "true",
+        // Retired by #3262: older builds' native card and interstitial, on at every opportunity; never read here.
+        "tw_native_enabled" to "true",
+        "tw_interstitial_enabled" to "true",
+        "tw_interstitial_chance" to "100",
         // `appopen` (#3258): App Open on every eligible entry, with a cap no test run reaches, and the anchored banner.
         "tw_app_open_enabled" to (mode in setOf("appopen", "off")).toString(),
         "tw_app_open_chance" to "100",

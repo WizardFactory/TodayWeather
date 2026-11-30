@@ -10,10 +10,10 @@ class AllowanceCharge internal constructor(val date: Long) {
 }
 
 /**
- * The daily allowance of App Open (specs/issue-3246.md "Allowance"): the forecast interstitial's cap store
- * (`ForecastVisits`: durable charge at reservation, refund on a failure before display, charge of a later display date,
- * earlier dates skipped) generalized from one display to a cap of N charges. It keeps its own record, so it never
- * shares the interstitial's allowance (AL-13).
+ * The daily allowance of App Open (specs/issue-3246.md "Allowance"): the retired forecast interstitial's cap
+ * store (`ForecastVisits` until #3262: durable charge at reservation, refund on a failure before display, charge of a
+ * later display date, earlier dates skipped) generalized from one display to a cap of N charges. It keeps its own
+ * record, so it never shares the interstitial's allowance (AL-13).
  *
  * [load] reads the record (null: none, a fresh install); [save] writes it (null removes it) and answers whether it
  * reached the disk. [save] may change what [load] reads even when it fails, as SharedPreferences' `commit()` updates

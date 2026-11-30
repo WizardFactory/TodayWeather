@@ -54,7 +54,6 @@ import net.wizardfactory.todayweather.ui.shell.line
 @Composable
 fun rememberAirTab(state: AppState, entries: Map<String, WeatherEntry>, loading: Set<String>, theme: Theme, host: WeatherTabHost,
                    code: String?, applies: Int, onWeather: () -> Unit, onUnits: () -> Unit = {}, locating: Boolean = false,
-                   nativeAd: (@Composable () -> Unit)? = null,
                    /** The pollutant shown ([AirScope.aqiCode]) after each apply or tap: what a share from S05 sends. */
                    onShown: (String?) -> Unit = {}): TabContent {
     val metrics = rememberScreenMetrics()
@@ -130,7 +129,7 @@ fun rememberAirTab(state: AppState, entries: Map<String, WeatherEntry>, loading:
                         else -> {}
                     }
                 },
-                scrollState = scroll, nativeAd = nativeAd)
+                scrollState = scroll)
         },
         popups = { source?.let { s -> SourceDialog(s, texts) { source = null } } },
     )

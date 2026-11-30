@@ -70,8 +70,9 @@ private fun MacrobenchmarkScope.openTab(state: String) {
 
 /**
  * Closes what covers the tabs. An Ionic popup is drawn inside the activity, so the tabs stay in the hierarchy behind it:
- * its first button is tapped whenever one shows, except the weather retry dialog, which fails the run. Another activity
- * over the app (an interstitial) hides the tabs: Back.
+ * its first button is tapped whenever one shows, except the weather retry dialog, which fails the run. A tab switch
+ * shows no full-screen ad (#3262 retired the forecast interstitial); only an App Open ad, when Remote Config turns it on,
+ * can cover the app on a return from Home, as another activity that hides the tabs: Back.
  */
 private fun MacrobenchmarkScope.closeOverlays() {
     check(!device.hasObject(WEATHER_RETRY)) { "the weather did not load" }

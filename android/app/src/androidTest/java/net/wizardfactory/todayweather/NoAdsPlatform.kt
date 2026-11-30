@@ -7,7 +7,7 @@ import net.wizardfactory.todayweather.ads.ConsentFormHandle
 
 /**
  * The ads platform of an ad-free capture (`ads` `off`, #3122): UMP is never contacted and the Ads SDK never starts, so
- * no native card, banner or interstitial can load. The consent update succeeds with nothing to ask: a failed update
+ * no banner or App Open ad can load. The consent update succeeds with nothing to ask: a failed update
  * would let a debug build start the SDK without UMP (`AdsConsent.consentFailed`). It exists only in the test APK; the
  * app has no switch that turns its ads off.
  */

@@ -469,7 +469,8 @@ class AdsConsent(
     private val requestAllowed = MutableStateFlow(false)
     val allowed = requestAllowed.asStateFlow()
     private var privacyActivity: Activity? = null
-    internal val nativeAllowed: Boolean get() = privacyActivity == null && allowed.value
+    /** Consent permits requests and no privacy options form is open: the banner's gate (App Open reads its own). */
+    internal val requestsAllowed: Boolean get() = privacyActivity == null && allowed.value
     private var sdkReady = false
     private var requested = false
     private var updated = false
@@ -565,7 +566,7 @@ class AdsConsent(
      * 광고 개인정보 선택: the privacy options form where one is required; otherwise, or when it cannot show,
      * [onUnavailable] (`LOC_AD_PRIVACY_UNAVAILABLE`). A changed consent may allow the SDK to start.
      */
-    fun openPrivacyOptions(activity: Activity, onNativeEligibilityChanged: () -> Unit = {}, onUnavailable: () -> Unit) {
+    fun openPrivacyOptions(activity: Activity, onEligibilityChanged: () -> Unit = {}, onUnavailable: () -> Unit) {
         if (privacyActivity != null) return
         val required = try {
             platform.privacyOptionsRequired()
@@ -574,10 +575,11 @@ class AdsConsent(
         }
         if (!required) return onUnavailable()
 
-        // UMP can keep canRequestAds() true across a personalization change. Discard the old cards before showing it.
+        // UMP can keep canRequestAds() true across a personalization change. Hide and destroy the banner and drop App
+        // Open's ad before showing it.
         privacyActivity = activity
         onPrivacyFormChanged(true)
-        onNativeEligibilityChanged()
+        onEligibilityChanged()
         var settled = false
         fun finish(shown: Boolean) {
             if (settled || privacyActivity !== activity) return
@@ -593,7 +595,7 @@ class AdsConsent(
             }
             privacyActivity = null
             onPrivacyFormChanged(false)
-            onNativeEligibilityChanged()
+            onEligibilityChanged()
             if (!shown || !updated) {
                 Log.w(TAG, "privacy ad_choices form_unavailable")
                 onUnavailable()

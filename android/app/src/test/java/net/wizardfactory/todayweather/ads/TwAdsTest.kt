@@ -43,20 +43,13 @@ class TwAdsTest {
     }
 
     @Test
-    fun formatSwitchesApplyIndependentlyEvenWhenTheLegacyDelayIsInvalid() = runTest {
-        val values = policy("true", "invalid")
-        val source = Source(
-            values + (RemoteBannerConfig.NATIVE_ENABLED to "false"),
-            values + (RemoteBannerConfig.INTERSTITIAL_ENABLED to "invalid"),
-            fetch = null,
-        )
+    fun theBannerSwitchAppliesEvenWhenTheLegacyDelayIsInvalid() = runTest {
+        val source = Source(policy("true", "invalid", "true"), policy("true", "invalid", "false"), fetch = null)
         val config = RemoteBannerConfig(source, backgroundScope)
         config.load()
-        assertFalse(config.policy.value.nativeEnabled)
-        assertTrue(config.policy.value.interstitialEnabled)
+        assertTrue(config.policy.value.appBannerEnabled)
         source.pendingFetch!!.invoke(true)
-        assertTrue(config.policy.value.nativeEnabled)
-        assertFalse(config.policy.value.interstitialEnabled)
+        assertFalse(config.policy.value.appBannerEnabled)
         assertTrue(config.policy.value.ready)
     }
 
@@ -213,25 +206,27 @@ class TwAdsTest {
         assertFalse(ads.shown.value)
     }
 
-    /** `tw_app_banner_enabled` and `tw_native_enabled` are read independently; only "true" turns the banner on. */
+    /**
+     * Only "true" of `tw_app_banner_enabled` turns the banner on. The retired keys (#3262) change nothing: whatever
+     * `tw_native_enabled`, `tw_interstitial_enabled` and `tw_interstitial_chance` say, the state is the same.
+     */
     @Test
-    fun theBannerAndNativeSwitchesCombineIndependently() = runTest {
-        val cases = listOf(
-            Triple("true", "true", true to true),
-            Triple("true", "false", true to false),
-            Triple("false", "true", false to true),
-            Triple("false", "false", false to false),
-            Triple(null, null, false to true),
-            Triple("TRUE", "true", false to true),
-            Triple("1", "true", false to true),
+    fun onlyTheBannerSwitchSelectsTheBannerAndTheRetiredKeysChangeNothing() = runTest {
+        val retired = listOf(
+            emptyMap(),
+            mapOf("tw_native_enabled" to "true", "tw_interstitial_enabled" to "true", "tw_interstitial_chance" to "100"),
+            mapOf("tw_native_enabled" to "false", "tw_interstitial_enabled" to "false", "tw_interstitial_chance" to "0"),
+            mapOf("tw_native_enabled" to "x", "tw_interstitial_enabled" to "", "tw_interstitial_chance" to "-1"),
         )
-        for ((banner, native, expected) in cases) {
-            val values = policy("true", "0", banner) + (native?.let { mapOf(RemoteBannerConfig.NATIVE_ENABLED to it) } ?: emptyMap())
-            val config = RemoteBannerConfig(Source(values, null), backgroundScope)
-            config.load()
-            val state = config.policy.value
-            assertEquals(expected, state.appBannerEnabled to state.nativeEnabled, "banner=$banner native=$native")
-            assertTrue(state.policy.enabled, "the all-ads gate is unaffected")
+        for ((banner, expected) in listOf("true" to true, "false" to false, null to false, "TRUE" to false, "1" to false)) {
+            val states = retired.map { keys ->
+                val config = RemoteBannerConfig(Source(policy("true", "0", banner) + keys, null), backgroundScope)
+                config.load()
+                config.policy.value
+            }
+            assertEquals(expected, states.first().appBannerEnabled, "banner=$banner")
+            assertTrue(states.first().policy.enabled, "the all-ads gate is unaffected")
+            assertEquals(listOf(states.first()), states.distinct(), "banner=$banner: the retired keys change nothing")
         }
         assertEquals(RemoteBannerConfig.State(BannerPolicy.DEFAULT, ready = false).appBannerEnabled, false)
     }
@@ -624,31 +619,6 @@ class TwAdsTest {
         assertEquals(listOf(WIDTH, 600), banner.widths)
         banner.load()
         assertTrue(ads.shown.value)
-    }
-
-    /** CODEX-3266-4, BA-6: a forecast interstitial hides the banner while it shows; its close or failure brings it back. */
-    @Test
-    fun BA_6_aShownInterstitialHidesTheBannerAndItsCloseOrFailureReturnsIt() = runTest {
-        val ads = ads()
-        val banner = Banner()
-        ads.attach(banner)
-        ads.reserve()
-        ads.onSdkReady()
-        banner.load()
-        assertTrue(ads.shown.value)
-        ads.setInterstitialShowing(true)
-        assertFalse(ads.shown.value, "hidden at once")
-        assertFalse(ads.wanted.value, "the strip is released at the next stable moment")
-        ads.setInterstitialShowing(false)
-        assertTrue(ads.wanted.value, "the close needs no further touch")
-        assertTrue(ads.shown.value)
-        assertEquals(0, banner.destroyed, "kept loaded underneath")
-        ads.holdForFullScreen()
-        ads.setInterstitialShowing(true)
-        ads.setInterstitialShowing(false)
-        assertFalse(ads.wanted.value, "an App Open hold still waits for the next interaction")
-        ads.releaseFullScreenHold()
-        assertTrue(ads.wanted.value)
     }
 
     /** CODEX-3266-13: a new width more than 5 s after the last load requests at once; the old banner does not show meanwhile. */

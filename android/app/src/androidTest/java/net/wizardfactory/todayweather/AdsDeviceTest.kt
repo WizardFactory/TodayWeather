@@ -13,6 +13,12 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.assertIsSelected
+import androidx.test.runner.lifecycle.ActivityLifecycleCallback
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.compose.ui.unit.dp
@@ -44,8 +50,10 @@ import org.junit.runner.RunWith
  * The debug build's ads and analytics on an emulator (#2894 AC2), run by tools/emulator/run-ads-check.sh, which reads
  * the Analytics debug log around each run. The script passes `analyticsRegion` `DE`, an opt-in region (analytics
  * default-on, 2026-11-24), so usage analytics starts off on any emulator:
- * - `ads` `online`: the consent flow starts the Ads SDK and a Google native test ad loads below the forecast, favorites and air pages in scrollable
- *   content; usage analytics stays off (the script finds no logged event);
+ * - `ads` `online` with `adFormats` `banner`: the consent flow starts the Ads SDK, Google's anchored test banner shows
+ *   below the menu, and repeated Hourly <-> Daily switches after reading past the chart navigate at once with no native
+ *   card and no interstitial (#3262; the script also finds no native or interstitial request in the SDK's log); usage
+ *   analytics stays off (the script finds no logged event);
  * - `ads` `optin`, offline: 이용 통계, 동의, then two tabs, so the log shows events and the check above cannot pass
  *   vacuously (nothing is uploaded; the app is removed before the network returns).
  * Each state is captured to the app's files (ads/).
@@ -59,33 +67,54 @@ class AdsDeviceTest {
 
     private val app get() = rule.activity.application as TestTodayWeatherApp
 
+    /**
+     * #3262 (spec S2): the redesigned build has no native card and no forecast interstitial. With the retired keys on in
+     * the fixed Remote Config (`FixedRemoteConfig`: `tw_native_enabled` and `tw_interstitial_enabled` true,
+     * `tw_interstitial_chance` 100), reading past each chart and switching Hourly <-> Daily repeatedly selects the tab
+     * at once, no other activity (the SDK's `AdActivity`) covers the app and no native card appears, while the anchored
+     * test banner shows below the menu. `run-ads-check.sh` reads the SDK's log of this run for native or interstitial
+     * requests.
+     */
     @Test
-    fun aTestNativeCardLoadsOnAllFourPagesWhileAnalyticsStaysOff() {
-        assumeTrue("needs -e ads online", TestRunner.args.getString("ads") == "online")
-        assertEquals("debug builds request Google's native test unit", "ca-app-pub-3940256099942544/2247696110", BuildConfig.NATIVE_AD_UNIT)
-        rule.closeStartChoice()
-        ScreenFitWalk(rule).seed()
-        for (tab in listOf(Tab.DAILY, Tab.HOURLY, Tab.AIR, Tab.LOCATIONS)) {
-            select(tab)
-            // A reader who already reached the placement sees no late insertion.
-            // Allow the SDK's preloaded creative to be used on a fresh visit in that case.
-            val deadline = SystemClock.elapsedRealtime() + 120_000
-            while (!hasCard() && SystemClock.elapsedRealtime() < deadline) {
-                Thread.sleep(3_000)
-                if (!hasCard()) {
-                    // Enter a different tab before returning. Overlays belong to the same reading visit.
-                    select(if (tab == Tab.LOCATIONS) Tab.AIR else Tab.LOCATIONS)
-                    Thread.sleep(3_000) // Allow a spare to refill if the other page used the previous creative.
-                    select(tab)
-                }
+    fun hourlyDailySwitchesRequestNoNativeOrInterstitialAdWhileTheBannerShowsAndAnalyticsStaysOff() {
+        assumeTrue("needs -e ads online -e adFormats banner", TestRunner.args.getString("ads") == "online" &&
+            TestRunner.args.getString("adFormats") == "banner")
+        val fields = BuildConfig::class.java.declaredFields.map { it.name }
+        assertFalse("no native unit in the build", "NATIVE_AD_UNIT" in fields)
+        assertFalse("no interstitial unit in the build", "INTERSTITIAL_AD_UNIT" in fields)
+        val others = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val monitor = ActivityLifecycleCallback { activity, stage ->
+            if (stage == Stage.RESUMED && activity !is MainActivity) others += activity.javaClass.name
+        }
+        ActivityLifecycleMonitorRegistry.getInstance().addLifecycleCallback(monitor)
+        try {
+            rule.closeStartChoice()
+            ScreenFitWalk(rule).seed()
+            select(Tab.HOURLY)
+            rule.waitUntil(120_000) { rule.onAllNodes(hasTestTag(ShellTags.BANNER)).fetchSemanticsNodes().isNotEmpty() }
+            capture("retired-hourly-banner")
+            var tab = Tab.HOURLY
+            repeat(SWITCHES) { i ->
+                // A deliberate read beyond the chart: the retired interstitial's qualified reading break.
+                rule.onNodeWithTag(ShellTags.page(tab)).performTouchInput { swipeUp() }
+                rule.waitForIdle()
+                Thread.sleep(1_000)
+                tab = if (tab == Tab.HOURLY) Tab.DAILY else Tab.HOURLY
+                rule.onNodeWithTag(ShellTags.tab(tab)).performClick()
+                rule.waitForIdle()
+                rule.onNodeWithTag(ShellTags.tab(tab)).assertIsSelected()
+                rule.onNodeWithTag(ShellTags.page(tab)).assertIsDisplayed()
+                assertFalse("switch $i: no native card", hasCard())
+                assertEquals("switch $i: nothing covers the app", emptyList<String>(), others.toList())
+                if (i == 0) capture("retired-daily-direct")
             }
-            rule.onNodeWithTag("admob-native-card").performScrollTo().assertIsDisplayed()
-            val bounds = rule.onNodeWithTag("admob-native-card").getBoundsInRoot()
-            val tabs = rule.onNodeWithTag(ShellTags.tab(tab)).getBoundsInRoot()
-            assertTrue("visible ad is in the scrolling page above navigation", bounds.bottom <= tabs.top)
-            rule.onNodeWithTag(ShellTags.BANNER).assertDoesNotExist()
+            Thread.sleep(5_000)
+            assertEquals("no ad activity after the switches", emptyList<String>(), others.toList())
+            rule.onNodeWithTag(ShellTags.BANNER).assertIsDisplayed()
             assertFalse(app.analytics.choice.value)
-            capture("${tab.name.lowercase()}-native")
+            capture("retired-${tab.name.lowercase()}-after-switches")
+        } finally {
+            ActivityLifecycleMonitorRegistry.getInstance().removeLifecycleCallback(monitor)
         }
     }
 
@@ -102,7 +131,6 @@ class AdsDeviceTest {
                 Tab.LOCATIONS -> PlacesTags.row(0)
             }
             rule.onNodeWithTag(content).performScrollTo().assertIsDisplayed()
-            rule.onNodeWithTag("admob-native-card").assertDoesNotExist()
             rule.onNodeWithTag(ShellTags.BANNER).assertDoesNotExist()
             assertFalse(app.analytics.choice.value)
             capture("${tab.name.lowercase()}-no-fill")
@@ -110,8 +138,8 @@ class AdsDeviceTest {
     }
 
     /**
-     * #3211, #3259: with `-e adFormats banner` the anchored test banner shows in its strip below the menu on each tab and no native card
-     * loads; with `-e adFormats off` (`tw_banner_enabled` false) neither format appears.
+     * #3211, #3259: with `-e adFormats banner` the anchored test banner shows in its strip below the menu on each tab;
+     * with `-e adFormats off` (`tw_banner_enabled` false) it does not appear.
      */
     @Test
     fun theRemoteSwitchesSelectTheAnchoredBanner() {
@@ -142,11 +170,12 @@ class AdsDeviceTest {
             }
             rule.onNodeWithTag(content).performScrollTo()
             Thread.sleep(3_000)
-            assertFalse("no native card while tw_native_enabled is false or ads are off", hasCard())
+            assertFalse("no native card (retired, #3262)", hasCard())
             capture("${tab.name.lowercase()}-$formats")
         }
     }
 
+    /** The retired native card's tag (`admob-native-card` until #3262): no node may carry it. */
     private fun hasCard() = rule.onAllNodes(hasTestTag("admob-native-card")).fetchSemanticsNodes().isNotEmpty()
 
     private fun select(tab: Tab) {
@@ -245,6 +274,11 @@ class AdsDeviceTest {
         assertEquals("false", ConsentStore(app).storedChoice())
         assertFalse(app.analytics.choice.value)
         assertFalse(app.analytics.collecting.value)
+    }
+
+    private companion object {
+        /** Hourly <-> Daily switches, each after a read past the chart. */
+        const val SWITCHES = 12
     }
 
     private fun capture(name: String) {
