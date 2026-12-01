@@ -82,15 +82,34 @@ sqlite3 "$TCC" "DELETE FROM access WHERE service='kTCCServiceUserTracking' AND c
   VALUES ('kTCCServiceUserTracking', '$BUNDLE', 0, 0, 2, 1, 0);"
 xcrun simctl boot "$UDID"
 xcrun simctl bootstatus "$UDID" -b >/dev/null
+# A just-created simulator can still be settling after bootstatus (a cold CI runner timed out launching the app under
+# test): a system app launched and terminated once shows SpringBoard launches apps.
+for attempt in 1 2 3 4 5 6; do
+  if xcrun simctl launch "$UDID" com.apple.Preferences >/dev/null 2>&1; then
+    xcrun simctl terminate "$UDID" com.apple.Preferences >/dev/null 2>&1 || true
+    break
+  fi
+  echo "warm-up: Settings did not launch yet (attempt $attempt)" >&2
+  sleep 10
+done
 
 xcrun simctl spawn "$UDID" log stream --level info --predicate 'subsystem == "net.wizardfactory.todayweather"' \
   > "$OUT/$MODE-unified.raw.log" 2>&1 &
 LOGPID=$!
-STATUS=0
-rm -rf "$OUT/$MODE.xcresult"
-TEST_RUNNER_TW_FIXTURE_COUNTER="http://127.0.0.1:$PORT/fixture/weather-request-count" TEST_RUNNER_TW_PLACES_UI=$MODE xcodebuild -project "$IOS/TodayWeather.xcodeproj" -scheme TodayWeatherUITests \
-  -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath "$IOS/build/DerivedData" -resultBundlePath "$OUT/$MODE.xcresult" \
-  test-without-building -only-testing:"TodayWeatherUITests/PlacesUITests/$TEST" > "$OUT/$MODE-xcodebuild.raw.log" 2>&1 || STATUS=$?
+run_test() {
+  STATUS=0
+  rm -rf "$OUT/$MODE.xcresult"
+  TEST_RUNNER_TW_FIXTURE_COUNTER="http://127.0.0.1:$PORT/fixture/weather-request-count" TEST_RUNNER_TW_PLACES_UI=$MODE xcodebuild -project "$IOS/TodayWeather.xcodeproj" -scheme TodayWeatherUITests \
+    -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath "$IOS/build/DerivedData" -resultBundlePath "$OUT/$MODE.xcresult" \
+    test-without-building -only-testing:"TodayWeatherUITests/PlacesUITests/$TEST" > "$OUT/$MODE-xcodebuild.raw.log" 2>&1 || STATUS=$?
+}
+run_test
+# One retry, only when XCUITest could not launch the app in time (a cold simulator); any other failure stands.
+if [ "$STATUS" -ne 0 ] && grep -q "Timed out while launching application" "$OUT/$MODE-xcodebuild.raw.log"; then
+  echo "RETRY: the app did not launch in time on the first attempt; running the test once more" | tee -a "$OUT/$MODE-retry.log" >&2
+  redact < "$OUT/$MODE-xcodebuild.raw.log" > "$OUT/$MODE-xcodebuild-attempt1.log"
+  run_test
+fi
 redact < "$OUT/$MODE-xcodebuild.raw.log" > "$OUT/$MODE-xcodebuild.log"
 rm -f "$OUT/$MODE-xcodebuild.raw.log"
 kill "$LOGPID" 2>/dev/null || true
