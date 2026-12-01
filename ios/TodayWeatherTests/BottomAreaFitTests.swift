@@ -21,6 +21,42 @@ struct BottomAreaFitTests {
     static let prefixes: [ShellTab: String] = [.search: "places-", .forecast: "forecast-", .dailyforecast: "forecast-",
                                                .air: "air-"]
 
+    /// The identifiers of the bottom area's elements: the tabs, the menu, the strip and the banner.
+    static let bottomArea = ["shell-tab-", "shell-bottom-menu", "shell-banner", "admob-banner", "test-banner"]
+
+    /// Whether `view` is the banner's view or inside it.
+    static func inBanner(_ view: UIView) -> Bool {
+        var current: UIView? = view
+        while let v = current {
+            if ["admob-banner", "shell-banner"].contains(v.accessibilityIdentifier ?? "") || String(describing: type(of: v)).contains("BannerView") {
+                return true
+            }
+            current = v.superview
+        }
+        return false
+    }
+
+    /// The identifiers from the accessibility element at `point` (window coordinates) up through its containers, as the
+    /// accessibility hit test resolves the point among SwiftUI's elements (the test process's automation mode; test code
+    /// only).
+    static func accessibilityChain(at point: CGPoint, in window: UIWindow) -> [String] {
+        typealias HitTest = @convention(c) (AnyObject, Selector, CGPoint, UIEvent?) -> AnyObject?
+        for name in ["_accessibilityHitTest:withEvent:", "accessibilityHitTest:withEvent:"] {
+            let selector = NSSelectorFromString(name)
+            guard window.responds(to: selector) else { continue }
+            let hitTest = unsafeBitCast(window.method(for: selector), to: HitTest.self)
+            var element = hitTest(window, selector, point, nil) as? NSObject
+            var ids: [String] = []
+            for _ in 0..<40 {
+                guard let current = element else { break }
+                if let id = HostedView.identifier(current), !id.isEmpty, ids.last != id { ids.append(id) }
+                element = (current.responds(to: NSSelectorFromString("accessibilityContainer")) ? current.value(forKey: "accessibilityContainer") as? NSObject : nil) ?? (current as? UIView)?.superview
+            }
+            return ids
+        }
+        return []
+    }
+
     @Test(arguments: [Device.phone, .small, .landscape], BannerState.allCases)
     func BA_12_theLastActionOfEveryTabEndsAboveTheBottomArea(_ device: Device, _ state: BannerState) async throws {
         let f = try PlacesFixture(places: [.currentPositionPlaceholder, PlacesFixture.seoul, PlacesFixture.busan, PlacesFixture.london])
@@ -81,21 +117,50 @@ struct BottomAreaFitTests {
                     #expect(!frame.insetBy(dx: 0, dy: 0.5).intersects(last.2), "\(name): \(last.1) under \(area)")
                 }
             }
-            // Its own action runs: a link would leave the app (the system browser), so only its target is checked. Of the
-            // elements ending on that line (a row and its name), the one that handles activations is the action.
-            let line = actions.filter { abs($0.2.maxY - last.2.maxY) < 1 && !$0.0.accessibilityTraits.contains(.link) }
-            if !line.isEmpty {
-                let selected = f.shell.selected
-                let handled = line.first { $0.0.accessibilityActivate() }
-                report.append("\(name): activated \(handled?.1 ?? "none") of \(line.map(\.1))")
-                // Air's information rows answer a tap only (`AirRows`' tap gesture has no accessibility action), so
-                // their activation is not observable here; their place above the bottom area is checked above.
-                if tab != .air { #expect(handled != nil, "\(name): \(line.map(\.1)) handle the activation") }
-                #expect(f.shell.selected == selected || tab == .search, "\(name): no tab took the activation")
-                while !f.shell.popups.isEmpty { f.shell.tapPopupButton(0) }
-                if f.shell.selected != selected { f.shell.select(selected) }
-                try await hosted.settle()
+            // A tap at the item's centre reaches the item: the window's hit test (the view the touch goes to) is the
+            // shell's hosting view, not the banner's view, and the accessibility hit test, which resolves that point
+            // among SwiftUI's elements, finds the item or an element inside it, never a tab, the menu, the strip or the
+            // banner.
+            let center = CGPoint(x: last.2.midX, y: last.2.midY)
+            let view = try #require(hosted.window.hitTest(center, with: nil), "\(name): a view at \(center)")
+            #expect(view.isDescendant(of: hosted.host.view) && !Self.inBanner(view), "\(name): the touch goes to \(type(of: view))")
+            let chain = Self.accessibilityChain(at: center, in: hosted.window)
+            report.append("\(name): hit \(chain.prefix(3))")
+            #expect(chain.first?.hasPrefix(prefix) == true, "\(name): the point of \(last.1) hits \(chain)")
+            #expect(!chain.contains { id in Self.bottomArea.contains { id.hasPrefix($0) } }, "\(name): \(chain) is in the bottom area")
+            // Its own handler runs, observed by its effect: the place opens (Saved Places), the link's URL goes to the
+            // page's opener (recorded, not opened), the air row's popup or units page.
+            let line = actions.filter { abs($0.2.maxY - last.2.maxY) < 1 }
+            let selected = f.shell.selected, popups = f.shell.popups.count
+            var opened: [URL] = []
+            var menuRows: [MenuRow] = []
+            let previousRow = f.shell.onMenuRow
+            weather.openURL = { opened.append($0) }
+            f.shell.onMenuRow = { menuRows.append($0) }
+            let handled = line.first { $0.0.accessibilityActivate() }
+            report.append("\(name): activated \(handled?.1 ?? "none") of \(line.map(\.1)); opened \(opened); rows \(menuRows)")
+            #expect(handled != nil, "\(name): \(line.map(\.1)) handle the activation")
+            switch tab {
+            case .search:
+                let index = Int(handled?.1.split(separator: "-").last ?? "")
+                #expect(index != nil && f.state.placeIndex == index, "\(name): the place of \(handled?.1 ?? "-") opens")
+            case .forecast, .dailyforecast:
+                if handled?.0.accessibilityTraits.contains(.link) == true {
+                    #expect(opened.count == 1 && [Attribution.darkSky.url, Attribution.visualCrossing.url].contains(opened.first?.absoluteString ?? ""),
+                            "\(name): the provider's page goes to the opener: \(opened)")
+                } else {
+                    #expect(f.shell.popups.count > popups || !menuRows.isEmpty || !opened.isEmpty, "\(name): its action ran")
+                }
+                #expect(f.shell.selected == selected, "\(name): no tab took the activation")
+            default:
+                #expect(f.shell.popups.count > popups || menuRows == [.units], "\(name): the row's popup or units page")
+                #expect(f.shell.selected == selected, "\(name): no tab took the activation")
             }
+            f.shell.onMenuRow = previousRow
+            weather.openURL = { HandOff.open($0) }
+            while !f.shell.popups.isEmpty { f.shell.tapPopupButton(0) }
+            if f.shell.selected != selected { f.shell.select(selected) }
+            try await hosted.settle()
         }
         print("BOTTOM-AREA-FIT\n" + report.joined(separator: "\n"))
     }

@@ -766,6 +766,8 @@ struct AirRows: View {
                 .contentShape(Rectangle())
                 .onTapGesture { if let action = row.action { perform(action) } }
                 .accessibilityAddTraits(row.action == nil ? [] : .isButton)
+                // The tap's own action for VoiceOver (#3261: a row marked as a button that could not be activated).
+                .accessibilityAction { if let action = row.action { perform(action) } }
             }
         }
         .frame(maxWidth: .infinity)
@@ -906,6 +908,8 @@ private struct AttributionView: View {
         .contentShape(Rectangle())
         .onTapGesture(perform: open)
         .accessibilityAddTraits(.isLink)
+        // The tap's own action for VoiceOver (#3261: a link that could not be activated).
+        .accessibilityAction { open() }
         .accessibilityIdentifier("forecast-attribution")
     }
 }
