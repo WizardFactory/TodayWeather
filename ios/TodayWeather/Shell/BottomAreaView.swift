@@ -238,53 +238,56 @@ struct ShellWindowProbe: UIViewRepresentable {
     }
 }
 
-/// The menu block at the top of the bottom area (BA-1): a hairline over the page's color, `BottomArea.menuPadding`
-/// above and below the `TabMenu` and the shell's margins beside it, inside the side insets.
+/// The menu block of the floating stack (BA-1): `BottomArea.menuPadding` above and below the `TabMenu` (the top one is
+/// the gap under a banner) and the shell's margins beside it, inside the side insets; no background and no line, so the
+/// page shows around the menu and through it (AK, 2026-12-01, reference: AdMob iOS app).
 struct MenuBlock: View {
     let selected: ShellTab
     let colors: ShellColors
     let catalog: Catalog
+    var theme: Theme = .light
     let insets: ShellInsets
     let onTap: (ShellTab) -> Void
 
     var body: some View {
-        TabMenu(selected: selected, colors: colors, catalog: catalog, onTap: onTap)
+        TabMenu(selected: selected, colors: colors, catalog: catalog, theme: theme, onTap: onTap)
             .padding(.vertical, BottomArea.menuPadding)
             .padding(.horizontal, BottomArea.margin)
             .padding(.leading, insets.leading)
             .padding(.trailing, insets.trailing)
             .frame(maxWidth: .infinity)
-            .background(alignment: .top) {
-                ZStack(alignment: .top) {
-                    colors.page.color
-                    colors.tabLine.color.frame(height: ShellMetrics.hairline)
-                }
-            }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("shell-bottom-menu")
     }
 }
 
-/// The rounded, inset four-tab menu (#3261, spec BA-8; the Android `TabMenu` of #3259): Locations, Hourly, Daily and
-/// Air in the Cordova order with their outlined glyphs and labels, on the theme's tab-bar surface with a 1 pt outline
-/// and fully rounded ends, up to 600 pt wide on large windows. The selected tab is a pill filled with its accent
-/// (`ShellColors.tabIndicator`), its glyph and label in the surface color (`tabSelectedInk`); the others are at 0.7
-/// opacity, as the Cordova tabs were. Each tab is a button of at least 48 × 48 pt with the selected trait on the
-/// current one; a 24 pt glyph over an 11 pt label, which grows with Dynamic Type at accessibility sizes (the shell's
-/// `CordovaChromeTextSize`), wraps onto as many lines as it needs and makes the menu taller.
+/// The floating, rounded four-tab menu (#3261, spec BA-8; AK, 2026-12-01, reference: AdMob iOS app): Locations, Hourly,
+/// Daily and Air in the Cordova order with their outlined glyphs over their labels, on a translucent surface (the
+/// Liquid Glass effect on iOS 26 and later, the thin material before) with a thin rounded outline, fully rounded ends,
+/// up to 600 pt wide on large windows; the page shows through it. The selected tab is a soft filled pill (light gray on
+/// the light surface, a subtle light fill on the dark one). The surface follows the theme: dark for the dark theme and
+/// for the old theme's colored weather tabs (white text), light otherwise. Each tab is a button of at least 48 × 48 pt
+/// with the selected trait on the current one; a 24 pt glyph over an 11 pt label, which grows with Dynamic Type at
+/// accessibility sizes (the shell's `CordovaChromeTextSize`), wraps onto as many lines as it needs and makes the menu
+/// taller.
 struct TabMenu: View {
     let selected: ShellTab
     let colors: ShellColors
     let catalog: Catalog
+    var theme: Theme = .light
     let onTap: (ShellTab) -> Void
     @ScaledMetric(relativeTo: .caption2) private var labelSize = ShellMetrics.menuLabel
     @ScaledMetric(relativeTo: .caption2) private var labelLine = ShellMetrics.menuLabelLine
 
+    /// The surface's appearance: dark where the menu's text is white (the dark theme, the old theme's weather tabs).
+    var scheme: ColorScheme { colors.tabText == CssColor(0xFFFFFF) ? .dark : .light }
+
     var body: some View {
+        let surface = RoundedRectangle(cornerRadius: ShellMetrics.menuRadius, style: .continuous)
+        let pill = RoundedRectangle(cornerRadius: ShellMetrics.menuTabRadius, style: .continuous)
         HStack(alignment: .center, spacing: ShellMetrics.menuTabSpacing) {
             ForEach(ShellTab.allCases, id: \.self) { tab in
                 let on = tab == selected
-                let ink = (on ? colors.tabSelectedInk : colors.tabText).color
                 Button { onTap(tab) } label: {
                     VStack(spacing: 0) {
                         Text(Glyphs.tab(tab))
@@ -296,53 +299,68 @@ struct TabMenu: View {
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(minHeight: labelLine)
                     }
-                    .foregroundStyle(ink)
+                    .foregroundStyle(colors.tabText.color)
                     .padding(.horizontal, 4)
                     .padding(.vertical, 4)
                     .frame(maxWidth: .infinity, minHeight: ShellMetrics.menuTarget)
                     .background {
-                        if on { RoundedRectangle(cornerRadius: ShellMetrics.menuTabRadius, style: .continuous).fill(colors.tabIndicator.color) }
+                        if on { pill.fill(Color.primary.opacity(ShellMetrics.menuPillOpacity)) }
                     }
-                    .contentShape(RoundedRectangle(cornerRadius: ShellMetrics.menuTabRadius, style: .continuous))
+                    .contentShape(pill)
                 }
                 .buttonStyle(.plain)
-                .opacity(on ? 1 : 0.7)
                 .accessibilityIdentifier("shell-tab-\(tab.rawValue)")
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
         .padding(ShellMetrics.menuInset)
         .frame(maxWidth: ShellMetrics.menuMaxWidth)
-        .background(RoundedRectangle(cornerRadius: ShellMetrics.menuRadius, style: .continuous).fill(colors.tabBar.color))
-        .overlay(RoundedRectangle(cornerRadius: ShellMetrics.menuRadius, style: .continuous)
-            .strokeBorder(colors.tabLine.color, lineWidth: 1))
+        .modifier(TranslucentSurface(shape: surface))
+        .overlay(surface.strokeBorder(Color.primary.opacity(ShellMetrics.menuOutlineOpacity), lineWidth: 1))
+        .environment(\.colorScheme, scheme)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("shell-tab-menu")
     }
 }
 
-/// The reserved strip (BA-2, BA-3): the rest of the gap above, `BottomArea.stripBottom` below and the page's color
-/// around a box of the banner's size, none of them interactive; the box stays empty (inert) while the banner loads,
-/// after it failed and while it is hidden.
+/// The menu's translucent surface: Liquid Glass on iOS 26 and later, the thin material before.
+private struct TranslucentSurface<S: Shape>: ViewModifier {
+    let shape: S
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.glassEffect(.regular, in: shape)
+        } else {
+            content.background(.ultraThinMaterial, in: shape)
+        }
+    }
+}
+
+/// The reserved strip (BA-2, BA-3): a box of the banner's size, directly above the menu at the menu's width (the menu
+/// block's top padding is the gap); it stays empty (inert, the page showing through) while the banner loads, after it
+/// failed and while it is hidden. The banner itself, the ad's creative, is opaque.
 struct BannerStripView: View {
     let strip: Strip
     let banner: ShellBanner?
     let colors: ShellColors
 
     var body: some View {
-        VStack(spacing: 0) {
-            Color.clear.frame(height: BottomArea.gap - BottomArea.menuPadding)
-            ZStack {
-                if let banner, banner.shown {
-                    banner.content.accessibilityElement(children: .contain).accessibilityIdentifier("shell-banner")
-                }
+        ZStack {
+            if let banner, banner.shown {
+                banner.content.accessibilityElement(children: .contain).accessibilityIdentifier("shell-banner")
             }
-            .frame(width: CGFloat(strip.width), height: CGFloat(strip.height))
-            Color.clear.frame(height: BottomArea.stripBottom)
         }
+        .frame(width: CGFloat(strip.width), height: CGFloat(strip.height))
         .frame(maxWidth: .infinity)
-        .background(colors.page.color)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("shell-banner-strip")
+    }
+}
+
+extension View {
+    /// A horizontal scroll view inside a page takes none of the shell's bottom content inset, which is for the page's
+    /// own vertical scroll (`ShellFrame`'s `contentMargins`, #3261).
+    func withoutShellBottomInset() -> some View {
+        contentMargins(.bottom, 0, for: .scrollContent).contentMargins(.bottom, 0, for: .scrollIndicators)
     }
 }

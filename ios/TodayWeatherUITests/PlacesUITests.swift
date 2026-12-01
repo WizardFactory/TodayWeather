@@ -191,8 +191,11 @@ final class PlacesUITests: XCTestCase {
         }
         let row = element("places-row-\(last)").frame
         let name = element("places-name-\(last)")
-        let menu = element("shell-bottom-menu").frame
-        XCTAssertLessThanOrEqual(row.maxY, menu.minY + 0.5, "the last row \(row) lies above the menu \(menu)")
+        // The top of the floating stack: the banner's strip when one is reserved, else the menu's surface (the tabs
+        // with the surface's 4 pt inset).
+        let strip = element("shell-banner-strip")
+        let top = strip.exists ? strip.frame.minY : element("shell-tab-search").frame.minY - 4
+        XCTAssertLessThanOrEqual(row.maxY, top + 0.5, "the last row \(row) lies above the banner and menu, from \(top)")
         shot("bottom-places-last-row")
         // A tap at the name's centre, by coordinate.
         let center = CGVector(dx: name.frame.midX, dy: name.frame.midY)

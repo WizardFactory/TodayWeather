@@ -101,9 +101,8 @@ extension HostedShellTests {
                 #expect(monetization.nativeAds?.enabled == false, "tw_native_enabled false keeps native cards off")
                 let frame = try #require(slot).accessibilityFrame
                 let menu = try BannerLayoutTests.menuSurface(hosted)
-                let insets = BannerLayoutTests.insets
-                #expect(frame.minY >= menu.maxY + BottomArea.gap - 0.5, "below the menu, past the gap: \(frame) \(menu)")
-                #expect(frame.maxY <= size.height - insets.bottom - BottomArea.stripBottom + 0.5, "above the home indicator: \(frame)")
+                #expect(frame.maxY <= menu.minY - BottomArea.gap + 0.5, "directly above the menu, past the 8 pt gap: \(frame) \(menu)")
+                #expect(abs(frame.midX - menu.midX) < 1, "centered on the menu: \(frame) \(menu)")
             case "native":
                 #expect(monetization.nativeAds?.enabled == true)
                 #expect(monetization.interstitialEnabled, "the interstitial switch alone decides here")

@@ -53,35 +53,31 @@ struct ShellScreenshotTests {
         print("SHELL-COMPARE \(ImageDiff.directory.path)\n" + report.joined(separator: "\n"))
     }
 
-    /// The rounded menu (#3261, spec BA-8): only the selected tab's pill is filled with the theme's accent, in light,
-    /// dark, photo and old; its glyph and label take the menu's surface color, the other tabs keep the text color.
+    /// The floating rounded menu (#3261, spec BA-8; AK, 2026-12-01, reference: AdMob iOS app): only the selected tab's
+    /// pill is filled, a soft fill over the translucent surface (darker than the surface on the light one, lighter on the
+    /// dark one), in light, dark, photo and old; every tab is at least 48 pt high. Rendered over the page color the menu
+    /// floats on (white or black), so the translucent surface composes the same way it does over a page.
     @Test func theRoundedMenuFillsTheSelectedTab() {
         for theme in Self.themes {
             for selected in ShellTab.allCases {
                 let colors = ShellColors.of(Theme.of(theme), tab: selected)
-                let menu = render(TabMenu(selected: selected, colors: colors, catalog: Catalog(code: "ko-KR"), onTap: { _ in }))
-                let accent: [Int]
-                switch (theme, selected) {
-                case ("dark", _): accent = [133, 214, 255]
-                case ("old", .forecast), ("old", .dailyforecast): accent = [8, 52, 76]
-                default: accent = [17, 109, 155]
-                }
-                let surface = [colors.tabBar.red, colors.tabBar.green, colors.tabBar.blue].map { Int(($0 * 255).rounded()) }
+                let tabMenu = TabMenu(selected: selected, colors: colors, catalog: Catalog(code: "ko-KR"), onTap: { _ in })
+                let dark = tabMenu.scheme == .dark
+                let menu = render(tabMenu.background(dark ? Color.black : Color.white))
                 #expect(menu.height >= Int(ShellMetrics.menuTarget * Self.scale), "\(theme) \(selected): 48 pt targets")
                 let tabWidth = (CGFloat(menu.width) - 2 * ShellMetrics.menuInset * Self.scale - 3 * ShellMetrics.menuTabSpacing * Self.scale) / 4
-                for (index, tab) in ShellTab.allCases.enumerated() {
+                // Inside each tab, beside the glyph and above the label.
+                let y = Int((ShellMetrics.menuInset + 4) * Self.scale)
+                func light(_ index: Int) -> Int {
                     let center = Int(ShellMetrics.menuInset * Self.scale + (CGFloat(index) + 0.5) * tabWidth
                                      + CGFloat(index) * ShellMetrics.menuTabSpacing * Self.scale)
-                    // Inside the pill, beside the glyph and above the label.
-                    let y = Int((ShellMetrics.menuInset + 4) * Self.scale)
-                    for dx in [-90, 90] {
-                        let rgb = menu.rgb(x: center + dx, y: y)
-                        #expect(tab == selected ? rgb == accent : close(rgb, surface), "\(theme) \(selected) \(tab) \(dx): \(rgb)")
-                    }
-                    // The glyph uses the surface color on the selected pill.
-                    let glyphRows = Int((ShellMetrics.menuInset + 4) * Self.scale)..<Int((ShellMetrics.menuInset + 4 + ShellMetrics.menuGlyph) * Self.scale)
-                    let inked = glyphRows.contains { y in (center - 30...center + 30).contains { x in close(menu.rgb(x: x, y: y), surface) } }
-                    if tab == selected { #expect(inked, "\(theme) \(tab): the glyph in the surface color") }
+                    return [-90, 90].map { menu.rgb(x: center + $0, y: y).reduce(0, +) }.reduce(0, +)
+                }
+                let chosen = ShellTab.allCases.firstIndex(of: selected)!
+                for index in ShellTab.allCases.indices where index != chosen {
+                    let difference = light(chosen) - light(index)
+                    #expect(dark ? difference > 20 : difference < -20,
+                            "\(theme) \(selected): the pill \(light(chosen)) against tab \(index) \(light(index))")
                 }
             }
         }

@@ -41,11 +41,13 @@ public struct StripPlan: Equatable, Sendable {
     }
 }
 
-/// The bottom area the shell owns below the page viewport (specs/issue-3246.md BA-1, BA-2, BA-7, BA-10, BA-11; #3261,
-/// port of the Android `BottomArea` of #3259): the menu block (the rounded menu with `menuPadding` above and below it),
-/// then, while a banner strip is reserved, the rest of the `gap`, the banner and `stripBottom`, then the home
-/// indicator's inset, counted once. Menu and strip keep `margin` from the sides of the window without its side insets.
-/// Pages add no spacer of their own.
+/// The floating bottom stack of the iOS shell (specs/issue-3246.md BA-1, BA-2, BA-7, BA-10, BA-11; #3261; AK,
+/// 2026-12-01, reference: AdMob iOS app): from the window's bottom, the home indicator's inset (counted once), the menu
+/// block (the translucent rounded menu with `menuPadding` above and below it) and, while a banner strip is reserved, the
+/// banner directly above the menu, the menu block's top padding being the `gap` between them. Page content runs the
+/// whole height underneath; each scrolling page's bottom content inset is the stack's height. Menu and banner keep
+/// `margin` from the sides of the window without its side insets. (The Android shell of #3259 keeps an opaque bottom
+/// area with the banner below the menu; its constants are its own.)
 public enum BottomArea {
     /// The shortest page viewport (top system inset excluded, header included) that keeps a banner (BA-7); tunable on
     /// device.
@@ -54,14 +56,15 @@ public enum BottomArea {
     /// The shell's horizontal margins around the menu and the strip (BA-2 starting value).
     public static let margin: Double = 16
 
-    /// Space above and below the menu's surface inside the bottom area.
+    /// Space above and below the menu's surface in the stack.
     public static let menuPadding: Double = 8
 
-    /// Non-interactive space between the menu's surface and the banner (BA-2 starting value).
-    public static let gap: Double = 16
+    /// Non-interactive space between the banner and the menu's surface (BA-2, AK 2026-12-01: about 8 pt as in the
+    /// reference): the menu block's top padding.
+    public static let gap: Double = 8
 
-    /// Non-interactive space between the banner and the home indicator's inset.
-    public static let stripBottom: Double = 8
+    /// Space between the banner and what lies above it in the stack (none: content scrolls up to it).
+    public static let stripBottom: Double = 0
 
     /// The strip's inner width, which the banner is requested at: the window without its side insets and both margins,
     /// whole points.
@@ -69,17 +72,17 @@ public enum BottomArea {
         max(0, Int((window.width - window.sideInsets - 2 * margin).rounded(.down)))
     }
 
-    /// What a reserved strip adds under the menu block: the rest of the gap, the banner and its bottom margin.
+    /// What a reserved strip adds to the stack above the menu block: the rest of the gap (none) and the banner.
     public static func stripHeight(banner: Int) -> Double {
         gap - menuPadding + Double(banner) + stripBottom
     }
 
-    /// The bottom area's height: the menu block, the strip of a banner `banner` high (nil: none, BA-10) and the inset.
+    /// The stack's height: the menu block, the strip of a banner `banner` high (nil: none, BA-10) and the inset.
     public static func height(menuBlock: Double, banner: Int?, bottomInset: Double) -> Double {
         menuBlock + (banner.map(stripHeight) ?? 0) + bottomInset
     }
 
-    /// The page viewport: the window under the top system inset and above the bottom area.
+    /// The visible page viewport (BA-7): the window under the top system inset and above the stack.
     public static func viewport(_ window: WindowSize, menuBlock: Double, banner: Int?) -> Double {
         window.height - window.topInset - height(menuBlock: menuBlock, banner: banner, bottomInset: window.bottomInset)
     }

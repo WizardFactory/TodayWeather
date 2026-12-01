@@ -5388,8 +5388,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <text data-detail="context" x="126" y="512.1" class="t-muted" font-size="8" text-anchor="middle">UMP ready, flags, final policy</text>
         </g>
 
-        <g id="node-bannershow" data-node-id="bannershow" data-node-label="Show adaptive banner" tabindex="0" role="button" aria-label="Focus Show adaptive banner, Strip below menu after delay, Anchored banner" aria-pressed="false" data-node-kind="external" data-node-sublabel="Strip below menu after delay" data-node-context="Anchored banner">
-          <title>Show adaptive banner · Strip below menu after delay · Anchored banner</title>
+        <g id="node-bannershow" data-node-id="bannershow" data-node-label="Show adaptive banner" tabindex="0" role="button" aria-label="Focus Show adaptive banner, Strip above menu after delay, Anchored banner" aria-pressed="false" data-node-kind="external" data-node-sublabel="Strip above menu after delay" data-node-context="Anchored banner">
+          <title>Show adaptive banner · Strip above menu after delay · Anchored banner</title>
           <rect x="250.8" y="465" width="156" height="52" rx="8" class="c-mask"/>
           <rect x="250.8" y="465" width="156" height="52" rx="8" class="c-external" data-animate="node" style="--step:12" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" transform="translate(256.8 471) scale(0.6875)">
@@ -5397,7 +5397,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
             <path d="M8 2.5h5.5V8M13.5 2.5 7.5 8.5"/>
           </g>
           <text data-node-label="" data-detail-anchor="" x="335.8" y="486" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Show adaptive banner</text>
-          <text data-detail="context" x="328.8" y="503" class="t-muted" font-size="8" text-anchor="middle">Strip below menu after delay</text>
+          <text data-detail="context" x="328.8" y="503" class="t-muted" font-size="8" text-anchor="middle">Strip above menu after delay</text>
         </g>
 
         <g id="node-entry" data-node-id="entry" data-node-label="Enter the app" tabindex="0" role="button" aria-label="Focus Enter the app, Launch or scene after background, App Open entry (#3260)" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="Launch or scene after background" data-node-context="App Open entry (#3260)">
@@ -5734,7 +5734,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <ul>
           <li>tw_banner_enabled off stops every format. tw_app_banner_enabled (default off) and tw_native_enabled (default on) switch the banner and the card independently.</li>
           <li>Both on shows both. Banner requests follow the native card&#39;s ATT and TCF rule; a published switch change applies in an open app.</li>
-          <li>Off, omitted (short window) or unfilled, no strip is reserved. The strip sits below the rounded menu and is reserved or released only at a stable transition (#3261).</li>
+          <li>Off, omitted (short window) or unfilled, no strip is reserved. The strip floats directly above the translucent rounded menu with an 8 pt non-interactive gap, the page scrolling under both (AK, 2026-12-01), and is reserved or released only at a stable transition (#3261).</li>
         </ul>
       </div>
 

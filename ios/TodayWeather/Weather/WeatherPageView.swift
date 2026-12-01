@@ -855,7 +855,7 @@ private struct DayCells: View {
                 }
             }
             if scrolls {
-                ScrollView(.horizontal, showsIndicators: false) { row }
+                ScrollView(.horizontal, showsIndicators: false) { row }.withoutShellBottomInset()
             } else {
                 row
             }

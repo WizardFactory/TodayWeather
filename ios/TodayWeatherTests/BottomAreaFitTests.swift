@@ -96,10 +96,18 @@ struct BottomAreaFitTests {
         while true {
             scroll.setContentOffset(CGPoint(x: 0, y: y), animated: false)
             try await hosted.settle(150)
-            if let chart = chartFrame(id, in: hosted, page: page) {
-                scroll.setContentOffset(CGPoint(x: 0, y: min(end, max(0, y + chart.maxY - top))), animated: false)
-                try await hosted.settle()
-                return chartFrame(id, in: hosted, page: page)
+            if var chart = chartFrame(id, in: hosted, page: page) {
+                // The chart's elements come as it scrolls in (on a page running under the floating stack, a part of it
+                // first): align again until its whole frame meets the top of the stack, or the page ends.
+                for _ in 0..<4 {
+                    let target = min(end, max(0, scroll.contentOffset.y + chart.maxY - top))
+                    if abs(target - scroll.contentOffset.y) < 0.5 { break }
+                    scroll.setContentOffset(CGPoint(x: 0, y: target), animated: false)
+                    try await hosted.settle()
+                    guard let next = chartFrame(id, in: hosted, page: page) else { return nil }
+                    chart = next
+                }
+                return chart
             }
             if y >= end { return nil }
             y = min(end, y + scroll.bounds.height * 0.6)
@@ -150,9 +158,14 @@ struct BottomAreaFitTests {
             } else {
                 #expect(hosted.element("shell-banner-strip") == nil, "\(name): no strip, no banner-height gap")
             }
+            // The top of the floating stack: the banner's strip (the adaptive height of the double) over the menu block.
+            func stackTop() throws -> CGFloat {
+                let block = try BannerLayoutTests.menuBlock(hosted)
+                return hosted.element("shell-banner-strip") != nil ? block.minY - CGFloat(BannerLayoutTests.bannerHeight) : block.minY
+            }
             var page = try BannerLayoutTests.frame(hosted, "shell-page-\(tab.rawValue)")
-            var top = try BannerLayoutTests.frame(hosted, "shell-bottom-menu").minY
-            #expect(abs(page.maxY - top) < 0.5, "\(name): the viewport ends at the bottom area \(page) \(top)")
+            var top = try stackTop()
+            #expect(abs(page.maxY - device.size.height) < 0.5, "\(name): the page runs under the floating stack \(page)")
 
             // Scrolled to the end: the last row and the last action, both known, entirely above the bottom area.
             // The page holds its whole content, longer than the viewport (the weather has loaded), so its end is a real end.
@@ -166,9 +179,12 @@ struct BottomAreaFitTests {
                 }
             }
             // The chart, labels included, ends above the bottom area when scrolled to meet it.
-            if let chartID = end.chart, let scroll = Self.scrollToEnd(hosted, page: page).first {
+            // The page's own (vertical) scroll view: the longest one, not a chart's horizontal one inside it.
+            if let chartID = end.chart,
+               let scroll = Self.scrollToEnd(hosted, page: page).max(by: { $0.contentSize.height < $1.contentSize.height }) {
                 let shown = try await Self.alignChart(chartID, hosted: hosted, page: page, top: top, scroll: scroll)
-                report.append("\(name): \(chartID) \(String(describing: shown))")
+                report.append("\(name): \(chartID) \(String(describing: shown)) in \(scroll.convert(scroll.bounds, to: hosted.window)) "
+                              + "content \(scroll.contentSize) offset \(scroll.contentOffset)")
                 if let shown {
                     #expect(shown.maxY <= top + 0.5 && shown.maxY > page.minY + ShellMetrics.headerHeight,
                             "\(name): \(chartID) \(shown) above \(top)")
@@ -178,10 +194,6 @@ struct BottomAreaFitTests {
             }
             let scrolls = Self.scrollToEnd(hosted, page: page)
             #expect(!scrolls.isEmpty, "\(name): the page scrolls")
-            for scroll in scrolls {
-                let frame = scroll.convert(scroll.bounds, to: hosted.window)
-                #expect(frame.maxY <= top + 0.5, "\(name): a scroll view under the bottom area \(frame)")
-            }
             try await hosted.settle()
             func checkEnd(_ moment: String) throws -> CGRect {
                 let row = try BannerLayoutTests.frame(hosted, end.lastRow)
@@ -211,10 +223,9 @@ struct BottomAreaFitTests {
                 try await BannerLayoutTests.until(hosted) { hosted.element("shell-banner-strip") == nil }
                 #expect(hosted.element("shell-banner-strip") == nil, "\(name): the no-fill released the strip")
                 page = try BannerLayoutTests.frame(hosted, "shell-page-\(tab.rawValue)")
-                top = try BannerLayoutTests.frame(hosted, "shell-bottom-menu").minY
-                let blockBottom = try BannerLayoutTests.frame(hosted, "shell-bottom-menu").maxY
-                #expect(abs(top - page.maxY) < 0.5 && abs(blockBottom
-                            - (device.size.height - device.insets.bottom)) < 0.5, "\(name): no gap")
+                top = try stackTop()
+                let blockBottom = try BannerLayoutTests.menuBlock(hosted).maxY
+                #expect(abs(blockBottom - (device.size.height - device.insets.bottom)) < 0.5, "\(name): the menu stays")
                 _ = try checkEnd("after the no-fill")
                 _ = Self.scrollToEnd(hosted, page: page)
                 try await hosted.settle()

@@ -158,14 +158,15 @@ struct ShellView: View {
 
 /// The shell for given insets; `ShellView` gives the window's, the screenshot tests their own.
 ///
-/// The shell owns everything below the page viewport (specs/issue-3246.md BA-1 to BA-12, `BottomArea`): the menu block,
-/// then, while one is reserved, the banner's strip at the bottom of the app with a non-interactive gap above it, then
-/// the home indicator's inset, counted once. Pages keep their own margins and add no spacer. The strip is reserved at
-/// the adaptive banner's height for its width while the banner wants it, the window keeps a 360 pt viewport with it
-/// (BA-7) and nothing hides it (the keyboard, S02's editing, the side menu, popups, the loading overlay, and the sheets
-/// and full-screen ads the banner reports as `covered`, BA-6); it is reserved or released only at a stable transition
-/// (`StripReservation`), so a fill or a failure never moves the menu (BA-5). With the keyboard up the page ends at its
-/// top (BA-11).
+/// The shell owns the floating bottom stack (specs/issue-3246.md BA-1 to BA-12, `BottomArea`; AK, 2026-12-01,
+/// reference: AdMob iOS app): the page runs the window's whole height, and over it, from the bottom, the home indicator's
+/// inset, the translucent rounded menu and, while one is reserved, the opaque banner 8 pt above the menu. Each scrolling
+/// page gets a bottom content and scroll-indicator inset of the stack's height (`contentMargins`), so its end scrolls
+/// above the stack. The menu never moves; the strip is reserved at the adaptive banner's height for its width while the
+/// banner wants it, the window keeps a 360 pt viewport with it (BA-7) and nothing hides it (the keyboard, S02's editing,
+/// the side menu, popups, the loading overlay, and the sheets and full-screen ads the banner reports as `covered`,
+/// BA-6); it is reserved or released, changing that inset, only at a stable transition (`StripReservation`). With the
+/// keyboard up the page ends at its top (BA-11).
 struct ShellFrame: View {
     let model: ShellModel
     let insets: ShellInsets
@@ -206,10 +207,10 @@ struct ShellFrame: View {
                                                 wanted: $0.wanted, hidden: hidden) } ?? StripPlan(slot: nil, target: nil)
         let strip = reservation.reserved
         let below = BottomArea.height(menuBlock: menuBlock, banner: strip?.height, bottomInset: insets.bottom)
-        // Under the reserved strip's top: the strip and the home indicator's inset.
-        let stripSpace = strip.map { BottomArea.stripHeight(banner: $0.height) + insets.bottom } ?? 0
-        // A page over the tabs covers the menu; with a strip it ends at the strip's top.
-        let overInsets = strip == nil ? insets : ShellInsets(statusBar: insets.statusBar, top: insets.top, bottom: 0,
+        // The page's bottom content inset: the stack, or none while the keyboard (over the stack) ends the page (BA-11).
+        let contentInset = keyboard > 0 ? 0 : below
+        // A page over the tabs covers the menu; with a strip its content ends above the banner, which floats over it.
+        let overInsets = strip == nil ? insets : ShellInsets(statusBar: insets.statusBar, top: insets.top, bottom: below,
                                                              leading: insets.leading, trailing: insets.trailing)
         let over = page.flatMap { $0(overInsets) }
         ZStack(alignment: .topLeading) {
@@ -218,28 +219,41 @@ struct ShellFrame: View {
                 ZStack(alignment: .top) {
                     tab.page.modifier(ForecastNativeVisitHost()).id(model.adVisit).frame(maxWidth: .infinity, maxHeight: .infinity)
                         .environment(\.shellInsets, insets)
+                        // Content scrolls under the floating stack and ends above it (BA-12).
+                        .contentMargins(.bottom, contentInset, for: .scrollContent)
+                        .contentMargins(.bottom, contentInset, for: .scrollIndicators)
                         .accessibilityIdentifier("shell-page-\(model.selected.rawValue)")
                     HeaderBar(colors: colors, title: tab.title, titleLeading: tab.titleLeading, titleAccessory: tab.titleAccessory,
                               titleClearance: tab.titleClearance, titleView: tab.titleView,
                               insets: insets, onMenu: model.openMenu) { tab.actions }
                 }
                 .frame(maxHeight: .infinity)
-                // The page viewport: a page scrolled up must not draw over the status bar (IN-18), and with the keyboard
-                // up it ends at the keyboard's top (BA-11).
+                // The page: a page scrolled up must not draw over the status bar (IN-18), and with the keyboard up it ends
+                // at the keyboard's top (BA-11).
                 .clipped()
-                .padding(.bottom, BottomArea.keyboardPadding(keyboard: keyboard, belowPage: below))
-                MenuBlock(selected: model.selected, colors: colors, catalog: catalog, insets: insets, onTap: model.tapTab)
-                    .modifier(CordovaChromeTextSize())
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { menuBlock = $0 }
-                if let strip {
-                    BannerStripView(strip: strip, banner: banner, colors: colors)
-                        .padding(.leading, insets.leading).padding(.trailing, insets.trailing)
-                        .background(colors.page.color)
-                }
-                colors.page.color.frame(height: insets.bottom)
+                .padding(.bottom, keyboard)
             }
             .accessibilityHidden(over != nil)
-            if let over { over.padding(.bottom, stripSpace) }
+            // The floating menu at the bottom, above the home indicator; it never moves (BA-5).
+            VStack(spacing: 0) {
+                Spacer(minLength: 0)
+                MenuBlock(selected: model.selected, colors: colors, catalog: catalog, theme: model.theme, insets: insets,
+                          onTap: model.tapTab)
+                    .modifier(CordovaChromeTextSize())
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { menuBlock = $0 }
+                Color.clear.frame(height: insets.bottom).allowsHitTesting(false)
+            }
+            .accessibilityHidden(over != nil)
+            if let over { over }
+            // The banner floats directly above the menu, at the menu's width (over a page over the tabs too).
+            if let strip {
+                VStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    BannerStripView(strip: strip, banner: banner, colors: colors)
+                        .padding(.leading, insets.leading).padding(.trailing, insets.trailing)
+                    Color.clear.frame(height: menuBlock + insets.bottom).allowsHitTesting(false)
+                }
+            }
             // The side menu covers the window under the status bar, whose color stays the tab's (Cordova does not change it).
             GeometryReader { area in
                 SideMenu(model: model, catalog: catalog, insets: insets)
@@ -695,6 +709,9 @@ enum ShellMetrics {
     static let menuRadius: CGFloat = 28
     static let menuTabRadius: CGFloat = 24
     static let menuMaxWidth: CGFloat = 600
+    /// The selected pill's fill and the surface's outline over the translucent surface (the primary color at these opacities).
+    static let menuPillOpacity: Double = 0.1
+    static let menuOutlineOpacity: Double = 0.12
     static let menuText: CGFloat = 16
     static let menuLine: CGFloat = 22
     static let menuButtonText: CGFloat = 15

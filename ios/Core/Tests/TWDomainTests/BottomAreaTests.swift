@@ -18,7 +18,7 @@ struct BottomAreaTests {
 
     /// The menu block at the default text size (one label line) and at the largest accessibility size.
     static let menuDefault: Double = 72
-    static let menuLargest: Double = 220
+    static let menuLargest: Double = 240
 
     @Test func BA_1_theViewportEndsAtTheBottomAreaAndTheInsetCountsOnce() {
         let banner = 56
@@ -80,7 +80,7 @@ struct BottomAreaTests {
         #expect(!BottomArea.fits(WindowSize(width: 393, height: exact, topInset: 0, bottomInset: 34, sideInsets: 0),
                                  menuBlock: Self.menuDefault, banner: banner))
         // A wider window gets a taller banner, which a short window cannot fit.
-        let pad = WindowSize(width: 1024, height: 580, topInset: 24, bottomInset: 20, sideInsets: 0)
+        let pad = WindowSize(width: 1024, height: 560, topInset: 24, bottomInset: 20, sideInsets: 0)
         #expect(Self.adaptive(BottomArea.stripWidth(pad)) == 90)
         #expect(!BottomArea.fits(pad, menuBlock: Self.menuDefault, banner: 90))
         #expect(BottomArea.fits(pad, menuBlock: Self.menuDefault, banner: 50))
@@ -112,7 +112,7 @@ struct BottomAreaTests {
     @Test func theConstantsAreTheSpecsStartingValues() {
         #expect(BottomArea.minViewport == 360)
         #expect(BottomArea.margin == 16)
-        #expect(BottomArea.gap == 16)
+        #expect(BottomArea.gap == 8 && BottomArea.stripBottom == 0, "iOS: the banner 8 pt above the menu (AK, 2026-12-01)")
     }
 }
 

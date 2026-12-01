@@ -9,8 +9,11 @@ import UIKit
 /// Firebase (`tw_app_banner_enabled` true, native and interstitial off), and the app's pages over the captured Seoul,
 /// Busan and London answers (`PlacesFixture`), in a window of the device's size and safe area. Each theme is captured
 /// on the four tabs with the loaded test banner and without a banner, then each tab scrolled to its end with the
-/// banner; Saved Places with the search field focused (`CAPTURE-KEYBOARD` marks the moment for a screen capture from
-/// outside, since the keyboard draws in another process); and the tabs in landscape at an accessibility text size.
+/// banner; Saved Places with the search field focused; and the tabs in landscape at an accessibility text size. At
+/// each capture the test also prints `CAPTURE-SCREEN <name>` and, with `TEST_RUNNER_TW_CAPTURE_PAUSE=<seconds>`, holds
+/// the screen that long, so a whole-screen capture from outside (`simctl io screenshot`, `devicectl`) shows the status
+/// bar, the keyboard (drawn in another process) and the page behind the translucent menu, which a window render
+/// (`drawHierarchy`) does not.
 /// Run with `TEST_RUNNER_TW_BANNER_CAPTURE=1` on a device or simulator with network and a stored tracking answer, as
 /// `BannerSwitchSmokeTests`. PNGs go to the test host's temporary directory (`bottom-area`) and to the test's
 /// attachments.
@@ -46,6 +49,9 @@ struct BottomAreaCaptureTests {
         try data.write(to: try output().appending(path: "\(name).png"))
         Attachment.record(data, named: "\(name).png")
         print("CAPTURE \(name)")
+        print("CAPTURE-SCREEN \(name)")
+        let pause = Double(ProcessInfo.processInfo.environment["TW_CAPTURE_PAUSE"] ?? "") ?? 0
+        if pause > 0 { Thread.sleep(forTimeInterval: pause) }
     }
 
     static func scrollToEnd(_ hosted: HostedView, page: CGRect) {
@@ -126,8 +132,7 @@ struct BottomAreaCaptureTests {
                 f.places.openSearch(from: .forecast)
                 try await hosted.settle(2500)
                 print("CAPTURE-KEYBOARD \(device) strip=\(hosted.element("shell-banner-strip") != nil)")
-                try Self.capture(hosted, "\(device)-\(theme)-search-keyboard-shell")
-                try await Task.sleep(for: .seconds(20))
+                try Self.capture(hosted, "\(device)-\(theme)-search-keyboard")
                 f.places.modeTapped()
                 try await hosted.settle(500)
             }

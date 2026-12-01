@@ -116,8 +116,8 @@ struct MatrixScreenshotTests {
         let f = try await PlacesScreenshotTests.fixture("list", language: language)
         let places = f.places
         let view = ShellFrame(model: f.shell, insets: display.insets, content: { places.content($0, live: false) })
-            // 50 pt taller: the page viewport ends at the rounded menu (#3261), taller than the Cordova tab bar.
-            .frame(width: display.width, height: display.webViewHeight + 50)
+            // 80 pt taller: the floating menu (#3261), taller than the Cordova tab bar, stays below the compared region.
+            .frame(width: display.width, height: display.webViewHeight + 80)
             .environment(\.cssFallbackLanguage, "ko")
         let reference = try References.image(Self.file(display, language, "places-\(language)-list.png"))
         try report.compare("\(size)-\(language)-places-list", render(view, display, language: language).top(reference.height), reference)

@@ -61,8 +61,8 @@ struct PlacesScreenshotTests {
             let f = try await Self.fixture(state, language: language)
             let places = f.places
             let view = ShellFrame(model: f.shell, insets: Self.insets, content: { places.content($0, live: false) })
-                // Tall enough that the page viewport, which ends at the rounded menu of #3261 (about 106 pt with the home
-                // indicator, where the Cordova tab bar took 83), covers the 714 pt capture.
+                // Tall enough that the floating menu of #3261 (about 106 pt with the home indicator, where the Cordova tab
+                // bar took 83) stays below the 714 pt capture.
                 .frame(width: 393, height: 840)
                 .environment(\.cssFallbackLanguage, "ko")
             let name = "\(language)-\(state)"

@@ -94,6 +94,14 @@ struct BannerLayoutTests {
         try tabFrames(hosted).reduce(CGRect.null) { $0.union($1) }.insetBy(dx: -ShellMetrics.menuInset, dy: -ShellMetrics.menuInset)
     }
 
+    /// The menu block: the surface with its vertical padding, across the window (derived from the tabs: the floating
+    /// block's accessibility container reaches down to the window's edge over the home indicator's inset).
+    static func menuBlock(_ hosted: HostedView) throws -> CGRect {
+        let surface = try menuSurface(hosted)
+        return CGRect(x: 0, y: surface.minY - BottomArea.menuPadding, width: hosted.window.bounds.width,
+                      height: surface.height + 2 * BottomArea.menuPadding)
+    }
+
     /// Waits up to 2 s for `condition`.
     static func until(_ hosted: HostedView, _ condition: () -> Bool) async throws {
         for _ in 0..<40 where !condition() { try await hosted.settle(50) }
@@ -109,19 +117,18 @@ struct BannerLayoutTests {
         defer { hosted.close() }
         try await hosted.settle()
         try await Self.until(hosted) { hosted.element("shell-banner-strip") != nil }
-        let block = try Self.frame(hosted, "shell-bottom-menu")
+        let block = try Self.menuBlock(hosted)
         let menu = try Self.menuSurface(hosted)
-        let strip = try Self.frame(hosted, "shell-banner-strip")
+        #expect(hosted.element("shell-banner-strip") != nil)
         let ad = try Self.frame(hosted, "test-banner")
-        #expect(abs(block.maxY - strip.minY) < 0.5, "the strip follows the menu block: \(block) \(strip)")
-        #expect(abs(ad.maxY + BottomArea.stripBottom - (Self.size.height - Self.insets.bottom)) < 0.5, "the strip's 8 pt, then the inset once: \(ad) \(strip)")
+        #expect(abs(block.maxY - (Self.size.height - Self.insets.bottom)) < 0.5, "the menu above the inset, once: \(block)")
         #expect(abs(ad.width - 361) < 0.5 && abs(ad.height - CGFloat(Self.bannerHeight)) < 0.5, "BA-2: \(ad)")
-        #expect(abs(ad.midX - Self.size.width / 2) < 0.5)
-        #expect(abs(ad.minY - menu.maxY - BottomArea.gap) < 0.5, "BA-2: the 16 pt gap between the menu and the ad: \(menu) \(ad)")
+        #expect(abs(ad.minX - menu.minX) < 0.5 && abs(ad.maxX - menu.maxX) < 0.5, "the banner at the menu's width: \(ad) \(menu)")
+        #expect(abs(menu.minY - ad.maxY - BottomArea.gap) < 0.5, "BA-2: the 8 pt gap between the ad and the menu: \(ad) \(menu)")
         #expect(abs(menu.minX - BottomArea.margin) < 0.5 && abs(menu.maxX - (Self.size.width - BottomArea.margin)) < 0.5,
                 "the rounded menu is inset 16 pt: \(menu)")
         let page = try Self.frame(hosted, "shell-page-forecast")
-        #expect(abs(page.maxY - block.minY) < 0.5, "the page viewport ends at the bottom area: \(page)")
+        #expect(abs(page.maxY - Self.size.height) < 0.5, "the page runs under the floating stack: \(page)")
         #expect(banner.last?.slot == 361 && banner.last?.reserved == 361 && banner.last?.covered == false)
         #expect(banner.reservedStrips.last == Strip(width: 361, height: Self.bannerHeight), "the strip with its adaptive height")
         for tab in try Self.tabFrames(hosted) {
@@ -136,10 +143,10 @@ struct BannerLayoutTests {
         defer { hosted.close() }
         try await hosted.settle()
         #expect(hosted.element("shell-banner-strip") == nil && hosted.element("shell-banner") == nil)
-        let block = try Self.frame(hosted, "shell-bottom-menu")
+        let block = try Self.menuBlock(hosted)
         #expect(abs(block.maxY - (Self.size.height - Self.insets.bottom)) < 0.5, "only the home indicator's inset below: \(block)")
         let page = try Self.frame(hosted, "shell-page-forecast")
-        #expect(abs(page.maxY - block.minY) < 0.5, "\(page) \(block)")
+        #expect(abs(page.maxY - Self.size.height) < 0.5, "the page runs under the menu: \(page) \(block)")
         shell.openMenu()
         #expect(try await hosted.menuInPlace())
         let menu = try Self.frame(hosted, "shell-menu")
@@ -177,14 +184,46 @@ struct BannerLayoutTests {
         #expect(try Self.tabFrames(hosted) == loading, "not before the quiet period")
         try await Self.until(hosted) { hosted.element("shell-banner-strip") == nil }
         #expect(hosted.element("shell-banner-strip") == nil, "BA-4: released at the stable transition")
-        let block = try Self.frame(hosted, "shell-bottom-menu")
+        let block = try Self.menuBlock(hosted)
         #expect(abs(block.maxY - (Self.size.height - Self.insets.bottom)) < 0.5, "BA-10: no banner-height gap: \(block)")
-        let released = try Self.tabFrames(hosted)
-        let drop = BottomArea.stripHeight(banner: Self.bannerHeight)
-        for (before, after) in zip(loading, released) {
-            #expect(abs(after.minY - before.minY - drop) < 0.5, "the menu moves down by the strip once: \(before) → \(after)")
-        }
+        #expect(try Self.tabFrames(hosted) == loading, "the floating menu never moves, also when the strip goes")
         #expect(banner.last?.reserved == nil)
+    }
+
+    /// BA-10, BA-12 on a scrolling page: its bottom content inset is the floating stack (menu, inset and, while one is
+    /// reserved, the banner), so scrolled to the end its last row ends just above the banner, or just above the menu
+    /// without one (no banner-height gap). Released at the stable transition, the inset shrinks back to the menu.
+    @Test func BA_10_thePageInsetIsTheFloatingStack() async throws {
+        let banner = Banner()
+        banner.shown = true
+        let shell = ShellFixture.shell()
+        let rows = TodayWeather.TabContent(page: AnyView(ScrollView {
+            VStack(spacing: 0) {
+                ForEach(0..<40, id: \.self) { i in
+                    Color.gray.opacity(0.2).frame(height: 44).overlay(Text("row \(i)"))
+                        .accessibilityElement(children: .combine).accessibilityIdentifier("test-row-\(i)")
+                }
+            }
+        }))
+        let hosted = try HostedView(Host(model: shell, banner: banner, content: { _ in rows }), size: Self.size)
+        defer { hosted.close() }
+        try await Self.until(hosted) { hosted.element("test-banner") != nil }
+        func lastRowAtTheEnd() async throws -> CGRect {
+            let scroll = try #require(hosted.elements().compactMap { $0 as? UIScrollView }.first { $0.bounds.height > 300 })
+            let end = max(0, scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height)
+            scroll.setContentOffset(CGPoint(x: 0, y: end), animated: false)
+            try await hosted.settle()
+            return try Self.frame(hosted, "test-row-39")
+        }
+        let ad = try Self.frame(hosted, "test-banner")
+        let withBanner = try await lastRowAtTheEnd()
+        #expect(withBanner.maxY <= ad.minY + 0.5 && withBanner.maxY > ad.minY - 1, "ends at the banner's top: \(withBanner) \(ad)")
+        banner.shown = false
+        banner.wanted = false
+        try await Self.until(hosted) { hosted.element("shell-banner-strip") == nil }
+        let block = try Self.menuBlock(hosted)
+        let without = try await lastRowAtTheEnd()
+        #expect(without.maxY <= block.minY + 0.5 && without.maxY > block.minY - 1, "ends at the menu block's top: \(without) \(block)")
     }
 
     /// BA-6: the side menu, a popup, a sheet the shell does not draw (`covered`) and S02's editing hide the banner and
@@ -329,7 +368,7 @@ struct BannerLayoutTests {
         #expect(places.editing)
         try await Self.until(hosted) { hosted.element("shell-banner-strip") == nil }
         #expect(hosted.element("shell-banner-strip") == nil, "editing hides the banner")
-        let block = try Self.frame(hosted, "shell-bottom-menu")
+        let block = try Self.menuBlock(hosted)
         #expect(abs(block.maxY - (Self.size.height - Self.insets.bottom)) < 0.5, "no banner-height gap while editing: \(block)")
         places.modeTapped()
         try await Self.until(hosted) { hosted.element("shell-banner-strip") != nil }
@@ -436,8 +475,8 @@ struct BannerLayoutTests {
 
     // MARK: CODEX-3269-4: the request follows the laid-out strip
 
-    /// The banner hears of a reserved strip only once it is laid out: at each report of a strip, the menu already sits
-    /// above it, at its reserved place.
+    /// The banner hears of a reserved strip only once it is laid out: at each report of a strip, the strip is on screen
+    /// (the floating menu in its one place).
     @Test func BA_3_aStripIsReportedOnlyOnceLaidOut() async throws {
         let banner = Banner()
         // Not wanted yet: the window is laid out first, then the banner asks for its strip.
@@ -446,9 +485,9 @@ struct BannerLayoutTests {
         var checks: [Bool] = []
         banner.onPlace = { reserved in
             guard reserved != nil, let hosted else { return }
-            let block = hosted.element("shell-bottom-menu")?.accessibilityFrame
-            let stripBottom = Self.size.height - Self.insets.bottom - BottomArea.stripHeight(banner: Self.bannerHeight)
-            checks.append(hosted.element("shell-banner-strip") != nil && abs((block?.maxY ?? 0) - stripBottom) < 0.5)
+            let block = (try? Self.menuBlock(hosted))
+            let menuBottom = Self.size.height - Self.insets.bottom
+            checks.append(hosted.element("shell-banner-strip") != nil && abs((block?.maxY ?? 0) - menuBottom) < 0.5)
         }
         banner.wanted = false
         hosted = try HostedView(Host(model: shell, banner: banner), size: Self.size)
@@ -457,12 +496,12 @@ struct BannerLayoutTests {
         banner.wanted = true
         defer { hosted?.close() }
         try await Self.until(try #require(hosted)) { banner.last?.reserved != nil }
-        #expect(!checks.isEmpty && checks.allSatisfy { $0 }, "the menu at its reserved place at every report: \(checks)")
+        #expect(!checks.isEmpty && checks.allSatisfy { $0 }, "the strip on screen at every report: \(checks)")
         #expect(banner.placements.first { $0.reserved != nil } != nil)
     }
 
     /// The same with the app's `Monetization` and an adapter that loads inside `create`: when the SDK request starts,
-    /// the strip is on screen and the menu above it.
+    /// the strip is on screen (the floating menu in its one place).
     @Test func BA_3_theRequestStartsWithTheStripOnScreen() async throws {
         let analytics = UsageAnalytics(sdk: PrivacyRowsTests.Sdk(), records: PrivacyRowsTests.Records(), trafficType: "development",
                                        region: "KR")
@@ -481,9 +520,9 @@ struct BannerLayoutTests {
         let hosted = try HostedView(MonetizedHost(monetization: monetization, window: window, shell: shell), size: Self.size)
         defer { hosted.close() }
         adapter.check = {
-            let block = hosted.element("shell-bottom-menu")?.accessibilityFrame
-            let stripBottom = Self.size.height - Self.insets.bottom - BottomArea.stripHeight(banner: Self.bannerHeight)
-            return hosted.element("shell-banner-strip") != nil && abs((block?.maxY ?? 0) - stripBottom) < 0.5
+            let block = (try? Self.menuBlock(hosted))
+            let menuBottom = Self.size.height - Self.insets.bottom
+            return hosted.element("shell-banner-strip") != nil && abs((block?.maxY ?? 0) - menuBottom) < 0.5
         }
         monetization.uiStarted()
         try await Self.until(hosted) { monetization.bannerShown }
@@ -558,8 +597,9 @@ struct BannerLayoutTests {
         try await Self.until(hosted) { banner.reservedStrips.last == Strip(width: 361, height: 90) }
         #expect(banner.reservedStrips.last == Strip(width: 361, height: 90),
                 "\(banner.reservedStrips) reserved \(String(describing: reservation.reserved)) \(banner.placements)")
-        let block = try Self.frame(hosted, "shell-bottom-menu")
-        #expect(abs(block.maxY - (Self.size.height - Self.insets.bottom - BottomArea.stripHeight(banner: 90))) < 0.5, "\(block)")
+        try await hosted.settle()
+        let ad = try Self.frame(hosted, "test-banner")
+        #expect(abs(ad.height - 90) < 0.5, "laid out at the new height: \(ad)")
     }
 
     // MARK: CODEX-3269-9: BA-7 with the measured menu
@@ -571,7 +611,7 @@ struct BannerLayoutTests {
             let hosted = try HostedView(Host(model: ShellFixture.shell(), banner: nil), size: Self.size, dynamicType: type)
             defer { hosted.close() }
             try await hosted.settle()
-            return try Self.frame(hosted, "shell-bottom-menu").height
+            return try Self.menuBlock(hosted).height
         }
         let regular = try await menuHeight(.large)
         let large = try await menuHeight(.accessibility3)
@@ -646,6 +686,14 @@ struct BannerLayoutTests {
                 #expect(element.accessibilityFrame.minX > previous, "today's order")
                 previous = element.accessibilityFrame.minX
             }
+        }
+        // The floating, translucent surface takes no touch of its own: each tab's centre resolves to that tab (what a
+        // finger and UI automation reach), not to the surface or the page under it.
+        for tab in ShellTab.allCases {
+            let frame = try Self.frame(hosted, "shell-tab-\(tab.rawValue)")
+            let center = CGPoint(x: frame.midX, y: frame.midY)
+            let hit = BottomAreaFitTests.accessibilityHit(at: center, in: hosted.window)
+            #expect(hit.ids.first == "shell-tab-\(tab.rawValue)", "\(tab) at \(center): \(hit.ids) \(String(describing: hit.element))")
         }
     }
 }

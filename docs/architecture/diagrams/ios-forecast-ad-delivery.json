@@ -116,7 +116,7 @@
       "col": 1,
       "type": "external",
       "label": "Show adaptive banner",
-      "sublabel": "Strip below menu after delay",
+      "sublabel": "Strip above menu after delay",
       "width": 156
     },
     {
@@ -249,7 +249,7 @@
       "items": [
         "tw_banner_enabled off stops every format. tw_app_banner_enabled (default off) and tw_native_enabled (default on) switch the banner and the card independently.",
         "Both on shows both. Banner requests follow the native card's ATT and TCF rule; a published switch change applies in an open app.",
-        "Off, omitted (short window) or unfilled, no strip is reserved. The strip sits below the rounded menu and is reserved or released only at a stable transition (#3261)."
+        "Off, omitted (short window) or unfilled, no strip is reserved. The strip floats directly above the translucent rounded menu with an 8 pt non-interactive gap, the page scrolling under both (AK, 2026-12-01), and is reserved or released only at a stable transition (#3261)."
       ]
     },
     {
