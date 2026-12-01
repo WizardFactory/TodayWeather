@@ -39,10 +39,10 @@
     },
     {
       "title": "Without a banner",
-      "instruction": "When no banner is shown (turned off, not filled or still waiting), use the tabs as usual.",
+      "instruction": "When no banner is due (turned off, left out on a short screen, not filled, or before the operator's delay has passed), use the tabs as usual. Once a banner is requested, its strip is already reserved and stays empty until the ad arrives, so the menu does not move when it appears.",
       "screenshot": "forecast-no-banner.png",
       "caption": "Hourly weather without a banner.",
-      "expected": "The page reaches down to the menu; no empty space is left below it."
+      "expected": "Without a banner due, the page reaches down to the menu and no empty space is left below it; a requested banner's empty strip is not shown here."
     },
     {
       "title": "Dark theme",
@@ -56,7 +56,7 @@
       "instruction": "On 즐겨찾기, tap the search field and type a place name.",
       "screenshot": "search-keyboard.png",
       "caption": "Saved Places search with the keyboard open, on an iPhone SE simulator.",
-      "expected": "The banner hides while the keyboard is open and returns after you close it."
+      "expected": "The banner hides while you search, also once the keyboard has closed, and returns when you tap 취소."
     },
     {
       "title": "Landscape and large text",
