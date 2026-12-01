@@ -6,7 +6,18 @@ Source: `AdsDeviceTest#theRemoteSwitchesSelectTheAnchoredBanner` on task-owned A
 
 Every image is a whole-screen capture (`UiAutomation.takeScreenshot`), with the status bar and the navigation bar. The page content behind the translucent menu is visible. Images were downscaled to at most 900 px with `sips -Z 900`.
 
-**Physical phone: pending.** The attached Galaxy S21+ carries the release-signed Android 2.1.0 candidate (201001); a debug build cannot be installed over it in place, and whether a release-key build of this branch may be is AK's decision, not yet given. Nothing was installed on it.
+## Physical phone
+
+On AK's decision of 2026-12-02 ("A방식"), a local R8 release build of `4315eb01c` (2.2.0, 202000; `gradle-release.sh --without-crashlytics-upload`, nothing uploaded, tagged or published), signed with the key of the installed 2.1.0 candidate (certificate SHA-256 `c3c72d24…48c9f1`, checked with `apksigner verify --print-certs`; APK SHA-256 `f48c2ead…2dfc9`), was installed in place over that candidate (201001) on the Galaxy S21+ (SM-G996N, Android 15), keeping its data. The captures are `adb exec-out screencap` images, downscaled with `sips -Z 900`. The app's own theme setting was switched to dark for the dark captures and back to light afterwards.
+
+The release build serves real ads, and the phone's production Remote Config turns the banner on: the app requested it, but the phone's network did not resolve Google's ad server (`Unable to resolve host "googleads.g.doubleclick.net"`), so the load failed (no fill). These captures therefore show the no-fill state on a real device: no strip and no banner-height gap remain, and the page's padding covers the menu only (BA-4, BA-10). The test banner is shown on the emulators above.
+
+| File | Appearance | State | Navigation |
+| --- | --- | --- | --- |
+| `phone-light-hourly-nofill.png` | light | Hourly after the banner's no-fill: the page runs under the translucent menu | Samsung three-button |
+| `phone-dark-hourly-nofill.png` | dark | Hourly; the three-button bar takes the dark scrim | Samsung three-button |
+| `phone-dark-air-end-nofill.png` | dark | Air scrolled to the end: the stations end above the menu (BA-12) | Samsung three-button |
+| `phone-light-search-keyboard.png` | light | Saved Places search with the keyboard up (Google Places results for "seoul") | Samsung three-button |
 
 ## The four tabs, with and without the banner (phone)
 
