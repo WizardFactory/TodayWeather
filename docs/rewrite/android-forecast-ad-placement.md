@@ -1,5 +1,7 @@
 # Android forecast advertising screen specification
 
+> **Superseded by [#3246](https://github.com/WizardFactory/TodayWeather/issues/3246)** ([spec](../../specs/issue-3246.md), [plan](../../plans/issue-3246.md)). Android builds with [#3262](https://github.com/WizardFactory/TodayWeather/issues/3262) have no native card and no forecast interstitial: tab switches navigate directly, the anchored banner sits in its strip below the rounded menu (#3259) and App Open may show on a genuine app entry (#3258). This page records the design that Android 2.0.0 to 2.1.0 ship; those installed builds keep it, controlled by `tw_native_enabled`, `tw_interstitial_enabled` and `tw_interstitial_chance` ([which build reads which key](../operations/monetization.md#which-builds-read-which-keys)).
+
 Release design for [#3041](https://github.com/WizardFactory/TodayWeather/issues/3041).
 
 ## Goal

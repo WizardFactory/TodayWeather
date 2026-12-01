@@ -26,16 +26,18 @@ val serverUrl: String = System.getenv("TW_SERVER_URL") ?: privateProps.getProper
 val weatherPhotosUrl: String = System.getenv("TW_WEATHER_PHOTOS_URL") ?: privateProps.getProperty("TW_WEATHER_PHOTOS_URL", "")
 val mailTo: String = System.getenv("TW_MAIL_TO") ?: privateProps.getProperty("TW_MAIL_TO", "")
 
-// Debug uses the SDK's test creatives. Release builds require units of the matching formats.
+// Debug uses the SDK's test creatives. Release builds require the app ID and the units of the formats the build shows:
+// the anchored banner and App Open (#3262 retired the native card and the interstitial; their units are not read).
 fun adSetting(name: String): String = System.getenv(name) ?: privateProps.getProperty(name, "")
-val admobAppId = adSetting("TW_ADMOB_APP_ID_ANDROID")
-val admobNative = adSetting("TW_ADMOB_NATIVE_ANDROID")
-val admobInterstitial = adSetting("TW_ADMOB_INTERSTITIAL_ANDROID")
-val admobBanner = adSetting("TW_ADMOB_BANNER_ANDROID")
-// App Open (#3258): optional until its unit exists (plan D4). Absent or malformed turns only App Open off at runtime
-// (AppOpenPolicy.unitUsable); it is not in releaseAdsMissing yet. A value that is not an AdMob unit ID becomes empty
-// before it reaches BuildConfig, so no input can break the generated Java (CODEX-3265-4).
-val admobAppOpen = adSetting("TW_ADMOB_APP_OPEN_ANDROID").takeIf { Regex("ca-app-pub-[0-9]{16}/[0-9]{10}").matches(it) } ?: ""
+// A value that is not an AdMob unit ID becomes empty before it reaches BuildConfig, so no input can break the generated
+// Java (CODEX-3265-4), and release packaging refuses it as missing. At runtime an absent or malformed App Open unit
+// turns only App Open off (AppOpenPolicy.unitUsable).
+fun adUnit(name: String): String = adSetting(name).takeIf { Regex("ca-app-pub-[0-9]{16}/[0-9]{10}").matches(it) } ?: ""
+// The app ID goes into the manifest (com.google.android.gms.ads.APPLICATION_ID): a value that is not an AdMob app ID
+// becomes empty the same way, so the manifest gets Google's sample app ID and release packaging refuses it (CODEX-3268-1).
+val admobAppId = adSetting("TW_ADMOB_APP_ID_ANDROID").takeIf { Regex("ca-app-pub-[0-9]{16}~[0-9]{10}").matches(it) } ?: ""
+val admobBanner = adUnit("TW_ADMOB_BANNER_ANDROID")
+val admobAppOpen = adUnit("TW_ADMOB_APP_OPEN_ANDROID")
 val sampleAppId = "ca-app-pub-3940256099942544~3347511713"
 
 // Place search (AN-10): the Android-restricted key of Places API (New), TW_PLACES_API_KEY_ANDROID (private input, as
@@ -53,8 +55,8 @@ android {
         targetSdk = 36
         // Above the Cordova 1.1.1 build (100091) so the native build installs as an update.
         // AN-19 sets the release value above every active Play track.
-        versionCode = 201001
-        versionName = "2.1.0"
+        versionCode = 202000
+        versionName = "2.2.0"
         testInstrumentationRunner = "net.wizardfactory.todayweather.TestRunner"
         buildConfigField("String", "SERVER_URL", "\"" + serverUrl.trimEnd('/') + "\"")
         buildConfigField("String", "WEATHER_PHOTOS_URL", "\"" + weatherPhotosUrl + "\"")
@@ -71,8 +73,6 @@ android {
     buildTypes {
         debug {
             manifestPlaceholders["admobAppId"] = sampleAppId
-            buildConfigField("String", "NATIVE_AD_UNIT", "\"ca-app-pub-3940256099942544/2247696110\"")
-            buildConfigField("String", "INTERSTITIAL_AD_UNIT", "\"ca-app-pub-3940256099942544/1033173712\"")
             // Google's adaptive banner test unit (#3211).
             buildConfigField("String", "BANNER_AD_UNIT", "\"ca-app-pub-3940256099942544/9214589741\"")
             // Google's App Open test unit (developers.google.com/admob/android/test-ads, #3258).
@@ -88,8 +88,6 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             manifestPlaceholders["admobAppId"] = admobAppId.ifBlank { sampleAppId }
-            buildConfigField("String", "NATIVE_AD_UNIT", "\"$admobNative\"")
-            buildConfigField("String", "INTERSTITIAL_AD_UNIT", "\"$admobInterstitial\"")
             buildConfigField("String", "BANNER_AD_UNIT", "\"$admobBanner\"")
             buildConfigField("String", "APP_OPEN_AD_UNIT", "\"$admobAppOpen\"")
             buildConfigField("boolean", "RELEASE_ADS", "true")
@@ -187,15 +185,21 @@ tasks.withType<Test>().configureEach {
     systemProperty("robolectric.dependency.dir", robolectricRuntimeDir.absolutePath)
 }
 
-// A release package refuses Google's sample IDs, as client/scripts/build-release.mjs does.
-val releaseAdsMissing = listOf("TW_ADMOB_APP_ID_ANDROID" to admobAppId, "TW_ADMOB_NATIVE_ANDROID" to admobNative,
-    "TW_ADMOB_INTERSTITIAL_ANDROID" to admobInterstitial, "TW_ADMOB_BANNER_ANDROID" to admobBanner)
+// A release package needs the app ID, the banner unit and the App Open unit (#3262; plan D4 of #3246), and refuses
+// absent or malformed values (each checked for its AdMob format above) and Google's sample IDs, as client/scripts/build-release.mjs does. `checkReleaseAds` runs
+// before packaging; tools/release/test-release-ads.sh checks it.
+val releaseAdsMissing = listOf("TW_ADMOB_APP_ID_ANDROID" to admobAppId, "TW_ADMOB_BANNER_ANDROID" to admobBanner,
+    "TW_ADMOB_APP_OPEN_ANDROID" to admobAppOpen)
     .filter { (_, value) -> value.isBlank() || "3940256099942544" in value }.map { it.first }
-tasks.matching { it.name == "packageRelease" || it.name == "bundleRelease" }.configureEach {
-    doFirst {
-        if (releaseAdsMissing.isNotEmpty()) throw GradleException("a release build needs ${releaseAdsMissing.joinToString(" and ")} (README, Private inputs)")
+val checkReleaseAds = tasks.register("checkReleaseAds") {
+    description = "Fails unless the release ad inputs (app ID, banner and App Open units) are set (README, Private inputs)."
+    val missing = releaseAdsMissing
+    doLast {
+        if (missing.isNotEmpty()) throw GradleException("a release build needs ${missing.joinToString(" and ")} (README, Private inputs)")
+        logger.lifecycle("release ad inputs: app ID, banner and App Open units set")
     }
 }
+tasks.matching { it.name == "packageRelease" || it.name == "bundleRelease" }.configureEach { dependsOn(checkReleaseAds) }
 
 dependencies {
     implementation(project(":core-model"))

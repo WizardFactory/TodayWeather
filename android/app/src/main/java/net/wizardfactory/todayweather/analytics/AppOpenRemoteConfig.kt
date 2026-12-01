@@ -9,8 +9,8 @@ import net.wizardfactory.todayweather.core.domain.ads.RemoteBannerPolicy
 /**
  * App Open's Remote Config, one per process (#3258, plan "State ownership"): `tw_banner_enabled` of the latest valid
  * pair and the App Open keys, from every activation of the process at any time: its own load of the stored values
- * ([start]) and each screen's fetch ([activated], wired into every [RemoteBannerConfig]). Unlike the screens' banner and
- * interstitial policy it has no deadline. Decisions read [current]; Firebase's cache is read only in the activation
+ * ([start]) and each screen's fetch ([activated], wired into every [RemoteBannerConfig]). Unlike the screens' banner policy it
+ * has no deadline. Decisions read [current]; Firebase's cache is read only in the activation
  * callbacks, never on a decision's path (its `getAll` can wait on the main thread before Firebase has initialized).
  */
 @MainThread

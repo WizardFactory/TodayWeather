@@ -288,8 +288,9 @@ class AppOpenAds(
 }
 
 /**
- * App Open's allowance record (spec "Allowance"): a (date, count) pair in its own preferences file, beside the forecast
- * interstitial's `forecast_interstitial` record, so neither consumes the other's allowance (AL-13).
+ * App Open's allowance record (spec "Allowance"): a (date, count) pair in its own preferences file. The forecast
+ * interstitial's `forecast_interstitial` record, which an older build may have left (retired by #3262), is never read
+ * or written, so the formats never share an allowance (AL-13).
  */
 class AppOpenStore(private val prefs: SharedPreferences) {
     fun load(): AllowanceDay? {

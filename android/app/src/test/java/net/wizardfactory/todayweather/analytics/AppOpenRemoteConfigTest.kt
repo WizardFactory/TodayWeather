@@ -16,8 +16,8 @@ import org.robolectric.annotation.Config
 
 /**
  * App Open's process-level Remote Config reader (#3258, plan "State ownership"): it takes every activation of the
- * process, from its own stored-value load and from every screen's fetch, at any time; the screens' banner and
- * interstitial configuration keeps its pre-#3258 timing.
+ * process, from its own stored-value load and from every screen's fetch, at any time; the screens' banner
+ * configuration keeps its pre-#3258 timing.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -128,26 +128,33 @@ class AppOpenRemoteConfigTest {
 
     /**
      * CODEX-3265-18: the screen's configuration keeps its pre-#3258 timing: when the stored values load after the 12 s
-     * deadline, no fetch starts, so `tw_interstitial_chance` stays as it was; a fetch started before the deadline and
-     * answering after it still sets the chance.
+     * deadline, no fetch starts; a fetch started before the deadline and answering after it leaves the finished banner
+     * policy as it was and reaches App Open's reader only. (Until #3262 the late fetch also set `tw_interstitial_chance`.)
      */
-    @Test fun aFetchIsNotStartedAfterTheDeadlineSoTheInterstitialChanceStays() = runTest {
+    @Test fun aFetchIsNotStartedAfterTheDeadlineAndALateAnswerOnlyReachesAppOpen() = runTest {
         val firebase = Firebase(pair)
-        val late = firebase.source(onFetch = { pair + (RemoteBannerConfig.INTERSTITIAL_CHANCE to "0") })
-        val config = RemoteBannerConfig(late, backgroundScope)
+        val late = firebase.source(onFetch = { pair + on })
+        val lateActivations = mutableListOf<Map<String, String>>()
+        val config = RemoteBannerConfig(late, backgroundScope) { lateActivations += it }
         config.load()
         advanceTimeBy(RemoteBannerConfig.TIMEOUT_MS + 1)
+        val finished = config.policy.value
         late.activate()
         assertFalse(late.fetchRequested, "no fetch starts after the deadline")
-        assertEquals(30, config.interstitialChance)
+        assertEquals(finished, config.policy.value)
+        assertEquals(emptyList(), lateActivations, "the screen ignores it; App Open's reader loads the stored values itself")
 
-        val early = firebase.source(onFetch = { pair + (RemoteBannerConfig.INTERSTITIAL_CHANCE to "0") })
-        val other = RemoteBannerConfig(early, backgroundScope)
+        val early = firebase.source(onFetch = { mapOf("tw_banner_enabled" to "false", "tw_banner_delay_seconds" to "0") + on })
+        val reader = AppOpenRemoteConfig(null)
+        val other = RemoteBannerConfig(early, backgroundScope, reader::activated)
         other.load()
         early.activate()
         advanceTimeBy(RemoteBannerConfig.TIMEOUT_MS + 1)
+        val before = other.policy.value
         early.fetch()
-        assertEquals(0, other.interstitialChance, "a fetch started before the deadline still sets the chance")
+        assertEquals(before, other.policy.value, "the finished banner policy stays")
+        assertFalse(reader.current.allAds, "a fetch started before the deadline still reaches App Open")
+        assertTrue(reader.current.settings.enabled)
     }
 
     @Test fun RC_10_theScreensRegisterTheAppOpenDefaults() = runTest {

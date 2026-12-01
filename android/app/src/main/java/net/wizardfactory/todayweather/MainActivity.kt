@@ -9,18 +9,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.key
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
 import androidx.compose.runtime.snapshotFlow
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.Flow
 import net.wizardfactory.todayweather.core.domain.alarms.ForegroundMessage
 import net.wizardfactory.todayweather.core.data.AlarmPage
@@ -69,12 +64,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import net.wizardfactory.todayweather.ads.NativeForecastAds
-import net.wizardfactory.todayweather.ads.ForecastInterstitial
 import net.wizardfactory.todayweather.widget.WidgetAccess
 import net.wizardfactory.todayweather.widget.WidgetRefresh
 import net.wizardfactory.todayweather.ads.AdsConsent
-import net.wizardfactory.todayweather.ads.rememberNativeAdSlot
 import net.wizardfactory.todayweather.analytics.RemoteBannerConfig
 import net.wizardfactory.todayweather.ads.AdMobBanner
 import net.wizardfactory.todayweather.ads.BannerSlot
@@ -166,8 +158,6 @@ class MainActivity : ComponentActivity() {
         LocationGlyph(this) { opened.preview.current()?.let { s -> s.places.getOrNull(s.placeIndex)?.let(app.weather::invalidate) } }
     }
     private lateinit var opened: OpenedModel
-    private lateinit var nativeAds: NativeForecastAds
-    private lateinit var interstitial: ForecastInterstitial
     private lateinit var banner: AdMobBanner
     private var resumedBefore = false
     /** This activity as App Open's presenter while resumed (#3258); the owner is the application's. */
@@ -212,26 +202,12 @@ class MainActivity : ComponentActivity() {
         }
         restoredFromState = savedInstanceState != null
         val session = opened.session
-        nativeAds = NativeForecastAds(this, BuildConfig.NATIVE_AD_UNIT, app.analytics::track)
-        // BA-6 (#3259): the banner hides, and its strip goes, while a forecast interstitial covers the app.
-        interstitial = ForecastInterstitial(this, BuildConfig.INTERSTITIAL_AD_UNIT, app.analytics::track,
-            chance = { opened.adConfig.interstitialChance }, fullScreen = opened.ads::setInterstitialShowing)
         // The anchored banner (#3211) belongs to this activity: a configuration change loads a new one at the new width.
         banner = AdMobBanner(this, BuildConfig.BANNER_AD_UNIT, app.analytics::track, onClicked = { app.appEntries.expectReturn() })
         opened.ads.attach(banner)
+        // Consent and the Remote Config policy reach the banner and App Open (#3262: no native card or interstitial).
         lifecycleScope.launch {
-            combine(opened.consent.allowed, opened.adConfig.policy) { consent, config -> consent to config }
-                .collectLatest { (consent, config) ->
-                    val allow = consent && config.ready && config.policy.enabled
-                    val delayMs = adDelayRemaining(config)
-                    refreshNativeEligibility()
-                    interstitial.setEnabled(false)
-                    if (allow) {
-                        delay(delayMs)
-                        refreshNativeEligibility()
-                        interstitial.setEnabled(config.interstitialEnabled)
-                    }
-                }
+            combine(opened.consent.allowed, opened.adConfig.policy) { _, _ -> }.collect { refreshAdEligibility() }
         }
         // App Open's cold launch ends when the selected place's first weather load settles, held or failed (AO-6..AO-6b);
         // the owner also reads it at each decision, so this signal may come late.
@@ -253,7 +229,7 @@ class MainActivity : ComponentActivity() {
             onPopupOpened = app.analyticsChoices::onPopupOpened,
             savingWithdrawal = app.analyticsChoices.savingWithdrawal,
         ) { onUnavailable ->
-            opened.consent.openPrivacyOptions(this, ::refreshNativeEligibility, onUnavailable)
+            opened.consent.openPrivacyOptions(this, ::refreshAdEligibility, onUnavailable)
         }
         setContent {
             val saved by app.appState.state.collectAsState()
@@ -305,10 +281,6 @@ class MainActivity : ComponentActivity() {
                 val shellBanner = ShellBanner(bannerWanted, bannerShown, heightDp = banner::heightDp, place = opened.ads::place) { BannerSlot(banner) }
                 AppContent(s, entries, loading, retry, session, host, BuildConfig.VERSION_NAME, onExit = ::finish, settings = opened.settings,
                     handoffs = handoffs, nation = opened.nation, privacy = privacy, banner = shellBanner,
-                    nativeAd = { tab ->
-                        rememberNativeAdSlot(nativeAds, tab, dark = Theme.of(s.settings.theme) == Theme.DARK)
-                    },
-                    onVisit = interstitial::recordVisible, onRepeatVisit = interstitial::handleTap,
                     onScreen = app.analytics::screen, startTab = if (afterStart) Tab.HOURLY else null,
                     openAppSettings = { AndroidLocationAccess.openAppSettings(this) },
                     openLocationSettings = { AndroidLocationAccess.openLocationSettings(this) }, places = opened.places,
@@ -323,22 +295,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun adDelayRemaining(config: RemoteBannerConfig.State): Long =
-        (opened.adStart + config.policy.delaySeconds * 1000L - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
-
-    private fun refreshNativeEligibility() {
-        // The banner has its own switch and delay (TwAds); it shares the consent and privacy-form gate.
-        opened.ads.setPermitted(!isFinishing && !isDestroyed && opened.consent.nativeAllowed)
+    /** The banner (its own switch and delay in TwAds) and App Open read the consent and privacy-form gate again. */
+    private fun refreshAdEligibility() {
+        opened.ads.setPermitted(!isFinishing && !isDestroyed && opened.consent.requestsAllowed)
         app.appOpen.refresh()
-        val config = opened.adConfig.policy.value
-        nativeAds.setEnabled(!isFinishing && !isDestroyed && opened.consent.nativeAllowed &&
-            config.ready && config.policy.enabled && config.nativeEnabled && adDelayRemaining(config) == 0L)
     }
 
     override fun onResume() {
         super.onResume()
-        refreshNativeEligibility()
-        nativeAds.setForeground(true)
+        refreshAdEligibility()
         banner.resume()
         WidgetAccess.mainAppOpened(this)
         // Cordova's `resume`: each return to the foreground reloads the selected place if the gate allows; the return
@@ -402,7 +367,6 @@ class MainActivity : ComponentActivity() {
         app.appEntries.mainPaused()
         app.appOpen.detach(appOpenPresenter)
         app.appOpen.endColdWindow()
-        nativeAds.setForeground(false)
         banner.pause()
         app.foreground.resumed = false
         super.onPause()
@@ -412,8 +376,6 @@ class MainActivity : ComponentActivity() {
         app.location.detach(this)
         app.notifications.detach()
         opened.consent.stop(this)
-        nativeAds.destroy()
-        interstitial.destroy()
         opened.ads.detach(banner)
         banner.destroy()
         super.onDestroy()
@@ -476,9 +438,6 @@ fun AppContent(
     messages: Flow<PushMessage>? = null,
     /** O06 for alarms of the legacy `pushData` (#2893). */
     alertIntro: AlertIntro? = null,
-    nativeAd: (@Composable (Tab) -> (@Composable () -> Unit))? = null,
-    onVisit: (Tab) -> Unit = {},
-    onRepeatVisit: (Tab, () -> Unit) -> Boolean = { _, _ -> false },
     /** A link to apply once, then reported with [onLinkHandled]. */
     link: LinkRequest? = null,
     onLinkHandled: (Long) -> Unit = {},
@@ -646,24 +605,6 @@ fun AppContent(
     }
     val screen = pages.lastOrNull()?.let(::screenName) ?: "tab.${navigation.selected.state}"
     LaunchedEffect(screen) { onScreen(screen) }
-    val tabContentVisible = pages.isEmpty() && !navigation.menuOpen && !retry && !startPopup &&
-        positionRetry == null && !about && !intro && !analyticsPopup && !savingWithdrawal && privacyAlert == null && activeSaveFailure == null && foregroundMessages.isEmpty()
-    val selected = navigation.selected
-    var forecastRead by remember(selected, state.placeIndex, tabContentVisible) { mutableStateOf(false) }
-    LaunchedEffect(selected, tabContentVisible) { if (tabContentVisible) onVisit(selected) }
-    val city = state.places.getOrNull(state.placeIndex)?.let(WeatherRepository::key)
-    val placement = key(selected, city) { nativeAd?.invoke(selected) }
-    var adHeightPx by remember(selected, city) { mutableIntStateOf(0) }
-    val visibleAd: (@Composable () -> Unit)? = placement?.let { render ->
-        {
-            if (tabContentVisible) {
-                Box(Modifier.onSizeChanged { adHeightPx = it.height }) { render() }
-            } else {
-                // Keep the reading position while the creative and its touch targets are covered.
-                Spacer(Modifier.height(with(LocalDensity.current) { adHeightPx.toDp() }))
-            }
-        }
-    }
     val texts = host.texts
     val openUnits = { open(SettingsRoutes.UNITS) }
     CompositionLocalProvider(
@@ -740,10 +681,7 @@ fun AppContent(
                 onInteraction()
                 val none = tab != Tab.LOCATIONS && PlaceIndex.enabledCount(state.places.map { it.disable }) == 0
                 if (none) session.openStartPopup()
-                none || (forecastRead && tabContentVisible && tab != navigation.selected &&
-                    (navigation.selected == Tab.HOURLY || navigation.selected == Tab.DAILY) &&
-                    (tab == Tab.HOURLY || tab == Tab.DAILY) &&
-                    navigation.deferForecast(tab, onRepeatVisit))
+                none
             },
             overlay = {
                 pages.lastOrNull()?.let { route ->
@@ -840,11 +778,10 @@ fun AppContent(
                     // `goAirInfoPage(code)`: /tab/air?code=.
                     airCode = code
                     navigation.selected = Tab.AIR
-                }, onUnits = openUnits, applies = applies, locating = locating, onNoPlace = session::openStartPopup, nativeAd = visibleAd,
-                    onForecastRead = { if (it == selected) forecastRead = true })
+                }, onUnits = openUnits, applies = applies, locating = locating, onNoPlace = session::openStartPopup)
                 Tab.AIR -> key(airLinks) {
                     rememberAirTab(state, entries, loading, theme, bellHost, airCode, applies, onWeather = { navigation.selected = Tab.HOURLY },
-                        onUnits = openUnits, locating = locating, nativeAd = visibleAd, onShown = { airShown = it })
+                        onUnits = openUnits, locating = locating, onShown = { airShown = it })
                 }
                 else -> placesPage?.let { page ->
                     // A new visit gets a new tab: its state and its opening run again.
@@ -852,7 +789,7 @@ fun AppContent(
                         // S02 lists the saved places: the unsaved place is not among them.
                         val savedOnly = if (preview) state.copy(places = state.places.dropLast(1)) else state
                         rememberPlacesTab(savedOnly, entries, theme, page, places!!, onSelect = ::openFromPlaces, onOpened = { openFromPlaces(null) },
-                            onAlarm = { i -> if (alarms != null) open(AlarmRoutes.of(i)) }, nativeAd = visibleAd,
+                            onAlarm = { i -> if (alarms != null) open(AlarmRoutes.of(i)) },
                             fromHeader = searchFrom != null, onBack = ::closeSearch, menuOpen = navigation.menuOpen)
                     }
                 } ?: TabContent()
@@ -954,7 +891,6 @@ class OpenedModel(app: Application) : AndroidViewModel(app) {
     /** `locationOn`: location services turned on while the app is open reload a selected current position. */
     private val locationSwitch = LocationSwitch(app) { session.reload(WeatherSession.Sender.LOCATION_ON) }
 
-    val adStart = SystemClock.elapsedRealtime()
     // Every activation this screen's configuration sees also reaches App Open's process-level reader (#3258).
     val adConfig = RemoteBannerConfig(twApp.remoteConfigSource(), viewModelScope, twApp.appOpen.config::activated).apply { load() }
 
@@ -1036,7 +972,7 @@ private fun screenName(route: String): String = when {
     else -> route // the nationwide and warning pages are named as their states
 }
 
-/** The device's local calendar date as a number in date order, as the forecast interstitial's cap store keys it. */
+/** The device's local calendar date as a number in date order, as App Open's allowance keys it. */
 internal fun localDate(): Long {
     val calendar = GregorianCalendar()
     return calendar.get(Calendar.YEAR) * 1000L + calendar.get(Calendar.DAY_OF_YEAR)

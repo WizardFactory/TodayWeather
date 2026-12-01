@@ -154,7 +154,7 @@ private class PlacesColors(val page: Color, val row: Color, val border: Color, v
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun rememberPlacesTab(state: AppState, entries: Map<String, WeatherEntry>, theme: Theme, page: PlacesPage, host: PlacesHost, onSelect: (Int) -> Unit,
-                      onOpened: () -> Unit, onAlarm: (Int) -> Unit = {}, nativeAd: (@Composable () -> Unit)? = null,
+                      onOpened: () -> Unit, onAlarm: (Int) -> Unit = {},
                       fromHeader: Boolean = false, onBack: () -> Unit = {}, menuOpen: Boolean = false): TabContent {
     val colors = PlacesColors.of(theme)
     var headerHeight by remember { mutableStateOf(44.dp) }
@@ -313,7 +313,6 @@ fun rememberPlacesTab(state: AppState, entries: Map<String, WeatherEntry>, theme
                             first = false
                         }
                     }
-                    if (!editing && rows.any { !it.disabled }) nativeAd?.invoke()
                 }
             }
         },

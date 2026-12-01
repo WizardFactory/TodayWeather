@@ -23,7 +23,7 @@ shift
 # pages with a stand-in banner and the device keyboard (#3259) three times: gesture navigation, the largest font with
 # three-button navigation (a phone keeps the banner in both) and landscape (compact: omitted). The test asserts the mode in
 # effect on API 29+; API 24 to 28 have three-button navigation only, which it checks instead.
-[ $# -gt 0 ] || set -- CoreOnDeviceTest PullRefreshDeviceTest ForecastInterstitialDeviceTest EntryIntentTest:migration=hold \
+[ $# -gt 0 ] || set -- CoreOnDeviceTest PullRefreshDeviceTest EntryIntentTest:migration=hold \
     AppOpenDeviceTest:appOpen=fixture BottomAreaDeviceTest:nav=gestural,strip=present BottomAreaDeviceTest:font=2.0,nav=threebutton,strip=present \
     BottomAreaDeviceTest:rotation=90,strip=omitted
 APP=$HERE/../../app/build/outputs/apk

@@ -7,13 +7,12 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import net.wizardfactory.todayweather.core.domain.ads.AllowanceDay
-import net.wizardfactory.todayweather.core.domain.shell.Tab
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** App Open's persisted allowance record (spec "Allowance"): its own preferences file, beside the interstitial's. */
+/** App Open's persisted allowance record (spec "Allowance"): its own preferences file, apart from the retired interstitial's. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class AppOpenStoreTest {
@@ -31,22 +30,22 @@ class AppOpenStoreTest {
         assertFalse(restarted.allowance().permits(A, 1))
     }
 
+    /**
+     * AL-13 after #3262: the interstitial is retired, but an installation updated from an older build keeps that build's
+     * `forecast_interstitial` record (a spent day). App Open never reads or writes it: its own count starts at 0.
+     */
     @Test fun AL_13_appOpenAndTheInterstitialNeverShareAnAllowance() {
         assertTrue(AppOpenStore.FILE != "forecast_interstitial")
         val interstitialPrefs = context.getSharedPreferences("forecast_interstitial", Context.MODE_PRIVATE)
-        val visits = forecastVisits(interstitialPrefs, today = { A }, draw = { 0.0 }, chance = { 100 })
-        visits.visible(Tab.HOURLY)
-        // The interstitial is shown on its daily cap of one.
-        val reserved = assertNotNull(visits.reserve(Tab.HOURLY))
-        ForecastTransition(reserved, visits) {}.displayed()
-        assertFalse(visits.available())
+        // The older build's record: its daily display spent today ("day", "hourly", "daily", "spent").
+        assertTrue(interstitialPrefs.edit().putLong("day", A).putBoolean("hourly", true).putBoolean("daily", true)
+            .putBoolean("spent", true).commit())
         val interstitialRecord = interstitialPrefs.all.toMap()
 
         val appOpen = AppOpenStore(context.getSharedPreferences(AppOpenStore.FILE, Context.MODE_PRIVATE)).allowance()
         assertEquals(0, appOpen.charged(A), "App Open is evaluated with its own count 0")
         assertNotNull(appOpen.reserve(A, 1))
         assertEquals(interstitialRecord, interstitialPrefs.all.toMap(), "the interstitial's record is unchanged")
-        assertFalse(visits.available())
     }
 
     @Test fun AL_8_noneRemovesTheRecord() {

@@ -3,11 +3,13 @@
 [Read the PDF](manual.pdf) · [Editable source](manual.json) · [Capture provenance](provenance.json)
 
 The released app shows ads; this manual's screens are captured without them (#3122).
-The [forecast advertising supplement](forecast-ads/manual.pdf) shows the Android
-native ad cards on Hourly, Daily, Locations and AQI in four device captures from
-18 November.
+The [advertising supplement](forecast-ads/manual.pdf) shows the formats of the
+redesigned build (#3262): the banner in its strip below the rounded menu, tab switches
+without an ad, and the App Open ad on a return to the app, in five captures from
+30 November with Google's test ads. The in-content native cards and the full-screen ad
+between Hourly and Daily of earlier builds are retired.
 The [editable supplement](forecast-ads/manual.json) and [capture record](forecast-ads/provenance.json)
-identify the Android 14 Google Play emulator, sample ads and saved Seoul fixture.
+identify the API 36 emulator, test ads and saved Seoul fixture.
 
 This is the **native Kotlin / Jetpack Compose app**, version 2.0. Its
 46 illustrated steps cover first launch and permissions, current location,
@@ -22,7 +24,7 @@ All 45 journey screenshots were captured from the running native app **without a
 30 November 2026 for the rounded bottom menu (#3259), and the four alarm screens (23a–25, which cover the menu) on
 23 November 2026 (`capture.sh --no-ads`: the test application replaces the consent and
 Ads SDK platform; every capture asserts that the Ads SDK did not start, and every
-capture of an app screen also asserts that no native ad card is in it — the three
+capture of an app screen also asserted that no native ad card was in it (since #3262, that no banner is) — the three
 system screens, the location and notification permission dialogs and the share
 chooser, are outside the app's view tree), using an owned API36 emulator at 1080×2400 pixels, 420dpi,
 font scale 1.0, Korean app/system language and Asia/Seoul time. Saved places are seeded

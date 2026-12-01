@@ -71,7 +71,7 @@ Releases do not consider Cordova compatibility (AK, 2026-11-24): the four gates 
 | **Not run.** Rollback hand-back to a Cordova fallback and back | `upgrade/run-handback-test.sh <cordova-1.1.1-debug.apk> <fallback-debug.apk> [out]` | The two Cordova APKs; the fallback's `versionCode` above this build's | API 36 |
 | **Not run.** Backup and restore, a Cordova backup included; entry links | `backup/run-backup-test.sh <cordova-1.1.1-debug.apk> [out]` | Cordova 1.1.1 debug APK | API 36 and API 24 |
 | **Not run.** Notification after the upgrade | `emulator/run-notification-check.sh <cordova-1.1.1-debug.apk> [out]` | Cordova 1.1.1 debug APK; `app/google-services.json`; a Google APIs image | API 36 and API 24 |
-| Ads, consent and analytics choice; App Open with Google's test unit (#3258) | `emulator/run-ads-check.sh [out]` | `app/google-services.json`; network | API 36 |
+| Ads, consent and analytics choice: the test banner with no native or interstitial request on tab switches (#3262); App Open with Google's test unit (#3258) | `emulator/run-ads-check.sh [out]` | `app/google-services.json`; network | API 36 |
 | Weather, air and nationwide pages from production | `emulator/run-production-weather.sh [out]` | `TW_SERVER_URL`; network | API 36 and API 24 |
 | New install: position or search reaches the weather | `emulator/run-production-start.sh [out]` | `TW_SERVER_URL`, and `TW_PLACES_API_KEY_ANDROID` for the search with Google's predictions; Google Play services; network | API 36 |
 | Places from production: add, swipe, delete | `emulator/run-production-places.sh [out]` | `TW_SERVER_URL`, `TW_PLACES_API_KEY_ANDROID`; network | API 36 |
@@ -130,7 +130,7 @@ On a physical phone that has the current store release installed with real state
 1. Places, the selected place, units, settings and alarms are those of the store release.
 2. The app registers its push token once per alarm with the same device ID, and a scheduled notification arrives and opens the app on its place.
 3. The analytics choice is the one made before the update. Without a stored choice, a phone with a region outside the EEA, the UK and Switzerland collects by default (from the release that includes the analytics default-on change); in those regions the app sends no Analytics event without an opt-in. Crash reports are a separate matter: Crashlytics collects them whatever the analytics choice is (`firebase_crashlytics_collection_enabled` in the manifest), as the Cordova build did, and the Play declarations of step 7 must say so.
-4. After consent, real ads load in the forecast and the interstitial follows its cap. No test ad appears.
+4. After consent, real ads load: the anchored banner below the menu (when `tw_app_banner_enabled` serves this build), and App Open on a return from Home once `tw_app_open_enabled` is on. A build before #3262 shows the native card in the forecast instead, and its interstitial follows its cap. No test ad appears.
 5. Current position, place search, the weather, air and nationwide pages, sharing and the widget work against production.
 6. The app starts without a crash after a restart of the phone.
 

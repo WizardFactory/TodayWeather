@@ -56,8 +56,8 @@ internal class ManualWalk(val rule: AndroidComposeTestRule<*, MainActivity>) {
         val ads = adsOff()
         if (ads) {
             assertEquals("an ad-free capture never starts the Ads SDK", 0, NoAdsPlatform.sdkStarts.get())
-            if (!system) assertTrue("an ad-free capture shows no native ad",
-                rule.onAllNodesWithTag("admob-native-card", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+            if (!system) assertTrue("an ad-free capture shows no banner",
+                rule.onAllNodesWithTag(ShellTags.BANNER, useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
         }
         val shot = checkNotNull(automation.takeScreenshot()) { "No screenshot: $name" }
         val dir = File(rule.activity.getExternalFilesDir(null), "manual").apply { mkdirs() }

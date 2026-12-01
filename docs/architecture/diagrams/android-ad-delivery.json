@@ -3,122 +3,33 @@
   "diagram_type": "workflow",
   "meta": {
     "title": "Android ad delivery",
-    "subtitle": "Issues #3041, #3211 and #3258 · device-local day",
+    "subtitle": "Issues #3211, #3258, #3259 and #3262 · device-local day",
     "output": "docs/architecture/diagrams/android-ad-delivery.html",
     "quality_profile": "showcase",
     "visual_preset": "signal-flow"
   },
   "lanes": [
     {
-      "id": "visits",
-      "label": "Tab navigation"
-    },
-    {
-      "id": "fullscreen",
-      "label": "Forecast interstitial"
-    },
-    {
-      "id": "content",
-      "label": "Native placement"
+      "id": "appopen",
+      "label": "App Open entry (#3258)"
     },
     {
       "id": "banner",
-      "label": "Anchored banner"
+      "label": "Anchored banner (#3211, #3259)"
     },
     {
-      "id": "appopen",
-      "label": "App Open entry (#3258)"
+      "id": "visits",
+      "label": "Tab navigation (#3262)"
     }
   ],
   "mainPath": [
-    "tap",
-    "eligibility",
-    "reserve",
-    "show",
-    "open"
+    "entry",
+    "opportunity",
+    "charge",
+    "appopenshow",
+    "resume"
   ],
   "nodes": [
-    {
-      "id": "tap",
-      "lane": "visits",
-      "col": 0,
-      "type": "frontend",
-      "label": "Select forecast",
-      "sublabel": "Hourly or Daily",
-      "width": 156
-    },
-    {
-      "id": "eligibility",
-      "lane": "visits",
-      "col": 1,
-      "type": "security",
-      "label": "Check repeat visit",
-      "sublabel": "Independent first visits",
-      "width": 156
-    },
-    {
-      "id": "reserve",
-      "lane": "fullscreen",
-      "col": 1,
-      "type": "database",
-      "label": "Reserve day",
-      "sublabel": "Persist shared allowance",
-      "width": 156
-    },
-    {
-      "id": "show",
-      "lane": "fullscreen",
-      "col": 2,
-      "type": "external",
-      "label": "Show preloaded ad",
-      "sublabel": "At most once per day",
-      "width": 156
-    },
-    {
-      "id": "open",
-      "lane": "visits",
-      "col": 3,
-      "type": "frontend",
-      "label": "Open destination",
-      "sublabel": "Record visible forecast",
-      "width": 156
-    },
-    {
-      "id": "slot",
-      "lane": "content",
-      "col": 3,
-      "type": "frontend",
-      "label": "Reach card slot",
-      "sublabel": "Scroll past core content",
-      "width": 156
-    },
-    {
-      "id": "creative",
-      "lane": "content",
-      "col": 4,
-      "type": "external",
-      "label": "Display native ad",
-      "sublabel": "Ready at insertion point",
-      "width": 156
-    },
-    {
-      "id": "bannergate",
-      "lane": "banner",
-      "col": 0,
-      "type": "security",
-      "label": "Check banner switches",
-      "sublabel": "Consent, both flags, final policy",
-      "width": 156
-    },
-    {
-      "id": "bannershow",
-      "lane": "banner",
-      "col": 1,
-      "type": "external",
-      "label": "Show adaptive banner",
-      "sublabel": "Under tab bar after delay",
-      "width": 156
-    },
     {
       "id": "entry",
       "lane": "appopen",
@@ -152,7 +63,7 @@
       "col": 3,
       "type": "external",
       "label": "Show App Open ad",
-      "sublabel": "Banner held until touch",
+      "sublabel": "Banner held until interaction",
       "width": 156
     },
     {
@@ -163,46 +74,54 @@
       "label": "Resume same tab",
       "sublabel": "Once; preload next ad",
       "width": 156
+    },
+    {
+      "id": "bannergate",
+      "lane": "banner",
+      "col": 0,
+      "type": "security",
+      "label": "Check banner switches",
+      "sublabel": "Consent, both flags, delay",
+      "width": 156
+    },
+    {
+      "id": "strip",
+      "lane": "banner",
+      "col": 1,
+      "type": "frontend",
+      "label": "Reserve strip",
+      "sublabel": "Below the rounded menu",
+      "width": 156
+    },
+    {
+      "id": "bannershow",
+      "lane": "banner",
+      "col": 2,
+      "type": "external",
+      "label": "Show adaptive banner",
+      "sublabel": "Loaded at the strip width",
+      "width": 156
+    },
+    {
+      "id": "tap",
+      "lane": "visits",
+      "col": 0,
+      "type": "frontend",
+      "label": "Select a tab",
+      "sublabel": "Any of the four",
+      "width": 156
+    },
+    {
+      "id": "open",
+      "lane": "visits",
+      "col": 1,
+      "type": "frontend",
+      "label": "Open destination",
+      "sublabel": "Directly, no ad between",
+      "width": 156
     }
   ],
   "edges": [
-    {
-      "from": "tap",
-      "to": "eligibility"
-    },
-    {
-      "from": "eligibility",
-      "to": "reserve",
-      "label": "Eligible, draw < tw_interstitial_chance (30%)"
-    },
-    {
-      "from": "reserve",
-      "to": "show",
-      "label": "Saved"
-    },
-    {
-      "from": "show",
-      "to": "open",
-      "label": "Dismissed or failed"
-    },
-    {
-      "from": "eligibility",
-      "to": "open",
-      "label": "Pass through"
-    },
-    {
-      "from": "open",
-      "to": "slot"
-    },
-    {
-      "from": "slot",
-      "to": "creative"
-    },
-    {
-      "from": "bannergate",
-      "to": "bannershow",
-      "label": "Loaded"
-    },
     {
       "from": "entry",
       "to": "opportunity",
@@ -222,36 +141,23 @@
       "from": "appopenshow",
       "to": "resume",
       "label": "Closed, or failed and refunded"
+    },
+    {
+      "from": "bannergate",
+      "to": "strip",
+      "label": "Eligible and wanted"
+    },
+    {
+      "from": "strip",
+      "to": "bannershow",
+      "label": "Loaded"
+    },
+    {
+      "from": "tap",
+      "to": "open"
     }
   ],
   "cards": [
-    {
-      "dot": "rose",
-      "title": "Full-screen eligibility",
-      "items": [
-        "Only direct repeat forecast switches at a clear break qualify.",
-        "Consent, format enablement, a ready ad and unused daily allowance are required.",
-        "A confirmed failure before display releases the allowance. An uncertain outcome keeps it spent."
-      ]
-    },
-    {
-      "dot": "cyan",
-      "title": "Native placement by screen",
-      "items": [
-        "Hourly follows the hourly air outlook. Daily follows the multi-day detail row.",
-        "Favorites follows the saved list. Air follows the hourly air graph.",
-        "Omit unavailable or late ads and keep search, editing and alerts clear."
-      ]
-    },
-    {
-      "dot": "amber",
-      "title": "Remote Config switches (#3211)",
-      "items": [
-        "tw_banner_enabled off stops every format. tw_app_banner_enabled (default off) and tw_native_enabled (default on) switch the banner and the card independently.",
-        "Both on shows both. The banner is requested only while eligible and is destroyed when a switch or consent turns it off.",
-        "Off or unfilled, the banner reserves no strip under the tab bar."
-      ]
-    },
     {
       "dot": "violet",
       "title": "App Open (#3258)",
@@ -259,6 +165,24 @@
         "tw_app_open_enabled (default off) under the latest valid tw_banner_enabled; chance 30 and daily cap 1 come from every activation, read at each decision.",
         "One owner per process holds the ad, allowance, entries and cold window; activities only present. Recreation, dialogs, ad returns, hand-offs, widgets, notifications, links and setup draw nothing.",
         "A missed evaluation opens weather directly: no ad, an expired ad, no allowance or a failed draw. The cold launch ends when the first weather load settles, ready or failed."
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Anchored banner (#3211, #3259)",
+      "items": [
+        "tw_banner_enabled off stops every format. tw_app_banner_enabled (default off) switches the banner; tw_banner_delay_seconds delays only the banner.",
+        "One decision reads every input: a request needs a reserved strip the window still has, no no-fill at that width and 5 s since the last request.",
+        "Keyboard, menus, dialogs, the privacy form and App Open hide it. Off, unfilled or omitted, no strip remains below the menu."
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Retired formats (#3262)",
+      "items": [
+        "No in-content native card and no interstitial on Hourly/Daily switches: tab switches navigate directly.",
+        "This build neither registers nor reads tw_native_enabled, tw_interstitial_enabled or tw_interstitial_chance, and releases need no native or interstitial unit.",
+        "Installed Android 2.0.0 to 2.1.0 keep both formats under those keys (docs/operations/monetization.md)."
       ]
     }
   ]

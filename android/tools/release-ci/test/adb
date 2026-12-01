@@ -13,7 +13,7 @@ case "$*" in
     "exec-out run-as "*) tar -cf - -C "$FAKE_ADB_EMPTY" . ;;
     "shell am instrument "*)
         # The declared @Test count of each device-test class (run-device-tests.sh compares the two).
-        case "$*" in *CoreOnDeviceTest*|*ForecastInterstitialDeviceTest*) tests=2 ;; *BottomAreaDeviceTest*) tests=6 ;; *) tests=1 ;; esac
+        case "$*" in *CoreOnDeviceTest*) tests=2 ;; *BottomAreaDeviceTest*) tests=6 ;; *) tests=1 ;; esac
         code=0
         [ "$FAKE_ADB_CASE" = skipped ] && code=-4
         i=0

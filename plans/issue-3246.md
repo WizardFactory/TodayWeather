@@ -116,7 +116,7 @@ P1 and P2 of a platform are independent in behaviour but share `MainActivity`/`S
 | --- | --- | --- | --- |
 | O1 | Create an App Open ad unit per platform in AdMob; record unit IDs outside Git | AK | Release candidate containing P1 with real ads |
 | O2 | Add `TW_ADMOB_APP_OPEN_IOS` / `TW_ADMOB_APP_OPEN_ANDROID` to the private inputs in `~/.config/todayweather/{ios,android}/` and take a `scripts/private-inputs.py snapshot` | Agent with AK's authorization | Same |
-| O3 | Remote Config: publish defaults `tw_app_open_enabled=false`, `tw_app_open_chance=30`, `tw_app_open_daily_cap=1`; conditional `tw_app_banner_enabled=true` for the redesigned version/build only (D1); turn App Open on after O4 | AK | Merge of the platform's P3 (D3) |
+| O3 | Remote Config: publish defaults `tw_app_open_enabled=false`, `tw_app_open_chance=30`, `tw_app_open_daily_cap=1`; conditional `tw_app_banner_enabled=true` for the redesigned version/build only (D1; Android 2.2.0, versionCode 202000 and later — AK 2026-11-30); turn App Open on after O4 | AK | Merge of the platform's P3 (D3) |
 | O4 | Release-candidate acceptance: physical iPhone and Android emulator with SDK test ads (S1, S3, S9, rotation, gesture/three-button, recreation); S6 with real Remote Config activation through a condition limited to the test installation; S8 on the installed 2.1.0 build of each platform against the published template; on iOS, the delay between the scene's activation and a notification tap's, a widget's and a link's route (spec E-8 settle period, 500 ms); S21+ only with AK's approval for that run; release CI for both targets | Agent, AK for device approval and store steps | Store submission |
 
 ## Critical path and parallelism

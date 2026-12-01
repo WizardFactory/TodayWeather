@@ -26,6 +26,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
@@ -113,7 +114,6 @@ class WeatherTabTest {
         places: List<Place>? = null,
         languageTags: List<String> = listOf("ko-KR"),
         index: Int = 1,
-        onRepeatVisit: (Tab, () -> Unit) -> Boolean = { _, _ -> false },
         install: (@Composable () -> Unit) -> Unit = rule::setContent,
     ) {
         // The current position is off, as when location was never allowed: Seoul and London are saved places.
@@ -132,7 +132,7 @@ class WeatherTabTest {
             val context = LocalContext.current
             val host = WeatherTabHost(forecastTexts(context), PhotoLoader(context), { repository.cached(it) }, session::previous, session::next,
                 { expand -> memory.change { it.copy(expandShortChart = expand) } }, onLocationGlyph = glyph::tap, locationEnabled = glyph::enabled)
-            AppContent(state, entries, loading, retry, session, host, "test", onExit = {}, onRepeatVisit = onRepeatVisit)
+            AppContent(state, entries, loading, retry, session, host, "test", onExit = {})
         }
         session.reload(WeatherSession.Sender.INIT)
         rule.waitForIdle()
@@ -187,29 +187,25 @@ class WeatherTabTest {
         }
     }
 
+    /**
+     * #3262 (spec S2): tab switches navigate directly. After reading past the chart, which once made the next forecast
+     * tab tap an interstitial opportunity, each Hourly <-> Daily tap selects its tab at once.
+     */
     @Test
-    fun onlyReadingPastTheChartMakesTheNextForecastTabTapAnAdOpportunity() {
-        val candidates = mutableListOf<Tab>()
-        show(onRepeatVisit = { tab, _ -> candidates += tab; false })
-        fun select(tab: Tab) = rule.onNodeWithTag(ShellTags.tab(tab)).performClick()
-
-        // A matrix/automation scroll and a horizontal chart gesture do not establish a user break.
-        rule.onNodeWithTag(ForecastTags.block(3)).performScrollTo()
-        select(Tab.DAILY)
-        select(Tab.HOURLY)
-        rule.onNodeWithTag(ForecastTags.block(1)).performTouchInput { swipeLeft() }
-        select(Tab.DAILY)
-        assertEquals(emptyList<Tab>(), candidates)
-
-        select(Tab.HOURLY)
+    fun hourlyDailyTapsAfterReadingPastTheChartSelectTheTabAtOnce() {
+        show()
+        var tab = Tab.HOURLY
         repeat(4) {
-            rule.onNodeWithTag(ForecastTags.PAGE).performTouchInput { swipeUp(durationMillis = 500) }
+            repeat(4) {
+                rule.onNodeWithTag(ForecastTags.PAGE).performTouchInput { swipeUp(durationMillis = 500) }
+                rule.waitForIdle()
+            }
+            tab = if (tab == Tab.HOURLY) Tab.DAILY else Tab.HOURLY
+            rule.onNodeWithTag(ShellTags.tab(tab)).performClick()
             rule.waitForIdle()
+            rule.onNodeWithTag(ShellTags.tab(tab)).assertIsSelected()
+            rule.onNodeWithTag(ShellTags.page(tab)).assertExists()
         }
-        select(Tab.DAILY)
-        assertEquals(listOf(Tab.DAILY), candidates)
-        select(Tab.HOURLY)
-        assertEquals("a new visit starts unread", listOf(Tab.DAILY), candidates)
     }
 
     @Test

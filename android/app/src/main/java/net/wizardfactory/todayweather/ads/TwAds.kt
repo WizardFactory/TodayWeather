@@ -31,7 +31,7 @@ interface BannerAdapter {
  *   the Remote Config policy is final, and both `tw_banner_enabled` (every format) and `tw_app_banner_enabled` (this
  *   format) are on;
  * - wanted: [BannerGate] allows it (after `tw_banner_delay_seconds`), no page hides it ([setShowAds]) and no full-screen
- *   ad covers the app (App Open's hold, [holdForFullScreen], or a forecast interstitial, [setInterstitialShowing]);
+ *   ad covers the app (App Open's hold, [holdForFullScreen]; the build has no other full-screen format since #3262);
  * - the shell's strip ([place]): the reserved width, whether the window has a slot of that width now, and whether
  *   something covers it (BA-6);
  * - the no-fill widths of this activity, the load (none, loading or loaded at a width) and the 5 s spacing.
@@ -69,8 +69,6 @@ class TwAds(
     private var delayTimer: Job? = null
     /** Hidden for a full-screen App Open ad until the next interaction ([holdForFullScreen]). */
     private var held = false
-    /** A forecast interstitial covers the app ([setInterstitialShowing]). */
-    private var interstitial = false
     /** The strip width the layout can host (BA-7; null: omitted), the reserved strip's width and whether something covers it. */
     private var slotWidth: Int? = null
     private var reservedWidth: Int? = null
@@ -164,16 +162,6 @@ class TwAds(
         evaluate()
     }
 
-    /**
-     * A forecast interstitial covers the app from its show until its close or a failure to show (BA-6, any full-screen
-     * ad): the banner is hidden, stays loaded, and wants its strip again when the interstitial is gone.
-     */
-    fun setInterstitialShowing(showing: Boolean) {
-        if (interstitial == showing) return
-        interstitial = showing
-        evaluate()
-    }
-
     private fun eligible(): Boolean {
         val state = config.policy.value
         return adapter != null && enableAds == true && permitted && state.ready && state.policy.enabled && state.appBannerEnabled
@@ -197,7 +185,7 @@ class TwAds(
             exposed = true
             track("ad_policy_exposure", mapOf("delay_seconds" to config.policy.value.policy.delaySeconds))
         }
-        val wanted = gate(loaded = true)?.show == true && !held && !interstitial
+        val wanted = gate(loaded = true)?.show == true && !held
         wantedFlow.value = BannerDecision.wantsStrip(eligible() && wanted, slotWidth, noFillWidths)
         val action = BannerDecision.decide(BannerDecision.Inputs(
             reservedWidthDp = reservedWidth,

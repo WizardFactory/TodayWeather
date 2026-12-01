@@ -54,14 +54,15 @@ class FirebaseRemoteConfigSource(private val config: FirebaseRemoteConfig) : Rem
  * each valid pair applies. It is ready ([State.ready]) when the fetch has applied or failed, or after 12 s; answers
  * after that are ignored. Without Firebase ([source] null) the defaults apply at once. Every activation it sees also
  * goes to [onActivated], App Open's process-level reader (`AppOpenRemoteConfig`, #3258), which has no deadline.
+ * Since #3262 this build has no native card or interstitial and reads neither `tw_native_enabled`,
+ * `tw_interstitial_enabled` nor `tw_interstitial_chance`; older builds still do (docs/operations/monetization.md).
  */
 class RemoteBannerConfig(
     private val source: RemoteConfigSource?,
     private val scope: CoroutineScope,
     private val onActivated: (Map<String, String>) -> Unit = {},
 ) {
-    data class State(val policy: BannerPolicy, val ready: Boolean, val nativeEnabled: Boolean = true, val interstitialEnabled: Boolean = true,
-        val appBannerEnabled: Boolean = false)
+    data class State(val policy: BannerPolicy, val ready: Boolean, val appBannerEnabled: Boolean = false)
 
     private val state = MutableStateFlow(State(BannerPolicy.DEFAULT, ready = false))
     private var started = false
@@ -69,13 +70,6 @@ class RemoteBannerConfig(
     private var timeout: Job? = null
 
     val policy: StateFlow<State> = state.asStateFlow()
-
-    /**
-     * The interstitial chance for the next draw (`tw_interstitial_chance`), read on the main thread. It is not part of
-     * [State], so a change never restarts ad eligibility, and a fetch activated after the timeout still applies it.
-     */
-    var interstitialChance: Int = DEFAULT_INTERSTITIAL_CHANCE
-        private set
 
     fun load() {
         if (started) return
@@ -89,8 +83,7 @@ class RemoteBannerConfig(
             finish("timeout")
         }
         try {
-            source.setDefaults(RemoteBannerPolicy.DEFAULTS + mapOf(NATIVE_ENABLED to true, INTERSTITIAL_ENABLED to true,
-                APP_BANNER_ENABLED to false, INTERSTITIAL_CHANCE to DEFAULT_INTERSTITIAL_CHANCE) + AppOpenPolicy.DEFAULTS) { ok ->
+            source.setDefaults(RemoteBannerPolicy.DEFAULTS + mapOf(APP_BANNER_ENABLED to false) + AppOpenPolicy.DEFAULTS) { ok ->
                 if (closed) return@setDefaults
                 if (!ok) return@setDefaults fail()
                 source.setSettings(FETCH_TIMEOUT_S, MINIMUM_INTERVAL_S) { set ->
@@ -103,8 +96,8 @@ class RemoteBannerConfig(
                         apply(source.values().also(onActivated))
                         source.fetchAndActivate { fetched ->
                             if (closed) {
-                                // The finished policy and switches stay; only the next draws use the activated chance.
-                                if (fetched) interstitialChance = interstitialChance(source.values().also(onActivated)[INTERSTITIAL_CHANCE])
+                                // The finished policy and switches stay; only App Open's reader takes the late activation.
+                                if (fetched) onActivated(source.values())
                                 return@fetchAndActivate
                             }
                             if (!fetched) return@fetchAndActivate fail()
@@ -121,14 +114,9 @@ class RemoteBannerConfig(
 
     /** A valid pair applies whole; an invalid one is ignored (`invalid_values`). */
     private fun apply(values: Map<String, String>) {
-        // Apply format controls independently, including when an unrelated legacy parameter is malformed.
-        state.value = state.value.copy(
-            nativeEnabled = values.getOrDefault(NATIVE_ENABLED, "true") == "true",
-            interstitialEnabled = values.getOrDefault(INTERSTITIAL_ENABLED, "true") == "true",
-            // The anchored banner (#3211): only "true" turns it on, so an absent or invalid value keeps the default off.
-            appBannerEnabled = values[APP_BANNER_ENABLED] == "true",
-        )
-        interstitialChance = interstitialChance(values[INTERSTITIAL_CHANCE])
+        // The banner's switch applies on its own, also when the all-ads pair is malformed. The anchored banner (#3211):
+        // only "true" turns it on, so an absent or invalid value keeps the default off.
+        state.value = state.value.copy(appBannerEnabled = values[APP_BANNER_ENABLED] == "true")
         val policy = RemoteBannerPolicy.parse(values)
         if (policy == null) {
             Log.i(TAG, "remote_config invalid_values")
@@ -148,21 +136,10 @@ class RemoteBannerConfig(
     }
 
     companion object {
-        const val NATIVE_ENABLED = "tw_native_enabled"
-        const val INTERSTITIAL_ENABLED = "tw_interstitial_enabled"
         const val APP_BANNER_ENABLED = "tw_app_banner_enabled"
-        /** The forecast interstitial's chance per eligible return, an integer percentage (#3213). */
-        const val INTERSTITIAL_CHANCE = "tw_interstitial_chance"
-        const val DEFAULT_INTERSTITIAL_CHANCE = 30
         const val TIMEOUT_MS = 12_000L
         const val FETCH_TIMEOUT_S = 10L
         const val MINIMUM_INTERVAL_S = 3600L
         private const val TAG = "TwAnalytics"
-
-        /** Only ASCII digits from 0 to 100 are valid; anything else, including an absent key, gives the default. */
-        fun interstitialChance(value: String?): Int {
-            if (value.isNullOrEmpty() || !value.all { it in '0'..'9' }) return DEFAULT_INTERSTITIAL_CHANCE
-            return value.toIntOrNull()?.takeIf { it <= 100 } ?: DEFAULT_INTERSTITIAL_CHANCE
-        }
     }
 }
