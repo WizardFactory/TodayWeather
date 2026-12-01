@@ -28,3 +28,11 @@ Every image is a whole-screen capture taken while the test held each state: `xcr
 | `sim-se-light-forecast-banner.png` | iPhone SE (3rd generation) simulator (iOS 26.5) | light | Hourly | loaded test banner |
 | `sim-se-light-search-keyboard.png` | iPhone SE (3rd generation) simulator | light | Saved Places search | hidden by the keyboard |
 | `sim-landscape-ax3-forecast.png` | iPhone 16 simulator, landscape, accessibility text size 3 | light | Hourly | omitted: viewport under 360 pt (BA-7) |
+| `ipad-portrait-light-forecast-banner.png` | iPad Pro 13-inch (M5) simulator (iOS 26.5), portrait | light | Hourly | loaded test banner; the menu and the banner centered at the menu's 600 pt |
+| `ipad-portrait-dark-air-banner.png` | iPad Pro 13-inch (M5) simulator, portrait | dark | Air | loaded test banner |
+| `ipad-landscape-light-forecast-banner.png` | iPad Pro 13-inch (M5) simulator, landscape | light | Hourly | loaded test banner |
+| `ipad-landscape-dark-air-banner.png` | iPad Pro 13-inch (M5) simulator, landscape | dark | Air | loaded test banner |
+| `ipad-portrait-light-search-keyboard.png` | iPad Pro 13-inch (M5) simulator, portrait | light | Saved Places search | hidden by the keyboard (BA-11) |
+| `ipad-split-320-light-forecast-banner.png` | iPad Pro 13-inch (M5) simulator, a 320 × 1032 pt window (Split View's third in landscape) | light | Hourly | loaded test banner at the narrower menu's width (window render) |
+
+The iPad images were captured on 2026-12-02 from the app code at `6fb65d154` with the same test on a `twios_3261_ipad` simulator, turned by `IPadUITests.testTurnTheIPadForTheBannerCaptures` because the app-hosted test cannot turn its own scene on iPadOS 26.5. The iPad images are whole-screen captures, except the Split View one, which is the window's own render (the rest of the screen would show the test host). Each whole-screen capture was checked against the window render of the same state. The status bar's date reads 2 December.

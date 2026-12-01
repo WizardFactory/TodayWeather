@@ -101,7 +101,8 @@ struct BottomAreaCaptureTests {
 
     @Test(.enabled(if: enabled), arguments: ["light", "dark"])
     func captureTheFourTabs(theme: String) async throws {
-        let device = UIDevice.current.userInterfaceIdiom == .phone ? (Self.screen.height <= 700 ? "se" : "phone") : "pad"
+        let device = UIDevice.current.userInterfaceIdiom == .phone ? (Self.screen.height <= 700 ? "se" : "phone")
+            : (Self.screen.width > Self.screen.height ? "pad-landscape" : "pad-portrait")
         // With the loaded test banner.
         do {
             let f = try Self.fixture(theme: theme)
@@ -112,7 +113,7 @@ struct BottomAreaCaptureTests {
             let hosted = try HostedView(Root(monetization: monetization, window: window, shell: f.shell, content: content), size: Self.screen)
             defer { hosted.close() }
             hosted.window.makeKey()
-            for _ in 0..<300 where !monetization.bannerShown { try await Task.sleep(for: .milliseconds(200)) }
+            for _ in 0..<900 where !monetization.bannerShown { try await Task.sleep(for: .milliseconds(200)) }
             #expect(monetization.bannerShown && monetization.banner?.view != nil, "a Google test banner loaded and shows")
             for tab in [ShellTab.search, .forecast, .dailyforecast, .air] {
                 try await Self.show(tab, f, hosted)
@@ -149,6 +150,37 @@ struct BottomAreaCaptureTests {
                 #expect(hosted.element("shell-banner-strip") == nil)
                 try Self.capture(hosted, "\(device)-\(theme)-\(tab.rawValue)-nobanner")
             }
+        }
+    }
+
+    /// An iPad window of Split View's width (a third of the landscape screen, 320 pt, and a half, 678 pt; in portrait
+    /// the third and the 507 pt half), Hourly with the test banner: under the menu's 600 pt the banner keeps the narrower
+    /// menu's width, over it the menu and the banner stay centered at 600 pt (BA-2, CODEX-3269-16). The window lies at
+    /// the screen's left edge; its render is the capture.
+    @Test(.enabled(if: enabled)) func captureIPadSplitViewWidths() async throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+        let landscape = Self.screen.width > Self.screen.height
+        let widths: [CGFloat] = landscape ? [320, 678] : [320, 507]
+        for width in widths {
+            let f = try Self.fixture(theme: "light")
+            let window = UUID()
+            let monetization = Self.monetization(for: f.shell, window: window)
+            let places = f.places, weather = f.weather
+            let content: (ShellTab) -> TodayWeather.TabContent? = { tab in tab == .search ? places.content(tab) : weather.content(tab) }
+            let hosted = try HostedView(Root(monetization: monetization, window: window, shell: f.shell, content: content),
+                                        size: CGSize(width: width, height: Self.screen.height))
+            defer { hosted.close() }
+            hosted.window.makeKey()
+            for _ in 0..<900 where !monetization.bannerShown { try await Task.sleep(for: .milliseconds(200)) }
+            #expect(monetization.bannerShown, "\(width): a Google test banner loaded and shows")
+            // Saved Places first, as the four-tab capture does: its visit loads the places' weather.
+            try await Self.show(.search, f, hosted)
+            try await Self.show(.forecast, f, hosted)
+            let ad = try BannerLayoutTests.frame(hosted, "admob-banner")
+            let menu = try BannerLayoutTests.menuSurface(hosted)
+            #expect(abs(ad.minX - menu.minX) < 1 && abs(ad.maxX - menu.maxX) < 1, "\(width): the banner \(ad) at the menu \(menu)")
+            print("CAPTURE-SPLIT \(width) ad \(ad) menu \(menu)")
+            try Self.capture(hosted, "pad-\(landscape ? "landscape" : "portrait")-split-\(Int(width))-light-forecast-banner")
         }
     }
 
