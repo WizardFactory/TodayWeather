@@ -1,34 +1,69 @@
 {
   "title": "TodayWeather for iOS · Main tabs",
-  "scenario": "On the iPhone 16 simulator (iOS 26.5), open each tab with Seoul saved, Korean controls and default text size. The selected icon and label use the theme accent. A short line above them marks the current page.",
+  "scenario": "On the iPhone 16 simulator (iOS 26.5; the keyboard step on an iPhone SE simulator), with Seoul, Busan and London saved, Korean controls and default text size. The four tabs sit in a rounded menu at the bottom; the selected tab is filled with the theme's accent color. When the operator turns the banner on, a test advertisement appears in its own strip below the menu, separated by a gap. Captures use Google's test banner and offline weather fixtures.",
   "steps": [
     {
       "title": "Saved Places",
       "instruction": "Tap 즐겨찾기 to see your saved locations.",
       "screenshot": "search.png",
-      "caption": "Saved Places for the saved Seoul location.",
-      "expected": "The first saved place appears below the search bar."
+      "caption": "Saved Places with Seoul, Busan and London; the test banner below the menu.",
+      "expected": "The places list ends above the menu; the selected 즐겨찾기 tab is filled."
     },
     {
       "title": "Hourly weather",
       "instruction": "Tap 시간별날씨 to see the current temperature and read the hourly forecast below it.",
       "screenshot": "forecast.png",
-      "caption": "Hourly weather for the saved Seoul location.",
-      "expected": "The summary leads into the three-hour forecast chart."
+      "caption": "Hourly weather for Seoul.",
+      "expected": "The summary leads into the three-hour forecast chart; the banner stays below the menu."
     },
     {
       "title": "Daily weather",
       "instruction": "Tap 일별날씨 and read the high and low temperatures for each day.",
       "screenshot": "dailyforecast.png",
-      "caption": "Daily weather for the saved Seoul location.",
-      "expected": "The daily chart starts below the selected location’s summary."
+      "caption": "Daily weather for Seoul.",
+      "expected": "The daily chart starts below the selected location's summary."
     },
     {
       "title": "Air quality",
       "instruction": "Tap 대기정보 to read the air grade for your selected place.",
       "screenshot": "air.png",
-      "caption": "Air quality for the saved Seoul location.",
+      "caption": "Air quality for Seoul.",
       "expected": "The air-quality scale appears below the current reading and advice."
+    },
+    {
+      "title": "Scroll to the end",
+      "instruction": "On 시간별날씨, scroll to the bottom of the page.",
+      "screenshot": "forecast-end.png",
+      "caption": "The end of the Hourly page: the last row and the 설정 열기 button.",
+      "expected": "The last row and its button are fully visible above the menu and can be tapped."
+    },
+    {
+      "title": "Without a banner",
+      "instruction": "When no banner is shown (turned off, not filled or still waiting), use the tabs as usual.",
+      "screenshot": "forecast-no-banner.png",
+      "caption": "Hourly weather without a banner.",
+      "expected": "The page reaches down to the menu; no empty space is left below it."
+    },
+    {
+      "title": "Dark theme",
+      "instruction": "In 테마, choose the dark theme and open 시간별날씨.",
+      "screenshot": "dark-forecast.png",
+      "caption": "Hourly weather in the dark theme with the test banner.",
+      "expected": "The menu, the filled 시간별날씨 tab and the banner strip follow the dark colors."
+    },
+    {
+      "title": "Searching for a place",
+      "instruction": "On 즐겨찾기, tap the search field and type a place name.",
+      "screenshot": "search-keyboard.png",
+      "caption": "Saved Places search with the keyboard open, on an iPhone SE simulator.",
+      "expected": "The banner hides while the keyboard is open and returns after you close it."
+    },
+    {
+      "title": "Landscape and large text",
+      "instruction": "Turn the iPhone sideways with a large text size.",
+      "screenshot": "landscape-large-text.png",
+      "caption": "Hourly weather in landscape at an accessibility text size.",
+      "expected": "The menu grows with the text; the banner is left out when the screen is too short for it."
     }
   ]
 }

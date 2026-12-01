@@ -25,7 +25,7 @@ The [usage analytics guide](usage-analytics/manual.pdf) shows the 이용 통계 
 
 The [tracking settings guide](tracking-settings/manual.pdf) shows where to read the tracking choice and open iOS Settings from the menu or the weather pages. Its [editable source](tracking-settings/manual.json) uses Korean controls on an iPhone 12 Pro Max.
 
-The [four main tabs](main-tabs/manual.pdf) supplement shows each tab with Seoul saved. Look for the short line above the selected tab. The line, outline icon and label share the theme’s accent color. The [editable source](main-tabs/manual.json) includes full-screen captures from an iPhone 16 simulator.
+The [four main tabs](main-tabs/manual.pdf) supplement shows each tab with Seoul, Busan and London saved, in the rounded menu at the bottom (#3261): the selected tab is filled with the theme’s accent color, and a banner, when the operator turns it on, has its own strip below the menu (Google’s test banner in these captures). It also shows a page scrolled to its end, the layout without a banner, the dark theme, search with the keyboard open (the banner hides) and landscape at a large text size (the banner is left out). The [editable source](main-tabs/manual.json) includes full-screen captures from iPhone 16 and iPhone SE simulators (1 December 2026, offline weather fixtures). The main manual, its iPad supplement and the other guides were captured before #3261 and still show the earlier full-width tab bar.
 
 The pull-to-refresh page uses a Korean hourly forecast from an offline test fixture (18 November 2026). Its screenshot predates the tab accent line.
 
