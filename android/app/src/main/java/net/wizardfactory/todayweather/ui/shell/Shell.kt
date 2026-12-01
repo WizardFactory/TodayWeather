@@ -259,7 +259,9 @@ fun TodayWeatherShell(
     val density = LocalDensity.current
     val direction = LocalLayoutDirection.current
     var windowPx by remember { mutableStateOf(IntSize.Zero) }
-    var menuBlockPx by remember { mutableIntStateOf(0) }
+    // Kept across the activity's recreation, with the reserved strip (rememberStripReservation): the restored page ends
+    // with the same padding at its first frame, so its saved reading position is not cut short (#3270).
+    var menuBlockPx by rememberSaveable { mutableIntStateOf(0) }
     fun Int.dp() = this / density.density
     val sides = WindowInsets.sides.let { it.getLeft(density, direction) + it.getRight(density, direction) }.dp()
     val window = WindowSize(windowPx.width.dp(), windowPx.height.dp(), WindowInsets.statusBars.getTop(density).dp(),
@@ -287,9 +289,13 @@ fun TodayWeatherShell(
         val menuBlock = menuBlockPx.dp()
         val plan = if (banner == null) StripPlan(null, null)
         else BottomArea.plan(window, menuBlock, { bannerHeight }, wanted = banner.wanted, hidden = hidden)
+        // Nothing is planned before the window and the menu are measured: a restored strip stays until then.
+        val measured = windowPx != IntSize.Zero && menuBlockPx > 0
         SideEffect {
-            reservation.target(plan.target)
-            banner?.place?.invoke(plan.slot?.widthDp, reservation.reserved?.widthDp, hidden)
+            if (measured) {
+                reservation.target(plan.target)
+                banner?.place?.invoke(plan.slot?.widthDp, reservation.reserved?.widthDp, hidden)
+            }
         }
         // The stack over the page (BA-10): the menu block, the reserved strip (not the fill) and the inset. Every scrolling
         // page ends with this much padding, less what the keyboard covers (BA-11).

@@ -64,6 +64,7 @@ import net.wizardfactory.todayweather.ui.nation.NationTags
 import net.wizardfactory.todayweather.ui.shell.MenuRow
 import net.wizardfactory.todayweather.ui.settings.SettingsTags
 import net.wizardfactory.todayweather.ui.shell.ShellTags
+import net.wizardfactory.todayweather.ui.shell.performScrollToAboveStack
 import org.junit.After
 import org.junit.Rule
 import org.junit.Test
@@ -236,7 +237,7 @@ class DeepLinkScreenTest : DeepLinkScreens() {
         open("https://link.todayweather.ai/air/seoul?pollutant=pm25")
         rule.onNodeWithTag(AirTags.code("pm25")).assertIsSelected()
         rule.onNodeWithTag(WeatherTabTags.SHARE).performClick()
-        rule.onNodeWithTag(AirTags.code("pm10")).performClick()
+        rule.onNodeWithTag(AirTags.code("pm10")).performScrollToAboveStack(rule).performClick()
         rule.waitForIdle()
         rule.onNodeWithTag(WeatherTabTags.SHARE).performClick()
         rule.waitForIdle()

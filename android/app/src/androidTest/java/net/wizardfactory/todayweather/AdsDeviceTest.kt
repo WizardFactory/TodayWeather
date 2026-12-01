@@ -13,6 +13,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.assertIsSelected
@@ -63,7 +66,10 @@ class AdsDeviceTest {
     val rule = createAndroidComposeRule<MainActivity>()
 
     // Past the start page without a place: the weather pages ask how to start (O02), and the tests go on from Locations.
-    @get:Rule val chain: RuleChain = RuleChain.outerRule(StateRule()).around(rule)
+    // `-e theme dark` (#3270 captures): the saved theme the app opens with.
+    @get:Rule val chain: RuleChain = RuleChain.outerRule(StateRule { state ->
+        TestRunner.args.getString("theme")?.let { state.copy(settings = state.settings.copy(theme = it)) } ?: state
+    }).around(rule)
 
     private val app get() = rule.activity.application as TestTodayWeatherApp
 
@@ -139,7 +145,9 @@ class AdsDeviceTest {
 
     /**
      * #3211, #3259, #3270: with `-e adFormats banner` the anchored test banner floats directly above the menu on each tab;
-     * with `-e adFormats off` (`tw_banner_enabled` false) it does not appear.
+     * with `-e adFormats off` (`tw_banner_enabled` false) it does not appear. Each weather tab is also scrolled to its end,
+     * where its last block lies above the floating stack, and Saved Places' search with the keyboard up hides the banner.
+     * The whole screen is captured at each state, prefixed by `-e theme` when given.
      */
     @Test
     fun theRemoteSwitchesSelectTheAnchoredBanner() {
@@ -175,7 +183,32 @@ class AdsDeviceTest {
             Thread.sleep(3_000)
             assertFalse("no native card (retired, #3262)", hasCard())
             capture("${tab.name.lowercase()}-$formats")
+            // Scrolled to the end: the page's last block ends above the stack (the strip's top, else the menu block's).
+            val page = when (tab) {
+                Tab.DAILY, Tab.HOURLY -> ForecastTags.PAGE
+                Tab.AIR -> AirTags.PAGE
+                Tab.LOCATIONS -> null
+            }
+            if (page != null) {
+                rule.onNodeWithTag(page).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 1_000_000f) }
+                rule.waitForIdle()
+                Thread.sleep(1_500)
+                val top = rule.onAllNodes(hasTestTag(ShellTags.BANNER_STRIP)).fetchSemanticsNodes().firstOrNull()?.boundsInRoot?.top
+                    ?: rule.onNodeWithTag(ShellTags.BOTTOM_MENU).fetchSemanticsNode().boundsInRoot.top
+                val last = (12 downTo 0).map { if (tab == Tab.AIR) AirTags.block(it) else ForecastTags.block(it) }
+                    .first { rule.onAllNodes(hasTestTag(it)).fetchSemanticsNodes().isNotEmpty() }
+                val bottom = rule.onNodeWithTag(last).fetchSemanticsNode().let { it.positionInRoot.y + it.size.height }
+                assertTrue("$tab: the last block ends at $bottom, above the stack's top $top", bottom <= top + 1f)
+                capture("${tab.name.lowercase()}-$formats-end")
+            }
         }
+        // Saved Places' search with the keyboard up: the banner hides; the field and results lie above the keyboard.
+        rule.onNodeWithTag(PlacesTags.INPUT).performClick()
+        rule.onNodeWithTag(PlacesTags.INPUT).performTextInput("부산")
+        rule.waitUntil(10_000) { rule.onAllNodes(hasTestTag(PlacesTags.town(0))).fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(10_000) { rule.onAllNodes(hasTestTag(ShellTags.BANNER)).fetchSemanticsNodes().isEmpty() }
+        Thread.sleep(1_500)
+        capture("locations-$formats-keyboard")
     }
 
     /** The retired native card's tag (`admob-native-card` until #3262): no node may carry it. */
@@ -284,9 +317,10 @@ class AdsDeviceTest {
         const val SWITCHES = 12
     }
 
-    private fun capture(name: String) {
+    private fun capture(shot: String) {
         rule.waitForIdle()
         Thread.sleep(500)
+        val name = TestRunner.args.getString("theme")?.let { "$it-$shot" } ?: shot
         val shot = checkNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()) { "No screenshot: $name" }
         val dir = File(rule.activity.getExternalFilesDir(null), "ads").apply { mkdirs() }
         File(dir, "$name.png").outputStream().use { shot.compress(Bitmap.CompressFormat.PNG, 100, it) }

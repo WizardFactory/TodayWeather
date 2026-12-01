@@ -2,6 +2,8 @@ package net.wizardfactory.todayweather.ui.shell
 
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.Composable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
@@ -87,7 +89,7 @@ class ShellBottomAreaTest {
 
     private fun show(banner: TestBanner?, theme: Theme = Theme.LIGHT, width: () -> Dp? = { null }, longPage: Boolean = false,
                      over: () -> Boolean = { false }) {
-        rule.setContent {
+        render = {
             val w = width()
             Box(if (w != null) Modifier.width(w) else Modifier) {
                 TodayWeatherShell(ShellState(theme, "KR", Tab.HOURLY, "2.1.0"), onRefresh = {}, onMenuRow = {}, onExit = {}, banner = banner?.host(),
@@ -103,8 +105,12 @@ class ShellBottomAreaTest {
                 }
             }
         }
+        rule.setContent(render)
         rule.waitForIdle()
     }
+
+    /** What [show] set, for a recreated activity. */
+    private lateinit var render: @Composable () -> Unit
 
     /** Status bar 24 dp, navigation bar 48 dp (three buttons), and optionally the keyboard [ime] dp from the bottom. */
     private fun insets(navigation: Int = 48, ime: Int = 0) {
@@ -366,6 +372,23 @@ class ShellBottomAreaTest {
         assertEquals(listOf(ROWS - 1), rowTaps)
         assertEquals(0, banner.clicks)
         rule.onNodeWithTag(ShellTags.tab(Tab.HOURLY)).assertIsSelected()
+    }
+
+    /** A recreated activity keeps the reserved strip and the menu's height at its first frame: the reading position at the end stays. */
+    @Test
+    fun BA_10_aRecreatedActivityKeepsTheReadingPositionAtTheEnd() {
+        val banner = TestBanner()
+        show(banner, longPage = true)
+        fun offset() = rule.onNodeWithTag(LONG_PAGE).fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
+        rule.onNodeWithTag(LONG_PAGE).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 1_000_000f) }
+        rule.waitForIdle()
+        quiet()
+        val end = offset()
+        rule.activityRule.scenario.recreate()
+        rule.activityRule.scenario.onActivity { it.setContent(content = render) }
+        rule.waitForIdle()
+        assertEquals("the end is still the end", end, offset(), 0.5f)
+        assertTrue(exists(ShellTags.BANNER_STRIP))
     }
 
     @Test

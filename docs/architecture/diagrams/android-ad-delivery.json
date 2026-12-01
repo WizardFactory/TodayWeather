@@ -3,7 +3,7 @@
   "diagram_type": "workflow",
   "meta": {
     "title": "Android ad delivery",
-    "subtitle": "Issues #3211, #3258, #3259 and #3262 · device-local day",
+    "subtitle": "Issues #3211, #3258, #3259, #3262 and #3270 · device-local day",
     "output": "docs/architecture/diagrams/android-ad-delivery.html",
     "quality_profile": "showcase",
     "visual_preset": "signal-flow"
@@ -15,7 +15,7 @@
     },
     {
       "id": "banner",
-      "label": "Anchored banner (#3211, #3259)"
+      "label": "Anchored banner (#3211, #3259, #3270)"
     },
     {
       "id": "visits",
@@ -90,7 +90,7 @@
       "col": 1,
       "type": "frontend",
       "label": "Reserve strip",
-      "sublabel": "Below the rounded menu",
+      "sublabel": "Above the floating menu",
       "width": 156
     },
     {
@@ -99,7 +99,7 @@
       "col": 2,
       "type": "external",
       "label": "Show adaptive banner",
-      "sublabel": "Loaded at the strip width",
+      "sublabel": "At the menu's width",
       "width": 156
     },
     {
@@ -169,11 +169,12 @@
     },
     {
       "dot": "amber",
-      "title": "Anchored banner (#3211, #3259)",
+      "title": "Anchored banner (#3211, #3259, #3270)",
       "items": [
         "tw_banner_enabled off stops every format. tw_app_banner_enabled (default off) switches the banner; tw_banner_delay_seconds delays only the banner.",
         "One decision reads every input: a request needs a reserved strip the window still has, no no-fill at that width and 5 s since the last request.",
-        "Keyboard, menus, dialogs, the privacy form and App Open hide it. Off, unfilled or omitted, no strip remains below the menu."
+        "The page scrolls under the translucent menu; the banner floats 8 dp above it at its width (600 dp at most), and the gap and margins take their touches. Pages end with the stack's height as padding.",
+        "Keyboard, menus, dialogs, the privacy form and App Open hide it. Off, unfilled or omitted, the padding covers the menu only."
       ]
     },
     {

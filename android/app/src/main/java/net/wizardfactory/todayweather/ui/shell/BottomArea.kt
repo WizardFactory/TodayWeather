@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
@@ -54,12 +56,12 @@ class ShellBanner(
  * [BannerStrip]. Touches come from [observeTouches] on the shell's root, scrolls from [scrolls] around the pages.
  */
 @Stable
-internal class StripReservation(private val scope: CoroutineScope) {
-    private val machine = BannerStrip()
+internal class StripReservation(private val scope: CoroutineScope, initial: Strip? = null) {
+    private val machine = BannerStrip(initial)
     private var quietJob: Job? = null
 
-    /** The reserved strip; null: none, the page viewport extends to the menu (BA-10). */
-    var reserved: Strip? by mutableStateOf(null)
+    /** The reserved strip; null: none, the page's content padding covers the menu only (BA-10). */
+    var reserved: Strip? by mutableStateOf(initial)
         private set
 
     fun target(strip: Strip?) {
@@ -113,10 +115,17 @@ internal class StripReservation(private val scope: CoroutineScope) {
     }
 }
 
+/**
+ * The shell's [StripReservation], whose strip survives the activity's recreation (#3270): the restored page then ends
+ * with the same padding at its first frame, so its saved reading position is not cut short.
+ */
 @Composable
 internal fun rememberStripReservation(): StripReservation {
     val scope = rememberCoroutineScope()
-    return remember(scope) { StripReservation(scope) }
+    val saved = rememberSaveable { mutableStateOf<IntArray?>(null) }
+    val reservation = remember(scope) { StripReservation(scope, saved.value?.let { Strip(it[0], it[1]) }) }
+    SideEffect { saved.value = reservation.reserved?.let { intArrayOf(it.widthDp, it.heightDp) } }
+    return reservation
 }
 
 /** Every finger on the shell, seen before any child handles it and never consumed: a touch in progress holds the strip. */
