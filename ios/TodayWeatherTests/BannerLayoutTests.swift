@@ -50,6 +50,9 @@ struct BannerLayoutTests {
 
         init(insets: ShellInsets = BannerLayoutTests.insets) { self.insets = insets }
 
+        /// The ad's view (nil: a red SwiftUI box); a test of touches gives a UIKit view, as the SDK's banner is.
+        @ObservationIgnored var content: AnyView?
+
         /// The widths the shell asked the adaptive height for.
         @ObservationIgnored var heightWidths: [Int] = []
 
@@ -62,7 +65,7 @@ struct BannerLayoutTests {
                                    self?.reservedStrips.append(reserved)
                                    self?.onPlace(reserved)
                                },
-                               content: AnyView(Color.red.accessibilityElement().accessibilityIdentifier("test-banner")))
+                               content: content ?? AnyView(Color.red.accessibilityElement().accessibilityIdentifier("test-banner")))
         }
 
         var last: (slot: Int?, reserved: Int?, covered: Bool)? { placements.last }
@@ -278,12 +281,26 @@ struct BannerLayoutTests {
                 "\(width): the adaptive height for \(banner.heightWidths)")
     }
 
-    /// CODEX-3269-17, BA-2: the 8 pt gap between the banner and the menu takes the touches of what scrolls under it. A
-    /// row of the page lies under the gap's centre; the point resolves (UIKit's hit test, which asks SwiftUI's own) to
-    /// the gap's guard, not to the row, the page's scroll view, a tab or the ad.
-    @Test func BA_2_theGapTakesTheTouchesOfWhatScrollsUnderIt() async throws {
+    /// The SDK's banner is a UIKit view: this one stands in for it in a test of touches.
+    struct TestAdView: UIViewRepresentable {
+        func makeUIView(context: Context) -> UIView {
+            let view = UIView()
+            view.backgroundColor = .red
+            view.accessibilityIdentifier = "test-ad-view"
+            return view
+        }
+        func updateUIView(_ view: UIView, context: Context) {}
+    }
+
+    /// CODEX-3269-17, CODEX-3269-22, BA-2: the reserved strip's area, the window's width from the strip's top down to
+    /// the menu's surface (the margins beside the ad and the 8 pt gap below it), takes the touches of what scrolls under
+    /// it; the ad keeps its own. Rows of the page lie under the left margin, the right margin and the gap; each point
+    /// resolves (UIKit's hit test, which asks SwiftUI's own) to the strip's guard, not to a row, the page's scroll view,
+    /// a tab or the ad, and no row runs. A point inside the ad resolves to the ad's view.
+    @Test func BA_2_theStripAreaTakesTheTouchesOfWhatScrollsUnderIt() async throws {
         let banner = Banner()
         banner.shown = true
+        banner.content = AnyView(TestAdView().accessibilityElement().accessibilityIdentifier("test-banner"))
         let taps = TapCount()
         let rows = Self.rows(taps: taps)
         let hosted = try HostedView(Host(model: ShellFixture.shell(), banner: banner, content: { _ in rows }), size: Self.size)
@@ -295,18 +312,26 @@ struct BannerLayoutTests {
         let ad = try Self.frame(hosted, "test-banner")
         let menu = try Self.menuSurface(hosted)
         #expect(abs(menu.minY - ad.maxY - BottomArea.gap) < 0.5)
-        let center = CGPoint(x: ad.midX, y: (ad.maxY + menu.minY) / 2)
-        let under = (0..<60).compactMap { i -> String? in
-            guard let row = hosted.element("test-row-\(i)"), row.accessibilityFrame.contains(center) else { return nil }
-            return "test-row-\(i)"
+        #expect(ad.minX > 8.5 && ad.maxX < Self.size.width - 8.5, "margins beside the ad: \(ad)")
+        let points = [("left margin", CGPoint(x: ad.minX / 2, y: ad.midY)),
+                      ("right margin", CGPoint(x: (ad.maxX + Self.size.width) / 2, y: ad.midY)),
+                      ("gap", CGPoint(x: ad.midX, y: (ad.maxY + menu.minY) / 2))]
+        for (name, point) in points {
+            let under = (0..<60).compactMap { i -> String? in
+                guard let row = hosted.element("test-row-\(i)"), row.accessibilityFrame.contains(point) else { return nil }
+                return "test-row-\(i)"
+            }
+            try #require(!under.isEmpty, "\(name): a row lies under \(point)")
+            let view = try #require(hosted.window.hitTest(point, with: nil), "\(name): a view at \(point)")
+            let chain = Array(sequence(first: view, next: \.superview))
+            #expect(chain.contains { $0.accessibilityIdentifier == "shell-banner-guard" },
+                    "\(name): the strip's guard takes \(point), not \(type(of: view)) over \(under)")
+            #expect(!chain.contains { $0 is UIScrollView }, "\(name): not the page's scroll view: \(chain.map { type(of: $0) })")
+            #expect(!chain.contains { $0.accessibilityIdentifier == "test-ad-view" }, "\(name): not the ad")
         }
-        try #require(!under.isEmpty, "a row lies under the gap's centre \(center)")
-        let view = try #require(hosted.window.hitTest(center, with: nil), "a view at \(center)")
-        let chain = Array(sequence(first: view, next: \.superview))
-        #expect(chain.contains { $0.accessibilityIdentifier == "shell-banner-gap" },
-                "the gap's guard takes \(center), not \(type(of: view)) over \(under)")
-        #expect(!chain.contains { $0 is UIScrollView }, "not the page's scroll view: \(chain.map { type(of: $0) })")
-        #expect(!BottomAreaFitTests.inBanner(view), "not the ad")
+        let inAd = try #require(hosted.window.hitTest(CGPoint(x: ad.midX, y: ad.midY), with: nil))
+        #expect(sequence(first: inAd, next: \.superview).contains { $0.accessibilityIdentifier == "test-ad-view" },
+                "the ad keeps its touches: \(type(of: inAd))")
         #expect(taps.rows.isEmpty)
     }
 

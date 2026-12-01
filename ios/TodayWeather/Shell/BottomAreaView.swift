@@ -366,18 +366,20 @@ struct BannerStripView: View {
     }
 }
 
-/// The non-interactive gap between the banner and the menu (BA-2, CODEX-3269-17): the page scrolls under it, so it takes
-/// the touches there itself and does nothing with them, keeping a tap that misses the ad or a tab from the row behind.
-/// A plain UIKit view: the window's hit test (SwiftUI's own, for the hosting view) resolves the point to it. Hidden from
-/// VoiceOver, which reaches the rows by navigation.
-struct BannerGapGuard: UIViewRepresentable {
+/// The reserved strip's non-interactive area (BA-2, CODEX-3269-17, CODEX-3269-22): the window's width from the strip's
+/// top down to the menu's surface, so the margins beside the ad and the gap below it. The page scrolls under it, so it
+/// takes the touches there itself and does nothing with them, keeping a tap that misses the ad or a tab from the row
+/// behind; the ad lies above it and keeps its own. A plain UIKit view: the window's hit test (SwiftUI's own, for the
+/// hosting view) resolves the point to it. Shown only while a strip is reserved; hidden from VoiceOver, which reaches
+/// the rows by navigation.
+struct BannerStripGuard: UIViewRepresentable {
     final class GuardView: UIView {
         override init(frame: CGRect) {
             super.init(frame: frame)
             backgroundColor = .clear
             isUserInteractionEnabled = true
             isAccessibilityElement = false
-            accessibilityIdentifier = "shell-banner-gap"
+            accessibilityIdentifier = "shell-banner-guard"
         }
 
         required init?(coder: NSCoder) { nil }
