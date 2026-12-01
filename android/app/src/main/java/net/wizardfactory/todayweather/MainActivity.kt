@@ -241,6 +241,9 @@ class MainActivity : ComponentActivity() {
             // The start page closed in this app open: the tabs open on Hourly (`close()`).
             var afterStart by rememberSaveable { mutableStateOf(false) }
             val s = state ?: return@setContent
+            // The pages run under the navigation bar (#3270): its scrim follows the dark theme.
+            val darkPage = Theme.of(s.settings.theme) == Theme.DARK
+            LaunchedEffect(darkPage) { enableShellSystemBars(darkPage) }
             CompositionLocalProvider(LocalLineMeasurer provides rememberTextMeasurer(cacheSize = 64)) {
                 if (s.startShows && previewPlace == null) {
                     LaunchedEffect(Unit) {

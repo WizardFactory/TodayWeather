@@ -4,9 +4,9 @@
 
 The released app shows ads; this manual's screens are captured without them (#3122).
 The [advertising supplement](forecast-ads/manual.pdf) shows the formats of the
-redesigned build (#3262): the banner in its strip below the rounded menu, tab switches
-without an ad, and the App Open ad on a return to the app, in five captures from
-30 November with Google's test ads. The in-content native cards and the full-screen ad
+redesigned build (#3262, #3270): the banner floating directly above the translucent
+rounded menu, tab switches without an ad, and the App Open ad on a return to the app,
+with Google's test ads. The in-content native cards and the full-screen ad
 between Hourly and Daily of earlier builds are retired.
 The [editable supplement](forecast-ads/manual.json) and [capture record](forecast-ads/provenance.json)
 identify the API 36 emulator, test ads and saved Seoul fixture.
@@ -47,11 +47,17 @@ while the selected place refreshes. If the request fails, use the retry option.
 The bottom tabs switch between pages. You can set the automatic refresh interval
 under 업데이트 주기 in the menu.
 
-All four tabs use outline icons in a rounded menu above the bottom of the screen
-(#3259). The selected tab is a pill filled with the theme’s accent color, with its
-icon and label in the menu’s surface color (white in the light themes), on the pages that show the menu (the start, alarm, settings
-and nationwide pages have none). When the app shows a banner ad, it sits in its
-own strip below the menu; this manual's screens are captured without ads.
+All four tabs use outline icons in a rounded menu that floats above the bottom of the
+screen (#3259, #3270). Since #3270 the page runs the whole screen height and scrolls
+under the menu, whose surface is translucent (the page shows through it, blurred on
+Android 12 and later); scrolled to the end, the last row stops above the menu. The
+selected tab is a soft gray pill with a semibold label, outlined when high-contrast
+text is on, on the pages that show the menu (the start, alarm, settings and
+nationwide pages have none). When the app shows a banner ad, it floats directly above
+the menu at the menu's width; this manual's screens are captured without ads. The
+journey screenshots of this edition predate #3270: they show the earlier opaque menu
+with its pill filled with the accent color. The [advertising supplement](forecast-ads/manual.pdf)
+shows the floating menu and the banner.
 The 45 journey screenshots of this edition are full device frames; the
 pull-to-refresh example is a capture of the app's own view from a device test,
 without the system bars. The earlier cropped captures are in the previous edition

@@ -39,6 +39,7 @@ import net.wizardfactory.todayweather.ui.shell.BottomAreaWalk
 import net.wizardfactory.todayweather.ui.shell.ShellTags
 import net.wizardfactory.todayweather.ui.shell.StripReservation
 import net.wizardfactory.todayweather.ui.shell.enableShellSystemBars
+import net.wizardfactory.todayweather.ui.shell.performScrollToAboveStack
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -213,7 +214,8 @@ class BottomAreaDeviceTest {
         assertTrue("editing hides the banner", !bannerShows())
         quiet()
         assertTrue("editing releases the strip", !walk.stripShown())
-        rule.onNodeWithTag(PlacesTags.row(3)).performScrollTo()
+        // The list scrolls under the floating menu: its end padding lets the last row scroll above it (#3270).
+        rule.onNodeWithTag(PlacesTags.row(3)).performScrollToAboveStack(rule)
         rule.waitForIdle()
         val row = bounds(PlacesTags.row(3))
         val menuTop = bounds(ShellTags.BOTTOM_MENU).top

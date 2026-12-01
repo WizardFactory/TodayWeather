@@ -204,6 +204,17 @@ class ShellTest {
         assertTrue(refreshed.isEmpty())
     }
 
+    /** #3270: the page runs under the navigation bar; in the dark theme its buttons are light (a dark scrim with three buttons). */
+    @Test
+    fun theNavigationBarFollowsTheDarkTheme() {
+        val window = rule.activity.window
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        rule.runOnUiThread { rule.activity.enableShellSystemBars(darkPage = true) }
+        assertFalse("light buttons over the dark page", controller.isAppearanceLightNavigationBars)
+        rule.runOnUiThread { rule.activity.enableShellSystemBars(darkPage = false) }
+        assertTrue("the light system appearance again", controller.isAppearanceLightNavigationBars)
+    }
+
     /** The Cordova status bar (config.xml `StatusBarBackgroundColor` #111111): drawn edge to edge, light icons, the shell's #111111 behind them. */
     @Test
     fun theStatusBarIsDarkWithLightIcons() {
