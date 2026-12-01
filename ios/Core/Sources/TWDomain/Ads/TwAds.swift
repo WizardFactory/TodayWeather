@@ -3,31 +3,42 @@ import Foundation
 /// The banner view of the app (the AdMob plugin's banner, `size: 'adaptive'`, `autoShow: false`).
 @MainActor
 public protocol BannerAdapter: AnyObject {
-    /// Replaces the banner by a new one and loads it without showing it: `onLoaded` or `onFailed` runs once,
-    /// unless `destroy` runs first.
-    func create(onLoaded: @escaping @MainActor () -> Void, onFailed: @escaping @MainActor () -> Void)
+    /// Replaces the banner by a new one `width` points wide and loads it without showing it: `onLoaded` or `onFailed`
+    /// runs once, unless `destroy` runs first. Either may come inside this call or later.
+    func create(width: Int, onLoaded: @escaping @MainActor () -> Void, onFailed: @escaping @MainActor () -> Void)
     /// Removes the banner (`removeBannerAd`).
     func destroy()
 }
 
-/// The anchored banner of an app open (#3211): TwAds (service.twads.js) with the emi adapter's `createBannerView`
-/// (service.admobemi.js), port of the Android `TwAds`. It is requested only while it is eligible: the ads are ready
-/// (`onAdapterReady`: the Ads SDK has started and UMP's initialization has answered) and consent permits requests
-/// (`setPermitted`), the Remote Config policy is final, and both `tw_banner_enabled` (every format) and
-/// `tw_app_banner_enabled` (this format) are on. It shows when `BannerGate` allows (the delay); a page can hide it
-/// (`setShowAds`). When it stops being eligible it is hidden and destroyed; a later eligibility loads a new one. The
-/// owner forwards Remote Config changes (`configChanged`). Loads are at least 5 s apart. A change of the window's width loads a
-/// new banner for it (`refresh`, the `orientationchange` handler). `shown` tells the layout to show the banner;
-/// `ad_lifecycle` show and hide and the one `ad_policy_exposure` go to `track`.
+/// The anchored banner of an app open (TwAds with the emi adapter, wired back by #3211), in the strip the shell reserves
+/// for it below the rounded menu (#3261, specs/issue-3246.md BA-1 to BA-12; port of the Android `TwAds` of #3259). It
+/// holds the banner's inputs and executes what `BannerLoadDecision` decides from all of them, evaluated on every change
+/// (plans/issue-3246.md "Banner decision"):
+/// - eligible: the ads are ready and consent permits requests (`setPermitted`; `onAdapterReady` is the first permit),
+///   the Remote Config policy is final, and both `tw_banner_enabled` (every format) and `tw_app_banner_enabled` (this
+///   format) are on;
+/// - wanted: `BannerGate` allows it (after `tw_banner_delay_seconds`), no page hides it (`setShowAds`) and no
+///   full-screen App Open ad holds it (`holdForFullScreen`);
+/// - the owning window's strip (`place`): the reserved width, whether the window has a slot of that width now, and
+///   whether something covers it (BA-6);
+/// - the no-fill widths for this owner, the load (none, loading or loaded at a width) and the 5 s spacing.
+/// It hides the shown banner before every request, so an answer inside the adapter's call decides the visibility; the
+/// adapter's answers come back as inputs. `wanted` tells the shell whether to reserve a strip of the slot's width (BA-3,
+/// BA-7); `shown` whether the banner shows in it. A new owning window (`ownerChanged`) destroys the banner and starts
+/// without a strip (BA-9). `ad_lifecycle` show and hide and the one `ad_policy_exposure` go to `track`.
 @MainActor
 public final class TwAds {
     /// The plugin's minimum time between banner loads, kept in the adapter (`loadInterval` 0).
     public static let spacingMs: Int64 = 5000
 
-    /// The banner is in the layout (the plugin's `showBannerAd`).
+    /// The banner shows in its reserved strip (the plugin's `showBannerAd`).
     public private(set) var shown = false
+    /// The banner wants a strip: the shell reserves one at the next stable transition when the layout fits it.
+    public private(set) var wanted = false
     /// Runs when `shown` changes.
     public var onShownChange: @MainActor (Bool) -> Void = { _ in }
+    /// Runs when `wanted` changes.
+    public var onWantedChange: @MainActor (Bool) -> Void = { _ in }
 
     private let adapter: any BannerAdapter
     private let config: RemoteBannerConfig
@@ -38,23 +49,27 @@ public final class TwAds {
 
     private var ready = false
     private var permitted = false
-    /// A banner was requested (or waits for the spacing) for the current eligibility.
-    private var requested = false
     private var enableAds: Bool?
     private var requestShow: Bool?
     private var showAds: Bool?
-    private var bannerLoaded = false
     private var exposed = false
+    /// Answers of an earlier request or owner count for nothing.
     private var revision = 0
-    private var creating = false
-    private var rotating = false
-    private var rotateAgain = false
+    private var load: BannerLoadDecision.Load = .none
+    /// The adapter holds a view from a request (loading, loaded or failed) that `release` destroys; a failed load keeps
+    /// its view until then, whatever `load` says.
+    private var adapterHolds = false
+    private var noFillWidths: Set<Int> = []
+    private var lastRequestAt: Int64?
+    private var waitTimer: (any AdsTimer)?
     private var delayTimer: (any AdsTimer)?
-    private var lastLoadAt: Int64?
-    private var pendingLoad: (any AdsTimer)?
-    private var cancelPendingLoad: (@MainActor () -> Void)?
     /// Hidden for a full-screen App Open ad until the next interaction (`holdForFullScreen`, #3260).
     private var held = false
+    /// The strip width the owner's layout can host (BA-7; nil: omitted), the reserved strip's width and whether
+    /// something covers it.
+    private var slotWidth: Int?
+    private var reservedWidth: Int?
+    private var covered = false
 
     /// `sessionStart` is the time the app opened; `config` loads now (`TwAds.init` calls `Monetization.loadConfig`).
     /// The owner of `config.onChange` calls `configChanged`.
@@ -75,8 +90,8 @@ public final class TwAds {
         setPermitted(true)
     }
 
-    /// Consent permits requests now and no privacy form is open. False hides and destroys the banner; true after the
-    /// ads are ready loads one when the switches allow.
+    /// Consent permits requests now, no privacy form is open and a window owns the banner. False hides and destroys the
+    /// banner; true after the ads are ready loads one when the switches allow and a strip is reserved.
     public func setPermitted(_ allowed: Bool) {
         if allowed {
             ready = true
@@ -84,40 +99,45 @@ public final class TwAds {
         }
         guard permitted != allowed else { return }
         permitted = allowed
-        update()
+        evaluate()
     }
 
     /// Remote Config applied, failed, timed out or published a format change.
     public func configChanged() {
-        update()
+        evaluate()
     }
 
-    private var eligible: Bool {
-        enableAds == true && permitted && config.ready && config.policy.enabled && config.appBannerEnabled
+    /// The owning window's bottom area now: `slotWidth` is the strip width the layout can host (nil: the banner is
+    /// omitted, BA-7), `reservedWidth` the width of the strip it has reserved (nil: none) and `covered` whether the
+    /// keyboard, a sheet, a dialog, the side menu or a page's editing hides the banner (BA-6).
+    public func place(slotWidth: Int?, reservedWidth: Int?, covered: Bool) {
+        guard self.slotWidth != slotWidth || self.reservedWidth != reservedWidth || self.covered != covered else { return }
+        self.slotWidth = slotWidth
+        self.reservedWidth = reservedWidth
+        self.covered = covered
+        evaluate()
     }
 
-    /// Requests a banner when eligible and none is requested; destroys it when no longer eligible.
-    private func update() {
-        if eligible {
-            // As `onAdapterReady`: a new request decides the visibility when it has loaded.
-            if !requested { return createBanner() }
-        } else if requested {
-            requested = false
-            revision += 1
-            creating = false
-            rotating = false
-            rotateAgain = false
-            bannerLoaded = false
-            destroyBanner()
-        }
-        applyVisibility()
+    /// Another window owns the banner now (BA-9: only the owning window hosts the view): the banner is destroyed and
+    /// the no-fills forgotten; the new owner's layout reports its own strip.
+    public func ownerChanged() {
+        revision += 1
+        waitTimer?.cancel()
+        waitTimer = nil
+        release()
+        load = .none
+        noFillWidths.removeAll()
+        slotWidth = nil
+        reservedWidth = nil
+        covered = false
+        evaluate()
     }
 
     /// A page asks to show or hide the banner (`setShowAds`).
     public func setShowAds(_ show: Bool) {
         requestShow = show
         guard ready, !(enableAds == false && show) else { return }
-        applyVisibility()
+        evaluate()
     }
 
     /// A full-screen App Open ad is presented (#3260, spec PR-4): the banner is hidden, and stays loaded, until
@@ -125,7 +145,7 @@ public final class TwAds {
     public func holdForFullScreen() {
         guard !held else { return }
         held = true
-        applyVisibility()
+        evaluate()
     }
 
     /// The next deliberate weather interaction after a hold (a touch, a scroll, a tab change) shows the banner again
@@ -133,111 +153,109 @@ public final class TwAds {
     public func releaseFullScreenHold() {
         guard held else { return }
         held = false
-        applyVisibility()
+        evaluate()
     }
 
     /// The banner is held for a full-screen App Open ad.
     public var heldForFullScreen: Bool { held }
 
-    /// `_admobCreateBanner`.
-    private func createBanner() {
-        revision += 1
-        let run = revision
-        requested = true
-        bannerLoaded = false
-        creating = true
-        load(onLoaded: { [weak self] in
-            guard let self, run == self.revision, self.eligible else { return }
-            self.creating = false
-            self.bannerLoaded = true
-            self.applyVisibility()
-            if self.rotateAgain { self.rotateAgain = false; self.refresh() }
-        }, onFailed: { [weak self] in
-            guard let self, run == self.revision else { return }
-            self.creating = false
-            self.log("banner create_failed")
-            if self.rotateAgain { self.rotateAgain = false; self.refresh() }
-        })
+    private var eligible: Bool {
+        enableAds == true && permitted && config.ready && config.policy.enabled && config.appBannerEnabled
     }
 
-    /// The adapter's `createBannerView`: the five-second spacing between requests is kept here, because the native
-    /// interval returns silently; a destroy cancels a waiting load as a failure.
-    private func load(onLoaded: @escaping @MainActor () -> Void, onFailed: @escaping @MainActor () -> Void) {
-        let remaining = lastLoadAt.map { Self.spacingMs - (clock.nowMs - $0) } ?? 0
-        let start: @MainActor () -> Void = { [weak self] in
-            guard let self else { return }
-            self.pendingLoad = nil
-            self.cancelPendingLoad = nil
-            self.lastLoadAt = self.clock.nowMs
-            self.adapter.create(onLoaded: onLoaded, onFailed: onFailed)
-        }
-        if remaining > 0 {
-            cancelPendingLoad = onFailed
-            pendingLoad = clock.after(remaining, start)
-        } else {
-            start()
-        }
-    }
-
-    /// The adapter's `destroyBannerView`.
-    private func destroyBanner() {
-        if let pending = pendingLoad {
-            pending.cancel()
-            pendingLoad = nil
-            let cancel = cancelPendingLoad
-            cancelPendingLoad = nil
-            cancel?()
-        }
-        adapter.destroy()
-    }
-
-    /// `refreshBanner`: the window's width changed, so the banner is destroyed and a new one loads for the new width.
-    /// The old banner stays hidden until the new one has loaded; a failed load leaves no banner.
-    public func refresh() {
-        guard eligible, requested else { return }
-        if rotating || creating {
-            rotateAgain = true
-            return
-        }
-        rotating = true
-        revision += 1
-        let run = revision
-        bannerLoaded = false
-        applyVisibility()
-        destroyBanner()
-        let finish: @MainActor (Bool) -> Void = { [weak self] failed in
-            guard let self else { return }
-            self.rotating = false
-            if run == self.revision, self.eligible {
-                self.bannerLoaded = !failed
-                self.showAds = nil
-                self.applyVisibility()
-            }
-            if failed { self.log("twads orientation_recreate create_failed retain_screen_policy") }
-            if self.rotateAgain { self.rotateAgain = false; self.refresh() }
-        }
-        guard run == revision, eligible else { return finish(false) }
-        load(onLoaded: { finish(false) }, onFailed: { finish(true) })
-    }
-
-    /// `applyVisibility`.
-    private func applyVisibility() {
-        delayTimer?.cancel()
-        delayTimer = nil
+    /// `BannerGate`'s decision now, or as it would be with a loaded banner.
+    private func gate(loaded: Bool) -> BannerDecision? {
         // The banner's own switch narrows the all-ads policy: off counts as the kill switch for this format.
         var policy = config.policy
         policy.enabled = policy.enabled && config.appBannerEnabled
-        guard let decision = BannerGate.decide(BannerInputs(
-            ready: ready, enableAds: enableAds, requestShow: requestShow, bannerLoaded: bannerLoaded,
-            policy: policy, policyReady: config.ready, sinceStartMs: clock.nowMs - sessionStart)) else { return }
-        if let wait = decision.recheckInMs {
-            delayTimer = clock.after(wait) { [weak self] in self?.applyVisibility() }
-        }
-        if decision.eligible && !exposed {
+        return BannerGate.decide(BannerInputs(
+            ready: ready, enableAds: enableAds, requestShow: requestShow, bannerLoaded: loaded,
+            policy: policy, policyReady: config.ready, sinceStartMs: clock.nowMs - sessionStart))
+    }
+
+    /// Every input together, then the one decision, executed.
+    private func evaluate() {
+        let now = clock.nowMs
+        let isLoaded: Bool
+        if case .loaded = load { isLoaded = true } else { isLoaded = false }
+        let decision = gate(loaded: isLoaded)
+        // The delay: decide again when it ends (the gate's recheck).
+        delayTimer?.cancel()
+        delayTimer = decision?.recheckInMs.map { wait in clock.after(wait) { [weak self] in self?.evaluate() } }
+        if decision?.eligible == true && !exposed {
             exposed = true
             track("ad_policy_exposure", ["delay_seconds": .number(Double(config.policy.delaySeconds))])
         }
-        let show = decision.show && !held
+        let wantedNow = gate(loaded: true)?.show == true && !held
+        setWanted(BannerLoadDecision.wantsStrip(wanted: eligible && wantedNow, slotWidth: slotWidth, noFillWidths: noFillWidths))
+        let action = BannerLoadDecision.decide(.init(
+            reservedWidth: reservedWidth, slotMatches: reservedWidth != nil && reservedWidth == slotWidth,
+            eligible: eligible, wanted: wantedNow, covered: covered, noFillWidths: noFillWidths, load: load,
+            requestNotBefore: lastRequestAt.map { $0 + Self.spacingMs }, now: now))
+        if case .wait = action {} else {
+            waitTimer?.cancel()
+            waitTimer = nil
+        }
+        switch action {
+        case .show:
+            setShown(true)
+        case .hide:
+            if decision != nil { setShown(false) }
+        case .wait(let at):
+            if decision != nil { setShown(false) }
+            waitTimer?.cancel()
+            waitTimer = clock.after(at - now) { [weak self] in
+                self?.waitTimer = nil
+                self?.evaluate()
+            }
+        case .discard:
+            if decision != nil { setShown(false) }
+            revision += 1
+            release()
+            load = .none
+            noFillWidths.removeAll()
+        case .request(let width):
+            request(width, now: now)
+        }
+    }
+
+    /// Hides the shown banner, then `createBannerView` at `width`; the adapter's answer comes back as an input.
+    private func request(_ width: Int, now: Int64) {
+        // Before the call: an answer inside it decides the visibility.
+        if showAds == true { setShown(false) }
+        revision += 1
+        let run = revision
+        release()
+        load = .loading(width)
+        adapterHolds = true
+        lastRequestAt = now
+        adapter.create(width: width, onLoaded: { [weak self] in
+            guard let self, run == self.revision else { return }
+            self.load = .loaded(width)
+            self.evaluate()
+        }, onFailed: { [weak self] in
+            guard let self, run == self.revision else { return }
+            self.log("banner create_failed")
+            self.load = .none
+            self.noFillWidths.insert(width)
+            self.evaluate()
+        })
+    }
+
+    /// Destroys the adapter's view, whenever it holds one: loading, loaded or failed.
+    private func release() {
+        if adapterHolds { adapter.destroy() }
+        adapterHolds = false
+    }
+
+    private func setWanted(_ value: Bool) {
+        guard wanted != value else { return }
+        wanted = value
+        onWantedChange(value)
+    }
+
+    /// Tracks `ad_lifecycle` show and hide on a change (the first evaluation's hide too, as the plugin's first).
+    private func setShown(_ show: Bool) {
         guard showAds != show else { return }
         showAds = show
         shown = show

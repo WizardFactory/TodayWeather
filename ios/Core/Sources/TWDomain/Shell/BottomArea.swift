@@ -1,0 +1,161 @@
+import Foundation
+
+/// The window the shell lays out, in points: its size, the top system inset (status bar and the rest of the top safe
+/// area), the bottom system inset (the home indicator's) and the side insets together.
+public struct WindowSize: Equatable, Sendable {
+    public var width: Double
+    public var height: Double
+    public var topInset: Double
+    public var bottomInset: Double
+    public var sideInsets: Double
+
+    public init(width: Double, height: Double, topInset: Double, bottomInset: Double, sideInsets: Double) {
+        self.width = width
+        self.height = height
+        self.topInset = topInset
+        self.bottomInset = bottomInset
+        self.sideInsets = sideInsets
+    }
+}
+
+/// A banner strip: the adaptive banner's width (the strip's inner width) and its height for that width, in whole points.
+public struct Strip: Equatable, Hashable, Sendable {
+    public var width: Int
+    public var height: Int
+
+    public init(width: Int, height: Int) {
+        self.width = width
+        self.height = height
+    }
+}
+
+/// The strip the layout can host now (`slot`: the banner fits, BA-7; nil: omitted) and the one it should reserve
+/// (`target`: the slot while the banner is wanted and nothing hides it, BA-6).
+public struct StripPlan: Equatable, Sendable {
+    public var slot: Strip?
+    public var target: Strip?
+
+    public init(slot: Strip?, target: Strip?) {
+        self.slot = slot
+        self.target = target
+    }
+}
+
+/// The bottom area the shell owns below the page viewport (specs/issue-3246.md BA-1, BA-2, BA-7, BA-10, BA-11; #3261,
+/// port of the Android `BottomArea` of #3259): the menu block (the rounded menu with `menuPadding` above and below it),
+/// then, while a banner strip is reserved, the rest of the `gap`, the banner and `stripBottom`, then the home
+/// indicator's inset, counted once. Menu and strip keep `margin` from the sides of the window without its side insets.
+/// Pages add no spacer of their own.
+public enum BottomArea {
+    /// The shortest page viewport (top system inset excluded, header included) that keeps a banner (BA-7); tunable on
+    /// device.
+    public static let minViewport: Double = 360
+
+    /// The shell's horizontal margins around the menu and the strip (BA-2 starting value).
+    public static let margin: Double = 16
+
+    /// Space above and below the menu's surface inside the bottom area.
+    public static let menuPadding: Double = 8
+
+    /// Non-interactive space between the menu's surface and the banner (BA-2 starting value).
+    public static let gap: Double = 16
+
+    /// Non-interactive space between the banner and the home indicator's inset.
+    public static let stripBottom: Double = 8
+
+    /// The strip's inner width, which the banner is requested at: the window without its side insets and both margins,
+    /// whole points.
+    public static func stripWidth(_ window: WindowSize) -> Int {
+        max(0, Int((window.width - window.sideInsets - 2 * margin).rounded(.down)))
+    }
+
+    /// What a reserved strip adds under the menu block: the rest of the gap, the banner and its bottom margin.
+    public static func stripHeight(banner: Int) -> Double {
+        gap - menuPadding + Double(banner) + stripBottom
+    }
+
+    /// The bottom area's height: the menu block, the strip of a banner `banner` high (nil: none, BA-10) and the inset.
+    public static func height(menuBlock: Double, banner: Int?, bottomInset: Double) -> Double {
+        menuBlock + (banner.map(stripHeight) ?? 0) + bottomInset
+    }
+
+    /// The page viewport: the window under the top system inset and above the bottom area.
+    public static func viewport(_ window: WindowSize, menuBlock: Double, banner: Int?) -> Double {
+        window.height - window.topInset - height(menuBlock: menuBlock, banner: banner, bottomInset: window.bottomInset)
+    }
+
+    /// BA-7: the banner stays only while the viewport keeps at least `minViewport` with it.
+    public static func fits(_ window: WindowSize, menuBlock: Double, banner: Int) -> Bool {
+        viewport(window, menuBlock: menuBlock, banner: banner) >= minViewport
+    }
+
+    /// The strips of a `window` whose menu block measured `menuBlock` (0: not measured yet), with the adaptive banner's
+    /// height for a width (`bannerHeight`), while the banner is `wanted` and while something `hidden` it (BA-6).
+    public static func plan(_ window: WindowSize, menuBlock: Double, bannerHeight: (Int) -> Int, wanted: Bool,
+                            hidden: Bool) -> StripPlan {
+        let width = stripWidth(window)
+        guard width > 0, menuBlock > 0 else { return StripPlan(slot: nil, target: nil) }
+        let height = bannerHeight(width)
+        let slot = height > 0 && fits(window, menuBlock: menuBlock, banner: height) ? Strip(width: width, height: height) : nil
+        return StripPlan(slot: slot, target: wanted && !hidden ? slot : nil)
+    }
+
+    /// BA-11: the padding that ends the viewport at the keyboard's top, given the keyboard's height from the window's
+    /// bottom (`keyboard`) and what lies under the page already (`belowPage`: the bottom area). The bottom area stays
+    /// put under the keyboard.
+    public static func keyboardPadding(keyboard: Double, belowPage: Double) -> Double {
+        max(0, keyboard - belowPage)
+    }
+}
+
+/// Whether the layout reserves a banner strip (BA-3 to BA-6, BA-9, BA-10): `target` is what the layout asks for; the
+/// reservation follows it only at a stable transition, when no touch is down and no scroll moved since the last quiet
+/// period (`quiet`, which the caller reports a fixed time after the last `touchUp` or `scrolled`). So a fill, a failure
+/// or a hide inside a reserved strip never moves the menu under a finger or a fling, and a strip comes back only at such
+/// a moment. A new width or height is a transition like any other. Port of the Android `BannerStrip`.
+public final class BannerStrip {
+    /// The strip the layout has now; nil: none, the viewport extends to the menu.
+    public private(set) var reserved: Strip?
+    private var wanted: Strip?
+    private var touching = false
+    private var moving = false
+
+    public init() {}
+
+    /// No touch is down and nothing has moved since the last quiet period.
+    public var stable: Bool { !touching && !moving }
+
+    /// The layout asks for `strip` (nil: none); returns the reservation.
+    @discardableResult
+    public func target(_ strip: Strip?) -> Strip? {
+        wanted = strip
+        return settle()
+    }
+
+    public func touchDown() {
+        touching = true
+    }
+
+    /// The last finger lifted: a fling may follow, so the caller reports `quiet` after the quiet period.
+    public func touchUp() {
+        touching = false
+        moving = true
+    }
+
+    /// Content scrolled (a drag or a fling): the caller reports `quiet` after the quiet period.
+    public func scrolled() {
+        moving = true
+    }
+
+    /// The quiet period after the last lift or scroll has passed; returns the reservation.
+    @discardableResult
+    public func quiet() -> Strip? {
+        moving = false
+        return settle()
+    }
+
+    private func settle() -> Strip? {
+        if stable && wanted != reserved { reserved = wanted }
+        return reserved
+    }
+}
