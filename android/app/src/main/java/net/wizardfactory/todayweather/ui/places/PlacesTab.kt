@@ -89,6 +89,7 @@ import net.wizardfactory.todayweather.search.Prediction
 import net.wizardfactory.todayweather.ui.chart.ChartImages
 import net.wizardfactory.todayweather.ui.chart.rememberChartImages
 import net.wizardfactory.todayweather.ui.shell.rememberKeyboardOpen
+import net.wizardfactory.todayweather.ui.shell.StackSpacer
 import net.wizardfactory.todayweather.ui.shell.BarButton
 import net.wizardfactory.todayweather.ui.shell.FixedLine
 import net.wizardfactory.todayweather.ui.shell.Glyphs
@@ -314,6 +315,8 @@ fun rememberPlacesTab(state: AppState, entries: Map<String, WeatherEntry>, theme
                         }
                     }
                 }
+                // The list's end scrolls above the shell's floating menu and banner (#3270, BA-10).
+                StackSpacer()
             }
         },
     )

@@ -99,6 +99,7 @@ import net.wizardfactory.todayweather.ui.shell.Icon
 import net.wizardfactory.todayweather.ui.shell.LineText
 import net.wizardfactory.todayweather.ui.shell.OutlinedText
 import net.wizardfactory.todayweather.ui.shell.HeaderParagraph
+import net.wizardfactory.todayweather.ui.shell.StackSpacer
 import net.wizardfactory.todayweather.ui.shell.outlineOffsets
 import net.wizardfactory.todayweather.ui.shell.referenceLine
 import net.wizardfactory.todayweather.ui.shell.line
@@ -191,6 +192,8 @@ fun WeatherPage(
         }
         page.dayDetails?.let { days -> card(page.detailWeatherTitle) { DayCells(days, theme, colors) } }
         page.attribution?.let { Box(Modifier.testTag(ForecastTags.block(block++))) { Attribution(it, colors, onAction) } }
+        // The page's end scrolls above the shell's floating menu and banner (#3270, BA-10).
+        StackSpacer()
     }
 }
 

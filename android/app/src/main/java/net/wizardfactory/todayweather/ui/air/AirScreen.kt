@@ -45,6 +45,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import net.wizardfactory.todayweather.ui.shell.HeaderParagraph
+import net.wizardfactory.todayweather.ui.shell.StackSpacer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextMotion
 import androidx.compose.ui.text.style.TextOverflow
@@ -178,6 +179,8 @@ fun AirScreen(
                 }
             }
         }
+        // The page's end scrolls above the shell's floating menu and banner (#3270, BA-10).
+        StackSpacer()
     }
 }
 

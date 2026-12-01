@@ -23,6 +23,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
@@ -59,10 +60,11 @@ import net.wizardfactory.todayweather.ui.places.PlacesTags
 import net.wizardfactory.todayweather.ui.settings.SettingsTags
 
 /**
- * BA-12 (#3259, specs/issue-3246.md) for the JVM and the emulator (src/sharedTest): the production pages over the
+ * BA-12 (#3259, #3270, specs/issue-3246.md) for the JVM and the emulator (src/sharedTest): the production pages over the
  * offline corpus fixtures with a [TestBanner] in one of its [Case]s. Each of Hourly, Daily, Air and Saved Places is
- * scrolled to its end: its last card or row lies whole above the bottom area, and its lowest action that shows runs its
- * own handler (CODEX-3266-6): Hourly's air forecast source row opens its popup, Daily's daily air table opens Air, Air's
+ * scrolled to its end: its last card or row lies whole above the floating stack (the banner strip's top while one is
+ * reserved, else the menu block's: content scrolled under the stack does not count), the page's bottom content padding
+ * fills the stack's height, and its lowest action that shows runs its own handler (CODEX-3266-6): Hourly's air forecast source row opens its popup, Daily's daily air table opens Air, Air's
  * last unselected station becomes selected and the last place row opens its place; no tap reaches a tab or the banner.
  */
 class BottomAreaWalk(
@@ -148,6 +150,14 @@ class BottomAreaWalk(
         quiet()
     }
 
+    /** The floating stack's top: the banner strip's while one is reserved, else the menu block's (with its top padding). */
+    fun stackTop(): Dp = stackNode().getBoundsInRoot().top
+
+    /** [stackTop] in the root's pixels. */
+    fun stackTopPx(): Float = stackNode().fetchSemanticsNode().boundsInRoot.top
+
+    private fun stackNode() = rule.onNodeWithTag(if (stripShown()) ShellTags.BANNER_STRIP else ShellTags.BOTTOM_MENU)
+
     /** Whether the strip is reserved now. */
     fun stripShown() = rule.onAllNodesWithTag(ShellTags.BANNER_STRIP).fetchSemanticsNodes().isNotEmpty()
 
@@ -159,7 +169,7 @@ class BottomAreaWalk(
         val problems = mutableListOf<String>()
         /**
          * Scrolls [page] (the page's scroll container) to its end, or [last] into view; then [last]'s bottom, the page's
-         * last row, must show whole above the bottom area (a card taller than the viewport may start above it).
+         * last row, must show whole above the floating stack (a card taller than the viewport may start above it).
          */
         fun check(where: String, last: SemanticsNodeInteraction, page: String? = null) {
             if (page != null) {
@@ -169,16 +179,24 @@ class BottomAreaWalk(
             }
             rule.waitForIdle()
             quiet()
-            val top = rule.onNodeWithTag(ShellTags.BOTTOM_MENU).getBoundsInRoot().top
+            val top = stackTop()
             val shown = last.getBoundsInRoot()
             val whole = last.getUnclippedBoundsInRoot()
-            if (whole.bottom > top + Dp(0.5f)) problems += "$name $where: the last item ends at ${whole.bottom}, under the bottom area's top $top"
+            if (whole.bottom > top + Dp(0.5f)) problems += "$name $where: the last item ends at ${whole.bottom}, under the stack's top $top"
+            if (page != null) {
+                // Scrolled to the end, the page's bottom content padding lies exactly under the stack.
+                val padding = rule.onNodeWithTag(ShellTags.STACK_PADDING).getUnclippedBoundsInRoot()
+                val bottom = rule.onRoot().getBoundsInRoot().bottom
+                if (abs((padding.top - top).value) > 0.5f || abs((padding.bottom - bottom).value) > 0.5f) {
+                    problems += "$name $where: the page's end padding $padding is not the stack from $top to $bottom"
+                }
+            }
             if (abs((shown.bottom - whole.bottom).value) > 0.5f) problems += "$name $where: the last item's bottom is cut ($shown of $whole)"
             capture("$name-$where")
         }
         fun shows(tag: String) = rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
         /**
-         * Taps [last] at [y] dp above its bottom (its last row, next to the bottom area), or at its middle; returns whether
+         * Taps [last] at [y] dp above its bottom (its last row, next to the stack), or at its middle; returns whether
          * its handler opened a popup (the air source rows) or a page (the units rows), which it closes.
          */
         fun tapLast(where: String, last: SemanticsNodeInteraction, x: Float = 0.5f, y: Float? = 12f): Boolean {
@@ -202,7 +220,7 @@ class BottomAreaWalk(
             node.boundsInRoot.toString()).joinToString(" ")
         /**
          * The page's last action: of its actionable elements, the one lowest on the page (scrolled into view, whole and
-         * above the bottom area, or reported), and on Air its last unselected station.
+         * above the floating stack, or reported), and on Air its last unselected station.
          */
         fun lastAction(page: String, where: String, unselected: Boolean = false): SemanticsNode? {
             fun all() = rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick) and hasAnyAncestor(hasTestTag(page)))
@@ -216,10 +234,10 @@ class BottomAreaWalk(
             rule.waitForIdle()
             quiet()
             val node = rule.onNode(matcher).fetchSemanticsNode()
-            val top = rule.onNodeWithTag(ShellTags.BOTTOM_MENU).fetchSemanticsNode().boundsInRoot.top
+            val top = stackTopPx()
             val whole = Rect(node.positionInRoot, node.size.toSize())
             if (whole.bottom > top + 1f || node.boundsInRoot.height < whole.height - 1f) {
-                problems += "$name $where: the last action ${describe(node)} is not whole above the bottom area (top $top)"
+                problems += "$name $where: the last action ${describe(node)} is not whole above the stack (top $top)"
             }
             return node
         }

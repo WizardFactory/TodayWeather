@@ -34,7 +34,7 @@ import net.wizardfactory.todayweather.core.domain.shell.BannerStrip
 import net.wizardfactory.todayweather.core.domain.shell.Strip
 
 /**
- * The anchored banner the shell hosts in its strip below the menu (#3259, specs/issue-3246.md BA-1 to BA-12), as the
+ * The anchored banner the shell hosts in its strip directly above the menu (#3259, #3270, specs/issue-3246.md BA-1 to BA-12), as the
  * app's [net.wizardfactory.todayweather.ads.TwAds] reports it: whether it [wanted]s a strip, whether it is [shown] in
  * the reserved one (then [content] is drawn), the adaptive banner's height for a strip width ([heightDp], both dp), and
  * [place], which hears the layout's strip: the width that fits (null: omitted, BA-7), the reserved width (null: none)

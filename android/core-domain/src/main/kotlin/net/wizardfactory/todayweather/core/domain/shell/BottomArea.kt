@@ -2,6 +2,7 @@ package net.wizardfactory.todayweather.core.domain.shell
 
 import kotlin.math.floor
 import kotlin.math.max
+import kotlin.math.min
 
 /** The window the shell lays out, in dp: its size, the status bar's height, the navigation bar's and the side insets together. */
 data class WindowSize(val widthDp: Float, val heightDp: Float, val topInsetDp: Float, val bottomInsetDp: Float, val sideInsetsDp: Float)
@@ -16,10 +17,14 @@ data class Strip(val widthDp: Int, val heightDp: Int)
 data class StripPlan(val slot: Strip?, val target: Strip?)
 
 /**
- * The bottom area the shell owns below the page viewport (specs/issue-3246.md BA-1, BA-2, BA-7, BA-10, BA-11; #3259):
- * the menu block (the rounded menu with [MENU_PADDING_DP] above and below it), then, while a banner strip is reserved,
- * the rest of the [GAP_DP] gap, the banner and [STRIP_BOTTOM_DP], then the navigation bar's inset, counted once. Menu and
- * strip keep [MARGIN_DP] from the sides of the window without its side insets. Pages add no spacer of their own.
+ * The floating bottom stack of the shell (specs/issue-3246.md BA-1, BA-2, BA-7, BA-10, BA-11; #3270, AK 2026-12-02:
+ * Android follows the iOS layout of #3261, reference: the AdMob iOS app). The page runs the window's whole height and
+ * scrolls under the stack, which is, from the window's bottom: the navigation bar's inset (counted once), the menu block
+ * (the translucent rounded menu with [MENU_PADDING_DP] above and below it) and, while a banner strip is reserved, the
+ * banner directly above the menu, the menu block's top padding being the [GAP_DP] between them. Menu and banner keep
+ * [MARGIN_DP] from the sides of the window without its side insets and are at most [MENU_MAX_WIDTH_DP] wide. Every
+ * scrolling page ends with a bottom content padding of the stack's height ([contentPaddingDp]), so its end scrolls above
+ * the stack.
  */
 object BottomArea {
     /** The shortest page viewport (status bar excluded, header included) that keeps a banner (BA-7); tunable on device. */
@@ -28,26 +33,39 @@ object BottomArea {
     /** The shell's horizontal margins around the menu and the strip (BA-2 starting value). */
     const val MARGIN_DP = 16f
 
-    /** Space above and below the menu's surface inside the bottom area. */
+    /** The rounded menu's widest surface (BA-8), which the banner matches: on a wider window both stay centered at this width. */
+    const val MENU_MAX_WIDTH_DP = 600f
+
+    /** Space above and below the menu's surface in the stack. */
     const val MENU_PADDING_DP = 8f
 
-    /** Non-interactive space between the menu's surface and the banner (BA-2 starting value). */
-    const val GAP_DP = 16f
+    /**
+     * Non-interactive space between the banner and the menu's surface (BA-2; AK, 2026-12-01: about 8 as in the
+     * reference): the menu block's top padding.
+     */
+    const val GAP_DP = 8f
 
-    /** Non-interactive space between the banner and the navigation bar. */
-    const val STRIP_BOTTOM_DP = 8f
+    /**
+     * The strip's inner width, which the banner is requested at and its adaptive height and BA-7 use: the menu's width,
+     * the window without its side insets and both margins, up to [MENU_MAX_WIDTH_DP], whole dp rounded down.
+     */
+    fun stripWidthDp(window: WindowSize): Int =
+        max(0, floor(min(MENU_MAX_WIDTH_DP, window.widthDp - window.sideInsetsDp - 2 * MARGIN_DP)).toInt())
 
-    /** The strip's inner width, which the banner is requested at: the window without its side insets and both margins, whole dp. */
-    fun stripWidthDp(window: WindowSize): Int = max(0, floor(window.widthDp - window.sideInsetsDp - 2 * MARGIN_DP).toInt())
+    /** What a reserved strip adds to the stack above the menu block: the rest of the gap (none) and the banner. */
+    fun stripDp(bannerHeightDp: Int): Float = GAP_DP - MENU_PADDING_DP + bannerHeightDp
 
-    /** What a reserved strip adds under the menu block: the rest of the gap, the banner and its bottom margin. */
-    fun stripDp(bannerHeightDp: Int): Float = GAP_DP - MENU_PADDING_DP + bannerHeightDp + STRIP_BOTTOM_DP
+    /**
+     * The strip's non-interactive area (BA-2): from the banner's top down to the menu's surface, the window's width. It
+     * takes the touches beside and below the ad, so they never reach the page scrolled under it; the ad keeps its own.
+     */
+    fun guardDp(bannerHeightDp: Int): Float = bannerHeightDp + GAP_DP
 
-    /** The bottom area's height: the menu block, the strip of a banner [bannerHeightDp] high (null: none, BA-10) and the inset. */
+    /** The stack's height: the menu block, the strip of a banner [bannerHeightDp] high (null: none, BA-10) and the inset. */
     fun heightDp(menuBlockDp: Float, bannerHeightDp: Int?, bottomInsetDp: Float): Float =
         menuBlockDp + (bannerHeightDp?.let(::stripDp) ?: 0f) + bottomInsetDp
 
-    /** The page viewport: the window under the status bar and above the bottom area. */
+    /** The visible page viewport (BA-7): the window under the status bar and above the stack. */
     fun viewportDp(window: WindowSize, menuBlockDp: Float, bannerHeightDp: Int?): Float =
         window.heightDp - window.topInsetDp - heightDp(menuBlockDp, bannerHeightDp, window.bottomInsetDp)
 
@@ -68,22 +86,23 @@ object BottomArea {
     }
 
     /**
-     * BA-11: the padding that ends the viewport at the keyboard's top, given the keyboard's height from the window's
-     * bottom ([imeDp]) and what lies under the page already ([belowPageDp]: the bottom area). The bottom area stays put
-     * under the keyboard.
+     * BA-10, BA-11: the bottom content padding of every scrolling page, given the stack's height ([stackDp], with the
+     * reserved strip, not the fill) and the keyboard's height from the window's bottom ([keyboardDp], 0: none). With the
+     * keyboard up the page itself ends at the keyboard's top and the stack stays put under it, so only the part of the
+     * stack above the keyboard needs padding.
      */
-    fun keyboardPaddingDp(imeDp: Float, belowPageDp: Float): Float = max(0f, imeDp - belowPageDp)
+    fun contentPaddingDp(stackDp: Float, keyboardDp: Float): Float = max(0f, stackDp - max(0f, keyboardDp))
 }
 
 /**
  * Whether the layout reserves a banner strip (BA-3 to BA-6, BA-9, BA-10): [target] is what the layout asks for, the
  * reservation follows it only at a stable transition, when no touch is down and no scroll moved since the last quiet
  * period ([quiet], which the caller reports a fixed time after the last [touchUp] or [scrolled]). So a fill, a failure
- * or a hide inside a reserved strip never moves the menu under a finger or a fling, and a strip comes back only at such a
- * moment. A new width or height is a transition like any other.
+ * or a hide inside a reserved strip never moves the content padding under a finger or a fling, and a strip comes back
+ * only at such a moment. A new width or height is a transition like any other.
  */
 class BannerStrip {
-    /** The strip the layout has now; null: none, the viewport extends to the menu. */
+    /** The strip the layout has now; null: none, the content padding covers the menu only. */
     var reserved: Strip? = null
         private set
     private var wanted: Strip? = null

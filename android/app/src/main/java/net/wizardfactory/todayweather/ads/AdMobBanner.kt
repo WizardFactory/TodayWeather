@@ -19,7 +19,7 @@ import com.google.android.gms.ads.LoadAdError
 
 /**
  * The AdMob banner of an activity (the emi plugin's banner with `size: 'adaptive'`, `autoShow: false`): the anchored
- * adaptive size for the inner width of the strip the shell reserved for it below the menu (#3259, spec BA-2), the unit
+ * adaptive size for the inner width of the strip the shell reserved for it directly above the menu (#3259, #3270, spec BA-2), the unit
  * [unitId]. It reports `ad_lifecycle` request, loaded, failed and impression and `ad_load_error` with the SDK's numeric
  * code only (the message can carry ad unit IDs) to [track]. [BannerSlot] shows it.
  */

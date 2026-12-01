@@ -2,21 +2,26 @@ package net.wizardfactory.todayweather.ui.shell
 
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
-import androidx.compose.material3.Text
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -25,12 +30,15 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
@@ -53,10 +61,12 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * The shell's bottom area (#3259, specs/issue-3246.md BA-1 to BA-11) with a [TestBanner]: the order and the inset, the
- * non-interactive gap and margins, the strip reserved before the fill and kept through it, the transitions only at a
- * stable moment, the hides, the 360 dp omission at large text, the menu's targets and semantics, a new width and the
- * keyboard. BA-12 on the pages is `BottomAreaFitTest` and `BottomAreaDeviceTest` (device).
+ * The shell's floating stack (#3270, the iOS layout of #3261; specs/issue-3246.md BA-1 to BA-11) with a [TestBanner]:
+ * the page under the whole stack, the inset counted once, the banner 8 dp above the menu at its width (600 dp at most),
+ * the strip's margins and gap taking their touches, the page's bottom content padding equal to the stack (the strip, not
+ * the fill), the strip reserved before the fill and changed only at a stable moment while the menu never moves, the
+ * hides, the 360 dp omission with the measured menu, the menu's targets and semantics, a new width, the keyboard, a page
+ * over the tabs and a nested horizontal scroller. BA-12 on the pages is `BottomAreaFitTest` and `BottomAreaDeviceTest`.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -64,18 +74,30 @@ import org.robolectric.annotation.GraphicsMode
 class ShellBottomAreaTest {
     private companion object {
         const val LONG_PAGE = "long-page"
+        const val ROWS = 300
+        const val OVER = "over-page"
+        const val NESTED = "nested-row"
+        fun row(i: Int) = "row-$i"
     }
 
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
-    private fun show(banner: TestBanner?, theme: Theme = Theme.LIGHT, width: () -> Dp? = { null }, longPage: Boolean = false) {
+    /** Taps on each row of the long page. */
+    private val rowTaps = mutableListOf<Int>()
+
+    private fun show(banner: TestBanner?, theme: Theme = Theme.LIGHT, width: () -> Dp? = { null }, longPage: Boolean = false,
+                     over: () -> Boolean = { false }) {
         rule.setContent {
             val w = width()
             Box(if (w != null) Modifier.width(w) else Modifier) {
-                TodayWeatherShell(ShellState(theme, "KR", Tab.HOURLY, "2.1.0"), onRefresh = {}, onMenuRow = {}, onExit = {}, banner = banner?.host()) {
+                TodayWeatherShell(ShellState(theme, "KR", Tab.HOURLY, "2.1.0"), onRefresh = {}, onMenuRow = {}, onExit = {}, banner = banner?.host(),
+                    overlay = { if (over()) Box(Modifier.fillMaxSize().testTag(OVER)) }) {
                     if (!longPage) TabContent() else TabContent(page = {
                         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).testTag(LONG_PAGE)) {
-                            repeat(300) { Text("row $it", Modifier.height(48.dp)) }
+                            // A horizontal scroller inside the page: the stack's padding is not its own.
+                            Row(Modifier.horizontalScroll(rememberScrollState()).testTag(NESTED)) { Text("wide", Modifier.width(800.dp).height(40.dp)) }
+                            repeat(ROWS) { i -> Text("row $i", Modifier.fillMaxWidth().height(48.dp).clickable { rowTaps += i }.testTag(row(i))) }
+                            StackSpacer()
                         }
                     })
                 }
@@ -100,6 +122,11 @@ class ShellBottomAreaTest {
     private fun bounds(tag: String): DpRect = rule.onNodeWithTag(tag).getBoundsInRoot()
     private fun exists(tag: String) = rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
     private fun root(): DpRect = rule.onRoot().getBoundsInRoot()
+    private fun height(r: DpRect) = r.bottom - r.top
+
+    /** The page's bottom content padding (0: none). */
+    private fun stackPadding(): Dp = if (!exists(ShellTags.STACK_PADDING)) 0.dp
+    else height(rule.onNodeWithTag(ShellTags.STACK_PADDING).getUnclippedBoundsInRoot())
 
     private fun quiet() {
         rule.mainClock.advanceTimeBy(StripReservation.QUIET_MS + 50)
@@ -108,8 +135,13 @@ class ShellBottomAreaTest {
 
     private fun near(message: String, expected: Dp, actual: Dp) = assertEquals(message, expected.value, actual.value, 0.6f)
 
+    private fun tapAt(x: Dp, y: Dp) {
+        rule.onRoot().performTouchInput { click(Offset(x.toPx(), y.toPx())) }
+        rule.waitForIdle()
+    }
+
     @Test
-    fun BA_1_theViewportTheMenuTheGapTheStripAndTheInsetStackInOrder() {
+    fun BA_1_thePageRunsUnderTheStackOfInsetMenuAndBanner() {
         val banner = TestBanner()
         show(banner)
         insets()
@@ -118,71 +150,93 @@ class ShellBottomAreaTest {
         val menu = bounds(ShellTags.TAB_MENU)
         val strip = bounds(ShellTags.BANNER_STRIP)
         val ad = bounds(ShellTags.BANNER)
-        near("the viewport ends at the bottom area", block.top, page.bottom)
-        near("the strip follows the menu block", block.bottom, strip.top)
-        near("16 dp of gap between the menu and the banner", menu.bottom + BottomArea.GAP_DP.dp, ad.top)
-        near("the inset once, under the strip", root().bottom - 48.dp, strip.bottom)
-        near("8 dp under the banner", strip.bottom - BottomArea.STRIP_BOTTOM_DP.dp, ad.bottom)
-        assertTrue("the banner is below the menu", ad.top >= menu.bottom)
+        near("the page runs the whole height", root().bottom, page.bottom)
+        near("the inset once, under the menu block", root().bottom - 48.dp, block.bottom)
+        near("8 dp under the menu", block.bottom - BottomArea.MENU_PADDING_DP.dp, menu.bottom)
+        near("the banner 8 dp above the menu", menu.top - BottomArea.GAP_DP.dp, ad.bottom)
+        near("the strip starts at the banner's top", ad.top, strip.top)
+        near("and ends at the menu's surface", menu.top, strip.bottom)
+        near("the strip is the window's width", root().right - root().left, strip.right - strip.left)
     }
 
     @Test
-    fun BA_2_theBannerHasTheStripsInnerWidthAndItsSurroundingsAreInert() {
+    fun BA_2_theBannerHasTheMenusWidthAndItsSurroundingsTakeTheirTouches() {
         val banner = TestBanner()
-        show(banner)
+        show(banner, longPage = true)
         val ad = bounds(ShellTags.BANNER)
+        val menu = bounds(ShellTags.TAB_MENU)
         assertEquals(384 - 32, banner.reserved)
         near("16 dp margin", 16.dp, ad.left)
-        near("the strip's inner width", (384 - 32).dp, ad.right - ad.left)
-        near("50 dp, the banner's height", 50.dp, ad.bottom - ad.top)
-        // A tap in the gap, in the strip's margins and under the banner reaches no tab and no banner.
-        val menu = bounds(ShellTags.TAB_MENU)
-        val strip = bounds(ShellTags.BANNER_STRIP)
-        for ((x, y) in listOf(192.dp to (menu.bottom + ad.top) / 2, 8.dp to (ad.top + ad.bottom) / 2, 192.dp to (ad.bottom + strip.bottom) / 2)) {
-            rule.onRoot().performTouchInput { click(androidx.compose.ui.geometry.Offset(x.toPx(), y.toPx())) }
-            rule.waitForIdle()
+        near("the menu's left edge", menu.left, ad.left)
+        near("the menu's right edge", menu.right, ad.right)
+        near("50 dp, the banner's height", 50.dp, height(ad))
+        // Rows lie under the whole stack: a tap in the gap or the margins beside the ad reaches no row, no tab, no banner.
+        for ((x, y) in listOf(192.dp to (ad.bottom + menu.top) / 2, 8.dp to (ad.top + ad.bottom) / 2, root().right - 6.dp to (ad.top + ad.bottom) / 2,
+            8.dp to (ad.bottom + menu.top) / 2)) {
+            tapAt(x, y)
         }
+        assertEquals("no row under the strip heard a tap", emptyList<Int>(), rowTaps)
         assertEquals(0, banner.clicks)
         rule.onNodeWithTag(ShellTags.tab(Tab.HOURLY)).assertIsSelected()
+        // Control: a row above the stack takes its tap.
+        tapAt(192.dp, ad.top - 30.dp)
+        assertEquals(1, rowTaps.size)
         rule.onNodeWithTag(ShellTags.BANNER).performClick()
         assertEquals("the banner itself is tappable", 1, banner.clicks)
     }
 
     @Test
+    @Config(qualifiers = "w1024dp-h768dp-land")
+    fun BA_2_aWideWindowCapsTheMenuAndTheBannerAt600Dp() {
+        val banner = TestBanner()
+        show(banner)
+        assertEquals(600, banner.reserved)
+        val ad = bounds(ShellTags.BANNER)
+        val menu = bounds(ShellTags.TAB_MENU)
+        near("the menu is 600 dp wide", 600.dp, menu.right - menu.left)
+        near("centered", (root().right - 600.dp) / 2, menu.left)
+        near("the banner at the menu's left edge", menu.left, ad.left)
+        near("and its right edge", menu.right, ad.right)
+    }
+
+    @Test
     fun BA_3_theStripIsReservedBeforeTheFillAndTheFillMovesNothing() {
         val banner = TestBanner(loaded = false)
-        show(banner)
+        show(banner, longPage = true)
         assertEquals("reserved while loading", 384 - 32, banner.reserved)
         assertTrue(exists(ShellTags.BANNER_STRIP))
         assertFalse("inert while it loads", exists(ShellTags.BANNER))
         val menu = bounds(ShellTags.TAB_MENU)
-        val page = bounds(ShellTags.page(Tab.HOURLY))
+        val padding = stackPadding()
+        near("the padding includes the reserved strip before the fill", height(bounds(ShellTags.BOTTOM_MENU)) + 50.dp, padding)
         banner.loaded = true
         rule.waitForIdle()
         assertTrue(exists(ShellTags.BANNER))
         assertEquals("BA-5: the fill does not move the menu", menu, bounds(ShellTags.TAB_MENU))
-        assertEquals(page, bounds(ShellTags.page(Tab.HOURLY)))
+        assertEquals("nor the page's padding", padding, stackPadding())
     }
 
     @Test
-    fun BA_4_BA_5_aNoFillDuringATouchKeepsTheStripUntilTheStableMomentAfter() {
+    fun BA_4_BA_5_aNoFillDuringATouchKeepsTheStripUntilTheStableMomentAfterAndTheMenuNeverMoves() {
         val banner = TestBanner(loaded = false)
-        show(banner)
+        show(banner, longPage = true)
         val menu = bounds(ShellTags.TAB_MENU)
+        val padding = stackPadding()
         rule.onNodeWithTag(ShellTags.page(Tab.HOURLY)).performTouchInput { down(center) }
         // The load fails while the finger is down: TwAds no longer wants the strip.
         banner.wanted = false
         rule.waitForIdle()
         quiet()
-        assertEquals("kept while the touch goes on", menu, bounds(ShellTags.TAB_MENU))
+        assertEquals("kept while the touch goes on", padding, stackPadding())
         assertTrue(exists(ShellTags.BANNER_STRIP))
         rule.onNodeWithTag(ShellTags.page(Tab.HOURLY)).performTouchInput { up() }
         rule.waitForIdle()
-        assertEquals("not at the lift: a fling may follow", menu, bounds(ShellTags.TAB_MENU))
+        assertEquals("not at the lift: a fling may follow", padding, stackPadding())
         quiet()
         assertFalse("reclaimed at the stable moment", exists(ShellTags.BANNER_STRIP))
         assertNull(banner.reserved)
-        assertTrue("the menu moved down by the strip", bounds(ShellTags.TAB_MENU).top > menu.top)
+        near("the padding is the menu block alone now", height(bounds(ShellTags.BOTTOM_MENU)), stackPadding())
+        assertEquals("the menu never moves", menu, bounds(ShellTags.TAB_MENU))
     }
 
     @Test
@@ -217,11 +271,11 @@ class ShellBottomAreaTest {
     @Config(qualifiers = "w360dp-h520dp-port", fontScale = 2f)
     fun BA_7_largeFontOmitsTheBanner() {
         val banner = TestBanner()
-        show(banner)
+        show(banner, longPage = true)
         assertFalse("the measured menu at the largest text leaves less than 360 dp with a banner", BottomArea.fits(window(), menuBlock(), 50))
         assertFalse(exists(ShellTags.BANNER_STRIP))
         assertNull("no slot: nothing is requested", banner.slot)
-        near("BA-10: the viewport extends to the menu", bounds(ShellTags.BOTTOM_MENU).top, bounds(ShellTags.page(Tab.HOURLY)).bottom)
+        near("BA-10: the padding covers the menu alone", menuBlock().dp, stackPadding())
         near("no gap under the menu", root().bottom, bounds(ShellTags.BOTTOM_MENU).bottom)
     }
 
@@ -235,7 +289,7 @@ class ShellBottomAreaTest {
     }
 
     private fun window() = net.wizardfactory.todayweather.core.domain.shell.WindowSize(root().right.value, root().bottom.value, 0f, 0f, 0f)
-    private fun menuBlock() = bounds(ShellTags.BOTTOM_MENU).let { it.bottom.value - it.top.value }
+    private fun menuBlock() = height(bounds(ShellTags.BOTTOM_MENU)).value
 
     @Test
     fun BA_8_fourTabsInOrderWithSelectedSemanticsAndTargetsOfAtLeast48Dp() {
@@ -285,38 +339,93 @@ class ShellBottomAreaTest {
     private fun near(expected: Dp, actual: Dp) = near("", expected, actual)
 
     @Test
-    fun BA_10_withoutABannerThereIsNoStripAndNoGap() {
-        show(TestBanner(wanted = false))
+    fun BA_10_withoutABannerThePaddingCoversTheMenuOnly() {
+        show(TestBanner(wanted = false), longPage = true)
         insets()
         assertFalse(exists(ShellTags.BANNER_STRIP))
-        near("the inset once, under the menu", root().bottom - 48.dp, bounds(ShellTags.BOTTOM_MENU).bottom)
-        near(bounds(ShellTags.BOTTOM_MENU).top, bounds(ShellTags.page(Tab.HOURLY)).bottom)
+        val block = bounds(ShellTags.BOTTOM_MENU)
+        near("the inset once, under the menu", root().bottom - 48.dp, block.bottom)
+        near("the page's padding is the menu block and the inset", height(block) + 48.dp, stackPadding())
+    }
+
+    @Test
+    fun BA_10_theContentPaddingIsTheStackAndTheLastRowEndsAboveIt() {
+        val banner = TestBanner()
+        show(banner, longPage = true)
+        insets()
+        val strip = bounds(ShellTags.BANNER_STRIP)
+        near("menu block, banner and inset", root().bottom - strip.top, stackPadding())
+        rule.onNodeWithTag(LONG_PAGE).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 1_000_000f) }
+        rule.waitForIdle()
+        quiet()
+        val last = rule.onNodeWithTag(row(ROWS - 1)).getUnclippedBoundsInRoot()
+        near("scrolled to the end, the last row ends at the banner's top", strip.top, last.bottom)
+        // Its tap runs its own handler, not the banner's or a tab's.
+        rule.onNodeWithTag(row(ROWS - 1)).performTouchInput { click(Offset(width / 2f, height - 4f)) }
+        rule.waitForIdle()
+        assertEquals(listOf(ROWS - 1), rowTaps)
+        assertEquals(0, banner.clicks)
+        rule.onNodeWithTag(ShellTags.tab(Tab.HOURLY)).assertIsSelected()
+    }
+
+    @Test
+    fun BA_10_aNestedHorizontalScrollerTakesNoPadding() {
+        show(TestBanner(), longPage = true)
+        near("the horizontal scroller is its content's height", 40.dp, height(bounds(NESTED)))
+        rule.onAllNodesWithTag(ShellTags.STACK_PADDING).assertCountEquals(1)
     }
 
     @Test
     fun BA_10_gestureNavigationWithoutABannerKeepsOnlyItsInset() {
-        show(null)
+        show(null, longPage = true)
         insets(navigation = 24)
         near("gesture navigation", root().bottom - 24.dp, bounds(ShellTags.BOTTOM_MENU).bottom)
+        near(height(bounds(ShellTags.BOTTOM_MENU)) + 24.dp, stackPadding())
     }
 
     @Test
-    fun BA_11_theKeyboardHidesTheBannerAndEndsTheViewportAtItsTop() {
+    fun BA_11_theKeyboardHidesTheBannerAndEndsThePageAtItsTop() {
         val banner = TestBanner()
-        show(banner)
+        show(banner, longPage = true)
         insets()
         assertTrue(exists(ShellTags.BANNER))
         val menu = bounds(ShellTags.TAB_MENU)
         insets(ime = 300)
         assertFalse("hidden at once", exists(ShellTags.BANNER))
         near("the page ends at the keyboard's top", root().bottom - 300.dp, bounds(ShellTags.page(Tab.HOURLY)).bottom)
+        assertEquals("the keyboard covers the whole stack: no padding", 0.dp, stackPadding())
         quiet()
         assertFalse(exists(ShellTags.BANNER_STRIP))
         near("still at the keyboard's top without the strip", root().bottom - 300.dp, bounds(ShellTags.page(Tab.HOURLY)).bottom)
+        assertEquals("the menu stays under the keyboard", menu, bounds(ShellTags.TAB_MENU))
         insets(ime = 0)
         quiet()
         assertTrue("the keyboard closed: the banner returns", exists(ShellTags.BANNER))
         assertEquals(menu, bounds(ShellTags.TAB_MENU))
+    }
+
+    /** A page over the tabs (settings) covers the menu; the banner floats over it and the page ends above the banner. */
+    @Test
+    fun aPageOverTheTabsCoversTheMenuAndEndsAboveTheBanner() {
+        val banner = TestBanner()
+        var over by mutableStateOf(false)
+        show(banner, over = { over })
+        insets()
+        val menu = bounds(ShellTags.TAB_MENU)
+        over = true
+        rule.waitForIdle()
+        val page = bounds(OVER)
+        val strip = bounds(ShellTags.BANNER_STRIP)
+        near("the page over the tabs ends at the banner's top", strip.top, page.bottom)
+        assertTrue("the banner still shows over it", exists(ShellTags.BANNER))
+        // The menu under the cover takes no tap.
+        tapAt((menu.left + menu.right) / 2 + 60.dp, (menu.top + menu.bottom) / 2)
+        rule.onNodeWithTag(ShellTags.tab(Tab.HOURLY)).assertIsSelected()
+        over = false
+        rule.waitForIdle()
+        assertFalse(exists(OVER))
+        rule.onNodeWithTag(ShellTags.tab(Tab.DAILY)).performClick()
+        rule.onNodeWithTag(ShellTags.tab(Tab.DAILY)).assertIsSelected()
     }
 
     /**
@@ -331,7 +440,7 @@ class ShellBottomAreaTest {
         val menu = bounds(ShellTags.TAB_MENU)
         fun scrolled() = rule.onNodeWithTag(LONG_PAGE).fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
         rule.mainClock.autoAdvance = false
-        rule.onNodeWithTag(LONG_PAGE).performTouchInput { swipeUp(startY = bottom - 20f, endY = top + 20f, durationMillis = 60) }
+        rule.onNodeWithTag(LONG_PAGE).performTouchInput { swipeUp(startY = centerY + 200f, endY = top + 20f, durationMillis = 60) }
         banner.wanted = false
         rule.mainClock.advanceTimeBy(StripReservation.QUIET_MS + 100)
         val during = scrolled()
@@ -343,13 +452,14 @@ class ShellBottomAreaTest {
         rule.mainClock.autoAdvance = true
         rule.waitForIdle()
         assertFalse("released once the scroll stopped", exists(ShellTags.BANNER_STRIP))
+        assertEquals(menu, bounds(ShellTags.TAB_MENU))
     }
 
     @Test
     fun theMenuSurfaceAndTheSelectedPillFollowTheTheme() {
         for (theme in listOf(Theme.LIGHT, Theme.DARK)) {
             val colors = ShellColors.of(theme, Tab.HOURLY)
-            assertTrue("$theme pill differs from the surface", colors.tabIndicator != colors.tabBar)
+            assertTrue("$theme pill differs from the surface", colors.tabIndicator != colors.menuSurface)
         }
         show(TestBanner(), theme = Theme.DARK)
         assertTrue(exists(ShellTags.TAB_MENU))

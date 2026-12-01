@@ -277,7 +277,7 @@ class MainActivity : ComponentActivity() {
                 }
                 val bannerWanted by opened.ads.wanted.collectAsState()
                 val bannerShown by opened.ads.shown.collectAsState()
-                // #3259: the shell reserves the banner's strip below the menu and tells TwAds what it reserved.
+                // #3259, #3270: the shell reserves the banner's strip directly above the menu and tells TwAds what it reserved.
                 val shellBanner = ShellBanner(bannerWanted, bannerShown, heightDp = banner::heightDp, place = opened.ads::place) { BannerSlot(banner) }
                 AppContent(s, entries, loading, retry, session, host, BuildConfig.VERSION_NAME, onExit = ::finish, settings = opened.settings,
                     handoffs = handoffs, nation = opened.nation, privacy = privacy, banner = shellBanner,
@@ -395,7 +395,7 @@ class MainActivity : ComponentActivity() {
  * - the shell with the weather tabs (#2887) and the Air tab (#2888);
  * - over the tabs, the settings pages, the menu's hand-offs and About popup (#2891), and the nationwide and warning
  *   pages (#2892);
- * - the menu's privacy rows, the banner in its strip below the menu (#3259) and the routes reported to analytics (#2894);
+ * - the menu's privacy rows, the banner in its strip directly above the menu (#3259, #3270) and the routes reported to analytics (#2894);
  * - the retry confirmation, the current position's confirmation (O03 `forecast`) and, with no enabled place, the start
  *   choice O02 that a weather page, a weather or Air tab tapped or a share opens (#2889).
  * - the saved places S02 in the Locations tab (#2890);
@@ -421,7 +421,7 @@ fun AppContent(
     handoffs: MenuHandoffs = MenuHandoffs(),
     nation: NationLoads? = null,
     privacy: PrivacyActions? = null,
-    /** The anchored banner in its strip below the menu (AN-15, #3259); null: none. */
+    /** The anchored banner in its strip directly above the menu (AN-15, #3259, #3270); null: none. */
     banner: ShellBanner? = null,
     /** The route shown, as the Cordova state names it (`$stateChangeSuccess`, `screen_view`). */
     onScreen: (String) -> Unit = {},
