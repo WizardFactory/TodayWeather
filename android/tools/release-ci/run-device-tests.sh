@@ -21,11 +21,12 @@ shift
 # EntryIntentTest holds the migration, as tools/upgrade/run-upgrade-test.sh runs it after the Cordova upgrade.
 # AppOpenDeviceTest replaces App Open's SDK boundary with its offline fixture (#3258). BottomAreaDeviceTest walks the
 # pages with a stand-in banner and the device keyboard (#3259) three times: gesture navigation, the largest font with
-# three-button navigation (a phone keeps the banner in both) and landscape (compact: omitted). The test asserts the mode in
+# three-button navigation (a phone keeps the banner in both) and landscape with gesture navigation (compact: omitted; the
+# navigation bar stays at the bottom, so Saved Places scrolls under the stack, release CI run 46758598106). The test asserts the mode in
 # effect on API 29+; API 24 to 28 have three-button navigation only, which it checks instead.
 [ $# -gt 0 ] || set -- CoreOnDeviceTest PullRefreshDeviceTest EntryIntentTest:migration=hold \
     AppOpenDeviceTest:appOpen=fixture BottomAreaDeviceTest:nav=gestural,strip=present BottomAreaDeviceTest:font=2.0,nav=threebutton,strip=present \
-    BottomAreaDeviceTest:rotation=90,strip=omitted
+    BottomAreaDeviceTest:rotation=90,nav=gestural,strip=omitted
 APP=$HERE/../../app/build/outputs/apk
 SOURCES=$HERE/../../app/src/androidTest/java/net/wizardfactory/todayweather
 trap offline_cleanup EXIT

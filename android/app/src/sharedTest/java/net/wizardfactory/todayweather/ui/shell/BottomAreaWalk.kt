@@ -178,23 +178,22 @@ class BottomAreaWalk(
     fun walk(name: String): List<String> {
         val problems = mutableListOf<String>()
         /**
-         * Scrolls [page] (the page's scroll container) to its end, or [last] into view; then [last]'s bottom, the page's
-         * last row, must show whole above the floating stack (a card taller than the viewport may start above it).
+         * Scrolls [page] (the page's scroll container) to its end, as a reader does; then [last]'s bottom, the page's last
+         * row, must show whole above the floating stack (a card taller than the viewport may start above it). Not
+         * `performScrollTo`: it counts the area under the stack as visible and stops with the row under the menu (release
+         * CI run 46758598106, Saved Places in landscape with gesture navigation).
          */
-        fun check(where: String, last: SemanticsNodeInteraction, page: String? = null) {
-            if (page != null) {
-                rule.onNodeWithTag(page).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
-            } else {
-                last.performScrollTo()
-            }
+        fun check(where: String, last: SemanticsNodeInteraction, page: String) {
+            rule.onNodeWithTag(page).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
             rule.waitForIdle()
             quiet()
             val top = stackTop()
             val shown = last.getBoundsInRoot()
             val whole = last.getUnclippedBoundsInRoot()
             if (whole.bottom > top + Dp(0.5f)) problems += "$name $where: the last item ends at ${whole.bottom}, under the stack's top $top"
-            if (page != null) {
-                // Scrolled to the end, the page's bottom content padding lies exactly under the stack.
+            val range = rule.onNodeWithTag(page).fetchSemanticsNode().config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)
+            if (range != null && range.maxValue() > 0f) {
+                // Scrolled to the end of a page longer than its viewport, its bottom content padding lies exactly under the stack.
                 val padding = rule.onNodeWithTag(ShellTags.STACK_PADDING).getUnclippedBoundsInRoot()
                 val bottom = rule.onRoot().getBoundsInRoot().bottom
                 if (abs((padding.top - top).value) > 0.5f || abs((padding.bottom - bottom).value) > 0.5f) {
@@ -319,7 +318,7 @@ class BottomAreaWalk(
         rule.onNodeWithTag(ShellTags.tab(Tab.LOCATIONS)).performClick()
         rule.waitForIdle()
         val lastRow = rule.onNodeWithTag(PlacesTags.row(3))
-        check("places", lastRow)
+        check("places", lastRow, PlacesTags.PAGE)
         // The row's name is its tap target (`goPage`).
         tapLast("places", lastRow, x = 0.15f, y = null)
         if (!selected(Tab.HOURLY) || memory.current().placeIndex != 3) problems += "$name places: the last row did not open its place"

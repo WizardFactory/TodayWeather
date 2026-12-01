@@ -54,8 +54,15 @@ class BottomAreaFitTest {
     @Test @Config(fontScale = 2f) fun BA_12_largestText() = pages(BottomAreaWalk.Case.LOADED, "largest-text")
     @Test @Config(qualifiers = "+w832dp-h384dp-land")
     fun BA_12_compactLandscape() = pages(BottomAreaWalk.Case.LOADED, "compact-landscape", strip = false)
+    /**
+     * Release CI run 46758598106 (`BottomAreaDeviceTest` rotation=90 on the hosted Pixel 8 profile, gesture navigation):
+     * a landscape phone whose Saved Places list is longer than the viewport above the stack. Its last row must scroll whole
+     * above the stack, as the weather pages' last cards do.
+     */
+    @Test @Config(qualifiers = "+w914dp-h411dp-land")
+    fun BA_12_landscapePhoneWithGestureNavigation() = pages(BottomAreaWalk.Case.LOADED, "landscape-gesture", navigationDp = 24, statusDp = 24, strip = false)
 
-    private fun pages(case: BottomAreaWalk.Case, name: String, navigationDp: Int = 0, strip: Boolean? = null) {
+    private fun pages(case: BottomAreaWalk.Case, name: String, navigationDp: Int = 0, statusDp: Int = 0, strip: Boolean? = null) {
         val walk = BottomAreaWalk(rule, scope, read = { File(inputs, it).readText() },
             quiet = {
                 rule.mainClock.advanceTimeBy(StripReservation.QUIET_MS + 50)
@@ -69,7 +76,8 @@ class BottomAreaFitTest {
         if (navigationDp > 0) {
             rule.runOnUiThread {
                 ViewCompat.dispatchApplyWindowInsets(rule.activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0),
-                    WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, navigationDp * 2)).build())
+                    WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, navigationDp * 2))
+                        .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, statusDp * 2, 0, 0)).build())
             }
             rule.waitForIdle()
         }
