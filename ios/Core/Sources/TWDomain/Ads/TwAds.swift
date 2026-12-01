@@ -19,11 +19,11 @@ public protocol BannerAdapter: AnyObject {
 ///   format) are on;
 /// - wanted: `BannerGate` allows it (after `tw_banner_delay_seconds`), no page hides it (`setShowAds`) and no
 ///   full-screen App Open ad holds it (`holdForFullScreen`);
-/// - the owning window's strip (`place`): the reserved width, whether the window has a slot of that width now, and
+/// - the owning window's strip (`place`): the reserved and laid-out strip, whether the window has a slot of that size now, and
 ///   whether something covers it (BA-6);
-/// - the no-fill widths for this owner, the load (none, loading or loaded at a width) and the 5 s spacing.
+/// - the no-fill strips for this owner, the load (none, loading or loaded for a strip) and the 5 s spacing.
 /// It hides the shown banner before every request, so an answer inside the adapter's call decides the visibility; the
-/// adapter's answers come back as inputs. `wanted` tells the shell whether to reserve a strip of the slot's width (BA-3,
+/// adapter's answers come back as inputs. `wanted` tells the shell whether to reserve a strip of the slot's size (BA-3,
 /// BA-7); `shown` whether the banner shows in it. A new owning window (`ownerChanged`) destroys the banner and starts
 /// without a strip (BA-9). `ad_lifecycle` show and hide and the one `ad_policy_exposure` go to `track`.
 @MainActor
@@ -59,17 +59,19 @@ public final class TwAds {
     /// The adapter holds a view from a request (loading, loaded or failed) that `release` destroys; a failed load keeps
     /// its view until then, whatever `load` says.
     private var adapterHolds = false
-    private var noFillWidths: Set<Int> = []
+    private var noFills: Set<Strip> = []
     private var lastRequestAt: Int64?
     private var waitTimer: (any AdsTimer)?
     private var delayTimer: (any AdsTimer)?
     /// Hidden for a full-screen App Open ad until the next interaction (`holdForFullScreen`, #3260).
     private var held = false
-    /// The strip width the owner's layout can host (BA-7; nil: omitted), the reserved strip's width and whether
-    /// something covers it.
-    private var slotWidth: Int?
-    private var reservedWidth: Int?
+    /// The strip the owner's layout can host (BA-7; nil: omitted), the strip it reserved and laid out, and whether
+    /// something in the layout covers it.
+    private var slot: Strip?
+    private var reserved: Strip?
     private var covered = false
+    /// A sheet or full-screen ad the shell does not draw covers the app (`setAppCovered`, CODEX-3269-5).
+    private var appCovered = false
 
     /// `sessionStart` is the time the app opened; `config` loads now (`TwAds.init` calls `Monetization.loadConfig`).
     /// The owner of `config.onChange` calls `configChanged`.
@@ -107,14 +109,23 @@ public final class TwAds {
         evaluate()
     }
 
-    /// The owning window's bottom area now: `slotWidth` is the strip width the layout can host (nil: the banner is
-    /// omitted, BA-7), `reservedWidth` the width of the strip it has reserved (nil: none) and `covered` whether the
-    /// keyboard, a sheet, a dialog, the side menu or a page's editing hides the banner (BA-6).
-    public func place(slotWidth: Int?, reservedWidth: Int?, covered: Bool) {
-        guard self.slotWidth != slotWidth || self.reservedWidth != reservedWidth || self.covered != covered else { return }
-        self.slotWidth = slotWidth
-        self.reservedWidth = reservedWidth
+    /// The owning window's bottom area now: `slot` is the strip the layout can host (nil: the banner is omitted,
+    /// BA-7), `reserved` the strip it has reserved and laid out (nil: none; BA-3: a request waits for it) and `covered`
+    /// whether the keyboard, a dialog, the side menu or a page's editing hides the banner (BA-6).
+    public func place(slot: Strip?, reserved: Strip?, covered: Bool) {
+        guard self.slot != slot || self.reserved != reserved || self.covered != covered else { return }
+        self.slot = slot
+        self.reserved = reserved
         self.covered = covered
+        evaluate()
+    }
+
+    /// A sheet or full-screen ad the shell does not draw (the share sheet, the forecast interstitial) starts or ends
+    /// over the app: decided at once, in the same call, so no request or show slips under it before the layout hears of
+    /// it (BA-6, CODEX-3269-5).
+    public func setAppCovered(_ value: Bool) {
+        guard appCovered != value else { return }
+        appCovered = value
         evaluate()
     }
 
@@ -126,9 +137,9 @@ public final class TwAds {
         waitTimer = nil
         release()
         load = .none
-        noFillWidths.removeAll()
-        slotWidth = nil
-        reservedWidth = nil
+        noFills.removeAll()
+        slot = nil
+        reserved = nil
         covered = false
         evaluate()
     }
@@ -187,10 +198,10 @@ public final class TwAds {
             track("ad_policy_exposure", ["delay_seconds": .number(Double(config.policy.delaySeconds))])
         }
         let wantedNow = gate(loaded: true)?.show == true && !held
-        setWanted(BannerLoadDecision.wantsStrip(wanted: eligible && wantedNow, slotWidth: slotWidth, noFillWidths: noFillWidths))
+        setWanted(BannerLoadDecision.wantsStrip(wanted: eligible && wantedNow, slot: slot, noFills: noFills))
         let action = BannerLoadDecision.decide(.init(
-            reservedWidth: reservedWidth, slotMatches: reservedWidth != nil && reservedWidth == slotWidth,
-            eligible: eligible, wanted: wantedNow, covered: covered, noFillWidths: noFillWidths, load: load,
+            reserved: reserved, slotMatches: reserved != nil && reserved == slot,
+            eligible: eligible, wanted: wantedNow, covered: covered || appCovered, noFills: noFills, load: load,
             requestNotBefore: lastRequestAt.map { $0 + Self.spacingMs }, now: now))
         if case .wait = action {} else {
             waitTimer?.cancel()
@@ -213,31 +224,32 @@ public final class TwAds {
             revision += 1
             release()
             load = .none
-            noFillWidths.removeAll()
-        case .request(let width):
-            request(width, now: now)
+            noFills.removeAll()
+        case .request(let strip):
+            request(strip, now: now)
         }
     }
 
-    /// Hides the shown banner, then `createBannerView` at `width`; the adapter's answer comes back as an input.
-    private func request(_ width: Int, now: Int64) {
+    /// Hides the shown banner, then `createBannerView` for `strip` (its width; the adaptive height follows from it); the
+    /// adapter's answer comes back as an input.
+    private func request(_ strip: Strip, now: Int64) {
         // Before the call: an answer inside it decides the visibility.
         if showAds == true { setShown(false) }
         revision += 1
         let run = revision
         release()
-        load = .loading(width)
+        load = .loading(strip)
         adapterHolds = true
         lastRequestAt = now
-        adapter.create(width: width, onLoaded: { [weak self] in
+        adapter.create(width: strip.width, onLoaded: { [weak self] in
             guard let self, run == self.revision else { return }
-            self.load = .loaded(width)
+            self.load = .loaded(strip)
             self.evaluate()
         }, onFailed: { [weak self] in
             guard let self, run == self.revision else { return }
             self.log("banner create_failed")
             self.load = .none
-            self.noFillWidths.insert(width)
+            self.noFills.insert(strip)
             self.evaluate()
         })
     }

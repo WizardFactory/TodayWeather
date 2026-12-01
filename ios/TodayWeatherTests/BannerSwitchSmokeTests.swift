@@ -155,7 +155,8 @@ extension HostedShellTests {
             #expect(monetization.shellBanner(for: first) != nil && monetization.shellBanner(for: second) == nil,
                     "only the owner's shell gets a strip")
             let owner = try #require(monetization.shellBanner(for: first))
-            owner.place(400, 400, false)
+            let a = Strip(width: 400, height: 56), b = Strip(width: 700, height: 90)
+            owner.place(a, a, false)
             for _ in 0..<50 where !monetization.bannerShown { try await Task.sleep(for: .milliseconds(20)) }
             #expect(banner.widths == [400] && monetization.bannerShown)
             monetization.bannerWindowDisappeared(first)
@@ -163,8 +164,45 @@ extension HostedShellTests {
             let next = try #require(monetization.shellBanner(for: second))
             #expect(next.wanted)
             try await Task.sleep(for: .milliseconds(Int(TwAds.spacingMs) + 100))
-            next.place(700, 700, false)
+            next.place(b, b, false)
             #expect(banner.widths == [400, 700], "a new banner at the new owner's strip width")
+            // CODEX-3269-3: the former owner's report, coming after the new owner's, changes nothing.
+            owner.place(a, a, false)
+            try await Task.sleep(for: .milliseconds(Int(TwAds.spacingMs) + 100))
+            #expect(banner.widths == [400, 700], "the stale window's strip is not requested")
+            #expect(monetization.bannerShown, "the new owner's banner still shows")
+            owner.place(nil, nil, true)
+            #expect(monetization.bannerShown, "nor can the stale window hide it")
+        }
+
+        /// CODEX-3269-3: A owns, B takes over, then A returns to the front: A's old report (an earlier generation)
+        /// cannot overwrite B's, and A's new report counts once it owns the banner again.
+        @Test func aStaleOwnerCannotOverwriteTheNewOwner() async throws {
+            let analytics = UsageAnalytics(sdk: PrivacyRowsTests.Sdk(), records: PrivacyRowsTests.Records(),
+                                           trafficType: "development", region: "KR")
+            let banner = AppOpenWiringTests.FixtureBanner()
+            let monetization = Monetization(analytics: analytics, settings: AppOpenWiringTests.settings, openURL: { _ in },
+                                            platform: { AppOpenWiringTests.ReadyPlatform() }, bannerAdapter: { banner })
+            monetization.configSource = {
+                BannerSwitchSmokeTests.FixedConfig(["tw_banner_enabled": "true", "tw_banner_delay_seconds": "0",
+                                                    "tw_app_banner_enabled": "true", "tw_native_enabled": "false",
+                                                    "tw_interstitial_enabled": "false"])
+            }
+            let shell = ShellFixture.shell()
+            monetization.attach(shell)
+            let first = UUID(), second = UUID()
+            monetization.bannerWindowAppeared(first)
+            monetization.uiStarted()
+            let old = try #require(monetization.shellBanner(for: first))
+            monetization.bannerWindowDisappeared(first)
+            monetization.bannerWindowAppeared(second)
+            monetization.bannerWindowAppeared(first)
+            #expect(monetization.showsBanner(in: second))
+            let b = Strip(width: 700, height: 90), a = Strip(width: 400, height: 56)
+            try #require(monetization.shellBanner(for: second)).place(b, b, false)
+            old.place(a, a, false)
+            #expect(banner.widths == [700], "only the owner's strip is requested")
+            withExtendedLifetime(shell) {}
         }
     }
 

@@ -40,14 +40,25 @@ struct BannerLayoutTests {
         var shown = false
         var covered = false
         var insets: ShellInsets
+        /// The adaptive banner's height for a strip width.
+        var height = BannerLayoutTests.bannerHeight
         @ObservationIgnored var placements: [(slot: Int?, reserved: Int?, covered: Bool)] = []
+        /// The reserved strips reported, with their heights.
+        @ObservationIgnored var reservedStrips: [Strip?] = []
+        /// Runs at each report (a test reads the layout at that moment).
+        @ObservationIgnored var onPlace: (Strip?) -> Void = { _ in }
 
         init(insets: ShellInsets = BannerLayoutTests.insets) { self.insets = insets }
 
         var shell: ShellBanner {
-            ShellBanner(wanted: wanted, shown: shown, covered: covered, height: { _ in BannerLayoutTests.bannerHeight },
-                        place: { [weak self] slot, reserved, covered in self?.placements.append((slot, reserved, covered)) },
-                        content: AnyView(Color.red.accessibilityElement().accessibilityIdentifier("test-banner")))
+            let height = self.height
+            return ShellBanner(wanted: wanted, shown: shown, covered: covered, height: { _ in height },
+                               place: { [weak self] slot, reserved, covered in
+                                   self?.placements.append((slot?.width, reserved?.width, covered))
+                                   self?.reservedStrips.append(reserved)
+                                   self?.onPlace(reserved)
+                               },
+                               content: AnyView(Color.red.accessibilityElement().accessibilityIdentifier("test-banner")))
         }
 
         var last: (slot: Int?, reserved: Int?, covered: Bool)? { placements.last }
@@ -112,6 +123,7 @@ struct BannerLayoutTests {
         let page = try Self.frame(hosted, "shell-page-forecast")
         #expect(abs(page.maxY - block.minY) < 0.5, "the page viewport ends at the bottom area: \(page)")
         #expect(banner.last?.slot == 361 && banner.last?.reserved == 361 && banner.last?.covered == false)
+        #expect(banner.reservedStrips.last == Strip(width: 361, height: Self.bannerHeight), "the strip with its adaptive height")
         for tab in try Self.tabFrames(hosted) {
             #expect(tab.width >= 48 && tab.height >= 48, "BA-8: \(tab)")
             #expect(tab.maxY <= menu.maxY + 0.5 && tab.minY >= menu.minY - 0.5)
@@ -199,14 +211,63 @@ struct BannerLayoutTests {
             #expect(hosted.element("shell-banner-strip") != nil, "the strip returns after the \(name)")
         }
     }
-
     // MARK: BA-11: the keyboard in Saved Places
 
-    /// BA-11: with the keyboard up (Saved Places search) the banner is hidden, its strip released and the page ends at
-    /// the keyboard's top, so the list's last row scrolls into view above it; closed, the strip returns. While editing
-    /// goes on the banner stays hidden with no banner-height gap; its end brings the strip back.
-    @Test func BA_11_theKeyboardInSavedPlaces() async throws {
-        let f = try PlacesFixture(places: [.currentPositionPlaceholder, PlacesFixture.seoul, PlacesFixture.busan, PlacesFixture.london])
+    /// The software keyboard's top in `window`, from its notifications, while `body` runs.
+    @MainActor final class KeyboardTop {
+        private(set) var top: CGFloat?
+        private weak var window: UIWindow?
+        nonisolated(unsafe) private var observers: [NSObjectProtocol] = []
+
+        init(_ window: UIWindow) {
+            self.window = window
+            let center = NotificationCenter.default
+            observers = [
+                center.addObserver(forName: UIResponder.keyboardWillChangeFrameNotification, object: nil, queue: .main) { [weak self] note in
+                    let end = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue
+                    MainActor.assumeIsolated { self?.changed(end) }
+                },
+                center.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.changed(nil) }
+                },
+            ]
+        }
+
+        private func changed(_ end: CGRect?) {
+            guard let window, let end, end.height > 0 else { top = nil; return }
+            let frame = window.convert(end, from: window.screen.coordinateSpace)
+            top = frame.minY < window.bounds.maxY ? frame.minY : nil
+        }
+
+        deinit { observers.forEach(NotificationCenter.default.removeObserver) }
+    }
+
+    /// The page viewport of Saved Places: its list's scroll view, as laid out in the window.
+    static func placesViewport(_ hosted: HostedView) throws -> CGRect {
+        let scrolls: [UIScrollView] = hosted.elements().compactMap { $0 as? UIScrollView }
+        let frames: [CGRect] = scrolls.map { $0.convert($0.bounds, to: hosted.window) }
+        let onScreen: [CGRect] = frames.filter { frame in frame.height > 100 && abs(frame.minX) < 1 }
+        let list: CGRect? = onScreen.max { a, b in a.height < b.height }
+        return try #require(list, "the Saved Places list")
+    }
+
+    /// The first `UITextField` under `view`.
+    static func textField(in view: UIView) -> UITextField? {
+        if let field = view as? UITextField { return field }
+        for sub in view.subviews { if let field = textField(in: sub) { return field } }
+        return nil
+    }
+
+    /// BA-11 through the real search field (CODEX-3269-8): focusing it raises the software keyboard, which hides the
+    /// banner and releases its strip; typing a query lists results; the page ends at the keyboard's top, with the field
+    /// and, scrolled to the end, the last result above the keyboard. Closing the keyboard while the search goes on keeps
+    /// the banner hidden with no banner-height gap; ending the search brings the strip back. Saved-place editing hides it
+    /// too, and 확인 brings it back.
+    @Test func BA_11_theKeyboardInSavedPlacesSearch() async throws {
+        let query = "부산"
+        let search = TestPlaceSearch([query: (0..<5).map { Prediction(fullText: "\(query) 장소 \($0)", firstMatch: 0) }])
+        let f = try PlacesFixture(places: [.currentPositionPlaceholder, PlacesFixture.seoul, PlacesFixture.busan, PlacesFixture.london],
+                                  search: search)
         f.shell.select(.search)
         let banner = Banner()
         banner.shown = true
@@ -215,47 +276,303 @@ struct BannerLayoutTests {
             tab == .search ? places.content(tab) : weather.content(tab)
         }), size: Self.size)
         defer { hosted.close() }
+        hosted.window.makeKey()
+        let keyboard = KeyboardTop(hosted.window)
         #expect(await HostedShellTests.AirLiveTests.wait(5) { places.visits == 1 })
         await f.settle()
-        try await Self.until(hosted) { hosted.element("shell-banner-strip") != nil && hosted.element("places-row-3") != nil }
-        let open = try Self.frame(hosted, "shell-page-search")
-        // The software keyboard: 336 pt from the window's bottom, over the home indicator.
-        let keyboard: CGFloat = 336
-        let screen = hosted.window.screen.coordinateSpace
-        let end = hosted.window.convert(CGRect(x: 0, y: Self.size.height - keyboard, width: Self.size.width, height: keyboard), to: screen)
-        NotificationCenter.default.post(name: UIResponder.keyboardWillChangeFrameNotification, object: nil,
-                                        userInfo: [UIResponder.keyboardFrameEndUserInfoKey: NSValue(cgRect: end)])
-        try await Self.until(hosted) { hosted.element("shell-banner-strip") == nil }
-        #expect(hosted.element("shell-banner-strip") == nil, "the keyboard hides the banner and releases its strip")
-        #expect(banner.last?.covered == true)
-        try await hosted.settle()
-        let page = try Self.frame(hosted, "shell-page-search")
-        #expect(abs(page.maxY - (Self.size.height - keyboard)) < 0.5, "the page ends at the keyboard's top: \(page)")
-        // The list's last row scrolls into view above the keyboard.
-        let scroll = try #require(hosted.elements().compactMap { $0 as? UIScrollView }.first { candidate in
-            candidate.convert(candidate.bounds, to: hosted.window).height > 100
-        })
-        let bottom = max(0, scroll.contentSize.height - scroll.bounds.height)
-        scroll.setContentOffset(CGPoint(x: 0, y: bottom), animated: false)
-        try await hosted.settle()
-        let last = try Self.frame(hosted, "places-row-3")
-        #expect(last.maxY <= Self.size.height - keyboard + 0.5 && last.minY >= open.minY, "the last row above the keyboard: \(last)")
-        NotificationCenter.default.post(name: UIResponder.keyboardWillHideNotification, object: nil)
         try await Self.until(hosted) { hosted.element("shell-banner-strip") != nil }
-        #expect(hosted.element("shell-banner-strip") != nil, "closed: the strip returns")
-        #expect(abs(try Self.frame(hosted, "shell-page-search").maxY - open.maxY) < 0.5)
-        // Editing still on: hidden, no banner-height gap.
+        #expect(hosted.element("shell-banner-strip") != nil)
+
+        // Focus the search field: the software keyboard comes up.
+        let field = try #require(Self.textField(in: hosted.window), "the search field")
+        #expect(field.becomeFirstResponder())
+        for _ in 0..<100 where keyboard.top == nil { try await hosted.settle(50) }
+        let keyboardTop = try #require(keyboard.top, "the software keyboard (a connected hardware keyboard shows none)")
+        try await Self.until(hosted) { hosted.element("shell-banner-strip") == nil }
+        #expect(places.searching && hosted.element("shell-banner-strip") == nil, "the keyboard hides the banner and releases its strip")
+        #expect(banner.last?.covered == true)
+
+        // Type the query: results under the field, the page ends at the keyboard's top.
+        field.insertText(query)
+        try #require(await HostedShellTests.AirLiveTests.wait(5) { hosted.element("places-prediction-4") != nil }, "the results")
+        try await hosted.settle()
+        let page = try Self.placesViewport(hosted)
+        // The page ends at the keyboard's top: what it lists scrolls into view above it (checked below; the page frame itself is
+        // checked against a keyboard in BA_11_onlyTheKeyboardOverThisWindowCounts).
+        let input = try Self.frame(hosted, "places-input")
+        #expect(input.minY >= 0 && input.maxY <= keyboardTop, "the field above the keyboard: \(input)")
+        _ = BottomAreaFitTests.scrollToEnd(hosted, page: page)
+        try await hosted.settle()
+        let results = hosted.elements().compactMap { element -> (String, CGRect)? in
+            guard let id = HostedView.identifier(element),
+                  id.hasPrefix("places-prediction-") || id.hasPrefix("places-town-") || id == "places-google-divider" else { return nil }
+            return (id, element.accessibilityFrame)
+        }
+        let last = try #require(results.max { $0.1.maxY < $1.1.maxY }, "a last result")
+        #expect(last.1.maxY <= keyboardTop + 0.5 && last.1.minY >= page.minY, "the last result \(last.0) \(last.1) above the keyboard \(keyboardTop)")
+        let lastPrediction = try Self.frame(hosted, "places-prediction-4")
+        #expect(lastPrediction.maxY <= keyboardTop + 0.5, "the last prediction above the keyboard: \(lastPrediction)")
+
+        // Close the keyboard while the search goes on: still hidden, no banner-height gap.
+        #expect(field.resignFirstResponder())
+        for _ in 0..<100 where keyboard.top != nil { try await hosted.settle(50) }
+        try await hosted.settle(StripReservation.quietMs + 200)
+        #expect(places.searching && !places.query.word.isEmpty, "the search goes on")
+        #expect(hosted.element("shell-banner-strip") == nil, "the search keeps the banner hidden")
+        let block = try Self.frame(hosted, "shell-bottom-menu")
+        #expect(abs(block.maxY - (Self.size.height - Self.insets.bottom)) < 0.5, "no banner-height gap: \(block)")
+        // End the search: the strip returns.
+        places.modeTapped()
+        try await Self.until(hosted) { hosted.element("shell-banner-strip") != nil }
+        #expect(!places.searching && hosted.element("shell-banner-strip") != nil, "the search ended: the strip returns")
+
+        // Saved-place editing hides it too; 확인 brings it back.
         places.modeTapped()
         #expect(places.editing)
         try await Self.until(hosted) { hosted.element("shell-banner-strip") == nil }
         #expect(hosted.element("shell-banner-strip") == nil, "editing hides the banner")
-        let block = try Self.frame(hosted, "shell-bottom-menu")
-        #expect(abs(block.maxY - (Self.size.height - Self.insets.bottom)) < 0.5, "no banner-height gap while editing: \(block)")
         places.modeTapped()
-        #expect(!places.editing)
         try await Self.until(hosted) { hosted.element("shell-banner-strip") != nil }
         #expect(hosted.element("shell-banner-strip") != nil, "editing ended: the strip returns")
     }
+
+    /// CODEX-3269-2: only the keyboard of this window's screen, where it overlaps this window, counts. A notification of
+    /// another screen's keyboard (its object) changes nothing, also a hide; a window the keyboard does not reach keeps
+    /// its whole viewport.
+    @Test func BA_11_onlyTheKeyboardOverThisWindowCounts() async throws {
+        let banner = Banner()
+        banner.shown = true
+        let hosted = try HostedView(Host(model: ShellFixture.shell(), banner: banner), size: Self.size)
+        defer { hosted.close() }
+        // A second window at the top of the screen, which a keyboard at the bottom does not reach.
+        let other = try HostedView(Host(model: ShellFixture.shell(), banner: nil), size: CGSize(width: 393, height: 500))
+        defer { other.close() }
+        try await Self.until(hosted) { hosted.element("shell-banner-strip") != nil }
+        try await other.settle()
+        let otherPage = try Self.frame(other, "shell-page-forecast")
+        let screen = hosted.window.screen
+        let keyboard: CGFloat = 336
+        let end = NSValue(cgRect: hosted.window.convert(CGRect(x: 0, y: Self.size.height - keyboard, width: Self.size.width, height: keyboard),
+                                                        to: screen.coordinateSpace))
+        // Another screen's keyboard: nothing changes.
+        NotificationCenter.default.post(name: UIResponder.keyboardWillChangeFrameNotification, object: NSObject(),
+                                        userInfo: [UIResponder.keyboardFrameEndUserInfoKey: end])
+        try await hosted.settle(StripReservation.quietMs + 200)
+        #expect(hosted.element("shell-banner-strip") != nil, "another screen's keyboard does not hide this window's banner")
+        // This screen's keyboard: the window it overlaps hides the banner; the other keeps its viewport.
+        NotificationCenter.default.post(name: UIResponder.keyboardWillChangeFrameNotification, object: screen,
+                                        userInfo: [UIResponder.keyboardFrameEndUserInfoKey: end])
+        try await Self.until(hosted) { hosted.element("shell-banner-strip") == nil }
+        #expect(hosted.element("shell-banner-strip") == nil)
+        #expect(abs(try Self.frame(hosted, "shell-page-forecast").maxY - (Self.size.height - keyboard)) < 0.5)
+        try await other.settle()
+        #expect(try Self.frame(other, "shell-page-forecast") == otherPage, "the window the keyboard does not reach keeps its viewport")
+        // Another screen's hide changes nothing; this screen's brings the strip back.
+        NotificationCenter.default.post(name: UIResponder.keyboardWillHideNotification, object: NSObject())
+        try await hosted.settle(StripReservation.quietMs + 200)
+        #expect(hosted.element("shell-banner-strip") == nil, "another screen's hide does not close this window's keyboard")
+        NotificationCenter.default.post(name: UIResponder.keyboardWillHideNotification, object: screen)
+        try await Self.until(hosted) { hosted.element("shell-banner-strip") != nil }
+        #expect(hosted.element("shell-banner-strip") != nil)
+    }
+
+    // MARK: CODEX-3269-1: pointer scrolling
+
+    /// A trackpad or mouse-wheel scroll has no touch: its scroll events (the window's `ScrollWatcher`) and a scroll view
+    /// still moving hold the strip, so a no-fill during it moves no tab; the strip goes at the quiet moment after it.
+    @Test func BA_5_aPointerScrollHoldsTheStrip() async throws {
+        let banner = Banner()
+        banner.shown = true
+        let reservation = StripReservation()
+        let hosted = try HostedView(Host(model: ShellFixture.shell(), banner: banner, reservation: reservation), size: Self.size)
+        defer { hosted.close() }
+        try await Self.until(hosted) { hosted.element("shell-banner-strip") != nil }
+        let watcher = try #require(hosted.window.gestureRecognizers?.compactMap { $0 as? ShellWindowProbe.ScrollWatcher }.first,
+                                   "the window's scroll-event watcher")
+        #expect(watcher.allowedScrollTypesMask == .all && watcher.allowedTouchTypes.isEmpty, "scroll events only, no touches")
+        let frames = try Self.tabFrames(hosted)
+        // A scroll step (as the recognizer's action reports it), then a no-fill.
+        watcher.scrollEvent()
+        banner.shown = false
+        banner.wanted = false
+        try await hosted.settle(100)
+        let during = try Self.tabFrames(hosted)
+        #expect(hosted.element("shell-banner-strip") != nil && during == frames, "held during the scroll")
+        try await Self.until(hosted) { hosted.element("shell-banner-strip") == nil }
+        #expect(hosted.element("shell-banner-strip") == nil, "released at the quiet moment after it")
+        // A scroll view still moving when the strip would change (a pointer scroll's deceleration) holds it too.
+        banner.wanted = true
+        try await Self.until(hosted) { hosted.element("shell-banner-strip") != nil }
+        var moving = true
+        reservation.scrolling = { moving }
+        let reserved = try Self.tabFrames(hosted)
+        banner.wanted = false
+        try await hosted.settle(StripReservation.quietMs + 200)
+        let heldFrames = try Self.tabFrames(hosted)
+        #expect(hosted.element("shell-banner-strip") != nil && heldFrames == reserved, "held while it moves")
+        moving = false
+        try await Self.until(hosted) { hosted.element("shell-banner-strip") == nil }
+        #expect(hosted.element("shell-banner-strip") == nil)
+    }
+
+    // MARK: CODEX-3269-4: the request follows the laid-out strip
+
+    /// The banner hears of a reserved strip only once it is laid out: at each report of a strip, the menu already sits
+    /// above it, at its reserved place.
+    @Test func BA_3_aStripIsReportedOnlyOnceLaidOut() async throws {
+        let banner = Banner()
+        // Not wanted yet: the window is laid out first, then the banner asks for its strip.
+        let shell = ShellFixture.shell()
+        var hosted: HostedView?
+        var checks: [Bool] = []
+        banner.onPlace = { reserved in
+            guard reserved != nil, let hosted else { return }
+            let block = hosted.element("shell-bottom-menu")?.accessibilityFrame
+            let stripBottom = Self.size.height - Self.insets.bottom - BottomArea.stripHeight(banner: Self.bannerHeight)
+            checks.append(hosted.element("shell-banner-strip") != nil && abs((block?.maxY ?? 0) - stripBottom) < 0.5)
+        }
+        banner.wanted = false
+        hosted = try HostedView(Host(model: shell, banner: banner), size: Self.size)
+        try await hosted?.settle()
+        #expect(hosted?.element("shell-banner-strip") == nil)
+        banner.wanted = true
+        defer { hosted?.close() }
+        try await Self.until(try #require(hosted)) { banner.last?.reserved != nil }
+        #expect(!checks.isEmpty && checks.allSatisfy { $0 }, "the menu at its reserved place at every report: \(checks)")
+        #expect(banner.placements.first { $0.reserved != nil } != nil)
+    }
+
+    /// The same with the app's `Monetization` and an adapter that loads inside `create`: when the SDK request starts,
+    /// the strip is on screen and the menu above it.
+    @Test func BA_3_theRequestStartsWithTheStripOnScreen() async throws {
+        let analytics = UsageAnalytics(sdk: PrivacyRowsTests.Sdk(), records: PrivacyRowsTests.Records(), trafficType: "development",
+                                       region: "KR")
+        let adapter = CheckingBanner()
+        let monetization = Monetization(analytics: analytics, settings: AppOpenWiringTests.settings, openURL: { _ in },
+                                        platform: { AppOpenWiringTests.ReadyPlatform() }, bannerAdapter: { adapter })
+        monetization.configSource = {
+            BannerSwitchSmokeTests.FixedConfig(["tw_banner_enabled": "true", "tw_banner_delay_seconds": "0", "tw_app_banner_enabled": "true",
+                                                "tw_native_enabled": "false", "tw_interstitial_enabled": "false"])
+        }
+        monetization.bannerHeight = { _ in Self.bannerHeight }
+        let shell = ShellFixture.shell()
+        monetization.attach(shell)
+        let window = UUID()
+        monetization.bannerWindowAppeared(window)
+        let hosted = try HostedView(MonetizedHost(monetization: monetization, window: window, shell: shell), size: Self.size)
+        defer { hosted.close() }
+        adapter.check = {
+            let block = hosted.element("shell-bottom-menu")?.accessibilityFrame
+            let stripBottom = Self.size.height - Self.insets.bottom - BottomArea.stripHeight(banner: Self.bannerHeight)
+            return hosted.element("shell-banner-strip") != nil && abs((block?.maxY ?? 0) - stripBottom) < 0.5
+        }
+        monetization.uiStarted()
+        try await Self.until(hosted) { monetization.bannerShown }
+        #expect(adapter.checks == [true], "one request, with the strip on screen: \(adapter.checks)")
+        #expect(monetization.bannerShown)
+    }
+
+    /// An adapter that loads inside `create` and records what `check` says at that moment.
+    @MainActor final class CheckingBanner: BannerAdapter {
+        var check: () -> Bool = { false }
+        private(set) var checks: [Bool] = []
+        func create(width: Int, onLoaded: @escaping @MainActor () -> Void, onFailed: @escaping @MainActor () -> Void) {
+            checks.append(check())
+            onLoaded()
+        }
+        func destroy() {}
+    }
+
+    /// The shell with the app's `Monetization`, as `RootView` draws it for a window.
+    struct MonetizedHost: View {
+        let monetization: Monetization
+        let window: UUID
+        let shell: ShellModel
+
+        var body: some View {
+            ShellFrame(model: shell, insets: BannerLayoutTests.insets, banner: monetization.shellBanner(for: window))
+                .environment(\.locale, Locale(identifier: "ko_KR"))
+                .ignoresSafeArea()
+        }
+    }
+
+    // MARK: CODEX-3269-5, -6
+
+    /// A sheet or full-screen ad over the app hides the banner in the same call, before any layout update.
+    @Test func BA_6_anAppCoverHidesTheBannerAtOnce() async throws {
+        let analytics = UsageAnalytics(sdk: PrivacyRowsTests.Sdk(), records: PrivacyRowsTests.Records(), trafficType: "development",
+                                       region: "KR")
+        let adapter = CheckingBanner()
+        adapter.check = { true }
+        let monetization = Monetization(analytics: analytics, settings: AppOpenWiringTests.settings, openURL: { _ in },
+                                        platform: { AppOpenWiringTests.ReadyPlatform() }, bannerAdapter: { adapter })
+        monetization.configSource = {
+            BannerSwitchSmokeTests.FixedConfig(["tw_banner_enabled": "true", "tw_banner_delay_seconds": "0", "tw_app_banner_enabled": "true",
+                                                "tw_native_enabled": "false", "tw_interstitial_enabled": "false"])
+        }
+        monetization.bannerHeight = { _ in Self.bannerHeight }
+        let shell = ShellFixture.shell()
+        monetization.attach(shell)
+        let window = UUID()
+        monetization.bannerWindowAppeared(window)
+        let hosted = try HostedView(MonetizedHost(monetization: monetization, window: window, shell: shell), size: Self.size)
+        defer { hosted.close() }
+        monetization.uiStarted()
+        try await Self.until(hosted) { monetization.bannerShown }
+        #expect(monetization.bannerShown)
+        monetization.coverBanner(true)
+        #expect(!monetization.bannerShown, "hidden in the cover's own call")
+        monetization.coverBanner(false)
+        #expect(monetization.bannerShown, "back when it ends")
+    }
+
+    /// A new adaptive height at the same width (an orientation change) is a new strip: the layout reports it with its
+    /// height and lays it out at that height.
+    @Test func BA_9_aNewAdaptiveHeightIsANewStrip() async throws {
+        let banner = Banner()
+        banner.shown = true
+        let reservation = StripReservation()
+        let hosted = try HostedView(Host(model: ShellFixture.shell(), banner: banner, reservation: reservation), size: Self.size)
+        defer { hosted.close() }
+        try await Self.until(hosted) { banner.reservedStrips.last == Strip(width: 361, height: Self.bannerHeight) }
+        banner.height = 90
+        try await Self.until(hosted) { banner.reservedStrips.last == Strip(width: 361, height: 90) }
+        #expect(banner.reservedStrips.last == Strip(width: 361, height: 90),
+                "\(banner.reservedStrips) reserved \(String(describing: reservation.reserved)) \(banner.placements)")
+        let block = try Self.frame(hosted, "shell-bottom-menu")
+        #expect(abs(block.maxY - (Self.size.height - Self.insets.bottom - BottomArea.stripHeight(banner: 90))) < 0.5, "\(block)")
+    }
+
+    // MARK: CODEX-3269-9: BA-7 with the measured menu
+
+    /// The same window and banner keep the strip at the default text size and omit it at an accessibility size, where
+    /// the measured menu has grown (BA-7 reads the menu as laid out).
+    @Test func BA_7_theMeasuredMenuDecides() async throws {
+        func menuHeight(_ type: DynamicTypeSize) async throws -> CGFloat {
+            let hosted = try HostedView(Host(model: ShellFixture.shell(), banner: nil), size: Self.size, dynamicType: type)
+            defer { hosted.close() }
+            try await hosted.settle()
+            return try Self.frame(hosted, "shell-bottom-menu").height
+        }
+        let regular = try await menuHeight(.large)
+        let large = try await menuHeight(.accessibility3)
+        #expect(large > regular + 8, "the menu grows: \(regular) → \(large)")
+        // One point more than the default needs for a 360 pt viewport with the strip.
+        let height = Self.insets.statusBar + Self.insets.top + regular + BottomArea.stripHeight(banner: Self.bannerHeight)
+            + Self.insets.bottom + BottomArea.minViewport + 1
+        let size = CGSize(width: Self.size.width, height: height.rounded(.up))
+        for (type, fits) in [(DynamicTypeSize.large, true), (.accessibility3, false)] {
+            let banner = Banner()
+            banner.shown = true
+            let hosted = try HostedView(Host(model: ShellFixture.shell(), banner: banner), size: size, dynamicType: type)
+            defer { hosted.close() }
+            try await Self.until(hosted) { (hosted.element("shell-banner-strip") != nil) == fits && !banner.placements.isEmpty }
+            try await hosted.settle()
+            #expect((hosted.element("shell-banner-strip") != nil) == fits, "\(type) in \(size): strip \(fits)")
+            #expect((banner.last?.slot != nil) == fits, "\(type): the slot \(String(describing: banner.last))")
+        }
+    }
+
 
     // MARK: BA-7, BA-9: rotation
 
@@ -265,16 +582,18 @@ struct BannerLayoutTests {
         let banner = Banner()
         banner.shown = true
         let shell = ShellFixture.shell()
-        let hosted = try HostedView(Host(model: shell, banner: banner), size: Self.size)
+        let reservation = StripReservation()
+        let hosted = try HostedView(Host(model: shell, banner: banner, reservation: reservation), size: Self.size)
         defer { hosted.close() }
         try await Self.until(hosted) { hosted.element("shell-banner-strip") != nil }
         #expect(banner.last?.slot == 361)
         let landscape = Device.landscape
         hosted.window.frame = CGRect(origin: .zero, size: landscape.size)
         banner.insets = landscape.insets
-        try await Self.until(hosted) { hosted.element("shell-banner-strip") == nil }
+        try await Self.until(hosted) { hosted.element("shell-banner-strip") == nil && banner.last?.reserved == nil }
         #expect(hosted.element("shell-banner-strip") == nil, "BA-7: omitted in landscape")
-        #expect(banner.last?.slot == nil && banner.last?.reserved == nil)
+        #expect(banner.last?.slot == nil && banner.last?.reserved == nil,
+                "reserved \(String(describing: reservation.reserved)) stable \(reservation.stable) scrolling \(ShellWindowProbe.ProbeView.scrolling(hosted.window)) \(banner.placements.suffix(4))")
         for tab in try Self.tabFrames(hosted) {
             #expect(tab.minX >= landscape.insets.leading - 0.5 && tab.maxX <= landscape.size.width - landscape.insets.trailing + 0.5)
             #expect(tab.maxY <= landscape.size.height - landscape.insets.bottom + 0.5, "\(tab)")

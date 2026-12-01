@@ -56,7 +56,8 @@ final class Monetization {
     /// Counts the banner's owners (BA-9): the owning window's shell reports its strip again to each new owner.
     private(set) var bannerOwnerGeneration = 0
     @ObservationIgnored private(set) var banner: AdMobBanner?
-    @ObservationIgnored private var twAds: TwAds?
+    /// Observed: a window's shell that asked before the ads started (no banner then) asks again once they have (#3261).
+    private var twAds: TwAds?
     @ObservationIgnored private var sessionStart: Int64?
     /// The windows that can show the banner, in the order they appeared; the first one shows it (CODEX-3211-3: one
     /// `BannerView` cannot be in two iPad windows).
@@ -273,17 +274,22 @@ final class Monetization {
     func shellBanner(for window: UUID) -> ShellBanner? {
         guard showsBanner(in: window), let twAds else { return nil }
         let content: AnyView = banner.map { AnyView(BannerSlot(banner: $0)) } ?? AnyView(EmptyView())
-        return ShellBanner(wanted: bannerWanted, shown: bannerShown, covered: bannerCovers > 0, generation: bannerOwnerGeneration,
+        let generation = bannerOwnerGeneration
+        return ShellBanner(wanted: bannerWanted, shown: bannerShown, covered: bannerCovers > 0, generation: generation,
                            height: bannerHeight,
-                           place: { [weak twAds] slot, reserved, covered in
-                               twAds?.place(slotWidth: slot, reservedWidth: reserved, covered: covered)
+                           place: { [weak self, weak twAds] slot, reserved, covered in
+                               // CODEX-3269-3: a window that no longer owns the banner (or an earlier owner's report)
+                               // cannot overwrite the owner's strip.
+                               guard let self, self.showsBanner(in: window), self.bannerOwnerGeneration == generation else { return }
+                               twAds?.place(slot: slot, reserved: reserved, covered: covered)
                            }, content: content)
     }
 
     /// A sheet or full-screen ad the shell does not draw starts (`true`) or ends (`false`) over the app: the banner
-    /// hides under it (#3261, BA-6).
+    /// hides under it (#3261, BA-6), decided in this same call (CODEX-3269-5).
     func coverBanner(_ covering: Bool) {
         bannerCovers = max(0, bannerCovers + (covering ? 1 : -1))
+        twAds?.setAppCovered(bannerCovers > 0)
     }
 
     /// An analytics event of the schema (`Monetization.track`): the weather path's `weather_fetch` and `weather_load`

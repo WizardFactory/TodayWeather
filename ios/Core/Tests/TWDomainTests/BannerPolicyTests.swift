@@ -184,11 +184,23 @@ struct BannerPolicyTests {
             ads.onWantedChange = { [unowned self] in self.wanted.append($0) }
         }
 
-        /// The shell reserved a strip `width` wide that the window has a slot of, nothing covering it.
-        func reserve(_ width: Int = BannerPolicyTests.width) {
-            ads.place(slotWidth: width, reservedWidth: width, covered: false)
+        /// The shell reserved and laid out a strip `width` wide (and `height` high) that the window has a slot of,
+        /// nothing covering it.
+        func reserve(_ width: Int = BannerPolicyTests.width, height: Int = BannerPolicyTests.height) {
+            let strip = Strip(width: width, height: height)
+            ads.place(slot: strip, reserved: strip, covered: false)
+        }
+
+        /// The shell's report in widths, at the default adaptive height.
+        func place(_ slot: Int?, _ reserved: Int?, covered: Bool) {
+            ads.place(slot: BannerPolicyTests.strip(slot), reserved: BannerPolicyTests.strip(reserved), covered: covered)
         }
     }
+
+    /// The adaptive banner's height for the strips of these tests.
+    static let height = 56
+
+    static func strip(_ width: Int?) -> Strip? { width.map { Strip(width: $0, height: height) } }
 
     @Test func theBannerLoadsOnlyWhenTheAdsAreReadyAndShowsWhenLoaded() {
         let run = Ads()
@@ -207,7 +219,7 @@ struct BannerPolicyTests {
     @Test func theDelayHoldsTheStripAndTheOneExposure() {
         let run = Ads(policy: ["tw_banner_enabled": "true", "tw_banner_delay_seconds": "30"])
         run.clock.advance(10_000)
-        run.ads.place(slotWidth: Self.width, reservedWidth: nil, covered: false)
+        run.place(Self.width, nil, covered: false)
         run.ads.onAdapterReady()
         #expect(run.banner.creates == 0 && !run.ads.wanted, "no strip and no request during the delay")
         run.clock.advance(19_999)
@@ -376,7 +388,7 @@ struct BannerPolicyTests {
         run.ads.onAdapterReady()
         #expect(run.ads.wanted, "the banner wants its strip before any request")
         #expect(run.banner.creates == 0, "no request without a strip")
-        run.ads.place(slotWidth: Self.width, reservedWidth: nil, covered: false)
+        run.place(Self.width, nil, covered: false)
         #expect(run.banner.creates == 0, "a slot alone is no reservation")
         run.reserve()
         #expect(run.banner.widths == [Self.width], "requested at the strip's inner width")
@@ -392,7 +404,7 @@ struct BannerPolicyTests {
         run.banner.fail()
         #expect(!run.ads.wanted, "the shell reclaims the strip at a stable transition")
         #expect(!run.ads.shown)
-        run.ads.place(slotWidth: Self.width, reservedWidth: nil, covered: false)
+        run.place(Self.width, nil, covered: false)
         run.clock.advance(60_000)
         run.reserve()
         #expect(run.banner.creates == 1, "no retry for this owner")
@@ -414,9 +426,9 @@ struct BannerPolicyTests {
         run.reserve()
         run.ads.onAdapterReady()
         run.banner.load()
-        run.ads.place(slotWidth: Self.width, reservedWidth: Self.width, covered: true)
+        run.place(Self.width, Self.width, covered: true)
         #expect(!run.ads.shown, "hidden at once under a sheet, the menu or the keyboard")
-        run.ads.place(slotWidth: Self.width, reservedWidth: nil, covered: true)
+        run.place(Self.width, nil, covered: true)
         #expect(!run.ads.shown)
         #expect(run.ads.wanted, "still wanted: the shell decides when it may return")
         run.reserve()
@@ -427,7 +439,7 @@ struct BannerPolicyTests {
     @Test func BA_7_anOmittedBannerIsNeverRequested() {
         let run = Ads()
         run.ads.onAdapterReady()
-        run.ads.place(slotWidth: nil, reservedWidth: nil, covered: false)
+        run.place(nil, nil, covered: false)
         run.clock.advance(60_000)
         #expect(run.banner.creates == 0 && !run.ads.shown)
     }
@@ -481,7 +493,7 @@ struct BannerPolicyTests {
         run.banner.load()
         run.reserve(600)
         run.clock.advance(1_000)
-        run.ads.place(slotWidth: nil, reservedWidth: nil, covered: false)
+        run.place(nil, nil, covered: false)
         run.clock.advance(10_000)
         #expect(run.banner.widths == [Self.width], "the waiting request for 600 pt never ran")
         #expect(!run.ads.shown)
@@ -494,10 +506,10 @@ struct BannerPolicyTests {
         run.ads.onAdapterReady()
         run.banner.fail()
         #expect(!run.ads.wanted)
-        run.ads.place(slotWidth: Self.width, reservedWidth: nil, covered: false)
+        run.place(Self.width, nil, covered: false)
         #expect(!run.ads.wanted)
         run.clock.advance(10_000)
-        run.ads.place(slotWidth: 600, reservedWidth: nil, covered: false)
+        run.place(600, nil, covered: false)
         #expect(run.ads.wanted, "a wider window wants a strip again")
         run.reserve(600)
         #expect(run.banner.widths == [Self.width, 600])
@@ -527,7 +539,7 @@ struct BannerPolicyTests {
         let run = Ads()
         run.reserve(550)
         run.ads.onAdapterReady()
-        run.ads.place(slotWidth: nil, reservedWidth: 550, covered: false)
+        run.place(nil, 550, covered: false)
         run.banner.load()
         #expect(!run.ads.shown, "the window cannot hold it")
         run.reserve(550)
@@ -561,11 +573,51 @@ struct BannerPolicyTests {
         run.ads.onAdapterReady()
         run.banner.load()
         run.reserve(700)
-        run.ads.place(slotWidth: 700, reservedWidth: 700, covered: true)
+        run.place(700, 700, covered: true)
         run.clock.advance(10_000)
         #expect(run.banner.widths == [Self.width], "no request under a sheet, the keyboard or the menu")
         run.reserve(700)
         #expect(run.banner.widths == [Self.width, 700])
+    }
+
+    /// CODEX-3269-5: a sheet or full-screen ad over the app is decided in the same call: the shown banner hides at once,
+    /// a request waiting for the spacing does not run under it, and a fill arriving under it does not show; the banner
+    /// returns when the cover ends.
+    @Test func BA_6_anAppCoverIsDecidedAtOnce() {
+        let run = Ads()
+        run.reserve()
+        run.ads.onAdapterReady()
+        run.banner.load()
+        #expect(run.ads.shown)
+        run.ads.setAppCovered(true)
+        #expect(!run.ads.shown, "hidden in the cover's own call, before any layout update")
+        run.reserve(700)
+        run.clock.advance(10_000)
+        #expect(run.banner.widths == [Self.width], "the spacing timer requests nothing under the cover")
+        run.ads.setAppCovered(false)
+        #expect(run.banner.widths == [Self.width, 700])
+        run.ads.setAppCovered(true)
+        run.banner.load()
+        #expect(!run.ads.shown, "a fill under the cover does not show")
+        #expect(run.tracked.last == "ad_lifecycle hide")
+        run.ads.setAppCovered(false)
+        #expect(run.ads.shown)
+    }
+
+    /// CODEX-3269-6: the adaptive height can change at the same width (an orientation change); the banner of the old
+    /// size does not show in the new strip, and a new one is requested for it.
+    @Test func BA_9_aNewHeightAtTheSameWidthLoadsANewBanner() {
+        let run = Ads()
+        run.reserve(Self.width, height: 56)
+        run.ads.onAdapterReady()
+        run.banner.load()
+        #expect(run.ads.shown)
+        run.clock.advance(6_000)
+        run.reserve(Self.width, height: 90)
+        #expect(!run.ads.shown, "the 56 pt creative does not show in the 90 pt strip")
+        #expect(run.banner.widths == [Self.width, Self.width] && run.banner.destroys == 1, "replaced by a new request")
+        run.banner.load()
+        #expect(run.ads.shown)
     }
 
     /// An adapter that answers inside `create` decides the visibility; nothing overwrites it afterwards
@@ -578,15 +630,15 @@ struct BannerPolicyTests {
         let adapter = InstantBanner(fill: fill)
         let config = RemoteBannerConfig(source: source, clock: clock)
         let ads = TwAds(adapter: adapter, config: config, clock: clock, sessionStart: 0, track: { _, _ in })
-        ads.place(slotWidth: Self.width, reservedWidth: Self.width, covered: false)
+        ads.place(slot: Self.strip(Self.width), reserved: Self.strip(Self.width), covered: false)
         ads.onAdapterReady()
         #expect(ads.shown == fill && ads.wanted == fill)
         clock.advance(6_000)
-        ads.place(slotWidth: 900, reservedWidth: 900, covered: false)
+        ads.place(slot: Self.strip(900), reserved: Self.strip(900), covered: false)
         #expect(adapter.widths == [Self.width, 900])
         #expect(ads.shown == fill, "the new banner's answer inside create() stands")
         clock.advance(60_000)
-        ads.place(slotWidth: 900, reservedWidth: 900, covered: false)
+        ads.place(slot: Self.strip(900), reserved: Self.strip(900), covered: false)
         #expect(adapter.widths.count == 2, "nothing loops")
     }
 

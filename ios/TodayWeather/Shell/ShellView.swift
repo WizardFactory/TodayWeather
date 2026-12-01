@@ -180,11 +180,10 @@ struct ShellFrame: View {
     @State private var menuBlock: CGFloat = 0
     /// The keyboard's height above the window's bottom edge (0: none).
     @State private var keyboard: CGFloat = 0
-
-    /// What the layout reports to the banner whenever it changes.
-    private struct Placement: Equatable {
+    /// What the layout reports to the banner: the strip it can host, the strip drawn in this update, whether something
+    /// hides the banner, and the owner's generation.
+    private struct Report: Hashable {
         var slot: Strip?
-        var target: Strip?
         var reserved: Strip?
         var hidden: Bool
         var generation: Int?
@@ -279,10 +278,18 @@ struct ShellFrame: View {
             if abs(height - keyboard) >= 0.5 { keyboard = height }
         })
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
-        .onChange(of: Placement(slot: plan.slot, target: plan.target, reserved: strip, hidden: hidden,
-                                   generation: banner?.generation), initial: true) { _, now in
-            reservation.target(now.target)
-            banner?.place(now.slot?.width, reservation.reserved?.width, now.hidden)
+        .onChange(of: plan.target, initial: true) { _, now in
+            reservation.target(now)
+            // A release needs no layout to wait for: the banner hears of it at once and requests nothing more.
+            if reservation.reserved == nil, strip != nil { banner?.place(plan.slot, nil, hidden) }
+        }
+        // The banner hears of the strip this body lays out, not of a reservation made in this update's actions: a new
+        // strip is reported with the update that draws it, so a request waits for a strip that is on screen (BA-3,
+        // CODEX-3269-4).
+        .onChange(of: Report(slot: plan.slot, reserved: strip, hidden: hidden, generation: banner?.generation),
+                  initial: true) { _, now in
+            // A strip drawn by a body that a later action already released is no longer the reservation: none.
+            banner?.place(now.slot, now.reserved == reservation.reserved ? now.reserved : nil, now.hidden)
         }
     }
 

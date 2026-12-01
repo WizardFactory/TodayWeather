@@ -766,11 +766,25 @@ struct AirRows: View {
                 .contentShape(Rectangle())
                 .onTapGesture { if let action = row.action { perform(action) } }
                 .accessibilityAddTraits(row.action == nil ? [] : .isButton)
-                // The tap's own action for VoiceOver (#3261: a row marked as a button that could not be activated).
-                .accessibilityAction { if let action = row.action { perform(action) } }
+                // The tap's own action for VoiceOver, on rows with one only (#3261, CODEX-3269-10).
+                .modifier(RowAction(action: row.action, perform: perform))
             }
         }
         .frame(maxWidth: .infinity)
+    }
+}
+
+/// A row's page action as its VoiceOver default action, the closure its tap runs; a row without one gets none.
+private struct RowAction: ViewModifier {
+    let action: PageAction?
+    let perform: (PageAction) -> Void
+
+    func body(content: Content) -> some View {
+        if let action {
+            content.accessibilityAction { perform(action) }
+        } else {
+            content
+        }
     }
 }
 

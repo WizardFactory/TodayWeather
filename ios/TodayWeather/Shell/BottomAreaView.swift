@@ -5,8 +5,8 @@ import UIKit
 /// The anchored banner the shell hosts in its strip below the menu (#3261, specs/issue-3246.md BA-1 to BA-12), as the
 /// app's `TwAds` reports it: whether it `wanted`s a strip, whether it is `shown` in the reserved one (then `content` is
 /// drawn), whether app UI the shell does not own covers it (a share sheet, the forecast interstitial), the adaptive
-/// banner's height for a strip width (`height`, whole points), and `place`, which hears the layout's strip: the width
-/// that fits (nil: omitted, BA-7), the reserved width (nil: none) and whether something covers it (BA-6).
+/// banner's height for a strip width (`height`, whole points), and `place`, which hears the layout's strips: the one that
+/// fits (nil: omitted, BA-7), the one reserved and laid out (nil: none) and whether something covers it (BA-6).
 struct ShellBanner {
     var wanted: Bool
     var shown: Bool
@@ -14,13 +14,15 @@ struct ShellBanner {
     /// The owner's generation: a new owner (`TwAds.ownerChanged`) hears the strip again even when the layout is the same.
     var generation = 0
     var height: @MainActor (Int) -> Int
-    var place: @MainActor (_ slotWidth: Int?, _ reservedWidth: Int?, _ covered: Bool) -> Void
+    var place: @MainActor (_ slot: Strip?, _ reserved: Strip?, _ covered: Bool) -> Void
     var content: AnyView
 }
 
 /// The strip the shell has reserved (BA-3 to BA-6): it follows the layout's target only at a stable transition, with
-/// no finger down and no scroll for `quietMs` (the lift of a tap that opened a sheet, the end of a fling), through
-/// `BannerStrip`. Touches and scrolls come from `ShellWindowProbe`.
+/// no finger down and no scroll for `quietMs` (the lift of a tap that opened a sheet, the end of a fling or of a
+/// trackpad or mouse-wheel scroll), through `BannerStrip`. Touches and scroll events come from `ShellWindowProbe`; a
+/// scroll view still dragging or decelerating when the target changes or the quiet period ends counts as a scroll too
+/// (CODEX-3269-1: a pointer scroll has no touch).
 @MainActor
 @Observable
 final class StripReservation {
@@ -31,12 +33,14 @@ final class StripReservation {
     private(set) var reserved: Strip?
     @ObservationIgnored private let machine = BannerStrip()
     @ObservationIgnored private var quietTask: Task<Void, Never>?
-    /// Whether a scroll view of the window is still dragging or decelerating (a fling outlives its finger).
+    /// Whether a scroll view of the window is dragging or decelerating now (a fling outlives its finger; a trackpad
+    /// scroll has none).
     @ObservationIgnored var scrolling: @MainActor () -> Bool = { false }
 
     var stable: Bool { machine.stable }
 
     func target(_ strip: Strip?) {
+        if strip != reserved && scrolling() { scrolled() }
         let next = machine.target(strip)
         if next != reserved { reserved = next }
     }
@@ -51,6 +55,7 @@ final class StripReservation {
         restartQuiet()
     }
 
+    /// Content scrolled: by a finger, a fling, a trackpad or a mouse wheel.
     func scrolled() {
         machine.scrolled()
         restartQuiet()
@@ -61,7 +66,7 @@ final class StripReservation {
         quietTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(Self.quietMs))
             guard let self, !Task.isCancelled else { return }
-            // A fling goes on after the lift: the strip waits for its end.
+            // A fling or a pointer scroll goes on: the strip waits for its end.
             if self.scrolling() { return self.scrolled() }
             let next = self.machine.quiet()
             if next != self.reserved { self.reserved = next }
@@ -69,8 +74,9 @@ final class StripReservation {
     }
 }
 
-/// What the shell reads from its window (#3261): every touch, seen and never handled, which holds the strip
-/// (`StripReservation`), the scroll views still moving, and the keyboard's height from the window's bottom (BA-11).
+/// What the shell reads from its window (#3261): every touch and every pointer scroll, seen and never handled, which
+/// hold the strip (`StripReservation`), the scroll views still moving, and the keyboard's height from the window's
+/// bottom (BA-11), for the keyboard of this window's screen only.
 struct ShellWindowProbe: UIViewRepresentable {
     let reservation: StripReservation
     let keyboard: (CGFloat) -> Void
@@ -90,6 +96,7 @@ struct ShellWindowProbe: UIViewRepresentable {
         private var reservation: StripReservation?
         private var keyboard: (CGFloat) -> Void = { _ in }
         private lazy var watcher = TouchWatcher(target: nil, action: nil)
+        private(set) lazy var scrollWatcher = ScrollWatcher()
         private var observers: [NSObjectProtocol] = []
 
         func update(reservation: StripReservation, keyboard: @escaping (CGFloat) -> Void) {
@@ -98,35 +105,62 @@ struct ShellWindowProbe: UIViewRepresentable {
             self.reservation = reservation
             watcher.down = { [weak reservation] in reservation?.touchDown() }
             watcher.up = { [weak reservation] in reservation?.touchUp() }
+            scrollWatcher.moved = { [weak reservation] in reservation?.scrolled() }
             reservation.scrolling = { [weak self] in self?.window.map(Self.scrolling) ?? false }
         }
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
             watcher.view?.removeGestureRecognizer(watcher)
+            scrollWatcher.view?.removeGestureRecognizer(scrollWatcher)
             observers.forEach(NotificationCenter.default.removeObserver)
             observers = []
             guard let window else { return }
             window.addGestureRecognizer(watcher)
+            window.addGestureRecognizer(scrollWatcher)
             let center = NotificationCenter.default
             observers = [
                 center.addObserver(forName: UIResponder.keyboardWillChangeFrameNotification, object: nil, queue: .main) { [weak self] note in
                     let end = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue
-                    MainActor.assumeIsolated { self?.keyboardMoved(to: end) }
+                    let source = Self.source(of: note)
+                    MainActor.assumeIsolated { self?.keyboardMoved(to: end, source: source) }
                 },
-                center.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main) { [weak self] _ in
-                    MainActor.assumeIsolated { self?.keyboard(0) }
+                center.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main) { [weak self] note in
+                    let source = Self.source(of: note)
+                    MainActor.assumeIsolated { self?.keyboardMoved(to: nil, source: source) }
                 },
             ]
         }
 
-        /// The keyboard's end frame (screen coordinates) as its height above the window's bottom edge; 0 when it does
-        /// not reach into the window (hidden, or another screen).
-        private func keyboardMoved(to end: CGRect?) {
-            guard let window, let end, !end.isEmpty else { return keyboard(0) }
-            let frame = window.convert(end, from: window.screen.coordinateSpace)
-            guard frame.intersects(window.bounds) else { return keyboard(0) }
-            keyboard(max(0, window.bounds.maxY - frame.minY))
+        /// Where a keyboard notification comes from: none (no object), a screen (the keyboard's, iOS 16.1 and later)
+        /// or something else.
+        enum Source: Sendable { case none, screen(ObjectIdentifier), other }
+
+        nonisolated static func source(of note: Notification) -> Source {
+            guard let object = note.object else { return .none }
+            guard let screen = object as? UIScreen else { return .other }
+            return .screen(ObjectIdentifier(screen))
+        }
+
+        /// The screen a keyboard notification is about: its object, else this window's; nil when it belongs to another
+        /// screen (CODEX-3269-2).
+        private func screen(of source: Source) -> UIScreen? {
+            guard let window else { return nil }
+            switch source {
+            case .none: return window.screen
+            case .screen(let id): return id == ObjectIdentifier(window.screen) ? window.screen : nil
+            case .other: return nil
+            }
+        }
+
+        /// The keyboard's end frame, in its screen's coordinates, as its height above this window's bottom edge where
+        /// it overlaps the window; 0 when hidden or when it does not reach into the window. A notification of another
+        /// screen's keyboard changes nothing.
+        private func keyboardMoved(to end: CGRect?, source: Source) {
+            guard let window, let screen = screen(of: source) else { return }
+            guard let end, !end.isEmpty else { return keyboard(0) }
+            let overlap = window.convert(end, from: screen.coordinateSpace).intersection(window.bounds)
+            keyboard(overlap.isNull || overlap.isEmpty ? 0 : window.bounds.maxY - overlap.minY)
         }
 
         /// A scroll view in `window` is dragging or decelerating.
@@ -175,6 +209,29 @@ struct ShellWindowProbe: UIViewRepresentable {
             if touching > 0 { up() }
             touching = 0
         }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+    }
+
+    /// Trackpad and mouse-wheel scrolling of the window (CODEX-3269-1): a pan that takes scroll events only (no
+    /// touches), recognized beside every other recognizer and cancelling nothing; each step of it is a scroll.
+    final class ScrollWatcher: UIPanGestureRecognizer, UIGestureRecognizerDelegate {
+        var moved: () -> Void = {}
+
+        init() {
+            super.init(target: nil, action: nil)
+            addTarget(self, action: #selector(scrollEvent))
+            allowedScrollTypesMask = .all
+            allowedTouchTypes = []
+            cancelsTouchesInView = false
+            delaysTouchesBegan = false
+            delaysTouchesEnded = false
+            delegate = self
+        }
+
+        /// A step of a pointer scroll (began, changed or ended).
+        @objc func scrollEvent() { moved() }
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                                shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
