@@ -260,9 +260,9 @@ struct BannerLayoutTests {
 
     /// BA-11 through the real search field (CODEX-3269-8): focusing it raises the software keyboard, which hides the
     /// banner and releases its strip; typing a query lists results; the page ends at the keyboard's top, with the field
-    /// and, scrolled to the end, the last result above the keyboard. Closing the keyboard while the search goes on keeps
-    /// the banner hidden with no banner-height gap; ending the search brings the strip back. Saved-place editing hides it
-    /// too, and 확인 brings it back.
+    /// and, scrolled to the end, the last result above the keyboard. Closing the keyboard while the search goes on (the
+    /// query kept, not saved-place editing) brings the strip back at a stable transition, as on Android
+    /// (BottomAreaDeviceTest). Saved-place editing (편집) keeps it hidden with no banner-height gap; 확인 brings it back.
     @Test func BA_11_theKeyboardInSavedPlacesSearch() async throws {
         let query = "부산"
         let search = TestPlaceSearch([query: (0..<5).map { Prediction(fullText: "\(query) 장소 \($0)", firstMatch: 0) }])
@@ -313,24 +313,24 @@ struct BannerLayoutTests {
         let lastPrediction = try Self.frame(hosted, "places-prediction-4")
         #expect(lastPrediction.maxY <= keyboardTop + 0.5, "the last prediction above the keyboard: \(lastPrediction)")
 
-        // Close the keyboard while the search goes on: still hidden, no banner-height gap.
+        // Close the keyboard while the search goes on (BA-11, not editing): the strip returns at the stable moment.
         #expect(field.resignFirstResponder())
         for _ in 0..<100 where keyboard.top != nil { try await hosted.settle(50) }
-        try await hosted.settle(StripReservation.quietMs + 200)
-        #expect(places.searching && !places.query.word.isEmpty, "the search goes on")
-        #expect(hosted.element("shell-banner-strip") == nil, "the search keeps the banner hidden")
-        let block = try Self.frame(hosted, "shell-bottom-menu")
-        #expect(abs(block.maxY - (Self.size.height - Self.insets.bottom)) < 0.5, "no banner-height gap: \(block)")
-        // End the search: the strip returns.
-        places.modeTapped()
         try await Self.until(hosted) { hosted.element("shell-banner-strip") != nil }
-        #expect(!places.searching && hosted.element("shell-banner-strip") != nil, "the search ended: the strip returns")
+        #expect(places.searching && !places.query.word.isEmpty, "the search goes on")
+        #expect(hosted.element("shell-banner-strip") != nil, "the keyboard closed, still searching: the strip returns")
+        #expect(banner.last?.covered == false)
+        places.modeTapped()
+        try await hosted.settle()
+        #expect(!places.searching && hosted.element("shell-banner-strip") != nil, "the search ended, the strip stays")
 
-        // Saved-place editing hides it too; 확인 brings it back.
+        // Saved-place editing hides it, with no banner-height gap; 확인 brings it back.
         places.modeTapped()
         #expect(places.editing)
         try await Self.until(hosted) { hosted.element("shell-banner-strip") == nil }
         #expect(hosted.element("shell-banner-strip") == nil, "editing hides the banner")
+        let block = try Self.frame(hosted, "shell-bottom-menu")
+        #expect(abs(block.maxY - (Self.size.height - Self.insets.bottom)) < 0.5, "no banner-height gap while editing: \(block)")
         places.modeTapped()
         try await Self.until(hosted) { hosted.element("shell-banner-strip") != nil }
         #expect(hosted.element("shell-banner-strip") != nil, "editing ended: the strip returns")
@@ -359,6 +359,14 @@ struct BannerLayoutTests {
                                         userInfo: [UIResponder.keyboardFrameEndUserInfoKey: end])
         try await hosted.settle(StripReservation.quietMs + 200)
         #expect(hosted.element("shell-banner-strip") != nil, "another screen's keyboard does not hide this window's banner")
+        // A notification whose object is another screen (a distinct screen identity, as an external display's keyboard
+        // has): nothing changes either.
+        let probe = try #require(Self.probe(in: hosted.window), "the shell's window probe")
+        let otherScreen = NSObject()
+        let foreign = ShellWindowProbe.ProbeView.Source.screen(ObjectIdentifier(otherScreen))
+        probe.keyboardMoved(to: end.cgRectValue, source: foreign)
+        try await hosted.settle(StripReservation.quietMs + 200)
+        #expect(hosted.element("shell-banner-strip") != nil, "another screen's keyboard (its screen identity) changes nothing")
         // This screen's keyboard: the window it overlaps hides the banner; the other keeps its viewport.
         NotificationCenter.default.post(name: UIResponder.keyboardWillChangeFrameNotification, object: screen,
                                         userInfo: [UIResponder.keyboardFrameEndUserInfoKey: end])
@@ -371,9 +379,20 @@ struct BannerLayoutTests {
         NotificationCenter.default.post(name: UIResponder.keyboardWillHideNotification, object: NSObject())
         try await hosted.settle(StripReservation.quietMs + 200)
         #expect(hosted.element("shell-banner-strip") == nil, "another screen's hide does not close this window's keyboard")
+        probe.keyboardMoved(to: nil, source: foreign)
+        try await hosted.settle(StripReservation.quietMs + 200)
+        #expect(hosted.element("shell-banner-strip") == nil, "another screen's hide (its screen identity) changes nothing")
+        withExtendedLifetime(otherScreen) {}
         NotificationCenter.default.post(name: UIResponder.keyboardWillHideNotification, object: screen)
         try await Self.until(hosted) { hosted.element("shell-banner-strip") != nil }
         #expect(hosted.element("shell-banner-strip") != nil)
+    }
+
+    /// The shell's window probe under `view`.
+    static func probe(in view: UIView) -> ShellWindowProbe.ProbeView? {
+        if let probe = view as? ShellWindowProbe.ProbeView { return probe }
+        for sub in view.subviews { if let probe = probe(in: sub) { return probe } }
+        return nil
     }
 
     // MARK: CODEX-3269-1: pointer scrolling

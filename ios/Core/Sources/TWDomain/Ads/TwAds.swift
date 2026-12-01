@@ -21,7 +21,7 @@ public protocol BannerAdapter: AnyObject {
 ///   full-screen App Open ad holds it (`holdForFullScreen`);
 /// - the owning window's strip (`place`): the reserved and laid-out strip, whether the window has a slot of that size now, and
 ///   whether something covers it (BA-6);
-/// - the no-fill strips for this owner, the load (none, loading or loaded for a strip) and the 5 s spacing.
+/// - the no-fill widths for this owner, the load (none, loading or loaded for a strip) and the 5 s spacing.
 /// It hides the shown banner before every request, so an answer inside the adapter's call decides the visibility; the
 /// adapter's answers come back as inputs. `wanted` tells the shell whether to reserve a strip of the slot's size (BA-3,
 /// BA-7); `shown` whether the banner shows in it. A new owning window (`ownerChanged`) destroys the banner and starts
@@ -59,7 +59,7 @@ public final class TwAds {
     /// The adapter holds a view from a request (loading, loaded or failed) that `release` destroys; a failed load keeps
     /// its view until then, whatever `load` says.
     private var adapterHolds = false
-    private var noFills: Set<Strip> = []
+    private var noFillWidths: Set<Int> = []
     private var lastRequestAt: Int64?
     private var waitTimer: (any AdsTimer)?
     private var delayTimer: (any AdsTimer)?
@@ -137,7 +137,7 @@ public final class TwAds {
         waitTimer = nil
         release()
         load = .none
-        noFills.removeAll()
+        noFillWidths.removeAll()
         slot = nil
         reserved = nil
         covered = false
@@ -198,10 +198,10 @@ public final class TwAds {
             track("ad_policy_exposure", ["delay_seconds": .number(Double(config.policy.delaySeconds))])
         }
         let wantedNow = gate(loaded: true)?.show == true && !held
-        setWanted(BannerLoadDecision.wantsStrip(wanted: eligible && wantedNow, slot: slot, noFills: noFills))
+        setWanted(BannerLoadDecision.wantsStrip(wanted: eligible && wantedNow, slot: slot, noFillWidths: noFillWidths))
         let action = BannerLoadDecision.decide(.init(
             reserved: reserved, slotMatches: reserved != nil && reserved == slot,
-            eligible: eligible, wanted: wantedNow, covered: covered || appCovered, noFills: noFills, load: load,
+            eligible: eligible, wanted: wantedNow, covered: covered || appCovered, noFillWidths: noFillWidths, load: load,
             requestNotBefore: lastRequestAt.map { $0 + Self.spacingMs }, now: now))
         if case .wait = action {} else {
             waitTimer?.cancel()
@@ -224,7 +224,7 @@ public final class TwAds {
             revision += 1
             release()
             load = .none
-            noFills.removeAll()
+            noFillWidths.removeAll()
         case .request(let strip):
             request(strip, now: now)
         }
@@ -249,7 +249,7 @@ public final class TwAds {
             guard let self, run == self.revision else { return }
             self.log("banner create_failed")
             self.load = .none
-            self.noFills.insert(strip)
+            self.noFillWidths.insert(strip.width)
             self.evaluate()
         })
     }

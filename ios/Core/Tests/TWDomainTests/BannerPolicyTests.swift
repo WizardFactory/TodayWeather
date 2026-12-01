@@ -606,6 +606,23 @@ struct BannerPolicyTests {
 
     /// CODEX-3269-6: the adaptive height can change at the same width (an orientation change); the banner of the old
     /// size does not show in the new strip, and a new one is requested for it.
+    /// CODEX-3269-12: the no-fill history is kept by width for the owner (plans/issue-3246.md "Banner decision"): a
+    /// 361 pt width that got no fill is not requested again when the adaptive height at that width changes.
+    @Test func BA_4_aNoFillWidthStaysUnrequestedAtAnotherHeight() {
+        let run = Ads()
+        run.reserve(Self.width, height: 56)
+        run.ads.onAdapterReady()
+        run.banner.fail()
+        #expect(!run.ads.wanted)
+        run.clock.advance(10_000)
+        run.ads.place(slot: Strip(width: Self.width, height: 90), reserved: nil, covered: false)
+        #expect(!run.ads.wanted, "the width that got no fill wants no strip at another height")
+        run.reserve(Self.width, height: 90)
+        run.clock.advance(10_000)
+        #expect(run.banner.creates == 1, "no second request for the no-fill width")
+        #expect(!run.ads.shown)
+    }
+
     @Test func BA_9_aNewHeightAtTheSameWidthLoadsANewBanner() {
         let run = Ads()
         run.reserve(Self.width, height: 56)

@@ -184,7 +184,7 @@ struct BottomAreaFitTests {
             }
             try await hosted.settle()
             func checkEnd(_ moment: String) throws -> CGRect {
-                let row = try BannerLayoutTests.frame(hosted, end.action)
+                let row = try BannerLayoutTests.frame(hosted, end.lastRow)
                 let action = try BannerLayoutTests.frame(hosted, end.action)
                 report.append("\(name) \(moment): \(end.lastRow) \(row) \(end.action) \(action) bottom area top \(top)")
                 for (id, frame) in [(end.lastRow, row), (end.action, action)] {

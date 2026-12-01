@@ -202,6 +202,17 @@ extension HostedShellTests {
             try #require(monetization.shellBanner(for: second)).place(b, b, false)
             old.place(a, a, false)
             #expect(banner.widths == [700], "only the owner's strip is requested")
+            // B closes: A owns again, with a new generation. A's new callback shows the banner; A's old-generation
+            // callback (same window) cannot hide it.
+            monetization.bannerWindowDisappeared(second)
+            #expect(monetization.showsBanner(in: first))
+            let current = try #require(monetization.shellBanner(for: first))
+            try await Task.sleep(for: .milliseconds(Int(TwAds.spacingMs) + 100))
+            current.place(a, a, false)
+            for _ in 0..<50 where !monetization.bannerShown { try await Task.sleep(for: .milliseconds(20)) }
+            #expect(banner.widths == [700, 400] && monetization.bannerShown, "A's new callback shows the banner")
+            old.place(nil, nil, true)
+            #expect(monetization.bannerShown, "A's old-generation callback cannot hide it")
             withExtendedLifetime(shell) {}
         }
     }

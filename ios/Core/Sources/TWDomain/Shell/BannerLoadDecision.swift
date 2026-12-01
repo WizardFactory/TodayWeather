@@ -5,11 +5,13 @@ import Foundation
 /// whose `Action` the banner's owner (`TwAds`) executes.
 ///
 /// A request needs all of: `eligible` and `wanted`, not `covered`, a reserved strip that the owning window has a slot of
-/// now (`slotMatches`), that strip without a no-fill for this owner (`noFills`), and the spacing deadline passed
+/// now (`slotMatches`), its width without a no-fill for this owner (`noFillWidths`), and the spacing deadline passed
 /// (`requestNotBefore`). A loaded banner shows only while the same conditions (spacing excepted) hold for its strip;
 /// otherwise it is hidden and kept. A banner loading for the reserved strip keeps it inert. Lost eligibility discards
-/// the banner and forgets the no-fills. Strips are compared by width and height: the adaptive height can change at the
-/// same width (an orientation change), and a banner of the old size does not show in the new strip (CODEX-3269-6).
+/// the banner and forgets the no-fills. A loading or loaded banner is matched by width and height: the adaptive height
+/// can change at the same width (an orientation change), and a banner of the old size does not show in the new strip
+/// (CODEX-3269-6). The no-fill history is kept by width (BA-4, plans/issue-3246.md): a width that got no fill is not
+/// requested again at another height (CODEX-3269-12).
 public enum BannerLoadDecision {
     /// The banner's load: none, loading for a strip, or loaded for a strip.
     public enum Load: Equatable, Sendable {
@@ -29,21 +31,21 @@ public enum BannerLoadDecision {
         public var wanted: Bool
         /// A keyboard, sheet, dialog, the side menu, editing or a full-screen ad covers the strip (BA-6).
         public var covered: Bool
-        /// Strips whose load got no fill for this owner (BA-4).
-        public var noFills: Set<Strip>
+        /// Widths whose load got no fill for this owner (BA-4).
+        public var noFillWidths: Set<Int>
         public var load: Load
         /// The previous request's time plus the spacing; nil: no previous request.
         public var requestNotBefore: Int64?
         public var now: Int64
 
         public init(reserved: Strip?, slotMatches: Bool, eligible: Bool, wanted: Bool, covered: Bool,
-                    noFills: Set<Strip>, load: Load, requestNotBefore: Int64?, now: Int64) {
+                    noFillWidths: Set<Int>, load: Load, requestNotBefore: Int64?, now: Int64) {
             self.reserved = reserved
             self.slotMatches = slotMatches
             self.eligible = eligible
             self.wanted = wanted
             self.covered = covered
-            self.noFills = noFills
+            self.noFillWidths = noFillWidths
             self.load = load
             self.requestNotBefore = requestNotBefore
             self.now = now
@@ -65,10 +67,10 @@ public enum BannerLoadDecision {
 
     public static func decide(_ inputs: Inputs) -> Action {
         guard inputs.eligible else {
-            return inputs.load != .none || !inputs.noFills.isEmpty ? .discard : .hide
+            return inputs.load != .none || !inputs.noFillWidths.isEmpty ? .discard : .hide
         }
         guard let strip = inputs.reserved, inputs.slotMatches, inputs.wanted, !inputs.covered,
-              !inputs.noFills.contains(strip) else { return .hide }
+              !inputs.noFillWidths.contains(strip.width) else { return .hide }
         switch inputs.load {
         case .loaded(strip): return .show(strip)
         case .loading(strip): return .hide
@@ -78,8 +80,8 @@ public enum BannerLoadDecision {
         }
     }
 
-    /// The banner wants the window's `slot`: while `wanted`, any but a strip whose load got no fill.
-    public static func wantsStrip(wanted: Bool, slot: Strip?, noFills: Set<Strip>) -> Bool {
-        wanted && (slot.map { !noFills.contains($0) } ?? true)
+    /// The banner wants the window's `slot`: while `wanted`, any but a strip whose width got no fill.
+    public static func wantsStrip(wanted: Bool, slot: Strip?, noFillWidths: Set<Int>) -> Bool {
+        wanted && (slot.map { !noFillWidths.contains($0.width) } ?? true)
     }
 }

@@ -2,6 +2,8 @@
 # IN-11 (#2960) UI tests with real touches (ios/TodayWeatherUITests/PlacesUITests.swift) on a tw* simulator the caller holds:
 #   run-places-ui.sh fixture <out-dir> <tw* simulator udid>      completion criterion 3: a drag across the chart scrolls
 #                                                                 only the chart (local fixture server, no Places key)
+#   run-places-ui.sh bottom <out-dir> <tw* simulator udid>       #3261 BA-12: Saved Places' last row above the rounded menu
+#                                                                 opens its place from a coordinate tap (local fixture server)
 #   run-places-ui.sh production <out-dir> <tw* simulator udid>   completion criterion 2: 부산 and London searched with the
 #                                                                 Places SDK, added, swiped between, London deleted
 #                                                                 (read-only weather and geocode GETs to the legacy server)
@@ -23,8 +25,9 @@ BUNDLE=net.wizardfactory.todayweather
 PORT=18461
 case "$MODE" in
   fixture) TEST=testDraggingAChartScrollsOnlyTheChart ;;
+  bottom) TEST=testTheLastSavedPlaceOpensFromATapAboveTheMenu ;;
   production) TEST=testSearchAddSwipeAndDeleteAgainstProduction ;;
-  *) echo "mode: fixture or production" >&2; exit 2 ;;
+  *) echo "mode: fixture, bottom or production" >&2; exit 2 ;;
 esac
 HERE=$(cd "$(dirname "$0")" && pwd)
 IOS=$(cd "$HERE/../.." && pwd)
@@ -43,7 +46,7 @@ redact() { sed -e "s#$HOST#<server>#g" -e "s#$KEY#<places-key>#g"; }
 TCC="$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data/Library/TCC/TCC.db"
 
 SERVER_PID=
-if [ "$MODE" = fixture ]; then
+if [ "$MODE" != production ]; then
   python3 "$HERE/fixture_server.py" "$PORT" "$OUT/fixture-requests.json" &
   SERVER_PID=$!
   SETTINGS="TW_SERVER_URL=http://127.0.0.1:$PORT TW_PLACES_API_KEY_IOS= TW_WEATHER_PHOTOS_URL= TW_MAIL_TO="
@@ -64,7 +67,7 @@ xcodebuild -project "$IOS/TodayWeather.xcodeproj" -scheme TodayWeatherUITests -d
 redact < "$OUT/$MODE-build.raw.log" > "$OUT/$MODE-build.log"
 rm -f "$OUT/$MODE-build.raw.log"
 APP="$IOS/build/DerivedData/Build/Products/Debug-iphonesimulator/TodayWeather.app"
-if [ "$MODE" = fixture ]; then
+if [ "$MODE" != production ]; then
   /usr/libexec/PlistBuddy -c "Print :TWServerURL" "$APP/Info.plist" | grep -q "^http://127.0.0.1:$PORT$" || { echo "the fixture build does not use the local server" >&2; exit 1; }
 fi
 [ ! -e "$APP/GoogleService-Info.plist" ] || { echo "the build holds a Firebase configuration: no push may be possible here" >&2; exit 1; }
@@ -109,7 +112,7 @@ keep = set()
 for test in manifest:
     for a in test.get("attachments", []):
         name, file = a.get("suggestedHumanReadableName", ""), a.get("exportedFileName", "")
-        if name.startswith("selected-") or file.endswith(".png") or name.split("_")[0] in ("before-drag", "after-drag", "pull-refresh-hourly", "after-header-swipe", "busan-hourly",
+        if name.startswith(("selected-", "bottom-")) or file.endswith(".png") or name.split("_")[0] in ("before-drag", "after-drag", "pull-refresh-hourly", "after-header-swipe", "busan-hourly",
                                                             "london-hourly", "swiped-to-busan", "places-list", "after-delete"):
             target = name.split("_")[0] + ".png"
             os.replace(os.path.join(d, file), os.path.join(d, target))
@@ -124,7 +127,7 @@ if ! grep -q "Test Case .*$TEST.* passed" "$OUT/$MODE-xcodebuild.log"; then
   echo "the $MODE UI test did not pass (or was skipped)" >&2
   [ "$STATUS" -ne 0 ] || STATUS=1
 fi
-if [ "$MODE" = fixture ]; then
+if [ "$MODE" != production ]; then
   python3 - "$OUT/fixture-requests.json" <<'PY'
 import json, sys
 requests = json.load(open(sys.argv[1]))

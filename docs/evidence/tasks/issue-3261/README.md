@@ -1,6 +1,6 @@
 # Issue #3261 captures: iOS rounded menu and banner strip
 
-Captured on 2026-12-01 from branch `feat/3261-ios-bottom-layout` (head `8efa42ea9`). The later commits change nothing these images show: `ca264d497` adds accessibility actions and test seams, and the review round-1 fixes (`c6f6dada9` and later) change when the strip is reported, reserved and released (pointer scrolls, another screen's keyboard, owner changes, app covers, a new adaptive height) and keep the banner hidden during a Saved Places search also after the keyboard closes. The captured states lay out the same, so the images were not recaptured.
+Captured on 2026-12-01 from branch `feat/3261-ios-bottom-layout` (head `8efa42ea9`). The later commits change nothing these images show: `ca264d497` adds accessibility actions and test seams, and the review round-1 fixes (`c6f6dada9` and later) change when the strip is reported, reserved and released (pointer scrolls, another screen's keyboard, owner changes, app covers, a new adaptive height), and the round-2 fixes keep the no-fill history by width. The captured states lay out the same, so the images were not recaptured.
 
 Source: the app-hosted `BottomAreaCaptureTests`. It runs the app's real UMP flow and the Google Mobile Ads SDK with Google's iOS adaptive banner demo unit. The test fixes the Remote Config values: banner on, native cards and the interstitial off. No Firebase console values were changed. Pages show the offline Seoul, Busan and London fixtures.
 

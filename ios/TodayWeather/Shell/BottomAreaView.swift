@@ -156,7 +156,7 @@ struct ShellWindowProbe: UIViewRepresentable {
         /// The keyboard's end frame, in its screen's coordinates, as its height above this window's bottom edge where
         /// it overlaps the window; 0 when hidden or when it does not reach into the window. A notification of another
         /// screen's keyboard changes nothing.
-        private func keyboardMoved(to end: CGRect?, source: Source) {
+        func keyboardMoved(to end: CGRect?, source: Source) {
             guard let window, let screen = screen(of: source) else { return }
             guard let end, !end.isEmpty else { return keyboard(0) }
             let overlap = window.convert(end, from: screen.coordinateSpace).intersection(window.bounds)

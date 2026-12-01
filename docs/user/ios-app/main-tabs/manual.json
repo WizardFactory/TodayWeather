@@ -56,7 +56,7 @@
       "instruction": "On 즐겨찾기, tap the search field and type a place name.",
       "screenshot": "search-keyboard.png",
       "caption": "Saved Places search with the keyboard open, on an iPhone SE simulator.",
-      "expected": "The banner hides while you search, also once the keyboard has closed, and returns when you tap 취소."
+      "expected": "The banner hides while the keyboard is open and returns after you close it."
     },
     {
       "title": "Landscape and large text",
