@@ -46,7 +46,7 @@ class ShellBanner(
     val wanted: Boolean,
     val shown: Boolean,
     val heightDp: (Int) -> Int,
-    val place: (slotWidthDp: Int?, reservedWidthDp: Int?, covered: Boolean) -> Unit,
+    val place: (slot: Strip?, reserved: Strip?, covered: Boolean) -> Unit,
     val content: @Composable () -> Unit,
 )
 

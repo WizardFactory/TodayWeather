@@ -11,6 +11,7 @@ import net.wizardfactory.todayweather.analytics.RemoteBannerConfig
 import net.wizardfactory.todayweather.core.domain.ads.BannerGate
 import net.wizardfactory.todayweather.core.domain.ads.BannerInputs
 import net.wizardfactory.todayweather.core.domain.shell.BannerDecision
+import net.wizardfactory.todayweather.core.domain.shell.Strip
 
 /** One banner of the current activity (the AdMob plugin's banner view). */
 interface BannerAdapter {
@@ -70,8 +71,8 @@ class TwAds(
     /** Hidden for a full-screen App Open ad until the next interaction ([holdForFullScreen]). */
     private var held = false
     /** The strip width the layout can host (BA-7; null: omitted), the reserved strip's width and whether something covers it. */
-    private var slotWidth: Int? = null
-    private var reservedWidth: Int? = null
+    private var slot: Strip? = null
+    private var reserved: Strip? = null
     private var covered = false
     private val shownFlow = MutableStateFlow(false)
     private val wantedFlow = MutableStateFlow(false)
@@ -105,14 +106,15 @@ class TwAds(
     }
 
     /**
-     * The shell's floating stack now: [slotWidthDp] is the strip width the layout can host (null: the banner is omitted,
-     * BA-7), [reservedWidthDp] the width of the strip it has reserved (null: none) and [covered] whether a keyboard, a
-     * dialog, the menu or a page's editing hides the banner (BA-6).
+     * The shell's floating stack now: [slot] is the strip the layout can host (its width and the adaptive height for it;
+     * null: the banner is omitted, BA-7), [reserved] the strip it has reserved and laid out on screen with the pages'
+     * padding (null: none; a request waits for it, BA-3, CODEX-3271-2) and [covered] whether a keyboard, a dialog, a
+     * sheet, the menu or a page's editing hides the banner (BA-6).
      */
-    fun place(slotWidthDp: Int?, reservedWidthDp: Int?, covered: Boolean) {
-        if (slotWidth == slotWidthDp && reservedWidth == reservedWidthDp && this.covered == covered) return
-        slotWidth = slotWidthDp
-        reservedWidth = reservedWidthDp
+    fun place(slot: Strip?, reserved: Strip?, covered: Boolean) {
+        if (this.slot == slot && this.reserved == reserved && this.covered == covered) return
+        this.slot = slot
+        this.reserved = reserved
         this.covered = covered
         evaluate()
     }
@@ -127,8 +129,8 @@ class TwAds(
         adapterHolds = false
         load = BannerDecision.Load.None
         noFillWidths.clear()
-        slotWidth = null
-        reservedWidth = null
+        slot = null
+        reserved = null
         covered = false
         evaluate()
     }
@@ -186,10 +188,10 @@ class TwAds(
             track("ad_policy_exposure", mapOf("delay_seconds" to config.policy.value.policy.delaySeconds))
         }
         val wanted = gate(loaded = true)?.show == true && !held
-        wantedFlow.value = BannerDecision.wantsStrip(eligible() && wanted, slotWidth, noFillWidths)
+        wantedFlow.value = BannerDecision.wantsStrip(eligible() && wanted, slot, noFillWidths)
         val action = BannerDecision.decide(BannerDecision.Inputs(
-            reservedWidthDp = reservedWidth,
-            slotMatches = reservedWidth != null && reservedWidth == slotWidth,
+            reserved = reserved,
+            slotMatches = reserved != null && reserved == slot,
             eligible = eligible(),
             wanted = wanted,
             covered = covered,
@@ -221,32 +223,35 @@ class TwAds(
                 load = BannerDecision.Load.None
                 noFillWidths.clear()
             }
-            is BannerDecision.Action.Request -> request(action.widthDp, now)
+            is BannerDecision.Action.Request -> request(action.strip, now)
         }
     }
 
-    /** Hides the shown banner, then `createBannerView` at [width]; the adapter's answer comes back as an input. */
-    private fun request(width: Int, now: Long) {
+    /**
+     * Hides the shown banner, then `createBannerView` at [strip]'s width (the SDK sizes it, at the height the strip was
+     * reserved at); the adapter's answer comes back as an input.
+     */
+    private fun request(strip: Strip, now: Long) {
         val banner = adapter ?: return
         // Before the call: an answer inside it decides the visibility (CODEX-3266-21).
         if (showAds == true) setShown(false)
         val run = ++revision
         release()
-        load = BannerDecision.Load.Loading(width)
+        load = BannerDecision.Load.Loading(strip)
         adapterHolds = true
         lastRequestAt = now
         banner.create(
-            width,
+            strip.widthDp,
             onLoaded = {
                 if (run == revision) {
-                    load = BannerDecision.Load.Loaded(width)
+                    load = BannerDecision.Load.Loaded(strip)
                     evaluate()
                 }
             },
             onFailed = {
                 if (run == revision) {
                     load = BannerDecision.Load.None
-                    noFillWidths += width
+                    noFillWidths += strip.widthDp
                     evaluate()
                 }
             },

@@ -78,6 +78,16 @@ class BottomAreaWalk(
 ) {
     enum class Case { LOADED, LATE_FILL, NO_FILL, NONE }
 
+    /** What the corpus fixtures end with (CODEX-3271-8): each page's last block, the block of its last action, the last station. */
+    private companion object {
+        const val HOURLY_LAST_BLOCK = 4
+        const val HOURLY_ACTION_BLOCK = 4
+        const val DAILY_LAST_BLOCK = 3
+        const val DAILY_ACTION_BLOCK = 2
+        const val AIR_LAST_BLOCK = 6
+        const val LAST_STATION = 2
+    }
+
     private val seoul = Place(false, false, "서울", "대한민국 서울특별시", "KR", Location(37.567, 126.978))
     private val busan = Place(false, false, "부산광역시", "대한민국 부산광역시", "KR", Location(35.18, 129.08))
     private val london = Place(false, false, "London", "London, UK", "GB", Location(51.51, -0.13))
@@ -242,7 +252,21 @@ class BottomAreaWalk(
             return node
         }
 
-        fun lastBlock(tag: (Int) -> String) = (12 downTo 0).map(tag).first { rule.onAllNodesWithTag(it).fetchSemanticsNodes().isNotEmpty() }
+        /**
+         * The page's last block, which must be the fixture's [expected] one (CODEX-3271-8): a removed last card then fails
+         * here instead of the card before it passing as the last.
+         */
+        fun lastBlock(tag: (Int) -> String, expected: Int, where: String): String {
+            val found = (12 downTo 0).map(tag).first { rule.onAllNodesWithTag(it).fetchSemanticsNodes().isNotEmpty() }
+            if (found != tag(expected)) problems += "$name $where: the last block is $found, not the fixture's ${tag(expected)}"
+            return found
+        }
+        /** The node carries [tag] or has an ancestor with it (CODEX-3271-8: the expected last action, before its tap). */
+        fun within(node: SemanticsNode, tag: String, where: String) {
+            if (generateSequence(node) { it.parent }.none { it.config.getOrNull(SemanticsProperties.TestTag) == tag }) {
+                problems += "$name $where: the last action ${describe(node)} is not in $tag"
+            }
+        }
         fun tapNode(node: SemanticsNode) {
             val clicks = banner?.clicks ?: 0
             rule.onNode(SemanticsMatcher("node ${node.id}") { it.id == node.id }).performClick()
@@ -253,8 +277,8 @@ class BottomAreaWalk(
         // Hourly (Seoul, KMA): scrolled to the end, its lowest action is the air forecast's source row; its popup opens.
         rule.onNodeWithTag(ShellTags.tab(Tab.HOURLY)).performClick()
         rule.waitForIdle()
-        check("seoul-forecast", rule.onNodeWithTag(lastBlock(ForecastTags::block)), ForecastTags.PAGE)
-        val hourlyAction = lastAction(ForecastTags.PAGE, "forecast")
+        check("seoul-forecast", rule.onNodeWithTag(lastBlock(ForecastTags::block, HOURLY_LAST_BLOCK, "forecast")), ForecastTags.PAGE)
+        val hourlyAction = lastAction(ForecastTags.PAGE, "forecast")?.also { within(it, ForecastTags.block(HOURLY_ACTION_BLOCK), "forecast") }
         if (hourlyAction != null) {
             tapNode(hourlyAction)
             if (!shows(PopupTags.POPUP)) problems += "$name forecast: ${describe(hourlyAction)} did not open the source popup"
@@ -269,8 +293,8 @@ class BottomAreaWalk(
         // Daily: the last card (the day details) shows whole; the lowest action, the daily air table, opens Air (`goAirInfoPage`).
         rule.onNodeWithTag(ShellTags.tab(Tab.DAILY)).performClick()
         rule.waitForIdle()
-        check("seoul-dailyforecast", rule.onNodeWithTag(lastBlock(ForecastTags::block)), ForecastTags.PAGE)
-        val dailyAction = lastAction(ForecastTags.PAGE, "dailyforecast")
+        check("seoul-dailyforecast", rule.onNodeWithTag(lastBlock(ForecastTags::block, DAILY_LAST_BLOCK, "dailyforecast")), ForecastTags.PAGE)
+        val dailyAction = lastAction(ForecastTags.PAGE, "dailyforecast")?.also { within(it, ForecastTags.block(DAILY_ACTION_BLOCK), "dailyforecast") }
         if (dailyAction != null) {
             tapNode(dailyAction)
             if (!selected(Tab.AIR)) problems += "$name dailyforecast: ${describe(dailyAction)} did not open Air"
@@ -281,9 +305,9 @@ class BottomAreaWalk(
             rule.onNodeWithTag(ShellTags.tab(Tab.AIR)).performClick()
             rule.waitForIdle()
         }
-        val lastCard = rule.onNodeWithTag(lastBlock(AirTags::block))
+        val lastCard = rule.onNodeWithTag(lastBlock(AirTags::block, AIR_LAST_BLOCK, "air"))
         check("air", lastCard, AirTags.PAGE)
-        val station = lastAction(AirTags.PAGE, "air", unselected = true)
+        val station = lastAction(AirTags.PAGE, "air", unselected = true)?.also { within(it, AirTags.station(LAST_STATION), "air") }
         if (station != null) {
             tapNode(station)
             val now = rule.onNode(SemanticsMatcher("node ${station.id}") { it.id == station.id }).fetchSemanticsNode()

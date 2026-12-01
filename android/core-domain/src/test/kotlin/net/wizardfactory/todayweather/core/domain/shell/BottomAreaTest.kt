@@ -46,6 +46,25 @@ class BottomAreaTest {
         assertEquals(599, BottomArea.stripWidthDp(WindowSize(631f, 800f, 24f, 48f, 0f)))
     }
 
+    /**
+     * CODEX-3271-5: a window too narrow for four 48 dp targets with 16 dp margins narrows the margins, for the menu and
+     * the banner alike: 220 dp leaves 7 dp margins and a 206 dp menu, and the banner is requested at 206 dp.
+     */
+    @Test
+    fun BA_2_aNarrowWindowNarrowsTheMarginsForTheMenuAndTheBannerAlike() {
+        val narrow = WindowSize(220f, 800f, 24f, 48f, 0f)
+        assertEquals(7f, BottomArea.menuMarginDp(narrow))
+        assertEquals(206f, BottomArea.menuWidthDp(narrow))
+        assertEquals(206, BottomArea.stripWidthDp(narrow))
+        // Narrower than the least menu: no margins, the menu and the banner take the whole width.
+        assertEquals(0f, BottomArea.menuMarginDp(narrow.copy(widthDp = 200f)))
+        assertEquals(200, BottomArea.stripWidthDp(narrow.copy(widthDp = 200f)))
+        // Wide enough: 16 dp, and the 600 dp cap.
+        assertEquals(16f, BottomArea.menuMarginDp(phone))
+        assertEquals(600f, BottomArea.menuWidthDp(narrow.copy(widthDp = 1024f)))
+        assertEquals(600, BottomArea.stripWidthDp(narrow.copy(widthDp = 633f)))
+    }
+
     @Test
     fun BA_2_theGuardRunsFromTheBannersTopToTheMenusSurface() {
         assertEquals(51f + 8f, BottomArea.guardDp(51))
@@ -110,7 +129,7 @@ class BottomAreaTest {
     @Test
     fun BA_7_noMeasuredMenuOrNoWidthMeansNoStrip() {
         assertEquals(StripPlan(null, null), BottomArea.plan(phone, 0f, adaptive, wanted = true, hidden = false))
-        assertEquals(StripPlan(null, null), BottomArea.plan(phone.copy(widthDp = 32f), menuDefault, adaptive, wanted = true, hidden = false))
+        assertEquals(StripPlan(null, null), BottomArea.plan(phone.copy(widthDp = 0f), menuDefault, adaptive, wanted = true, hidden = false))
     }
 
     @Test

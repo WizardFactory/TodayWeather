@@ -103,6 +103,8 @@ import androidx.compose.ui.unit.offset
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
 import net.wizardfactory.todayweather.core.domain.shell.BottomArea
 import net.wizardfactory.todayweather.core.domain.shell.Strip
 import net.wizardfactory.todayweather.core.domain.shell.StripPlan
@@ -271,6 +273,7 @@ fun TodayWeatherShell(
     val imeVisible = rememberKeyboardOpen()
     val imeDp = maxOf(WindowInsets.ime.getBottom(density), windowKeyboard).dp()
     val strip = reservation.reserved
+    val report = remember(reservation) { StripReport(reservation) }
     val latestBanner by rememberUpdatedState(banner)
     DisposableEffect(reservation) { onDispose { latestBanner?.place?.invoke(null, null, false) } }
 
@@ -285,16 +288,26 @@ fun TodayWeatherShell(
         // BA-6: what hides the banner; the user's action (a tap, the keyboard's field) comes first, so the strip goes at its lift.
         val hidden = imeVisible || navigation.menuOpen || exitAsked || covers.any || tab.hidesBanner
         val stripWidth = BottomArea.stripWidthDp(window)
-        val bannerHeight = remember(stripWidth, banner != null) { if (banner != null && stripWidth > 0) banner.heightDp(stripWidth) else 0 }
+        // The Ads SDK sizes the anchored adaptive banner from the width and the window's or display's height: a new height
+        // at the same width asks again (CODEX-3271-3).
+        val configuration = LocalConfiguration.current
+        val bannerHeight = remember(stripWidth, banner != null, windowPx.height, configuration.screenHeightDp, configuration.orientation) {
+            if (banner != null && stripWidth > 0) banner.heightDp(stripWidth) else 0
+        }
         val menuBlock = menuBlockPx.dp()
         val plan = if (banner == null) StripPlan(null, null)
         else BottomArea.plan(window, menuBlock, { bannerHeight }, wanted = banner.wanted, hidden = hidden)
         // Nothing is planned before the window and the menu are measured: a restored strip stays until then.
         val measured = windowPx != IntSize.Zero && menuBlockPx > 0
         SideEffect {
+            report.banner = banner
+            report.slot = plan.slot
+            report.hidden = hidden
             if (measured) {
                 reservation.target(plan.target)
-                banner?.place?.invoke(plan.slot?.widthDp, reservation.reserved?.widthDp, hidden)
+                // The banner hears of a strip once it is laid out with the pages' padding (BannerStripBox), so a request
+                // waits for a strip on screen (BA-3, CODEX-3271-2); a release needs no layout and is heard at once.
+                report.send()
             }
         }
         // The stack over the page (BA-10): the menu block, the reserved strip (not the fill) and the inset. Every scrolling
@@ -304,7 +317,7 @@ fun TodayWeatherShell(
         val backdrop = rememberBackdrop()
         Column(Modifier.fillMaxSize()) {
             Spacer(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(ShellColors.statusBar))
-            Box(Modifier.fillMaxWidth().weight(1f).windowInsetsPadding(WindowInsets.sides).nestedScroll(backdrop.scrolls).nestedScroll(reservation.scrolls)) {
+            Box(Modifier.fillMaxWidth().weight(1f).windowInsetsPadding(WindowInsets.sides).backdropScrolls(backdrop).nestedScroll(reservation.scrolls)) {
                 // The page runs the whole height under the floating stack; with the keyboard up it ends at the keyboard's top
                 // (BA-11), and the stack stays where it is, under the keyboard.
                 Box(Modifier.fillMaxSize().padding(bottom = imeDp.dp).recordBackdrop(backdrop).testTag(ShellTags.page(selected))) {
@@ -332,7 +345,7 @@ fun TodayWeatherShell(
                 OverlayHost((if (strip != null) stack else window.bottomInsetDp).dp, colors.page, overlay)
                 // The banner floats directly above the menu, at the menu's width.
                 if (strip != null) {
-                    BannerStripBox(strip, banner, Modifier.align(Alignment.BottomCenter)
+                    BannerStripBox(strip, banner, report, Modifier.align(Alignment.BottomCenter)
                         .padding(bottom = (window.bottomInsetDp + menuBlock - BottomArea.MENU_PADDING_DP).coerceAtLeast(0f).dp))
                 }
             }
@@ -348,15 +361,40 @@ fun TodayWeatherShell(
 }
 
 /**
+ * What the shell tells the banner ([ShellBanner.place]): the strip the window can host, whether something hides it,
+ * and the reserved strip only once [BannerStripBox] has laid it out with the pages' padding ([laidOut]), so TwAds requests
+ * the banner into a strip that is on screen (BA-3, CODEX-3271-2, as iOS reports the strip its body lays out).
+ */
+private class StripReport(private val reservation: StripReservation) {
+    var banner: ShellBanner? = null
+    var slot: Strip? = null
+    var hidden = false
+    var laidOut: Strip? = null
+
+    fun send() {
+        banner?.place?.invoke(slot, laidOut?.takeIf { it == reservation.reserved }, hidden)
+    }
+}
+
+/**
  * The reserved strip (BA-2, BA-3): from the banner's top down to the menu's surface, the window's width, with a box of
  * the banner's size at its top, centered at the menu's width. The banner is opaque; the rest of the strip (the margins
- * beside the ad and the gap below it) shows the page scrolled under it and takes the touches there itself, doing nothing
- * with them, so a tap that misses the ad or a tab never reaches the row behind. Inert while the banner loads or fails.
+ * beside the ad and the gap below it) shows the page scrolled under it. A guard behind the ad, a sibling and not its
+ * parent, takes the touches there and does nothing with them, so a tap that misses the ad or a tab never reaches the
+ * row behind, while the ad's own gestures, a finger that moves a little included, reach only the ad (CODEX-3271-1).
+ * Inert while the banner loads or fails. Once laid out, it is reported to the banner ([report]).
  */
 @Composable
-private fun BannerStripBox(strip: Strip, banner: ShellBanner?, modifier: Modifier) {
-    Box(modifier.fillMaxWidth().height(BottomArea.guardDp(strip.heightDp).dp).testTag(ShellTags.BANNER_STRIP).swallowTouches(),
-        contentAlignment = Alignment.TopCenter) {
+private fun BannerStripBox(strip: Strip, banner: ShellBanner?, report: StripReport, modifier: Modifier) {
+    DisposableEffect(report) { onDispose { report.laidOut = null } }
+    Box(modifier.fillMaxWidth().height(BottomArea.guardDp(strip.heightDp).dp).testTag(ShellTags.BANNER_STRIP)
+        .onGloballyPositioned {
+            if (report.laidOut != strip) {
+                report.laidOut = strip
+                report.send()
+            }
+        }, contentAlignment = Alignment.TopCenter) {
+        Box(Modifier.matchParentSize().swallowTouches())
         Box(Modifier.size(strip.widthDp.dp, strip.heightDp.dp)) {
             if (banner?.shown == true) Box(Modifier.fillMaxSize().testTag(ShellTags.BANNER)) { banner.content() }
         }
@@ -517,10 +555,13 @@ private fun MenuBlock(selected: Tab, colors: ShellColors, backdrop: Backdrop?, m
     }
 }
 
-/** [BottomArea.MARGIN_DP] at each side, less where the window cannot fit the menu's four targets with them; centered. */
+/**
+ * [BottomArea.MARGIN_DP] at each side, less where the window cannot fit the menu's four targets with them; centered.
+ * The one computation the banner's width uses too ([BottomArea.menuMarginDp], CODEX-3271-5).
+ */
 private fun Modifier.menuMargins() = layout { measurable, constraints ->
-    val least = (TabTarget * 4 + MenuInset * 2 + TabSpacing * 3).roundToPx()
-    val margin = ((constraints.maxWidth - least) / 2).coerceIn(0, BottomArea.MARGIN_DP.dp.roundToPx())
+    val available = constraints.maxWidth.toDp().value
+    val margin = BottomArea.menuMarginDp(WindowSize(available, 0f, 0f, 0f, 0f)).dp.roundToPx()
     val placeable = measurable.measure(constraints.offset(horizontal = -2 * margin))
     layout(constraints.maxWidth, placeable.height) { placeable.place((constraints.maxWidth - placeable.width) / 2, 0) }
 }

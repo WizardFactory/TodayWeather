@@ -9,6 +9,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.performClick
 import java.io.File
 import kotlin.test.assertEquals
@@ -78,7 +79,7 @@ class ShareTest {
     private lateinit var repository: WeatherRepository
     private lateinit var memory: Memory
 
-    private fun show(places: List<Place>) {
+    private fun show(places: List<Place>, banner: net.wizardfactory.todayweather.ui.shell.TestBanner? = null) {
         memory = Memory(AppState(places = places, placeIndex = 0, units = UnitSettings.defaults("KR")))
         repository = WeatherRepository("https://server.test.invalid", null, HttpGet { _, _ -> seoulBody }, io = Dispatchers.Unconfined, compute = Dispatchers.Unconfined)
         val session = WeatherSession(repository, scope, memory, { listOf("ko-KR") }, { null })
@@ -90,13 +91,46 @@ class ShareTest {
             val context = LocalContext.current
             val share = WeatherShare(context, memory::current, { repository.weather.value }, session::openStartPopup)
             val host = WeatherTabHost(forecastTexts(context), PhotoLoader(context), { repository.cached(it) }, session::previous, session::next, {})
-            AppContent(state, entries, loading, retry, session, host, "test", onExit = {}, share = share::share)
+            AppContent(state, entries, loading, retry, session, host, "test", onExit = {}, share = share::share, banner = banner?.host())
         }
         session.reload(WeatherSession.Sender.INIT)
         rule.waitForIdle()
     }
 
     private fun shared(): Intent? = shadowOf(rule.activity).nextStartedActivity
+
+    private fun quiet() {
+        rule.mainClock.advanceTimeBy(net.wizardfactory.todayweather.ui.shell.StripReservation.QUIET_MS + 50)
+        rule.waitForIdle()
+    }
+
+    private fun bannerShows() = rule.onAllNodesWithTag(ShellTags.BANNER).fetchSemanticsNodes().isNotEmpty()
+
+    /**
+     * CODEX-3271-4 (BA-6): the system's share sheet covers the app; the banner hides at the tap and its strip is released,
+     * and once the app is back in front the other cover conditions decide again (none here: the banner returns).
+     */
+    @Test
+    fun theShareSheetHidesTheBannerUntilTheAppIsBack() {
+        val banner = net.wizardfactory.todayweather.ui.shell.TestBanner()
+        show(listOf(seoul), banner)
+        // The tap's retry dialog, if any, is not what this checks: no request fails here.
+        quiet()
+        assertTrue(bannerShows(), "the banner shows before the share")
+        rule.onNodeWithTag(WeatherTabTags.SHARE).performClick()
+        rule.waitForIdle()
+        assertEquals(Intent.ACTION_CHOOSER, shared()?.action)
+        assertTrue(!bannerShows(), "hidden at the tap")
+        assertTrue(banner.covered, "TwAds hears it as covered")
+        quiet()
+        assertNull(banner.reservedStrip, "the strip is released")
+        // The chooser closes: the activity is resumed again.
+        rule.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.STARTED)
+        rule.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+        rule.waitForIdle()
+        quiet()
+        assertTrue(bannerShows(), "back in front, nothing else covers it: the banner returns")
+    }
 
     @Test
     fun eachTabSharesTheSelectedPlacesMessage() {

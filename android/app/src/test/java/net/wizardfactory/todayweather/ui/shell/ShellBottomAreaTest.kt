@@ -49,6 +49,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import net.wizardfactory.todayweather.R
 import net.wizardfactory.todayweather.core.domain.shell.BottomArea
+import net.wizardfactory.todayweather.core.domain.shell.Strip
 import net.wizardfactory.todayweather.core.domain.shell.Tab
 import net.wizardfactory.todayweather.core.domain.shell.Theme
 import org.junit.Assert.assertEquals
@@ -87,11 +88,12 @@ class ShellBottomAreaTest {
     /** Taps on each row of the long page. */
     private val rowTaps = mutableListOf<Int>()
 
-    private fun show(banner: TestBanner?, theme: Theme = Theme.LIGHT, width: () -> Dp? = { null }, longPage: Boolean = false,
+    private fun show(banner: TestBanner?, theme: Theme = Theme.LIGHT, width: () -> Dp? = { null }, longPage: Boolean = false, height: () -> Dp? = { null },
                      over: () -> Boolean = { false }) {
         render = {
             val w = width()
-            Box(if (w != null) Modifier.width(w) else Modifier) {
+            val h = height()
+            Box((if (w != null) Modifier.width(w) else Modifier).then(if (h != null) Modifier.height(h) else Modifier)) {
                 TodayWeatherShell(ShellState(theme, "KR", Tab.HOURLY, "2.1.0"), onRefresh = {}, onMenuRow = {}, onExit = {}, banner = banner?.host(),
                     overlay = { if (over()) Box(Modifier.fillMaxSize().testTag(OVER)) }) {
                     if (!longPage) TabContent() else TabContent(page = {
@@ -189,6 +191,102 @@ class ShellBottomAreaTest {
         assertEquals(1, rowTaps.size)
         rule.onNodeWithTag(ShellTags.BANNER).performClick()
         assertEquals("the banner itself is tappable", 1, banner.clicks)
+    }
+
+    /**
+     * CODEX-3271-1: the ad is an Android View (the AdView). A tap whose finger moves a little (DOWN, a small MOVE, UP)
+     * runs the view's own click; the same gesture beside the ad or in the gap reaches nothing, neither a row nor the ad.
+     */
+    @Test
+    fun BA_2_aTapThatMovesALittleReachesTheAdViewAndNothingAroundIt() {
+        val banner = TestBanner(view = true)
+        show(banner, longPage = true)
+        fun wiggle(x: Dp, y: Dp) {
+            rule.onRoot().performTouchInput {
+                down(Offset(x.toPx(), y.toPx()))
+                moveBy(Offset(3f, 2f))
+                up()
+            }
+            rule.waitForIdle()
+        }
+        val ad = bounds(ShellTags.BANNER)
+        val menu = bounds(ShellTags.TAB_MENU)
+        wiggle((ad.left + ad.right) / 2, (ad.top + ad.bottom) / 2)
+        assertEquals("the ad's own click ran", 1, banner.clicks)
+        for ((x, y) in listOf(192.dp to (ad.bottom + menu.top) / 2, 8.dp to (ad.top + ad.bottom) / 2, root().right - 6.dp to (ad.top + ad.bottom) / 2)) {
+            wiggle(x, y)
+        }
+        assertEquals("nothing beside or below the ad reacted", 1, banner.clicks)
+        assertEquals(emptyList<Int>(), rowTaps)
+    }
+
+    /**
+     * CODEX-3271-2 (BA-3): the banner is requested (TwAds's `create`, here the synchronous [TestBanner.onReserved]) only
+     * once its strip is laid out on screen and the pages' padding includes it.
+     */
+    @Test
+    fun BA_3_theRequestSeesItsStripLaidOutAndThePaddingApplied() {
+        val banner = TestBanner(wanted = false)
+        show(banner, longPage = true)
+        val menuBlock = height(bounds(ShellTags.BOTTOM_MENU))
+        var stripAtRequest: Boolean? = null
+        var paddingAtRequest: Dp? = null
+        // At the request the test reads the composition's semantics as they are, without waiting for idle.
+        val owner = ((rule.activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as ViewGroup).getChildAt(0) as androidx.compose.ui.platform.ViewRootForTest).semanticsOwner
+        fun all(node: androidx.compose.ui.semantics.SemanticsNode): List<androidx.compose.ui.semantics.SemanticsNode> =
+            listOf(node) + node.children.flatMap(::all)
+        fun tagged(tag: String) = all(owner.unmergedRootSemanticsNode).filter { it.config.getOrNull(SemanticsProperties.TestTag) == tag }
+        banner.onReserved = {
+            val strip = tagged(ShellTags.BANNER_STRIP)
+            stripAtRequest = strip.isNotEmpty() && strip.first().size.height > 0
+            paddingAtRequest = tagged(ShellTags.STACK_PADDING).firstOrNull()?.let { with(rule.density) { it.size.height.toDp() } }
+        }
+        banner.wanted = true
+        rule.waitForIdle()
+        quiet()
+        assertEquals("a strip was reported", 384 - 32, banner.reserved)
+        assertEquals("the strip is on screen when the banner is requested", true, stripAtRequest)
+        near("and the pages' padding includes it", menuBlock + 50.dp, paddingAtRequest ?: 0.dp)
+    }
+
+    /**
+     * CODEX-3271-3: the window's height changes at the same width and the SDK's adaptive height with it: the strip, the
+     * BA-7 decision and what TwAds hears follow the new height.
+     */
+    @Test
+    fun BA_9_aNewWindowHeightAtTheSameWidthReservesTheNewAdaptiveHeight() {
+        val banner = TestBanner()
+        var height by mutableStateOf<Dp?>(null)
+        show(banner, longPage = true, height = { height })
+        assertEquals(Strip(384 - 32, 50), banner.reservedStrip)
+        banner.heightDp = 60
+        height = 700.dp
+        rule.waitForIdle()
+        quiet()
+        assertEquals("the strip at the new adaptive height", Strip(384 - 32, 60), banner.reservedStrip)
+        assertEquals(Strip(384 - 32, 60), banner.slotStrip)
+        near("the strip's area grew", (60 + 8).dp, height(bounds(ShellTags.BANNER_STRIP)))
+        // BA-7 with the new height: a window that keeps 360 dp with 50 but not with 120 omits the banner.
+        banner.heightDp = 300
+        height = 690.dp
+        rule.waitForIdle()
+        quiet()
+        assertNull("too tall for this window now (BA-7)", banner.slotStrip)
+        assertFalse(exists(ShellTags.BANNER_STRIP))
+    }
+
+    /** CODEX-3271-5: a 220 dp window narrows the margins to 7 dp; the banner has exactly the menu's 206 dp width. */
+    @Test
+    fun BA_2_aNarrowWindowGivesTheBannerTheMenusWidth() {
+        val banner = TestBanner()
+        show(banner, width = { 220.dp })
+        val menu = bounds(ShellTags.TAB_MENU)
+        val ad = bounds(ShellTags.BANNER)
+        near("7 dp margin", 7.dp, menu.left)
+        near("the menu is 206 dp", 206.dp, menu.right - menu.left)
+        assertEquals(206, banner.reserved)
+        near("the ad at the menu's left edge", menu.left, ad.left)
+        near("and its right edge", menu.right, ad.right)
     }
 
     @Test

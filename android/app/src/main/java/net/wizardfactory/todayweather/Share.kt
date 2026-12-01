@@ -27,15 +27,19 @@ class WeatherShare(
     private val weather: () -> Map<String, WeatherEntry>,
     private val onNoLocation: () -> Unit = {},
 ) {
-    fun share(view: WeatherView = WeatherView.HOURLY, pollutant: String? = null) {
-        val s = state() ?: return
+    /** Returns whether the system's chooser opened over the app (the banner hides under it, BA-6). */
+    fun share(view: WeatherView = WeatherView.HOURLY, pollutant: String? = null): Boolean {
+        val s = state() ?: return false
         val place = s.places.getOrNull(s.placeIndex)
-        if (place?.location == null) return onNoLocation()
+        if (place?.location == null) {
+            onNoLocation()
+            return false
+        }
         val record = cityRecord(place, weather()[WeatherRepository.key(place)])
         val texts = ShareMessage.Texts(context.getString(R.string.LOC_CURRENT), context.getString(R.string.LOC_HIGHEST),
             context.getString(R.string.LOC_LOWEST), context.getString(R.string.LOC_TODAYWEATHER))
-        val message = ShareMessage.build(record, texts, view, pollutant) ?: return
-        runCatching { context.startActivity(chooser(message)) }
+        val message = ShareMessage.build(record, texts, view, pollutant) ?: return false
+        return runCatching { context.startActivity(chooser(message)) }.isSuccess
     }
 
     companion object {

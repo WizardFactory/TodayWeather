@@ -45,12 +45,25 @@ object BottomArea {
      */
     const val GAP_DP = 8f
 
+    /** The narrowest menu: four 48 dp targets, 2 dp between them and the surface's 4 dp inset at each side (BA-8). */
+    const val MENU_LEAST_DP = 4 * 48f + 3 * 2f + 2 * 4f
+
     /**
-     * The strip's inner width, which the banner is requested at and its adaptive height and BA-7 use: the menu's width,
-     * the window without its side insets and both margins, up to [MENU_MAX_WIDTH_DP], whole dp rounded down.
+     * The margin at each side of the menu and the banner: [MARGIN_DP], less in a window too narrow for [MENU_LEAST_DP]
+     * with it (CODEX-3271-5), never below 0.
      */
-    fun stripWidthDp(window: WindowSize): Int =
-        max(0, floor(min(MENU_MAX_WIDTH_DP, window.widthDp - window.sideInsetsDp - 2 * MARGIN_DP)).toInt())
+    fun menuMarginDp(window: WindowSize): Float =
+        ((window.widthDp - window.sideInsetsDp - MENU_LEAST_DP) / 2).coerceIn(0f, MARGIN_DP)
+
+    /** The menu's width: the window without its side insets and both margins, up to [MENU_MAX_WIDTH_DP]. */
+    fun menuWidthDp(window: WindowSize): Float =
+        max(0f, min(MENU_MAX_WIDTH_DP, window.widthDp - window.sideInsetsDp - 2 * menuMarginDp(window)))
+
+    /**
+     * The strip's inner width, which the banner is requested at and its adaptive height and BA-7 use: the menu's width
+     * ([menuWidthDp], the one computation for both), whole dp rounded down.
+     */
+    fun stripWidthDp(window: WindowSize): Int = floor(menuWidthDp(window)).toInt()
 
     /** What a reserved strip adds to the stack above the menu block: the rest of the gap (none) and the banner. */
     fun stripDp(bannerHeightDp: Int): Float = GAP_DP - MENU_PADDING_DP + bannerHeightDp

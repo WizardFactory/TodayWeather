@@ -11,6 +11,7 @@ import kotlinx.coroutines.test.runTest
 import net.wizardfactory.todayweather.analytics.RemoteBannerConfig
 import net.wizardfactory.todayweather.analytics.RemoteConfigSource
 import net.wizardfactory.todayweather.core.domain.ads.BannerPolicy
+import net.wizardfactory.todayweather.core.domain.shell.Strip
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -68,8 +69,38 @@ class TwAdsTest {
         fun fail() = created.last().second()
     }
 
-    /** The shell reserved the strip of [width] for the banner (BA-3), with nothing covering it. */
-    private fun TwAds.reserve(width: Int = WIDTH) = place(width, width, covered = false)
+    /** The shell reserved and laid out the strip of [width] for the banner (BA-3), with nothing covering it. */
+    private fun TwAds.reserve(width: Int = WIDTH, height: Int = HEIGHT) = place(Strip(width, height), Strip(width, height), covered = false)
+
+    /** [TwAds.place] with strips of [HEIGHT] at the widths given. */
+    private fun TwAds.place(slot: Int?, reserved: Int?, covered: Boolean) =
+        place(slot?.let { Strip(it, HEIGHT) }, reserved?.let { Strip(it, HEIGHT) }, covered)
+
+    /**
+     * CODEX-3271-3: the window's height changed at the same width, so the SDK's adaptive height did: the strip of the new
+     * height requests a new banner (the old one does not show in it), and a width that got no fill is not requested at
+     * its new height (no-fills are kept by width, CODEX-3269-12 on iOS).
+     */
+    @Test
+    fun BA_9_aNewHeightAtTheSameWidthRequestsANewBannerAndANoFillStaysByWidth() = runTest {
+        val ads = ads()
+        val banner = Banner()
+        ads.attach(banner)
+        ads.reserve()
+        ads.onSdkReady()
+        banner.load()
+        assertTrue(ads.shown.value)
+        advanceTimeBy(10_000)
+        ads.reserve(WIDTH, HEIGHT + 10)
+        assertFalse(ads.shown.value, "the banner of the old height does not show in the taller strip")
+        assertEquals(listOf(WIDTH, WIDTH), banner.widths, "a new banner is requested for the new height")
+        banner.fail()
+        assertFalse(ads.wanted.value)
+        advanceTimeBy(10_000)
+        ads.reserve(WIDTH, HEIGHT + 20)
+        assertEquals(2, banner.created.size, "the width that got no fill is not requested at another height")
+        assertFalse(ads.wanted.value)
+    }
 
     private val events = mutableListOf<String>()
     private val track: (String, Map<String, Any?>) -> Boolean = { name, params ->
@@ -765,5 +796,6 @@ class TwAdsTest {
 
     private companion object {
         const val WIDTH = 328
+        const val HEIGHT = 51
     }
 }

@@ -209,10 +209,33 @@ class ShellTest {
     fun theNavigationBarFollowsTheDarkTheme() {
         val window = rule.activity.window
         val controller = WindowCompat.getInsetsController(window, window.decorView)
-        rule.runOnUiThread { rule.activity.enableShellSystemBars(darkPage = true) }
+        rule.runOnUiThread { rule.activity.enableShellSystemBars { true } }
         assertFalse("light buttons over the dark page", controller.isAppearanceLightNavigationBars)
-        rule.runOnUiThread { rule.activity.enableShellSystemBars(darkPage = false) }
+        rule.runOnUiThread { rule.activity.enableShellSystemBars { false } }
         assertTrue("the light system appearance again", controller.isAppearanceLightNavigationBars)
+    }
+
+    /**
+     * CODEX-3271-6: the activity starts with the system's style (onCreate) and the dark theme switches to the dark one; a
+     * configuration change that does not recreate the activity (a window resize) keeps the dark style. AndroidX applies the
+     * first call's styles again on every configuration change.
+     */
+    @Test
+    fun theDarkNavigationStyleSurvivesAConfigurationChange() {
+        var dark = false
+        val window = rule.activity.window
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        rule.runOnUiThread {
+            // As MainActivity: the style reads the theme; onCreate applies it before the theme is known, the theme applies it again.
+            rule.activity.enableShellSystemBars { dark }
+            dark = true
+            rule.activity.enableShellSystemBars { dark }
+        }
+        assertFalse(controller.isAppearanceLightNavigationBars)
+        rule.runOnUiThread {
+            window.decorView.dispatchConfigurationChanged(android.content.res.Configuration(rule.activity.resources.configuration))
+        }
+        assertFalse("still the dark style after the configuration change", controller.isAppearanceLightNavigationBars)
     }
 
     /** The Cordova status bar (config.xml `StatusBarBackgroundColor` #111111): drawn edge to edge, light icons, the shell's #111111 behind them. */

@@ -13,6 +13,7 @@ import net.wizardfactory.todayweather.analytics.AppOpenRemoteConfig
 import net.wizardfactory.todayweather.analytics.RemoteBannerConfig
 import net.wizardfactory.todayweather.analytics.RemoteConfigSource
 import net.wizardfactory.todayweather.core.domain.ads.AllowanceDay
+import net.wizardfactory.todayweather.core.domain.shell.Strip
 import net.wizardfactory.todayweather.core.domain.ads.DailyAllowance
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -236,7 +237,7 @@ class AppOpenServiceTest {
         val twAds = TwAds(backgroundScope, config, { _, _ -> true }) { testScheduler.currentTime }
         twAds.attach(banner)
         // The shell's reserved strip directly above the menu (#3259, #3270).
-        twAds.place(328, 328, covered = false)
+        twAds.place(Strip(328, 51), Strip(328, 51), covered = false)
         runCurrent()
         twAds.onSdkReady()
         owner.service.sdkReady()

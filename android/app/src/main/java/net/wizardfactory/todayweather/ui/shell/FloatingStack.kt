@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
@@ -86,17 +87,22 @@ class Backdrop internal constructor(internal val layer: GraphicsLayer) {
     }
 }
 
+/** The page's backdrop for the menu's blur; null where there is no blur (before API 31): nothing is recorded or watched (CODEX-3271-9). */
 @Composable
-internal fun rememberBackdrop(): Backdrop {
+internal fun rememberBackdrop(): Backdrop? {
+    if (!blurs) return null
     val layer = rememberGraphicsLayer()
     return remember(layer) { Backdrop(layer) }
 }
 
-/** Draws the element as before and records it for the menu's blur. */
-internal fun Modifier.recordBackdrop(backdrop: Backdrop) = onPlaced { backdrop.origin = it.positionInRoot() }.drawWithContent {
+/** Draws the element as before and records it for the menu's blur ([backdrop] null: as before only). */
+internal fun Modifier.recordBackdrop(backdrop: Backdrop?): Modifier = if (backdrop == null) this else onPlaced { backdrop.origin = it.positionInRoot() }.drawWithContent {
     backdrop.layer.record { this@drawWithContent.drawContent() }
     drawLayer(backdrop.layer)
 }
+
+/** Redraws the blur at every scroll of the page ([backdrop] null: nothing to redraw). */
+internal fun Modifier.backdropScrolls(backdrop: Backdrop?): Modifier = if (backdrop == null) this else nestedScroll(backdrop.scrolls)
 
 /** Blur of the page behind the menu (API 31 and later). */
 private val BlurRadius = 24.dp

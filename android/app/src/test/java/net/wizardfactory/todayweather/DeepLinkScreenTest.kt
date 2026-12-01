@@ -131,7 +131,7 @@ abstract class DeepLinkScreens {
                     { listOf("ko-KR") }), NoLocation, s, removeAlarms = {}, openPlace = opener::show)
             }
             AppContent(LinkPreview.overlay(saved!!, unsaved), entries, loading, retry, session, host, "test", onExit = {}, places = places,
-                link = link, onLinkHandled = opener::handled, preview = shown != null, onAddPreview = { preview.add() }, share = { view, pollutant -> shared += view to pollutant })
+                link = link, onLinkHandled = opener::handled, preview = shown != null, onAddPreview = { preview.add() }, share = { view, pollutant -> shared += view to pollutant; true })
         }
         session.reload(WeatherSession.Sender.INIT)
         rule.waitForIdle()
