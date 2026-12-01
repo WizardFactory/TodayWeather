@@ -1,20 +1,20 @@
 {
   "title": "TodayWeather for iOS · Main tabs",
-  "scenario": "On the iPhone 16 simulator (iOS 26.5; the keyboard step on an iPhone SE simulator), with Seoul, Busan and London saved, Korean controls and default text size. The four tabs sit in a rounded menu at the bottom; the selected tab is filled with the theme's accent color. When the operator turns the banner on, a test advertisement appears in its own strip below the menu, separated by a gap. Captures use Google's test banner and offline weather fixtures.",
+  "scenario": "On the iPhone 16 simulator (iOS 26.5; the keyboard step on an iPhone SE simulator), with Seoul, Busan and London saved, Korean controls and default text size. The four tabs sit in a translucent rounded menu that floats at the bottom of the screen; the page scrolls under it and shows through it. The selected tab has a soft filled pill. When the operator turns the banner on, a test advertisement floats directly above the menu, at the menu's width and separated from it by a small gap. Captures are whole-screen simulator screenshots with Google's test banner and offline weather fixtures.",
   "steps": [
     {
       "title": "Saved Places",
       "instruction": "Tap 즐겨찾기 to see your saved locations.",
       "screenshot": "search.png",
-      "caption": "Saved Places with Seoul, Busan and London; the test banner below the menu.",
-      "expected": "The places list ends above the menu; the selected 즐겨찾기 tab is filled."
+      "caption": "Saved Places with Seoul, Busan and London; the test banner above the menu.",
+      "expected": "The places list ends above the banner and the menu; the selected 즐겨찾기 tab is filled."
     },
     {
       "title": "Hourly weather",
       "instruction": "Tap 시간별날씨 to see the current temperature and read the hourly forecast below it.",
       "screenshot": "forecast.png",
       "caption": "Hourly weather for Seoul.",
-      "expected": "The summary leads into the three-hour forecast chart; the banner stays below the menu."
+      "expected": "The summary leads into the three-hour forecast chart; the page continues under the banner and the menu, which stay in place."
     },
     {
       "title": "Daily weather",
@@ -35,21 +35,21 @@
       "instruction": "On 시간별날씨, scroll to the bottom of the page.",
       "screenshot": "forecast-end.png",
       "caption": "The end of the Hourly page: the last row and the 설정 열기 button.",
-      "expected": "The last row and its button are fully visible above the menu and can be tapped."
+      "expected": "The last row and its button are fully visible above the banner and the menu and can be tapped."
     },
     {
       "title": "Without a banner",
-      "instruction": "When no banner is due (turned off, left out on a short screen, not filled, or before the operator's delay has passed), use the tabs as usual. Once a banner is requested, its strip is already reserved and stays empty until the ad arrives, so the menu does not move when it appears.",
+      "instruction": "When no banner is due (turned off, left out on a short screen, not filled, or before the operator's delay has passed), use the tabs as usual. The menu stays in the same place whether or not a banner shows.",
       "screenshot": "forecast-no-banner.png",
       "caption": "Hourly weather without a banner.",
-      "expected": "Without a banner due, the page reaches down to the menu and no empty space is left below it; a requested banner's empty strip is not shown here."
+      "expected": "Without a banner due, the page scrolls under the menu alone and its end stops just above the menu, with no empty space for a banner; a requested banner's empty strip is not shown here."
     },
     {
       "title": "Dark theme",
       "instruction": "In 테마, choose the dark theme and open 시간별날씨.",
       "screenshot": "dark-forecast.png",
       "caption": "Hourly weather in the dark theme with the test banner.",
-      "expected": "The menu, the filled 시간별날씨 tab and the banner strip follow the dark colors."
+      "expected": "The menu turns dark and the page shows through it; the filled 시간별날씨 tab and the banner stay readable."
     },
     {
       "title": "Searching for a place",
