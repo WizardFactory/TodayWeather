@@ -50,9 +50,13 @@ struct BannerLayoutTests {
 
         init(insets: ShellInsets = BannerLayoutTests.insets) { self.insets = insets }
 
+        /// The widths the shell asked the adaptive height for.
+        @ObservationIgnored var heightWidths: [Int] = []
+
         var shell: ShellBanner {
             let height = self.height
-            return ShellBanner(wanted: wanted, shown: shown, covered: covered, height: { _ in height },
+            return ShellBanner(wanted: wanted, shown: shown, covered: covered,
+                               height: { [weak self] width in self?.heightWidths.append(width); return height },
                                place: { [weak self] slot, reserved, covered in
                                    self?.placements.append((slot?.width, reserved?.width, covered))
                                    self?.reservedStrips.append(reserved)
@@ -224,6 +228,173 @@ struct BannerLayoutTests {
         let block = try Self.menuBlock(hosted)
         let without = try await lastRowAtTheEnd()
         #expect(without.maxY <= block.minY + 0.5 && without.maxY > block.minY - 1, "ends at the menu block's top: \(without) \(block)")
+    }
+
+    /// A page of `count` rows 44 pt high, each a button counting its taps in `taps` (identifiers `test-row-<i>`).
+    static func rows(_ count: Int = 60, taps: TapCount? = nil) -> TodayWeather.TabContent {
+        TodayWeather.TabContent(page: AnyView(ScrollView {
+            VStack(spacing: 0) {
+                ForEach(0..<count, id: \.self) { i in
+                    Button { taps?.rows.append(i) } label: {
+                        Color.gray.opacity(0.2).frame(height: 44).overlay(Text("row \(i)"))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("test-row-\(i)")
+                }
+            }
+        }))
+    }
+
+    @MainActor final class TapCount { var rows: [Int] = [] }
+
+    /// The page's vertical scroll view.
+    static func pageScroll(_ hosted: HostedView) throws -> UIScrollView {
+        try #require(hosted.elements().compactMap { $0 as? UIScrollView }.first { $0.bounds.height > 300 })
+    }
+
+    /// How far the page's content reaches with its bottom inset (the content margin, wherever UIKit carries it).
+    static func extent(_ scroll: UIScrollView) -> CGFloat {
+        scroll.contentSize.height + scroll.adjustedContentInset.bottom
+    }
+
+    /// CODEX-3269-16, BA-2 on wide windows: the banner is requested at the menu's width, the window's inner width up to
+    /// the menu's 600 pt, so its left and right edges are the menu's on both sides of the cap; its adaptive height is
+    /// asked for that width.
+    @Test(arguments: [(500.0, 468), (1024.0, 600)])
+    func BA_2_theBannerKeepsTheMenusEdgesOnAnyWidth(_ width: Double, _ expected: Int) async throws {
+        let insets = ShellInsets(statusBar: 24, top: 0, bottom: 20, leading: 0, trailing: 0)
+        let banner = Banner(insets: insets)
+        banner.shown = true
+        let size = CGSize(width: width, height: 900)
+        let hosted = try HostedView(Host(model: ShellFixture.shell(), banner: banner), size: size)
+        defer { hosted.close() }
+        try await Self.until(hosted) { hosted.element("test-banner") != nil }
+        let ad = try Self.frame(hosted, "test-banner")
+        let menu = try Self.menuSurface(hosted)
+        #expect(abs(ad.minX - menu.minX) < 0.5 && abs(ad.maxX - menu.maxX) < 0.5, "\(width): the banner \(ad) at the menu \(menu)")
+        #expect(abs(menu.width - CGFloat(expected)) < 0.5, "\(width): the menu is \(menu.width)")
+        #expect(banner.last?.slot == expected && banner.last?.reserved == expected, "\(width): requested \(String(describing: banner.last))")
+        #expect(!banner.heightWidths.isEmpty && banner.heightWidths.allSatisfy { $0 == expected },
+                "\(width): the adaptive height for \(banner.heightWidths)")
+    }
+
+    /// CODEX-3269-17, BA-2: the 8 pt gap between the banner and the menu takes the touches of what scrolls under it. A
+    /// row of the page lies under the gap's centre; the point resolves (UIKit's hit test, which asks SwiftUI's own) to
+    /// the gap's guard, not to the row, the page's scroll view, a tab or the ad.
+    @Test func BA_2_theGapTakesTheTouchesOfWhatScrollsUnderIt() async throws {
+        let banner = Banner()
+        banner.shown = true
+        let taps = TapCount()
+        let rows = Self.rows(taps: taps)
+        let hosted = try HostedView(Host(model: ShellFixture.shell(), banner: banner, content: { _ in rows }), size: Self.size)
+        defer { hosted.close() }
+        try await Self.until(hosted) { hosted.element("test-banner") != nil }
+        let scroll = try Self.pageScroll(hosted)
+        scroll.setContentOffset(CGPoint(x: 0, y: 410), animated: false)
+        try await hosted.settle()
+        let ad = try Self.frame(hosted, "test-banner")
+        let menu = try Self.menuSurface(hosted)
+        #expect(abs(menu.minY - ad.maxY - BottomArea.gap) < 0.5)
+        let center = CGPoint(x: ad.midX, y: (ad.maxY + menu.minY) / 2)
+        let under = (0..<60).compactMap { i -> String? in
+            guard let row = hosted.element("test-row-\(i)"), row.accessibilityFrame.contains(center) else { return nil }
+            return "test-row-\(i)"
+        }
+        try #require(!under.isEmpty, "a row lies under the gap's centre \(center)")
+        let view = try #require(hosted.window.hitTest(center, with: nil), "a view at \(center)")
+        let chain = Array(sequence(first: view, next: \.superview))
+        #expect(chain.contains { $0.accessibilityIdentifier == "shell-banner-gap" },
+                "the gap's guard takes \(center), not \(type(of: view)) over \(under)")
+        #expect(!chain.contains { $0 is UIScrollView }, "not the page's scroll view: \(chain.map { type(of: $0) })")
+        #expect(!BottomAreaFitTests.inBanner(view), "not the ad")
+        #expect(taps.rows.isEmpty)
+    }
+
+    /// CODEX-3269-19, BA-5 and BA-10: after a no-fill under a finger, the page keeps its inset (the strip's height
+    /// included) as long as the strip stays; at the stable moment the strip and that part of the inset go together. The
+    /// vertical scroll indicator's bottom inset is the stack too.
+    @Test func BA_5_theInsetFollowsTheStripNotTheFill() async throws {
+        let banner = Banner()
+        banner.shown = true
+        let reservation = StripReservation()
+        let rows = Self.rows()
+        let hosted = try HostedView(Host(model: ShellFixture.shell(), banner: banner, content: { _ in rows }, reservation: reservation),
+                                    size: Self.size)
+        defer { hosted.close() }
+        try await Self.until(hosted) { hosted.element("test-banner") != nil }
+        try await hosted.settle()
+        let scroll = try Self.pageScroll(hosted)
+        let ad = try Self.frame(hosted, "test-banner")
+        let block = try Self.menuBlock(hosted)
+        let frame = scroll.convert(scroll.bounds, to: hosted.window)
+        let withStrip = frame.maxY - ad.minY
+        let withoutStrip = frame.maxY - block.minY
+        let full = Self.extent(scroll)
+        let content = scroll.contentSize.height
+        #expect(abs(full - content - withStrip) < 0.5 || abs(scroll.adjustedContentInset.bottom - withStrip) < 0.5,
+                "the content inset is the stack with the banner: \(full - content), \(scroll.adjustedContentInset.bottom) vs \(withStrip)")
+        #expect(abs(scroll.verticalScrollIndicatorInsets.bottom - withStrip) < 0.5,
+                "the vertical indicator's bottom inset is the stack: \(scroll.verticalScrollIndicatorInsets.bottom) vs \(withStrip)")
+        // A no-fill while a finger is down: strip and inset stay.
+        reservation.touchDown()
+        banner.shown = false
+        banner.wanted = false
+        try await hosted.settle(StripReservation.quietMs + 100)
+        #expect(hosted.element("shell-banner-strip") != nil)
+        #expect(abs(Self.extent(scroll) - full) < 0.5, "the inset stays under the finger: \(Self.extent(scroll)) vs \(full)")
+        reservation.touchUp()
+        // Until the strip goes the inset keeps its height; then both change in the same update.
+        for _ in 0..<40 {
+            let strip = hosted.element("shell-banner-strip") != nil
+            let inset = Self.extent(scroll) - full
+            #expect(strip ? abs(inset) < 0.5 : abs(inset + (withStrip - withoutStrip)) < 0.5,
+                    "strip \(strip), inset change \(inset)")
+            if !strip { break }
+            try await hosted.settle(25)
+        }
+        #expect(hosted.element("shell-banner-strip") == nil)
+        #expect(abs(scroll.verticalScrollIndicatorInsets.bottom - withoutStrip) < 0.5,
+                "the indicator's inset is the menu's alone: \(scroll.verticalScrollIndicatorInsets.bottom) vs \(withoutStrip)")
+    }
+
+    @MainActor final class ReadLog { var values: [Bool] = [] }
+
+    /// CODEX-3269-18: the forecast's detail read measures the scroll view's visible bounds, which SwiftUI gives without
+    /// the page's bottom content inset (the floating stack): a detail block on screen but behind the banner and the menu
+    /// is not read; once its first 44 pt show above the banner it is. (The native slot's reach uses the same bounds:
+    /// `NativeAdScreenTests.aSlotBehindTheFloatingMenuIsNotReached`.)
+    @Test func BA_10_aDetailBehindTheStackIsNotRead() async throws {
+        let banner = Banner()
+        banner.shown = true
+        let log = ReadLog()
+        let content = TodayWeather.TabContent(page: AnyView(ScrollView {
+            VStack(spacing: 0) {
+                Color.clear.frame(height: Self.size.height - Self.insets.statusBar - 20)
+                Color.gray.frame(height: 200)
+                    .onGeometryChange(for: Bool.self) { ForecastDetailRead.reachesDetail($0) } action: { log.values.append($0) }
+                    .accessibilityElement().accessibilityIdentifier("test-detail")
+                Color.clear.frame(height: 1500)
+            }
+        }))
+        let hosted = try HostedView(Host(model: ShellFixture.shell(), banner: banner, content: { _ in content }), size: Self.size)
+        defer { hosted.close() }
+        try await Self.until(hosted) { hosted.element("test-banner") != nil }
+        try await hosted.settle()
+        let ad = try Self.frame(hosted, "test-banner")
+        var detail = try Self.frame(hosted, "test-detail")
+        #expect(detail.minY > ad.minY && detail.minY < Self.size.height, "on screen behind the stack: \(detail) \(ad)")
+        #expect(log.values.last == false, "behind the stack: not read \(log.values)")
+        // 30 pt above the banner: still short of 44 pt.
+        let scroll = try Self.pageScroll(hosted)
+        scroll.setContentOffset(CGPoint(x: 0, y: scroll.contentOffset.y + detail.minY - (ad.minY - 30)), animated: false)
+        try await hosted.settle()
+        detail = try Self.frame(hosted, "test-detail")
+        #expect(abs(detail.minY - (ad.minY - 30)) < 1 && log.values.last == false, "30 pt above the banner: \(detail) \(log.values)")
+        // 50 pt above the banner: read.
+        scroll.setContentOffset(CGPoint(x: 0, y: scroll.contentOffset.y + 20), animated: false)
+        try await hosted.settle()
+        detail = try Self.frame(hosted, "test-detail")
+        #expect(abs(detail.minY - (ad.minY - 50)) < 1 && log.values.last == true, "50 pt above the banner: \(detail) \(log.values)")
     }
 
     /// BA-6: the side menu, a popup, a sheet the shell does not draw (`covered`) and S02's editing hide the banner and

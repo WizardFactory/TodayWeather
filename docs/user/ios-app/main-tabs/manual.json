@@ -1,6 +1,6 @@
 {
   "title": "TodayWeather for iOS · Main tabs",
-  "scenario": "On the iPhone 16 simulator (iOS 26.5; the keyboard step on an iPhone SE simulator), with Seoul, Busan and London saved, Korean controls and default text size. The four tabs sit in a translucent rounded menu that floats at the bottom of the screen; the page scrolls under it and shows through it. The selected tab has a soft filled pill. When the operator turns the banner on, a test advertisement floats directly above the menu, at the menu's width and separated from it by a small gap. Captures are whole-screen simulator screenshots with Google's test banner and offline weather fixtures.",
+  "scenario": "On the iPhone 16 simulator (iOS 26.5; the keyboard step on an iPhone SE simulator), with Seoul, Busan and London saved, Korean controls and default text size. The four tabs sit in a translucent rounded menu that floats at the bottom of the screen; the page scrolls under it and shows through it. The selected tab has a soft filled pill and a bold label. When the operator turns the banner on, a test advertisement floats directly above the menu, at the menu's width and separated from it by a small gap. Captures are whole-screen simulator screenshots with Google's test banner and offline weather fixtures.",
   "steps": [
     {
       "title": "Saved Places",

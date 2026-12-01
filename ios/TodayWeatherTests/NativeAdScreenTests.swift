@@ -253,6 +253,44 @@ extension HostedShellTests {
             #expect(!beforeDetails && !stillOnChart && intoDetails)
         }
 
+        /// CODEX-3269-18: a native slot on screen but behind the floating menu is not reached (the scroll view's
+        /// bounds the reach check reads come without the page's bottom content inset, the stack); scrolled above the
+        /// menu, it is.
+        @Test func aSlotBehindTheFloatingMenuIsNotReached() async throws {
+            let source = LayoutInventory()
+            let shell = ShellFixture.shell()
+            shell.select(.forecast)
+            let insets = PlacesScreenshotTests.insets
+            let size = CGSize(width: 393, height: 798)
+            let lead: CGFloat = 2000
+            let hosted = try HostedView(ShellFrame(model: shell, insets: insets, content: { tab in
+                TabContent(page: AnyView(ScrollView {
+                    VStack(spacing: 0) {
+                        Color.clear.frame(height: lead)
+                        Color.clear.frame(height: 1).accessibilityElement().accessibilityIdentifier("test-slot")
+                        ForecastNativeSlot(tab: tab, theme: .light)
+                        Color.clear.frame(height: 1000)
+                    }
+                }))
+            }).environment(\.forecastNativeAds, source), size: size)
+            defer { hosted.close() }
+            try await hosted.settle()
+            #expect(source.hasFreshCreative, "far below: not reached")
+            let scroll = try #require(hosted.elements().compactMap { $0 as? UIScrollView }.first { $0.bounds.height > 300 })
+            let frame = scroll.convert(scroll.bounds, to: hosted.window)
+            let menu = try BannerLayoutTests.menuBlock(hosted)
+            // The slot 20 pt above the home indicator's inset: on screen, behind the menu.
+            let behind = size.height - insets.bottom - 20
+            scroll.setContentOffset(CGPoint(x: 0, y: frame.minY + lead + 1 - behind), animated: false)
+            try await hosted.settle()
+            let marker = try #require(hosted.element("test-slot")).accessibilityFrame
+            #expect(marker.maxY > menu.minY && marker.maxY < size.height - insets.bottom, "behind the menu: \(marker) \(menu)")
+            #expect(source.hasFreshCreative, "a slot behind the menu is not reached")
+            scroll.setContentOffset(CGPoint(x: 0, y: scroll.contentOffset.y + 120), animated: false)
+            try await hosted.settle()
+            #expect(!source.hasFreshCreative, "above the menu it is reached")
+        }
+
         @Test func placementFollowsRenderedForecastAndAirContent() throws {
             let hourly = try WeatherScreenshotTests.content("kma-seoul-hourly")
             let daily = try WeatherScreenshotTests.content("kma-seoul-daily")

@@ -251,7 +251,13 @@ struct ShellFrame: View {
                     Spacer(minLength: 0)
                     BannerStripView(strip: strip, banner: banner, colors: colors)
                         .padding(.leading, insets.leading).padding(.trailing, insets.trailing)
-                    Color.clear.frame(height: menuBlock + insets.bottom).allowsHitTesting(false)
+                    // The gap takes the touches of what scrolls under it (BA-2, CODEX-3269-17).
+                    BannerGapGuard()
+                        .frame(width: CGFloat(strip.width), height: BottomArea.gap)
+                        .frame(maxWidth: .infinity)
+                        .padding(.leading, insets.leading).padding(.trailing, insets.trailing)
+                        .accessibilityHidden(true)
+                    Color.clear.frame(height: max(0, menuBlock - BottomArea.gap) + insets.bottom).allowsHitTesting(false)
                 }
             }
             // The side menu covers the window under the status bar, whose color stays the tab's (Cordova does not change it).
@@ -708,10 +714,14 @@ enum ShellMetrics {
     static let menuTabSpacing: CGFloat = 2
     static let menuRadius: CGFloat = 28
     static let menuTabRadius: CGFloat = 24
-    static let menuMaxWidth: CGFloat = 600
+    /// The banner strip is requested at the same width (`BottomArea.stripWidth`, CODEX-3269-16).
+    static let menuMaxWidth = CGFloat(BottomArea.menuMaxWidth)
     /// The selected pill's fill and the surface's outline over the translucent surface (the primary color at these opacities).
     static let menuPillOpacity: Double = 0.1
     static let menuOutlineOpacity: Double = 0.12
+    /// The selected pill's outline with Increase Contrast (CODEX-3269-21): at least 3:1 against the surface.
+    static let menuPillOutlineOpacity: Double = 0.6
+    static let menuPillOutline: CGFloat = 1.5
     static let menuText: CGFloat = 16
     static let menuLine: CGFloat = 22
     static let menuButtonText: CGFloat = 15

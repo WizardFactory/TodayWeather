@@ -4,6 +4,8 @@ Captured on 2026-12-01 from branch `feat/3261-ios-bottom-layout` at `733310913`,
 
 Source: the app-hosted `BottomAreaCaptureTests`. It runs the app's real UMP flow and the Google Mobile Ads SDK with Google's iOS adaptive banner demo unit. The test fixes the Remote Config values: banner on, native cards and the interstitial off. No Firebase console values were changed. Pages show the offline Seoul, Busan and London fixtures.
 
+Review round 7 (CODEX-3269-21) made the selected tab's label semibold. The `sim-iphone16-*` and `sim-landscape-*` images were recaptured with that change on 2026-12-01, in the commit that made it. The `device-*` and `sim-se-*` images predate it and still show a regular-weight selected label; nothing else they show changed.
+
 Every image is a whole-screen capture taken while the test held each state: `xcrun devicectl device capture screenshot` on the iPhone and `xcrun simctl io screenshot` on the simulators. The status bar and the page content behind the translucent menu are visible. Images were downscaled to at most 900 px with `sips -Z 900`.
 
 | File | Device | Appearance | Tab | Banner |

@@ -194,6 +194,18 @@ struct BottomAreaFitTests {
             }
             let scrolls = Self.scrollToEnd(hosted, page: page)
             #expect(!scrolls.isEmpty, "\(name): the page scrolls")
+            // BA-10 (CODEX-3269-19): the page's nested horizontal scroll views (the charts) take none of the stack's
+            // bottom inset, for their content or their indicators.
+            let horizontals = hosted.elements().compactMap { $0 as? UIScrollView }.filter { scroll in
+                sequence(first: scroll as UIView, next: { $0.superview }).dropFirst().contains { $0 is UIScrollView }
+            }
+            if tab == .forecast || tab == .air { #expect(!horizontals.isEmpty, "\(name): a horizontal chart") }
+            for scroll in horizontals {
+                #expect(scroll.adjustedContentInset.bottom < 0.5 && scroll.contentInset.bottom < 0.5
+                            && scroll.verticalScrollIndicatorInsets.bottom < 0.5 && scroll.horizontalScrollIndicatorInsets.bottom < 0.5
+                            && scroll.contentSize.height <= scroll.bounds.height + 0.5,
+                        "\(name): a nested scroll view's insets \(scroll.adjustedContentInset) \(scroll.horizontalScrollIndicatorInsets) content \(scroll.contentSize) bounds \(scroll.bounds.size)")
+            }
             try await hosted.settle()
             func checkEnd(_ moment: String) throws -> CGRect {
                 let row = try BannerLayoutTests.frame(hosted, end.lastRow)

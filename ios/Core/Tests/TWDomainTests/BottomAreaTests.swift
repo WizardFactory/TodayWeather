@@ -29,12 +29,34 @@ struct BottomAreaTests {
 
     @Test func BA_2_theStripIsTheWindowWithoutTheSideInsetsAndBothMargins() {
         #expect(BottomArea.stripWidth(Self.phone) == 393 - 2 * 16)
-        #expect(BottomArea.stripWidth(Self.landscape) == 852 - 118 - 32, "the side insets are not the strip's")
+        var narrowLandscape = Self.landscape
+        narrowLandscape.width = 700
+        #expect(BottomArea.stripWidth(narrowLandscape) == 700 - 118 - 32, "the side insets are not the strip's")
         var odd = Self.phone
         odd.width = 393.9
         #expect(BottomArea.stripWidth(odd) == 361, "whole points, rounded down: the banner never overflows the strip")
         #expect(BottomArea.menuPadding + (BottomArea.stripHeight(banner: 0) - BottomArea.stripBottom) == BottomArea.gap,
                 "between the menu surface and the banner lies the 16 pt gap")
+    }
+
+    /// CODEX-3269-16: the banner is requested at the menu's own width, the window's inner width capped at the menu's
+    /// 600 pt, so on a wide window (an iPad, a phone in landscape) its edges stay the menu's (BA-2); the adaptive height
+    /// and BA-7 then use that width.
+    @Test func BA_2_theStripIsTheMenusWidthUpToItsCap() {
+        #expect(BottomArea.menuMaxWidth == 600)
+        func window(_ width: Double, sides: Double = 0) -> WindowSize {
+            WindowSize(width: width, height: 1000, topInset: 24, bottomInset: 20, sideInsets: sides)
+        }
+        #expect(BottomArea.stripWidth(window(500)) == 468, "under the cap: the window without both margins")
+        #expect(BottomArea.stripWidth(window(632)) == 600, "exactly the cap")
+        #expect(BottomArea.stripWidth(window(631.5)) == 599)
+        #expect(BottomArea.stripWidth(window(1024)) == 600, "an iPad window: the menu's 600 pt, not 992")
+        #expect(BottomArea.stripWidth(Self.landscape) == 600, "a phone in landscape: 702 pt inside, the menu is 600")
+        #expect(BottomArea.stripWidth(window(1366, sides: 40)) == 600)
+        var asked: [Int] = []
+        let plan = BottomArea.plan(window(1024), menuBlock: Self.menuDefault,
+                                   bannerHeight: { asked.append($0); return Self.adaptive($0) }, wanted: true, hidden: false)
+        #expect(asked == [600] && plan.slot == Strip(width: 600, height: 90), "the adaptive height for 600 pt: \(asked)")
     }
 
     @Test func BA_3_anEligibleBannerTargetsAStripAtTheAdaptiveHeightForItsWidth() {

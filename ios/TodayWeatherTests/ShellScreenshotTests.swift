@@ -83,6 +83,57 @@ struct ShellScreenshotTests {
         }
     }
 
+    /// CODEX-3269-21: the soft pill stays, the selected tab's label is semibold in every mode, and with Increase
+    /// Contrast the pill gets an outline of at least 3:1 against the surface beside it.
+    @Test func theSelectedTabStandsOutAlsoWithIncreasedContrast() {
+        func luminance(_ c: [Int]) -> Double {
+            let l = c.map { v -> Double in
+                let s = Double(v) / 255
+                return s <= 0.04045 ? s / 12.92 : pow((s + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2]
+        }
+        func contrast(_ a: [Int], _ b: [Int]) -> Double {
+            let (x, y) = (luminance(a), luminance(b))
+            return (max(x, y) + 0.05) / (min(x, y) + 0.05)
+        }
+        for theme in ["light", "dark"] {
+            let colors = ShellColors.of(Theme.of(theme), tab: .forecast)
+            func menu(_ selected: ShellTab, _ level: ColorSchemeContrast) -> Bitmap {
+                let tabMenu = TabMenu(selected: selected, colors: colors, catalog: Catalog(code: "ko-KR"), onTap: { _ in })
+                return render(tabMenu.environment(\._colorSchemeContrast, level)
+                    .background(tabMenu.scheme == .dark ? Color.black : Color.white))
+            }
+            let dark = ShellColors.of(Theme.of(theme), tab: .forecast).tabText == CssColor(0xFFFFFF)
+            let increased = menu(.forecast, .increased)
+            let tabWidth = (CGFloat(increased.width) - 2 * ShellMetrics.menuInset * Self.scale - 3 * ShellMetrics.menuTabSpacing * Self.scale) / 4
+            // Hourly is the second tab: its pill starts after the first tab and the spacing.
+            let left = ShellMetrics.menuInset * Self.scale + tabWidth + ShellMetrics.menuTabSpacing * Self.scale
+            let y = increased.height / 2
+            let edge = increased.rgb(x: Int(left + 0.75 * Self.scale), y: y)
+            let beside = increased.rgb(x: Int(left - 1 * Self.scale), y: y)
+            #expect(contrast(edge, beside) >= 3, "\(theme): the outline \(edge) against the surface \(beside)")
+            let standard = menu(.forecast, .standard)
+            let softEdge = standard.rgb(x: Int(left + 0.75 * Self.scale), y: y)
+            #expect(contrast(softEdge, standard.rgb(x: Int(left - 1 * Self.scale), y: y)) < 3, "\(theme): the soft pill by default")
+            // The label's ink: more for the selected (semibold) Hourly label than for the same label unselected.
+            func ink(_ image: Bitmap) -> Int {
+                let top = Int((ShellMetrics.menuInset + 4 + ShellMetrics.menuGlyph) * Self.scale)
+                let bottom = min(image.height - 1, top + Int(ShellMetrics.menuLabelLine * Self.scale))
+                var count = 0
+                for py in top..<bottom {
+                    for px in Int(left + 6 * Self.scale)..<Int(left + tabWidth - 6 * Self.scale) {
+                        let sum = image.rgb(x: px, y: py).reduce(0, +)
+                        if dark ? sum > 500 : sum < 300 { count += 1 }
+                    }
+                }
+                return count
+            }
+            let selectedInk = ink(standard), plainInk = ink(menu(.search, .standard))
+            #expect(Double(selectedInk) > Double(plainInk) * 1.08, "\(theme): semibold \(selectedInk) vs regular \(plainInk)")
+        }
+    }
+
     /// The status bar above the WebView: its color per theme and tab (`applyIOSStatusBar`), also with the menu open.
     @Test(arguments: ["ko-KR", "en-US"])
     func statusBarColors(language: String) throws {

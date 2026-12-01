@@ -265,7 +265,8 @@ struct MenuBlock: View {
 /// Daily and Air in the Cordova order with their outlined glyphs over their labels, on a translucent surface (the
 /// Liquid Glass effect on iOS 26 and later, the thin material before) with a thin rounded outline, fully rounded ends,
 /// up to 600 pt wide on large windows; the page shows through it. The selected tab is a soft filled pill (light gray on
-/// the light surface, a subtle light fill on the dark one). The surface follows the theme: dark for the dark theme and
+/// the light surface, a subtle light fill on the dark one) with a semibold label; with Increase Contrast the pill also
+/// gets a clear outline (CODEX-3269-21). The surface follows the theme: dark for the dark theme and
 /// for the old theme's colored weather tabs (white text), light otherwise. Each tab is a button of at least 48 × 48 pt
 /// with the selected trait on the current one; a 24 pt glyph over an 11 pt label, which grows with Dynamic Type at
 /// accessibility sizes (the shell's `CordovaChromeTextSize`), wraps onto as many lines as it needs and makes the menu
@@ -278,6 +279,7 @@ struct TabMenu: View {
     let onTap: (ShellTab) -> Void
     @ScaledMetric(relativeTo: .caption2) private var labelSize = ShellMetrics.menuLabel
     @ScaledMetric(relativeTo: .caption2) private var labelLine = ShellMetrics.menuLabelLine
+    @Environment(\.colorSchemeContrast) private var contrast
 
     /// The surface's appearance: dark where the menu's text is white (the dark theme, the old theme's weather tabs).
     var scheme: ColorScheme { colors.tabText == CssColor(0xFFFFFF) ? .dark : .light }
@@ -294,7 +296,7 @@ struct TabMenu: View {
                             .font(Glyphs.ionicons(ShellMetrics.menuGlyph))
                             .frame(height: ShellMetrics.menuGlyph)
                         Text(catalog(tab.textKey))
-                            .font(.system(size: labelSize))
+                            .font(.system(size: labelSize, weight: on ? .semibold : .regular))
                             .multilineTextAlignment(.center)
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(minHeight: labelLine)
@@ -305,6 +307,13 @@ struct TabMenu: View {
                     .frame(maxWidth: .infinity, minHeight: ShellMetrics.menuTarget)
                     .background {
                         if on { pill.fill(Color.primary.opacity(ShellMetrics.menuPillOpacity)) }
+                    }
+                    .overlay {
+                        // Increase Contrast: a clear outline around the soft pill (CODEX-3269-21).
+                        if on && contrast == .increased {
+                            pill.strokeBorder(Color.primary.opacity(ShellMetrics.menuPillOutlineOpacity),
+                                              lineWidth: ShellMetrics.menuPillOutline)
+                        }
                     }
                     .contentShape(pill)
                 }
@@ -357,9 +366,37 @@ struct BannerStripView: View {
     }
 }
 
+/// The non-interactive gap between the banner and the menu (BA-2, CODEX-3269-17): the page scrolls under it, so it takes
+/// the touches there itself and does nothing with them, keeping a tap that misses the ad or a tab from the row behind.
+/// A plain UIKit view: the window's hit test (SwiftUI's own, for the hosting view) resolves the point to it. Hidden from
+/// VoiceOver, which reaches the rows by navigation.
+struct BannerGapGuard: UIViewRepresentable {
+    final class GuardView: UIView {
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            backgroundColor = .clear
+            isUserInteractionEnabled = true
+            isAccessibilityElement = false
+            accessibilityIdentifier = "shell-banner-gap"
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        // The touches end here: nothing is forwarded to the responders behind.
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {}
+        override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {}
+        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {}
+        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {}
+    }
+
+    func makeUIView(context: Context) -> GuardView { GuardView() }
+    func updateUIView(_ view: GuardView, context: Context) {}
+}
+
 extension View {
     /// A horizontal scroll view inside a page takes none of the shell's bottom content inset, which is for the page's
-    /// own vertical scroll (`ShellFrame`'s `contentMargins`, #3261).
+    /// own vertical scroll (`ShellFrame`'s `contentMargins`, #3261). On iOS 26 SwiftUI already leaves a nested scroll
+    /// view's insets at zero (measured); this states the intent and `BottomAreaFitTests.BA_12_…` checks the insets.
     func withoutShellBottomInset() -> some View {
         contentMargins(.bottom, 0, for: .scrollContent).contentMargins(.bottom, 0, for: .scrollIndicators)
     }

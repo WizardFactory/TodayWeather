@@ -56,6 +56,9 @@ public enum BottomArea {
     /// The shell's horizontal margins around the menu and the strip (BA-2 starting value).
     public static let margin: Double = 16
 
+    /// The rounded menu's widest surface (BA-8): on a wider window it stays centered at this width.
+    public static let menuMaxWidth: Double = 600
+
     /// Space above and below the menu's surface in the stack.
     public static let menuPadding: Double = 8
 
@@ -66,10 +69,10 @@ public enum BottomArea {
     /// Space between the banner and what lies above it in the stack (none: content scrolls up to it).
     public static let stripBottom: Double = 0
 
-    /// The strip's inner width, which the banner is requested at: the window without its side insets and both margins,
-    /// whole points.
+    /// The strip's inner width, which the banner is requested at and its adaptive height and BA-7 use: the menu's width,
+    /// the window without its side insets and both margins up to `menuMaxWidth`, whole points (CODEX-3269-16).
     public static func stripWidth(_ window: WindowSize) -> Int {
-        max(0, Int((window.width - window.sideInsets - 2 * margin).rounded(.down)))
+        max(0, Int(min(menuMaxWidth, window.width - window.sideInsets - 2 * margin).rounded(.down)))
     }
 
     /// What a reserved strip adds to the stack above the menu block: the rest of the gap (none) and the banner.

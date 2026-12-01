@@ -269,6 +269,9 @@ struct ForecastNativeSlot: View {
         VStack(spacing: 0) {
             Color.clear.frame(height: 0)
                 .onGeometryChange(for: Bool.self) { geometry in
+                    // The scroll view's bounds without its content insets: a slot behind the floating banner and menu
+                    // (the page's bottom content margin, #3261) is not reached (CODEX-3269-18,
+                    // `NativeAdScreenTests.aSlotBehindTheFloatingMenuIsNotReached`).
                     guard let viewport = geometry.bounds(of: .scrollView(axis: .vertical)) else { return false }
                     return viewport.maxY >= 0
                 } action: { reached in

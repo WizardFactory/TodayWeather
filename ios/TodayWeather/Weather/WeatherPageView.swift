@@ -92,6 +92,13 @@ struct ForecastDetailRead {
         return viewport.maxY >= min(44, height)
     }
 
+    /// `reachesDetail` for a laid-out block. The vertical scroll view's bounds come without its content insets: the
+    /// floating banner and menu (the page's bottom content margin, #3261) are not part of them, so a block behind the
+    /// stack is not visible to this check (CODEX-3269-18, `BannerLayoutTests.BA_10_aDetailBehindTheStackIsNotRead`).
+    static func reachesDetail(_ geometry: GeometryProxy) -> Bool {
+        reachesDetail(height: geometry.size.height, viewport: geometry.bounds(of: .scrollView(axis: .vertical)))
+    }
+
     mutating func observeDetail(_ reached: Bool) -> Bool {
         reachedDetails = reached
         return take()
@@ -144,8 +151,7 @@ struct WeatherPageView: View {
                 WeatherBlockView(block: block, content: content, theme: theme, actions: actions)
                     .onGeometryChange(for: Bool?.self) { geometry in
                         guard block == firstDetail else { return nil }
-                        return ForecastDetailRead.reachesDetail(height: geometry.size.height,
-                            viewport: geometry.bounds(of: .scrollView(axis: .vertical)))
+                        return ForecastDetailRead.reachesDetail(geometry)
                     } action: { reached in
                         if let reached, reading.observeDetail(reached) { chartRead(tab) }
                     }
