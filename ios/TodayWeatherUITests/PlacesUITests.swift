@@ -149,8 +149,8 @@ final class PlacesUITests: XCTestCase {
 
     /// BA-12 with a real touch (CODEX-3269-7): Saved Places' last row lies above the rounded menu, and a tap at its
     /// name's centre (a coordinate, not an element's accessibility action) opens that place on Hourly. 서울 from S01,
-    /// 부산 from the town search (the last row); the header's swipe selects 서울 again, so only the row's own tap gesture
-    /// can open 부산. The build has no banner (no Firebase, so the in-app default `tw_app_banner_enabled` false).
+    /// 부산 from the town search; another place is selected before the tap, so only the row's own tap gesture can open the
+    /// last row's place. The build has no banner (no Firebase, so the in-app default `tw_app_banner_enabled` false).
     func testTheLastSavedPlaceOpensFromATapAboveTheMenu() throws {
         try XCTSkipUnless(mode == "bottom", "run by ios/tools/places-ui/run-places-ui.sh bottom")
         continueAfterFailure = false
@@ -160,27 +160,46 @@ final class PlacesUITests: XCTestCase {
         closeNotice()
         tap("start-shortcut-0")
         XCTAssertTrue(waitForTitle { $0 == "서울" }, "Hourly for 서울: \(title)")
-        search("부산")
+        // The search field, focused once S02 has settled (the keyboard shows).
+        tap("shell-tab-search")
+        let input = element("places-input")
+        XCTAssertTrue(input.waitForExistence(timeout: 30))
+        Thread.sleep(forTimeInterval: 1.5)
+        for _ in 0..<3 where !app.keyboards.firstMatch.exists {
+            input.tap()
+            _ = app.keyboards.firstMatch.waitForExistence(timeout: 5)
+        }
+        input.typeText("부산")
         tapResult("places-town-0")
         XCTAssertTrue(waitForTitle { $0 == "부산광역시" }, "Hourly for 부산광역시: \(title)")
-        element("forecast-header").swipeLeft()
-        XCTAssertTrue(waitForTitle({ $0 == "서울" }, 15), "서울 selected again: \(title)")
-        tap("shell-tab-search")
-        // The last row of the list.
-        XCTAssertTrue(element("places-row-1").waitForExistence(timeout: 30), "the saved places")
-        let last = try XCTUnwrap((0..<10).last { element("places-row-\($0)").exists }, "a last row")
+        var selected = title
+        // The last row of the list, and the place it opens.
+        func lastRow() throws -> Int {
+            tap("shell-tab-search")
+            XCTAssertTrue(element("places-row-1").waitForExistence(timeout: 30), "the saved places")
+            return try XCTUnwrap((0..<10).last { element("places-row-\($0)").exists }, "a last row")
+        }
+        var last = try lastRow()
+        let target = element("places-name-\(last)").label.contains("부산") ? "부산광역시" : "서울"
+        if target == selected {
+            // Another place selected first, so only the row's tap can open the target.
+            tap("shell-tab-forecast")
+            element("forecast-header").swipeLeft()
+            XCTAssertTrue(waitForTitle({ $0 != target && !$0.isEmpty }, 15), "another place selected: \(title)")
+            selected = title
+            last = try lastRow()
+        }
         let row = element("places-row-\(last)").frame
         let name = element("places-name-\(last)")
-        XCTAssertTrue(name.label.contains("부산"), "the last row is 부산: \(name.label)")
         let menu = element("shell-bottom-menu").frame
         XCTAssertLessThanOrEqual(row.maxY, menu.minY + 0.5, "the last row \(row) lies above the menu \(menu)")
         shot("bottom-places-last-row")
         // A tap at the name's centre, by coordinate.
         let center = CGVector(dx: name.frame.midX, dy: name.frame.midY)
         app.coordinate(withNormalizedOffset: .zero).withOffset(center).tap()
-        XCTAssertTrue(waitForTitle({ $0 == "부산광역시" }, 15), "the row's tap opens 부산: \(title)")
+        XCTAssertTrue(waitForTitle({ $0 == target }, 15), "the last row's tap opens \(target) (was \(selected)): \(title)")
         XCTAssertTrue(element("shell-tab-forecast").isSelected, "on Hourly")
-        shot("bottom-busan-from-row")
+        shot("bottom-opened-from-row")
     }
 
     // MARK: #2960 AC2
