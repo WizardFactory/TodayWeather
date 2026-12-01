@@ -29,7 +29,11 @@ final class ForecastInterstitial {
     private var loading: UUID?
     private var lastAttempt: TimeInterval?
     private var ready: (ad: any ForecastInterstitialCreative, at: TimeInterval)?
-    private var active: (id: UUID, ad: any ForecastInterstitialCreative)?
+    private var active: (id: UUID, ad: any ForecastInterstitialCreative)? {
+        didSet { if (oldValue == nil) != (active == nil) { onPresentingChange(active != nil) } }
+    }
+    /// Runs when a presentation starts or ends: the banner hides under it (#3261, BA-6).
+    var onPresentingChange: (Bool) -> Void = { _ in }
 
     convenience init(unitID: String, request: @escaping () -> Request, track: @escaping Track,
                      chance: @escaping () -> Int) {

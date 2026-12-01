@@ -315,7 +315,9 @@ final class PlacesScreens {
         return TabContent(
             page: AnyView(PlacesPageView(screens: self, theme: theme, scrolls: live)),
             titleView: AnyView(PlacesHeader(screens: self, colors: colors, live: live)),
-            overlay: page.loading ? AnyView(IonicLoadingView()) : nil)
+            overlay: page.loading ? AnyView(IonicLoadingView()) : nil,
+            // BA-6 (#3261): editing the saved places hides the banner (the keyboard does too, in the shell).
+            hidesBanner: editing)
     }
 }
 

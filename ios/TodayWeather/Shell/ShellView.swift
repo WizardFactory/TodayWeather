@@ -21,6 +21,8 @@ struct TabContent {
     var titleView: AnyView? = nil
     /// Drawn over the whole shell under the popups (IN-11: `$ionicLoading` of S02).
     var overlay: AnyView? = nil
+    /// The page is in a state that hides the banner (S02's editing, spec BA-6, #3261).
+    var hidesBanner = false
 }
 
 extension EnvironmentValues {
@@ -66,7 +68,7 @@ struct RootView: View {
                     // S01 (IN-10), created with the shell while the start gate holds.
                     if let start = launch.startPage { StartView(page: start) } else { SplashView() }
                 case .tab: ShellView(model: shell, content: { launch.tabContent($0) },
-                                     banner: Monetization.shared.bannerView(for: window),
+                                     banner: Monetization.shared.shellBanner(for: window),
                                      page: launch.pageView)
                         .environment(\.forecastNativeAds, launch.pageScreen == nil ? Monetization.shared.nativeAds : nil)
                         .environment(\.forecastChartRead, { tab in Monetization.shared.chartRead(tab) })
@@ -81,8 +83,6 @@ struct RootView: View {
                 Monetization.shared.nativeAds?.prepareSpare()
             }
         }
-        // #3211: a new width of the window showing the anchored banner loads a new one for it.
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { Monetization.shared.windowWidthChanged(window, $0) }
         .onAppear { Monetization.shared.bannerWindowAppeared(window) }
         .onDisappear { Monetization.shared.bannerWindowDisappeared(window) }
         .task { launch.start(); Monetization.shared.uiStarted() }
@@ -132,20 +132,16 @@ struct CordovaChromeTextSize: ViewModifier {
     }
 }
 
-/// The frame every screen shares (IN-07): the page of the selected tab under its header bar, the bottom tab bar, the
-/// full-screen side menu, the popups, laid out as the Cordova iOS
-/// build: the status bar in the theme's color (`applyIOSStatusBar`) above the WebView's area; the tab bar reaching the
-/// bottom edge with the home indicator's inset inside it (Ionic `.tabs` `padding-bottom: env(safe-area-inset-bottom)`);
-/// the header bar keeping the side insets clear.
+/// The frame every screen shares (IN-07): the page of the selected tab under its header bar, the bottom area with the
+/// rounded four-tab menu and the banner strip (#3261), the full-screen side menu and the popups. The status bar keeps
+/// the theme's color (`applyIOSStatusBar`) above the page; the header bar keeps the side insets clear.
 struct ShellView: View {
     let model: ShellModel
     /// The page of a tab; IN-08 and later give it. Nil (or nil for a tab): the shell's default.
     var content: ((ShellTab) -> TabContent?)? = nil
-    /// The anchored banner while it shows (#3211, as IN-15 placed it). The slot is under the tab bar, above the home
-    /// indicator, as the AdMob plugin put it (`EmiBannerManager.updateBannerLayout`: the WebView ends at the banner's
-    /// top, the banner sits on the home indicator's inset, black below and beside it). Nil: no slot and no reserved space.
-    var banner: AnyView? = nil
-    /// A page over the tabs and the tab bar, from the status bar down, in the given insets (IN-12's settings pages); nil
+    /// The anchored banner of this window (#3211, #3261); nil: none, and the page extends to the menu.
+    var banner: ShellBanner? = nil
+    /// A page over the tabs and the menu, from the status bar down, in the given insets (IN-12's settings pages); nil
     /// while none shows.
     var page: ((ShellInsets) -> AnyView?)? = nil
 
@@ -154,37 +150,69 @@ struct ShellView: View {
             ShellFrame(model: model, insets: .live(geometry.safeAreaInsets), content: content, banner: banner, page: page)
                 .ignoresSafeArea()
         }
-        // `KeyboardResize` false (config.xml): the keyboard covers the page; the tab bar and the layout stay.
+        // The shell reads the keyboard itself (BA-11): the page ends at its top, the bottom area stays under it.
         .ignoresSafeArea(.keyboard)
         .statusBarStyle(lightContent: ShellColors.of(model.theme, tab: model.selected).statusBarLightContent)
     }
 }
 
 /// The shell for given insets; `ShellView` gives the window's, the screenshot tests their own.
+///
+/// The shell owns everything below the page viewport (specs/issue-3246.md BA-1 to BA-12, `BottomArea`): the menu block,
+/// then, while one is reserved, the banner's strip at the bottom of the app with a non-interactive gap above it, then
+/// the home indicator's inset, counted once. Pages keep their own margins and add no spacer. The strip is reserved at
+/// the adaptive banner's height for its width while the banner wants it, the window keeps a 360 pt viewport with it
+/// (BA-7) and nothing hides it (the keyboard, S02's editing, the side menu, popups, the loading overlay, and the sheets
+/// and full-screen ads the banner reports as `covered`, BA-6); it is reserved or released only at a stable transition
+/// (`StripReservation`), so a fill or a failure never moves the menu (BA-5). With the keyboard up the page ends at its
+/// top (BA-11).
 struct ShellFrame: View {
     let model: ShellModel
     let insets: ShellInsets
     var content: ((ShellTab) -> TabContent?)? = nil
-    var banner: AnyView? = nil
+    var banner: ShellBanner? = nil
     var page: ((ShellInsets) -> AnyView?)? = nil
-    /// The banner with the strip below it (#3211).
-    @State private var bannerHeight: CGFloat = 0
+    /// The strip's reservation; hosted tests give their own to hold a touch.
+    var reservation: StripReservation? = nil
+    @State private var ownReservation = StripReservation()
+    @State private var size = CGSize.zero
+    /// The menu block's measured height (0: not laid out yet).
+    @State private var menuBlock: CGFloat = 0
+    /// The keyboard's height above the window's bottom edge (0: none).
+    @State private var keyboard: CGFloat = 0
 
-    /// The insets inside the WebView: with a banner the WebView no longer reaches the home indicator.
-    private var webViewInsets: ShellInsets {
-        banner == nil ? insets : ShellInsets(statusBar: insets.statusBar, top: insets.top, bottom: 0, leading: insets.leading,
-                                             trailing: insets.trailing)
+    /// What the layout reports to the banner whenever it changes.
+    private struct Placement: Equatable {
+        var slot: Strip?
+        var target: Strip?
+        var reserved: Strip?
+        var hidden: Bool
+        var generation: Int?
     }
-
-    /// The space the banner takes at the bottom, 0 without one.
-    private var bannerSpace: CGFloat { banner == nil ? 0 : bannerHeight }
 
     var body: some View {
         let colors = ShellColors.of(model.theme, tab: model.selected)
         let catalog = Catalog(code: model.locale.catalog)
         let tab = content.flatMap { $0(model.selected) } ?? defaultContent(model.selected)
-        // A page over the tabs is in the WebView too: with a banner it ends at the banner's top.
-        let over = page.flatMap { $0(webViewInsets) }
+        let reservation = self.reservation ?? ownReservation
+        // BA-6: what hides the banner. The user's action (a tap, the keyboard's field) comes first, so the strip goes at
+        // its lift.
+        let hidden = keyboard > 0 || model.menuOpen || !model.popups.isEmpty || tab.overlay != nil || tab.hidesBanner
+            || banner?.covered == true
+        let window = WindowSize(width: size.width, height: size.height, topInset: insets.statusBar + insets.top,
+                                bottomInset: insets.bottom, sideInsets: insets.leading + insets.trailing)
+        let stripWidth = BottomArea.stripWidth(window)
+        let bannerHeight = stripWidth > 0 ? banner?.height(stripWidth) ?? 0 : 0
+        let plan = banner.map { BottomArea.plan(window, menuBlock: menuBlock, bannerHeight: { _ in bannerHeight },
+                                                wanted: $0.wanted, hidden: hidden) } ?? StripPlan(slot: nil, target: nil)
+        let strip = reservation.reserved
+        let below = BottomArea.height(menuBlock: menuBlock, banner: strip?.height, bottomInset: insets.bottom)
+        // Under the reserved strip's top: the strip and the home indicator's inset.
+        let stripSpace = strip.map { BottomArea.stripHeight(banner: $0.height) + insets.bottom } ?? 0
+        // A page over the tabs covers the menu; with a strip it ends at the strip's top.
+        let overInsets = strip == nil ? insets : ShellInsets(statusBar: insets.statusBar, top: insets.top, bottom: 0,
+                                                             leading: insets.leading, trailing: insets.trailing)
+        let over = page.flatMap { $0(overInsets) }
         ZStack(alignment: .topLeading) {
             VStack(spacing: 0) {
                 colors.statusBar.color.frame(height: insets.statusBar)
@@ -197,35 +225,35 @@ struct ShellFrame: View {
                               insets: insets, onMenu: model.openMenu) { tab.actions }
                 }
                 .frame(maxHeight: .infinity)
-                // The WebView's area: a page scrolled up must not draw over the status bar (IN-18, seen in the manual's
-                // captures of S03 and S05 scrolled down).
+                // The page viewport: a page scrolled up must not draw over the status bar (IN-18), and with the keyboard
+                // up it ends at the keyboard's top (BA-11).
                 .clipped()
-                TabBar(selected: model.selected, colors: colors, catalog: catalog, insets: webViewInsets,
-                       onTap: model.tapTab)
+                .padding(.bottom, BottomArea.keyboardPadding(keyboard: keyboard, belowPage: below))
+                MenuBlock(selected: model.selected, colors: colors, catalog: catalog, insets: insets, onTap: model.tapTab)
                     .modifier(CordovaChromeTextSize())
-                if let banner {
-                    // Black below the banner, over the home indicator's inset (the plugin's root view).
-                    banner.frame(maxWidth: .infinity).padding(.bottom, insets.bottom).background(Color.black)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bannerHeight = $0 }
-                        .accessibilityIdentifier("shell-banner")
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { menuBlock = $0 }
+                if let strip {
+                    BannerStripView(strip: strip, banner: banner, colors: colors)
+                        .padding(.leading, insets.leading).padding(.trailing, insets.trailing)
+                        .background(colors.page.color)
                 }
+                colors.page.color.frame(height: insets.bottom)
             }
             .accessibilityHidden(over != nil)
-            if let over { over.padding(.bottom, bannerSpace) }
-            // The menu covers the WebView's area; the status bar keeps the tab's color (Cordova does not change it).
+            if let over { over.padding(.bottom, stripSpace) }
+            // The side menu covers the window under the status bar, whose color stays the tab's (Cordova does not change it).
             GeometryReader { area in
-                SideMenu(model: model, catalog: catalog, insets: webViewInsets)
+                SideMenu(model: model, catalog: catalog, insets: insets)
                     .offset(x: model.menuOpen ? 0 : -area.size.width)
                     .animation(.easeInOut(duration: 0.2), value: model.menuOpen)
                     .accessibilityHidden(!model.menuOpen)
             }
             .padding(.top, insets.statusBar)
-            .padding(.bottom, bannerSpace)
             if let overlay = tab.overlay {
-                overlay.padding(.top, insets.statusBar).padding(.bottom, bannerSpace)
+                overlay.padding(.top, insets.statusBar)
             }
             if let notice = model.notice {
-                // The star's short notice (#3180), above the tab bar.
+                // The star's short notice (#3180), above the bottom area.
                 VStack {
                     Spacer()
                     Text(notice)
@@ -235,7 +263,7 @@ struct ShellFrame: View {
                         .padding(.horizontal, 16).padding(.vertical, 10)
                         .background(Capsule().fill(Color.black.opacity(0.8)))
                         .padding(.horizontal, 24)
-                        .padding(.bottom, ShellMetrics.tabBarHeight + webViewInsets.bottom + bannerSpace + 16)
+                        .padding(.bottom, below + 16)
                 }
                 .frame(maxWidth: .infinity)
                 .allowsHitTesting(false)
@@ -244,10 +272,18 @@ struct ShellFrame: View {
             }
             if let popup = model.popups.first {
                 IonicPopupView(popup: popup, onTap: model.tapPopupButton).padding(.top, insets.statusBar)
-                    .padding(.bottom, bannerSpace)
             }
         }
         .background(CssColor(0xF5F5F5).color)
+        .background(ShellWindowProbe(reservation: reservation) { height in
+            if abs(height - keyboard) >= 0.5 { keyboard = height }
+        })
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+        .onChange(of: Placement(slot: plan.slot, target: plan.target, reserved: strip, hidden: hidden,
+                                   generation: banner?.generation), initial: true) { _, now in
+            reservation.target(now.target)
+            banner?.place(now.slot?.width, reservation.reserved?.width, now.hidden)
+        }
     }
 
     /// The shell's own content: the selected place's name in the header bar of the weather and air tabs.
@@ -382,75 +418,6 @@ struct BarButton: View {
         .buttonStyle(.plain)
         .opacity(0.87)
         .padding(.top, 5)
-    }
-}
-
-/// `.tabs.tabs-icon-top` (iOS): 49 pt plus the home indicator's inset, a hairline at the top and the items 2 pt below
-/// it; each item, up to 150 pt wide and centered on wide windows, has a 32 pt glyph on a 32 pt line over a 10 pt label on
-/// a 14 pt line, at 0.7 opacity unless selected. With larger text the labels grow (Dynamic Type) and a label too long
-/// for its item takes a second line; the glyphs keep their size.
-struct TabBar: View {
-    let selected: ShellTab
-    let colors: ShellColors
-    let catalog: Catalog
-    let insets: ShellInsets
-    let onTap: (ShellTab) -> Void
-    @ScaledMetric(relativeTo: .caption2) private var labelSize = ShellMetrics.tabLabel
-    @ScaledMetric(relativeTo: .caption2) private var labelLine = ShellMetrics.tabLabelLine
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 0) {
-            ForEach(ShellTab.allCases, id: \.self) { tab in
-                let on = tab == selected
-                let ink = (on ? colors.tabSelected : colors.tabText).color
-                Button { onTap(tab) } label: {
-                    VStack(spacing: 0) {
-                        Text(Glyphs.tab(tab))
-                            .font(Glyphs.ionicons(ShellMetrics.tabGlyph))
-                            .frame(height: ShellMetrics.tabGlyphLine)
-                        Text(catalog(tab.textKey))
-                            .font(.system(size: labelSize))
-                            .lineLimit(2)
-                            .multilineTextAlignment(.center)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(minHeight: labelLine)
-                            // WebKit's 14 pt line puts the label 2 px (at 3x) higher than SwiftUI centers it.
-                            .offset(y: ShellMetrics.tabLabelBaseline)
-                    }
-                    .foregroundStyle(ink)
-                    .frame(maxWidth: .infinity, minHeight: ShellMetrics.tabItemHeight, alignment: .top)
-                    .padding(.horizontal, 2)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .opacity(on ? 1 : 0.7)
-                .frame(maxWidth: ShellMetrics.tabItemMaxWidth)
-                .overlay(alignment: .top) {
-                    if on {
-                        Capsule().fill(ink)
-                            .frame(width: 24, height: 2.5)
-                            .offset(y: -1)
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                    }
-                }
-                .accessibilityIdentifier("shell-tab-\(tab.rawValue)")
-                .accessibilityAddTraits(on ? .isSelected : [])
-            }
-        }
-        .padding(.top, ShellMetrics.tabItemTop)
-        .frame(maxWidth: .infinity)
-        .frame(minHeight: ShellMetrics.tabBarHeight, alignment: .top)
-        .padding(.leading, insets.leading)
-        .padding(.trailing, insets.trailing)
-        .padding(.bottom, insets.bottom)
-        .background(alignment: .top) {
-            ZStack(alignment: .top) {
-                colors.tabBar.color
-                // The lower half of a 1 pt strip at the top (`linear-gradient(0deg, line 50%, transparent 50%)`).
-                colors.tabLine.color.frame(height: ShellMetrics.hairline).padding(.top, 1 - ShellMetrics.hairline)
-            }
-        }
     }
 }
 
@@ -705,18 +672,22 @@ enum ShellMetrics {
     static let titleSize: CGFloat = 17
     static let titleMargin: CGFloat = 10
     static let titleBaseline: CGFloat = 1
-    static let tabLabelBaseline: CGFloat = -2.0 / 3
     static let menuTitleBaseline: CGFloat = -1.0 / 3
     /// Ionic draws a 1 px border as the half of a 1 pt strip; WebKit paints it on two device rows at 3x (2/3 pt).
     static let hairline: CGFloat = 2.0 / 3
-    static let tabBarHeight: CGFloat = 49
-    static let tabGlyph: CGFloat = 32
-    static let tabGlyphLine: CGFloat = 32
-    static let tabLabel: CGFloat = 10
-    static let tabLabelLine: CGFloat = 14
-    static let tabItemTop: CGFloat = 2
-    static let tabItemHeight: CGFloat = 47
-    static let tabItemMaxWidth: CGFloat = 150
+    // The rounded tab menu (#3261, the Android `TabMenu` of #3259).
+    /// A tab's least width and height (BA-8: at least 44 × 44 pt; 48 as on Android).
+    static let menuTarget: CGFloat = 48
+    static let menuGlyph: CGFloat = 24
+    static let menuLabel: CGFloat = 11
+    static let menuLabelLine: CGFloat = 14
+    /// The surface's padding around the tabs, the space between them and the corner radii (the selected pill is
+    /// concentric with the surface).
+    static let menuInset: CGFloat = 4
+    static let menuTabSpacing: CGFloat = 2
+    static let menuRadius: CGFloat = 28
+    static let menuTabRadius: CGFloat = 24
+    static let menuMaxWidth: CGFloat = 600
     static let menuText: CGFloat = 16
     static let menuLine: CGFloat = 22
     static let menuButtonText: CGFloat = 15

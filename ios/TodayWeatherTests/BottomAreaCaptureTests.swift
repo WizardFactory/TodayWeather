@@ -1,0 +1,181 @@
+import SwiftUI
+import Testing
+import TWDomain
+import UIKit
+@testable import TodayWeather
+
+/// Screenshots of the bottom area (#3261) for the PR and the main-tabs manual: the app's `Monetization` with real UMP,
+/// the Google Mobile Ads SDK and Google's iOS adaptive banner demo unit, fixed Remote Config values in place of
+/// Firebase (`tw_app_banner_enabled` true, native and interstitial off), and the app's pages over the captured Seoul,
+/// Busan and London answers (`PlacesFixture`), in a window of the device's size and safe area. Each theme is captured
+/// on the four tabs with the loaded test banner and without a banner, then each tab scrolled to its end with the
+/// banner; Saved Places with the search field focused (`CAPTURE-KEYBOARD` marks the moment for a screen capture from
+/// outside, since the keyboard draws in another process); and the tabs in landscape at an accessibility text size.
+/// Run with `TEST_RUNNER_TW_BANNER_CAPTURE=1` on a device or simulator with network and a stored tracking answer, as
+/// `BannerSwitchSmokeTests`. PNGs go to the test host's temporary directory (`bottom-area`) and to the test's
+/// attachments.
+extension HostedShellTests {
+@MainActor
+struct BottomAreaCaptureTests {
+    nonisolated static let enabled = ProcessInfo.processInfo.environment["TW_BANNER_CAPTURE"] == "1"
+
+    /// The shell as `RootView` draws it for a window: the window's banner from `Monetization`, read at each update.
+    struct Root: View {
+        let monetization: Monetization?
+        let window: UUID
+        let shell: ShellModel
+        let content: (ShellTab) -> TodayWeather.TabContent?
+
+        var body: some View {
+            ShellView(model: shell, content: content, banner: monetization?.shellBanner(for: window))
+                .environment(\.locale, Locale(identifier: "ko_KR"))
+        }
+    }
+
+    static func output() throws -> URL {
+        let url = URL.temporaryDirectory.appending(path: "bottom-area")
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    static func capture(_ hosted: HostedView, _ name: String) throws {
+        let image = UIGraphicsImageRenderer(bounds: hosted.window.bounds).image { _ in
+            hosted.window.drawHierarchy(in: hosted.window.bounds, afterScreenUpdates: true)
+        }
+        let data = try #require(image.pngData())
+        try data.write(to: try output().appending(path: "\(name).png"))
+        Attachment.record(data, named: "\(name).png")
+        print("CAPTURE \(name)")
+    }
+
+    static func scrollToEnd(_ hosted: HostedView, page: CGRect) {
+        for scroll in hosted.elements().compactMap({ $0 as? UIScrollView }) {
+            let frame = scroll.convert(scroll.bounds, to: hosted.window)
+            guard frame.height > 100, page.intersects(frame) else { continue }
+            let end = max(0, scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height)
+            scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: end), animated: false)
+        }
+    }
+
+    static let targets: [ShellTab: String] = BottomAreaFitTests.targets
+
+    /// The fixture's places and pages in `theme`, with the app's ads (nil: no banner).
+    static func fixture(theme: String) throws -> PlacesFixture {
+        let f = try PlacesFixture(places: [.currentPositionPlaceholder, PlacesFixture.seoul, PlacesFixture.busan, PlacesFixture.london])
+        f.holder.change { $0.settings.theme = theme }
+        return f
+    }
+
+    static func monetization(for shell: ShellModel, window: UUID) -> Monetization {
+        let analytics = UsageAnalytics(sdk: PrivacyRowsTests.Sdk(), records: PrivacyRowsTests.Records(), trafficType: "development",
+                                       region: "KR")
+        let monetization = Monetization(analytics: analytics, settings: BannerSwitchSmokeTests.settings, openURL: { _ in })
+        monetization.configSource = {
+            BannerSwitchSmokeTests.FixedConfig(["tw_banner_enabled": "true", "tw_banner_delay_seconds": "0",
+                                                "tw_app_banner_enabled": "true", "tw_native_enabled": "false",
+                                                "tw_interstitial_enabled": "false"])
+        }
+        monetization.attach(shell)
+        monetization.bannerWindowAppeared(window)
+        monetization.uiStarted()
+        return monetization
+    }
+
+    static func show(_ tab: ShellTab, _ f: PlacesFixture, _ hosted: HostedView) async throws {
+        try hosted.tap("shell-tab-\(tab.rawValue)")
+        let target = try #require(targets[tab])
+        try #require(await HostedShellTests.AirLiveTests.wait(10) { f.shell.selected == tab && hosted.element(target) != nil })
+        await f.settle()
+        try await hosted.settle(800)
+    }
+
+    static var screen: CGSize {
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first?.screen.bounds.size ?? CGSize(width: 393, height: 852)
+    }
+
+    @Test(.enabled(if: enabled), arguments: ["light", "dark"])
+    func captureTheFourTabs(theme: String) async throws {
+        let device = UIDevice.current.userInterfaceIdiom == .phone ? (Self.screen.height <= 700 ? "se" : "phone") : "pad"
+        // With the loaded test banner.
+        do {
+            let f = try Self.fixture(theme: theme)
+            let window = UUID()
+            let monetization = Self.monetization(for: f.shell, window: window)
+            let places = f.places, weather = f.weather
+            let content: (ShellTab) -> TodayWeather.TabContent? = { tab in tab == .search ? places.content(tab) : weather.content(tab) }
+            let hosted = try HostedView(Root(monetization: monetization, window: window, shell: f.shell, content: content), size: Self.screen)
+            defer { hosted.close() }
+            hosted.window.makeKey()
+            for _ in 0..<300 where !monetization.bannerShown { try await Task.sleep(for: .milliseconds(200)) }
+            #expect(monetization.bannerShown && monetization.banner?.view != nil, "a Google test banner loaded and shows")
+            for tab in [ShellTab.search, .forecast, .dailyforecast, .air] {
+                try await Self.show(tab, f, hosted)
+                #expect(hosted.element("admob-banner") != nil, "\(tab): the banner in its strip")
+                try Self.capture(hosted, "\(device)-\(theme)-\(tab.rawValue)-banner")
+            }
+            for tab in [ShellTab.search, .forecast, .dailyforecast, .air] {
+                try await Self.show(tab, f, hosted)
+                Self.scrollToEnd(hosted, page: try BannerLayoutTests.frame(hosted, "shell-page-\(tab.rawValue)"))
+                try await hosted.settle(800)
+                try Self.capture(hosted, "\(device)-\(theme)-\(tab.rawValue)-banner-end")
+            }
+            if theme == "light" {
+                // Saved Places with the search field focused: the keyboard hides the banner (BA-11).
+                try await Self.show(.forecast, f, hosted)
+                // The weather header's search button: Saved Places in search mode with the input focused.
+                f.places.openSearch(from: .forecast)
+                try await hosted.settle(2500)
+                print("CAPTURE-KEYBOARD \(device) strip=\(hosted.element("shell-banner-strip") != nil)")
+                try Self.capture(hosted, "\(device)-\(theme)-search-keyboard-shell")
+                try await Task.sleep(for: .seconds(20))
+                f.places.modeTapped()
+                try await hosted.settle(500)
+            }
+        }
+        // Without a banner.
+        do {
+            let f = try Self.fixture(theme: theme)
+            let places = f.places, weather = f.weather
+            let content: (ShellTab) -> TodayWeather.TabContent? = { tab in tab == .search ? places.content(tab) : weather.content(tab) }
+            let hosted = try HostedView(Root(monetization: nil, window: UUID(), shell: f.shell, content: content), size: Self.screen)
+            defer { hosted.close() }
+            for tab in [ShellTab.search, .forecast, .dailyforecast, .air] {
+                try await Self.show(tab, f, hosted)
+                #expect(hosted.element("shell-banner-strip") == nil)
+                try Self.capture(hosted, "\(device)-\(theme)-\(tab.rawValue)-nobanner")
+            }
+        }
+    }
+
+    /// Landscape at an accessibility text size (BA-7: the banner is omitted, the menu grows): the scene turns to
+    /// landscape when the system allows it, else the window takes the landscape size.
+    @Test(.enabled(if: enabled)) func captureLandscapeAtALargeTextSize() async throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight)) { error in
+            print("CAPTURE landscape request failed: \(error)")
+        }
+        try await Task.sleep(for: .seconds(2))
+        let screen = scene.screen.bounds.size
+        let size = screen.width > screen.height ? screen : CGSize(width: screen.height, height: screen.width)
+        print("CAPTURE landscape screen \(screen) window \(size)")
+        defer { scene.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait)) { _ in } }
+        let f = try Self.fixture(theme: "light")
+        let window = UUID()
+        let monetization = Self.monetization(for: f.shell, window: window)
+        let places = f.places, weather = f.weather
+        let content: (ShellTab) -> TodayWeather.TabContent? = { tab in tab == .search ? places.content(tab) : weather.content(tab) }
+        let hosted = try HostedView(Root(monetization: monetization, window: window, shell: f.shell, content: content), size: size,
+                                    dynamicType: .accessibility3)
+        defer { hosted.close() }
+        try await Task.sleep(for: .seconds(10))
+        for tab in [ShellTab.search, .forecast, .dailyforecast, .air] {
+            try await Self.show(tab, f, hosted)
+            #expect(hosted.element("shell-banner-strip") == nil, "\(tab): BA-7 omits the banner in landscape")
+            try Self.capture(hosted, "landscape-ax3-\(tab.rawValue)")
+            Self.scrollToEnd(hosted, page: try BannerLayoutTests.frame(hosted, "shell-page-\(tab.rawValue)"))
+            try await hosted.settle(800)
+            try Self.capture(hosted, "landscape-ax3-\(tab.rawValue)-end")
+        }
+    }
+}
+}

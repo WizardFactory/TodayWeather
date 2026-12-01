@@ -53,6 +53,11 @@ extension HostedShellTests {
             let content = try WeatherScreenshotTests.content("kma-seoul-hourly")
             let tab = TabContent(title: content.page.title, page: AnyView(WeatherPageView(content: content, theme: .light)))
             let size = CGSize(width: 393, height: 852)
+            // #3261: the banner is requested only for the strip a window's shell reserved (BA-3).
+            let early = mode == "banner"
+                ? try HostedView(BannerHostView(monetization: monetization, window: window, shell: shell, tab: tab, inventory: nil),
+                                 size: size)
+                : nil
             // UMP's update, the SDK start and a test banner's load.
             for _ in 0..<300 where !(mode == "banner" ? monetization.bannerShown : monetization.nativeAds?.enabled == true) {
                 try await Task.sleep(for: .milliseconds(200))
@@ -67,8 +72,8 @@ extension HostedShellTests {
                 if monetization.nativeAds?.hasFreshCreative != true { inventory = NativeAdScreenTests.LayoutInventory() }
                 print("BANNER-CAPTURE native creative \(monetization.nativeAds?.hasFreshCreative == true ? "sdk" : "fixture")")
             }
-            let hosted = try HostedView(BannerHostView(monetization: monetization, shell: shell, tab: tab, inventory: inventory),
-                                        size: size)
+            let hosted = try early ?? HostedView(BannerHostView(monetization: monetization, window: window, shell: shell, tab: tab,
+                                                                inventory: inventory), size: size)
             defer { hosted.close() }
             try await hosted.settle(500)
             if mode == "native" {
@@ -89,14 +94,16 @@ extension HostedShellTests {
                                         animated: false)
                 try await hosted.settle(300)
             }
-            let slot = hosted.element("shell-banner")
+            let slot = hosted.element("admob-banner")
             switch mode {
             case "banner":
                 #expect(monetization.bannerShown && monetization.banner?.view != nil, "a Google test banner loaded and shows")
                 #expect(monetization.nativeAds?.enabled == false, "tw_native_enabled false keeps native cards off")
                 let frame = try #require(slot).accessibilityFrame
-                let tabBar = try #require(hosted.element("shell-tab-forecast")).accessibilityFrame
-                #expect(frame.minY >= tabBar.maxY - 0.5 && abs(frame.maxY - size.height) < 0.5, "under the tab bar: \(frame)")
+                let menu = try BannerLayoutTests.menuSurface(hosted)
+                let insets = BannerLayoutTests.insets
+                #expect(frame.minY >= menu.maxY + BottomArea.gap - 0.5, "below the menu, past the gap: \(frame) \(menu)")
+                #expect(frame.maxY <= size.height - insets.bottom - BottomArea.stripBottom + 0.5, "above the home indicator: \(frame)")
             case "native":
                 #expect(monetization.nativeAds?.enabled == true)
                 #expect(monetization.interstitialEnabled, "the interstitial switch alone decides here")
@@ -124,34 +131,54 @@ extension HostedShellTests {
         }
     }
 
-    /// CODEX-3211-3: one banner view, so only the first open window shows it and its width decides the banner's.
+    /// CODEX-3211-3, BA-9: one banner view, so only the first open window hosts it (its strip decides the banner's
+    /// width); another owner gets a new banner.
     @MainActor struct BannerWindowTests {
-        @Test func theFirstOpenWindowShowsTheBanner() {
+        @Test func theFirstOpenWindowShowsTheBanner() async throws {
             let analytics = UsageAnalytics(sdk: PrivacyRowsTests.Sdk(), records: PrivacyRowsTests.Records(),
                                            trafficType: "development", region: "KR")
-            let monetization = Monetization(analytics: analytics, settings: nil, openURL: { _ in })
+            let banner = AppOpenWiringTests.FixtureBanner()
+            let monetization = Monetization(analytics: analytics, settings: AppOpenWiringTests.settings, openURL: { _ in },
+                                            platform: { AppOpenWiringTests.ReadyPlatform() }, bannerAdapter: { banner })
+            monetization.configSource = {
+                BannerSwitchSmokeTests.FixedConfig(["tw_banner_enabled": "true", "tw_banner_delay_seconds": "0",
+                                                    "tw_app_banner_enabled": "true", "tw_native_enabled": "false",
+                                                    "tw_interstitial_enabled": "false"])
+            }
+            let shell = ShellFixture.shell()
+            monetization.attach(shell)
             let first = UUID(), second = UUID()
-            monetization.windowWidthChanged(second, 700)
             monetization.bannerWindowAppeared(first)
             monetization.bannerWindowAppeared(second)
-            monetization.windowWidthChanged(first, 400)
+            monetization.uiStarted()
             #expect(monetization.showsBanner(in: first) && !monetization.showsBanner(in: second))
-            #expect(monetization.bannerWindowWidth == 400)
-            #expect(monetization.bannerView(for: second) == nil)
+            #expect(monetization.shellBanner(for: first) != nil && monetization.shellBanner(for: second) == nil,
+                    "only the owner's shell gets a strip")
+            let owner = try #require(monetization.shellBanner(for: first))
+            owner.place(400, 400, false)
+            for _ in 0..<50 where !monetization.bannerShown { try await Task.sleep(for: .milliseconds(20)) }
+            #expect(banner.widths == [400] && monetization.bannerShown)
             monetization.bannerWindowDisappeared(first)
-            #expect(monetization.showsBanner(in: second) && monetization.bannerWindowWidth == 700)
+            #expect(monetization.showsBanner(in: second) && !monetization.bannerShown, "the new owner starts without a strip")
+            let next = try #require(monetization.shellBanner(for: second))
+            #expect(next.wanted)
+            try await Task.sleep(for: .milliseconds(Int(TwAds.spacingMs) + 100))
+            next.place(700, 700, false)
+            #expect(banner.widths == [400, 700], "a new banner at the new owner's strip width")
         }
     }
 
     /// The production shell frame with the app's banner and native inventory, as `RootView` gives them.
     private struct BannerHostView: View {
         let monetization: Monetization
+        let window: UUID
         let shell: ShellModel
         let tab: TodayWeather.TabContent
         let inventory: (any ForecastNativeInventory)?
 
         var body: some View {
-            ShellFrame(model: shell, insets: BannerLayoutTests.insets, content: { _ in tab }, banner: monetization.bannerView)
+            ShellFrame(model: shell, insets: BannerLayoutTests.insets, content: { _ in tab },
+                       banner: monetization.shellBanner(for: window))
                 .environment(\.forecastNativeAds, inventory)
                 .environment(\.locale, Locale(identifier: "ko_KR"))
                 .ignoresSafeArea()

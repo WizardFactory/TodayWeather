@@ -30,19 +30,10 @@ struct ShellScreenshotTests {
                 let shell = ShellFixture.shell(ShellFixture.state(theme: theme), languages: [language])
                 shell.select(tab)
                 let colors = ShellColors.of(Theme.of(theme), tab: tab)
-                let catalog = Catalog(code: shell.locale.catalog)
                 let name = "\(language)-\(theme)-\(tab.rawValue)"
-                // Compare label shape and position using the historical label color.
-                var legacyColors = colors
-                legacyColors.tabSelected = colors.tabText
-                let tabs = render(TabBar(selected: tab, colors: legacyColors, catalog: catalog, insets: Self.insets, onTap: { _ in }))
-                try compare("\(name)-tabs", tabs, "shell-\(name)-tabs.png", tolerances, &report,
-                            mask: Self.legacySelection(tab, width: Self.width))
-                // The hairlines (a whole-image metric barely sees a 0.5 pt line): the tab bar's top row and the header
-                // bar's bottom row as the capture has them.
-                let tabsReference = try References.image("shell-\(name)-tabs.png")
-                #expect(close(tabs.rgb(x: 300, y: 1), tabsReference.rgb(x: 300, y: 1)), "\(name) tab bar hairline")
-                // The header bar over what the page shows under a clear bar.
+                // The Cordova tab bar (`shell-*-tabs.png`) gave way to the rounded menu (#3261, spec BA-8):
+                // `theRoundedMenuFillsTheSelectedTab` checks it instead. The header bar over what the page shows under a
+                // clear bar; its hairline (a whole-image metric barely sees a 0.5 pt line) as the capture has it.
                 let reference = try References.image("shell-\(name)-header.png")
                 let under = reference.color(x: 2, y: 2)
                 let header = render(HeaderBar(colors: colors, title: tab == .search ? "" : "회현동", insets: Self.insets,
@@ -62,34 +53,35 @@ struct ShellScreenshotTests {
         print("SHELL-COMPARE \(ImageDiff.directory.path)\n" + report.joined(separator: "\n"))
     }
 
-    @Test func onlyTheSelectedTabShowsTheThemeAccent() {
+    /// The rounded menu (#3261, spec BA-8): only the selected tab's pill is filled with the theme's accent, in light,
+    /// dark, photo and old; its glyph and label take the menu's surface color, the other tabs keep the text color.
+    @Test func theRoundedMenuFillsTheSelectedTab() {
         for theme in Self.themes {
             for selected in ShellTab.allCases {
                 let colors = ShellColors.of(Theme.of(theme), tab: selected)
-                let tabs = render(TabBar(selected: selected, colors: colors, catalog: Catalog(code: "ko-KR"),
-                                         insets: Self.insets, onTap: { _ in }))
+                let menu = render(TabMenu(selected: selected, colors: colors, catalog: Catalog(code: "ko-KR"), onTap: { _ in }))
                 let accent: [Int]
                 switch (theme, selected) {
                 case ("dark", _): accent = [133, 214, 255]
                 case ("old", .forecast), ("old", .dailyforecast): accent = [8, 52, 76]
                 default: accent = [17, 109, 155]
                 }
+                let surface = [colors.tabBar.red, colors.tabBar.green, colors.tabBar.blue].map { Int(($0 * 255).rounded()) }
+                #expect(menu.height >= Int(ShellMetrics.menuTarget * Self.scale), "\(theme) \(selected): 48 pt targets")
+                let tabWidth = (CGFloat(menu.width) - 2 * ShellMetrics.menuInset * Self.scale - 3 * ShellMetrics.menuTabSpacing * Self.scale) / 4
                 for (index, tab) in ShellTab.allCases.enumerated() {
-                    let center = Int((CGFloat(index) + 0.5) * CGFloat(tabs.width) / 4)
-                    // Sample inside the 24 pt line and just beyond its rounded ends.
-                    for dx in [-30, 0, 30] {
-                        #expect((tabs.rgb(x: center + dx, y: 6) == accent) == (tab == selected))
+                    let center = Int(ShellMetrics.menuInset * Self.scale + (CGFloat(index) + 0.5) * tabWidth
+                                     + CGFloat(index) * ShellMetrics.menuTabSpacing * Self.scale)
+                    // Inside the pill, beside the glyph and above the label.
+                    let y = Int((ShellMetrics.menuInset + 4) * Self.scale)
+                    for dx in [-90, 90] {
+                        let rgb = menu.rgb(x: center + dx, y: y)
+                        #expect(tab == selected ? rgb == accent : close(rgb, surface), "\(theme) \(selected) \(tab) \(dx): \(rgb)")
                     }
-                    #expect(tabs.rgb(x: center + 39, y: 6) != accent)
-                    // The glyph and the label both use the accent on the selected tab.
-                    for rows in [24..<95, 102..<142] {
-                        let tinted = rows.contains { y in
-                            (center - 60...center + 60).contains { x in
-                                close(tabs.rgb(x: x, y: y), accent)
-                            }
-                        }
-                        #expect(tinted == (tab == selected))
-                    }
+                    // The glyph uses the surface color on the selected pill.
+                    let glyphRows = Int((ShellMetrics.menuInset + 4) * Self.scale)..<Int((ShellMetrics.menuInset + 4 + ShellMetrics.menuGlyph) * Self.scale)
+                    let inked = glyphRows.contains { y in (center - 30...center + 30).contains { x in close(menu.rgb(x: x, y: y), surface) } }
+                    if tab == selected { #expect(inked, "\(theme) \(tab): the glyph in the surface color") }
                 }
             }
         }
@@ -123,15 +115,6 @@ struct ShellScreenshotTests {
         try compare("ko-KR-splash", splash, "shell-ko-KR-splash.png", tolerances, &report, mask: [CGRect(x: 0, y: 0, width: 393, height: 54)],
                     scale: 1)
         print("SHELL-COMPARE\n" + report.joined(separator: "\n"))
-    }
-
-    /// The historical tabs used a filled star or reload glyph and had no selection line.
-    static func legacySelection(_ tab: ShellTab, width: CGFloat) -> [CGRect] {
-        guard let index = ShellTab.allCases.firstIndex(of: tab) else { return [] }
-        let itemWidth = min(width / CGFloat(ShellTab.allCases.count), ShellMetrics.tabItemMaxWidth)
-        let center = width / 2 + (CGFloat(index) - 1.5) * itemWidth
-        return [CGRect(x: center - 17, y: 2, width: 34, height: 32),
-                CGRect(x: center - 13, y: 1, width: 26, height: 3)]
     }
 
     /// Two colors within 24 levels per channel (WebKit blends the half-pixel line into its neighbor rows).

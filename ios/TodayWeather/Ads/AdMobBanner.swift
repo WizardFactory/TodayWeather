@@ -5,7 +5,8 @@ import TWDomain
 import UIKit
 
 /// The AdMob banner (IN-15, #2964): the emi plugin's banner with `size: 'adaptive'` and `autoShow: false`, the
-/// current-orientation anchored adaptive size for the window's width, the unit of `AdsSettings`. Each request applies
+/// current-orientation anchored adaptive size for the inner width of the shell's banner strip (#3261), the unit of
+/// `AdsSettings`. Each request applies
 /// the #2945 rule to the live ATT status and TCF values: personalized only when allowed, otherwise `npa=1` with the
 /// publisher first-party ID off. It reports `ad_lifecycle` request, loaded, failed and impression, and `ad_load_error`
 /// with the SDK's numeric code only (the message can carry ad unit IDs). `BannerSlot` shows it.
@@ -21,26 +22,30 @@ final class AdMobBanner: NSObject, BannerAdapter, BannerViewDelegate {
     @ObservationIgnored private let log = Logger(subsystem: "net.wizardfactory.todayweather", category: "admob")
     @ObservationIgnored private var onLoaded: (@MainActor () -> Void)?
     @ObservationIgnored private var onFailed: (@MainActor () -> Void)?
-    /// The width of the window that shows the banner (#3211); nil: the key window's.
-    @ObservationIgnored private let width: @MainActor () -> CGFloat?
     /// App Open's entries (#3260, E-10): a click marks the next return of the app as a hand-off return, whether or not
     /// it left the app.
     @ObservationIgnored private let handoffs: AppOpenEntries?
 
     init(unitID: String, platform: any AdsPlatform, track: @escaping @MainActor (String, [String: AnalyticsValue]) -> Void,
-         width: @escaping @MainActor () -> CGFloat? = { nil }, handoffs: AppOpenEntries? = nil) {
+         handoffs: AppOpenEntries? = nil) {
         self.unitID = unitID
         self.platform = platform
         self.track = track
-        self.width = width
         self.handoffs = handoffs
     }
 
-    func create(onLoaded: @escaping @MainActor () -> Void, onFailed: @escaping @MainActor () -> Void) {
+    /// The anchored adaptive banner's height in whole points for a strip `width` points wide: the shell reserves the
+    /// strip at this height before the request (#3261, BA-3).
+    static func height(forWidth width: Int) -> Int {
+        Int(currentOrientationAnchoredAdaptiveBanner(width: CGFloat(width)).size.height.rounded(.up))
+    }
+
+    /// A banner for the strip's inner width (#3261, BA-2); the strip's container gives it the view controller of the
+    /// window it is in (`BannerHost`).
+    func create(width: Int, onLoaded: @escaping @MainActor () -> Void, onFailed: @escaping @MainActor () -> Void) {
         destroy()
         let root = GoogleAdsPlatform.topViewController()
-        let width = self.width() ?? root?.view.window?.bounds.width ?? UIScreen.main.bounds.width
-        let banner = BannerView(adSize: currentOrientationAnchoredAdaptiveBanner(width: width))
+        let banner = BannerView(adSize: currentOrientationAnchoredAdaptiveBanner(width: CGFloat(width)))
         banner.adUnitID = unitID
         banner.rootViewController = root
         adopt(banner)
@@ -110,8 +115,7 @@ final class AdMobBanner: NSObject, BannerAdapter, BannerViewDelegate {
     var height: CGFloat { view?.adSize.size.height ?? 0 }
 }
 
-/// The banner in the layout: as tall as the ad, centered on black, as the plugin laid it out over the root view's
-/// black background (`EmiBannerManager.updateBannerLayout`).
+/// The banner in the shell's strip (#3261): the ad at its own size, centered in the box the strip reserved for it.
 struct BannerSlot: View {
     let banner: AdMobBanner
 
@@ -119,8 +123,6 @@ struct BannerSlot: View {
         if let view = banner.view {
             BannerHost(view: view)
                 .frame(width: view.adSize.size.width, height: view.adSize.size.height)
-                .frame(maxWidth: .infinity)
-                .background(Color.black)
                 .accessibilityIdentifier("admob-banner")
         }
     }
@@ -131,7 +133,7 @@ private struct BannerHost: UIViewRepresentable {
 
     func makeUIView(context: Context) -> UIView {
         let container = Container()
-        container.backgroundColor = .black
+        container.backgroundColor = .clear
         attach(to: container)
         return container
     }

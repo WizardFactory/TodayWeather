@@ -25,6 +25,16 @@ struct ShellColors: Equatable {
     /// and later, cordova-plugin-statusbar 4.0.0).
     var statusBar: CssColor
     var statusBarLightContent: Bool
+    /// The page's background (`.body-content`), which the bottom area below the page continues (#3261): #F5F5F5, the
+    /// dark theme's #171717 and the old theme's weather colors.
+    var page = CssColor(0xF5F5F5)
+
+    /// The selected tab's filled indicator in the rounded menu (#3261, spec BA-8): the tab's accent itself, at least
+    /// 3:1 against the menu's surface as a non-text indicator, as on Android (#3259).
+    var tabIndicator: CssColor { tabSelected }
+
+    /// The selected tab's glyph and label on its indicator: the menu's surface color.
+    var tabSelectedInk: CssColor { tabBar }
 
     static func of(_ theme: Theme, tab: ShellTab) -> ShellColors {
         let white = CssColor(0xFFFFFF), black = CssColor(0x000000)
@@ -45,7 +55,7 @@ struct ShellColors: Equatable {
                 headerBar: CssColor(0x1B1B1B), headerLine: CssColor(0x444444), headerText: white,
                 tabBar: CssColor(0x1B1B1B), tabLine: CssColor(0x444444), tabText: white, tabSelected: CssColor(0x85D6FF),
                 menuList: CssColor(0x171717), menuItem: CssColor(0x1C1C1D), menuBorder: CssColor(0x111111), menuText: white,
-                statusBar: CssColor(0x1B1B1B), statusBarLightContent: true)
+                statusBar: CssColor(0x1B1B1B), statusBarLightContent: true, page: CssColor(0x171717))
         case .photo:
             // The Hourly and Daily headers are clear with outlined text over the photo (`.photo-theme.forecast
             // .body-content .bar`; the captures show Daily's clear too).
@@ -61,12 +71,12 @@ struct ShellColors: Equatable {
                 c.headerBar = CssColor(0x03A9F4); c.headerLine = CssColor(0x0288D1)
                 c.tabBar = CssColor(0x03A9F4); c.tabLine = CssColor(0x0288D1); c.tabText = white
                 c.tabSelected = CssColor(0x08344C)
-                c.statusBar = CssColor(0x03A9F4)
+                c.statusBar = CssColor(0x03A9F4); c.page = CssColor(0x03A9F4)
             case .dailyforecast:
                 c.headerBar = CssColor(0x00BCD4); c.headerLine = CssColor(0x0097A7)
                 c.tabBar = CssColor(0x00BCD4); c.tabLine = CssColor(0x0097A7); c.tabText = white
                 c.tabSelected = CssColor(0x08344C)
-                c.statusBar = CssColor(0x00BCD4)
+                c.statusBar = CssColor(0x00BCD4); c.page = CssColor(0x00BCD4)
             default: break
             }
             return c
