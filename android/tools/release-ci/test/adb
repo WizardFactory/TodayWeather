@@ -12,8 +12,10 @@ case "$*" in
     "shell getprop ro.build.version.sdk") printf '36\r\n' ;;
     "exec-out run-as "*) tar -cf - -C "$FAKE_ADB_EMPTY" . ;;
     "shell am instrument "*)
-        # The declared @Test count of each device-test class (run-device-tests.sh compares the two).
-        case "$*" in *CoreOnDeviceTest*) tests=2 ;; *BottomAreaDeviceTest*) tests=6 ;; *) tests=1 ;; esac
+        # The declared @Test count of the class in its source, as run-device-tests.sh counts it, so a class that gains a
+        # test needs no change here ($FAKE_ADB_SOURCES: the androidTest sources; 1 without them).
+        class=$(printf '%s\n' "$*" | sed -n 's/.*-e class [^ ]*\.\([A-Za-z0-9_]*\).*/\1/p')
+        tests=$(grep -c '^ *@Test' "${FAKE_ADB_SOURCES:-/nonexistent}/$class.kt" 2>/dev/null) || tests=1
         code=0
         [ "$FAKE_ADB_CASE" = skipped ] && code=-4
         i=0

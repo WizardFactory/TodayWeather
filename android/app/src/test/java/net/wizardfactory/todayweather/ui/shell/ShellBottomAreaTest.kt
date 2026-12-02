@@ -807,10 +807,19 @@ class ShellBottomAreaTest {
      * screen); then the banner is reserved over it. The row ends whole above the new stack and keeps the focus.
      */
     @Test
-    fun aGrowingStackKeepsTheAccessibilityFocusedRowAboveIt() {
+    fun aGrowingStackKeepsTheAccessibilityFocusedRowAboveIt() = lateBannerOverAnAccessibilityFocusedRow(injectInsets = true)
+
+    /**
+     * CODEX-3271-24: the same on API 24 (the shell reads Compose's delegate through AndroidX's reflection there) with the
+     * window's own insets, where the stand-in insets would leave no room for the banner.
+     */
+    @Test @Config(sdk = [24])
+    fun aGrowingStackKeepsTheAccessibilityFocusedRowAboveItOnApi24() = lateBannerOverAnAccessibilityFocusedRow(injectInsets = false)
+
+    private fun lateBannerOverAnAccessibilityFocusedRow(injectInsets: Boolean) {
         val banner = TestBanner(wanted = false)
         show(banner, longPage = true)
-        insets()
+        if (injectInsets) insets()
         quiet()
         val i = (0 until ROWS).last { node(row(it)).fullBottom() <= stackTopPx() - 1f }
         accessibility()
@@ -832,11 +841,87 @@ class ShellBottomAreaTest {
         rule.mainClock.advanceTimeBy(1_000)
         rule.waitForIdle()
         assertTrue("the strip is reserved", exists(ShellTags.BANNER_STRIP))
-        assertTrue("row $i shows before the growth ($before) and now ends at ${node(row(i)).fullBottom()} px, the stack's top is ${stackTopPx()} px",
+        // The row moves only by the correction: where it ended before, the new stack covers it.
+        assertTrue("row $i ended at $before px, under the new stack's top ${stackTopPx()} px", before > stackTopPx() + 1f)
+        assertTrue("row $i now ends at ${node(row(i)).fullBottom()} px, the stack's top is ${stackTopPx()} px",
             node(row(i)).fullBottom() <= stackTopPx() + 1f)
         var focused: Boolean? = null
         rule.runOnUiThread { focused = composeView().accessibilityNodeProvider?.createAccessibilityNodeInfo(node(row(i)).id)?.isAccessibilityFocused }
         assertEquals("row $i keeps the accessibility focus", true, focused)
+    }
+
+    /**
+     * CODEX-3271-22: show-on-screen of a row under the stack, then in the same frame its accessibility focus is cleared
+     * and a row already shown higher up takes it. The moved focus drops the correction: the upper row stays where Compose
+     * alone leaves it.
+     */
+    @Test @Config(sdk = [24, 34])
+    fun aMovedAccessibilityFocusDropsTheShowOnScreenCorrection() {
+        show(TestBanner(), longPage = true)
+        // API 24 keeps the window's own insets (CODEX-3271-24): the stand-in ones would count as a keyboard there.
+        if (android.os.Build.VERSION.SDK_INT > 24) insets()
+        quiet()
+        assertTrue("the strip is reserved", exists(ShellTags.BANNER_STRIP))
+        val lowerRow = rowUnderTheStack()
+        // Compose alone does not scroll: the lower row lies inside the page, only under the stack.
+        assertTrue("row $lowerRow lies inside the page", node(row(lowerRow)).fullBottom() <= node(ShellTags.page(Tab.HOURLY)).boundsInRoot.bottom)
+        val lower = node(row(lowerRow)).id
+        val upperRow = (0 until ROWS).first { node(row(it)).positionInRoot.y > node(ShellTags.page(Tab.HOURLY)).positionInRoot.y + 20f }
+        val upper = node(row(upperRow)).id
+        val top = node(row(upperRow)).positionInRoot.y
+        val before = pageOffset()
+        accessibility()
+        var handled = listOf<Boolean>()
+        rule.runOnUiThread {
+            val provider = composeView().accessibilityNodeProvider ?: error("no accessibility node provider")
+            val focus = android.view.accessibility.AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS
+            val clear = android.view.accessibility.AccessibilityNodeInfo.ACTION_CLEAR_ACCESSIBILITY_FOCUS
+            handled = listOf(provider.performAction(lower, focus, null), provider.performAction(lower, showOnScreen, null),
+                provider.performAction(lower, clear, null), provider.performAction(upper, focus, null))
+        }
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        assertEquals("all four actions were handled", listOf(true, true, true, true), handled)
+        assertEquals("row $upperRow stays where Compose leaves it", top, node(row(upperRow)).positionInRoot.y, 0.5f)
+        assertEquals("nothing scrolled", before, pageOffset(), 0.5f)
+    }
+
+    /**
+     * CODEX-3271-23: the banner is reserved over an accessibility-focused row and gets no fill at once, in the reservation
+     * itself; the strip is released before the correction runs, and the page does not move.
+     */
+    @Test
+    fun aStripReleasedAtOnceMovesNothing() {
+        val banner = TestBanner(wanted = false)
+        show(banner, longPage = true)
+        insets()
+        quiet()
+        val i = (0 until ROWS).last { node(row(it)).fullBottom() <= stackTopPx() - 1f }
+        val stackTop = stackTopPx()
+        assertEquals("the page starts at its top", 0f, pageOffset(), 0.5f)
+        accessibility()
+        var handled = false
+        rule.runOnUiThread {
+            handled = composeView().accessibilityNodeProvider!!.performAction(node(row(i)).id,
+                android.view.accessibility.AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null)
+        }
+        rule.waitForIdle()
+        assertTrue("the focus was handled", handled)
+        var reserved = 0
+        banner.onReserved = {
+            reserved++
+            banner.wanted = false
+        }
+        banner.wanted = true
+        rule.waitForIdle()
+        quiet()
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        assertEquals("the strip was reserved once", 1, reserved)
+        assertTrue("and released", !exists(ShellTags.BANNER_STRIP))
+        assertEquals("the stack is back where it was", stackTop, stackTopPx(), 0.5f)
+        assertEquals("the page did not move", 0f, pageOffset(), 0.5f)
     }
 
     /**
