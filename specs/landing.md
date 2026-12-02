@@ -155,6 +155,8 @@ Rules:
 
 ### 6.1 GA4 + Basic Consent Mode v2
 
+**First Korean-page rollout, 2026-12-03 (#3288).** AK approved a landing-specific notice in Korean, English and Japanese and explicit opt-in worldwide. This release does not use a regional default or depend on the seven-language cutover. The larger rollout below retains its separate policy and region requirements. The two store buttons use targets `app_store` and `google_play`. The final open button uses placement `closing`.
+
 - **Measurement ID**: Supply `LANDING_GA_ID` at build time. With the ID absent, the site works without loading any Google analytics resources.
 - **Events while measurement is enabled**:
   - Send one `page_view` per document load with the locale path and approved campaign fields. Filter incoming query parameters to an explicit campaign allowlist for measurement. Exclude arbitrary queries, fragments, identifiers and any user-supplied personal data from analytics payloads.

@@ -149,7 +149,7 @@ test('the native summaries link straight to their stores', () => {
   ]);
   for (const page of pages) {
     const html = readFileSync(page, 'utf8');
-    const links = [...html.matchAll(/<h3><a href="([^"]+)">([^<]+)</g)]
+    const links = [...html.matchAll(/<h3><a href="([^"]+)"[^>]*>([^<]+)</g)]
       .map((match) => [match[2].trim(), match[1].replace(/&amp;/g, '&')]);
     assert.deepEqual(new Map(links), expected, page);
     assert.doesNotMatch(html, /name="apple-itunes-app"/, `${page}: no Smart App Banner on the landing`);
@@ -207,7 +207,7 @@ test('the desktop store QR is the WebApp QR for the store fallback link', () => 
 test('every open action uses the plain /open link', () => {
   for (const page of pages) {
     const html = readFileSync(page, 'utf8');
-    const actions = attribute(html, /<a class="primary" href="([^"]+)">/g);
+    const actions = attribute(html, /<a class="primary" href="([^"]+)"[^>]*>/g);
     assert.ok(actions.length >= 1, page);
     assert.deepEqual([...new Set(actions)], ['https://link.todayweather.ai/open'], page);
     assert.match(html, /<li><h3>웹앱<\/h3>/, `${page}: the WebApp summary title stays unlinked`);
@@ -242,4 +242,14 @@ test('the share image name carries its content hash', () => {
     const file = join(landing, 'root', new URL(url).pathname.slice(1));
     assert.equal(createHash('sha256').update(readFileSync(file)).digest('hex').slice(0, 8), match[1], `${page}: rename ${url} after changing the image`);
   }
+});
+
+test('each landing platform action has a stable analytics target and placement', () => {
+  const html = readFileSync(join(landing, 'ko/index.html'), 'utf8');
+  const targets = [...html.matchAll(/data-cta="([^"]+)" data-placement="([^"]+)"/g)]
+    .map(([, target, placement]) => [target, placement]);
+  assert.deepEqual(targets, [
+    ['open', 'hero'], ['place', 'chart'], ['webapp', 'platforms'],
+    ['app_store', 'platforms'], ['google_play', 'platforms'], ['open', 'closing'],
+  ]);
 });
