@@ -1,39 +1,88 @@
 {
-  "capture_date": "2026-11-20",
-  "source_commit": "5fa646177f3912a93c4884e02eaa12ad83f132af",
-  "capture_environment": "iPhone 16 simulator, iOS 26.5, Xcode 27.2; app-hosted TodayWeather shell at 393 × 798 pt; Korean controls, default text size, reference weather and saved-place fixtures.",
-  "test": "HostedShellTests.NativeAdScreenTests.captureTheFourTestAdPlacements; TEST_RUNNER_TW_NATIVE_CAPTURE=1; same production NativeAdView hierarchy, text labels, media dimensions, registered asset views, and screen slots.",
-  "creative": "A local test supplies the sample text and cloud symbol. Google did not supply the creative or render its AdChoices icon in these captures. Separate requests with the official iOS Native and Native Video test units each returned SDK code 1 (no fill). Live reporting, revenue and store rollout were not exercised.",
-  "card_height_pt": {
-    "forecast": 158,
-    "dailyforecast": 158,
-    "air": 158,
-    "search": 315
+ "schema": 1,
+ "product": "TodayWeather iOS native, branch feat/3263-ios-retire-native-interstitial (iOS 2.2.0 candidate work)",
+ "issue": 3263,
+ "product_commit": "0f32a8f60",
+ "capture_date": "2026-12-03",
+ "environment": "Task-owned simulator twios_3263_iphone17 (iPhone 17, iOS 26.5), Xcode 27.2, Debug build (Google's iOS demo app ID, banner and App Open units; no GoogleService-Info.plist); tracking answer stored as denied; network on.",
+ "capture": "App-hosted tests with the app's Monetization, real UMP, the Google Mobile Ads SDK 13.12.0 and fixed Remote Config values in place of Firebase (no Firebase console value changed). Steps 1-2: ios/tools/ads/run-tab-switch-check.sh (TEST_RUNNER_TW_BANNER_CAPTURE=1), the app's pages over the PlacesFixture weather, twelve tab-bar switches; its SDK log counted 1 banner request and 0 native or interstitial requests. Steps 3-5: TEST_RUNNER_TW_APP_OPEN_CAPTURE=1 xcodebuild test-without-building -only-testing:TodayWeatherTests/HostedShellTests/AppOpenSceneTests (tw_app_open_enabled true, chance 100, cap 5); the shell frame at 393 x 852 pt with ShellFixture's place.",
+ "rendering": "Window renders (UIWindow.drawHierarchy): no status bar. Steps 1-2 at the simulator's window size (1206 x 2622 px), steps 3-5 at the test's 393 x 852 pt window (1179 x 2556 px).",
+ "processing": "RGB, Lanczos resize to half size, 256-color MEDIANCUT without dithering. No content replaced or redrawn.",
+ "screenshots": {
+  "screenshots/hourly-banner.png": {
+   "sha256": "7737df505eb88ee047d3262bc262dd8f1f95ac7d49df19e34406d0c55dacec3c",
+   "size": [
+    603,
+    1311
+   ],
+   "raw_sha256": "33bbe6aa6d425f99a4d2993b50d81139db703e20fed3ef11d69d8d4b8b1c6d72",
+   "raw_size": [
+    1206,
+    2622
+   ],
+   "capture": "BannerSwitchSmokeTests.hourlyDailySwitchesRequestOnlyTheBanner, attachment hourly-banner: 시간별날씨 with the loaded test banner, before the first switch."
   },
-  "files": {
-    "air.png": "d1980daab8c6c88285318283b6208cb91a4bc487bce21a6cf93242255bcb5f63",
-    "dailyforecast.png": "17f75756519bd2ae32243902dea633ecddd73940f53bd8f9740bab12a74bf546",
-    "forecast.png": "99614e7b86fd253c7db1866c610a9bee054919a9faa45004e76bd6fc01253ef8",
-    "manual.json": "108914f45c76adf2ce1576a0e1dd6d9d4e8cd434ccad8be730573153cb5485d1",
-    "manual.pdf": "3d4acfdd3826052ebeaa061950962e3a83deee42b7516270c098540816703641",
-    "search.png": "aa1c4c9243afdb0748499ef109f365e01b7e26342ad2431372fb5118bbf102ea",
-    "banner.png": "36d243834e163d30623addc2ec015f84d8416ca748f177f8020d8553bceb02f9",
-    "search-loading.png": "3c46f243612ea841d9ea0f4097d22ac18a37d410a2794c540b75130294ebcad0"
+  "screenshots/daily-direct.png": {
+   "sha256": "9527372c0a2f48e2bcdac841c9edc6f0bad32a01f85aac870dab1795f776b0ce",
+   "size": [
+    603,
+    1311
+   ],
+   "raw_sha256": "fd827e528005bcaedc82d048c62f71ef608cb0c21cf0f5811846ee1d82a121f5",
+   "raw_size": [
+    1206,
+    2622
+   ],
+   "capture": "Same test, attachment daily-direct: after the first 시간별날씨 -> 일별날씨 tap (the page had been scrolled to its end before the tap)."
   },
-  "banner_capture": {
-    "capture_date": "2026-11-26",
-    "issue": "#3211",
-    "capture_environment": "iPhone 16 simulator (task-owned twios_3211), iOS 26.5, Xcode 27.2; app-hosted TodayWeather shell at 393 × 852 pt including the home indicator; Korean controls; tracking answer stored as denied.",
-    "test": "HostedShellTests.BannerSwitchSmokeTests.theSwitchesSelectTheFormat(\"banner\"); TEST_RUNNER_TW_BANNER_CAPTURE=1. The app's Monetization ran real UMP, the Google Mobile Ads SDK and Google's iOS adaptive banner demo unit with fixed Remote Config values (tw_app_banner_enabled true, tw_native_enabled false). No Firebase console value was changed.",
-    "files": {
-      "banner.png": "36d243834e163d30623addc2ec015f84d8416ca748f177f8020d8553bceb02f9"
-    }
+  "screenshots/app-open-shown.png": {
+   "sha256": "9106cadece14d3332dd77547b49ef98929e7b7388079d3b441cfab480197c91d",
+   "size": [
+    589,
+    1278
+   ],
+   "raw_sha256": "06f2e0f85e7062d73ae1b9d9f6ddb87085283ac5a473c8f2700ac497e05f064a",
+   "raw_size": [
+    1179,
+    2556
+   ],
+   "capture": "AppOpenSceneTests.aGoogleDemoAdShowsOnEntryAndReturnsToTheSameTabOnce, attachment app-open-shown: Google's App Open demo ad presented on the entry after a background (impression recorded)."
   },
-  "saved_places_late_fill_capture": {
-    "capture_date": "2026-11-28",
-    "source_base": "357103731a8a394b21e29e9555f9df3a9875c336",
-    "test": "HostedShellTests.NativeAdScreenTests.captureTheFourTestAdPlacements; TEST_RUNNER_TW_NATIVE_CAPTURE=1",
-    "capture_environment": "iOS 26.5 simulator; app-hosted Saved Places screen, Korean locale, 393 × 798 pt.",
-    "sequence": "The local fixture starts empty. Both Saved Places captures use the same tab and scroll position. No navigation or scrolling occurs before the creative appears."
+  "screenshots/app-open-closed.png": {
+   "sha256": "d3d67e4d0f48ad0fc9f86f852a552c7f885b6fa73c28669f08a24c20f6d22218",
+   "size": [
+    589,
+    1278
+   ],
+   "raw_sha256": "9cc936935e9d68a8aef2667a2971a0c50372f7d1602083b56201a9d3ecea459c",
+   "raw_size": [
+    1179,
+    2556
+   ],
+   "capture": "Same test, attachment app-open-closed: after the SDK's close, same tab and scroll offset, banner held (PR-4)."
+  },
+  "screenshots/app-open-banner-back.png": {
+   "sha256": "e6cbaf0671a514046a2a0354af41fe4b1703abb704bf19503451d0cb81924c65",
+   "size": [
+    589,
+    1278
+   ],
+   "raw_sha256": "dc9c74447fffe84db20a01a82f2ee7fa0f51044ce73388477673ff1f82affdeb",
+   "raw_size": [
+    1179,
+    2556
+   ],
+   "capture": "Same test, attachment app-open-banner-back: after selecting 시간별날씨 (a deliberate interaction), the banner shows again."
   }
+ },
+ "pdf": {
+  "builder": "screenshot-manual skill build_manual.py (reportlab), font /System/Library/Fonts/Supplemental/AppleGothic.ttf (not bundled)",
+  "pages": 5,
+  "visual_check": "Every page rendered with render_pages.py (PDFium) and inspected: no cropping, overlap or missing Korean glyphs; captions match the images."
+ },
+ "files": {
+  "manual.json": "fff013df20130205dcdb55aa66a78e25e5377e45c2a2c884c044a83c3d90580a",
+  "manual.pdf": "d4c5a02f8be51d092ebbfe61497d302800b9cd9face4216c32ef622cab011f7b"
+ },
+ "retired": "The earlier captures (forecast.png, dailyforecast.png, air.png, search.png, search-loading.png: native cards, 2026-11-20 to 11-28; banner.png: the #3211 banner, 2026-11-26) were removed with the native cards (#3263); Git history keeps them."
 }
