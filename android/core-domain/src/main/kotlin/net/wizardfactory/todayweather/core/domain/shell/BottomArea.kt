@@ -19,14 +19,13 @@ data class Strip(val widthDp: Int, val heightDp: Int)
 data class StripPlan(val slot: Strip?, val target: Strip?)
 
 /**
- * The floating bottom stack of the shell (specs/issue-3246.md BA-1, BA-2, BA-7, BA-10, BA-11; #3270, AK 2026-12-02:
- * Android follows the iOS layout of #3261, reference: the AdMob iOS app). The page runs the window's whole height and
- * scrolls under the stack, which is, from the window's bottom: the navigation bar's inset (counted once), the menu block
- * (the translucent rounded menu with [MENU_PADDING_DP] above and below it) and, while a banner strip is reserved, the
- * banner directly above the menu, the menu block's top padding being the [GAP_DP] between them. Menu and banner keep
- * [MARGIN_DP] from the sides of the window without its side insets and are at most [MENU_MAX_WIDTH_DP] wide. Every
- * scrolling page ends with a bottom content padding of the stack's height ([contentPaddingDp]), so its end scrolls above
- * the stack.
+ * The floating bottom stack of the shell (specs/issue-3246.md BA-1, BA-2, BA-7, BA-10, BA-11; #3270, AK 2026-12-02,
+ * design E: the banner in a fixed space and an opaque menu, as AdMob's banner guidance asks). From the window's bottom:
+ * the navigation bar's inset (counted once), the menu block (the opaque rounded menu with [MENU_PADDING_DP] above and
+ * below it) and, while a banner strip is reserved, the banner directly above the menu, the menu block's top padding being
+ * the [GAP_DP] between them. Menu and banner keep [MARGIN_DP] from the sides of the window without its side insets and
+ * are at most [MENU_MAX_WIDTH_DP] wide. Every page's viewport ends at the stack's top, padded at its bottom by the
+ * stack's height less the keyboard ([contentPaddingDp]); nothing of the page lies under the stack.
  */
 object BottomArea {
     /** The shortest page viewport (status bar excluded, header included) that keeps a banner (BA-7); tunable on device. */

@@ -17,7 +17,7 @@ data class ShellColors(
     val headerOutline: Color? = null,
 ) {
     /**
-     * The floating menu's surface (#3270, as the iOS menu of #3261), drawn translucent: dark where the menu's text
+     * The floating menu's surface (#3270), opaque (design E, AK 2026-12-02): dark where the menu's text
      * ([tabText]) is white (the dark theme, the old theme's colored weather tabs), white otherwise, so the text keeps at
      * least 4.5:1 on it whatever the theme's tab-bar color.
      */

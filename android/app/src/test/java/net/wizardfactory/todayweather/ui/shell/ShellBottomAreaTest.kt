@@ -92,6 +92,8 @@ class ShellBottomAreaTest {
         const val OVER = "over-page"
         const val NESTED = "nested-row"
         const val NESTED_LOW = "nested-row-low"
+        const val OVER_LIST = "over-list"
+        fun overRow(i: Int) = "over-row-$i"
         fun row(i: Int) = "row-$i"
     }
 
@@ -104,16 +106,22 @@ class ShellBottomAreaTest {
     private var refreshes = 0
 
     private fun show(banner: TestBanner?, theme: Theme = Theme.LIGHT, width: () -> Dp? = { null }, longPage: Boolean = false, height: () -> Dp? = { null },
-                     over: () -> Boolean = { false }) {
+                     over: () -> Boolean = { false }, overList: Boolean = false) {
         render = {
             val w = width()
             val h = height()
             Box((if (w != null) Modifier.width(w) else Modifier).then(if (h != null) Modifier.height(h) else Modifier)) {
                 TodayWeatherShell(ShellState(theme, "KR", Tab.HOURLY, "2.1.0"), onRefresh = { refreshes++ }, onMenuRow = {}, onExit = {}, banner = banner?.host(),
-                    overlay = { if (over()) Box(Modifier.fillMaxSize().testTag(OVER)) }) {
+                    overlay = {
+                        if (over() && overList) {
+                            Column(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.White).verticalScroll(rememberScrollState()).testTag(OVER_LIST)) {
+                                repeat(40) { i -> Text("setting $i", Modifier.fillMaxWidth().height(48.dp).clickable {}.testTag(overRow(i))) }
+                            }
+                        } else if (over()) Box(Modifier.fillMaxSize().testTag(OVER))
+                    }) {
                     if (!longPage) TabContent() else TabContent(refreshing = false, page = {
                         val scroll = rememberScrollState()
-                        Column(Modifier.fillMaxSize().verticalScroll(scroll).pageScroll(scroll).testTag(LONG_PAGE)) {
+                        Column(Modifier.fillMaxSize().verticalScroll(scroll).testTag(LONG_PAGE)) {
                             // A horizontal scroller inside the page: the stack's padding is not its own.
                             Row(Modifier.horizontalScroll(rememberScrollState()).testTag(NESTED)) { Text("wide", Modifier.width(800.dp).height(40.dp)) }
                             repeat(ROWS) { i ->
@@ -676,6 +684,46 @@ class ShellBottomAreaTest {
         check("keyboard")
     }
 
+    /**
+     * CODEX-3271-35: with a page over the tabs (a scrollable list on the page's color, as SettingsPage) the hairline lies
+     * on that page's last pixel row, with a banner (above the strip) and without one, light and dark; no semantics node.
+     */
+    @Test
+    fun aHairlineEndsThePageOverTheTabsInLight() = overSeparator(Theme.LIGHT)
+
+    @Test
+    fun aHairlineEndsThePageOverTheTabsInDark() = overSeparator(Theme.DARK)
+
+    private fun overSeparator(theme: Theme) {
+        val banner = TestBanner()
+        show(banner, theme = theme, longPage = true, over = { true }, overList = true)
+        insets()
+        quiet()
+        val color = ShellColors.of(theme, Tab.HOURLY).tabLine.toArgb()
+        fun check(state: String) {
+            val bottom = node(OVER_LIST).boundsInRoot.bottom
+            val y = (bottom - 0.5f).toInt()
+            val image = rule.onRoot().captureToImage().asAndroidBitmap()
+            for (x in listOf(1, image.width / 2, image.width - 2)) {
+                assertEquals("$theme, $state: the hairline at ($x, $y), the page over the tabs' last row", Integer.toHexString(color), Integer.toHexString(image.getPixel(x, y)))
+            }
+            fun all(node: androidx.compose.ui.semantics.SemanticsNode): List<androidx.compose.ui.semantics.SemanticsNode> =
+                listOf(node) + node.children.flatMap(::all)
+            val lines = all(rule.onRoot(useUnmergedTree = true).fetchSemanticsNode())
+                .filter { it.boundsInRoot.height in 0.5f..1.5f && kotlin.math.abs(it.boundsInRoot.bottom - bottom) <= 1f }
+            assertEquals("$theme, $state: no semantics node for the hairline", emptyList<String>(), lines.map { "${it.id} ${it.config}" })
+        }
+        assertTrue(exists(ShellTags.BANNER_STRIP))
+        assertEquals("with the strip the page over the tabs ends at its top", bounds(ShellTags.BANNER_STRIP).top.value * rule.density.density,
+            node(OVER_LIST).boundsInRoot.bottom, 1f)
+        check("banner")
+        banner.wanted = false
+        rule.waitForIdle()
+        quiet()
+        assertFalse(exists(ShellTags.BANNER_STRIP))
+        check("no banner")
+    }
+
     private fun marginsAndMenu(theme: Theme) {
         show(TestBanner(), theme = theme, longPage = true)
         insets()
@@ -832,29 +880,79 @@ class ShellBottomAreaTest {
     }
 
     /**
+     * CODEX-3271-34: a scrollable page over the tabs (as SettingsPage) holds the accessibility focus on a row near its end;
+     * then the banner is reserved. The page over the tabs scrolls by the overlap, the row ends whole above the stack, and
+     * the hidden tab's page does not move.
+     */
+    @Test @Config(sdk = [24, 34])
+    fun aLateBannerScrollsThePageOverTheTabsThatHoldsTheFocus() {
+        val banner = TestBanner(wanted = false)
+        var over by mutableStateOf(false)
+        show(banner, longPage = true, over = { over }, overList = true)
+        if (android.os.Build.VERSION.SDK_INT > 24) insets()
+        quiet()
+        exploration(true)
+        rule.onNodeWithTag(LONG_PAGE).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100f) }
+        rule.waitForIdle()
+        val tabOffset = pageOffset()
+        over = true
+        rule.waitForIdle()
+        quiet()
+        val listBottom = node(OVER_LIST).boundsInRoot.bottom
+        val r = (0 until 40).last { node(overRow(it)).fullBottom() <= listBottom + 0.5f }
+        val id = node(overRow(r)).id
+        assertTrue("the focus was handled", accessibilityAction(id, accessibilityFocus))
+        val before = node(overRow(r)).fullBottom()
+        fun listOffset() = node(OVER_LIST).config[SemanticsProperties.VerticalScrollAxisRange].value()
+        val listBefore = listOffset()
+        banner.wanted = true
+        rule.waitForIdle()
+        quiet()
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        assertTrue("the strip is reserved", exists(ShellTags.BANNER_STRIP))
+        val top = stackTopPx()
+        assertTrue("setting $r ended at $before px, past the new stack's top $top px", before > top + 1f)
+        assertTrue("setting $r ends at ${node(overRow(r)).fullBottom()} px, the stack's top is $top px", node(overRow(r)).fullBottom() <= top + 1f)
+        assertTrue("the page over the tabs scrolled (${listOffset()} from $listBefore)", listOffset() > listBefore)
+        assertEquals("the hidden tab's page did not move", tabOffset, pageOffset(), 0.5f)
+    }
+
+    /**
      * CODEX-3271-20 (round 10, design E): a row with the accessibility focus, shown whole just above the menu; then the
      * banner is reserved. The shell reads the focus (`findFocus`) before the viewport shrinks and scrolls the page by the
      * overlap with the new padding: the row stays whole above the stack and keeps the focus.
      */
     @Test @Config(sdk = [24, 34])
-    fun aLateBannerKeepsTheAccessibilityFocusedRowShown() = lateBannerOverAnAccessibilityFocusedRow(atTheEnd = false)
+    fun aLateBannerKeepsTheAccessibilityFocusedRowShown() = lateBannerOverAnAccessibilityFocusedRow(endMargin = null)
 
     /**
      * CODEX-3271-20 (round 10): the same with the row shown whole just at the viewport's end, so the new viewport would cut
      * all of it: it stays whole above the stack, focused, and its node stays in the tree a service reads.
      */
     @Test @Config(sdk = [24, 34])
-    fun aLateBannerKeepsARowItWouldHideWhollyShown() = lateBannerOverAnAccessibilityFocusedRow(atTheEnd = true)
+    fun aLateBannerKeepsARowItWouldHideWhollyShown() = lateBannerOverAnAccessibilityFocusedRow(endMargin = 4f)
 
-    private fun lateBannerOverAnAccessibilityFocusedRow(atTheEnd: Boolean) {
+    /**
+     * CODEX-3271-20 (round 11): the row's bottom exactly at the viewport's end (the reviewer's 1433-1468 px row with the
+     * viewport ending at 1468 px) is shown whole: it is kept shown too.
+     */
+    @Test @Config(sdk = [24, 34])
+    fun aLateBannerKeepsARowEndingExactlyAtTheViewportShown() = lateBannerOverAnAccessibilityFocusedRow(endMargin = 0f)
+
+    /** [endMargin]: the row's bottom that far above the viewport's end; null: the last row whole above the menu as it lies. */
+    private fun lateBannerOverAnAccessibilityFocusedRow(endMargin: Float?) {
+        val atTheEnd = endMargin != null
         val banner = TestBanner(wanted = false)
         accessibleLongPage(banner)
         val i = (0 until ROWS).last { node(row(it)).fullBottom() <= stackTopPx() - 1f }
-        if (atTheEnd) {
-            // Its bottom 4 px above the viewport's end.
-            val by = node(row(i + 1)).fullBottom() - (viewportBottomPx() - 4f)
+        if (endMargin != null) {
+            val by = node(row(i + 1)).fullBottom() - (viewportBottomPx() - endMargin)
             rule.onNodeWithTag(LONG_PAGE).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, by) }
             rule.waitForIdle()
+            rule.mainClock.advanceTimeBy(1_000)
+            rule.waitForIdle()
+            assertEquals("row ${i + 1} ends $endMargin px above the viewport's end", viewportBottomPx() - endMargin, node(row(i + 1)).fullBottom(), 0.5f)
         }
         val r = if (atTheEnd) i + 1 else i
         val id = node(row(r)).id

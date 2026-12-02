@@ -45,7 +45,6 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import net.wizardfactory.todayweather.ui.shell.HeaderParagraph
-import net.wizardfactory.todayweather.ui.shell.pageScroll
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextMotion
 import androidx.compose.ui.text.style.TextOverflow
@@ -141,7 +140,7 @@ fun AirScreen(
 ) {
     val colors = AirColors.of(theme)
     val page = content.page
-    Column(modifier.fillMaxSize().background(colors.page.page).verticalScroll(scrollState).pageScroll(scrollState).testTag(AirTags.PAGE)) {
+    Column(modifier.fillMaxSize().background(colors.page.page).verticalScroll(scrollState).testTag(AirTags.PAGE)) {
         // `.card:first-child`: the header block and its 5 dp margin, the gauge and 10 dp of padding.
         Column(Modifier.fillMaxWidth().cardShadow().background(colors.page.card)) {
             Header(page, content.metrics, theme, colors, onPrevious, onNext, onWeather)

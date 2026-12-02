@@ -202,6 +202,20 @@ class AdsDeviceTest {
                 capture("${tab.name.lowercase()}-$formats-end")
             }
         }
+        // A settings page over the tabs (S03, units): with a banner it ends above the strip (#3270, CODEX-3271-35).
+        rule.onNodeWithTag(ShellTags.MENU_BUTTON).performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag(ShellTags.row(MenuRow.UNITS)).performScrollTo().performClick()
+        rule.waitForIdle()
+        if (formats == "banner") rule.waitUntil(120_000) { rule.onAllNodes(hasTestTag(ShellTags.BANNER)).fetchSemanticsNodes().isNotEmpty() }
+        Thread.sleep(1_500)
+        capture("settings-$formats")
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.waitForIdle()
+        if (rule.onAllNodes(hasTestTag(PlacesTags.INPUT)).fetchSemanticsNodes().isEmpty()) {
+            rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+            rule.waitForIdle()
+        }
         // Saved Places' search with the keyboard up: the banner hides; the field and results lie above the keyboard.
         rule.onNodeWithTag(PlacesTags.INPUT).performClick()
         rule.onNodeWithTag(PlacesTags.INPUT).performTextInput("부산")

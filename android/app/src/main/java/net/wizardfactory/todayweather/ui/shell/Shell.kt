@@ -158,7 +158,6 @@ object ShellTags {
     const val BANNER_STRIP = "shell-banner-strip"
     /** The menu block: the floating rounded four-tab menu with the space around it, above the navigation bar. */
     const val BOTTOM_MENU = "shell-bottom-menu"
-    /** The end of a scrolling page: as tall as the floating stack ([StackSpacer]). */
     /** The box of the selected page's content, its viewport: it ends at the stack's top (BA-10). */
     const val PAGE_VIEWPORT = "shell-page-viewport"
     /** The rounded menu's surface. */
@@ -315,7 +314,7 @@ fun TodayWeatherShell(
             }
         }
         // The stack over the page (BA-10): the menu block, the reserved strip (not the fill) and the inset. The page's
-        // end padding is its height, less what the keyboard covers (BA-11).
+        // viewport ends above it, less what the keyboard covers (BA-11).
         val stack = BottomArea.heightDp(menuBlock, strip?.heightDp, window.bottomInsetDp)
         val contentPadding = BottomArea.contentPaddingDp(stack, imeDp)
         // A reserved strip shrinks the viewport: the node with the accessibility focus, shown whole until now, stays shown
@@ -332,14 +331,8 @@ fun TodayWeatherShell(
                 Box(Modifier.fillMaxSize().padding(bottom = imeDp.dp).background(colors.page).testTag(ShellTags.page(selected))) {
                     // The page's viewport ends at the stack's top (BA-10): nothing of the page lies under the banner or the menu.
                     Box(Modifier.fillMaxSize().padding(bottom = contentPadding.dp).onPlaced(viewport::placed).testTag(ShellTags.PAGE_VIEWPORT)) {
-                        CompositionLocalProvider(LocalPageViewport provides viewport) {
-                            RefreshablePage(tab, colors) { onRefresh(selected) }
-                        }
+                        RefreshablePage(tab, colors) { onRefresh(selected) }
                     }
-                    // One hairline where the viewport ends (AK, 2026-12-02): the page visibly ends at a line, not a soft cut. It
-                    // is the viewport's last pixel row across the page's width; no touches, no semantics (drawn, not a background).
-                    Spacer(Modifier.align(Alignment.BottomCenter).padding(bottom = contentPadding.dp).fillMaxWidth()
-                        .height(with(density) { 1.toDp() }).drawBehind { drawRect(colors.tabLine) })
                     val header = tab.header
                     if (header != null) {
                         header(colors) { navigation.menuOpen = true }
@@ -358,7 +351,8 @@ fun TodayWeatherShell(
                     }
                 }
                 // A page over the tabs covers the menu; with a strip its content ends above the banner, which floats over it.
-                OverlayHost((if (strip != null) stack else window.bottomInsetDp).dp, colors.page, overlay)
+                // It also draws the hairline where the visible page ends, the tab's or the page over the tabs.
+                OverlayHost((if (strip != null) stack else window.bottomInsetDp).dp, (imeDp + contentPadding).dp, colors.page, colors.tabLine, overlay)
                 // The banner floats directly above the menu, at the menu's width.
                 if (strip != null) {
                     BannerStripBox(strip, banner, report, Modifier.align(Alignment.BottomCenter)
@@ -417,23 +411,30 @@ private fun BannerStripBox(strip: Strip, banner: ShellBanner?, report: StripRepo
 /**
  * A page over the tabs ([overlay]: the settings pages, alarms, nationwide pages), over the page and the menu down to
  * [bottom] above the window's bottom, and below it a block of the [backdrop] color that covers the menu and takes its
- * touches. Nothing is laid out while the overlay shows nothing.
+ * touches; nothing of it is laid out while the overlay shows nothing. On top of both it draws the hairline where the
+ * visible page ends (AK, 2026-12-02; CODEX-3271-35): the page over the tabs' bottom, or without one the tab's viewport
+ * end, [tabBottom] above the window's bottom. The hairline is 1 px of [line] across the width, the visible page's last
+ * pixel row, drawn without semantics or touches.
  */
 @Composable
-private fun BoxScope.OverlayHost(bottom: Dp, backdrop: Color, overlay: @Composable BoxScope.() -> Unit) {
+private fun BoxScope.OverlayHost(bottom: Dp, tabBottom: Dp, backdrop: Color, line: Color, overlay: @Composable BoxScope.() -> Unit) {
     val scope = this
     Layout(content = {
         Box(Modifier.background(backdrop).swallowTouches())
         scope.overlay()
+        Spacer(Modifier.drawBehind { drawRect(line) })
     }) { measurables, constraints ->
-        if (measurables.size < 2) return@Layout layout(0, 0) {}
+        val hairline = measurables.last().measure(Constraints.fixed(constraints.maxWidth, 1))
+        val shown = measurables.size > 2
         val bottomPx = bottom.roundToPx().coerceIn(0, constraints.maxHeight)
         val above = constraints.maxHeight - bottomPx
-        val cover = measurables[0].measure(Constraints.fixed(constraints.maxWidth, bottomPx))
-        val pages = measurables.drop(1).map { it.measure(Constraints(maxWidth = constraints.maxWidth, maxHeight = above)) }
+        val cover = if (shown) measurables[0].measure(Constraints.fixed(constraints.maxWidth, bottomPx)) else null
+        val pages = measurables.subList(1, measurables.size - 1).map { it.measure(Constraints(maxWidth = constraints.maxWidth, maxHeight = above)) }
+        val end = if (shown) above else constraints.maxHeight - tabBottom.roundToPx().coerceIn(0, constraints.maxHeight)
         layout(constraints.maxWidth, constraints.maxHeight) {
-            cover.place(0, above)
+            cover?.place(0, above)
             pages.forEach { it.place(0, 0) }
+            hairline.place(0, end - 1)
         }
     }
 }

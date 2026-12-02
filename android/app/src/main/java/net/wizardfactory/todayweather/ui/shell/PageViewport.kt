@@ -3,45 +3,40 @@ package net.wizardfactory.todayweather.ui.shell
 import android.graphics.Rect
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
-import androidx.compose.foundation.ScrollState
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.node.RootForTest
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getAllSemanticsNodes
+import androidx.compose.ui.semantics.getOrNull
+import kotlin.math.roundToInt
 
 /**
- * The selected page's viewport (#3270, design E): it ends at the stack's top. When a strip is reserved the viewport
- * shrinks at a stable transition; Compose keeps the input-focused child in view, and this keeps the node with the
- * platform's accessibility focus shown (round 10, CODEX-3271-20): read before the shrink from the compose view's
- * `AccessibilityNodeProvider.findFocus(FOCUS_ACCESSIBILITY)`, a node shown whole until now that the new viewport would
- * cut is scrolled up by the overlap in the same frame, as the viewport is laid out with the new padding. Nothing is
- * stored beyond that frame.
+ * The selected page's viewport (#3270, design E): it ends at the stack's top. When a strip is reserved the viewport, and
+ * a page over the tabs, shrink at a stable transition; Compose keeps the input-focused child in view, and this keeps the
+ * node with the platform's accessibility focus shown (round 10 and 11, CODEX-3271-20, -34). At the padding change, before
+ * the new layout, the node is read from the compose view's `AccessibilityNodeProvider.findFocus(FOCUS_ACCESSIBILITY)`;
+ * if it shows whole (its bottom at or above its scroll's end) and the new stack would cut it, the vertical scroll that
+ * owns it (its nearest ancestor with a vertical scroll range, in the semantics tree) is scrolled by the overlap through
+ * that scroll's own `ScrollBy` action. Nothing is stored: without an owner nothing moves.
  */
 @Stable
 internal class PageViewport {
-    /** The selected page's own vertical scroll ([pageScroll]); null without one. */
-    var scroll: ScrollState? = null
-
-    private var top = 0f
     private var bottom = 0f
     private var paddingPx = 0f
     private var imePx = 0f
-    private var keep = 0f
 
-    /** The viewport is laid out: where it lies in the root; a scroll the padding change asked for is made now. */
+    /** The viewport is laid out: where it ends in the root. */
     fun placed(coordinates: LayoutCoordinates) {
-        top = coordinates.positionInRoot().y
-        bottom = top + coordinates.size.height
-        val by = keep
-        keep = 0f
-        if (by > 0f) scroll?.dispatchRawDelta(by)
+        bottom = coordinates.positionInRoot().y + coordinates.size.height
     }
 
     /**
-     * The shell composed the viewport's bottom padding [padding] with the keyboard at [ime] (pixels); the page still has
+     * The shell composed the viewport's bottom padding [padding] with the keyboard at [ime] (pixels); the pages still have
      * the old layout. A growth with the keyboard unchanged (a strip reserved) keeps the accessibility focus shown.
      */
     fun padding(view: View, padding: Float, ime: Float) {
@@ -49,36 +44,40 @@ internal class PageViewport {
         val keyboard = ime == imePx
         paddingPx = padding
         imePx = ime
-        keep = if (grew > 0.5f && keyboard && bottom > top) overlap(view, grew) else 0f
+        if (grew > 0.5f && keyboard && bottom > 0f) keepAccessibilityFocus(view, newBottom = bottom - grew)
     }
 
-    /** How far the accessibility-focused node, shown whole now, would run past the viewport shrunk by [by]; 0 if not. */
-    private fun overlap(view: View, by: Float): Float {
-        if (scroll == null) return 0f
-        val node = view.accessibilityNodeProvider?.findFocus(AccessibilityNodeInfo.FOCUS_ACCESSIBILITY) ?: return 0f
-        val bounds = Rect().also(node::getBoundsInScreen)
+    /** Scrolls the accessibility-focused node's own scroll so the node, shown whole now, ends above [newBottom]. */
+    private fun keepAccessibilityFocus(view: View, newBottom: Float) {
+        val provider = view.accessibilityNodeProvider ?: return
+        val focus = provider.findFocus(AccessibilityNodeInfo.FOCUS_ACCESSIBILITY) ?: return
+        val bounds = Rect().also(focus::getBoundsInScreen)
+        if (bounds.isEmpty) return
         val origin = IntArray(2).also(view::getLocationOnScreen)
-        val nodeTop = bounds.top - origin[1].toFloat()
-        val nodeBottom = bounds.bottom - origin[1].toFloat()
-        // Shown whole: inside the viewport and clear of its end (a node the end cuts reports the end as its bottom). A node
-        // outside the viewport (the header's, the menu's) is left alone.
-        if (bounds.isEmpty || nodeTop < top - 0.5f || nodeBottom >= bottom - 0.5f) return 0f
-        val newBottom = bottom - by
-        if (nodeBottom <= newBottom + 0.5f) return 0f
-        return minOf(nodeBottom - newBottom, nodeTop - top).coerceAtLeast(0f)
+        bounds.offset(-origin[0], -origin[1])
+        // The semantics node the provider focused: among those at its bounds, the one the provider reports as focused.
+        val nodes = (view as? RootForTest)?.semanticsOwner?.getAllSemanticsNodes(mergingEnabled = false) ?: return
+        val node = nodes.firstOrNull { node ->
+            node.boundsInRoot.let { it.left.roundToInt() < bounds.right && it.right.roundToInt() > bounds.left &&
+                it.top.roundToInt() < bounds.bottom && it.bottom.roundToInt() > bounds.top } &&
+                provider.createAccessibilityNodeInfo(node.id)?.isAccessibilityFocused == true
+        } ?: return
+        val owner = generateSequence(node.parent, SemanticsNode::parent).firstOrNull {
+            it.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange) != null && it.config.getOrNull(SemanticsActions.ScrollBy) != null
+        } ?: return
+        val viewport = viewport(owner)
+        // Shown whole: inside its scroll's viewport. Its reported bottom is rounded to whole pixels; one pixel past the
+        // viewport's end is rounding. A node the end cuts also reports the end as its bottom; scrolling it by the overlap
+        // keeps what showed of it shown.
+        if (bounds.top < viewport.first - 1f || bounds.bottom > viewport.second + 1f) return
+        val by = minOf(bounds.bottom - newBottom, bounds.top - viewport.first)
+        if (by > 0.5f) owner.config[SemanticsActions.ScrollBy].action?.invoke(0f, by)
     }
-}
 
-/** The shell's [PageViewport] for the selected page; null outside the shell. */
-internal val LocalPageViewport = staticCompositionLocalOf<PageViewport?> { null }
-
-/** On a page's content, after `verticalScroll(scroll)`: gives the shell the page's scroll ([PageViewport]). */
-@Composable
-fun Modifier.pageScroll(scroll: ScrollState): Modifier {
-    val viewport = LocalPageViewport.current ?: return this
-    DisposableEffect(viewport, scroll) {
-        viewport.scroll = scroll
-        onDispose { if (viewport.scroll === scroll) viewport.scroll = null }
+    /** The top and the bottom of [scroller]'s viewport in the root (its layout, not its semantics position, which scrolls). */
+    private fun viewport(scroller: SemanticsNode): Pair<Float, Float> {
+        val coordinates = scroller.layoutInfo.coordinates
+        val top = (coordinates.parentLayoutCoordinates?.positionInRoot()?.y ?: 0f) + coordinates.boundsInParent().top
+        return top to top + coordinates.size.height
     }
-    return this
 }

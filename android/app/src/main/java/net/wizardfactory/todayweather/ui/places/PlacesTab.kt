@@ -89,7 +89,6 @@ import net.wizardfactory.todayweather.search.Prediction
 import net.wizardfactory.todayweather.ui.chart.ChartImages
 import net.wizardfactory.todayweather.ui.chart.rememberChartImages
 import net.wizardfactory.todayweather.ui.shell.rememberKeyboardOpen
-import net.wizardfactory.todayweather.ui.shell.pageScroll
 import net.wizardfactory.todayweather.ui.shell.BarButton
 import net.wizardfactory.todayweather.ui.shell.FixedLine
 import net.wizardfactory.todayweather.ui.shell.Glyphs
@@ -271,7 +270,7 @@ fun rememberPlacesTab(state: AppState, entries: Map<String, WeatherEntry>, theme
         },
         page = {
             // The page starts under the header bar, which the shell draws over it.
-            Column(Modifier.fillMaxSize().background(colors.page).verticalScroll(scroll).pageScroll(scroll).testTag(PlacesTags.PAGE).padding(top = headerHeight)) {
+            Column(Modifier.fillMaxSize().background(colors.page).verticalScroll(scroll).testTag(PlacesTags.PAGE).padding(top = headerHeight)) {
                 if (searching) {
                     FindButton(colors) { page.findByLocation() }
                     val shownTowns = towns?.towns.orEmpty()
