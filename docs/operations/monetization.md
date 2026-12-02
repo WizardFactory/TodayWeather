@@ -60,7 +60,7 @@ Installed builds keep the keys they shipped with: publishing a value changes onl
 | Build range | `tw_banner_enabled`, `tw_banner_delay_seconds` | `tw_native_enabled`, `tw_interstitial_enabled` | `tw_interstitial_chance` | `tw_app_banner_enabled` | `tw_app_open_enabled`, `tw_app_open_chance`, `tw_app_open_daily_cap` |
 | --- | --- | --- | --- | --- | --- |
 | Android 2.0.0 (200003) and 2.0.1 (200010) | read | read | — | — | — |
-| Android 2.1.0 (201001, `android/v2.1.0-rc.2`) | read | read | read | read | — |
+| Android 2.1.0 (201001, `android/v2.1.0`) | read | read | read | read | — |
 | Android `master` with #3258 and #3259, before #3262 (no release) | read | read | read | read | read |
 | Android 2.2.0 (202000) and later, with #3262 | read | — (no default registered) | — | read | read |
 | iOS native builds from #3061 until #3263 | read; applied to a format from #3216 | read | read from #3213 | read from #3216 | — (read from #3260) |
@@ -279,8 +279,8 @@ received after it counts as after the release.
 | iOS | 2.0.2 | 2026-11-24 (day only, from 00:00) | App Store install of 2.0.2 in the GA4 export at 00:08 KST on 2026-11-24, the version's first day there; the GTM log's 10:48 KST is the phased-release start, not availability |
 | iOS | 2.0.3 | 2026-11-25 00:05:47 | Apple lookup API `currentVersionReleaseDate` 2026-11-24T15:05:47Z (read 2026-11-27) |
 | iOS | 2.0.4 | not released | TestFlight builds only; builds (2) and later hold unmerged #3228 code and must not ship |
-| Android | 2.1.0 | not released | Internal testing since 2026-11-29 (201001, [`android/v2.1.0-rc.2`](https://github.com/WizardFactory/TodayWeather/releases/tag/android/v2.1.0-rc.2)) |
-| iOS | 2.1.0 | not released | TestFlight 2.1.0 (1) since 2026-11-29 |
+| Android | 2.1.0 | 2026-12-03 05:51 | Play Console submission 479 (production and open testing, 201001): published 2026-12-03 05:51 KST (read 2026-12-03; [`android/v2.1.0`](https://github.com/WizardFactory/TodayWeather/releases/tag/android/v2.1.0)) |
+| iOS | 2.1.0 | 2026-12-03 05:51:38 | App Store Connect API release request for 2.1.0 (1) without phased release, sent 05:51:38–05:51:47 KST; READY_FOR_SALE read back at 05:52:07 KST (release operator's session record; Apple lookup still showed 2.0.3 then) |
 
 eCPM and ARPDAU come from AdMob earnings, not from BigQuery: ARPDAU = AdMob
 estimated earnings / Firebase active users for the same date range and platform.
