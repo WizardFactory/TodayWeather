@@ -11,6 +11,28 @@
 # run that needs the network: when the removal cannot be confirmed it takes the device offline and exits 5.
 PKG=net.wizardfactory.todayweather
 
+# The release device runner overrides these to capture output in the calling
+# shell and to propagate supervisor failures through optional adb steps.
+capture_adb() {
+    if [ "$1" = --stderr ]; then
+        shift
+        adb_output=$(adb "$@" 2>&1)
+    else
+        adb_output=$(adb "$@")
+    fi
+}
+
+adb_supervision_failed() {
+    return 1
+}
+
+optional_adb() {
+    adb "$@" || {
+        optional_status=$?
+        if adb_supervision_failed "$optional_status"; then return "$optional_status"; fi
+    }
+}
+
 # Runs `adb shell am instrument -w -r` with the arguments after $1, writes its output to file $1 and shows it.
 # adb's status goes to INSTRUMENT_STATUS for instrumentation_passed; the function itself succeeds, so a runner can
 # still collect what a failed test left on the device before it decides.
@@ -35,30 +57,44 @@ instrumentation_passed() {
 
 emulator_guard() {
     case "${ANDROID_SERIAL:-}" in emulator-[0-9]*) ;; *) echo "Set ANDROID_SERIAL to an emulator" >&2; exit 2 ;; esac
-    [ "$(adb get-state 2>/dev/null)" = device ] || { echo "No device $ANDROID_SERIAL" >&2; exit 2; }
+    guard_status=0
+    capture_adb get-state 2>/dev/null || guard_status=$?
+    if adb_supervision_failed "$guard_status"; then exit "$guard_status"; fi
+    [ "$adb_output" = device ] || { echo "No device $ANDROID_SERIAL" >&2; exit 2; }
 }
 
 # Airplane mode on (1) or off (0): `cmd connectivity` on API 29+, which prints nothing on success; older
 # images answer "No shell command implementation." with exit status 0 and need the setting and broadcast
 # (with `adb root`).
 airplane() {
-    if [ -n "$(adb shell cmd connectivity airplane-mode "$([ "$1" = 1 ] && echo enable || echo disable)" 2>&1)" ]; then
-        adb root >/dev/null 2>&1 || true; adb wait-for-device
-        adb shell settings put global airplane_mode_on "$1"
+    airplane_status=0
+    capture_adb --stderr shell cmd connectivity airplane-mode "$([ "$1" = 1 ] && echo enable || echo disable)" || airplane_status=$?
+    if adb_supervision_failed "$airplane_status"; then return "$airplane_status"; fi
+    if [ -n "$adb_output" ]; then
+        optional_adb root >/dev/null 2>&1 || return $?
+        adb wait-for-device || return $?
+        adb shell settings put global airplane_mode_on "$1" || return $?
         adb shell am broadcast -a android.intent.action.AIRPLANE_MODE --ez state "$([ "$1" = 1 ] && echo true || echo false)" >/dev/null
+    else
+        return "$airplane_status"
     fi
 }
 
 # Airplane mode plus Wi-Fi and data off; exits 3 if a default network is still active after half a minute.
 go_offline() {
-    airplane 1
-    adb shell svc wifi disable || true
-    adb shell svc data disable || true
+    airplane 1 || return $?
+    optional_adb shell svc wifi disable || return $?
+    optional_adb shell svc data disable || return $?
     sleep 3
     # A device that just booted can take longer to drop its network (a hosted tablet emulator did): look again
     # for half a minute before refusing.
     waited=0
-    until adb shell dumpsys connectivity | grep -q "Active default network: none"; do
+    while :; do
+        connectivity_status=0
+        capture_adb shell dumpsys connectivity || connectivity_status=$?
+        if adb_supervision_failed "$connectivity_status"; then return "$connectivity_status"; fi
+        if [ "$connectivity_status" = 0 ] &&
+            printf '%s\n' "$adb_output" | grep -q "Active default network: none"; then return 0; fi
         waited=$((waited + 1))
         [ "$waited" -lt 10 ] || { echo "The emulator still has a network; refusing to install the apps" >&2; exit 3; }
         sleep 3
@@ -68,8 +104,8 @@ go_offline() {
 # Whether both packages are gone: the package query succeeds, its whole answer is a package list with the
 # framework package, and it lists neither package; anything else counts as still installed.
 packages_removed() {
-    packages=$(adb shell pm list packages 2>/dev/null) || return 1
-    packages=$(printf '%s\n' "$packages" | tr -d '\r' | sed '/^$/d')
+    capture_adb shell pm list packages 2>/dev/null || return $?
+    packages=$(printf '%s\n' "$adb_output" | tr -d '\r' | sed '/^$/d')
     if printf '%s\n' "$packages" | grep -qv "^package:" || ! printf '%s\n' "$packages" | grep -qx "package:android"; then
         return 1
     fi
