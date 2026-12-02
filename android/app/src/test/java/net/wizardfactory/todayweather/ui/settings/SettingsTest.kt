@@ -52,7 +52,6 @@ import net.wizardfactory.todayweather.ui.forecast.forecastTexts
 import net.wizardfactory.todayweather.ui.shell.MenuRow
 import net.wizardfactory.todayweather.ui.shell.PopupTags
 import net.wizardfactory.todayweather.ui.shell.ShellTags
-import net.wizardfactory.todayweather.ui.shell.performScrollToAboveStack
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -301,7 +300,7 @@ class SettingsTest {
     @Test
     fun theStandardLinksOfS03AndS05OpenS07() {
         show()
-        rule.onNodeWithText("한국환경공단", substring = true, useUnmergedTree = true).performScrollToAboveStack(rule).performClick()
+        rule.onNodeWithText("한국환경공단", substring = true, useUnmergedTree = true).performScrollTo().performClick()
         rule.waitForIdle()
         onPage(string(R.string.LOC_UNITS)).assertExists()
         back()
@@ -310,7 +309,7 @@ class SettingsTest {
 
         rule.onNodeWithTag(ShellTags.tab(Tab.AIR)).performClick()
         rule.waitForIdle()
-        rule.onNodeWithText("한국환경공단", substring = true, useUnmergedTree = true).performScrollToAboveStack(rule).performClick()
+        rule.onNodeWithText("한국환경공단", substring = true, useUnmergedTree = true).performScrollTo().performClick()
         rule.waitForIdle()
         onPage(string(R.string.LOC_UNITS)).assertExists()
     }

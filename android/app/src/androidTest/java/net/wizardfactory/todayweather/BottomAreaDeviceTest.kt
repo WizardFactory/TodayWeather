@@ -48,7 +48,6 @@ import net.wizardfactory.todayweather.ui.shell.BottomAreaWalk
 import net.wizardfactory.todayweather.ui.shell.ShellTags
 import net.wizardfactory.todayweather.ui.shell.StripReservation
 import net.wizardfactory.todayweather.ui.shell.enableShellSystemBars
-import net.wizardfactory.todayweather.ui.shell.performScrollToAboveStack
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -170,11 +169,10 @@ class BottomAreaDeviceTest {
     @Test fun BA_12_withoutABanner() = pages(BottomAreaWalk.Case.NONE, "none")
 
     /**
-     * CODEX-3271-21 (design D): an accessibility service (UiAutomation, through the platform's accessibility path and the
-     * compose view's node provider) turns touch exploration on, as a screen reader does, and asks to show a Hourly node
-     * that the viewport's end partly cuts; with touch exploration on the viewport ends at the stack's top, and the node's
-     * whole bottom ends above it. Where the platform does not turn touch exploration on for the service, the page stays
-     * in touch mode and the test checks Compose's own result instead: the node whole inside the page.
+     * CODEX-3271-21 (design E): an accessibility service (UiAutomation, through the platform's accessibility path and the
+     * compose view's node provider) asks for touch exploration, as a screen reader does, and asks to show a Hourly node
+     * that the viewport's end partly cuts. The viewport ends at the stack's top in every input mode, so the node's whole
+     * bottom ends above the stack; the mode the platform gave is recorded with the evidence.
      */
     @Test
     fun BA_12_accessibilityShowOnScreenThroughTheService() {
@@ -200,8 +198,9 @@ class BottomAreaDeviceTest {
         rule.waitForIdle()
         quiet()
         File(out, "$label-show-on-screen.txt").writeText("touch exploration: $exploring\n")
+        android.util.Log.i("BottomAreaDeviceTest", "show-on-screen with touch exploration: $exploring")
         val viewport = rule.onNodeWithTag(ShellTags.PAGE_VIEWPORT).fetchSemanticsNode().boundsInRoot.bottom
-        if (exploring) assertEquals("touch exploration: the viewport ends at the stack's top", walk.stackTopPx(), viewport, 1f)
+        assertEquals("the viewport ends at the stack's top", walk.stackTopPx(), viewport, 1f)
         rule.waitUntil(10_000) { automation.rootInActiveWindow != null }
         val inPage = hasAnyAncestor(hasTestTag(ForecastTags.PAGE)) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Text)
         fun bottom(node: SemanticsNode) = node.positionInRoot.y + node.size.height
@@ -251,12 +250,8 @@ class BottomAreaDeviceTest {
         val after = rule.onNode(SemanticsMatcher("node ${row.id}") { it.id == row.id }).fetchSemanticsNode()
         val top = walk.stackTopPx()
         capture("show-on-screen")
-        if (exploring) {
-            assertTrue("\"$label\" ended at $before px, now at ${bottom(after)} px; the stack's top is $top px", bottom(after) <= top + 1f)
-        } else {
-            val page = rule.onNodeWithTag(ShellTags.page(Tab.HOURLY)).fetchSemanticsNode().boundsInRoot.bottom
-            assertTrue("touch mode: \"$label\" ends at ${bottom(after)} px inside the page ending at $page px", bottom(after) <= page + 1f)
-        }
+        assertTrue("\"$label\" ended at $before px, now at ${bottom(after)} px; the stack's top is $top px (touch exploration: $exploring)",
+            bottom(after) <= top + 1f)
     }
 
     private fun imeBottom(): Int {
@@ -314,7 +309,7 @@ class BottomAreaDeviceTest {
         quiet()
         assertTrue("editing releases the strip", !walk.stripShown())
         // The list scrolls under the floating menu: its end padding lets the last row scroll above it (#3270).
-        rule.onNodeWithTag(PlacesTags.row(3)).performScrollToAboveStack(rule)
+        rule.onNodeWithTag(PlacesTags.row(3)).performScrollTo()
         rule.waitForIdle()
         val row = bounds(PlacesTags.row(3))
         val menuTop = bounds(ShellTags.BOTTOM_MENU).top

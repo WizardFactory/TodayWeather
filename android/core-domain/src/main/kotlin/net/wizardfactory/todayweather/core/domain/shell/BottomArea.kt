@@ -109,8 +109,8 @@ object BottomArea {
     fun stripDp(bannerHeightDp: Int): Float = GAP_DP - MENU_PADDING_DP + bannerHeightDp
 
     /**
-     * The strip's non-interactive area (BA-2): from the banner's top down to the menu's surface, the window's width. It
-     * takes the touches beside and below the ad, so they never reach the page scrolled under it; the ad keeps its own.
+     * The strip's area (BA-2): from the banner's top down to the menu's surface, the window's width. A fixed space on
+     * Android (design E): no page lies under it, so a touch beside or below the ad reaches nothing; the ad keeps its own.
      */
     fun guardDp(bannerHeightDp: Int): Float = bannerHeightDp + GAP_DP
 

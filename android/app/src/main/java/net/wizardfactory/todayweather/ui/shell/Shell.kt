@@ -65,6 +65,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.PlatformTextStyle
@@ -157,8 +159,7 @@ object ShellTags {
     /** The menu block: the floating rounded four-tab menu with the space around it, above the navigation bar. */
     const val BOTTOM_MENU = "shell-bottom-menu"
     /** The end of a scrolling page: as tall as the floating stack ([StackSpacer]). */
-    const val STACK_PADDING = "shell-stack-padding"
-    /** The box of the selected page's content: it ends at the stack's top with touch exploration on or keyboard input. */
+    /** The box of the selected page's content, its viewport: it ends at the stack's top (BA-10). */
     const val PAGE_VIEWPORT = "shell-page-viewport"
     /** The rounded menu's surface. */
     const val TAB_MENU = "shell-tab-menu"
@@ -221,13 +222,12 @@ class TabContent(
  * each time. [overlay] shows a page over the tab page and the menu (the settings pages, #2891): the tab stays as it
  * was under it, as the Cordova tabs stayed cached under a page outside them. [popups] shows the app's own popups.
  *
- * The shell owns the floating bottom stack (specs/issue-3246.md BA-1 to BA-12, [BottomArea]; #3270, AK 2026-12-02: the
- * iOS layout of #3261, reference: AdMob iOS app). The page runs the window's whole height, and over it, from the bottom,
- * lie the navigation bar's inset (counted once), the translucent rounded menu and, while one is reserved, the [banner]
- * directly above the menu with an 8 dp non-interactive gap. Each page scrolls under the stack, with real content and input
- * there, and ends with end padding at the stack's height ([StackSpacer], [LocalStackPadding]); a caret and keyboard focus
- * bring an item above the stack ([stackBringIntoView]). With touch exploration on or keyboard input
- * ([rememberViewportEndsAtStack]) the page's viewport ends at the stack's top instead (design D). The menu never moves.
+ * The shell owns the floating bottom stack (specs/issue-3246.md BA-1 to BA-12, [BottomArea]; #3270, AK 2026-12-02, design
+ * E: a fixed space for the banner, as AdMob's banner guidance asks, and an opaque menu). From the bottom lie the
+ * navigation bar's inset (counted once), the opaque rounded menu and, while one is reserved, the [banner] directly above
+ * the menu with an 8 dp non-interactive gap. Each page's viewport ends at the stack's top (its box padded by the stack's
+ * height, [ShellTags.PAGE_VIEWPORT]): nothing of the page lies under the banner or the menu, and the strip's margins, the
+ * gap and the area around the menu show the page's background. The menu never moves.
  * The strip is reserved at the adaptive banner's height for its width while the banner wants it, the window keeps a
  * 360 dp viewport with it (BA-7) and nothing hides it (the keyboard, S02's editing, the side menu, the exit question and
  * every [CoverBanner] dialog, BA-6); it is reserved or released, changing that padding, only at a stable transition
@@ -318,29 +318,28 @@ fun TodayWeatherShell(
         // end padding is its height, less what the keyboard covers (BA-11).
         val stack = BottomArea.heightDp(menuBlock, strip?.heightDp, window.bottomInsetDp)
         val contentPadding = BottomArea.contentPaddingDp(stack, imeDp)
-        val backdrop = rememberBackdrop()
-        // Design D (review round 9): with touch exploration on or keyboard input, each page's viewport ends at the stack's
-        // top, so every framework path that brings something into view (show-on-screen, focus, the focused child when the
-        // viewport shrinks, accessibility scrolling) keeps it above the stack by geometry. With touch, the page runs under
-        // the stack and ends with an end padding (design C).
-        val viewportEndsAtStack = rememberViewportEndsAtStack()
+        // A reserved strip shrinks the viewport: the node with the accessibility focus, shown whole until now, stays shown
+        // (keepAccessibilityFocus); Compose keeps the input-focused child in view itself.
+        val viewport = remember { PageViewport() }
+        val view = LocalView.current
+        SideEffect { viewport.padding(view, contentPadding * density.density, imeDp * density.density) }
 
         Column(Modifier.fillMaxSize()) {
             Spacer(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(ShellColors.statusBar))
-            Box(Modifier.fillMaxWidth().weight(1f).windowInsetsPadding(WindowInsets.sides).backdropScrolls(backdrop).nestedScroll(reservation.scrolls)) {
-                // The page runs the whole height under the floating stack; with the keyboard up it ends at the keyboard's top
-                // (BA-11), and the stack stays where it is, under the keyboard.
-                Box(Modifier.fillMaxSize().padding(bottom = imeDp.dp).recordBackdrop(backdrop).testTag(ShellTags.page(selected))) {
-                    // Touch: the content runs under the stack and each page ends with end padding at the stack's height
-                    // (StackSpacer). Accessibility or keyboard: the page's box ends at the stack's top and the pages take no
-                    // end padding; nothing of the page is drawn under the stack, over which the menu floats on the page's
-                    // background. Only this padding changes between the two; the scroll position stays, and so does the
-                    // first row shown.
-                    Box(Modifier.fillMaxSize().padding(bottom = if (viewportEndsAtStack) contentPadding.dp else 0.dp).testTag(ShellTags.PAGE_VIEWPORT)) {
-                        CompositionLocalProvider(LocalStackPadding provides if (viewportEndsAtStack) 0.dp else contentPadding.dp) {
+            Box(Modifier.fillMaxWidth().weight(1f).windowInsetsPadding(WindowInsets.sides).nestedScroll(reservation.scrolls)) {
+                // The page's box runs down to the window's bottom, or with the keyboard up to the keyboard's top (BA-11);
+                // the stack stays where it is, under the keyboard. Below the viewport it shows the page's background.
+                Box(Modifier.fillMaxSize().padding(bottom = imeDp.dp).background(colors.page).testTag(ShellTags.page(selected))) {
+                    // The page's viewport ends at the stack's top (BA-10): nothing of the page lies under the banner or the menu.
+                    Box(Modifier.fillMaxSize().padding(bottom = contentPadding.dp).onPlaced(viewport::placed).testTag(ShellTags.PAGE_VIEWPORT)) {
+                        CompositionLocalProvider(LocalPageViewport provides viewport) {
                             RefreshablePage(tab, colors) { onRefresh(selected) }
                         }
                     }
+                    // One hairline where the viewport ends (AK, 2026-12-02): the page visibly ends at a line, not a soft cut. It
+                    // is the viewport's last pixel row across the page's width; no touches, no semantics (drawn, not a background).
+                    Spacer(Modifier.align(Alignment.BottomCenter).padding(bottom = contentPadding.dp).fillMaxWidth()
+                        .height(with(density) { 1.toDp() }).drawBehind { drawRect(colors.tabLine) })
                     val header = tab.header
                     if (header != null) {
                         header(colors) { navigation.menuOpen = true }
@@ -351,7 +350,7 @@ fun TodayWeatherShell(
                     }
                 }
                 // The floating menu above the navigation bar; it never moves (BA-5).
-                MenuBlock(selected, colors, backdrop, Modifier.align(Alignment.BottomCenter)
+                MenuBlock(selected, colors, Modifier.align(Alignment.BottomCenter)
                     .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)).onSizeChanged { menuBlockPx = it.height }) { tab ->
                     if (!onTabTap(tab) && tab != selected) {
                         navigation.selected = tab
@@ -396,10 +395,8 @@ private class StripReport(private val reservation: StripReservation) {
 /**
  * The reserved strip (BA-2, BA-3): from the banner's top down to the menu's surface, the window's width, with a box of
  * the banner's size at its top, centered at the menu's width. The banner is opaque; the rest of the strip (the margins
- * beside the ad and the gap below it) shows the page scrolled under it. A guard behind the ad, a sibling and not its
- * parent, takes the touches there and does nothing with them, so a tap that misses the ad or a tab never reaches the
- * row behind, while the ad's own gestures, a finger that moves a little included, reach only the ad (CODEX-3271-1).
- * Inert while the banner loads or fails. Once laid out, it is reported to the banner ([report]).
+ * beside the ad and the gap below it) shows the page's background: the page's viewport ends above the strip, so nothing
+ * of the page lies there and no guard is needed. Inert while the banner loads or fails. Once laid out, it is reported to the banner ([report]).
  */
 @Composable
 private fun BannerStripBox(strip: Strip, banner: ShellBanner?, report: StripReport, modifier: Modifier) {
@@ -411,7 +408,6 @@ private fun BannerStripBox(strip: Strip, banner: ShellBanner?, report: StripRepo
                 report.send()
             }
         }, contentAlignment = Alignment.TopCenter) {
-        Box(Modifier.matchParentSize().swallowTouches())
         Box(Modifier.menuBox().height(strip.heightDp.dp)) {
             if (banner?.shown == true) Box(Modifier.fillMaxSize().testTag(ShellTags.BANNER)) { banner.content() }
         }
@@ -562,13 +558,13 @@ private fun BarTitle(title: String, colors: ShellColors, modifier: Modifier = Mo
 /**
  * The menu block of the floating stack (BA-1): [BottomArea.MENU_PADDING_DP] above and below the [TabMenu] (the top one
  * is the gap under a banner) and the shell's margins at its sides, narrowed in a window too narrow for four 48 dp
- * targets with them. No background and no line: the page shows around the menu and, blurred, through it (#3270).
+ * targets with them. No background and no line of its own: the page's background shows around the menu (#3270).
  */
 @Composable
-private fun MenuBlock(selected: Tab, colors: ShellColors, backdrop: Backdrop?, modifier: Modifier = Modifier, onTab: (Tab) -> Unit) {
+private fun MenuBlock(selected: Tab, colors: ShellColors, modifier: Modifier = Modifier, onTab: (Tab) -> Unit) {
     Box(modifier.fillMaxWidth().testTag(ShellTags.BOTTOM_MENU)
         .padding(vertical = BottomArea.MENU_PADDING_DP.dp).menuMargins(), contentAlignment = Alignment.TopCenter) {
-        TabMenu(selected, colors, onTab, backdrop)
+        TabMenu(selected, colors, onTab)
     }
 }
 
@@ -599,9 +595,9 @@ private val PillOutline = 1.5.dp
 
 /**
  * The floating, rounded four-tab menu (#3270, spec BA-8; AK, 2026-12-02: as the iOS menu of #3261, reference: AdMob iOS
- * app): Locations, Hourly, Daily and Air in the Cordova order with their outlined glyphs over their labels, on a
- * translucent surface ([frostedSurface]: the page blurred behind it on API 31 and later, a translucent fill before) with
- * a thin outline and fully rounded ends, up to 600 dp wide on large windows; the page shows through it. The surface is
+ * app; design E: opaque, as Android's bottom menus are): Locations, Hourly, Daily and Air in the Cordova order with their
+ * outlined glyphs over their labels, on an opaque surface with a thin outline and fully rounded ends, up to 600 dp wide
+ * on large windows. The surface is
  * dark where the menu's text is white (the dark theme, the old theme's colored weather tabs) and light otherwise
  * ([ShellColors.menuSurface]). The selected tab is a soft filled pill ([ShellColors.tabIndicator]) with a semibold
  * label; with high-contrast text on, the pill also gets a clear outline ([ShellColors.tabIndicatorOutline]). Each tab
@@ -609,10 +605,10 @@ private val PillOutline = 1.5.dp
  * wraps (balanced, hyphenated) and makes the menu taller at large text sizes.
  */
 @Composable
-fun TabMenu(selected: Tab, colors: ShellColors, onTab: (Tab) -> Unit, backdrop: Backdrop? = null) {
+fun TabMenu(selected: Tab, colors: ShellColors, onTab: (Tab) -> Unit) {
     val highContrast = rememberHighContrastText()
     Row(
-        Modifier.widthIn(max = MenuMaxWidth).fillMaxWidth().testTag(ShellTags.TAB_MENU).frostedSurface(backdrop, colors.menuSurface, MenuShape)
+        Modifier.widthIn(max = MenuMaxWidth).fillMaxWidth().testTag(ShellTags.TAB_MENU).background(colors.menuSurface, MenuShape)
             .border(1.dp, colors.menuOutline, MenuShape).padding(MenuInset).selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(TabSpacing),
         verticalAlignment = Alignment.CenterVertically,

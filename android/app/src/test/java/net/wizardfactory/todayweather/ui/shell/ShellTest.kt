@@ -77,7 +77,7 @@ class ShellTest {
                 val button = rule.onNodeWithTag(ShellTags.tab(item))
                 if (item == tab) button.assertIsSelected() else button.assertIsNotSelected()
                 val pixels = button.captureToImage().asAndroidBitmap()
-                // #3270: the selected tab is a soft pill (the text color at 10 % over the translucent surface; its left edge
+                // #3270: the selected tab is a soft pill (the text color at 10 % over the opaque surface; its left edge
                 // at mid-height lies inside it, clear of the glyph); every tab's icon and label keep the tab text color.
                 val edge = pixels.getPixel(4, pixels.height / 2)
                 assertEquals("pill under $item when $tab is selected (${Integer.toHexString(edge)})", item == tab, Color.red(edge) < 0xF0)

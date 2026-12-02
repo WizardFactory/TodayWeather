@@ -191,15 +191,9 @@ class BottomAreaWalk(
             val shown = last.getBoundsInRoot()
             val whole = last.getUnclippedBoundsInRoot()
             if (whole.bottom > top + Dp(0.5f)) problems += "$name $where: the last item ends at ${whole.bottom}, under the stack's top $top"
-            val range = rule.onNodeWithTag(page).fetchSemanticsNode().config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)
-            if (range != null && range.maxValue() > 0f) {
-                // Scrolled to the end of a page longer than its viewport, its bottom content padding lies exactly under the stack.
-                val padding = rule.onNodeWithTag(ShellTags.STACK_PADDING).getUnclippedBoundsInRoot()
-                val bottom = rule.onRoot().getBoundsInRoot().bottom
-                if (abs((padding.top - top).value) > 0.5f || abs((padding.bottom - bottom).value) > 0.5f) {
-                    problems += "$name $where: the page's end padding $padding is not the stack from $top to $bottom"
-                }
-            }
+            // The page's viewport ends exactly at the stack's top (design E): nothing of the page lies under the stack.
+            val viewport = rule.onNodeWithTag(ShellTags.PAGE_VIEWPORT).getBoundsInRoot()
+            if (abs((viewport.bottom - top).value) > 0.5f) problems += "$name $where: the page's viewport ends at ${viewport.bottom}, not at the stack's top $top"
             if (abs((shown.bottom - whole.bottom).value) > 0.5f) problems += "$name $where: the last item's bottom is cut ($shown of $whole)"
             capture("$name-$where")
         }
