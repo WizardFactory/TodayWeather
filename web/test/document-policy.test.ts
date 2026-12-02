@@ -1,0 +1,561 @@
+import { describe, expect, it } from "vitest";
+import { createHash } from "node:crypto";
+import {
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { runInNewContext } from "node:vm";
+// @ts-expect-error standalone policy module shared by the release tools
+import * as csp from "../../scripts/web-csp.mjs";
+// @ts-expect-error standalone header-change tool
+import { planHeaderChange } from "../../scripts/web-header-state.mjs";
+// @ts-expect-error standalone preview server
+import { startStaticPreview } from "../../scripts/web-static-preview.mjs";
+
+const API = "https://todayweather.wizardfactory.net";
+const hash = (text: string) =>
+  "sha256-" + createHash("sha256").update(text, "utf8").digest("base64");
+const ORIGINAL =
+  "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://todayweather.wizardfactory.net; worker-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
+const bridge = (...hashes: string[]) =>
+  ORIGINAL.replace(
+    "script-src 'self'",
+    "script-src 'self' " + hashes.map((h) => `'${h}'`).join(" "),
+  );
+const REDUCED =
+  "worker-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
+
+// Documents as the spec writes them (independent of the build code).
+const BOOT_A = "/* bootstrap A */";
+const BOOT_B = "/* bootstrap B */";
+const head = (policy: string | null, scripts: string) =>
+  `<!doctype html><html lang="ko"><head><meta charset="UTF-8"/>${
+    policy === null
+      ? ""
+      : `<meta http-equiv="Content-Security-Policy" content="${policy}"/>`
+  }<meta name="theme-color" content="#f5f7fb"/>${scripts}</head><body><div id="root"></div></body></html>`;
+const adFreePolicy = (boot: string, api = API) =>
+  `default-src 'self'; script-src '${hash(boot)}' 'strict-dynamic' 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' ${api}`;
+const adsPolicy = (boot: string) =>
+  `default-src 'self'; script-src '${hash(boot)}' 'strict-dynamic' 'unsafe-inline' 'unsafe-eval' https:; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data: https:; connect-src 'self' https:; frame-src https:`;
+const bootstrapTag = (boot: string) =>
+  `<script data-entry="/assets/index-new.js">${boot}</script>`;
+const DOC = {
+  old: head(
+    null,
+    '<script src="/theme.js"></script><script type="module" crossorigin src="/assets/index-old.js"></script>',
+  ),
+  adFreeA: head(adFreePolicy(BOOT_A), bootstrapTag(BOOT_A)),
+  adFreeB: head(adFreePolicy(BOOT_B), bootstrapTag(BOOT_B)),
+  adsA: head(adsPolicy(BOOT_A), bootstrapTag(BOOT_A)),
+};
+const doc = (html: string) => csp.readDocument(html);
+const header = (text: string) => csp.readHeader(text);
+
+describe("document and header reading", () => {
+  it("classifies each document form and names its entry module (CS-1, CS-9)", () => {
+    expect(doc(DOC.old)).toMatchObject({
+      kind: "none",
+      entry: "/assets/index-old.js",
+      problems: [],
+    });
+    expect(doc(DOC.adFreeA)).toMatchObject({
+      kind: "ad-free",
+      bootstrapHash: hash(BOOT_A),
+      entry: "/assets/index-new.js",
+      problems: [],
+    });
+    expect(doc(DOC.adsA)).toMatchObject({ kind: "ads", problems: [] });
+  });
+  it("reports a document policy whose hash does not match its bootstrap (CS-9)", () => {
+    const tampered = DOC.adFreeA.replace(BOOT_A, "/* changed */");
+    expect(doc(tampered).problems.join()).toMatch(/hash/);
+  });
+  it("reports an ad-free policy whose connect-src lacks the API origin (CS-9)", () => {
+    const html = head(
+      adFreePolicy(BOOT_A, "https://other.example"),
+      bootstrapTag(BOOT_A),
+    );
+    expect(doc(html).problems.join()).toMatch(/connect-src/);
+  });
+  it("reports a second script element next to the bootstrap (CS-1)", () => {
+    const html = DOC.adFreeA.replace(
+      "</head>",
+      '<script src="/theme.js"></script></head>',
+    );
+    expect(doc(html).problems.join()).toMatch(/script/);
+  });
+  it("classifies the three header states", () => {
+    expect(header(ORIGINAL)).toMatchObject({ state: "original", hashes: [] });
+    expect(header(bridge(hash(BOOT_A)))).toMatchObject({
+      state: "bridge",
+      hashes: [hash(BOOT_A)],
+    });
+    expect(header(bridge(hash(BOOT_A), hash(BOOT_B))).hashes).toHaveLength(2);
+    expect(header(REDUCED).state).toBe("reduced");
+    expect(
+      header("default-src 'self'; script-src 'self' 'unsafe-inline'").state,
+    ).toBe("unknown");
+    expect(header("").state).toBe("unknown");
+  });
+});
+
+describe("compatibility of an artifact with the live header (CS-6)", () => {
+  const states = {
+    original: ORIGINAL,
+    bridgeA: bridge(hash(BOOT_A)),
+    bridgeB: bridge(hash(BOOT_B)),
+    reduced: REDUCED,
+  };
+  // Allowed pairs only: no document policy with Original or Bridge; ad-free
+  // with Bridge (its hash in the header) or Reduced; ads with Reduced.
+  const allowed: Record<string, string[]> = {
+    old: ["original", "bridgeA", "bridgeB"],
+    adFreeA: ["bridgeA", "reduced"],
+    adsA: ["reduced"],
+  };
+  for (const [name, html] of Object.entries({
+    old: DOC.old,
+    adFreeA: DOC.adFreeA,
+    adsA: DOC.adsA,
+  }))
+    for (const [state, text] of Object.entries(states))
+      it(`${name} with ${state}: ${allowed[name].includes(state) ? "allowed" : "refused with a reason"}`, () => {
+        const problem = csp.compatibilityProblem(doc(html), header(text));
+        if (allowed[name].includes(state)) expect(problem).toBeNull();
+        else expect(problem).toMatch(/\w{8,}/);
+      });
+  it("refuses an unrecognized header and a header whose connect-src lacks the API", () => {
+    expect(
+      csp.compatibilityProblem(doc(DOC.old), header("script-src *")),
+    ).toMatch(/recogni/);
+    expect(
+      csp.compatibilityProblem(
+        doc(DOC.old),
+        header(ORIGINAL.replace(" " + API, "")),
+      ),
+    ).toMatch(/connect-src/);
+  });
+});
+
+describe("header changes (CS-8) and the rollout and rollback sequences", () => {
+  type Live = { csp: string; html: string };
+  const change = (live: Live, to: string, hashes: string[] = []) => {
+    const problem = csp.headerChangeProblem({
+      from: header(live.csp),
+      to,
+      hashes,
+      document: doc(live.html),
+    });
+    if (problem) throw Error(problem);
+    return { ...live, csp: csp.templateCsp(to, hashes) };
+  };
+  const upload = (live: Live, html: string) => {
+    const problem = csp.compatibilityProblem(doc(html), header(live.csp));
+    if (problem) throw Error(problem);
+    return { ...live, html };
+  };
+  const smoke = (live: Live) =>
+    expect(
+      csp.livePolicyProblems({
+        csp: live.csp,
+        html: live.html,
+        entryStatus: 200,
+      }),
+    ).toEqual([]);
+  it("checks each step of the rollout", () => {
+    let live: Live = { csp: ORIGINAL, html: DOC.old };
+    smoke(live);
+    // 1. Original to Bridge with the candidate's hash: nothing to check.
+    live = change(live, "bridge", [hash(BOOT_A)]);
+    smoke(live);
+    // 2. The first artifact with a document policy (ad-free).
+    live = upload(live, DOC.adFreeA);
+    smoke(live);
+    // A release that changes the bootstrap: two hashes, upload, one hash.
+    expect(() => upload(live, DOC.adFreeB)).toThrow(/hash/);
+    live = change(live, "bridge", [hash(BOOT_A), hash(BOOT_B)]);
+    live = upload(live, DOC.adFreeB);
+    live = change(live, "bridge", [hash(BOOT_B)]);
+    smoke(live);
+    // 3. Bridge to Reduced, then the ads release.
+    expect(() => upload(live, DOC.adsA)).toThrow();
+    live = change(live, "reduced");
+    smoke(live);
+    live = upload(live, DOC.adsA);
+    smoke(live);
+  });
+  it("rolls back from an ads release to an artifact from before the change in four steps", () => {
+    let live: Live = { csp: REDUCED, html: DOC.adsA };
+    // Shortcuts that would leave a disallowed pair are refused.
+    expect(() => change(live, "bridge", [hash(BOOT_A)])).toThrow(/ad-free/);
+    expect(() => upload(live, DOC.old)).toThrow(/without a script policy/);
+    // 1. Ad-free artifact with a document policy, header still Reduced.
+    live = upload(live, DOC.adFreeA);
+    smoke(live);
+    // 2. Reduced to Bridge with the live bootstrap hash.
+    expect(() => change(live, "bridge", [hash(BOOT_B)])).toThrow(/hash/);
+    expect(() => change(live, "original")).toThrow();
+    live = change(live, "bridge", [hash(BOOT_A)]);
+    smoke(live);
+    // 3. The old artifact.
+    expect(() => change(live, "original")).toThrow(/document policy/);
+    live = upload(live, DOC.old);
+    smoke(live);
+    // 4. Bridge to Original.
+    live = change(live, "original");
+    smoke(live);
+  });
+  it("refuses a direct change between Original and Reduced and a bridge without a hash", () => {
+    const old = doc(DOC.old);
+    expect(
+      csp.headerChangeProblem({
+        from: header(ORIGINAL),
+        to: "reduced",
+        hashes: [],
+        document: old,
+      }),
+    ).toMatch(/Bridge/);
+    expect(
+      csp.headerChangeProblem({
+        from: header(REDUCED),
+        to: "original",
+        hashes: [],
+        document: doc(DOC.adFreeA),
+      }),
+    ).toMatch(/Bridge/);
+    expect(
+      csp.headerChangeProblem({
+        from: header(ORIGINAL),
+        to: "bridge",
+        hashes: [],
+        document: old,
+      }),
+    ).toMatch(/hash/);
+  });
+  it("plans a header change from the live policy configuration, replacing only the policy text (CS-8)", () => {
+    const config = (text: string) => ({
+      Name: "app-headers",
+      Comment: "",
+      SecurityHeadersConfig: {
+        ContentSecurityPolicy: { Override: true, ContentSecurityPolicy: text },
+        ContentTypeOptions: { Override: true },
+      },
+    });
+    const next = planHeaderChange({
+      to: "bridge",
+      hashes: [hash(BOOT_A)],
+      policyConfig: {
+        ETag: "E1",
+        ResponseHeadersPolicyConfig: config(ORIGINAL),
+      },
+      live: { csp: ORIGINAL, html: DOC.old },
+    });
+    expect(next).toEqual(config(bridge(hash(BOOT_A))));
+    // The live response must already show the configured state.
+    expect(() =>
+      planHeaderChange({
+        to: "reduced",
+        hashes: [],
+        policyConfig: {
+          ResponseHeadersPolicyConfig: config(bridge(hash(BOOT_A))),
+        },
+        live: { csp: ORIGINAL, html: DOC.adFreeA },
+      }),
+    ).toThrow(/deployed/);
+    expect(() =>
+      planHeaderChange({
+        to: "reduced",
+        hashes: [],
+        policyConfig: {
+          ResponseHeadersPolicyConfig: config(bridge(hash(BOOT_A))),
+        },
+        live: { csp: bridge(hash(BOOT_A)), html: DOC.old },
+      }),
+    ).toThrow(/document policy/);
+  });
+});
+
+describe("live smoke policy checks (CS-9)", () => {
+  const problems = (text: string, html: string, entryStatus = 200) =>
+    csp.livePolicyProblems({ csp: text, html, entryStatus }).join(" | ");
+  it("passes the allowed pairs", () => {
+    expect(problems(ORIGINAL, DOC.old)).toBe("");
+    expect(problems(bridge(hash(BOOT_A)), DOC.old)).toBe("");
+    expect(problems(bridge(hash(BOOT_A)), DOC.adFreeA)).toBe("");
+    expect(problems(REDUCED, DOC.adFreeA)).toBe("");
+    expect(problems(REDUCED, DOC.adsA)).toBe("");
+  });
+  it("fails a header without frame-ancestors 'none'", () => {
+    expect(
+      problems(REDUCED.replace("; frame-ancestors 'none'", ""), DOC.adFreeA),
+    ).toMatch(/frame-ancestors/);
+  });
+  it("fails a document policy whose hash does not match its bootstrap", () => {
+    expect(
+      problems(REDUCED, DOC.adFreeA.replace(BOOT_A, "/* other */")),
+    ).toMatch(/hash/);
+  });
+  it("fails when the entry module does not return 200", () => {
+    expect(problems(REDUCED, DOC.adFreeA, 404)).toMatch(
+      /\/assets\/index-new\.js.*404/,
+    );
+  });
+  it("fails an ad-free policy whose connect-src lacks the API origin", () => {
+    const html = head(
+      adFreePolicy(BOOT_A, "https://x.example"),
+      bootstrapTag(BOOT_A),
+    );
+    expect(problems(REDUCED, html)).toMatch(/connect-src/);
+  });
+  it("applies today's header checks without a document policy", () => {
+    expect(problems(ORIGINAL.replace(" " + API, ""), DOC.old)).toMatch(
+      /connect-src/,
+    );
+    expect(problems(REDUCED, DOC.old)).toMatch(/script policy/);
+  });
+  it("fails the pairs CS-6 refuses", () => {
+    expect(problems(ORIGINAL, DOC.adFreeA)).not.toBe("");
+    expect(problems(bridge(hash(BOOT_B)), DOC.adFreeA)).not.toBe("");
+    expect(problems(bridge(hash(BOOT_A)), DOC.adsA)).not.toBe("");
+  });
+  it("reports ads from release.json, absent counting as false", () => {
+    expect(csp.releaseAds({})).toBe(false);
+    expect(csp.releaseAds({ ads: false })).toBe(false);
+    expect(csp.releaseAds({ ads: true })).toBe(true);
+    expect(csp.releaseAds({ ads: "true" })).toBe(false);
+  });
+});
+
+describe("template header policy", () => {
+  const template = JSON.parse(
+    readFileSync("infra/web/static/stack.json", "utf8"),
+  );
+  it("keeps one template source for the three header states", () => {
+    expect(csp.templateCsp("original", [])).toBe(ORIGINAL);
+    expect(csp.templateCsp("bridge", [hash(BOOT_A)])).toBe(
+      bridge(hash(BOOT_A)),
+    );
+    expect(csp.templateCsp("bridge", [hash(BOOT_A), hash(BOOT_B)])).toBe(
+      bridge(hash(BOOT_A), hash(BOOT_B)),
+    );
+    expect(csp.templateCsp("reduced", [])).toBe(REDUCED);
+    expect(template.Parameters.HeaderState.Default).toBe("original");
+    // The other response headers do not change with the state.
+    const others = (state: string, hashes: string[]) => {
+      const config = csp.templateHeaders({ state, hashes });
+      delete config.SecurityHeadersConfig.ContentSecurityPolicy;
+      return config;
+    };
+    expect(others("reduced", [])).toEqual(others("original", []));
+    expect(others("bridge", [hash(BOOT_A)])).toEqual(others("original", []));
+  });
+  it("refuses the parameter combinations the template's rules refuse", () => {
+    expect(() => csp.templateCsp("bridge", [])).toThrow(/BootstrapHashes/);
+    expect(() => csp.templateCsp("reduced", [hash(BOOT_A)])).toThrow(
+      /BootstrapHashes/,
+    );
+    expect(() => csp.templateCsp("bridge", ["sha256-short="])).toThrow(
+      /BootstrapHashes/,
+    );
+    expect(() =>
+      csp.templateCsp("bridge", [hash("1"), hash("2"), hash("3")]),
+    ).toThrow(/BootstrapHashes/);
+    expect(() => csp.templateCsp("other", [])).toThrow(/HeaderState/);
+  });
+});
+
+describe("local preview header state", () => {
+  it("serves the header state a test chooses, from the template (CS-6)", async () => {
+    const root = mkdtempSync(join(tmpdir(), "tw-preview-state-"));
+    try {
+      mkdirSync(join(root, "assets"));
+      writeFileSync(join(root, "index.html"), DOC.adFreeA);
+      const read = async (options: object) => {
+        const preview = await startStaticPreview({ root, port: 0, ...options });
+        try {
+          const r = await fetch(preview.url + "/weather/seoul/hourly");
+          expect(r.status).toBe(200);
+          expect(r.headers.get("x-frame-options")).toBe("DENY");
+          return r.headers.get("content-security-policy");
+        } finally {
+          await preview.close();
+        }
+      };
+      // Bridge by default, with the hash of the served index.html.
+      expect(await read({})).toBe(bridge(hash(BOOT_A)));
+      expect(await read({ state: "reduced" })).toBe(REDUCED);
+      expect(await read({ state: "original" })).toBe(ORIGINAL);
+      expect(
+        await read({ state: "bridge", hashes: [hash(BOOT_A), hash(BOOT_B)] }),
+      ).toBe(bridge(hash(BOOT_A), hash(BOOT_B)));
+      writeFileSync(join(root, "index.html"), DOC.old);
+      await expect(startStaticPreview({ root, port: 0 })).rejects.toThrow(
+        /hash/,
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("build: bootstrap and document policy (CS-1, CS-2)", () => {
+  const viteOutput =
+    '<!doctype html><html lang="ko"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width"/><meta name="theme-color" content="#f5f7fb"/><title>t</title><script src="/theme.js"></script>  <script type="module" crossorigin src="/assets/index-abc.js"></script>\n  <link rel="stylesheet" crossorigin href="/assets/index-def.css">\n</head><body><div id="root"></div></body></html>';
+  const theme = readFileSync("web/public/theme.js", "utf8");
+  async function plugin() {
+    const { default: config } = await import("../vite.config");
+    const resolved = (config as Function)({
+      mode: "production",
+      command: "build",
+    });
+    return resolved.plugins.find(
+      (p: { name?: string }) => p?.name === "document-policy",
+    );
+  }
+  const transform = async (html: string) => {
+    const p = await plugin();
+    return p.transformIndexHtml.handler(html, {
+      path: "/index.html",
+      filename: "index.html",
+    });
+  };
+  it("writes the policy first after the charset and exactly one inline script, the bootstrap (CS-1)", async () => {
+    const html: string = await transform(viteOutput);
+    expect(html).toMatch(
+      /^<!doctype html><html lang="ko"><head><meta charset="UTF-8"\/><meta http-equiv="Content-Security-Policy" content="[^"]+"\/><meta name="viewport"/,
+    );
+    const scripts = [
+      ...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g),
+    ];
+    expect(scripts).toHaveLength(1);
+    expect(scripts[0][1]).not.toMatch(/\bsrc=/);
+    const policy = html.match(/content="([^"]+)"/)![1];
+    expect(policy).toBe(
+      `default-src 'self'; script-src '${hash(scripts[0][2])}' 'strict-dynamic' 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' ${API}`,
+    );
+    expect(html).toContain('href="/assets/index-def.css"');
+    expect(csp.readDocument(html)).toMatchObject({
+      kind: "ad-free",
+      entry: "/assets/index-abc.js",
+      problems: [],
+    });
+  });
+  it("builds the bootstrap from the /theme.js source; its hash does not depend on the entry name (CS-2)", async () => {
+    const first: string = await transform(viteOutput);
+    const second: string = await transform(
+      viteOutput.replace("index-abc.js", "index-xyz.js"),
+    );
+    const boot = (html: string) =>
+      html.match(/<script\b[^>]*>([\s\S]*?)<\/script>/)![1];
+    expect(boot(first)).toBe(boot(second));
+    expect(boot(first).startsWith(theme)).toBe(true);
+    expect(boot(first)).not.toMatch(/index-|adsbygoogle|googlesyndication/);
+    expect(second).toContain('data-entry="/assets/index-xyz.js"');
+  });
+  it("applies the saved appearance, then adds the entry module named in the document (CS-2)", async () => {
+    const html: string = await transform(viteOutput);
+    const source = html.match(/<script\b[^>]*>([\s\S]*?)<\/script>/)![1];
+    const added: Record<string, string>[] = [];
+    const listeners: Record<string, () => void> = {};
+    const root = {
+      dataset: {} as Record<string, string>,
+      style: { setProperty() {} },
+    };
+    const document = {
+      documentElement: root,
+      readyState: "loading",
+      currentScript: {
+        getAttribute: (n: string) =>
+          n === "data-entry" ? "/assets/index-abc.js" : null,
+      },
+      querySelector: () => null,
+      createElement: () => ({}) as Record<string, string>,
+      head: { appendChild: (s: Record<string, string>) => added.push(s) },
+      addEventListener: (name: string, fn: () => void) =>
+        (listeners[name] = fn),
+    };
+    const storage: Record<string, string> = {
+      "tw.web.v1.display": JSON.stringify({
+        version: 1,
+        appearance: "dark",
+        heroStyle: "plain",
+        textScale: 1,
+      }),
+    };
+    runInNewContext(source, {
+      document,
+      localStorage: { getItem: (k: string) => storage[k] ?? null },
+      matchMedia: () => ({ matches: false }),
+    });
+    expect(root.dataset.resolvedAppearance).toBe("dark");
+    expect(added).toEqual([]);
+    listeners.DOMContentLoaded();
+    expect(added).toEqual([{ type: "module", src: "/assets/index-abc.js" }]);
+  });
+  it("fails the build when index.html is not in the expected shape", async () => {
+    await expect(
+      transform(viteOutput.replace('<script src="/theme.js"></script>', "")),
+    ).rejects.toThrow(/index\.html/);
+    await expect(
+      transform(viteOutput.replace("</head>", "<script>x()</script></head>")),
+    ).rejects.toThrow(/index\.html/);
+  });
+});
+
+describe("service worker navigations under a document policy (CS-10, CS-11)", () => {
+  // The worker is unchanged by WA-2; these pin the behaviour the policy
+  // rollout relies on.
+  const navigate = async (network: () => Promise<unknown>) => {
+    const handlers: Record<string, Function> = {};
+    const cached = new Response("<cached shell>", {
+      headers: { "content-security-policy": "stored header" },
+    });
+    runInNewContext(readFileSync("web/public/sw.js", "utf8"), {
+      URL,
+      Response,
+      caches: {
+        open: async () => ({
+          match: async (r: unknown) =>
+            r === "/index.html" ? cached : undefined,
+        }),
+        keys: async () => [],
+      },
+      fetch: network,
+      self: {
+        location: { origin: "https://app.todayweather.ai" },
+        addEventListener: (name: string, fn: Function) =>
+          (handlers[name] = fn),
+      },
+    });
+    let result: unknown;
+    handlers.fetch({
+      request: {
+        url: "https://app.todayweather.ai/weather/seoul/hourly",
+        method: "GET",
+        mode: "navigate",
+      },
+      respondWith: (r: unknown) => (result = r),
+    });
+    return { response: await result, cached };
+  };
+  it("asks the network first, so an online navigation gets the current HTML and header (CS-10)", async () => {
+    const current = new Response("<current shell>");
+    const { response } = await navigate(async () => current);
+    expect(response).toBe(current);
+  });
+  it("answers an offline navigation with the cached index.html and the header stored with it (CS-11)", async () => {
+    const { response, cached } = await navigate(async () => {
+      throw new TypeError("offline");
+    });
+    expect(response).toBe(cached);
+    expect((response as Response).headers.get("content-security-policy")).toBe(
+      "stored header",
+    );
+  });
+});

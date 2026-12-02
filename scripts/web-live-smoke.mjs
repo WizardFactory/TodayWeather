@@ -29,6 +29,12 @@ import { appendFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
+import {
+  livePolicyProblems,
+  readDocument,
+  readHeader,
+  releaseAds,
+} from "./web-csp.mjs";
 
 export const API_ORIGIN = "https://todayweather.wizardfactory.net";
 /** Same console pattern as the e2e CSP guard in web/e2e/fixtures.ts. */
@@ -335,10 +341,15 @@ export function parsePrecache(text) {
     ? list
     : null;
 }
-/** Same-origin absolute paths in index.html `src`/`href` attributes. */
+/**
+ * Same-origin absolute paths in index.html `src`/`href` attributes and the
+ * entry module the bootstrap names (`data-entry`).
+ */
 export function shellReferences(html) {
   const paths = [
-    ...String(html ?? "").matchAll(/\s(?:src|href)=["']?(\/[^"'\s>]*)/gi),
+    ...String(html ?? "").matchAll(
+      /\s(?:src|href|data-entry)=["']?(\/[^"'\s>]*)/gi,
+    ),
   ]
     .map((m) => m[1])
     .filter((p) => !p.startsWith("//"));
@@ -792,6 +803,8 @@ export async function runSmoke({ base, target, expectCommit, screenshots }) {
         if (r.status() !== 200) throw Error(`status ${r.status()}`);
         const release = JSON.parse(await r.text());
         result.release = release;
+        // A release.json from before the field counts as ad-free.
+        result.ads = releaseAds(release);
         const problems = [];
         if (release.schemaVersion !== 1) problems.push("schemaVersion");
         if (release.mode !== "live") problems.push("mode " + release.mode);
@@ -812,30 +825,38 @@ export async function runSmoke({ base, target, expectCommit, screenshots }) {
           throw Error("builtAt " + release.builtAt);
         return {
           status: commit.status,
-          evidence: `${commit.evidence}; builtAt ${release.builtAt}`,
+          evidence: `${commit.evidence}; builtAt ${release.builtAt}; ads ${result.ads}`,
         };
       },
     );
     await check("HTML, worker and asset headers", "hosting", async () => {
       const index = await get("/");
       const csp = index.headers()["content-security-policy"] ?? "";
-      const connect = csp
-        .split(";")
-        .map((d) => d.trim().split(/\s+/))
-        .find((d) => d[0]?.toLowerCase() === "connect-src");
-      if (!connect?.includes(API_ORIGIN))
-        throw Error("CSP connect-src lacks " + API_ORIGIN);
+      const html = await index.text();
+      // The header and the document policy must be an allowed pair (CS-9).
+      const document = readDocument(html);
+      const asset = document.entry;
+      if (!asset) throw Error("index.html names no entry module");
+      const script = await get(asset);
+      const problems = livePolicyProblems({
+        csp,
+        html,
+        entryStatus: script.status(),
+      });
+      if (problems.length) throw Error(problems.join("; "));
       const worker = await get("/sw.js");
       const workerCache = worker.headers()["cache-control"] ?? "";
       if (worker.status() !== 200 || !workerCache.includes("no-cache"))
         throw Error(`/sw.js ${worker.status()} cache-control ${workerCache}`);
-      const asset = (await index.text()).match(/\/assets\/[^"']+\.js/)?.[0];
-      if (!asset) throw Error("no hashed script in index.html");
-      const script = await get(asset);
       const assetCache = script.headers()["cache-control"] ?? "";
-      if (script.status() !== 200 || !assetCache.includes("immutable"))
+      if (!assetCache.includes("immutable"))
         throw Error(`${asset} ${script.status()} cache-control ${assetCache}`);
-      return `CSP connect-src ok; sw.js ${workerCache}; ${asset} ${assetCache}`;
+      result.policy = {
+        header: readHeader(csp).state,
+        document: document.kind,
+        bootstrapHash: document.bootstrapHash,
+      };
+      return `CSP ${result.policy.header} header with ${document.kind === "none" ? "no document policy" : `${document.kind} document policy ${document.bootstrapHash}`}; sw.js ${workerCache}; ${asset} ${assetCache}`;
     });
     // Every file the shell loads (theme script, hashed bundle, icons).
     const served = async (paths) => {

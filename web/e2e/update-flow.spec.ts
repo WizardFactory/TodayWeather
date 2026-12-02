@@ -4,6 +4,7 @@ import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { tmpdir } from "node:os";
 import weather from "../src/demo/weather.json" with { type: "json" };
+import { readDocument, templateCsp } from "../../scripts/web-csp.mjs";
 
 const types: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -22,9 +23,11 @@ test("an open app detects a new release, offers it and reloads into it", async (
   browser,
 }) => {
   const root = await mkdtemp(join(tmpdir(), "tw-update-"));
-  const csp = JSON.parse(await readFile("infra/web/static/stack.json", "utf8"))
-    .Resources.Headers.Properties.ResponseHeadersPolicyConfig
-    .SecurityHeadersConfig.ContentSecurityPolicy.ContentSecurityPolicy;
+  // The production header until the ads release: the template's Bridge
+  // state with the bootstrap hash of the built index.html (#3277).
+  const csp: string = templateCsp("bridge", [
+    readDocument(await readFile("web/dist/index.html", "utf8")).bootstrapHash,
+  ]);
   await cp("web/dist", root, { recursive: true });
   const server = createServer(async (req, res) => {
     const path = new URL(req.url!, "http://local").pathname;

@@ -160,6 +160,14 @@ it("flags precache and shell entries that would break cache.addAll", () => {
         '<link href="//cdn.test/x.css"><script src="/theme.js"></script>',
     ),
   ).toEqual(["/icon.svg", "/theme.js", "/assets/i-1.js", "/assets/i-1.css"]);
+  // The entry module a document policy's bootstrap names (CS-9).
+  expect(
+    smoke.shellReferences(
+      '<meta http-equiv="Content-Security-Policy" content="default-src \'self\'"/>' +
+        '<script data-entry="/assets/i-2.js">(function(){})();</script>' +
+        '<link rel="stylesheet" crossorigin href="/assets/i-2.css">',
+    ),
+  ).toEqual(["/assets/i-2.js", "/assets/i-2.css"]);
 });
 
 it("labels known warnings and lists every WARN and FAIL in the job summary", () => {
