@@ -977,6 +977,7 @@ class ShellBottomAreaTest {
         val i = (0 until ROWS).last { node(row(it)).fullBottom() <= stackTopPx() - 1f }
         assertTrue(accessibilityAction(node(row(i)).id, accessibilityFocus))
         banner.onReserved = { banner.wanted = false }
+        val rowBottom = node(row(i)).fullBottom()
         val start = frame()
         rule.mainClock.autoAdvance = false
         banner.wanted = true
@@ -987,8 +988,9 @@ class ShellBottomAreaTest {
         assertTrue("the strip was reserved: $seen", shrink >= 0 && seen[shrink].strip)
         val release = (shrink until seen.size).first { !seen[it].strip }
         val changes = (seen.indices).filter { k -> kotlin.math.abs(seen[k].offset - (if (k == 0) start.offset else seen[k - 1].offset)) > 0.5f }
-        assertTrue("the offset changed only in the frame of the shrink ($shrink); changes at $changes, release at $release: $seen",
-            changes.all { it == shrink })
+        // The precondition: the shrunken viewport would cut the focused row, so the frame of the shrink must move once.
+        assertTrue("row $i (bottom $rowBottom) runs past the shrunken viewport's end ${seen[shrink].viewportBottom}", rowBottom > seen[shrink].viewportBottom + 1f)
+        assertEquals("the offset changed in the frame of the shrink and nowhere else (release at $release): $seen", listOf(shrink), changes)
         assertTrue("nothing after the release moved", seen.drop(release).all { kotlin.math.abs(it.offset - seen[release].offset) <= 0.5f })
         assertEquals("the final offset", seen.last().offset, pageOffset(), 0.5f)
         assertTrue("row $i stays whole above the stack", wholeAboveTheStack(i))
@@ -1027,6 +1029,37 @@ class ShellBottomAreaTest {
         quiet()
         rule.onNodeWithTag(ShellTags.tab(Tab.HOURLY)).assertIsSelected()
         rule.onNodeWithTag(ShellTags.tab(Tab.DAILY)).assertIsNotSelected()
+    }
+
+    /**
+     * CODEX-3271-41 (round 13): a page over the tabs without a banner, in a 320 dp tall window, holds the accessibility
+     * focus on a row that stays whole when the navigation inset grows from 0 to 48 px. The page over the tabs ends at the
+     * inset's top, so its own new end decides, not the hidden tab's: nothing moves.
+     */
+    @Test @Config(qualifiers = "+h320dp")
+    fun aGrowingInsetMovesNoFocusedRowAPageOverTheTabsStillShows() {
+        var over by mutableStateOf(false)
+        show(TestBanner(wanted = false), longPage = true, over = { over }, overList = true)
+        insets(navigation = 0)
+        quiet()
+        exploration(true)
+        over = true
+        rule.waitForIdle()
+        quiet()
+        val tabEnd = viewportBottomPx()
+        val overEnd = node(OVER_LIST).boundsInRoot.bottom
+        val growth = 48f
+        // A row the hidden tab's new end would cut but the page over the tabs' own new end leaves whole.
+        val r = (0 until 40).first { node(overRow(it)).fullBottom() > tabEnd - growth + 1f && node(overRow(it)).fullBottom() <= overEnd - growth }
+        assertTrue(accessibilityAction(node(overRow(r)).id, accessibilityFocus))
+        fun listOffset() = node(OVER_LIST).config[SemanticsProperties.VerticalScrollAxisRange].value()
+        val before = listOffset()
+        val top = node(overRow(r)).positionInRoot.y
+        insets(navigation = 24)
+        quiet()
+        assertEquals("the page over the tabs now ends 48 px higher", overEnd - growth, node(OVER_LIST).boundsInRoot.bottom, 1f)
+        assertEquals("the page over the tabs did not move", before, listOffset(), 0.5f)
+        assertEquals("setting $r stays where it was", top, node(overRow(r)).positionInRoot.y, 0.5f)
     }
 
     /**

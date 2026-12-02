@@ -30,6 +30,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -139,7 +140,8 @@ class BottomAreaFitTest {
             rule.waitForIdle()
         })
         walk.show(case)
-        rule.runOnUiThread {
+        // API 24 keeps the window's own insets: the stand-in ones would count as a keyboard there.
+        if (android.os.Build.VERSION.SDK_INT > 24) rule.runOnUiThread {
             ViewCompat.dispatchApplyWindowInsets(rule.activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0),
                 WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, 48))
                     .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, 48, 0, 0)).build())
@@ -247,6 +249,57 @@ class BottomAreaFitTest {
             }
         }
         assertEquals(emptyList<String>(), problems)
+    }
+
+    /**
+     * CODEX-3271-20 (round 13): Hourly's small 대기환경기준 button, whose accessibility bounds run past its layout (the
+     * minimum touch target), shows whole with its bottom exactly at the viewport's end and has the accessibility focus;
+     * then the banner is reserved. It stays whole above the stack, focused and in the tree a service reads.
+     */
+    @Test @Config(sdk = [24, 34])
+    fun BA_12_aLateBannerKeepsTheFocusedStandardButtonAtTheViewportsEndShown() {
+        val walk = hourly(BottomAreaWalk.Case.NO_FILL)
+        val banner = walk.banner!!
+        assertEquals("no strip yet", false, walk.stripShown())
+        org.robolectric.Shadows.shadowOf(rule.activity.getSystemService(android.view.accessibility.AccessibilityManager::class.java)).apply {
+            setEnabled(true)
+            setTouchExplorationEnabled(true)
+        }
+        rule.waitForIdle()
+        val inPage = androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.hasTestTag(ForecastTags.PAGE))
+        fun button() = rule.onAllNodes(androidx.compose.ui.test.hasText("대기환경기준", substring = true) and
+            SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick) and inPage).fetchSemanticsNodes().single()
+        fun viewportEnd() = rule.onNodeWithTag(ShellTags.PAGE_VIEWPORT).fetchSemanticsNode().boundsInRoot.bottom
+        val by = button().fullBottom() - viewportEnd()
+        rule.onNodeWithTag(ForecastTags.PAGE).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, by) }
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        assertEquals("the button's layout ends at the viewport's end", viewportEnd(), button().fullBottom(), 0.5f)
+        val id = button().id
+        val compose = (rule.activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as ViewGroup).getChildAt(0)
+        var handled = false
+        var reported = android.graphics.Rect()
+        rule.runOnUiThread {
+            val provider = compose.accessibilityNodeProvider!!
+            handled = provider.performAction(id, android.view.accessibility.AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null)
+            provider.findFocus(android.view.accessibility.AccessibilityNodeInfo.FOCUS_ACCESSIBILITY)?.getBoundsInScreen(reported)
+        }
+        assertTrue("the focus was handled", handled)
+        val oldEnd = viewportEnd()
+        banner.wanted = true
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(StripReservation.QUIET_MS + 50)
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        assertEquals("the strip is reserved", true, walk.stripShown())
+        val top = walk.stackTopPx()
+        assertTrue("the shrunken viewport ($top px) would cut the button (old end $oldEnd px; reported $reported)", top < oldEnd - 1f)
+        assertTrue("the button ends at ${button().fullBottom()} px, the stack's top is $top px", button().fullBottom() <= top + 1f)
+        var focused: Boolean? = null
+        rule.runOnUiThread { focused = compose.accessibilityNodeProvider?.createAccessibilityNodeInfo(id)?.isAccessibilityFocused }
+        assertEquals("the button keeps the accessibility focus", true, focused)
     }
 
     /**

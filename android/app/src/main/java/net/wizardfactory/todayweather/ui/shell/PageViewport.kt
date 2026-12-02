@@ -25,9 +25,9 @@ import androidx.compose.ui.layout.positionInRoot
  *   the tab's page on the tab layer, a page over the tabs on the layer above, which wins.
  * - At the padding change, in the shell's composition and before the shrunken viewport is laid out, the node is read from
  *   the compose view's public `AccessibilityNodeProvider.findFocus(FOCUS_ACCESSIBILITY)`. The owner is the topmost
- *   registered scroll whose viewport holds that node whole (its bottom at or above the viewport's end, one pixel allowed
- *   for the provider's whole-pixel bounds). If the new stack would cut the node, that scroll alone moves by the overlap,
- *   at most until the node's top reaches its viewport's top, with `dispatchRawDelta`: no animation, nothing in flight.
+ *   registered scroll whose old viewport holds the node's centre; its new end is its own old end less its own layer's
+ *   growth. That scroll alone moves by what the new end would cut of the node (`min(node bottom, old end) - new end`), at
+ *   most until the node's top reaches its viewport's top, with `dispatchRawDelta`: no animation, nothing in flight.
  *   What the old scroll range can take moves at once; the rest, if the node lies at the content's end, moves as that
  *   scroll is laid out with the new viewport in the same frame. Nothing outlives the frame.
  */
@@ -44,7 +44,7 @@ internal class PageViewport {
 
     private val owners = mutableListOf<Owner>()
     private var bottom = 0f
-    private var paddingPx = 0f
+    private val layerPadding = FloatArray(2)
     private var imePx = 0f
 
     fun add(owner: Owner) {
@@ -61,27 +61,40 @@ internal class PageViewport {
     }
 
     /**
-     * The shell composed the viewport's bottom padding [padding] with the keyboard at [ime] (pixels); the pages still have
-     * the old layout. A growth with the keyboard unchanged (a strip reserved) keeps the accessibility focus shown.
+     * The shell composed each layer's bottom padding above the shell's bottom, the tab's viewport [tab] and a page over
+     * the tabs [over], with the keyboard at [ime] (pixels); the pages still have the old layout. A layer that grew with the
+     * keyboard unchanged (a strip reserved, a larger navigation inset) keeps the accessibility focus shown in its pages.
      */
-    fun padding(view: View, padding: Float, ime: Float) {
-        val grew = padding - paddingPx
+    fun padding(view: View, tab: Float, over: Float, ime: Float) {
+        val grew = floatArrayOf(tab - layerPadding[TAB_LAYER], over - layerPadding[OVER_LAYER])
         val keyboard = ime == imePx
-        paddingPx = padding
+        layerPadding[TAB_LAYER] = tab
+        layerPadding[OVER_LAYER] = over
         imePx = ime
-        // The new stack's top: the tab's viewport end, and a page over the tabs' end, once the strip is reserved.
-        if (grew > 0.5f && keyboard && bottom > 0f) keepAccessibilityFocus(view, newBottom = bottom - grew)
+        if (keyboard && bottom > 0f && grew.any { it > 0.5f }) keepAccessibilityFocus(view, grew)
     }
 
-    private fun keepAccessibilityFocus(view: View, newBottom: Float) {
+    /**
+     * The focused node's owner is the topmost registered scroll whose old viewport holds the node's centre (the node's
+     * bounds may run past its layout: the provider reports a small control's minimum touch target, CODEX-3271-20). Its
+     * new viewport end is its own old end less its own layer's growth (CODEX-3271-41). It moves by what of the node the
+     * new end would cut, `min(node bottom, old end) - new end`, at most until the node's top reaches its viewport's top.
+     */
+    private fun keepAccessibilityFocus(view: View, grew: FloatArray) {
         val focus = view.accessibilityNodeProvider?.findFocus(AccessibilityNodeInfo.FOCUS_ACCESSIBILITY) ?: return
         val bounds = Rect().also(focus::getBoundsInScreen)
         if (bounds.isEmpty) return
         val origin = IntArray(2).also(view::getLocationOnScreen)
         val top = bounds.top - origin[1].toFloat()
         val bottom = bounds.bottom - origin[1].toFloat()
-        val owner = owners.filter { top >= it.top - 1f && bottom <= it.bottom + 1f }.maxByOrNull { it.layer } ?: return
-        val by = minOf(bottom - newBottom, top - owner.top)
+        val centre = (top + bottom) / 2f
+        val owner = owners.filter { top < it.bottom && bottom > it.top && centre >= it.top && centre <= it.bottom }
+            .maxByOrNull { it.layer } ?: return
+        val shrink = grew[owner.layer]
+        if (shrink <= 0.5f) return
+        val newBottom = owner.bottom - shrink
+        val required = minOf(bottom, owner.bottom) - newBottom
+        val by = minOf(required, top - owner.top)
         if (by <= 0.5f) return
         val now = minOf(by, (owner.state.maxValue - owner.state.value).toFloat())
         if (now > 0f) owner.state.dispatchRawDelta(now)

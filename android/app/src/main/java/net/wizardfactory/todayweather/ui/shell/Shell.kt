@@ -326,7 +326,9 @@ fun TodayWeatherShell(
         val viewport = remember { PageViewport() }
         val overlayState = remember { OverlayState() }
         val view = LocalView.current
-        SideEffect { viewport.padding(view, contentPadding * density.density, imeDp * density.density) }
+        // A page over the tabs ends at the strip's top, or without one at the navigation inset's (OverlayHost).
+        val overBottom = if (strip != null) stack else window.bottomInsetDp
+        SideEffect { viewport.padding(view, contentPadding * density.density, overBottom * density.density, imeDp * density.density) }
 
         Column(Modifier.fillMaxSize()) {
             Spacer(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(ShellColors.statusBar))
@@ -358,7 +360,7 @@ fun TodayWeatherShell(
                 }
                 // A page over the tabs covers the menu; with a strip its content ends above the banner, which floats over it.
                 // It also draws the hairline where the visible page ends, the tab's or the page over the tabs.
-                OverlayHost((if (strip != null) stack else window.bottomInsetDp).dp, (imeDp + contentPadding).dp, colors.page, colors.tabLine, overlayState) {
+                OverlayHost(overBottom.dp, (imeDp + contentPadding).dp, colors.page, colors.tabLine, overlayState) {
                     ScrollLayer(viewport, PageViewport.OVER_LAYER) { overlay() }
                 }
                 // The banner floats directly above the menu, at the menu's width.
