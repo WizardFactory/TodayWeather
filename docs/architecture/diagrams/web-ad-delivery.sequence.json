@@ -77,7 +77,7 @@
       "y": 190,
       "label": "content rendered",
       "variant": "default",
-      "note": "Eligible: ads build, online, allowed address"
+      "note": "Eligible: ads build, online, clean document, allowed address"
     },
     {
       "id": "need-script",
@@ -229,7 +229,7 @@
       "items": [
         "Start, nationwide views, warnings, settings, help and shared-link previews",
         "Loading, error, empty and offline states",
-        "Any address outside the allowed list; a document that shows coordinates never holds the ad script"
+        "Any address outside the allowed list; the ad script is added only in a document loaded at a clean address"
       ]
     },
     {
