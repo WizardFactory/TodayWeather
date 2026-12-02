@@ -67,13 +67,16 @@ const HEAD_FORM =
 export function readDocument(html, { apiOrigin = API_ORIGIN } = {}) {
   const text = String(html ?? "");
   const mentions = text.match(/content-security-policy/gi)?.length ?? 0;
+  // Attribute names are never decoded from character references, so this
+  // count cannot be disguised the way a policy value can.
+  const equivs = text.match(/http-equiv/gi)?.length ?? 0;
   const facts = {
     policy: null,
     bootstrap: null,
     bootstrapHash: null,
     entry: null,
   };
-  if (!mentions)
+  if (!mentions && !equivs)
     return {
       kind: "none",
       ...facts,
@@ -88,8 +91,16 @@ export function readDocument(html, { apiOrigin = API_ORIGIN } = {}) {
     ...facts,
     problems: [problem],
   });
+  if (equivs !== 1)
+    return invalid(
+      `the document has ${equivs} http-equiv attributes; a document with a policy has exactly one, in the head the build writes, and a document without one has none`,
+    );
   const match = text.match(HEAD);
-  if (!match || mentions !== 1 || text.match(/<script\b/gi).length !== 1)
+  if (
+    !match ||
+    mentions !== 1 ||
+    (text.match(/<script\b/gi)?.length ?? 0) !== 1
+  )
     return invalid(
       `the document mentions a Content-Security-Policy but does not have the form the build writes (${HEAD_FORM})`,
     );
@@ -98,10 +109,13 @@ export function readDocument(html, { apiOrigin = API_ORIGIN } = {}) {
     return invalid("the document head differs from documentHead()");
   const end = text.indexOf("</script>", head.length);
   const bootstrap = end < 0 ? "" : text.slice(head.length, end);
-  // The HTML parser ends a script at its first "</script"; a bootstrap
-  // without "<" is exactly the text its hash covers.
-  if (end < 0 || bootstrap.includes("<"))
-    return invalid("the bootstrap is not an inline script without '<'");
+  // The HTML parser ends a script at its first "</script", turns CR LF into
+  // LF and NUL into U+FFFD; a bootstrap without "<", CR and NUL is exactly the
+  // text the browser hashes.
+  if (end < 0 || /[<\r\u0000]/.test(bootstrap))
+    return invalid(
+      "the bootstrap is not an inline script without '<', CR (U+000D) and NUL (U+0000)",
+    );
   Object.assign(facts, {
     policy,
     bootstrap,

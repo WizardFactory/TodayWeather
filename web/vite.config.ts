@@ -63,7 +63,11 @@ export function bootstrapSource(
  * parser-inserted /theme.js and entry scripts (CS-1, CS-2). The release
  * checks compare documents byte for byte with the same functions.
  */
-export function applyDocumentPolicy(html: string, apiOrigin: string): string {
+export function applyDocumentPolicy(
+  html: string,
+  apiOrigin: string,
+  bootstrap: string = bootstrapSource(),
+): string {
   const start = html.match(
     /^<!doctype html><html lang="([A-Za-z-]{2,12})"><head><meta charset="UTF-8"\/>/,
   );
@@ -86,14 +90,17 @@ export function applyDocumentPolicy(html: string, apiOrigin: string): string {
     scripts.length !== 2 ||
     theme.length !== 1 ||
     entries.length !== 1 ||
-    /content-security-policy/i.test(html)
+    /content-security-policy|http-equiv/i.test(html)
   )
     throw Error(
-      "index.html must start with the doctype, html lang, head and UTF-8 charset, and contain one theme-color meta, the /theme.js script and one entry module script, no other script and no Content-Security-Policy, before the document policy is written",
+      "index.html must start with the doctype, html lang, head and UTF-8 charset, and contain one theme-color meta, the /theme.js script and one entry module script, no other script and no http-equiv or Content-Security-Policy, before the document policy is written",
     );
-  const bootstrap = bootstrapSource();
-  if (bootstrap.includes("<"))
-    throw Error("The bootstrap must not contain '<' (see readDocument)");
+  // The browser hashes the parsed text: it ends a script at "</script",
+  // turns CR LF into LF and NUL into U+FFFD (see readDocument).
+  if (/[<\r\u0000]/.test(bootstrap))
+    throw Error(
+      "The bootstrap must not contain '<', CR (U+000D) or NUL (U+0000)",
+    );
   const rest = html
     .slice(start[0].length)
     .replace(themeColor[0], "")

@@ -27,6 +27,8 @@ const INDEX = {
   templateWrapped: "",
   noscriptWrapped: "",
   extraDirective: "",
+  reencodedPolicy: "",
+  secondPolicy: "",
 };
 // CODEX-3283-3 and CODEX-3283-8: the reviewer's documents.
 const POLICY_META = INDEX.adFree.match(/<meta http-equiv=[^>]*\/>/)![0];
@@ -41,6 +43,17 @@ INDEX.noscriptWrapped = INDEX.adFree.replace(
 INDEX.extraDirective = INDEX.adFree.replace(
   'wizardfactory.net"/>',
   `wizardfactory.net; script-src-elem 'none'"/>`,
+);
+// CODEX-3283-11: an http-equiv value written with a character reference.
+const DISGUISED = POLICY_META.replace(
+  "Content-Security-Policy",
+  "Content&#45;Security-Policy",
+);
+INDEX.reencodedPolicy = INDEX.adFree.replace(POLICY_META, DISGUISED);
+INDEX.secondPolicy = INDEX.adFree.replace(
+  "</head>",
+  DISGUISED.replace(/content="[^"]*"/, `content="script-src 'none'"`) +
+    "</head>",
 );
 const code = readFileSync("infra/web/static/route-request.js", "utf8");
 const handler = runInNewContext(code + "\nhandler;");
@@ -579,9 +592,13 @@ it.each([
   ["noscriptWrapped", "reduced", /form the build writes/],
   ["extraDirective", "bridge", /not an allowed text/],
   ["extraDirective", "reduced", /not an allowed text/],
+  ["reencodedPolicy", "original", /form the build writes/],
+  ["reencodedPolicy", "bridge", /form the build writes/],
+  ["secondPolicy", "bridge", /2 http-equiv attributes/],
+  ["secondPolicy", "reduced", /2 http-equiv attributes/],
   ["adFree", "reduced with a non-ASCII space", /not a recognized state/],
 ] as const)(
-  "CS-6, CODEX-3283-3, -8, -10: the uploader with an artifact of document policy %s under the %s header",
+  "CS-6, CODEX-3283-3, -8, -10, -11: the uploader with an artifact of document policy %s under the %s header",
   (index, header, refusal) => {
     const fixture = matching();
     fixture.headersConfig.SecurityHeadersConfig.ContentSecurityPolicy.ContentSecurityPolicy =

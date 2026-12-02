@@ -54,7 +54,12 @@ export function verifyHeader({ policyConfig, live }) {
     throw Error(
       `The live response does not carry the configured Content-Security-Policy (expected ${quoted(text)}, got ${quoted(live.csp)}); wait until the distribution is deployed (aws cloudfront wait distribution-deployed), then retry`,
     );
-  return readHeader(text).state;
+  const header = readHeader(text);
+  if (header.state === "unknown")
+    throw Error(
+      `The live header equals the configuration but is not a recognized state (byte-equal to the template's Original, Bridge or Reduced text): ${header.difference}`,
+    );
+  return header.state;
 }
 
 /**

@@ -554,6 +554,16 @@ describe("build: bootstrap and document policy (CS-1, CS-2)", () => {
       transform(viteOutput.replace("</head>", "<script>x()</script></head>")),
     ).rejects.toThrow(/index\.html/);
   });
+  it("CODEX-3283-12: refuses to emit a bootstrap containing CR or NUL", async () => {
+    const { applyDocumentPolicy } = await import("../vite.config");
+    expect(applyDocumentPolicy(viteOutput, API, "/* ok */\n")).toContain(
+      "/* ok */",
+    );
+    for (const bootstrap of ["/* a */\r\n/* b */", "/* a */\u0000"])
+      expect(() => applyDocumentPolicy(viteOutput, API, bootstrap)).toThrow(
+        /CR|NUL/,
+      );
+  });
 });
 
 describe("service worker navigations under a document policy (CS-10, CS-11)", () => {
@@ -671,7 +681,7 @@ describe("review round 1 (PR #3283)", () => {
       expect(doc(html).kind, name).toBe("invalid");
       for (const text of [ORIGINAL, bridge(hash(BOOT_A)), REDUCED])
         expect(csp.compatibilityProblem(doc(html), header(text)), name).toMatch(
-          /form the build writes/,
+          /form the build writes|http-equiv attributes/,
         );
     }
   });
@@ -835,5 +845,64 @@ describe("review round 2 (PR #3283): the smoke's policy check over HTTP", () => 
     expect(await smokeOverHttp(nbspReduced, DOC.adFreeA)).toMatch(
       /not a recognized state.*\\u00a0/,
     );
+  });
+});
+
+describe("review round 3 (PR #3283)", () => {
+  const meta = DOC.adFreeA.match(/<meta http-equiv=[^>]*\/>/)![0];
+  const disguise = (m: string) =>
+    m.replace(
+      'http-equiv="Content-Security-Policy"',
+      'http-equiv="Content&#45;Security-Policy"',
+    );
+  it("CODEX-3283-11: a policy meta written with character references is counted", () => {
+    // A second policy the text search would miss: the browser applies it.
+    const second = DOC.adFreeA.replace(
+      "</head>",
+      disguise(meta).replace(adFreePolicy(BOOT_A), "script-src 'none'") +
+        "</head>",
+    );
+    // The real policy re-encoded: no longer an exact head, and not pre-policy.
+    const reencoded = DOC.adFreeA.replace(meta, disguise(meta));
+    for (const html of [second, reencoded]) {
+      expect(doc(html).kind).toBe("invalid");
+      for (const text of [ORIGINAL, bridge(hash(BOOT_A)), REDUCED])
+        expect(csp.compatibilityProblem(doc(html), header(text))).toMatch(
+          /http-equiv/,
+        );
+    }
+    // A pre-policy document with any http-equiv is not pre-policy either.
+    expect(
+      doc(
+        DOC.old.replace(
+          "</head>",
+          '<meta HTTP-EQUIV="refresh" content="0"/></head>',
+        ),
+      ).kind,
+    ).toBe("invalid");
+    expect(doc(DOC.old).kind).toBe("none");
+    expect(doc(DOC.adFreeA).kind).toBe("ad-free");
+  });
+  it("CODEX-3283-12: a bootstrap containing CR or NUL is invalid", () => {
+    for (const boot of ["/* a */\r\n/* b */", "/* a */\u0000"]) {
+      const html = head(adFreePolicy(boot), bootstrapTag(boot));
+      expect(doc(html).kind).toBe("invalid");
+      expect(
+        csp.compatibilityProblem(doc(html), header(bridge(hash(boot)))),
+      ).toMatch(/CR|NUL/);
+    }
+  });
+  it("CODEX-3283-13: verify fails for a header that equals the configuration but is no template state", () => {
+    const odd = ORIGINAL + "; upgrade-insecure-requests";
+    const config = {
+      ResponseHeadersPolicyConfig: {
+        SecurityHeadersConfig: {
+          ContentSecurityPolicy: { ContentSecurityPolicy: odd },
+        },
+      },
+    };
+    expect(() =>
+      verifyHeader({ policyConfig: config, live: { csp: odd } }),
+    ).toThrow(/not a recognized state.*expected.*got/);
   });
 });

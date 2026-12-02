@@ -185,6 +185,8 @@ The other response headers (`X-Frame-Options`, `Referrer-Policy`, `Permissions-P
 | CS-10 | Online navigation with a service worker | The worker asks the network first, so a navigation gets the current HTML with the current header and its own document policy, before the user accepts an update |
 | CS-11 | Offline navigation | The worker answers with the cached `index.html` and the header stored with it; the pair was allowed when it was cached, and stays self-consistent whatever the live header is now |
 
+Threat model of CS-6, CS-8 and CS-9: these checks prevent pairing mistakes between artifacts produced by this repository's build (or by earlier builds) and the live header. They are not a defence against a hand-crafted or tampered `index.html`; the build pipeline and the upload's `release.json` commit check already rule that out. The remaining safeguards against a malformed document are three exact rules: the attribute name `http-equiv` is counted case-insensitively (attribute names are never decoded from character references), and a document with a policy has exactly one, in the expected prefix, while a document without one has none; the bootstrap contains no `<`, CR (U+000D) or NUL (U+0000), which the build refuses to emit, so the text checked is the text the browser hashes; and the policy and the header are byte-equal to the allowed texts. Any other document is invalid under every header.
+
 Rollout:
 
 1. Original to Bridge, with the bootstrap hash of the candidate. Today's artifact keeps working with its script restriction.
