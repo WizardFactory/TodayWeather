@@ -330,7 +330,7 @@ final class ManualUITests: XCTestCase {
 
         // Saved places: search 부산 and save it with the star (#3180), switch, the same for London, edit and delete.
         tap("shell-tab-search")
-        wait("places-list")
+        wait("places-row-1")
         shot("15-places")
         search("부산")
         shot("16-place-search")
@@ -353,7 +353,7 @@ final class ManualUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 3)
         shot("19-london")
         tap("shell-tab-search")
-        wait("places-list")
+        wait("places-row-1")
         tap("places-mode")
         shot("20-edit-places")
         tap("places-delete-2")

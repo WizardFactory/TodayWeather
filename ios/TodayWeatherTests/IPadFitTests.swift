@@ -212,7 +212,7 @@ struct IPadFitTests {
         #expect(try await app.wait("air-header"), "\(app.window) S05")
         try await check("S05")
         try await app.tap("shell-tab-search")
-        #expect(try await app.wait("places-list"), "\(app.window) S02")
+        #expect(try await app.wait("places-row-1"), "\(app.window) S02")
         try await check("S02")
         try await app.tap("places-mode")
         try await check("S02-edit")

@@ -23,8 +23,8 @@ APP_OPEN = PUBLISHER + "/1234567892"
 
 
 def info(**changes):
-    values = {"CFBundleIdentifier": "net.wizardfactory.todayweather", "GADApplicationIdentifier": APP_ID,
-              "TWAdMobBannerUnit": BANNER, "TWAdMobAppOpenUnit": APP_OPEN}
+    values = {"CFBundleIdentifier": "net.wizardfactory.todayweather", "CFBundleShortVersionString": "2.2.0",
+              "GADApplicationIdentifier": APP_ID, "TWAdMobBannerUnit": BANNER, "TWAdMobAppOpenUnit": APP_OPEN}
     for key, value in changes.items():
         if value is None:
             values.pop(key, None)
@@ -37,8 +37,11 @@ def run(values):
     with tempfile.TemporaryDirectory() as tmp:
         app = Path(tmp) / "TodayWeather.app"
         app.mkdir()
-        with (app / "Info.plist").open("wb") as f:
-            plistlib.dump(values, f)
+        if isinstance(values, bytes):
+            (app / "Info.plist").write_bytes(values)
+        else:
+            with (app / "Info.plist").open("wb") as f:
+                plistlib.dump(values, f)
         return subprocess.run([sys.executable, "-I", str(HERE / "check_release.py"), str(app)], capture_output=True, text=True)
 
 
@@ -95,6 +98,30 @@ class CheckReleaseTests(unittest.TestCase):
 
     def test_the_banner_and_app_open_units_must_differ(self):
         self.assertRejected(info(TWAdMobAppOpenUnit=BANNER), "must differ")
+
+    def test_an_unreadable_info_plist_prints_no_identifier(self):
+        # CODEX-3287-1: plistlib's own error text can quote the value it failed on (here the app ID in an <integer>).
+        broken = (b'<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict>'
+                  b"<key>GADApplicationIdentifier</key><integer>" + APP_ID.encode() + b"</integer>"
+                  b"<key>TWAdMobBannerUnit</key><string>" + BANNER.encode() + b"</string></dict></plist>")
+        for content in (broken, b"<plist><dict><key>TWAdMobAppOpenUnit</key><string>" + APP_OPEN.encode(), b"\x00garbage"):
+            with self.subTest(content=content[:40]):
+                result = run(content)
+                self.assertEqual(result.returncode, 1, result)
+                output = result.stdout + result.stderr
+                self.assertIn("Info.plist could not be read", output)
+                for identifier in (APP_ID, BANNER, APP_OPEN, PUBLISHER):
+                    self.assertNotIn(identifier, output, "no identifier is printed")
+
+    def test_a_marketing_version_below_2_2_0_is_rejected(self):
+        # CODEX-3287-5: the redesign archived as 2.0.0 or 2.1.0 misses the Remote Config condition of 2.2.0 and later.
+        for version in ("2.0.0", "2.1.0", "2.1.9", "1.9", "", "2.2.0-beta", "abc"):
+            with self.subTest(version=version):
+                self.assertRejected(info(CFBundleShortVersionString=version), "marketing version")
+        self.assertRejected(info(CFBundleShortVersionString=None), "marketing version")
+        for version in ("2.2.0", "2.2", "2.2.1", "2.10.0", "3.0"):
+            with self.subTest(version=version):
+                check_release.check(info(CFBundleShortVersionString=version))
 
     def test_another_bundle_is_rejected(self):
         self.assertRejected(info(CFBundleIdentifier="net.wizardfactory.todayair"), "bundle identifier")

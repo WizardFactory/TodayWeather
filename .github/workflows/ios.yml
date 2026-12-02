@@ -204,9 +204,12 @@ jobs:
         working-directory: ios/Core
         run: swift test
       # #3263: the release archive check requires the app ID, the banner and the App Open units (no native or
-      # interstitial unit) and refuses a malformed app ID; seconds, no simulator.
-      - name: Release ad check cases
-        run: python3 ios/tools/ads/test_check_release.py
+      # interstitial unit) and a marketing version of 2.2.0 or later, and refuses a malformed app ID; the tab-switch
+      # check's judgement passes the banner only. Seconds, no simulator.
+      - name: Release ad check and tab-switch judgement cases
+        run: |
+          python3 ios/tools/ads/test_check_release.py
+          python3 ios/tools/ads/test_check_tab_switch.py
       # Cache cloned SwiftPM checkouts and binary artifacts separately from DerivedData so every run does not
       # re-fetch all 16 remote repositories while keeping incremental build intermediates clean (#3089).
       - uses: actions/cache@v4

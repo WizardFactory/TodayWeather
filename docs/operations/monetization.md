@@ -58,8 +58,9 @@ What the iOS release archive check requires (`ios/tools/ads/check_release.py` on
 | iOS build range | Required ad inputs |
 | --- | --- |
 | #3059 up to before #3211 | App ID, native unit, interstitial unit |
-| #3211 up to before #3263 (2.1.0 and earlier, `master` with #3260 and #3261) | App ID, native unit, interstitial unit, banner unit; the App Open unit validated when set |
-| #3263 and later (2.2.0) | App ID, banner unit, App Open unit, each in its AdMob format and from the app ID's publisher, banner and App Open distinct (`test_check_release.py`); `TW_ADMOB_NATIVE_IOS` and `TW_ADMOB_INTERSTITIAL_IOS` are not in the build. At runtime the app needs the app ID and the banner unit to serve any ad |
+| #3211 up to before #3260 (2.1.0; `ios/v2.1.0` does not read the App Open unit) | App ID, native unit, interstitial unit, banner unit |
+| #3260 (`22dbee800`) up to before #3263 (`master` only, no release) | App ID, native unit, interstitial unit, banner unit; the App Open unit validated when set, not required |
+| #3263 and later (2.2.0) | App ID, banner unit, App Open unit, each in its AdMob format and from the app ID's publisher, banner and App Open distinct, and a marketing version of 2.2.0 or later (`test_check_release.py`); `TW_ADMOB_NATIVE_IOS` and `TW_ADMOB_INTERSTITIAL_IOS` are not in the build. At runtime the app needs the app ID and the banner unit to serve any ad |
 
 #### Which builds read which keys
 
@@ -90,12 +91,13 @@ This switch and its rollback apply only to builds that have both formats: Androi
 
 - `tw_app_banner_enabled=false` (or removing its conditional `true`) leaves only App Open, which is off by default (`tw_app_open_enabled`). With both off these builds show no ad.
 - To roll back App Open, publish `tw_app_open_enabled=false` (or lower `tw_app_open_chance` / `tw_app_open_daily_cap`); the banner keeps its own switch.
-- To stop every format in these builds (Android 2.2.0, 202000, and later; iOS 2.2.0 and later), publish `tw_banner_enabled=false` (Emergency hide below). For the iOS builds before 2.2.0 also publish `tw_native_enabled=false` and `tw_interstitial_enabled=false`: those before #3216 apply `tw_banner_enabled` to no format, and their native card and interstitial follow only their own switches.
+- To stop every format in these builds (Android 2.2.0, 202000, and later; iOS 2.2.0 and later), publish `tw_banner_enabled=false` (Emergency hide below). iOS builds with #3216 (merge `c460c76c5`, 2026-11-26), 2.1.0 included (`ios/v2.1.0`, whose `Monetization.refreshEligibility` gates the native card and the interstitial on `tw_banner_enabled`), stop every format with it too. Only the iOS builds from #3061 (merge `39385687a`) up to before #3216, the 2.0.x store builds made before 2026-11-26, apply `tw_banner_enabled` to no format: for them also publish `tw_native_enabled=false` and `tw_interstitial_enabled=false`, and restore both when the stop ends.
 - Serving them in-content ads again takes a new release; there is no remote switch for it. Keep the condition that serves `tw_app_banner_enabled=true` to these builds while they are installed.
 
 Rollback: end the experiment and restore `true`/`0`; restart/fetch on the client.
-Emergency hide: publish `tw_banner_enabled=false`; on iOS it stops every native format only from 2.2.0 (#3263), so for
-earlier iOS builds also publish `tw_native_enabled=false` and `tw_interstitial_enabled=false`. Offline clients retain their
+Emergency hide: publish `tw_banner_enabled=false`. On iOS it stops every format from #3216 on (2.1.0 and 2.2.0 and
+later); the builds from #3061 up to before #3216 also need `tw_native_enabled=false` and `tw_interstitial_enabled=false`
+(see above). Offline clients retain their
 last activated policy, so remote rollback is not instantaneous. Normal fetch
 may be cached for an hour. No claim of a remotely immediate global kill switch.
 

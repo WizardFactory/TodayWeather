@@ -250,6 +250,8 @@ extension HostedShellTests {
             for _ in 0..<150 where !monetization.bannerShown { try await Task.sleep(for: .milliseconds(200)) }
             try await hosted.settle(500)
             print("APP-OPEN-CAPTURE banner back=\(monetization.bannerShown)")
+            // CODEX-3287-6: the capture shows the banner back, or the test fails without saving it.
+            try #require(monetization.bannerShown && hosted.element("admob-banner") != nil, "the banner is back above the menu")
             try Self.attach(hosted, "app-open-banner-back")
             #expect(sdk.appOpen.filter { $0 == "show" }.count == 1 && sdk.appOpen.filter { $0 == "hide" }.count == 1,
                     "one presentation: \(sdk.appOpen)")
