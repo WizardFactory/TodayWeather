@@ -31,11 +31,11 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.foundation.background
 import androidx.compose.ui.test.getBoundsInRoot
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -84,6 +84,7 @@ class ShellBottomAreaTest {
         const val ROWS = 300
         const val OVER = "over-page"
         const val NESTED = "nested-row"
+        const val NESTED_LOW = "nested-row-low"
         fun row(i: Int) = "row-$i"
     }
 
@@ -92,20 +93,27 @@ class ShellBottomAreaTest {
     /** Taps on each row of the long page. */
     private val rowTaps = mutableListOf<Int>()
 
+    /** Pull-to-refresh requests of the long page. */
+    private var refreshes = 0
+
     private fun show(banner: TestBanner?, theme: Theme = Theme.LIGHT, width: () -> Dp? = { null }, longPage: Boolean = false, height: () -> Dp? = { null },
                      over: () -> Boolean = { false }) {
         render = {
             val w = width()
             val h = height()
             Box((if (w != null) Modifier.width(w) else Modifier).then(if (h != null) Modifier.height(h) else Modifier)) {
-                TodayWeatherShell(ShellState(theme, "KR", Tab.HOURLY, "2.1.0"), onRefresh = {}, onMenuRow = {}, onExit = {}, banner = banner?.host(),
+                TodayWeatherShell(ShellState(theme, "KR", Tab.HOURLY, "2.1.0"), onRefresh = { refreshes++ }, onMenuRow = {}, onExit = {}, banner = banner?.host(),
                     overlay = { if (over()) Box(Modifier.fillMaxSize().testTag(OVER)) }) {
-                    if (!longPage) TabContent() else TabContent(page = {
-                        val scroll = rememberScrollState()
-                        Column(Modifier.fillMaxSize().verticalScroll(scroll).stackOverflow(scroll).testTag(LONG_PAGE)) {
-                            // A horizontal scroller inside the page: the viewport's end is not its own.
+                    if (!longPage) TabContent() else TabContent(refreshing = false, page = {
+                        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).stackBringIntoView().testTag(LONG_PAGE)) {
+                            // A horizontal scroller inside the page: the stack's padding is not its own.
                             Row(Modifier.horizontalScroll(rememberScrollState()).testTag(NESTED)) { Text("wide", Modifier.width(800.dp).height(40.dp)) }
-                            repeat(ROWS) { i -> Text("row $i", Modifier.fillMaxWidth().height(48.dp).clickable { rowTaps += i }.testTag(row(i))) }
+                            repeat(ROWS) { i ->
+                                Text("row $i", Modifier.fillMaxWidth().height(48.dp).clickable { rowTaps += i }.testTag(row(i)))
+                                // A second horizontal scroller, low on the page: at the start it lies beside the menu.
+                                if (i == 13) Row(Modifier.horizontalScroll(rememberScrollState()).testTag(NESTED_LOW)) { Text("wide", Modifier.width(1600.dp).height(40.dp)) }
+                            }
+                            StackSpacer()
                         }
                     })
                 }
@@ -136,8 +144,9 @@ class ShellBottomAreaTest {
     private fun root(): DpRect = rule.onRoot().getBoundsInRoot()
     private fun height(r: DpRect) = r.bottom - r.top
 
-    /** How far the long page's viewport ends above the page's bottom: the stack over it, less the keyboard (0: none). */
-    private fun stackPadding(): Dp = bounds(ShellTags.page(Tab.HOURLY)).bottom - rule.onNodeWithTag(LONG_PAGE).getUnclippedBoundsInRoot().bottom
+    /** The page's end padding ([StackSpacer]): the stack over it, less the keyboard (0: none). */
+    private fun stackPadding(): Dp = if (!exists(ShellTags.STACK_PADDING)) 0.dp
+    else height(rule.onNodeWithTag(ShellTags.STACK_PADDING).getUnclippedBoundsInRoot())
 
     private fun quiet() {
         rule.mainClock.advanceTimeBy(StripReservation.QUIET_MS + 50)
@@ -242,8 +251,7 @@ class ShellBottomAreaTest {
         banner.onReserved = {
             val strip = tagged(ShellTags.BANNER_STRIP)
             stripAtRequest = strip.isNotEmpty() && strip.first().size.height > 0
-            val page = tagged(ShellTags.page(Tab.HOURLY)).first().boundsInRoot.bottom
-            paddingAtRequest = with(rule.density) { (page - tagged(LONG_PAGE).first().boundsInRoot.bottom).toDp() }
+            paddingAtRequest = tagged(ShellTags.STACK_PADDING).firstOrNull()?.let { with(rule.density) { it.size.height.toDp() } }
         }
         banner.wanted = true
         rule.waitForIdle()
@@ -543,8 +551,8 @@ class ShellBottomAreaTest {
 
     /**
      * Release CI run 46790383800 (PullRefreshDeviceTest): the page's content runs on under the stack, so a drag that starts
-     * there, beside the menu or under it, scrolls the page as before the viewport ended at the stack's top (and as on
-     * iOS); the menu's own tabs and the banner's strip keep their touches.
+     * there, beside the menu or under it, scrolls the page (as on iOS); the menu's own tabs and the banner's strip keep
+     * their touches.
      */
     @Test
     fun aDragStartingBesideTheMenuScrollsThePage() {
@@ -562,7 +570,67 @@ class ShellBottomAreaTest {
     }
 
     /**
-     * CODEX-3271-14: a page that drew its content past the viewport (under the stack) is replaced by one that draws none;
+     * CODEX-3271-15: at the page's top, a downward drag that starts beside the menu pulls to refresh, as one that starts on
+     * the page above the stack does.
+     */
+    @Test
+    fun aDownwardDragBesideTheMenuPullsToRefresh() {
+        show(TestBanner(wanted = false), longPage = true)
+        insets()
+        val menu = bounds(ShellTags.TAB_MENU)
+        val y = (menu.top + menu.bottom) / 2
+        rule.onRoot().performTouchInput {
+            swipe(Offset(6.dp.toPx(), y.toPx()), Offset(6.dp.toPx(), y.toPx() + 200.dp.toPx()), durationMillis = 400)
+        }
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        assertEquals("one refresh from a pull that started beside the menu", 1, refreshes)
+    }
+
+    /**
+     * CODEX-3271-16: the area under the stack exposes no accessibility node of its own: every node whose bounds lie there
+     * belongs to the page's content, the menu or the banner's strip.
+     */
+    @Test
+    fun theAreaUnderTheStackExposesOnlyThePageMenuAndBanner() {
+        show(TestBanner(), longPage = true)
+        insets()
+        val top = bounds(ShellTags.BANNER_STRIP).top
+        fun all(node: androidx.compose.ui.semantics.SemanticsNode): List<androidx.compose.ui.semantics.SemanticsNode> =
+            listOf(node) + node.children.flatMap(::all)
+        val owners = setOf(LONG_PAGE, ShellTags.TAB_MENU, ShellTags.BOTTOM_MENU, ShellTags.BANNER_STRIP)
+        val strays = all(rule.onRoot(useUnmergedTree = true).fetchSemanticsNode()).filter { node ->
+            node.boundsInRoot.height > 0f && node.boundsInRoot.top >= top.value * rule.density.density - 1f &&
+                generateSequence(node) { it.parent }.none { it.config.getOrNull(SemanticsProperties.TestTag) in owners }
+        }.map { "${it.id} ${it.config} ${it.boundsInRoot}" }
+        assertEquals(emptyList<String>(), strays)
+    }
+
+    /**
+     * CODEX-3271-17: a horizontal scroller whose visible part lies beside the menu moves with a horizontal swipe that starts
+     * there, as on the page above the stack.
+     */
+    @Test
+    fun aHorizontalSwipeOnAScrollerBesideTheMenuMovesIt() {
+        show(TestBanner(wanted = false), longPage = true)
+        insets()
+        fun offset() = rule.onNodeWithTag(NESTED_LOW, useUnmergedTree = true).fetchSemanticsNode()
+            .config[SemanticsProperties.HorizontalScrollAxisRange].value()
+        val menu = bounds(ShellTags.TAB_MENU)
+        val y = (menu.top + menu.bottom) / 2
+        val scroller = rule.onNodeWithTag(NESTED_LOW, useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertTrue("the scroller runs beside the menu ($scroller, menu $menu)", scroller.top < y && scroller.bottom > y)
+        rule.onRoot().performTouchInput {
+            val x = (root().right - 6.dp).toPx()
+            swipe(Offset(x, y.toPx()), Offset(x - 250.dp.toPx(), y.toPx()), durationMillis = 300)
+        }
+        rule.waitForIdle()
+        assertTrue("the scroller moved (${offset()})", offset() > 0f)
+    }
+
+    /**
+     * CODEX-3271-14: a page that drew its content under the stack is replaced by one that draws none there;
      * the margin beside the menu shows the new page's background, not the old page's pixels.
      */
     @Test
@@ -571,8 +639,7 @@ class ShellBottomAreaTest {
         rule.setContent {
             TodayWeatherShell(ShellState(Theme.LIGHT, "KR", Tab.HOURLY, "2.1.0"), onRefresh = {}, onMenuRow = {}, onExit = {}) {
                 if (!magenta) TabContent() else TabContent(page = {
-                    val scroll = rememberScrollState()
-                    Column(Modifier.fillMaxSize().verticalScroll(scroll).stackOverflow(scroll)) {
+                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).stackBringIntoView()) {
                         androidx.compose.foundation.layout.Spacer(Modifier.fillMaxWidth().height(3000.dp)
                             .then(Modifier.background(androidx.compose.ui.graphics.Color.Magenta)))
                     }
@@ -597,6 +664,7 @@ class ShellBottomAreaTest {
     fun BA_10_aNestedHorizontalScrollerTakesNoPadding() {
         show(TestBanner(), longPage = true)
         near("the horizontal scroller is its content's height", 40.dp, height(bounds(NESTED)))
+        rule.onAllNodesWithTag(ShellTags.STACK_PADDING).assertCountEquals(1)
     }
 
     @Test

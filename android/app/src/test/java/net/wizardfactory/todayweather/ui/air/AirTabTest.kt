@@ -55,6 +55,7 @@ import net.wizardfactory.todayweather.ui.forecast.WeatherTabHost
 import net.wizardfactory.todayweather.ui.forecast.WeatherTabTags
 import net.wizardfactory.todayweather.ui.forecast.forecastTexts
 import net.wizardfactory.todayweather.ui.shell.ShellTags
+import net.wizardfactory.todayweather.ui.shell.performScrollToAboveStack
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -196,7 +197,7 @@ class AirTabTest {
         box("초미세먼지").assertExists()
         // A detail tap changes only the page: the link's pollutant comes back on the next visit.
         rule.onNodeWithTag(AirTags.block(4)).performScrollTo()
-        rule.onNodeWithTag(AirTags.code("o3")).performScrollTo().performClick()
+        rule.onNodeWithTag(AirTags.code("o3")).performScrollToAboveStack(rule).performClick()
         rule.waitForIdle()
         box("오존").assertExists()
         rule.onNodeWithTag(ShellTags.tab(Tab.DAILY)).performClick()

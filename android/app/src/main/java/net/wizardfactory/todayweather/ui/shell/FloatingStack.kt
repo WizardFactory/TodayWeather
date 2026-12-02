@@ -9,13 +9,9 @@ import android.os.Looper
 import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -42,84 +38,8 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.ScrollableState
-import androidx.compose.foundation.gestures.scrollable
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.layout.onGloballyPositioned
-
-/**
- * The content of the page's vertical scroll that runs past its viewport (#3270, design return of review round 3). Each
- * page's scroll viewport ends at the floating stack's top, so every framework path that asks what is visible (focus,
- * bring-into-view, accessibility's show-on-screen, `performScrollTo`, keeping the focused item in view when the viewport
- * shrinks) sees the area under the stack as hidden. The scroll container clips its content to the viewport; to keep the
- * translucent look, the page's content is recorded where it draws ([stackOverflow]) and the shell draws it again under
- * the stack ([StackOverflow]), at the same place, where it takes no touches: the strip's guard, the menu and the
- * navigation inset lie over it, and the menu blurs it.
- */
-@Stable
-class PageOverflow internal constructor(internal val layer: GraphicsLayer) {
-    /** The recorded content's top-left in the root: it moves with the scroll. */
-    internal var origin by mutableStateOf(Offset.Zero)
-    internal var recorded by mutableStateOf(false)
-
-    /** The recording page's vertical scroll: a drag that starts on its content under the stack scrolls it. */
-    internal var scroll: ScrollableState? by mutableStateOf(null)
-}
-
-/** The shell's [PageOverflow] for the selected page; null outside the shell. */
-val LocalPageOverflow = compositionLocalOf<PageOverflow?> { null }
-
-@Composable
-internal fun rememberPageOverflow(): PageOverflow {
-    val layer = rememberGraphicsLayer()
-    return remember(layer) { PageOverflow(layer) }
-}
-
-/**
- * On the content of a page's vertical scroll, right after `verticalScroll`: draws the content as before and records it
- * for the shell to draw again under the floating stack ([LocalPageOverflow]). Outside the shell it changes nothing.
- */
-@Composable
-fun Modifier.stackOverflow(scroll: ScrollableState): Modifier {
-    val overflow = LocalPageOverflow.current ?: return this
-    // The page owns the recording and the drags under the stack while it is composed; when it leaves, nothing of it is
-    // drawn or scrolled there any more (CODEX-3271-14). A page that replaces it records again at its first draw.
-    DisposableEffect(overflow, scroll) {
-        overflow.scroll = scroll
-        onDispose {
-            overflow.recorded = false
-            if (overflow.scroll === scroll) overflow.scroll = null
-        }
-    }
-    return this.onGloballyPositioned { overflow.origin = it.positionInRoot() }.drawWithContent {
-        overflow.layer.record { this@drawWithContent.drawContent() }
-        overflow.recorded = true
-        drawLayer(overflow.layer)
-    }
-}
-
-/**
- * Draws the page's content that runs past its viewport ([PageOverflow]) in this element, under the floating stack, at
- * the place it would have without the viewport's clip. It takes no touches.
- */
-@Composable
-internal fun StackOverflow(overflow: PageOverflow, modifier: Modifier) {
-    var origin by remember { mutableStateOf(Offset.Zero) }
-    // The page's content runs on here, so a drag that starts on it (beside or under the menu) scrolls the page, as it did
-    // before the viewport ended at the stack's top and as on iOS; taps do nothing here.
-    val scroll = overflow.scroll
-    val drag = if (scroll == null) Modifier else Modifier.scrollable(scroll, Orientation.Vertical, reverseDirection = true)
-    Spacer(modifier.then(drag).onGloballyPositioned { origin = it.positionInRoot() }.drawBehind {
-        if (!overflow.recorded) return@drawBehind
-        val from = overflow.origin - origin
-        clipRect { translate(from.x, from.y) { drawLayer(overflow.layer) } }
-    })
-}
 
 /**
  * The page behind the floating menu, recorded where the page draws ([recordBackdrop]) so the menu can draw it blurred

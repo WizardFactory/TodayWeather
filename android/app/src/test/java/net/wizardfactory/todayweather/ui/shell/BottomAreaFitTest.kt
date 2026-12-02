@@ -66,7 +66,7 @@ class BottomAreaFitTest {
     fun BA_12_compactLandscape() = pages(BottomAreaWalk.Case.LOADED, "compact-landscape", strip = false)
     /**
      * Release CI run 46758598106 (`BottomAreaDeviceTest` rotation=90 on the hosted Pixel 8 profile, gesture navigation):
-     * a landscape phone whose Saved Places list is longer than the viewport above the stack. Its last row must scroll whole
+     * a landscape phone whose Saved Places list is longer than the space above the stack. Its last row must scroll whole
      * above the stack, as the weather pages' last cards do.
      */
     @Test @Config(qualifiers = "+w914dp-h411dp-land")
@@ -125,7 +125,7 @@ class BottomAreaFitTest {
 
     /**
      * The node's whole bottom in the root's pixels, from its layout and not its clipped bounds (CODEX-3271-13): an item the
-     * viewport clips at the stack's top still reports where it really ends.
+     * scroll container clips still reports where it really ends.
      */
     private fun androidx.compose.ui.semantics.SemanticsNode.fullBottom(): Float = positionInRoot.y + size.height
 
@@ -193,8 +193,8 @@ class BottomAreaFitTest {
     }
 
     /**
-     * CODEX-3271-12: Tab focuses a row near the bottom with no banner; then the banner is reserved and the viewport
-     * shrinks: the focused row ends whole above the new stack.
+     * CODEX-3271-12: Tab focuses a row near the bottom with no banner; then the banner is reserved and the stack
+     * grows: the focused row ends whole above the new stack.
      */
     @Test
     fun BA_12_aLateBannerKeepsTheFocusedRowAboveTheStack() {
