@@ -30,7 +30,7 @@
     },
     "repository": {
       "url": "https://github.com/WizardFactory/TodayWeather",
-      "revision": "57d2808aae9ef442fe50f0eb336bffb714c22679"
+      "revision": "2e5136164c680fca578937b74b5aa5d152ffaa9e"
     }
   },
   "participants": [
@@ -56,21 +56,21 @@
       "sources": [
         {
           "path": "web/src/App.tsx",
-          "line": 908,
-          "end_line": 954,
+          "line": 936,
+          "end_line": 982,
           "label": "Coordinate landing and preview"
         },
         {
           "path": "web/src/App.tsx",
-          "line": 482,
-          "end_line": 516,
+          "line": 510,
+          "end_line": 544,
           "label": "Save and open the place"
         },
         {
           "path": "web/src/navigation.tsx",
-          "line": 109,
-          "end_line": 121,
-          "label": "Document load with hand-over"
+          "line": 108,
+          "end_line": 123,
+          "label": "Document load with presentation hand-over"
         }
       ]
     },
@@ -82,14 +82,14 @@
       "sources": [
         {
           "path": "web/src/state.ts",
-          "line": 687,
-          "end_line": 697,
-          "label": "Confirmed preferences write"
+          "line": 714,
+          "end_line": 721,
+          "label": "Preferences write"
         },
         {
           "path": "web/src/state.ts",
-          "line": 649,
-          "end_line": 682,
+          "line": 675,
+          "end_line": 709,
           "label": "Salt, created once"
         },
         {
@@ -193,7 +193,7 @@
       "from": "pwa",
       "to": "saved",
       "y": 404,
-      "label": "Write preferences, read back",
+      "label": "Write preferences",
       "variant": "emphasis"
     },
     {
@@ -201,7 +201,7 @@
       "from": "saved",
       "to": "pwa",
       "y": 436,
-      "label": "Stored as written",
+      "label": "Write completed",
       "variant": "return"
     },
     {
@@ -234,15 +234,15 @@
       "title": "Existing place",
       "items": [
         "A nearby saved coordinate place opens at its s_<key> address by document replacement; a catalog match or another saved place keeps its ID.",
-        "The landing's router state goes with the document load."
+        "The address alone decides which place opens."
       ]
     },
     {
       "dot": "amber",
       "title": "Not saved",
       "items": [
-        "Full list or a preferences write that does not read back: the preview stays with the notice.",
-        "No salt (no Web Locks, unreadable storage): p_… addresses only."
+        "Full list or a preferences write that throws: the preview stays with the notice.",
+        "No salt (no Web Locks, unreadable or invalid salt): p_… addresses only."
       ]
     },
     {
