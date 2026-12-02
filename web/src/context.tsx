@@ -24,11 +24,14 @@ export type AppContextValue = {
   applyUpdate: () => void;
   /** Keys of saved coordinate places, as last read back (AD-1, AD-12). */
   keys: PlaceKeys;
+  /** The keys used to make addresses: none while the controlling worker's shell cannot resolve them (CODEX-3285-9). */
+  addressKeys: PlaceKeys;
   setKeys: (keys: PlaceKeys) => void;
-  /** Delete a saved place: preferences first, then its key (AD-11). */
-  removeSaved: (id: string) => void;
+  /** Delete a saved place inside the keys lock (AD-11); false when that could not be stored. */
+  removeSaved: (id: string) => Promise<boolean>;
   /** Replace the places (backup import); false when they could not be stored (AD-14). */
   replacePlaces: (next: SavedState, display: DisplayPreferences) => Promise<boolean>;
+  showStorageNotice: () => void;
 };
 export const AppContext = createContext<AppContextValue>(null!);
 export const useApp = () => useContext(AppContext);

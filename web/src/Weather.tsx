@@ -144,7 +144,8 @@ export default function WeatherPage({
   const linkedPollutant = linkPollutant(search.get("pollutant"));
   const { locationId, view: paramView } = useParams(),
     view = fixedView ?? paramView ?? "hourly";
-  const { state, setState, notify, contentInert, keys } = useApp();
+  const { state, setState, notify, contentInert, keys, addressKeys } =
+    useApp();
   const go = useGo();
   const route = useLocation();
   const navigationType = useNavigationType();
@@ -165,7 +166,7 @@ export default function WeatherPage({
   const segment =
     preview || !locationId || !isCoordinateId(locationId)
       ? locationId
-      : placeSegment(state.places, keys, locationId);
+      : placeSegment(state.places, addressKeys, locationId);
   const redirectTo =
     segment !== locationId &&
     ["hourly", "daily", "overview", "air"].includes(view)
@@ -314,7 +315,7 @@ export default function WeatherPage({
     );
   const placeAddress = catalogOnly
     ? place.id
-    : placeSegment(state.places, keys, place.id);
+    : placeSegment(state.places, addressKeys, place.id);
   const headerPlace = preview && data ? data.location : place;
   const locationLabel = [
     headerPlace.country === "KR" ? t("country.KR") : headerPlace.country,

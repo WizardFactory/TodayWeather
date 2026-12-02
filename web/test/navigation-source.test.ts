@@ -35,18 +35,37 @@ const EXCEPTIONS: { file: string; text: string; why: string }[] = [
     text: 'href="#main-content"',
     why: "Skip link: its click handler moves focus and prevents the fragment change, so the address never changes.",
   },
+  {
+    file: "App.tsx",
+    text: "<a href={href}>",
+    why: "The 'Open in app' link: appOpenHref only returns link.todayweather.ai or intent:// targets, never this app.",
+  },
+  {
+    file: "App.tsx",
+    text: "href={b.imageUrl}",
+    why: "A KMA warning image on an external host (https only), opened in a new tab.",
+  },
+  {
+    file: "App.tsx",
+    text: "a.href = url;",
+    why: "The backup download: a blob: URL on a detached anchor with `download`, not a navigation.",
+  },
 ];
 
+// CODEX-3285-11: also a router instance's navigate, dynamic or assigned hrefs and window.open.
 const PATTERNS: [RegExp, string][] = [
   [/\buseNavigate\b/, "useNavigate"],
   [/<Navigate\b/, "<Navigate>"],
   [/<(Link|NavLink)\b/, "<Link>/<NavLink>"],
   [/\bsetSearchParams\b/, "setSearchParams"],
   [/\[\s*\w+\s*,\s*\w+\s*\]\s*=\s*useSearchParams\(/, "a useSearchParams setter"],
+  [/\.navigate\s*\(/, "router.navigate"],
   [/\blocation\.(assign|replace)\s*\(/, "location.assign/replace"],
-  [/\blocation\.href\s*=/, "location.href ="],
+  [/\.href\s*=(?!=)/, "an assigned href"],
   [/\bhistory\.(pushState|replaceState|go|back|forward)\s*\(/, "history navigation"],
-  [/\bhref=["'{`]+[/#]/, "an in-app href"],
+  [/\bhref=["'`]?[/#]/, "an in-app href"],
+  [/\bhref=\{/, "a dynamic href"],
+  [/\bwindow\.open\s*\(/, "window.open"],
 ];
 
 describe("navigation helper source check (AD-9)", () => {
@@ -79,6 +98,25 @@ describe("navigation helper source check (AD-9)", () => {
       });
     }
     expect(found).toEqual([]);
+  });
+
+  it("CODEX-3285-11 the patterns catch the ways around the helper", () => {
+    const flagged = (line: string) => PATTERNS.some(([pattern]) => pattern.test(line));
+    for (const line of [
+      "router.navigate('/weather/p_0_0/hourly')",
+      "void router.navigate(to, { replace: true })",
+      "<a href={'/weather/' + id}>",
+      "<a href={`/air/${id}`}>",
+      "<a href={target}>",
+      'location.href = "/loc?lat=1&lon=2"',
+      "window.location.href = next",
+      'window.open("/settings")',
+      '<a href="/locations">',
+      "<a href='#x'>",
+    ])
+      expect(flagged(line), line).toBe(true);
+    for (const line of ['<a href="https://www.weather.go.kr/">', "if (a.href === b) {}"])
+      expect(flagged(line), line).toBe(false);
   });
 
   it("AD-9 every listed exception still exists", () => {

@@ -10,7 +10,7 @@ import { placePath, placeSegment } from "./addresses";
 export default function Notifications() {
   useLanguage();
   const { locationId } = useParams();
-  const { state, keys } = useApp();
+  const { state, keys, addressKeys } = useApp();
   const place = resolvePlace(state, locationId, keys);
   if (!place)
     return (
@@ -31,7 +31,7 @@ export default function Notifications() {
           <p>{t("notifications.body")}</p>
           <AppLink
             className="button"
-            to={placePath(placeSegment(state.places, keys, place.id), "hourly")}
+            to={placePath(placeSegment(state.places, addressKeys, place.id), "hourly")}
           >
             {t("common.viewWeather")}
           </AppLink>

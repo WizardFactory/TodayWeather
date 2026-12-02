@@ -349,11 +349,14 @@ export async function deleteSnapshotsFor(placeId: string): Promise<void> {
 export async function pruneSnapshots(now = Date.now()): Promise<void> {
   await deleteSnapshotKeys(expiredSnapshotKeys(await snapshotEntries(), now));
 }
-/** Clear this app's browser data: preferences, place keys and the snapshot database. */
+/**
+ * Clear this app's browser data: preferences, place keys and the snapshot database. False when the keys lock could
+ * not be taken: nothing is cleared then (AD-11, AD-12).
+ */
 export async function clearLocalData(
   storage: Pick<Storage, "removeItem">,
   locks: KeyLocks | undefined = defaultLocks(),
-): Promise<void> {
+): Promise<boolean> {
   const clear = () => {
     try {
       storage.removeItem(KEYS_KEY);
@@ -363,15 +366,21 @@ export async function clearLocalData(
       /* Storage may be unavailable; the database is still cleared. */
     }
   };
-  // The whole keys record goes inside the lock (AD-11, AD-12). Without Web Locks there is
-  // no lock to take, and the record must still go with the rest of the data.
-  if (locks) await locks.request(KEYS_LOCK, clear).catch(clear);
-  else clear();
-  if (!globalThis.indexedDB) return;
+  // The whole keys record goes inside the lock. Only a browser without Web Locks, which has no
+  // lock to take, removes it without one.
+  if (!locks) clear();
+  else
+    try {
+      await locks.request(KEYS_LOCK, clear);
+    } catch {
+      return false;
+    }
+  if (!globalThis.indexedDB) return true;
   await new Promise<void>((resolve) => {
     const req = indexedDB.deleteDatabase("tw.web.v1.snapshots");
     req.onsuccess = req.onerror = req.onblocked = () => resolve();
   });
+  return true;
 }
 function withoutLiveForecastCapabilities(weather: Weather): Weather {
   const snapshot = { ...weather };
@@ -620,8 +629,15 @@ export async function readSnapshot(key: string): Promise<Weather | undefined> {
 
 /*
  * Place keys (#3277 spec AD-1, AD-5, AD-6, AD-11, AD-12, AD-14): a separate localStorage record, so a build from
- * before this change, which rewrites the preferences with the fields it knows, never drops it (AD-10). Every write of
- * the record happens inside one Web Locks lock, after reading the record again inside that lock.
+ * before this change, which rewrites the preferences with the fields it knows, never drops it (AD-10).
+ *
+ * Every write of the record, and every preferences write that changes places, runs inside one Web Locks lock and
+ * starts from the preferences and keys as stored at that moment, so a change made by another tab is never undone
+ * (CODEX-3285-1). A save is two-phase: the record first gets a pending marker (the digest of the preferences about to
+ * be written and the preferences they replace) while its confirmed keys stay as they were; then the preferences are
+ * written and read back; then the record is confirmed. A save that fails is rolled back. A marker still present when
+ * the lock is next taken means a save that was never confirmed: the preferences it wrote are restored to the previous
+ * text, and the keys stay as they were confirmed (CODEX-3285-2).
  */
 export const KEYS_KEY = "tw.web.v1.place-keys";
 export const KEYS_LOCK = "tw.web.v1.place-keys";
@@ -641,11 +657,12 @@ export function defaultLocks(): KeyLocks | undefined {
 const MAX_KEYS = 200;
 const validKey = (key: unknown): key is string =>
   typeof key === "string" && key.length <= 64 && KEY_PATTERN.test(key);
-/** The stored record, validated: invalid entries and repeated keys are ignored. */
-export function readPlaceKeys(storage: Pick<Storage, "getItem">): PlaceKeys {
+type Pending = { next: string; previous: string | null };
+type KeyRecord = { keys: PlaceKeys; pending?: Pending };
+function readRecord(storage: Pick<Storage, "getItem">): KeyRecord {
   try {
     const parsed = JSON.parse(storage.getItem(KEYS_KEY) ?? "null");
-    if (!record(parsed) || parsed.version !== 1) return { places: {} };
+    if (!record(parsed) || parsed.version !== 1) return { keys: { places: {} } };
     const seen = new Set<string>();
     const places: Record<string, string> = {};
     if (record(parsed.places))
@@ -657,24 +674,79 @@ export function readPlaceKeys(storage: Pick<Storage, "getItem">): PlaceKeys {
       }
     const current =
       validKey(parsed.current) && !seen.has(parsed.current) ? parsed.current : undefined;
-    return current ? { places, current } : { places };
+    const keys = current ? { places, current } : { places };
+    const p = parsed.pending;
+    const pending =
+      record(p) &&
+      typeof p.next === "string" &&
+      (p.previous === null || typeof p.previous === "string")
+        ? { next: p.next, previous: p.previous }
+        : undefined;
+    return pending ? { keys, pending } : { keys };
   } catch {
-    return { places: {} };
+    return { keys: { places: {} } };
   }
 }
-function serializeKeys(keys: PlaceKeys): string {
-  return JSON.stringify({ version: 1, ...keys });
+/** The confirmed keys, validated: invalid entries and repeated keys are ignored. */
+export function readPlaceKeys(storage: Pick<Storage, "getItem">): PlaceKeys {
+  return readRecord(storage).keys;
 }
-const sameKeys = (a: PlaceKeys, b: PlaceKeys) => serializeKeys(a) === serializeKeys(b);
-const emptyKeys = (keys: PlaceKeys) => !Object.keys(keys.places).length && !keys.current;
-function writeKeys(storage: KeyStore["storage"], keys: PlaceKeys): boolean {
+function serializeRecord({ keys, pending }: KeyRecord): string {
+  return JSON.stringify({ version: 1, ...keys, ...(pending ? { pending } : {}) });
+}
+const sameKeys = (a: PlaceKeys, b: PlaceKeys) =>
+  serializeRecord({ keys: a }) === serializeRecord({ keys: b });
+function writeRecord(storage: KeyStore["storage"], value: KeyRecord): boolean {
   try {
-    if (emptyKeys(keys)) storage.removeItem(KEYS_KEY);
-    else storage.setItem(KEYS_KEY, serializeKeys(keys));
-    return sameKeys(readPlaceKeys(storage), keys);
+    const empty =
+      !value.pending && !Object.keys(value.keys.places).length && !value.keys.current;
+    const text = empty ? null : serializeRecord(value);
+    if (text === null) storage.removeItem(KEYS_KEY);
+    else storage.setItem(KEYS_KEY, text);
+    return storage.getItem(KEYS_KEY) === text;
   } catch {
     return false;
   }
+}
+/** A short digest of the preferences text a pending save writes (FNV-1a, with the length). */
+function digest(text: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
+  return (h >>> 0).toString(16) + ":" + text.length;
+}
+/** Put the preferences back to `previous`; true when they read back as `previous`. */
+function restorePreferences(storage: KeyStore["storage"], previous: string | null): boolean {
+  try {
+    if (storage.getItem(STATE_KEY) !== previous) {
+      if (previous === null) storage.removeItem(STATE_KEY);
+      else storage.setItem(STATE_KEY, previous);
+    }
+    return storage.getItem(STATE_KEY) === previous;
+  } catch {
+    return false;
+  }
+}
+/** Resolve a save that was never confirmed (CODEX-3285-2). False when it cannot be resolved now. */
+function settle(storage: KeyStore["storage"]): boolean {
+  const { keys, pending } = readRecord(storage);
+  if (!pending) return true;
+  let stored: string | null;
+  try {
+    stored = storage.getItem(STATE_KEY);
+  } catch {
+    return false;
+  }
+  if (stored !== null && digest(stored) === pending.next && !restorePreferences(storage, pending.previous))
+    return false;
+  return writeRecord(storage, { keys });
+}
+/** Run inside the keys lock after settling a leftover save; without Web Locks, run directly. */
+async function locked<T>(store: KeyStore, op: () => T): Promise<T> {
+  if (!store.locks) return op();
+  return store.locks.request(KEYS_LOCK, () => {
+    if (!settle(store.storage)) throw new Error("unsettled place save");
+    return op();
+  });
 }
 const ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
 function newKey(taken: Set<string>, random: KeyStore["random"]): string {
@@ -739,73 +811,115 @@ function withoutOrphans(keys: PlaceKeys, saved: Place[]): PlaceKeys {
   return current ? { places, current } : { places };
 }
 /**
- * At start, before the first render: remove orphan keys and give every saved coordinate place a key (AD-5), inside
- * the lock. Returns the record as read back; without Web Locks the record is only read.
+ * At start, before the first render, inside the lock: resolve an unconfirmed save, remove orphan keys and give every
+ * saved coordinate place a key (AD-5). Returns the confirmed keys; without Web Locks the record is only read.
  */
 export async function startPlaceKeys(store: KeyStore): Promise<PlaceKeys> {
-  const { storage, locks } = store;
-  if (!locks) return readPlaceKeys(storage);
+  const { storage } = store;
+  if (!store.locks) return readPlaceKeys(storage);
   try {
-    return await locks.request(KEYS_LOCK, () => {
+    return await locked(store, () => {
       const saved = restoreState(storage).places;
       const keys = readPlaceKeys(storage);
       const next = issueKeys(withoutOrphans(keys, saved), saved, saved, store.random);
-      if (!sameKeys(next, keys)) writeKeys(storage, next);
+      if (!sameKeys(next, keys)) writeRecord(storage, { keys: next });
       return readPlaceKeys(storage);
     });
   } catch {
     return readPlaceKeys(storage);
   }
 }
+export type PlaceCommit =
+  | { ok: true; state: SavedState; keys: PlaceKeys; removed: string[] }
+  | { ok: false; reason: "full" | "storage" };
 /**
- * Saving places that include a new coordinate place (AD-14), inside the lock: the keys first, then the preferences
- * (`preferences` is the text to store), each read back; then the keys of places this change removed. Returns the
- * keys as read back, or undefined when the place counts as unsaved (a failed write, or no Web Locks).
+ * Change the saved places (add, remove, replace on import), inside the lock: `change` is applied to the preferences
+ * as stored now, keys are issued and dropped for the result, and both records are written, confirmed and read back
+ * (AD-12, AD-14). `serialize` gives the text stored for a state. On failure nothing changes.
  */
-export async function savePlaces(
+export async function commitPlaces(
   store: KeyStore,
-  before: SavedState,
-  next: SavedState,
-  preferences: string,
-): Promise<PlaceKeys | undefined> {
+  change: (latest: SavedState) => SavedState,
+  serialize: (state: SavedState) => string = JSON.stringify,
+): Promise<PlaceCommit> {
   const { storage, locks } = store;
-  if (!locks) return;
+  const failed = { ok: false, reason: "storage" } as const;
   try {
-    return await locks.request(KEYS_LOCK, () => {
-      const keys = readPlaceKeys(storage);
-      const issued = issueKeys(keys, before.places, next.places, store.random);
-      if (!sameKeys(issued, keys) && !writeKeys(storage, issued)) return;
-      if (!sameKeys(readPlaceKeys(storage), issued)) return;
+    return await locked(store, (): PlaceCommit => {
+      const previous = storage.getItem(STATE_KEY);
+      const latest = restoreState(storage);
+      let next: SavedState;
       try {
-        storage.setItem(STATE_KEY, preferences);
-        if (storage.getItem(STATE_KEY) !== preferences) return;
+        next = change(latest);
       } catch {
-        return;
+        return { ok: false, reason: "full" };
       }
-      const dropped = dropKeys(issued, before.places, next.places);
-      if (!sameKeys(dropped, issued)) writeKeys(storage, dropped);
-      return readPlaceKeys(storage);
+      const text = serialize(next);
+      const keys = readPlaceKeys(storage);
+      const nextKeys = locks
+        ? dropKeys(issueKeys(keys, latest.places, next.places, store.random), latest.places, next.places)
+        : keys;
+      const removed = latest.places
+        .filter((p) => !next.places.some((n) => n.id === p.id))
+        .map((p) => p.id);
+      const done = { ok: true, state: next, keys: nextKeys, removed } as const;
+      if (text === previous && sameKeys(nextKeys, keys)) return done;
+      // Phase 1: announce the save; the confirmed keys stay as they are.
+      if (locks && !writeRecord(storage, { keys, pending: { next: digest(text), previous } })) {
+        writeRecord(storage, { keys });
+        return failed;
+      }
+      // A failed write cannot be confirmed either, so the previous text is written back without trusting a read,
+      // and the pending marker stays: the next lock holder settles it (CODEX-3285-2).
+      const rollback = () => {
+        try {
+          if (previous === null) storage.removeItem(STATE_KEY);
+          else storage.setItem(STATE_KEY, previous);
+        } catch {
+          /* settle() restores it later */
+        }
+        return failed;
+      };
+      // Phase 2: the preferences, read back.
+      try {
+        storage.setItem(STATE_KEY, text);
+        if (storage.getItem(STATE_KEY) !== text) return rollback();
+      } catch {
+        return rollback();
+      }
+      // Phase 3: confirm the keys.
+      if (locks && !writeRecord(storage, { keys: nextKeys })) return rollback();
+      return done;
     });
   } catch {
-    return;
+    return failed;
   }
 }
-/** After places were removed and the preferences written: remove their keys inside the lock (AD-11). */
-export async function dropPlaceKeys(
+/**
+ * Store settings and the selection from a tab's state onto the places as stored now, inside the lock, so a tab whose
+ * place list is out of date never writes it back (CODEX-3285-1). True when the preferences read back.
+ */
+export async function commitSettings(
   store: KeyStore,
-  before: Place[],
-  next: Place[],
-): Promise<PlaceKeys | undefined> {
-  const { storage, locks } = store;
-  if (!locks) return;
+  mine: SavedState,
+  serialize: (state: SavedState) => string = JSON.stringify,
+): Promise<boolean> {
+  const { storage } = store;
   try {
-    return await locks.request(KEYS_LOCK, () => {
-      const keys = readPlaceKeys(storage);
-      const dropped = dropKeys(keys, before, next);
-      if (!sameKeys(dropped, keys)) writeKeys(storage, dropped);
-      return readPlaceKeys(storage);
+    return await locked(store, () => {
+      const latest = restoreState(storage);
+      const next: SavedState = {
+        ...latest,
+        settings: mine.settings,
+        selectedId: latest.places.some((p) => p.id === mine.selectedId)
+          ? mine.selectedId
+          : latest.selectedId,
+      };
+      const text = serialize(next);
+      if (storage.getItem(STATE_KEY) !== text) storage.setItem(STATE_KEY, text);
+      return storage.getItem(STATE_KEY) === text;
     });
   } catch {
-    return;
+    return false;
   }
 }

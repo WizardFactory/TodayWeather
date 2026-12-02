@@ -7,10 +7,16 @@ import {
   useSearchParams,
   useNavigationType,
 } from "react-router-dom";
-import { AppLink, NavItem, Redirect, staysInDocument, useGo } from "./navigation";
+import {
+  AppLink,
+  NavItem,
+  Redirect,
+  arrived,
+  controllerKnowsKeys,
+  useGo,
+} from "./navigation";
 import {
   NO_KEYS,
-  isCoordinateId,
   placePath,
   placeSegment,
   type PlaceKeys,
@@ -56,20 +62,20 @@ import { api, readStoredWeather, unitQuery, type Capabilities } from "./api";
 import {
   defaultState,
   restoreState,
-  saveState,
   addPlace,
   removePlace,
   clearLocalData,
+  commitPlaces,
+  commitSettings,
   defaultLocks,
   deleteSnapshotsFor,
-  dropPlaceKeys,
   pruneSnapshots,
   readPlaceKeys,
-  savePlaces,
   weatherKey,
   KEYS_KEY,
   STATE_KEY,
   type KeyStore,
+  type PlaceCommit,
   type SavedState,
 } from "./state";
 import {
@@ -136,8 +142,6 @@ import {
 import { useConfirm } from "./ConfirmDialog";
 type InstallEvent = Event & { prompt: () => Promise<void> };
 const UPDATE_REQUESTED = "tw.web.v1.update-requested";
-/** Set before a document load that follows a failed place save, so the next document shows the storage notice (AD-14). */
-const SAVE_FAILED = "tw.web.v1.place-save-failed";
 /** Start-screen route for `/`; `locations` applies only there. */
 function routeFor(state: SavedState, keys: PlaceKeys, id: string) {
   return state.settings.startup === "locations"
@@ -152,31 +156,11 @@ function weatherRoute(state: SavedState, keys: PlaceKeys, id: string) {
     view === "locations" ? "hourly" : view,
   );
 }
-/**
- * Whether `next` holds a coordinate place, or a current-location entry, that `before` did not (AD-14). With the
- * arguments swapped: whether the change removed one (AD-11).
- */
-function addsCoordinatePlace(before: SavedState, next: SavedState) {
-  return next.places.some(
-    (p) =>
-      isCoordinateId(p.id) &&
-      !before.places.some((b) => b.id === p.id && !!b.current === !!p.current),
-  );
-}
 function keyStore(): KeyStore | undefined {
   try {
     return { storage: localStorage, locks: defaultLocks() };
   } catch {
     return undefined;
-  }
-}
-function takeSaveFailed() {
-  try {
-    const failed = sessionStorage.getItem(SAVE_FAILED) === "1";
-    sessionStorage.removeItem(SAVE_FAILED);
-    return failed;
-  } catch {
-    return false;
   }
 }
 export default function App({
@@ -203,18 +187,31 @@ export default function App({
       () => matchMedia("(prefers-color-scheme: dark)").matches,
     ),
     [storageOk, setStorageOk] = useState(true),
-    [toast, setToast] = useState(""),
+    // A notice handed over by the document that loaded this one (CODEX-3285-7).
+    [toast, setToast] = useState(() =>
+      arrived().notice === "listFull" ? t("toast.listFull") : "",
+    ),
     [menuOpen, setMenuOpen] = useState(false),
     [installPrompt, setInstallPrompt] = useState<InstallEvent>(),
     [updateReady, setUpdateReady] = useState(false),
     [updateApplied, setUpdateApplied] = useState(false),
     [offline, setOffline] = useState(!navigator.onLine),
     [keys, setKeyState] = useState(initialKeys),
-    [placeSaveFailed, setPlaceSaveFailed] = useState(takeSaveFailed);
+    [storageNotice, setStorageNotice] = useState(
+      () => arrived().notice === "storage",
+    ),
+    // Whether the controlling service worker's shell resolves s_<key> addresses (CODEX-3285-9).
+    [shellKnowsKeys, setShellKnowsKeys] = useState(
+      () => !navigator.serviceWorker?.controller,
+    );
   const latestState = useRef(state);
   latestState.current = state;
   const latestKeys = useRef(keys);
   latestKeys.current = keys;
+  const latestShell = useRef(shellKnowsKeys);
+  latestShell.current = shellKnowsKeys;
+  /** Keys used to make addresses: none while the controlling worker could answer with a shell that cannot resolve them. */
+  const addressKeys = shellKnowsKeys ? keys : NO_KEYS;
   const latestDisplay = useRef({ display, osDark });
   latestDisplay.current = { display, osDark };
   const selections = useRef<Promise<void>>(Promise.resolve());
@@ -285,13 +282,8 @@ export default function App({
       theme: legacyTheme(d, latestDisplay.current.osDark),
     },
   });
-  const persistNow = (s: SavedState, d?: DisplayPreferences) => {
-    try {
-      saveState(compatible(s, d), localStorage);
-    } catch {
-      /* The effect below reports unavailable storage. */
-    }
-  };
+  const serialize = (d?: DisplayPreferences) => (s: SavedState) =>
+    JSON.stringify(compatible(s, d));
   const adopt = (next: SavedState, nextKeys: PlaceKeys) => {
     latestState.current = next;
     setState(next);
@@ -305,35 +297,55 @@ export default function App({
     setKeyState(nextKeys);
   };
   /**
-   * Store a change of the place list. A new coordinate place is saved inside the keys lock, key first, preferences
-   * second, both read back (AD-14); removed places lose their keys after the preferences are written (AD-11).
-   * Returns the keys to use, or undefined when the change could not be stored and the places count as unsaved.
+   * Change the saved places as an intent applied, inside the keys lock, to the preferences as stored now, so another
+   * tab's change is never undone (AD-12, CODEX-3285-1); both records are confirmed before the result is adopted
+   * (AD-14, CODEX-3285-2). Without Web Locks the preferences are still written and read back, without keys.
    */
   const changePlaces = async (
-    before: SavedState,
-    next: SavedState,
+    change: (latest: SavedState) => SavedState,
     d?: DisplayPreferences,
-  ): Promise<PlaceKeys | undefined> => {
+  ): Promise<PlaceCommit> => {
     const store = keyStore();
-    if (store?.locks && addsCoordinatePlace(before, next))
-      return savePlaces(store, before, next, JSON.stringify(compatible(next, d)));
-    persistNow(next, d);
-    if (store?.locks && addsCoordinatePlace(next, before))
-      void dropPlaceKeys(store, before.places, next.places).then(
-        (k) => k && setKeys(k),
-      );
-    return latestKeys.current;
+    if (!store) return { ok: false, reason: "storage" };
+    const result = await commitPlaces(store, change, serialize(d));
+    if (result.ok) {
+      adopt(result.state, result.keys);
+      for (const id of result.removed) void deleteSnapshotsFor(id);
+    }
+    return result;
   };
   useEffect(() => {
     applyDisplay(display, osDark);
+    let b = false;
     try {
-      const a = saveState(compatible(state, display), localStorage),
-        b = saveDisplay(display, localStorage);
-      setStorageOk(a && b);
+      b = saveDisplay(display, localStorage);
     } catch {
-      setStorageOk(false);
+      /* Reported below. */
     }
+    // Settings and the selection go onto the places as stored now; a stale place list is never written back.
+    const store = keyStore();
+    let live = true;
+    void (
+      store ? commitSettings(store, state, serialize(display)) : Promise.resolve(false)
+    ).then((a) => live && setStorageOk(a && b));
+    return () => {
+      live = false;
+    };
   }, [state, display, osDark]);
+  useEffect(() => {
+    // Checked again whenever another worker takes control (an applied update).
+    const container = navigator.serviceWorker;
+    if (!container) return;
+    let live = true;
+    const check = () =>
+      void controllerKnowsKeys(container).then((ok) => live && setShellKnowsKeys(ok));
+    check();
+    container.addEventListener("controllerchange", check);
+    return () => {
+      live = false;
+      container.removeEventListener("controllerchange", check);
+    };
+  }, []);
   // The chosen language (or the browser's) drives every text and request.
   useLanguage();
   const wantedLanguage =
@@ -375,6 +387,9 @@ export default function App({
       return;
     }
     window.scrollTo(0, 0);
+    // A section asked for in the router state (the install help), without a fragment in the address (CODEX-3285-4).
+    const section = (location.state as { section?: string } | null)?.section;
+    if (section) document.getElementById(section)?.scrollIntoView({ block: "start" });
     // Move focus to the new page so screen readers announce it, except for
     // in-page tab switches that keep focus on the pressed tab. History
     // restores that state on Back/Forward, where the page must be announced.
@@ -384,6 +399,8 @@ export default function App({
     if (firstRoute.current) {
       firstRoute.current = false;
       initialRootRedirect.current = location.pathname === "/";
+      // A document the app loaded for an in-app move gets the in-app focus rule (CODEX-3285-8).
+      if (arrived().focus) focusMain.current = true;
     } else if (initialRootRedirect.current && navigationType === "REPLACE") {
       // Initial start_url "/" redirecting (a replacing Redirect) is part of
       // first load and should not hijack focus on launch.
@@ -515,57 +532,43 @@ export default function App({
    * after another, because saving a coordinate place waits for the keys lock.
    */
   const select = (place: Place, destination?: (segment: string) => string) => {
-    selections.current = selections.current.then(async () => {
-      const before = latestState.current;
-      let next: SavedState;
-      try {
-        next = addPlace(before, place);
-      } catch {
-        // Full list: show the place without saving it.
-        if (!destination) go(weatherRoute(before, latestKeys.current, place.id));
-        setToast(t("toast.listFull"));
-        return;
-      }
-      const nextKeys = await changePlaces(before, next);
-      if (!nextKeys) {
-        // AD-14: the place counts as unsaved. A preview stays at its own address; another place opens at its
-        // coordinate address. Neither shows an s_<key> address.
-        setPlaceSaveFailed(true);
-        if (destination) return;
-        const target = weatherRoute(before, latestKeys.current, place.id);
-        if (!staysInDocument(target))
-          try {
-            sessionStorage.setItem(SAVE_FAILED, "1");
-          } catch {
-            /* The next document cannot show the notice. */
-          }
-        go(target);
-        return;
-      }
-      adopt(next, nextKeys);
-      setPlaceSaveFailed(false);
-      // A replaced current-location entry must not leave its weather behind.
-      for (const old of before.places)
-        if (!next.places.some((p) => p.id === old.id))
-          void deleteSnapshotsFor(old.id);
-      const segment = placeSegment(next.places, nextKeys, next.selectedId!);
-      go(destination?.(segment) ?? weatherRoute(next, nextKeys, next.selectedId!), {
-        replace: !!destination,
-        state: destination ? { linkPlaceKind: "saved" } : undefined,
-      });
-    }).catch(() => undefined);
+    selections.current = selections.current
+      .then(async () => {
+        const result = await changePlaces((latest) => addPlace(latest, place));
+        if (!result.ok) {
+          // Full list (the existing toast) or AD-14 (the place counts as unsaved): a preview stays at its own
+          // address; another place opens unsaved at its coordinate address, and the notice goes with it (CODEX-3285-7).
+          const notice = result.reason === "full" ? "listFull" : "storage";
+          if (notice === "listFull") setToast(t("toast.listFull"));
+          else setStorageNotice(true);
+          if (!destination)
+            go(weatherRoute(latestState.current, NO_KEYS, place.id), { notice });
+          return;
+        }
+        setStorageNotice(false);
+        const { state: next, keys: nextKeys } = result;
+        const usable = latestShell.current ? nextKeys : NO_KEYS;
+        const segment = placeSegment(next.places, usable, next.selectedId!);
+        go(destination?.(segment) ?? weatherRoute(next, usable, next.selectedId!), {
+          replace: !!destination,
+          state: destination ? { linkPlaceKind: "saved" } : undefined,
+        });
+      })
+      .catch(() => undefined);
   };
-  const removeSaved = (id: string) => {
-    const before = latestState.current;
-    const next = removePlace(before, id);
-    void changePlaces(before, next);
-    adopt(next, latestKeys.current);
+  /** Delete a saved place; false (and the storage notice) when that could not be stored. */
+  const removeSaved = async (id: string) => {
+    const result = await changePlaces((latest) => removePlace(latest, id));
+    if (!result.ok) setStorageNotice(true);
+    return result.ok;
   };
+  /** Replace the places and settings (backup import) once both records are confirmed (CODEX-3285-6). */
   const replacePlaces = async (next: SavedState, d: DisplayPreferences) => {
-    const before = latestState.current;
-    const nextKeys = await changePlaces(before, next, d);
-    if (!nextKeys) return false;
-    adopt(next, nextKeys);
+    const result = await changePlaces(() => next, d);
+    if (!result.ok) {
+      setStorageNotice(true);
+      return false;
+    }
     setDisplay(d);
     return true;
   };
@@ -573,11 +576,17 @@ export default function App({
   const navWeather = selected
     ? routeFor(
         { ...state, settings: { ...state.settings, startup: "hourly" } },
-        keys,
+        addressKeys,
         selected.id,
       )
     : "/start";
   const cleanPath = location.pathname.replace(/\/+$/, "") || "/";
+  /** The install help: scrolled to in place on /help, else opened at /help with the section in the router state. */
+  const openInstallHelp = () => {
+    if (cleanPath === "/help")
+      document.getElementById("install")?.scrollIntoView({ block: "start" });
+    else go("/help", { state: { section: "install" } });
+  };
   const weatherNavActive =
     cleanPath.startsWith("/weather/") ||
     (!selected && (cleanPath === "/" || cleanPath === "/start"));
@@ -598,9 +607,11 @@ export default function App({
         updateReady,
         applyUpdate,
         keys,
+        addressKeys,
         setKeys,
         removeSaved,
         replacePlaces,
+        showStorageNotice: () => setStorageNotice(true),
       }}
     >
       <a
@@ -652,7 +663,7 @@ export default function App({
             <AppLink
               to={
                 selected
-                  ? placePath(placeSegment(state.places, keys, selected.id), "air")
+                  ? placePath(placeSegment(state.places, addressKeys, selected.id), "air")
                   : "/start"
               }
               className={airNavActive ? "nav-item active" : "nav-item"}
@@ -716,7 +727,7 @@ export default function App({
                 onClick={() =>
                   installPrompt
                     ? void installPrompt.prompt()
-                    : go("/help#install")
+                    : openInstallHelp()
                 }
               >
                 {t("install.button")} <ArrowUpRight size={13} />
@@ -771,7 +782,7 @@ export default function App({
                 {t("status.offline")}
               </div>
             )}
-            {(!storageOk || placeSaveFailed) && (
+            {(!storageOk || storageNotice) && (
               <div className="notice warning">
                 {t("status.storageUnavailable")}
               </div>
@@ -796,7 +807,7 @@ export default function App({
                 path="/"
                 element={
                   selected ? (
-                    <Redirect to={routeFor(state, keys, selected.id)} />
+                    <Redirect to={routeFor(state, addressKeys, selected.id)} />
                   ) : (
                     <Welcome />
                   )
@@ -949,7 +960,7 @@ function CoordinatePlace({
 }: {
   savePreview: (place: Place, destination: (segment: string) => string) => void;
 }) {
-  const { state, keys } = useApp();
+  const { state, addressKeys } = useApp();
   const [search] = useSearchParams();
   const value = parseCoordinateLink(search);
   if (!value) {
@@ -966,11 +977,11 @@ function CoordinatePlace({
   const saved = nearbySaved(state.places, lat, lon);
   const match = saved ?? nearbyCatalog(lat, lon);
   if (match) {
-    // A saved coordinate place lands on its s_<key> address (AD-3); the router state of an in-document landing is
-    // derived from the address after a document load.
+    // A saved coordinate place lands on its s_<key> address (AD-3). The router state (saved or catalog place) goes
+    // with a document load, so a saved place whose ID is a catalog ID still opens as itself (CODEX-3285-5).
     return (
       <Redirect
-        to={routeTo(saved ? placeSegment(state.places, keys, saved.id) : match.id)}
+        to={routeTo(saved ? placeSegment(state.places, addressKeys, saved.id) : match.id)}
         state={{ linkPlaceKind: saved ? "saved" : "catalog" }}
       />
     );
@@ -1066,7 +1077,8 @@ function Welcome() {
   );
 }
 function Locations({ embedded = false }: { embedded?: boolean }) {
-  const { state, keys, removeSaved, select, notify, capabilities } = useApp();
+  const { state, addressKeys, removeSaved, select, notify, capabilities } =
+    useApp();
   const [search, setSearch] = useState(""),
     [query, setQuery] = useState(""),
     [locating, setLocating] = useState(false),
@@ -1127,10 +1139,10 @@ function Locations({ embedded = false }: { embedded?: boolean }) {
       { timeout: 15000, maximumAge: 0, enableHighAccuracy: false },
     );
   }
-  function deletePlace(p: Place) {
-    removeSaved(p.id);
-    void deleteSnapshotsFor(p.id);
-    notify(t("locations.deleted", { name: placeName(p) }));
+  async function deletePlace(p: Place) {
+    // Its stored weather goes with it once the deletion is stored.
+    if (await removeSaved(p.id))
+      notify(t("locations.deleted", { name: placeName(p) }));
   }
   async function resolve() {
     const controller = begin();
@@ -1280,7 +1292,9 @@ function Locations({ embedded = false }: { embedded?: boolean }) {
                     })}
                     to={
                       "/notifications/" +
-                      encodeURIComponent(placeSegment(state.places, keys, p.id))
+                      encodeURIComponent(
+                        placeSegment(state.places, addressKeys, p.id),
+                      )
                     }
                   >
                     <Bell size={17} />
@@ -1705,6 +1719,7 @@ function SettingsPage() {
     capabilities,
     setKeys,
     replacePlaces,
+    showStorageNotice,
   } = useApp();
   const { confirm, dialog } = useConfirm();
   const upload = useRef<HTMLInputElement>(null);
@@ -1712,8 +1727,17 @@ function SettingsPage() {
   const queryClient = useQueryClient();
   async function clearData(invoker: HTMLButtonElement) {
     if (!(await confirm(t("settings.data.confirm"), invoker))) return;
-    // Removes the whole place-keys record too (AD-11).
-    await clearLocalData(localStorage);
+    // Removes the whole place-keys record too (AD-11); nothing when the keys lock cannot be taken.
+    let cleared = false;
+    try {
+      cleared = await clearLocalData(localStorage);
+    } catch {
+      /* Storage unavailable. */
+    }
+    if (!cleared) {
+      showStorageNotice();
+      return;
+    }
     queryClient.removeQueries({ queryKey: ["stored-weather"] });
     setKeys(NO_KEYS);
     setState(defaultState());
@@ -1765,16 +1789,10 @@ function SettingsPage() {
           : restoreDisplay({
               getItem: (key) => (key === STATE_KEY ? raw : null),
             });
-        const before = state.places;
-        if (!(await replacePlaces(imported, importedDisplay))) {
-          notify(t("status.storageUnavailable"));
-        } else {
-          // Places dropped by the import must not leave stored weather behind.
-          for (const old of before)
-            if (!imported.places.some((p) => p.id === old.id))
-              void deleteSnapshotsFor(old.id);
+        // Applied, and the stored weather of dropped places deleted, only once the preferences (and keys) are
+        // confirmed; otherwise the list and the snapshots stay and the storage notice shows (CODEX-3285-6).
+        if (await replacePlaces(imported, importedDisplay))
           notify(t("settings.import.done"));
-        }
       }
     } catch (e) {
       notify((e as Error).message);

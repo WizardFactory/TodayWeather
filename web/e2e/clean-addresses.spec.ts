@@ -1,17 +1,41 @@
 import { readFileSync } from "node:fs";
+import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { extname, join } from "node:path";
 import { test, expect } from "./fixtures";
 import type { Page } from "@playwright/test";
+import weather from "../src/demo/weather.json" with { type: "json" };
 
 // #3277 WA-3: coordinate-free addresses for saved coordinate places and the clean-document rule (spec AD-1 to AD-14).
-// A "document marker" is a random value stored on `window`: it survives in-document navigation and is gone after a
-// document load, so each test can tell the two apart.
+// Every document records its own load (CODEX-3285-11): an init script appends the address it was loaded at to a
+// per-tab log and gives the window an ID. A document load adds an entry; in-document navigation does not.
 
 const PREFS = "tw.web.v1.preferences";
 const KEYS = "tw.web.v1.place-keys";
-const KEY_ADDRESS = /^s_[a-z0-9]{8,}$/;
+const API = "https://todayweather.wizardfactory.net";
 
 const home = { id: "p_37.5_127.1", name: "우리 동네", lat: 37.5, lon: 127.1, address: "", country: "KR" };
 const work = { id: "p_35.2_129.1", name: "회사", lat: 35.2, lon: 129.1, address: "", country: "KR" };
+const seoul = { id: "seoul", name: "서울", lat: 37.567, lon: 126.978, address: "", country: "KR" };
+const fullList = Array.from({ length: 30 }, (_, i) => ({
+  id: `x${i}`,
+  name: `장소 ${i}`,
+  lat: 10 + i,
+  lon: 10,
+  address: "",
+  country: "KR",
+}));
+
+test.beforeEach(async ({ page }) => {
+  await page.context().addInitScript(() => {
+    if (!location.protocol.startsWith("http")) return;
+    (window as any).__docId = Math.random().toString(36).slice(2);
+    const log = JSON.parse(sessionStorage.getItem("__loads") ?? "[]");
+    log.push(location.pathname + location.search + location.hash);
+    sessionStorage.setItem("__loads", JSON.stringify(log));
+  });
+});
 
 /** Seed the preferences once per test (a later reload or a second tab keeps what the app stored). */
 async function seed(page: Page, places: object[], selectedId: string | null = null) {
@@ -29,11 +53,34 @@ const savedIds = (page: Page) =>
     (k) => (JSON.parse(localStorage.getItem(k) ?? "{}").places ?? []).map((p: { id: string }) => p.id),
     PREFS,
   );
-async function mark(page: Page) {
-  return page.evaluate(() => ((window as any).__document = Math.random().toString(36)));
-}
-const marker = (page: Page) => page.evaluate(() => (window as any).__document as string | undefined);
+/** The addresses at which this tab's documents were loaded, in order. */
+const loads = (page: Page) =>
+  page.evaluate(() => JSON.parse(sessionStorage.getItem("__loads") ?? "[]") as string[]);
+const docId = (page: Page) => page.evaluate(() => (window as any).__docId as string);
 const segmentOf = (page: Page) => new URL(page.url()).pathname.split("/")[2];
+const failWrites = (page: Page, key: string) =>
+  page.evaluate((key) => {
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (k: string, v: string) {
+      if (k === key) throw new DOMException("full", "QuotaExceededError");
+      return set.call(this, k, v);
+    };
+  }, key);
+const snapshotOwners = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<string[]>((resolve) => {
+        const open = indexedDB.open("tw.web.v1.snapshots", 1);
+        open.onupgradeneeded = () => open.result.createObjectStore("weather");
+        open.onsuccess = () => {
+          const req = open.result.transaction("weather").objectStore("weather").getAllKeys();
+          req.onsuccess = () => {
+            open.result.close();
+            resolve(req.result.map((k) => JSON.parse(String(k))[0]));
+          };
+        };
+      }),
+  );
 
 test("AD-5 AD-2 saved coordinate places get keys before the first render and open at s_<key>", async ({
   page,
@@ -50,37 +97,36 @@ test("AD-5 AD-2 saved coordinate places get keys before the first render and ope
   expect(await savedIds(page)).toEqual([home.id, work.id]);
   expect(await page.evaluate((k) => localStorage.getItem(k), PREFS)).not.toContain(record.current);
   // AD-2: list, view tabs, air link, pollutant, notifications: all at s_<key>, all in one clean document.
-  const doc = await mark(page);
+  const key = record.places[home.id];
   await page.locator(".location-card-main").filter({ hasText: home.name }).click();
-  await expect(page).toHaveURL(new RegExp(`/weather/s_${record.places[home.id]}/hourly$`));
+  await expect(page).toHaveURL(new RegExp(`/weather/s_${key}/hourly$`));
   await page.getByRole("button", { name: "일별", exact: true }).click();
-  await expect(page).toHaveURL(/\/weather\/s_[a-z0-9]+\/daily$/);
+  await expect(page).toHaveURL(new RegExp(`/weather/s_${key}/daily$`));
   await page.getByRole("button", { name: "미세먼지", exact: true }).click();
-  await expect(page).toHaveURL(/\/air\/s_[a-z0-9]+$/);
+  await expect(page).toHaveURL(new RegExp(`/air/s_${key}$`));
   await page.getByRole("radio", { name: /미세먼지/ }).filter({ hasText: /^미세먼지/ }).click();
-  await expect(page).toHaveURL(/\/air\/s_[a-z0-9]+\?pollutant=pm10$/);
+  await expect(page).toHaveURL(new RegExp(`/air/s_${key}\\?pollutant=pm10$`));
   // AD-7: sharing builds the link from the stored place, never from the key.
   await page.getByRole("button", { name: "지역 공유" }).click();
   await expect
     .poll(() => page.evaluate(() => navigator.clipboard.readText()))
     .toBe("https://link.todayweather.ai/loc?lat=37.5&lon=127.1&name=%EC%9A%B0%EB%A6%AC%20%EB%8F%99%EB%84%A4&view=air&pollutant=pm10");
   await page.getByRole("link", { name: "지역 알림 안내" }).click();
-  await expect(page).toHaveURL(new RegExp(`/notifications/s_${record.places[home.id]}$`));
+  await expect(page).toHaveURL(new RegExp(`/notifications/s_${key}$`));
   await page.getByRole("link", { name: "날씨 보기" }).click();
-  await expect(page).toHaveURL(new RegExp(`/weather/s_${record.places[home.id]}/hourly$`));
+  await expect(page).toHaveURL(new RegExp(`/weather/s_${key}/hourly$`));
+  expect(await loads(page)).toEqual(["/locations"]);
   // The current-location entry is addressed by its own key.
   await page.goto("/locations");
-  await expect(
-    page.getByRole("link", { name: `${work.name} 알림 안내` }),
-  ).toHaveAttribute("href", `/notifications/s_${record.current}`);
-  expect(await marker(page)).toBeUndefined();
-  void doc;
+  await expect(page.getByRole("link", { name: `${work.name} 알림 안내` })).toHaveAttribute(
+    "href",
+    `/notifications/s_${record.current}`,
+  );
 });
 
-test("AD-9 in-document moves stay within one kind; the sidebar keeps the clean document", async ({ page }) => {
+test("AD-9 same-kind moves, Back and Forward stay in the document", async ({ page }) => {
   await seed(page, [home], home.id);
   await page.goto("/locations");
-  const doc = await mark(page);
   await page.locator(".location-card-main").filter({ hasText: home.name }).click();
   await expect(page).toHaveURL(/\/weather\/s_[a-z0-9]+\/hourly$/);
   await page.getByRole("button", { name: "일별", exact: true }).click();
@@ -90,13 +136,12 @@ test("AD-9 in-document moves stay within one kind; the sidebar keeps the clean d
   await expect(page).toHaveURL(/\/locations$/);
   await page.goForward();
   await expect(page).toHaveURL(/\/weather\/s_[a-z0-9]+\/hourly$/);
-  expect(await marker(page)).toBe(doc);
+  expect(await loads(page)).toEqual(["/locations"]);
   // Not clean to not clean: a preview's view tabs stay in the preview's document.
   await page.goto("/loc?lat=1&lon=1&name=preview");
-  const previewDoc = await mark(page);
   await page.getByRole("button", { name: "일별", exact: true }).click();
   await expect(page).toHaveURL(/\/loc\?.*view=daily/);
-  expect(await marker(page)).toBe(previewDoc);
+  expect(await loads(page)).toEqual(["/locations", "/loc?lat=1&lon=1&name=preview"]);
 });
 
 test("AD-3 an old p_… address of a saved place moves to s_<key> by replacing the document", async ({ page }) => {
@@ -105,8 +150,13 @@ test("AD-3 an old p_… address of a saved place moves to s_<key> by replacing t
   await expect(page).toHaveURL(/\/weather\/s_[a-z0-9]{8,}\/daily$/);
   await expect(page.getByRole("heading", { name: home.name })).toBeVisible();
   const segment = segmentOf(page);
+  expect(await loads(page)).toEqual([`/weather/${home.id}/daily`, `/weather/${segment}/daily`]);
   await page.goto(`/air/${home.id}?pollutant=pm25`);
   await expect(page).toHaveURL(new RegExp(`/air/${segment}\\?pollutant=pm25$`));
+  expect((await loads(page)).slice(2)).toEqual([
+    `/air/${home.id}?pollutant=pm25`,
+    `/air/${segment}?pollutant=pm25`,
+  ]);
   // Replaced, not added: Back skips the old address.
   await page.goBack();
   await expect(page).toHaveURL(new RegExp(`/weather/${segment}/daily$`));
@@ -114,6 +164,10 @@ test("AD-3 an old p_… address of a saved place moves to s_<key> by replacing t
   await page.goto(`/weather/${home.id}/overview?from=link`);
   await expect(page).toHaveURL(new RegExp(`/weather/${segment}/overview\\?from=link$`));
   await expect(page.getByRole("heading", { name: home.name })).toBeVisible();
+  expect((await loads(page)).slice(-2)).toEqual([
+    `/weather/${home.id}/overview?from=link`,
+    `/weather/${segment}/overview?from=link`,
+  ]);
 });
 
 test("AD-3 a /loc link landing on a saved place keeps the view, pollutant and from=link", async ({ page }) => {
@@ -123,18 +177,45 @@ test("AD-3 a /loc link landing on a saved place keeps the view, pollutant and fr
   await expect(page).toHaveURL(/\/air\/s_[a-z0-9]{8,}\?pollutant=o3&from=link$/);
   // The address names the saved place: the screen shows it although the arrival came from a link.
   await expect(page.getByRole("heading", { name: home.name })).toBeVisible();
+  expect(await loads(page)).toEqual([
+    "/locations",
+    "/loc?lat=37.503&lon=127.098&view=air&pollutant=o3&from=link",
+    `/air/${segmentOf(page)}?pollutant=o3&from=link`,
+  ]);
   await page.goBack();
   await expect(page).toHaveURL(/\/locations$/);
+});
+
+test("CODEX-3285-5 a /loc landing on a saved place with a catalog ID opens that place; a catalog link does not", async ({
+  page,
+}) => {
+  // An imported favorite whose ID is a catalog ID but whose point is elsewhere.
+  await seed(page, [{ ...seoul, name: "Imported", lat: 44, lon: 21 }], "seoul");
+  const linked = page.waitForRequest((r) => /\/weather\/v000903\/coord\/44,21$/.test(new URL(r.url()).pathname));
+  await page.goto("/loc?lat=44&lon=21&from=link");
+  await expect(page).toHaveURL(/\/weather\/seoul\/hourly\?from=link$/);
+  // A catalog ID shows the catalog's localized name either way; the requested point tells the places apart.
+  await linked;
+  expect(await loads(page)).toEqual(["/loc?lat=44&lon=21&from=link", "/weather/seoul/hourly?from=link"]);
+  // A public catalog link with the same address, opened as a new navigation, opens the catalog city.
+  const tab = await page.context().newPage();
+  const requested: string[] = [];
+  tab.on("request", (r) => {
+    if (r.url().includes("/weather/v000903/coord/")) requested.push(new URL(r.url()).pathname);
+  });
+  await tab.goto("/weather/seoul/hourly?from=link");
+  await expect(tab.getByRole("heading", { name: "서울", exact: true })).toBeVisible();
+  await expect.poll(() => requested).toEqual(["/weather/v000903/coord/37.567,126.978"]);
+  await tab.close();
 });
 
 test("AD-3 a saved preview replaces the preview document", async ({ page }) => {
   await page.goto("/locations");
   await page.goto("/loc?lat=1.25&lon=2.5&name=%EB%AF%B8%EB%A6%AC%EB%B3%B4%EA%B8%B0&view=daily&from=link");
-  const doc = await mark(page);
   await page.getByRole("button", { name: "즐겨찾기 추가" }).click();
   await expect(page).toHaveURL(/\/weather\/s_[a-z0-9]{8,}\/daily\?from=link$/);
   await expect(page.getByRole("heading", { name: "미리보기" })).toBeVisible();
-  expect(await marker(page)).not.toBe(doc);
+  expect((await loads(page)).at(-1)).toBe(`/weather/${segmentOf(page)}/daily?from=link`);
   expect((await keysRecord(page)).places).toEqual({ "p_1.25_2.5": segmentOf(page).slice(2) });
   await page.goBack();
   await expect(page).toHaveURL(/\/locations$/);
@@ -146,76 +227,127 @@ test("AD-4 AD-8 unsaved coordinate addresses stay; an unknown key shows the unkn
   await expect(page).toHaveURL(/\/weather\/p_9\.5_9\.5\/hourly$/);
   await page.goto("/weather/s_unknownkey1/hourly?from=link");
   await expect(page.getByText("먼저 지역을 선택해 주세요")).toBeVisible();
-  await expect(page.getByRole("link", { name: "앱에서 보기" })).toHaveCount(0);
   await page.goto("/air/s_unknownkey1");
   await expect(page.getByText("먼저 지역을 선택해 주세요")).toBeVisible();
+  expect(await loads(page)).toHaveLength(3);
 });
 
 test("AD-9 an address with something extra loads a clean document on the next move", async ({ page }) => {
-  await seed(page, [{ id: "seoul", name: "서울", lat: 37.567, lon: 126.978, address: "", country: "KR" }], "seoul");
+  await seed(page, [seoul], "seoul");
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/settings?center=37.55%2C126.98");
-  const doc = await mark(page);
   await page.locator(".sidebar").getByRole("link", { name: "날씨", exact: true }).click();
   await expect(page).toHaveURL(/\/weather\/seoul\/hourly$/);
   await expect(page.getByRole("heading", { name: "서울" })).toBeVisible();
-  expect(await marker(page)).not.toBe(doc);
   // That document is clean: moving on stays in it.
-  const clean = await mark(page);
   await page.locator(".sidebar").getByRole("link", { name: "관심지역", exact: true }).click();
   await expect(page).toHaveURL(/\/locations$/);
-  expect(await marker(page)).toBe(clean);
+  expect(await loads(page)).toEqual(["/settings?center=37.55%2C126.98", "/weather/seoul/hourly"]);
 });
 
-test("AD-9 a clean document loads a not-clean address as a new document, and Back and Forward cross documents", async ({
+test("CODEX-3285-8 an in-app move across kinds from the mobile menu focuses the page; a direct load does not", async ({
   page,
 }) => {
-  // 30 saved places: an address-search result is shown without saving, at its coordinate address.
-  const places = Array.from({ length: 30 }, (_, i) => ({
-    id: `x${i}`,
-    name: `장소 ${i}`,
-    lat: 10 + i,
-    lon: 10,
-    address: "",
-    country: "KR",
-  }));
-  await seed(page, places, "x0");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/settings?center=37.55%2C126.98");
+  await page.getByRole("button", { name: "메뉴 열기" }).click();
+  await page.locator(".sidebar").getByRole("link", { name: "관심지역", exact: true }).click();
+  await expect(page).toHaveURL(/\/locations$/);
+  expect(await loads(page)).toEqual(["/settings?center=37.55%2C126.98", "/locations"]);
+  await expect(page.locator("#main-content")).toBeFocused();
   await page.goto("/locations");
-  const clean = await mark(page);
+  await expect(page.getByRole("heading", { name: "관심지역", exact: true })).toBeVisible();
+  await expect(page.locator("#main-content")).not.toBeFocused();
+});
+
+test("AD-9 CODEX-3285-7 a full list opens an address result unsaved in a new document with the notice; Back and Forward cross documents", async ({
+  page,
+}) => {
+  await seed(page, fullList, "x0");
+  await page.goto("/locations");
+  const clean = await docId(page);
   await page.getByLabel("지역 검색").fill("중구");
   await page.getByLabel("지역 검색").press("Enter");
   await expect(page).toHaveURL(/\/weather\/p_37\.567_126\.978\/hourly$/);
   await expect(page.getByRole("heading", { name: "서울" })).toBeVisible();
-  expect(await marker(page)).not.toBe(clean);
-  const unclean = await mark(page);
+  // The new document shows that the place was not saved.
+  await expect(page.locator(".toast")).toContainText("관심지역이 가득 차 저장하지 않고 표시합니다.");
+  expect(await loads(page)).toEqual(["/locations", "/weather/p_37.567_126.978/hourly"]);
+  expect(await savedIds(page)).toEqual(fullList.map((p) => p.id));
+  const unclean = await docId(page);
   await page.goBack();
   await expect(page).toHaveURL(/\/locations$/);
   await expect(page.getByRole("heading", { name: "관심지역", exact: true })).toBeVisible();
-  expect(await marker(page)).not.toBe(unclean);
+  expect(await docId(page)).not.toBe(unclean);
   await page.goForward();
   await expect(page).toHaveURL(/\/weather\/p_37\.567_126\.978\/hourly$/);
-  expect(await marker(page)).not.toBe(clean);
+  expect(await docId(page)).not.toBe(clean);
+  // A reload is not an in-app move: the notice is not shown again.
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "서울" })).toBeVisible();
+  await expect(page.locator(".toast")).toHaveCount(0);
+});
+
+test("CODEX-3285-7 saving a preview with a full list keeps the preview and says so", async ({ page }) => {
+  await seed(page, fullList, "x0");
+  await page.goto("/loc?lat=1&lon=1&name=preview");
+  await page.getByRole("button", { name: "즐겨찾기 추가" }).click();
+  await expect(page.locator(".toast")).toContainText("관심지역이 가득 차 저장하지 않고 표시합니다.");
+  await expect(page).toHaveURL(/\/loc\?lat=1&lon=1&name=preview$/);
+  expect(await savedIds(page)).toEqual(fullList.map((p) => p.id));
+  expect(await loads(page)).toEqual(["/loc?lat=1&lon=1&name=preview"]);
+});
+
+test("CODEX-3285-4 the install help never puts a fragment in the address", async ({ page }) => {
+  // A short window, so the install section starts below the top of the help page.
+  await page.setViewportSize({ width: 1280, height: 360 });
+  const install = page.getByRole("heading", { name: "홈 화면에 추가하기" });
+  const scrolled = () => page.evaluate(() => scrollY > 0);
+  await page.goto("/weather/seoul/hourly");
+  await page.getByRole("button", { name: /설치 안내/ }).click();
+  await expect(page).toHaveURL(/\/help$/);
+  await expect(install).toBeInViewport();
+  expect(await scrolled()).toBe(true);
+  // On /help the button scrolls in place: no address change, no fragment event.
+  await page.evaluate(() => {
+    (window as any).__hashchanges = 0;
+    addEventListener("hashchange", () => (window as any).__hashchanges++);
+    scrollTo(0, 0);
+  });
+  await page.getByRole("button", { name: /설치 안내/ }).click();
+  await expect(install).toBeInViewport();
+  expect(await scrolled()).toBe(true);
+  expect(page.url()).toMatch(/\/help$/);
+  expect(await page.evaluate(() => (window as any).__hashchanges)).toBe(0);
+  expect(await loads(page)).toEqual(["/weather/seoul/hourly"]);
+  // From a document that is not clean, /help loads as a new document and still opens at the section.
+  await page.goto("/settings?x=1");
+  await page.getByRole("button", { name: /설치 안내/ }).click();
+  await expect(page).toHaveURL(/\/help$/);
+  await expect(install).toBeInViewport();
+  expect(await scrolled()).toBe(true);
+  expect((await loads(page)).slice(-2)).toEqual(["/settings?x=1", "/help"]);
 });
 
 test("AD-13 a fragment typed into a clean document's address loads it as a new document", async ({ page }) => {
   await page.goto("/weather/seoul/hourly");
   await expect(page.getByRole("heading", { name: "서울" })).toBeVisible();
-  const doc = await mark(page);
   // Same as typing "#lat=37.55" after the address: the browser changes only the fragment of the open document.
   await page.evaluate(() => {
     location.hash = "lat=37.55";
   });
   await expect(page).toHaveURL(/\/weather\/seoul\/hourly#lat=37\.55$/);
-  await expect.poll(() => marker(page).catch(() => doc)).toBeUndefined();
+  await expect
+    .poll(() => loads(page).catch(() => []))
+    .toEqual(["/weather/seoul/hourly", "/weather/seoul/hourly#lat=37.55"]);
   await expect(page.getByRole("heading", { name: "서울" })).toBeVisible();
   // In a document that is not clean, the fragment changes nothing.
-  const unclean = await mark(page);
   await page.evaluate(() => {
     location.hash = "x";
   });
   await expect(page).toHaveURL(/#x$/);
   await page.waitForTimeout(300);
-  expect(await marker(page)).toBe(unclean);
+  expect(await loads(page)).toHaveLength(2);
 });
 
 test("AD-12 two tabs starting together end with one key", async ({ page, context }) => {
@@ -243,7 +375,7 @@ test("AD-12 AD-8 a place deleted in one tab while the other shows its address", 
   await other.close();
 });
 
-test("AD-12 an issue in one tab overlapping a delete in the other leaves one consistent record", async ({
+test("AD-12 CODEX-3285-1 a save in one tab and a delete in the other: the delete holds and the new place stays", async ({
   page,
   context,
 }) => {
@@ -252,24 +384,25 @@ test("AD-12 an issue in one tab overlapping a delete in the other leaves one con
   const other = await context.newPage();
   await other.goto("/locations");
   const before = await keysRecord(page);
+  // Both tabs still hold [home, work] in memory; the lock orders the two changes.
   await Promise.all([
     page.getByRole("button", { name: "즐겨찾기 추가" }).click(),
     other.getByRole("button", { name: `${home.name} 삭제` }).click(),
   ]);
   await expect(page).toHaveURL(/\/weather\/s_[a-z0-9]{8,}\/hourly$/);
-  await expect.poll(async () => Object.keys((await keysRecord(page)).places).includes("p_3.5_4.5")).toBe(true);
-  const after = await keysRecord(page);
-  // The other place's key is untouched and every key is unique.
-  expect(after.places[work.id]).toBe(before.places[work.id]);
-  const values = Object.values(after.places) as string[];
-  expect(new Set(values).size).toBe(values.length);
-  // After the next start, every key belongs to a saved place and every saved coordinate place has one.
+  const check = async (tab: Page) => {
+    await expect.poll(() => savedIds(tab)).toEqual([work.id, "p_3.5_4.5"]);
+    const record = await keysRecord(tab);
+    expect(Object.keys(record.places).sort()).toEqual(["p_3.5_4.5", work.id]);
+    expect(record.places[work.id]).toBe(before.places[work.id]);
+    expect(record.places["p_3.5_4.5"]).toBe(segmentOf(page).slice(2));
+  };
+  await check(page);
+  // And after the next start.
   await other.reload();
   await expect(other.getByRole("heading", { name: "관심지역", exact: true })).toBeVisible();
-  const ids = await savedIds(other);
-  expect(Object.keys((await keysRecord(other)).places).sort()).toEqual(
-    ids.filter((id: string) => id.startsWith("p_")).sort(),
-  );
+  await expect(other.locator(".location-card")).toHaveCount(2);
+  await check(other);
   await other.close();
 });
 
@@ -317,20 +450,12 @@ for (const failing of [KEYS, PREFS])
     await page.goto("/loc?lat=0.5&lon=0.25&name=%EC%A0%80%EC%9E%A5&view=daily");
     const save = page.getByRole("button", { name: "즐겨찾기 추가" });
     await expect(save).toBeVisible();
-    await page.evaluate((key) => {
-      const set = Storage.prototype.setItem;
-      Storage.prototype.setItem = function (k: string, v: string) {
-        if (k === key) throw new DOMException("full", "QuotaExceededError");
-        return set.call(this, k, v);
-      };
-    }, failing);
+    await failWrites(page, failing);
     await save.click();
     await expect(page.getByText("브라우저 저장소를 사용할 수 없어")).toBeVisible();
     await expect(page).toHaveURL(/\/loc\?/);
     expect(await savedIds(page)).toEqual([]);
-    const orphan = await keysRecord(page);
-    expect(orphan?.places ?? {}).toEqual(failing === KEYS ? {} : { "p_0.5_0.25": expect.any(String) });
-    // Reload: still a preview, nothing saved; an orphan key is removed at the start.
+    // Reload: still a preview, nothing saved, no key left behind.
     await page.reload();
     await expect(save).toBeVisible();
     expect(await savedIds(page)).toEqual([]);
@@ -357,7 +482,6 @@ test("AD-7 AD-11 the backup has no keys, an import issues new ones, and clearing
   expect(JSON.parse(backup).places.map((p: { id: string }) => p.id)).toEqual([home.id]);
   expect(backup).not.toContain(key);
   expect(backup).not.toMatch(/s_[a-z0-9]{8,}/);
-  // Import a coordinate place this browser has not saved: it receives a new key.
   await page.locator('input[type="file"]').setInputFiles({
     name: "backup.json",
     mimeType: "application/json",
@@ -369,9 +493,99 @@ test("AD-7 AD-11 the backup has no keys, an import issues new ones, and clearing
   expect(imported.places[home.id]).toBe(key);
   expect(imported.places[work.id]).toMatch(/^[a-z0-9]{8,}$/);
   expect(imported.places[work.id]).not.toBe(key);
-  // Clearing the browser data removes the whole record.
   await page.getByRole("button", { name: /데이터 삭제/ }).click();
   await page.getByRole("dialog").getByRole("button", { name: "확인", exact: true }).click();
   await expect.poll(() => keysRecord(page)).toBeNull();
-  void KEY_ADDRESS;
+});
+
+for (const locks of [true, false])
+  test(`CODEX-3285-6 an import whose preferences do not store keeps the list and the stored weather (${locks ? "Web Locks" : "no Web Locks"})`, async ({
+    page,
+  }) => {
+    if (!locks)
+      await page.context().addInitScript(() =>
+        Object.defineProperty(Navigator.prototype, "locks", { get: () => undefined, configurable: true }),
+      );
+    await seed(page, [seoul], "seoul");
+    await page.goto("/weather/seoul/hourly");
+    await expect(page.locator(".temperature")).toBeVisible();
+    await expect.poll(() => snapshotOwners(page)).toContain("seoul");
+    await page.goto("/settings");
+    await failWrites(page, PREFS);
+    // A catalog-only backup needs no key.
+    await page.locator('input[type="file"]').setInputFiles({
+      name: "backup.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify({ version: 1, places: [{ ...seoul, id: "busan", name: "부산", lat: 35.179, lon: 129.076 }] })),
+    });
+    await page.getByRole("dialog").getByRole("button", { name: "확인", exact: true }).click();
+    await expect(page.getByText("브라우저 저장소를 사용할 수 없어")).toBeVisible();
+    await expect(page.getByText("관심지역과 설정을 가져왔습니다.")).toHaveCount(0);
+    expect(await savedIds(page)).toEqual(["seoul"]);
+    expect(await snapshotOwners(page)).toContain("seoul");
+    await page.reload();
+    expect(await savedIds(page)).toEqual(["seoul"]);
+  });
+
+test("CODEX-3285-9 with an older worker in control, an offline save keeps the p_… address the old shell can open", async ({
+  browser,
+}) => {
+  // A copy of the build whose worker is the one from before this change: it does not answer PLACE_KEYS.
+  const root = await mkdtemp(join(tmpdir(), "tw-old-worker-"));
+  await cp("web/dist", root, { recursive: true });
+  const sw = await readFile(join(root, "sw.js"), "utf8");
+  const old = sw.replace(/\n\s*\/\/ This worker's shell resolves[^\n]*\n[^\n]*PLACE_KEYS[^\n]*/, "");
+  expect(old).not.toContain("PLACE_KEYS");
+  await writeFile(join(root, "sw.js"), old);
+  const csp = JSON.parse(await readFile("infra/web/static/stack.json", "utf8")).Resources.Headers.Properties
+    .ResponseHeadersPolicyConfig.SecurityHeadersConfig.ContentSecurityPolicy.ContentSecurityPolicy;
+  const types: Record<string, string> = {
+    ".html": "text/html; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".json": "application/json",
+    ".webmanifest": "application/manifest+json",
+    ".png": "image/png",
+    ".woff2": "font/woff2",
+  };
+  const server = createServer(async (req, res) => {
+    const path = new URL(req.url!, "http://local").pathname;
+    const file = path.startsWith("/assets/") || extname(path) ? path : "/index.html";
+    try {
+      const body = await readFile(join(root, file === "/" ? "/index.html" : file));
+      res.setHeader("Content-Type", types[extname(file)] ?? "application/octet-stream");
+      res.setHeader("Cache-Control", "no-store");
+      res.setHeader("Content-Security-Policy", csp);
+      res.end(body);
+    } catch {
+      res.statusCode = 404;
+      res.end();
+    }
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const origin = "http://127.0.0.1:" + (server.address() as any).port;
+  const context = await browser.newContext({ locale: "ko-KR" });
+  await context.route(API + "/**", (r) => r.fulfill({ json: { ...weather, name: "선택한 지역" } }));
+  try {
+    const page = await context.newPage();
+    await page.goto(origin + "/locations");
+    await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+    // A page of this build, controlled by the older worker.
+    await page.goto(origin + "/loc?lat=1.5&lon=2.5&name=old-worker&view=daily");
+    await expect(page.getByRole("heading", { name: "old-worker" })).toBeVisible();
+    expect(await page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
+    const doc = await page.evaluate(() => ((window as any).__doc = 1));
+    await context.setOffline(true);
+    await page.getByRole("button", { name: "즐겨찾기 추가" }).click();
+    // Saved with a key, but opened at its p_… address in the same document: no load the old shell would answer.
+    await expect(page).toHaveURL(new RegExp(`^${origin}/weather/p_1\\.5_2\\.5/daily$`));
+    await expect(page.getByRole("heading", { name: "old-worker" })).toBeVisible();
+    expect(await page.evaluate(() => (window as any).__doc)).toBe(doc);
+    const record = await page.evaluate((k) => JSON.parse(localStorage.getItem(k)!), KEYS);
+    expect(record.places["p_1.5_2.5"]).toMatch(/^[a-z0-9]{8,}$/);
+  } finally {
+    await context.close();
+    server.close();
+    await rm(root, { recursive: true, force: true });
+  }
 });

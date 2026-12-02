@@ -9,11 +9,12 @@ import { configureFormats } from "./locale";
 import "./generated/tokens.css";
 import "./style.css";
 import { restoreDisplay, applyDisplay } from "./display";
-import { addressOf, startDocument, watchAddress } from "./navigation";
+import { startDocument, watchAddress } from "./navigation";
 import { NO_KEYS, type PlaceKeys } from "./addresses";
-/* Whether this document is clean is decided once, from the address it was loaded with (#3277 AD-9). The address
-   watcher goes first, so a typed fragment reloads before the router sees it (AD-13). */
-startDocument(addressOf(window.location));
+/* Whether this document is clean is decided once, from the address it was loaded with (#3277 AD-9), and what the
+   app handed over to it is read. The address watcher goes first, so a typed fragment reloads before the router sees
+   it (AD-13). */
+startDocument(window);
 watchAddress(window);
 // Place keys: orphan removal and keys for saved coordinate places, inside the keys lock, before the first route
 // renders (AD-5, AD-12).

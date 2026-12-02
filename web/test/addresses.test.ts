@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { PLACES, type Place } from "@todayweather/core";
 import {
+  addressOf,
   cleanAddress,
   placePath,
   placeSegment,
@@ -119,6 +120,37 @@ describe("cleanAddress (AD-9 table)", () => {
   ];
   it.each(notClean)("AD-9 not clean: %s", (address) => {
     expect(cleanAddress(address)).toBe(false);
+  });
+
+  // CODEX-3285-3: segment boundaries survive decoding, the query consumes no extra separator, and empty `?`/`#` count.
+  it.each([
+    "//",
+    "///",
+    "/nation%2Fweather",
+    "/nation%2fair",
+    "/weather/seoul%2Fdaily/hourly",
+    "/weather/seoul/hourly??from=link",
+    "/air/seoul?pollutant=pm25&?from=link",
+    "/air/seoul?pollutant=pm25&&from=link",
+    "/air/seoul?pollutant=pm25&",
+    "/air/seoul?&pollutant=pm25",
+    "/air/seoul?pollutant==pm25",
+    "/air/seoul?pollutant",
+    "/settings?",
+    "/settings#",
+    "/settings/?",
+  ])("CODEX-3285-3 not clean: %s", (address) => {
+    expect(cleanAddress(address)).toBe(false);
+  });
+
+  it("CODEX-3285-3 the start address keeps an empty query or fragment", () => {
+    const at = (href: string) => addressOf({ href, origin: "https://app.todayweather.ai" });
+    expect(at("https://app.todayweather.ai/settings?")).toBe("/settings?");
+    expect(at("https://app.todayweather.ai/settings#")).toBe("/settings#");
+    expect(at("https://app.todayweather.ai/weather/seoul/hourly")).toBe("/weather/seoul/hourly");
+    // What the browser's own URL parser keeps for those addresses.
+    for (const href of ["https://app.todayweather.ai/settings?", "https://app.todayweather.ai/settings#"])
+      expect(cleanAddress(at(new URL(href).href))).toBe(false);
   });
 });
 

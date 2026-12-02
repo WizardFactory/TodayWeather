@@ -37,20 +37,13 @@ const POLLUTANT = { pollutant: POLLUTANTS } as const;
 function allowedQuery(segments: string[]): Query | undefined {
   const [first, second, third, ...rest] = segments;
   if (rest.length) return;
-  const path = segments.join("/");
+  if (segments.length === 0) return {};
   if (
-    [
-      "",
-      "start",
-      "locations",
-      "warnings",
-      "help",
-      "membership",
-      "settings",
-      "nation/weather",
-      "nation/air",
-    ].includes(path)
+    segments.length === 1 &&
+    ["start", "locations", "warnings", "help", "membership", "settings"].includes(first)
   )
+    return {};
+  if (segments.length === 2 && first === "nation" && ["weather", "air"].includes(second))
     return {};
   if (first === "weather" && second && third && VIEWS.has(third))
     return placeSegmentAllowed(second) ? FROM : undefined;
@@ -73,28 +66,30 @@ export function cleanAddress(address: string): boolean {
   const queryAt = address.indexOf("?");
   const rawPath = queryAt < 0 ? address : address.slice(0, queryAt);
   const rawQuery = queryAt < 0 ? undefined : address.slice(queryAt + 1);
-  const trimmed =
-    rawPath.length > 1 && rawPath.endsWith("/") ? rawPath.slice(0, -1) : rawPath;
+  // "/" is the root; any other path may end with one slash. No segment may be empty.
+  const body = rawPath === "/" ? "" : rawPath.slice(1).replace(/\/$/, "");
+  const raw = body === "" ? [] : body.split("/");
+  if (rawPath !== "/" && raw.length === 0) return false;
   let segments: string[];
   try {
-    // Decoded once, segment by segment: an encoded "/" stays inside its segment.
-    segments = trimmed.slice(1).split("/").map(decodeURIComponent);
+    segments = raw.map(decodeOnce);
   } catch {
     return false;
   }
-  if (segments.length > 1 && segments.some((s) => s === "")) return false;
+  // Decoded once, a segment stays one segment: an encoded "/" (or another separator) does not count as one.
+  if (segments.some((s) => s === "" || /[/?#]/.test(s))) return false;
   const allowed = allowedQuery(segments);
   if (!allowed) return false;
   if (rawQuery === undefined) return true;
-  if (rawQuery === "") return false;
   const seen = new Set<string>();
   for (const part of rawQuery.split("&")) {
+    // Exactly `name=value`, both non-empty after decoding; no extra separator is consumed.
+    const pair = /^([^=?&]+)=([^=?&]+)$/.exec(part);
+    if (!pair) return false;
     let name: string, value: string;
     try {
-      const pair = new URLSearchParams(part);
-      const entries = [...pair];
-      if (entries.length !== 1) return false;
-      [name, value] = entries[0];
+      name = decodeOnce(pair[1].replace(/\+/g, " "));
+      value = decodeOnce(pair[2].replace(/\+/g, " "));
     } catch {
       return false;
     }
@@ -104,6 +99,16 @@ export function cleanAddress(address: string): boolean {
   }
   return true;
 }
+const decodeOnce = (text: string) => decodeURIComponent(text);
+
+/**
+ * The address as the browser shows it, from `location.href`: unlike `pathname + search + hash`, it keeps an empty
+ * query (`?`) or fragment (`#`), which are not clean (CODEX-3285-3).
+ */
+export const addressOf = (location: Pick<Location, "href" | "origin">) =>
+  location.href.startsWith(location.origin)
+    ? location.href.slice(location.origin.length) || "/"
+    : location.href;
 
 /** The key a saved coordinate place has, or undefined (not a coordinate place, or no key issued). */
 export function keyOf(place: Place, keys: PlaceKeys): string | undefined {
