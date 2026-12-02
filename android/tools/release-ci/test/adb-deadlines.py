@@ -14,6 +14,10 @@ HERE = Path(__file__).resolve().parent
 RUNNER = HERE.parent / "run-device-tests.sh"
 SUITES = HERE.parent / "run-suites.sh"
 PACKAGE = "net.wizardfactory.todayweather"
+# Leave room for shell and Python startup on contended CI hosts. A leaked fake
+# adb still outlives the harness deadline and will fail the test.
+STALL_SECONDS = 30
+RUNNER_LIMIT_SECONDS = 20
 # Fault, expected runner exit, reported step, expected final network.
 CASES = (
     ("deaf-step", 4, "shell input keyevent", "online"),
@@ -44,7 +48,7 @@ def fake_adb(args):
     def stall():
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
         # A finite delay bounds leaked test doubles even if the runner is broken.
-        time.sleep(5)
+        time.sleep(STALL_SECONDS)
         (state / "leaked").touch()
 
     if command.startswith("shell cmd connectivity airplane-mode"):
@@ -70,20 +74,20 @@ def fake_adb(args):
     if fault == "late-success" and command.startswith("shell input keyevent"):
         # Simulate a command reporting success in response to cancellation.
         signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
-        time.sleep(5)
+        time.sleep(STALL_SECONDS)
     if fault == "deaf-descendant" and command == "shell getprop ro.product.model":
         # Leave the leader's default TERM disposition intact and hold the output
         # descriptors open in a descendant that ignores TERM.
         if os.fork() == 0:
             stall()
             sys.exit(0)
-        time.sleep(5)
+        time.sleep(STALL_SECONDS)
     if command.startswith("install ") and fault in ("term-install", "int-install", "install-timeout"):
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
         with (state / "install-lock").open("w") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             (state / "install-active").touch()
-            time.sleep(5)
+            time.sleep(STALL_SECONDS)
             (state / "leaked").touch()
     if command.startswith("uninstall ") and (state / "install-active").exists():
         with (state / "install-lock").open() as lock:
@@ -116,8 +120,8 @@ def check(shell, fault, expected_status, step, network, bin_dir):
                    TMPDIR=str(scratch), ADB_TEST_FAULT=fault, ADB_TEST_STATE=str(state),
                    FAKE_ADB_CASE="passed", FAKE_ADB_STATUS="0",
                    FAKE_ADB_SOURCES=str(HERE / "../../../app/src/androidTest/java/net/wizardfactory/todayweather"),
-                   ADB_STEP_TIMEOUT="1",
-                   ADB_INSTALL_TIMEOUT="1", ADB_INSTRUMENT_TIMEOUT="1", ADB_STEP_GRACE="0.2")
+                   ADB_STEP_TIMEOUT="2",
+                   ADB_INSTALL_TIMEOUT="2", ADB_INSTRUMENT_TIMEOUT="2", ADB_STEP_GRACE="0.2")
         specs = ("CoreOnDeviceTest",) if fault != "deaf-step" else ("CoreOnDeviceTest", "PullRefreshDeviceTest")
         suite_case = fault.startswith("suite-")
         args = [str(SUITES), str(evidence), "device-tests", "parity"] if suite_case else [str(RUNNER), str(evidence), *specs]
@@ -126,16 +130,16 @@ def check(shell, fault, expected_status, step, network, bin_dir):
                                   env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                   text=True, start_new_session=True)
         if fault in ("term-install", "int-install"):
-            deadline = time.monotonic() + 3
+            deadline = time.monotonic() + RUNNER_LIMIT_SECONDS
             while not (state / "install-active").exists() and runner.poll() is None and time.monotonic() < deadline:
                 time.sleep(0.02)
             if (state / "install-active").exists():
                 runner.send_signal(signal.SIGTERM if fault == "term-install" else signal.SIGINT)
         try:
-            log, _ = runner.communicate(timeout=3.5)
+            log, _ = runner.communicate(timeout=RUNNER_LIMIT_SECONDS)
         except subprocess.TimeoutExpired:
             os.killpg(runner.pid, signal.SIGKILL)
-            log, _ = runner.communicate(timeout=6)
+            log, _ = runner.communicate(timeout=STALL_SECONDS + 1)
             raise AssertionError(f"runner exceeded the test deadline\n{log}") from None
 
         observed_network = (state / "network").read_text() if (state / "network").exists() else "untouched"

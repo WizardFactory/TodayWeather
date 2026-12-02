@@ -54,6 +54,7 @@ adb() {
         if [ "$step_status" -le 128 ] || ! kill -0 "$step_pid" 2>/dev/null; then break; fi
     done
     step_pid=
+    case "$step_status" in 126|127) step_status=125 ;; esac
     if [ "$interrupted" = 1 ] && [ "$cleaning" = 0 ]; then step_status=130; fi
     case "$1:$step_status" in
         install:0) ;;

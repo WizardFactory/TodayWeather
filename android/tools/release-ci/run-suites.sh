@@ -27,7 +27,21 @@ stop_runner() {
     interrupted=1
     if [ -n "$runner_pid" ]; then kill -TERM "$runner_pid" 2>/dev/null || :; fi
 }
-trap stop_runner INT TERM
+run_device_suite() {
+    # This runner handles cancellation explicitly. Keep the other suites in
+    # the foreground so their existing SIGINT behavior is preserved.
+    trap stop_runner INT TERM
+    sh "$@" &
+    runner_pid=$!
+    if [ "$interrupted" = 1 ]; then stop_runner; fi
+    while :; do
+        status=0
+        wait "$runner_pid" || status=$?
+        if [ "$status" -le 128 ] || ! kill -0 "$runner_pid" 2>/dev/null; then break; fi
+    done
+    runner_pid=
+    trap - INT TERM
+}
 for suite in "$@"; do
     [ "$interrupted" = 0 ] || exit 130
     case "$suite" in
@@ -38,15 +52,12 @@ for suite in "$@"; do
     esac
     echo "== $suite"
     start=$(date +%s)
-    sh "$runner" "$OUT/$suite" > "$OUT/$suite.log" 2>&1 &
-    runner_pid=$!
-    if [ "$interrupted" = 1 ]; then stop_runner; fi
-    while :; do
-        status=0
-        wait "$runner_pid" || status=$?
-        if [ "$status" -le 128 ] || ! kill -0 "$runner_pid" 2>/dev/null; then break; fi
-    done
-    runner_pid=
+    status=0
+    if [ "$suite" = device-tests ]; then
+        run_device_suite "$runner" "$OUT/$suite" > "$OUT/$suite.log" 2>&1
+    else
+        sh "$runner" "$OUT/$suite" > "$OUT/$suite.log" 2>&1 || status=$?
+    fi
     seconds=$(($(date +%s) - start))
     if [ "$status" = 0 ]; then
         echo "passed $suite ${seconds}s" | tee -a "$OUT/summary.txt"
