@@ -11,14 +11,7 @@ import {
   type Weather,
 } from "@todayweather/core";
 import { coordinateIdPoint } from "./deeplink";
-import {
-  KEY_PATTERN,
-  NO_KEYS,
-  isCoordinateId,
-  isKeySegment,
-  savedPlaceForSegment,
-  type PlaceKeys,
-} from "./addresses";
+import { isKeySegment, savedPlaceForSegment, type Salt } from "./addresses";
 import { isLanguage, language, t, type Language } from "./i18n";
 import { autoUnits } from "./locale";
 export type Settings = {
@@ -142,10 +135,10 @@ export function restoreState(storage: Pick<Storage, "getItem">): SavedState {
 export function resolvePlace(
   state: SavedState,
   id: string | undefined,
-  keys: PlaceKeys = NO_KEYS,
+  salt: Salt = null,
 ): Place | undefined {
-  // `s_<key>`: a saved coordinate place of this browser, else the unknown-place state (AD-8).
-  if (isKeySegment(id)) return savedPlaceForSegment(state.places, keys, id!);
+  // `s_<key>`: the stored place whose derived key matches, else the unknown-place state (AD-8).
+  if (isKeySegment(id)) return savedPlaceForSegment(state.places, salt, id!);
   const known =
     state.places.find((p) => p.id === id) ?? PLACES.find((p) => p.id === id);
   if (known) return known;
@@ -350,37 +343,34 @@ export async function pruneSnapshots(now = Date.now()): Promise<void> {
   await deleteSnapshotKeys(expiredSnapshotKeys(await snapshotEntries(), now));
 }
 /**
- * Clear this app's browser data: preferences, place keys and the snapshot database. False when the keys lock could
- * not be taken: nothing is cleared then (AD-11, AD-12).
+ * Clear this app's browser data: preferences, display, address salt (AD-11) and the snapshot database. True only when
+ * every removal is confirmed: each record reads back as absent and the database deletion succeeded (not blocked by
+ * another open connection, no error) (CODEX-3285-18).
  */
 export async function clearLocalData(
-  storage: Pick<Storage, "removeItem">,
-  locks: KeyLocks | undefined = defaultLocks(),
+  storage: Pick<Storage, "getItem" | "removeItem">,
+  database: Pick<IDBFactory, "deleteDatabase"> | undefined = globalThis.indexedDB,
 ): Promise<boolean> {
-  const clear = () => {
+  let records = true;
+  for (const key of [STATE_KEY, "tw.web.v1.display", SALT_KEY]) {
     try {
-      storage.removeItem(KEYS_KEY);
-      storage.removeItem(STATE_KEY);
-      storage.removeItem("tw.web.v1.display");
+      storage.removeItem(key);
+      if (storage.getItem(key) !== null) records = false;
     } catch {
-      /* Storage may be unavailable; the database is still cleared. */
+      records = false;
     }
-  };
-  // The whole keys record goes inside the lock. Only a browser without Web Locks, which has no
-  // lock to take, removes it without one.
-  if (!locks) clear();
-  else
+  }
+  if (!database) return records;
+  const deleted = await new Promise<boolean>((resolve) => {
     try {
-      await locks.request(KEYS_LOCK, clear);
+      const req = database.deleteDatabase("tw.web.v1.snapshots");
+      req.onsuccess = () => resolve(true);
+      req.onerror = req.onblocked = () => resolve(false);
     } catch {
-      return false;
+      resolve(false);
     }
-  if (!globalThis.indexedDB) return true;
-  await new Promise<void>((resolve) => {
-    const req = indexedDB.deleteDatabase("tw.web.v1.snapshots");
-    req.onsuccess = req.onerror = req.onblocked = () => resolve();
   });
-  return true;
+  return records && deleted;
 }
 function withoutLiveForecastCapabilities(weather: Weather): Weather {
   const snapshot = { ...weather };
@@ -628,297 +618,79 @@ export async function readSnapshot(key: string): Promise<Weather | undefined> {
 }
 
 /*
- * Place keys (#3277 spec AD-1, AD-5, AD-6, AD-11, AD-12, AD-14): a separate localStorage record, so a build from
- * before this change, which rewrites the preferences with the fields it knows, never drops it (AD-10).
- *
- * Every write of the record, and every preferences write that changes places, runs inside one Web Locks lock and
- * starts from the preferences and keys as stored at that moment, so a change made by another tab is never undone
- * (CODEX-3285-1). A save is two-phase: the record first gets a pending marker (the digest of the preferences about to
- * be written and the preferences they replace) while its confirmed keys stay as they were; then the preferences are
- * written and read back; then the record is confirmed. A save that fails is rolled back. A marker still present when
- * the lock is next taken means a save that was never confirmed: the preferences it wrote are restored to the previous
- * text, and the keys stay as they were confirmed (CODEX-3285-2).
+ * Address salt (#3277 spec AD-1, AD-5, AD-12): one per-browser secret from which the keys of saved coordinate places
+ * are derived (`address-key.ts`). Nothing else about keys is stored, so there is no second record to keep consistent
+ * with the preferences. The salt is created once, inside a Web Locks lock, and never overwritten or deleted except by
+ * clearing the browser data.
  */
-export const KEYS_KEY = "tw.web.v1.place-keys";
-export const KEYS_LOCK = "tw.web.v1.place-keys";
-/** The part of the Web Locks `LockManager` the record uses. */
-export type KeyLocks = {
+export const SALT_KEY = "tw.web.v1.address-salt";
+export const SALT_LOCK = "tw.web.v1.address-salt";
+/** The part of the Web Locks `LockManager` the salt uses. */
+export type SaltLocks = {
   request<T>(name: string, callback: () => T | Promise<T>): Promise<T>;
 };
-export type KeyStore = {
-  storage: Pick<Storage, "getItem" | "setItem" | "removeItem">;
-  /** Absent when the browser has no Web Locks: no key is issued in that session (AD-12). */
-  locks?: KeyLocks;
-  random?: (bytes: Uint8Array) => Uint8Array;
-};
-export function defaultLocks(): KeyLocks | undefined {
-  return (globalThis.navigator as { locks?: KeyLocks } | undefined)?.locks;
+export function defaultLocks(): SaltLocks | undefined {
+  return (globalThis.navigator as { locks?: SaltLocks } | undefined)?.locks;
 }
-const MAX_KEYS = 200;
-const validKey = (key: unknown): key is string =>
-  typeof key === "string" && key.length <= 64 && KEY_PATTERN.test(key);
-type Pending = { next: string; previous: string | null };
-type KeyRecord = { keys: PlaceKeys; pending?: Pending };
-function readRecord(storage: Pick<Storage, "getItem">): KeyRecord {
-  try {
-    const parsed = JSON.parse(storage.getItem(KEYS_KEY) ?? "null");
-    if (!record(parsed) || parsed.version !== 1) return { keys: { places: {} } };
-    const seen = new Set<string>();
-    const places: Record<string, string> = {};
-    if (record(parsed.places))
-      for (const [id, key] of Object.entries(parsed.places).slice(0, MAX_KEYS)) {
-        if (!isCoordinateId(id) || id.length > 100 || !validKey(key) || seen.has(key))
-          continue;
-        seen.add(key);
-        places[id] = key;
-      }
-    const current =
-      validKey(parsed.current) && !seen.has(parsed.current) ? parsed.current : undefined;
-    const keys = current ? { places, current } : { places };
-    const p = parsed.pending;
-    const pending =
-      record(p) &&
-      typeof p.next === "string" &&
-      (p.previous === null || typeof p.previous === "string")
-        ? { next: p.next, previous: p.previous }
-        : undefined;
-    return pending ? { keys, pending } : { keys };
-  } catch {
-    return { keys: { places: {} } };
-  }
-}
-/** The confirmed keys, validated: invalid entries and repeated keys are ignored. */
-export function readPlaceKeys(storage: Pick<Storage, "getItem">): PlaceKeys {
-  return readRecord(storage).keys;
-}
-function serializeRecord({ keys, pending }: KeyRecord): string {
-  return JSON.stringify({ version: 1, ...keys, ...(pending ? { pending } : {}) });
-}
-const sameKeys = (a: PlaceKeys, b: PlaceKeys) =>
-  serializeRecord({ keys: a }) === serializeRecord({ keys: b });
-function writeRecord(storage: KeyStore["storage"], value: KeyRecord): boolean {
-  try {
-    const empty =
-      !value.pending && !Object.keys(value.keys.places).length && !value.keys.current;
-    const text = empty ? null : serializeRecord(value);
-    if (text === null) storage.removeItem(KEYS_KEY);
-    else storage.setItem(KEYS_KEY, text);
-    return storage.getItem(KEYS_KEY) === text;
-  } catch {
-    return false;
-  }
-}
-/** A short digest of the preferences text a pending save writes (FNV-1a, with the length). */
-function digest(text: string): string {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
-  return (h >>> 0).toString(16) + ":" + text.length;
-}
-/** Put the preferences back to `previous`; true when they read back as `previous`. */
-function restorePreferences(storage: KeyStore["storage"], previous: string | null): boolean {
-  try {
-    if (storage.getItem(STATE_KEY) !== previous) {
-      if (previous === null) storage.removeItem(STATE_KEY);
-      else storage.setItem(STATE_KEY, previous);
-    }
-    return storage.getItem(STATE_KEY) === previous;
-  } catch {
-    return false;
-  }
-}
-/** Resolve a save that was never confirmed (CODEX-3285-2). False when it cannot be resolved now. */
-function settle(storage: KeyStore["storage"]): boolean {
-  const { keys, pending } = readRecord(storage);
-  if (!pending) return true;
-  let stored: string | null;
-  try {
-    stored = storage.getItem(STATE_KEY);
-  } catch {
-    return false;
-  }
-  if (stored !== null && digest(stored) === pending.next && !restorePreferences(storage, pending.previous))
-    return false;
-  return writeRecord(storage, { keys });
-}
-/** Run inside the keys lock after settling a leftover save; without Web Locks, run directly. */
-async function locked<T>(store: KeyStore, op: () => T): Promise<T> {
-  if (!store.locks) return op();
-  return store.locks.request(KEYS_LOCK, () => {
-    if (!settle(store.storage)) throw new Error("unsettled place save");
-    return op();
-  });
-}
-const ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
-function newKey(taken: Set<string>, random: KeyStore["random"]): string {
-  const fill =
-    random ?? ((bytes: Uint8Array<ArrayBuffer>) => crypto.getRandomValues(bytes));
-  for (;;) {
-    const bytes: Uint8Array = fill(new Uint8Array(12));
-    const key = Array.from(bytes, (b) => ALPHABET[b % 36]).join("");
-    if (!taken.has(key)) {
-      taken.add(key);
-      return key;
-    }
-  }
+/** At least 128 random bits, base64url. */
+const SALT_PATTERN = /^[A-Za-z0-9_-]{22,128}$/;
+function newSalt(random: (bytes: Uint8Array<ArrayBuffer>) => Uint8Array): string {
+  const bytes = random(new Uint8Array(32));
+  return btoa(String.fromCharCode(...bytes))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
 }
 /**
- * Keys for the coordinate places of `next`, using every key the record already has (AD-12). The current-location
- * entry keeps its key (AD-6); an entry promoted to a favorite takes it along, so its address stays.
+ * This browser's salt, created on the first start. Read first; only when the read returned `null` (never when it
+ * threw) is the salt created, inside the lock, after reading it again there, and then read back. Without Web Locks,
+ * or when the salt cannot be read, created or validated, the session has no salt and makes no `s_<key>` address.
  */
-export function issueKeys(
-  keys: PlaceKeys,
-  before: Place[],
-  next: Place[],
-  random?: KeyStore["random"],
-): PlaceKeys {
-  const places = { ...keys.places };
-  let current = keys.current;
-  const taken = new Set([...Object.values(places), ...(current ? [current] : [])]);
-  const entry = before.find((p) => p.current);
-  const entryRemains = next.some((p) => p.current);
-  for (const p of next) {
-    if (!isCoordinateId(p.id)) continue;
-    if (p.current) {
-      current ??= newKey(taken, random);
-    } else if (!places[p.id]) {
-      if (current && !entryRemains && entry?.id === p.id) {
-        places[p.id] = current;
-        current = undefined;
-      } else places[p.id] = newKey(taken, random);
+export async function startSalt(
+  storage: Pick<Storage, "getItem" | "setItem">,
+  /** `null`: the browser has no Web Locks. */
+  locks: SaltLocks | null = defaultLocks() ?? null,
+  random: (bytes: Uint8Array<ArrayBuffer>) => Uint8Array = (bytes) =>
+    crypto.getRandomValues(bytes),
+): Promise<Salt> {
+  if (!locks) return null;
+  const read = (): string | null | undefined => {
+    try {
+      return storage.getItem(SALT_KEY);
+    } catch {
+      return undefined;
     }
-  }
-  return current ? { places, current } : { places };
-}
-/** The record without the keys of places this change removed; every other key stays. */
-export function dropKeys(keys: PlaceKeys, before: Place[], next: Place[]): PlaceKeys {
-  const places = { ...keys.places };
-  for (const p of before)
-    if (!p.current && !next.some((n) => n.id === p.id && !n.current)) delete places[p.id];
-  const current =
-    before.some((p) => p.current) && !next.some((p) => p.current) ? undefined : keys.current;
-  return current ? { places, current } : { places };
-}
-/** Keys whose place is not in the preferences are removed at start (AD-14). */
-function withoutOrphans(keys: PlaceKeys, saved: Place[]): PlaceKeys {
-  const places = Object.fromEntries(
-    Object.entries(keys.places).filter(([id]) =>
-      saved.some((p) => p.id === id && !p.current),
-    ),
-  );
-  const current = saved.some((p) => p.current && isCoordinateId(p.id))
-    ? keys.current
-    : undefined;
-  return current ? { places, current } : { places };
-}
-/**
- * At start, before the first render, inside the lock: resolve an unconfirmed save, remove orphan keys and give every
- * saved coordinate place a key (AD-5). Returns the confirmed keys; without Web Locks the record is only read.
- */
-export async function startPlaceKeys(store: KeyStore): Promise<PlaceKeys> {
-  const { storage } = store;
-  if (!store.locks) return readPlaceKeys(storage);
+  };
+  const valid = (value: string | null | undefined): Salt =>
+    typeof value === "string" && SALT_PATTERN.test(value) ? value : null;
+  const first = read();
+  if (first !== null) return valid(first);
   try {
-    return await locked(store, () => {
-      const saved = restoreState(storage).places;
-      const keys = readPlaceKeys(storage);
-      const next = issueKeys(withoutOrphans(keys, saved), saved, saved, store.random);
-      if (!sameKeys(next, keys)) writeRecord(storage, { keys: next });
-      return readPlaceKeys(storage);
-    });
-  } catch {
-    return readPlaceKeys(storage);
-  }
-}
-export type PlaceCommit =
-  | { ok: true; state: SavedState; keys: PlaceKeys; removed: string[] }
-  | { ok: false; reason: "full" | "storage" };
-/**
- * Change the saved places (add, remove, replace on import), inside the lock: `change` is applied to the preferences
- * as stored now, keys are issued and dropped for the result, and both records are written, confirmed and read back
- * (AD-12, AD-14). `serialize` gives the text stored for a state. On failure nothing changes.
- */
-export async function commitPlaces(
-  store: KeyStore,
-  change: (latest: SavedState) => SavedState,
-  serialize: (state: SavedState) => string = JSON.stringify,
-): Promise<PlaceCommit> {
-  const { storage, locks } = store;
-  const failed = { ok: false, reason: "storage" } as const;
-  try {
-    return await locked(store, (): PlaceCommit => {
-      const previous = storage.getItem(STATE_KEY);
-      const latest = restoreState(storage);
-      let next: SavedState;
+    return await locks.request(SALT_LOCK, () => {
+      const again = read();
+      if (again !== null) return valid(again);
       try {
-        next = change(latest);
+        storage.setItem(SALT_KEY, newSalt(random));
       } catch {
-        return { ok: false, reason: "full" };
+        return null;
       }
-      const text = serialize(next);
-      const keys = readPlaceKeys(storage);
-      const nextKeys = locks
-        ? dropKeys(issueKeys(keys, latest.places, next.places, store.random), latest.places, next.places)
-        : keys;
-      const removed = latest.places
-        .filter((p) => !next.places.some((n) => n.id === p.id))
-        .map((p) => p.id);
-      const done = { ok: true, state: next, keys: nextKeys, removed } as const;
-      if (text === previous && sameKeys(nextKeys, keys)) return done;
-      // Phase 1: announce the save; the confirmed keys stay as they are.
-      if (locks && !writeRecord(storage, { keys, pending: { next: digest(text), previous } })) {
-        writeRecord(storage, { keys });
-        return failed;
-      }
-      // A failed write cannot be confirmed either, so the previous text is written back without trusting a read,
-      // and the pending marker stays: the next lock holder settles it (CODEX-3285-2).
-      const rollback = () => {
-        try {
-          if (previous === null) storage.removeItem(STATE_KEY);
-          else storage.setItem(STATE_KEY, previous);
-        } catch {
-          /* settle() restores it later */
-        }
-        return failed;
-      };
-      // Phase 2: the preferences, read back.
-      try {
-        storage.setItem(STATE_KEY, text);
-        if (storage.getItem(STATE_KEY) !== text) return rollback();
-      } catch {
-        return rollback();
-      }
-      // Phase 3: confirm the keys.
-      if (locks && !writeRecord(storage, { keys: nextKeys })) return rollback();
-      return done;
+      return valid(read());
     });
   } catch {
-    return failed;
+    return null;
   }
 }
 /**
- * Store settings and the selection from a tab's state onto the places as stored now, inside the lock, so a tab whose
- * place list is out of date never writes it back (CODEX-3285-1). True when the preferences read back.
+ * Write the preferences text and read it back (AD-14, CODEX-3285-6). False when it was not stored as given: the
+ * caller keeps the previous state.
  */
-export async function commitSettings(
-  store: KeyStore,
-  mine: SavedState,
-  serialize: (state: SavedState) => string = JSON.stringify,
-): Promise<boolean> {
-  const { storage } = store;
+export function writePreferences(
+  storage: Pick<Storage, "getItem" | "setItem">,
+  text: string,
+): boolean {
   try {
-    return await locked(store, () => {
-      const latest = restoreState(storage);
-      const next: SavedState = {
-        ...latest,
-        settings: mine.settings,
-        selectedId: latest.places.some((p) => p.id === mine.selectedId)
-          ? mine.selectedId
-          : latest.selectedId,
-      };
-      const text = serialize(next);
-      if (storage.getItem(STATE_KEY) !== text) storage.setItem(STATE_KEY, text);
-      return storage.getItem(STATE_KEY) === text;
-    });
+    storage.setItem(STATE_KEY, text);
+    return storage.getItem(STATE_KEY) === text;
   } catch {
     return false;
   }

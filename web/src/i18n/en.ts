@@ -325,6 +325,8 @@ const en: Catalog = {
   "settings.data.clear": "Delete TodayWeather data in this browser",
   "settings.data.confirm":
     "This deletes all saved locations, settings and saved weather data in this browser. Continue?",
+  "settings.data.clearFailed":
+    "Not all TodayWeather data in this browser could be deleted. Close other TodayWeather tabs and try again.",
   "settings.data.cleared": "TodayWeather data in this browser was deleted.",
   "settings.service.title": "About the service",
   "settings.service.privacy": "Privacy and data",

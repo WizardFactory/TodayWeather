@@ -1,6 +1,11 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { controllerKnowsKeys } from "../src/navigation";
+import {
+  HANDOVER_MAX_AGE,
+  acceptHandover,
+  controllerKnowsKeys,
+  watchController,
+} from "../src/navigation";
 
 // CODEX-3285-9: s_<key> addresses are made only when the worker that answers offline navigations knows them.
 const container = (controller: unknown) => ({ controller }) as unknown as ServiceWorkerContainer;
@@ -27,5 +32,68 @@ describe("controlling worker check (CODEX-3285-9)", () => {
   it("CODEX-3285-9 the shipped worker answers the message", () => {
     const sw = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
     expect(sw).toMatch(/type === "PLACE_KEYS"\) event\.ports\[0\]\?\.postMessage\(true\)/);
+  });
+});
+
+/** A ServiceWorkerContainer double whose controller the test replaces. */
+function fakeContainer(controller: unknown) {
+  const target = new EventTarget() as EventTarget & { controller: unknown };
+  target.controller = controller;
+  return {
+    container: target as unknown as ServiceWorkerContainer,
+    replace(next: unknown) {
+      target.controller = next;
+      target.dispatchEvent(new Event("controllerchange"));
+    },
+  };
+}
+const answering = () => ({
+  postMessage(_: unknown, [port]: MessagePort[]) {
+    port.postMessage(true);
+  },
+});
+const silent = () => ({ postMessage() {} });
+const settle = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+describe("controller changes (CODEX-3285-17)", () => {
+  it("CODEX-3285-17 an older worker's late answer does not override the current worker's", async () => {
+    const { container, replace } = fakeContainer(silent());
+    const reports: boolean[] = [];
+    const stop = watchController(container, (ok) => reports.push(ok), 60);
+    replace(answering());
+    await settle(120);
+    expect(reports.at(-1)).toBe(true);
+    expect(reports).toEqual([false, false, true]);
+    stop();
+  });
+
+  it("CODEX-3285-17 a change to an older worker withdraws s_ addresses at once and keeps them withdrawn", async () => {
+    const { container, replace } = fakeContainer(answering());
+    const reports: boolean[] = [];
+    const stop = watchController(container, (ok) => reports.push(ok), 60);
+    await settle(10);
+    expect(reports).toEqual([false, true]);
+    replace(silent());
+    expect(reports.at(-1)).toBe(false);
+    await settle(120);
+    expect(reports.at(-1)).toBe(false);
+    // No controller at all: no older shell can answer a navigation.
+    replace(null);
+    expect(reports.at(-1)).toBe(true);
+    stop();
+  });
+});
+
+describe("hand-over (CODEX-3285-16)", () => {
+  const href = "https://app.todayweather.ai/weather/seoul/hourly?from=link";
+  const entry = (extra: object) => JSON.stringify({ to: href, at: 1_000, focus: true, ...extra });
+  it("CODEX-3285-16 applies only to exactly its address and within ten seconds", () => {
+    expect(acceptHandover(entry({}), href, 1_500)?.focus).toBe(true);
+    expect(acceptHandover(entry({}), href, 1_000 + HANDOVER_MAX_AGE)).toBeUndefined();
+    expect(acceptHandover(entry({}), href + "&x=1", 1_500)).toBeUndefined();
+    expect(acceptHandover(entry({}), href, 500)).toBeUndefined();
+    expect(acceptHandover(JSON.stringify({ to: href }), href, 1_500)).toBeUndefined();
+    expect(acceptHandover("{bad", href, 1_500)).toBeUndefined();
+    expect(acceptHandover(null, href, 1_500)).toBeUndefined();
   });
 });

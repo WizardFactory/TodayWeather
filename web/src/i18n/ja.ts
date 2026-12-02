@@ -323,6 +323,8 @@ const ja: Catalog = {
   "settings.data.clear": "このブラウザのTodayWeatherデータを削除",
   "settings.data.confirm":
     "このブラウザに保存されたお気に入り地域、設定、保存された天気データをすべて削除します。続けますか？",
+  "settings.data.clearFailed":
+    "このブラウザのTodayWeatherデータをすべて削除できませんでした。ほかのTodayWeatherのタブを閉じてもう一度お試しください。",
   "settings.data.cleared": "このブラウザのTodayWeatherデータを削除しました。",
   "settings.service.title": "サービス案内",
   "settings.service.privacy": "個人情報・データについて",

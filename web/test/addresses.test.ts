@@ -6,8 +6,8 @@ import {
   placePath,
   placeSegment,
   savedPlaceForSegment,
-  type PlaceKeys,
 } from "../src/addresses";
+import { addressKey } from "../src/address-key";
 
 // Spec #3277 "Coordinate-free addresses": the cleanAddress table, pinned case by case.
 describe("cleanAddress (AD-9 table)", () => {
@@ -29,16 +29,16 @@ describe("cleanAddress (AD-9 table)", () => {
     "/weather/new-york/overview",
     "/weather/seoul/hourly/",
     "/weather/seoul/daily?from=link",
-    "/weather/s_abcd1234/hourly",
-    "/weather/s_0a1b2c3d4e5f/overview?from=link",
+    "/weather/s_abcdefgh23456/hourly",
+    "/weather/s_qrstuvwxyz234/overview?from=link",
     "/air/seoul",
     "/air/seoul/",
     "/air/seoul?pollutant=pm25",
     "/air/seoul?from=link",
-    "/air/s_abcd1234?pollutant=co&from=link",
+    "/air/s_abcdefgh23456?pollutant=co&from=link",
     "/air/seoul?from=link&pollutant=aqi",
     "/notifications/seoul",
-    "/notifications/s_abcd1234",
+    "/notifications/s_abcdefgh23456",
     "/place/seoul",
     "/place/seoul?view=daily",
     "/place/busan?view=air&pollutant=pm25&from=link",
@@ -104,6 +104,9 @@ describe("cleanAddress (AD-9 table)", () => {
     "/weather/s_abc/hourly",
     "/weather/s_ABCD1234/hourly",
     "/weather/s_abcd1234_x/hourly",
+    "/weather/s_abcd1234/hourly",
+    "/weather/s_abcdefgh234567/hourly",
+    "/weather/s_abcdefgh23451/hourly",
     "/place/s_abcd1234",
     "/place/p_0_0",
     // Unknown routes and sub-paths
@@ -164,54 +167,41 @@ const saved = (id: string, extra: Partial<Place> = {}): Place => ({
   ...extra,
 });
 
-describe("saved coordinate place segments (AD-2, AD-8)", () => {
+describe("saved coordinate place segments (AD-1, AD-2, AD-8)", () => {
+  const salt = "q2VfXv0kq0mZ6l1H3R5tHw";
   const home = saved("p_1_2", { lat: 1, lon: 2 });
   const here = saved("p_3_4", { lat: 3, lon: 4, current: true });
   const places = [PLACES[0], home, here, saved("future-city")];
-  const keys: PlaceKeys = { places: { p_1_2: "aaaabbbb1111" }, current: "ccccdddd2222" };
 
-  it("AD-2 a saved coordinate place uses s_<key>; others keep their ID", () => {
-    expect(placeSegment(places, keys, "p_1_2")).toBe("s_aaaabbbb1111");
-    expect(placeSegment(places, keys, "p_3_4")).toBe("s_ccccdddd2222");
-    expect(placeSegment(places, keys, "seoul")).toBe("seoul");
-    expect(placeSegment(places, keys, "future-city")).toBe("future-city");
-    // Not saved, or saved without a key (AD-12, AD-14): the coordinate ID stays.
-    expect(placeSegment(places, keys, "p_9_9")).toBe("p_9_9");
-    expect(placeSegment(places, { places: {} }, "p_1_2")).toBe("p_1_2");
+  it("AD-2 a saved coordinate place uses s_<derived key>; others keep their ID", () => {
+    expect(placeSegment(places, salt, "p_1_2")).toBe(`s_${addressKey(salt, home)}`);
+    expect(placeSegment(places, salt, "p_3_4")).toBe(`s_${addressKey(salt, { id: "x", current: true })}`);
+    expect(placeSegment(places, salt, "seoul")).toBe("seoul");
+    expect(placeSegment(places, salt, "future-city")).toBe("future-city");
+    // Not saved, or a session without a salt (AD-12): the coordinate ID stays.
+    expect(placeSegment(places, salt, "p_9_9")).toBe("p_9_9");
+    expect(placeSegment(places, null, "p_1_2")).toBe("p_1_2");
+    for (const id of ["p_1_2", "p_3_4"]) expect(cleanAddress(`/weather/${placeSegment(places, salt, id)}/hourly`)).toBe(true);
   });
 
-  it("AD-6 the current-location entry's key belongs to the entry, not its ID", () => {
-    // A stale place key for the entry's ID is not its address.
-    const stale: PlaceKeys = { places: { p_3_4: "eeeeffff3333" } };
-    expect(placeSegment(places, stale, "p_3_4")).toBe("p_3_4");
-    expect(savedPlaceForSegment(places, stale, "s_eeeeffff3333")).toBeUndefined();
-  });
-
-  it("AD-8 a key resolves only to a place saved in this browser", () => {
-    expect(savedPlaceForSegment(places, keys, "s_aaaabbbb1111")).toBe(home);
-    expect(savedPlaceForSegment(places, keys, "s_ccccdddd2222")).toBe(here);
-    expect(savedPlaceForSegment(places, keys, "s_unknown123")).toBeUndefined();
-    expect(savedPlaceForSegment(places, keys, "seoul")).toBeUndefined();
-    // A key whose place was deleted (here or in another tab)
-    expect(
-      savedPlaceForSegment([PLACES[0]], keys, "s_aaaabbbb1111"),
-    ).toBeUndefined();
+  it("AD-8 an s_ segment resolves only to a place stored in this browser", () => {
+    const homeAddress = placeSegment(places, salt, "p_1_2");
+    expect(savedPlaceForSegment(places, salt, homeAddress)).toBe(home);
+    expect(savedPlaceForSegment(places, salt, placeSegment(places, salt, "p_3_4"))).toBe(here);
+    expect(savedPlaceForSegment(places, salt, "s_abcdefgh23456")).toBeUndefined();
+    expect(savedPlaceForSegment(places, salt, "seoul")).toBeUndefined();
+    // A place deleted here or in another tab
+    expect(savedPlaceForSegment([PLACES[0]], salt, homeAddress)).toBeUndefined();
   });
 
   it("AD-2 placePath keeps the view, pollutant and from=link", () => {
-    expect(placePath("s_k1234567", "overview")).toBe("/weather/s_k1234567/overview");
-    expect(placePath("s_k1234567", "daily", null, true)).toBe(
-      "/weather/s_k1234567/daily?from=link",
-    );
-    expect(placePath("s_k1234567", "air", "pm25", true)).toBe(
-      "/air/s_k1234567?pollutant=pm25&from=link",
-    );
-    expect(placePath("s_k1234567", "air", "aqi")).toBe("/air/s_k1234567");
-    expect(placePath("s_k1234567", "hourly", "pm25")).toBe("/weather/s_k1234567/hourly");
-    for (const path of [
-      placePath("s_k1234567", "air", "pm25", true),
-      placePath("seoul", "daily", null, true),
-    ])
+    const k = "s_abcdefgh23456";
+    expect(placePath(k, "overview")).toBe(`/weather/${k}/overview`);
+    expect(placePath(k, "daily", null, true)).toBe(`/weather/${k}/daily?from=link`);
+    expect(placePath(k, "air", "pm25", true)).toBe(`/air/${k}?pollutant=pm25&from=link`);
+    expect(placePath(k, "air", "aqi")).toBe(`/air/${k}`);
+    expect(placePath(k, "hourly", "pm25")).toBe(`/weather/${k}/hourly`);
+    for (const path of [placePath(k, "air", "pm25", true), placePath("seoul", "daily", null, true)])
       expect(cleanAddress(path)).toBe(true);
   });
 });

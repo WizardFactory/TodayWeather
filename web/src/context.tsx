@@ -8,7 +8,7 @@ import type { Place } from "@todayweather/core";
 import type { DisplayPreferences } from "./display";
 import type { SavedState } from "./state";
 import type { Capabilities } from "./api";
-import type { PlaceKeys } from "./addresses";
+import type { Salt } from "./addresses";
 export type AppContextValue = {
   state: SavedState;
   display: DisplayPreferences;
@@ -22,14 +22,12 @@ export type AppContextValue = {
   installPrompt?: { prompt: () => Promise<void> };
   updateReady: boolean;
   applyUpdate: () => void;
-  /** Keys of saved coordinate places, as last read back (AD-1, AD-12). */
-  keys: PlaceKeys;
-  /** The keys used to make addresses: none while the controlling worker's shell cannot resolve them (CODEX-3285-9). */
-  addressKeys: PlaceKeys;
-  setKeys: (keys: PlaceKeys) => void;
-  /** Delete a saved place inside the keys lock (AD-11); false when that could not be stored. */
-  removeSaved: (id: string) => Promise<boolean>;
-  /** Replace the places (backup import); false when they could not be stored (AD-14). */
+  /** This browser's address salt, used to resolve `s_<key>` addresses (AD-1, AD-8). */
+  salt: Salt;
+  /** The salt used to make addresses: none while the controlling worker's shell cannot resolve them (CODEX-3285-9). */
+  addressSalt: Salt;
+  setSalt: (salt: Salt) => void;
+  /** Replace the places (backup import); false when the preferences could not be stored (AD-14, CODEX-3285-6). */
   replacePlaces: (next: SavedState, display: DisplayPreferences) => Promise<boolean>;
   showStorageNotice: () => void;
 };

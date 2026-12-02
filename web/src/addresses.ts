@@ -1,4 +1,5 @@
 import { PLACES, POLLUTANTS, type Place, type Pollutant } from "@todayweather/core";
+import { addressKey } from "./address-key";
 
 /**
  * Coordinate-free addresses (#3277 spec, "Coordinate-free addresses"). The app does not try to recognize coordinates
@@ -7,15 +8,14 @@ import { PLACES, POLLUTANTS, type Place, type Pollutant } from "@todayweather/co
  */
 
 /**
- * Local keys of saved coordinate places (AD-1): place ID to key, and the current-location entry's key, which stays
- * with the entry when a new fix replaces it (AD-6).
+ * This browser's address salt (AD-1), or null when the session makes no `s_<key>` addresses (no Web Locks, the salt
+ * cannot be read or created, or the controlling service worker's shell does not know them).
  */
-export type PlaceKeys = { places: Record<string, string>; current?: string };
-export const NO_KEYS: PlaceKeys = Object.freeze({ places: Object.freeze({}) }) as PlaceKeys;
+export type Salt = string | null;
 
-/** Random, at least 8 characters of `a-z0-9` (AD-1). */
-export const KEY_PATTERN = /^[a-z0-9]{8,}$/;
-const KEY_SEGMENT = /^s_[a-z0-9]{8,}$/;
+/** 65 bits of HMAC-SHA-256 in base32 (AD-1, `address-key.ts`). */
+export const KEY_PATTERN = /^[a-z2-7]{13}$/;
+const KEY_SEGMENT = /^s_[a-z2-7]{13}$/;
 const CATALOG = new Set(PLACES.map((p) => p.id));
 const VIEWS = new Set(["hourly", "daily", "overview"]);
 const LINK_VIEWS = ["hourly", "daily", "air"];
@@ -110,31 +110,31 @@ export const addressOf = (location: Pick<Location, "href" | "origin">) =>
     ? location.href.slice(location.origin.length) || "/"
     : location.href;
 
-/** The key a saved coordinate place has, or undefined (not a coordinate place, or no key issued). */
-export function keyOf(place: Place, keys: PlaceKeys): string | undefined {
-  if (!isCoordinateId(place.id)) return;
-  return place.current ? keys.current : keys.places[place.id];
+/** The key of a saved coordinate place, derived from the salt, or undefined (not a coordinate place, or no salt). */
+export function keyOf(place: Place, salt: Salt): string | undefined {
+  if (!salt || !isCoordinateId(place.id)) return;
+  return addressKey(salt, place);
 }
 
 /**
- * The address segment of a place ID (AD-2): `s_<key>` for a saved coordinate place that has a key, the ID otherwise
- * (catalog places, unsaved coordinate places, a place saved without a key).
+ * The address segment of a place ID (AD-2): `s_<key>` for a saved coordinate place while the session has a salt, the
+ * ID otherwise (catalog places, unsaved coordinate places, no salt).
  */
-export function placeSegment(places: Place[], keys: PlaceKeys, id: string): string {
+export function placeSegment(places: Place[], salt: Salt, id: string): string {
   const place = places.find((p) => p.id === id);
-  const key = place && keyOf(place, keys);
+  const key = place && keyOf(place, salt);
   return key ? `s_${key}` : id;
 }
 
-/** The saved place an `s_<key>` segment names in this browser, or undefined (AD-8). */
+/** The saved place whose derived key an `s_<key>` segment carries, or undefined (AD-8). */
 export function savedPlaceForSegment(
   places: Place[],
-  keys: PlaceKeys,
+  salt: Salt,
   segment: string,
 ): Place | undefined {
-  if (!isKeySegment(segment)) return;
+  if (!salt || !isKeySegment(segment)) return;
   const key = segment.slice(2);
-  return places.find((p) => keyOf(p, keys) === key);
+  return places.find((p) => keyOf(p, salt) === key);
 }
 
 export type PlaceView = "hourly" | "daily" | "overview" | "air";

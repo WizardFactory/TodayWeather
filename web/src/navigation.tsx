@@ -24,25 +24,49 @@ let clean: boolean | undefined;
 const HANDOVER = "tw.web.v1.navigation";
 export type Notice = "listFull" | "storage";
 export type Arrival = { focus?: boolean; notice?: Notice };
-type Handover = Arrival & { to: string; state?: unknown };
+type Handover = Arrival & { to: string; at: number; state?: unknown };
 let arrival: Arrival = {};
+/** A hand-over older than this belongs to a navigation that never arrived (cancelled or failed). */
+export const HANDOVER_MAX_AGE = 10_000;
+
+/**
+ * The hand-over this document may use: written for exactly this address, less than ten seconds ago. Anything else
+ * (a reload, a typed address, Back, or a later direct visit after a cancelled or failed navigation) gets none
+ * (CODEX-3285-16).
+ */
+export function acceptHandover(raw: string | null, href: string, now: number): Handover | undefined {
+  try {
+    const value = JSON.parse(raw ?? "null");
+    if (
+      value &&
+      typeof value === "object" &&
+      value.to === href &&
+      typeof value.at === "number" &&
+      now - value.at >= 0 &&
+      now - value.at < HANDOVER_MAX_AGE
+    )
+      return value as Handover;
+  } catch {
+    /* Not a hand-over. */
+  }
+}
 
 /**
  * Decided once, at startup, before the router exists: whether the document is clean, and what the app handed over
- * from the document that loaded this one. Later calls change nothing.
+ * from the document that loaded this one. Every start reads and deletes the hand-over. Later calls change nothing.
  */
 export function startDocument(win: Window = window): boolean {
   if (clean !== undefined) return clean;
   clean = cleanAddress(addressOf(win.location));
-  let handover: Handover | undefined;
+  let raw: string | null = null;
   try {
-    handover = JSON.parse(win.sessionStorage.getItem(HANDOVER) ?? "null") ?? undefined;
+    raw = win.sessionStorage.getItem(HANDOVER);
     win.sessionStorage.removeItem(HANDOVER);
   } catch {
     /* Nothing was handed over. */
   }
-  // Only for the address it was written for: a reload, a typed address or Back is not an in-app move.
-  if (handover && handover.to === win.location.href) {
+  const handover = acceptHandover(raw, win.location.href, Date.now());
+  if (handover) {
     arrival = { focus: handover.focus, notice: handover.notice };
     if (handover.state !== undefined && !win.history.state?.usr)
       win.history.replaceState(
@@ -87,7 +111,7 @@ function loadDocument(to: string, { replace = false, state, focus = true, notice
   try {
     window.sessionStorage.setItem(
       HANDOVER,
-      JSON.stringify({ to: href, focus, notice, state } satisfies Handover),
+      JSON.stringify({ to: href, at: Date.now(), focus, notice, state } satisfies Handover),
     );
   } catch {
     /* The next document starts like a direct load. */
@@ -177,17 +201,52 @@ export function controllerKnowsKeys(
   if (!controller) return Promise.resolve(true);
   return new Promise((resolve) => {
     const channel = new MessageChannel();
-    const timer = setTimeout(() => resolve(false), timeout);
-    channel.port1.onmessage = (event) => {
+    const finish = (ok: boolean) => {
       clearTimeout(timer);
+      channel.port1.onmessage = null;
       channel.port1.close();
-      resolve(event.data === true);
+      resolve(ok);
     };
+    const timer = setTimeout(() => finish(false), timeout);
+    channel.port1.onmessage = (event) => finish(event.data === true);
     try {
       controller.postMessage({ type: "PLACE_KEYS" }, [channel.port2]);
     } catch {
-      clearTimeout(timer);
-      resolve(false);
+      finish(false);
     }
   });
+}
+
+/**
+ * Report whether the current controlling worker knows `s_<key>` addresses, now and whenever another worker takes
+ * control (CODEX-3285-17). A change of controller reports `false` at once (or `true` when no worker controls the
+ * page) and starts a new check; an answer is applied only while it is the latest check and its worker still
+ * controls the page. Returns a function that stops watching.
+ */
+export function watchController(
+  container: ServiceWorkerContainer | undefined,
+  report: (knowsKeys: boolean) => void,
+  timeout?: number,
+): () => void {
+  if (!container) {
+    report(true);
+    return () => undefined;
+  }
+  let generation = 0;
+  let live = true;
+  const check = () => {
+    const current = ++generation;
+    const controller = container.controller;
+    report(!controller);
+    if (!controller) return;
+    void controllerKnowsKeys(container, timeout).then((ok) => {
+      if (live && current === generation && container.controller === controller) report(ok);
+    });
+  };
+  check();
+  container.addEventListener("controllerchange", check);
+  return () => {
+    live = false;
+    container.removeEventListener("controllerchange", check);
+  };
 }

@@ -144,7 +144,7 @@ export default function WeatherPage({
   const linkedPollutant = linkPollutant(search.get("pollutant"));
   const { locationId, view: paramView } = useParams(),
     view = fixedView ?? paramView ?? "hourly";
-  const { state, setState, notify, contentInert, keys, addressKeys } =
+  const { state, setState, notify, contentInert, salt, addressSalt } =
     useApp();
   const go = useGo();
   const route = useLocation();
@@ -159,14 +159,14 @@ export default function WeatherPage({
     preview ??
     (catalogOnly
       ? PLACES.find((p) => p.id === locationId)
-      : resolvePlace(state, locationId, keys));
+      : resolvePlace(state, locationId, salt));
   // AD-3: the old p_… address of a saved coordinate place goes to its s_<key> address, keeping the view, pollutant
-  // and from=link (a p_… ID names its own coordinates, so a link arrival there is the same place). The keys were
-  // written and read back before this render (start or save, AD-14).
+  // and from=link (a p_… ID names its own coordinates, so a link arrival there is the same place). The place is
+  // in the stored preferences, so its derived key resolves after the load (AD-1).
   const segment =
     preview || !locationId || !isCoordinateId(locationId)
       ? locationId
-      : placeSegment(state.places, addressKeys, locationId);
+      : placeSegment(state.places, addressSalt, locationId);
   const redirectTo =
     segment !== locationId &&
     ["hourly", "daily", "overview", "air"].includes(view)
@@ -315,7 +315,7 @@ export default function WeatherPage({
     );
   const placeAddress = catalogOnly
     ? place.id
-    : placeSegment(state.places, addressKeys, place.id);
+    : placeSegment(state.places, addressSalt, place.id);
   const headerPlace = preview && data ? data.location : place;
   const locationLabel = [
     headerPlace.country === "KR" ? t("country.KR") : headerPlace.country,
