@@ -3,7 +3,7 @@
   "diagram_type": "sequence",
   "meta": {
     "title": "Web shared-location preview and save",
-    "subtitle": "A saved coordinate place opens at its coordinate-free s_<key> address (#3277)",
+    "subtitle": "A saved coordinate place opens at its coordinate-free s_<key> address, derived from a per-browser salt (#3277)",
     "locale": "en",
     "quality_profile": "showcase",
     "output": "docs/architecture/diagrams/web-deeplink.html",
@@ -14,16 +14,23 @@
     "column_fit": "spread",
     "legend": {
       "entries": {
-        "emphasis": { "label": "main request" },
-        "security": { "label": "pending marker (confirmed keys unchanged)" },
-        "dashed": { "label": "follow-up request" },
-        "return": { "label": "return" },
-        "default": { "label": "lookup" }
+        "emphasis": {
+          "label": "main request"
+        },
+        "dashed": {
+          "label": "follow-up request"
+        },
+        "return": {
+          "label": "return"
+        },
+        "default": {
+          "label": "lookup"
+        }
       }
     },
     "repository": {
       "url": "https://github.com/WizardFactory/TodayWeather",
-      "revision": "ab98485e7a0b23c1ff69b95bdba53546d0c3c06c"
+      "revision": "57d2808aae9ef442fe50f0eb336bffb714c22679"
     }
   },
   "participants": [
@@ -49,20 +56,20 @@
       "sources": [
         {
           "path": "web/src/App.tsx",
-          "line": 958,
-          "end_line": 1004,
+          "line": 908,
+          "end_line": 954,
           "label": "Coordinate landing and preview"
         },
         {
           "path": "web/src/App.tsx",
-          "line": 534,
-          "end_line": 559,
+          "line": 482,
+          "end_line": 516,
           "label": "Save and open the place"
         },
         {
           "path": "web/src/navigation.tsx",
-          "line": 85,
-          "end_line": 98,
+          "line": 109,
+          "end_line": 121,
           "label": "Document load with hand-over"
         }
       ]
@@ -71,13 +78,25 @@
       "id": "saved",
       "type": "database",
       "label": "Browser storage",
-      "sublabel": "Preferences and place keys",
+      "sublabel": "Preferences and address salt",
       "sources": [
         {
           "path": "web/src/state.ts",
-          "line": 840,
-          "end_line": 897,
-          "label": "Locked, confirmed place change"
+          "line": 687,
+          "end_line": 697,
+          "label": "Confirmed preferences write"
+        },
+        {
+          "path": "web/src/state.ts",
+          "line": 649,
+          "end_line": 682,
+          "label": "Salt, created once"
+        },
+        {
+          "path": "web/src/address-key.ts",
+          "line": 89,
+          "end_line": 99,
+          "label": "Key derived from the salt"
         }
       ]
     },
@@ -105,7 +124,7 @@
     {
       "from": 360,
       "to": 482,
-      "label": "Save in the keys lock"
+      "label": "Save"
     },
     {
       "from": 496,
@@ -170,18 +189,10 @@
       "variant": "emphasis"
     },
     {
-      "id": "mark",
-      "from": "pwa",
-      "to": "saved",
-      "y": 404,
-      "label": "Mark the save pending; keys stay",
-      "variant": "security"
-    },
-    {
       "id": "write",
       "from": "pwa",
       "to": "saved",
-      "y": 436,
+      "y": 404,
       "label": "Write preferences, read back",
       "variant": "emphasis"
     },
@@ -189,9 +200,16 @@
       "id": "confirm",
       "from": "saved",
       "to": "pwa",
-      "y": 468,
-      "label": "Keys confirmed, marker removed",
+      "y": 436,
+      "label": "Stored as written",
       "variant": "return"
+    },
+    {
+      "id": "derive",
+      "from": "pwa",
+      "to": "saved",
+      "y": 468,
+      "label": "Key = HMAC(salt, place ID)"
     },
     {
       "id": "land",
@@ -221,10 +239,10 @@
     },
     {
       "dot": "amber",
-      "title": "Save not confirmed",
+      "title": "Not saved",
       "items": [
-        "Full list or a failed write: the preview stays with the notice.",
-        "A marker left behind is undone at the next start."
+        "Full list or a preferences write that does not read back: the preview stays with the notice.",
+        "No salt (no Web Locks, unreadable storage): p_… addresses only."
       ]
     },
     {
