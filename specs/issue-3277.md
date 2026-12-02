@@ -2,7 +2,7 @@
 
 Behaviour and design contract for native ads in the WebApp (`web/`, PWA and desktop modes). Requirements: [#3277](https://github.com/WizardFactory/TodayWeather/issues/3277). Intent: [intent](../intent/issue-3277.md). Delivery: [plan](../plans/issue-3277.md). Flow: [ad delivery diagram](../docs/architecture/diagrams/web-ad-delivery.html) ([source](../docs/architecture/diagrams/web-ad-delivery.sequence.json)). Written against `master` at `b27b44dd4` on 2026-12-02. Nothing here is implemented yet.
 
-Every numbered case below is implemented by a unit or browser test that names the case ID. Browser tests use a stub ad script supplied by the test ([verification](#verification)); no test contacts the ad network.
+Every numbered case below is implemented by a unit or browser test that names the case ID, except the cases that can only be observed in production or in the runbook: CP-1, CP-2, CP-7, the publication part of CP-8 and the operator's steps of CS-8, which the release record covers. Browser tests use a stub ad script supplied by the test ([verification](#verification)); no test contacts the ad network.
 
 ## What changes and what stays
 
@@ -11,7 +11,7 @@ Every numbered case below is implemented by a unit or browser test that names th
 | No ads, no ad script, no cookies, no analytics | In-feed ads on three pages in builds that carry ad values. Google's ad script sets cookies and uses browser storage. Still no analytics SDK. |
 | [Web ad contract](../docs/architecture/web-client.md#advertising-not-yet-integrated) of #3122, not yet used | Implemented as written: one owning module, build-time values only, no runtime off switch. Its last rule changes: AdSense documents no test configuration, so captures that document ads use the capture tooling's stub ad ([verification](#verification)). |
 | CSP in one response header, `script-src 'self'` | The document's policy moves into the built `index.html`. The header passes through a bridge state and ends with the directives a document cannot set ([CSP](#content-security-policy)). |
-| Saved coordinate places open at `/weather/p_<lat>_<lon>/…` | They open at a coordinate-free address. Unsaved coordinate places and `/loc` previews keep their addresses and never share a document with the ad script ([addresses](#coordinate-free-addresses)). |
+| Saved coordinate places open at `/weather/p_<lat>_<lon>/…`; every in-app navigation stays in one document | Saved coordinate places open at a coordinate-free address. Unsaved coordinate places and `/loc` previews keep their addresses; moving between an address with coordinates and one without loads a new document, so they never share a document with the ad script ([addresses](#coordinate-free-addresses)). |
 | `/membership` says the web version is free | Unchanged. No ad-removal purchase is added (specification S13: ads shown, no purchase). |
 
 Unchanged: routes other than the coordinate place address, weather and air data, snapshots, the service worker update flow, the native apps, the Cordova clients and the backend.
@@ -36,8 +36,19 @@ Each placement has two ad units, one styled for the light theme and one for the 
 | BC-3 | Only one value, a malformed publisher ID, invalid JSON, an unknown placement key, a placement without both themes, an empty `slot` | The build fails with a message naming the value |
 | BC-4 | Valid values with `VITE_WEB_MODE=demo` | The build fails: demo builds never carry ads |
 | BC-5 | The fixture publisher ID the tests build with (`ca-pub-0000000000000000`) | The upload tool refuses the artifact; it is never a deployment candidate |
+| BC-6 | The tracked release switch `web/ads-release.json` (`{"ads": false}` or `{"ads": true}`) | `false`: the workflow passes no ad values to the candidate build, so it is ad-free. `true`: the workflow passes the repository variables, and the run fails when they are missing or invalid (BC-3 and the comparison with `release.json` below). The switch is read by the workflow, not by the client. Turning ads on or off is a reviewed change of this file. |
 
-The values are public identifiers but stay out of Git like the apps' ad unit IDs ([private inputs](../docs/operations/private-inputs.md)). They are GitHub Actions repository variables, and the Web app workflow passes them to the build only for a `push` to `master` and a manual dispatch on `master`: pull-request builds are ad-free. The fixture ads build that the browser tests use goes to its own directory and is not uploaded as `web-static-dist`. No URL parameter, `localStorage` or IndexedDB value, or other runtime setting changes BC-1 or BC-2.
+The values are public identifiers but stay out of Git like the apps' ad unit IDs ([private inputs](../docs/operations/private-inputs.md)). They are GitHub Actions repository variables. No URL parameter, `localStorage` or IndexedDB value, or other runtime setting changes BC-1 or BC-2.
+
+The Web app workflow makes up to three builds, each in its own directory:
+
+| Build | Directory | Inputs | Used for |
+| --- | --- | --- | --- |
+| Candidate | `web/dist` | On a `push` to `master`: the switch (BC-6) and, when it is `true`, the repository variables. On a pull request or a manual run: no ad values, whatever the switch says. | Uploaded as `web-static-dist`. Only the `master` push artifact is a deployment candidate, as today. |
+| Ad-free test build | `web/dist` when the candidate is ad-free; otherwise `web/dist-adfree`, built without ad values | — | The ad-free browser suite |
+| Fixture ads build | `web/dist-ads-fixture` | The fixture values of BC-5 | The ads browser suite with the stub; never uploaded as `web-static-dist` |
+
+On a `master` push the workflow fails when the candidate's `release.json` `ads` differs from the switch. When the candidate has ads, the policy cases (CS-4) and one weather slot case also run against `web/dist` itself with the stub, so the bundle that can be deployed is the one that was checked.
 
 ## Placements and eligibility
 
@@ -51,14 +62,16 @@ A slot exists only on an allowed address, while its page shows its own weather c
 | `/air/<place>` | Same | None, or `pollutant=<code>` with a pollutant code the page knows |
 | `/locations` | — | None |
 
-The address is checked when the ad script is about to be added and again, synchronously, immediately before each request.
+The address is checked when a slot is about to add the ad script and again, synchronously, immediately before each request.
+
+**Addresses that may add the ad script.** The allowed slot addresses above, when a slot is eligible there; and `/settings` and its sub-paths without a query or fragment, only by the reader's press on "Ad privacy choices" (CP-3), which makes no slot request. No other address adds the script.
 
 | ID | Page and state | Slot |
 | --- | --- | --- |
 | EL-1 | Allowed weather address with weather rendered, from the network or a stored snapshot | `weather`: directly after the air summary panel, before the grid of detail tiles. One slot for the three views. |
 | EL-2 | Allowed air address with the air detail panel rendered, also when only its hourly chart is empty | `air`: after the hourly pollutant panel |
 | EL-3 | `/locations` with at least one saved place and an empty search field | `places`: below the last saved place. Of the three placements this page is the closest to a navigation screen, which Google's policies exclude; it is the first to drop if the site review or a policy notice objects. |
-| EL-4 | Any address outside the allowed table: coordinates in the path or query (plain or percent-encoded), an unexpected query parameter or fragment, a link arrival (`from=link`) | None, and the ad script is not added |
+| EL-4 | Any address outside the allowed table: coordinates in the path or query (plain or percent-encoded), an unexpected query parameter or fragment, a link arrival (`from=link`) | None, and no slot adds the ad script |
 | EL-5 | Shared-link previews `/place/<id>` and `/loc` | None |
 | EL-6 | `/`, `/start` (place search and recommended cities), `/nation/*`, `/warnings`, `/settings/*`, `/notifications/*`, `/help`, `/membership`, unknown routes | None |
 | EL-7 | Loading, error and empty states of EL-1 to EL-3 ("select a place", no air data at all); `/locations` while the search field has text | None |
@@ -71,25 +84,25 @@ Nationwide views, warnings and previews carry no ad in this change: warnings are
 
 The ad request sends the page address to Google ([PII in URLs](https://support.google.com/adsense/answer/6156630)). Current-location and address-search places have the ID `p_<lat>_<lon>` (three decimals, about 100 m), which is in the address today. Google requires opt-in consent before a publisher discloses information that can infer a user's precise location ([Publisher Policies](https://support.google.com/adsense/answer/10502938)). AK decided on 2026-12-02 that coordinate-free addresses are part of this issue.
 
-Two rules follow. A **saved** coordinate place gets a coordinate-free address, so its pages can carry ads. An **unsaved** coordinate place (an unsaved `p_…` address, a `/loc?lat=…&lon=…` preview) keeps today's address, carries no ad, and never shares a document with the ad script.
+Three rules follow. A **saved** coordinate place gets a coordinate-free address, so its pages can carry ads. An **unsaved** coordinate place (an unsaved `p_…` address, a `/loc?lat=…&lon=…` preview) keeps today's address and carries no ad. And a **document boundary** separates the two kinds of address: an address has coordinates when its path has a `p_<lat>_<lon>` segment or its query has `lat` or `lon`; every move between an address with coordinates and one without loads a new document. A document therefore shows either only addresses with coordinates or none, its history never mixes them, and the ad script, which only a coordinate-free address can add, never runs in a document that shows coordinates.
 
 | ID | Case | Result |
 | --- | --- | --- |
 | AD-1 | A coordinate place is saved (current-location entry or address-search favorite) | It has a local key: random, at least 8 characters of `a-z0-9`, unique among the keys, unrelated to the coordinates. Its address segment is `s_<key>`. Keys live in their own `localStorage` record (`tw.web.v1.place-keys`: place ID to key, and the current-location entry's key under a fixed name), separate from the preferences. |
-| AD-2 | The app navigates to a saved coordinate place (list, start route, current-location fix, view tabs, air link, notifications link, saving a preview) | The address uses `s_<key>`; the view, `pollutant` and `from=link` parts are kept as today |
-| AD-3 | A saved coordinate place is opened by its old address `/weather/p_…/…` or `/air/p_…`, or a `/loc` link lands on it | The address is replaced by the `s_<key>` address, keeping the view, `pollutant` and `from=link`; the page shows the same place. A link arrival stays a link arrival (no ad, EL-4). |
+| AD-2 | The app navigates to a saved coordinate place (list, start route, current-location fix, view tabs, air link, notifications link) | The address uses `s_<key>`; the view, `pollutant` and `from=link` parts are kept as today |
+| AD-3 | A saved coordinate place is opened by its old address `/weather/p_…/…` or `/air/p_…`, a `/loc` link lands on it, or a preview is saved | The app goes to the `s_<key>` address by replacing the document (AD-9), keeping the view, `pollutant` and `from=link`; the page shows the same place, and the stored state is written before the document is replaced. A link arrival stays a link arrival (no ad, EL-4). What the router state carries today for such a landing (saved or catalog place) is derived from the address after the load. |
 | AD-4 | A `p_…` address of a place that is not saved, or a `/loc?lat=…&lon=…` preview | Today's address and behaviour; no ad (EL-4, EL-5) |
-| AD-5 | Preferences saved before this change | Each saved coordinate place receives a key at the first start. The preferences record, place IDs, favorites, their order, the current-location entry and snapshots (keyed by place ID) are unchanged. |
+| AD-5 | Preferences saved before this change | Each saved coordinate place receives a key at the first start, before the first route renders. The preferences record, place IDs, favorites, their order, the current-location entry and snapshots (keyed by place ID) are unchanged. |
 | AD-6 | A new current-location fix replaces the current-location entry | The entry keeps its key, so the address does not change with the position |
 | AD-7 | "Open in the app" links, shared links and the backup file | They are built from the stored place (coordinates or public ID), as today. A key appears only in the page address: it is not in a shared link and not in the backup file. An imported coordinate place receives a new key. |
-| AD-8 | An `s_<key>` address whose key this browser does not know (another browser, cleared storage, a deleted place) | Today's unknown-place state ("select a place"), no ad |
-| AD-9 | The app is about to show an address with coordinates (AD-4) in a document where the ad script has been added: a place shown without saving at the 30-place limit, Back or Forward to an earlier preview | The app loads that address as a new document, so the ad script is gone before the page renders. An address with coordinates never adds the script (EL-4). |
+| AD-8 | An `s_<key>` address whose key this browser does not know (another browser, cleared storage, a place deleted here or in another tab) | Today's unknown-place state ("select a place"), no ad |
+| AD-9 | Any move between an address with coordinates and one without: a link or button, a redirect (AD-3), a place shown without saving at the 30-place limit, leaving a preview for another page | A document load (`location.assign`, or `location.replace` for a redirect), not an in-document route change. Back and Forward across the boundary are then ordinary document history, handled by the browser. Moves between two addresses of the same kind stay in the document, as today. |
 | AD-10 | A build from before this change runs on the same browser (rollback) | It ignores the keys record and never rewrites it. It opens `p_…` addresses as before and shows the unknown-place state for `s_…` addresses. After the newer build returns, the same keys and addresses resolve, and the selected place and snapshots are intact. |
 | AD-11 | A place is deleted, or the browser data is cleared from Settings | Its key is removed; clearing removes the whole record |
+| AD-12 | Two tabs issue a key for the same place at the same time (first start after the update, or a place saved in both) | One key results. A tab issues a key inside a cross-tab lock (Web Locks, name `tw.web.v1.place-keys`): it reads the record again inside the lock, uses a key that is already there, and writes only when there is none. A tab shows an `s_<key>` address only after that. A `storage` event for the record makes the other tabs read it again. A browser without Web Locks issues no key in that session: the place keeps its `p_…` address and carries no ad. |
+| AD-13 | A weather, air or saved-places address arrives with a query parameter the route does not know, or with a fragment (a pasted or hand-edited link) | Before the first render the app replaces the history entry with the canonical address: known parameters only (`pollutant`, `from`), no fragment. The page then follows the rules above. Nothing the app does not understand stays in the document's history. |
 
 Catalog places keep their addresses (`/weather/seoul/hourly`). The address of a saved coordinate place can no longer be pasted into another browser (AD-8); sharing goes through the share action, as today. `specs/deeplink.md` and the deep-link browser tests that expect a `p_…` address after saving change with WA-3.
-
-Known limit: on Back or Forward the browser changes the address before any script runs, so for the moment before AD-9's reload a loaded ad script could read a coordinate address. The production check looks for any ad-network request in that case ([verification](#verification)).
 
 ## Requests
 
@@ -97,14 +110,14 @@ A **visit** is the time the app stays on one page: the placement and its place (
 
 | ID | Case | Result |
 | --- | --- | --- |
-| RQ-1 | First eligible slot of the document | The ad script (`https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=<publisher>`, `async`) is added once, after the page's weather content has rendered. It is never added on an address or page outside EL-1 to EL-3. |
+| RQ-1 | First eligible slot of the document | The ad script (`https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=<publisher>`, `async`) is added once per document, after the page's weather content has rendered. No slot adds it on an address or page outside EL-1 to EL-3. The only other way it is added is the reader's press in Settings (CP-3), which creates no slot and no request. |
 | RQ-2 | The slot is more than one viewport height away from the visible area | No request yet |
 | RQ-3 | The slot comes within one viewport height of the visible area, the script is ready, the visit is still the current one and the address is allowed at that moment | One request (`adsbygoogle.push`) for its `ins`: at most one per visit, also when React runs the effect twice (`StrictMode`) |
 | RQ-4 | Timer, weather refetch, window focus or visibility change, theme, language or text-size change, window resize or rotation, menu open or close, a switch between hourly, daily and overview, a pollutant or station change on the air page, scrolling the slot out of view and back | No new request; the slot and its ad stay |
 | RQ-5 | The user navigates to another page or another place, including Back and Forward to it | The old slot is removed with its page and a new visit starts; its slot follows RQ-2 and RQ-3 |
 | RQ-6 | The theme when the slot is created | Selects the light or dark unit. A later theme change keeps the unit (RQ-4). |
 | RQ-7 | The ad script fails to load (blocked, offline, error) | No slot content, no message, no retry on a timer. The next visit may try again. |
-| RQ-8 | The request address | Every request is made from an allowed address (EL-4, AD-3, AD-9) |
+| RQ-8 | The request address | Every request is made from an allowed address (EL-4); the document that makes it has never shown an address with coordinates (AD-9) |
 | RQ-9 | After the request, the slot's content condition ends within the visit: search text on `/locations`, an error or empty state replacing the page content | The slot and its ad are removed and not created again in this visit, also when the content returns |
 | RQ-10 | Before the first request of a visit the page becomes eligible: the content renders, the connection returns, the search field is cleared | The slot is created then and follows RQ-2 and RQ-3 |
 | RQ-11 | The user leaves for another page while the ad script is still loading | The script's arrival makes no request for the visit that ended; the new page decides for itself |
@@ -138,7 +151,7 @@ The policy for the document is delivered by a `<meta http-equiv="Content-Securit
 | Header state | `Content-Security-Policy` response header | Serves |
 | --- | --- | --- |
 | Original | Today's policy (`script-src 'self'`, …) | Artifacts without a document policy |
-| Bridge | Today's policy with the bootstrap hash added: `script-src 'self' 'sha256-<bootstrap>'` | Artifacts without a document policy and ad-free artifacts with one. Scripts stay restricted for both. An ads artifact runs, but its ad script is blocked. |
+| Bridge | Today's policy with the bootstrap hash added: `script-src 'self' 'sha256-<bootstrap>'` (two hashes while a release changes the bootstrap) | Artifacts without a document policy and ad-free artifacts with one. Scripts stay restricted for both. An ads artifact runs, but its ad script is blocked. |
 | Reduced | `worker-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'` | Artifacts with a document policy, ad-free or ads. An artifact without one would run without a script policy and is refused. |
 
 The other response headers (`X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, HSTS, `nosniff`) do not change. The ads build follows Google's example for `script-src` (`'unsafe-inline'`, `https:` and, in the ad-free policy, `'self'` are fallbacks that browsers with `'strict-dynamic'` ignore) and leaves images, frames, connections and inline styles open to HTTPS, as the example does. The ad-free build keeps today's limits; only the way scripts are admitted changes. The bootstrap text does not contain the entry file's name, so its hash changes only when the bootstrap source changes.
@@ -146,13 +159,13 @@ The other response headers (`X-Frame-Options`, `Referrer-Policy`, `Permissions-P
 | ID | Case | Result |
 | --- | --- | --- |
 | CS-1 | Built `index.html` | Its first element after `<meta charset>` is the policy; it has exactly one inline script, the bootstrap, and no other `script` element. The policy's hash equals the SHA-256 of the bootstrap text. |
-| CS-2 | Bootstrap | Applies the saved appearance before first paint (what `/theme.js` does today), then adds the entry module named in the document. It contains no ad code. |
+| CS-2 | Bootstrap | Applies the saved appearance before first paint (what `/theme.js` does today, built from the same source), then adds the entry module named in the document. It contains no ad code. `/theme.js` stays a served file and the route function keeps allowing it while an artifact from before this change is a rollback target; removing it is a later, separate change. |
 | CS-3 | Ad-free build under its policy | The browser suite passes with no CSP violation. A parser-inserted script, an inline script without the hash, and a frame, image or connection to another origin are blocked. |
 | CS-4 | Ads build under its policy with the reduced header, with the stub ad script | The stub loads, adds a second script from another origin, a frame, an inline style, an image and a connection, with no CSP violation |
 | CS-5 | Chromium, WebKit and Firefox | CS-3 (WA-2) and CS-4 (WA-4) hold in each, including a lazily loaded language chunk and the service worker registration |
 | CS-6 | Compatibility check of an artifact against the live header, run by the upload preflight before any write | Allowed pairs only: no document policy with Original or Bridge; ad-free document policy with Bridge (its hash must be in the header) or Reduced; ads document policy with Reduced. Every other pair is refused with the reason. |
 | CS-7 | Backup of the current deployment before an upload (`scripts/web-release-snapshot.mjs`), on the manual path and in the guarded release workflow | Checks the hosting only (alias, origin, access control, HTTPS, route function, error mappings). It makes no claim about a candidate, and accepts each header state, so a deployment of either artifact form can be backed up and restored. |
-| CS-8 | Header change (runbook step) | Before Original to Bridge: nothing to check. Before Bridge to Reduced: the live `index.html` carries a document policy. Before Reduced to Bridge: the live bootstrap hash is in the new header. Before Bridge to Original: the live `index.html` has no document policy. After each change the operator waits until the distribution reports deployed and runs the live smoke. |
+| CS-8 | Header change (runbook step) | Before Original to Bridge: nothing to check. Before Bridge to Reduced: the live `index.html` carries a document policy. Before Reduced to Bridge: the live `index.html` is ad-free with a document policy and its bootstrap hash is in the new header. Before Bridge to Original: the live `index.html` has no document policy. After each change the operator waits until the distribution reports deployed and runs the live smoke; each state reached this way is an allowed pair of CS-6. |
 | CS-9 | Live smoke | Reads the header from the response and the document policy from the HTML. Passes for the allowed pairs of CS-6. Fails when the header lacks `frame-ancestors 'none'`, when a document policy's hash does not match its bootstrap, when the entry module the document names does not return 200, or when an ad-free policy's `connect-src` lacks the API origin. With no document policy it applies today's header checks. Reports `ads` from `release.json` (absent counts as `false`). |
 | CS-10 | Online navigation with a service worker | The worker asks the network first, so a navigation gets the current HTML with the current header and its own document policy, before the user accepts an update |
 | CS-11 | Offline navigation | The worker answers with the cached `index.html` and the header stored with it; the pair was allowed when it was cached, and stays self-consistent whatever the live header is now |
@@ -163,7 +176,14 @@ Rollout:
 2. Upload the first artifact with a document policy (ad-free).
 3. Bridge to Reduced, only when the first ads release is prepared. From then on a rollback target must carry a document policy.
 
-Rollback to an artifact from before this change: Reduced to Bridge (if reduced), upload the old artifact, then Bridge to Original. Scripts stay restricted at every step.
+Rollback to an artifact from before this change, from wherever the rollout stands. Each step leaves an allowed pair, so the live smoke passes after each:
+
+1. If the live artifact has ads: upload an ad-free artifact with a document policy (header still Reduced).
+2. If the header is Reduced: Reduced to Bridge, with the live bootstrap hash.
+3. Upload the old artifact. It still finds `/theme.js` (CS-2).
+4. Bridge to Original.
+
+A unit test walks both sequences, rollout and rollback from an ads release, through the compatibility pairs. A browser test serves a frozen copy of the shell from before this change (its `index.html`, `/theme.js`, service worker and precache list) behind the bridge header and checks the appearance script, a new service worker installation and an offline start.
 
 Evidence (Chromium 153, 2026-12-02, local stand-in pages): the hash form ran the bootstrap, a module with a static and a dynamic import and the service worker registration, and admitted a second-origin script added by trusted code; a parser-inserted `script src` was blocked, so the tag Vite emits today cannot stay. The same policy delivered by `meta` behaved identically. Under the bridge header the ad-free document ran with third-party scripts blocked, and a document without a policy ran as today. A document with a policy fails under today's header, so the header changes first. WebKit, Firefox and the real ad script are unverified until CS-5 and the production check.
 
@@ -171,15 +191,16 @@ Evidence (Chromium 153, 2026-12-02, local stand-in pages): the hash form ran the
 
 | ID | Case | Result |
 | --- | --- | --- |
-| CP-1 | Visitor from the EEA, the UK or Switzerland, ads build | Google's Privacy & messaging consent message (a Google-certified CMP) appears when the ad script loads. It is configured in the AdSense console and served by the ad script; the WebApp ships no consent UI of its own and does not hold requests itself. |
+| CP-1 | Visitor from the EEA, the UK or Switzerland, ads build | Google's Privacy & messaging consent message (a Google-certified CMP) appears when the ad script loads. It is configured in the AdSense console and served by the ad script; the WebApp ships no consent UI of its own. No ad request leaves the browser before the visitor answers. |
 | CP-2 | Visitor from a US state with an applicable law | Google's US states message, configured the same way |
-| CP-3 | Settings, ads build | The row "Ad privacy choices" (in the UI language) is always present. Pressing it loads the ad script if this document has not loaded it, then opens Google's message when Google reports a choice that can be reopened; otherwise it says that no choice applies in this region. The row works without any ad having been shown. |
-| CP-4 | Help "Location and privacy" and Settings privacy text, seven languages | State that pages that can show ads load Google's ad script, also when no ad appears; that Google and its partners use cookies to show and measure ads; and how to opt out (Google Ads Settings). They link to the privacy policy in the UI language when that page is published (Korean, English, Japanese today), otherwise to the English page. |
+| CP-3 | Settings, ads build | The row "Ad privacy choices" (in the UI language) is always present. Pressing it on `/settings` or a sub-path without a query or fragment loads the ad script if this document has not loaded it, and then: opens Google's message when Google reports a choice that can be reopened; says that no choice applies in this region when Google reports none; says that the choices could not be loaded, with a retry, when the script fails to load or does not answer within 10 seconds. On any other Settings address the row asks to reopen Settings and adds no script. The press creates no slot and no ad request. |
+| CP-4 | Help "Location and privacy" and Settings privacy text, seven languages | State that pages that can show ads, and the "Ad privacy choices" row, load Google's ad script, also when no ad appears; that Google and its partners use cookies to show and measure ads; and how to opt out (Google Ads Settings). They link to the privacy policy in the UI language when that page is published (Korean, English, Japanese today), otherwise to the English page. |
 | CP-5 | Privacy policy pages on `todayweather.ai/mobile/` (`client/fastlane/privacy/`: Korean, English, Japanese) | Gain a WebApp section, which they lack today: the disclosure AdSense requires ([required content](https://support.google.com/adsense/answer/1348695)), and the tool, its operator, the items, the purpose and the opt-out, as the Korean privacy-policy guideline recommends. The German, French, Portuguese and Spanish pages belong to the landing plan (LP-05), not to this issue. |
 | CP-6 | Ad-free build | No consent message, no ad cookies, no Settings row; the texts of CP-4 describe ads conditionally ("pages that can show ads") |
-| CP-7 | Production, after the messages are published (O2) | Checked once with Google's own message preview or test method: the European message appears on a weather page before an ad is shown; after "do not consent" the page works and the Settings row reopens the message; after consent an ad can fill. The same for the US states message's opt-out link. |
+| CP-7 | Production, after the messages are published (O2), with Google's own message preview or test method and the browser's network log | Before the answer: the European message is shown and no ad request has been sent. After "do not consent": the page works, and every ad request is of Google's limited or non-personalized kind. After consent: an ad can fill. After withdrawing through the Settings row: the next page's requests are again of the limited or non-personalized kind. The US states message's opt-out is checked the same way. |
+| CP-8 | Before the first ads artifact is uploaded | AK has approved the wording, the three policy pages are published, and their public addresses return the WebApp section. In each of the seven UI languages the in-app policy link opens a published page: its own language for Korean, English and Japanese, the English page for the others. |
 
-Whether Google's script itself holds ad requests until the visitor answers is confirmed against Google's Privacy & messaging reference in WA-6. If it does not, the loader holds them with `adsbygoogle.pauseAdRequests` ([ad request pausing](https://support.google.com/adsense/answer/7670312)) until Google reports the answer.
+Who holds the request until the answer is confirmed against Google's Privacy & messaging reference at the start of WA-6, together with the marks that identify a limited or non-personalized request in the network log. If Google's script holds requests itself, CP-1 is Google's behaviour and CP-7 is its check. If it does not, the loader holds them with `adsbygoogle.pauseAdRequests` ([ad request pausing](https://support.google.com/adsense/answer/7670312)) until Google reports the answer, and the stub tests of WA-6 cover the hold as well.
 
 The WebApp is not directed at children under 14. It adds no analytics; AdSense's own reports are the measurement.
 
@@ -191,7 +212,7 @@ The file was published on 2026-12-02 for the ownership check of the AdSense appl
 
 ## Turning ads off
 
-AdSense has no remote switch for manual ad units. Ads are turned off by releasing an ad-free build (BC-1): the ad variables are removed and the Web app workflow is run on `master`, or an earlier ad-free artifact is uploaded. Online navigations get the new HTML at once, because the service worker asks the network first; a page that is already open keeps its running code and its ads until it is reloaded, and an offline start uses the cached shell. The runbook records this limit; no remote configuration SDK is added for it.
+AdSense has no remote switch for manual ad units. Ads are turned off by releasing an ad-free build: a reviewed change sets the release switch to `false` (BC-6) and its `master` push produces the candidate, or an earlier ad-free artifact with a document policy is uploaded. Online navigations get the new HTML at once, because the service worker asks the network first; a page that is already open keeps its running code and its ads until it is reloaded, and an offline start uses the cached shell. The runbook records this limit; no remote configuration SDK is added for it.
 
 ## Design
 
@@ -202,10 +223,10 @@ One module, `web/src/ads/`, owns everything in this spec except the address chan
 | `config.ts` | `readAdSettings(env)`: validation of BC-1 to BC-4, shared by `vite.config.ts` (build failure, `release.json`) and the client | Build, module |
 | `eligibility.ts` | `adPlacement(address, pageState)`: a pure function over the decoded path, query and fragment for the allowed-address table and EL-1 to EL-9. `pageState` says which content is rendered, whether a search is active and whether the browser is online. | `AdSlot`, `loader.ts` |
 | `visit.ts` | The current visit and its state (`idle`, `requested`, `closed`): one request per visit, RQ-5, RQ-9 to RQ-11. Fed by one hook in the route shell on every route change. | `AdSlot`, route shell |
-| `loader.ts` | The single script load (RQ-1, RQ-7), the reload rule's "script added" flag (AD-9), and the privacy-choice action (CP-3) | `AdSlot`, Settings, route shell |
+| `loader.ts` | The single script load (RQ-1, RQ-7) and the privacy-choice action with its three outcomes (CP-3) | `AdSlot`, Settings |
 | `AdSlot.tsx` | `<AdSlot placement="weather" \| "air" \| "places" ready={…} />`: the container, the `ins`, the viewport observer, the address re-check and the push, the fill state (RQ-2, RQ-3, RQ-6, LY-1 to LY-5) | `Weather.tsx`, `App.tsx` (saved places) |
 
-`web/src/state.ts` owns the keys record and its migration (AD-1, AD-5, AD-6, AD-11); the route helpers and `resolvePlace` own AD-2 to AD-4 and AD-8; the route shell owns AD-9; `web/src/deeplink.ts` owns AD-7. `web/vite.config.ts` owns the bootstrap and the document policy (CS-1, CS-2); `infra/web/static/stack.json` holds the header policy of the template, which the local preview reads. The upload preflight reads the live CloudFront policy and the live smoke reads the live response, so CS-6 and CS-9 are written against live state.
+`web/src/state.ts` owns the keys record, its issuance under the lock and its migration (AD-1, AD-5, AD-6, AD-11, AD-12); the route helpers and `resolvePlace` own AD-2 to AD-4 and AD-8; one navigation helper in the route shell owns the document boundary (AD-9) and the canonical address at entry (AD-13), and every link and programmatic navigation goes through it; `web/src/deeplink.ts` owns AD-7. `web/vite.config.ts` owns the bootstrap and the document policy (CS-1, CS-2); `infra/web/static/stack.json` holds the header policy of the template, which the local preview reads. The upload preflight reads the live CloudFront policy and the live smoke reads the live response, so CS-6 and CS-9 are written against live state.
 
 Alternatives not taken:
 
@@ -219,7 +240,9 @@ Alternatives not taken:
 | Policy hash in the response header for good | Every bootstrap change would need a header change in step with the upload; the bridge state does this once, for the transition |
 | Reducing the header before the first new artifact | Today's artifact, and a rollback to it, would run without a script policy |
 | Keys stored inside the preferences record | A build from before this change rewrites the preferences with the fields it knows and would drop them |
-| Session keys for unsaved coordinate places and `/loc` previews | Would change the deep-link contract for pages that carry no ad; the reload rule (AD-9) keeps them apart from the ad script instead |
+| Session keys for unsaved coordinate places and `/loc` previews | Would change the deep-link contract for pages that carry no ad; the document boundary (AD-9) keeps them apart from the ad script instead |
+| Reloading only when the ad script is already in the document | On Back or Forward the browser changes the address before any script runs, so a loaded ad script could read coordinates for a moment; the boundary in both directions leaves no such moment |
+| Implicit ads builds once the variables exist | An unrelated web change merged later would become an ads candidate unnoticed; the tracked switch makes it a reviewed decision (BC-6) |
 | Ads only on catalog places, keeping `p_` addresses | Current-location and address-search places would never show an ad |
 | Ad page in a same-origin frame with a clean address | The request would name a page without content, which Google's policies treat as an inaccurate URL and an ad on a screen without content |
 | Keeping a removed ad element and re-attaching it | Moving the ad's frame reloads it, which is a refresh without navigation |
@@ -227,24 +250,25 @@ Alternatives not taken:
 
 ## Verification
 
-- **Stub ad script.** Browser tests route the ad script URL to a test double. It records the page address when it is loaded and at each `push`, with the `ins` attributes, and sets `data-ad-status` to `filled` (with a fixed-height child) or `unfilled`, answers after a delay, or fails to load, as the test chooses. It also adds the second-origin script, frame, style, image and connection of CS-4, and can report a privacy choice that can be reopened, or none (CP-3). The stub lives in the test tree; the shipped client has no test mode.
-- **Unit tests.** `config.ts` (BC), `eligibility.ts` (allowed-address table, EL, including percent-encoded coordinates, unexpected query parameters and fragments), `visit.ts` (RQ-5, RQ-9 to RQ-11), place keys (AD-1, AD-5, AD-6, AD-11; AD-10 with the preferences rewritten the way the previous build rewrites them), the bootstrap hash (CS-1), the compatibility pairs (CS-6, CS-9).
-- **Browser tests** (`web/e2e/`, ad-free build and fixture ads build):
-  - EL and LY per placement.
-  - RQ: one request per visit; no request after each event of RQ-4; search and clear on `/locations` (RQ-9); an error or empty state during a refetch (RQ-9); offline then online before the first request (RQ-10); Back and Forward among the views of one place (no request) and to another page (new request); leaving while the delayed stub is loading (RQ-11).
-  - AD: saving a preview, old `p_…` address of a saved place, unknown key, the reload of AD-9 with the script added, the backup file without keys, the changed address assertions of the deep-link tests.
-  - CS-3 and CS-4 in Chromium, WebKit and Firefox; CP-3 with and without a choice, and from Settings without an earlier ad page.
-- **Layout check** (`scripts/web-layout-check.mjs`): gains the ads build, the stub, a saved-places fixture and a scroll to each slot. It first asserts that the slot is filled, then measures that content above the slot did not move, that an unfilled slot has no height or margin, and that the text-size and theme settings leave the ad's own box unchanged (LY-8). A browser that cannot start fails the run when the check is run for a release.
-- **CI.** Pull-request and `master` runs execute the unit tests, both builds and the browser tests in Chromium, and the policy cases (CS-3, CS-4) also in WebKit and Firefox. The `master` push run is the one that produces a deployment candidate, so the candidate's commit has passed these checks. The layout check runs before the pull requests that change layout and before the ads release, as the [test guide](../docs/webapp/testing.md) prescribes.
+- **Stub ad script.** Browser tests route the ad script URL to a test double. It records the page address when it is loaded and at each `push`, with the `ins` attributes, and sets `data-ad-status` to `filled` (with a fixed-height child) or `unfilled`, answers after a delay, or fails to load, as the test chooses. It also adds the second-origin script, frame, style, image and connection of CS-4, and can report a privacy choice that can be reopened, none, or no answer (CP-3). The stub lives in the test tree; the shipped client has no test mode.
+- **Unit tests.** `config.ts` (BC), `eligibility.ts` (allowed-address table, EL, including percent-encoded coordinates, unexpected query parameters and fragments), `visit.ts` (RQ-5, RQ-9 to RQ-11), place keys (AD-1, AD-5, AD-6, AD-11; AD-10 with the preferences rewritten the way the previous build rewrites them), the address-kind rule of the boundary (AD-9), the bootstrap hash (CS-1), the compatibility pairs and the rollout and rollback sequences (CS-6, CS-8, CS-9).
+- **Browser tests** (`web/e2e/`), by the task that adds them:
+  - WA-2, ad-free build: CS-3 in Chromium, WebKit and Firefox; the frozen pre-change shell behind the bridge header.
+  - WA-3, ad-free build: AD-2 to AD-4, AD-8, AD-13; each crossing of AD-9 is a document load and each same-kind move is not, including Back and Forward; two tabs for AD-12 (simultaneous first start, and a place deleted in one tab while the other shows its address); the backup file without keys; the changed address assertions of the deep-link tests.
+  - WA-4, fixture ads build, weather slot: EL-1, EL-4 to EL-9; one request per visit; no request after each event of RQ-4 that the weather page has; an error or empty state during a refetch (RQ-9); offline then online before the first request (RQ-10); Back and Forward among the views of one place (no request) and to another page (new request); leaving while the delayed stub is loading (RQ-11); a saved coordinate place at its `s_<key>` address shows the slot, and no stub load or push is recorded in a document that shows an address with coordinates (RQ-8); CS-4 in the three browsers; LY-1 to LY-6.
+  - WA-5: EL-2, EL-3, EL-7; pollutant and station changes (RQ-4); search and clear on `/locations` (RQ-9); the theme units (RQ-6); LY-7.
+  - WA-6: CP-3 with a choice, with none, with a failed load, from Settings as the first page, and on a Settings address with a query; CP-4's links in the seven languages; CP-6.
+- **Layout check** (`scripts/web-layout-check.mjs`): gains the fixture ads build, the stub, a saved-places fixture and a scroll to each slot. It first asserts that the slot is filled, then measures that content above the slot did not move, that an unfilled slot has no height or margin, and that the text-size and theme settings leave the ad's own box unchanged (LY-8). A browser that cannot start fails the run when the check is run for a release.
+- **CI.** Pull-request and `master` runs of the Web app workflow execute the unit tests, the builds of the table under [build configuration](#build-configuration) and the browser tests in Chromium, and the policy cases (CS-3, CS-4) also in WebKit and Firefox. Only a `master` push produces a deployment candidate, so the candidate's commit has passed these checks, and an ads candidate has passed the candidate checks on its own bundle. The layout check runs before the pull requests that change layout and before the ads release, as the [test guide](../docs/webapp/testing.md) prescribes.
 - **Live smoke.** Blocks the ad hosts, so scheduled runs make no ad request; checks CS-9.
-- **Production check (C7).** View only, never a click: each placement filled in light and dark themes; no CSP violation in the console; the browser's network log shows ad requests only from allowed addresses, and none while opening a `/loc` preview, an unsaved `p_…` address, or going Back to one after an ad page; CP-7; impressions per unit in the AdSense report.
+- **Production check (C7).** View only, never a click: each placement filled in light and dark themes; no CSP violation in the console; the browser's network log shows ad requests only from allowed addresses, and no request to the ad network while a `/loc` preview or an unsaved `p_…` address is open, also after arriving there from an ad page and going Back to it; CP-7; impressions per unit in the AdSense report.
 - **Captures.** Manual and store captures use an ad-free build. Captures that document ads use the stub with a labelled sample creative.
 
 ## Assumptions and open points
 
 - The in-feed code the console generates carries `data-ad-format="fluid"`, a slot ID and a layout key. The layout key appears in no official page fetched on 2026-12-02; if the generated code differs, the unit shape of `VITE_ADSENSE_UNITS` follows the generated code.
 - Google's script exposes whether a privacy choice can be reopened (CP-3), and Google documents a way to preview or test a message (CP-7); both are confirmed against Google's Privacy & messaging reference when WA-6 is built.
-- Whether a loaded ad script sends anything on an in-app route change without a slot is unknown; the production check observes it (AD-9's known limit). If it does, unsaved coordinate places also need coordinate-free addresses.
+- The Web Locks API is available in the browsers the WebApp supports; a browser without it keeps `p_…` addresses and shows no ad on coordinate places (AD-12).
 - Whether Google's review accepts a client-rendered weather tool is unknown until it answers; whether its crawler runs JavaScript is undocumented.
 - Google publishes nothing on ads in an installed PWA window; it is treated as a browser page. AdSense inside an app's WebView has its own rules ([AdSense program policies](https://support.google.com/adsense/answer/48182)); this change embeds the WebApp in no app.
 - The existing `Referrer-Policy: no-referrer` stays. If fill is unusually low in the production check, it is the first setting to revisit.
