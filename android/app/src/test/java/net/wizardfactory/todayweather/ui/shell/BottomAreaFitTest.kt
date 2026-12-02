@@ -193,7 +193,12 @@ class BottomAreaFitTest {
         val walk = hourly(BottomAreaWalk.Case.LOADED)
         assertEquals("the banner's strip", strip, walk.stripShown())
         val compose = (rule.activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as ViewGroup).getChildAt(0)
-        org.robolectric.Shadows.shadowOf(rule.activity.getSystemService(android.view.accessibility.AccessibilityManager::class.java)).setEnabled(true)
+        // A screen reader: touch exploration on, so each page's viewport ends at the stack's top (design D).
+        org.robolectric.Shadows.shadowOf(rule.activity.getSystemService(android.view.accessibility.AccessibilityManager::class.java)).apply {
+            setEnabled(true)
+            setTouchExplorationEnabled(true)
+        }
+        rule.waitForIdle()
         val problems = mutableListOf<String>()
         val pages = mapOf(Tab.HOURLY to ForecastTags.PAGE, Tab.DAILY to ForecastTags.PAGE, Tab.AIR to "air-page", Tab.LOCATIONS to "places-page")
         for (tab in tabs) {
@@ -204,12 +209,12 @@ class BottomAreaFitTest {
             rule.waitForIdle()
             val inPage = androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.hasTestTag(page))
             val top = walk.stackTopPx()
-            val screen = rule.onRoot().fetchSemanticsNode().size.height
             val pageTop = rule.onNodeWithTag(page).fetchSemanticsNode().positionInRoot.y
             val reachable = (SemanticsMatcher.keyIsDefined(SemanticsProperties.Text) or SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick)) and inPage
             // Short enough to fit above the stack.
             fun nodes(matcher: SemanticsMatcher) = rule.onAllNodes(matcher).fetchSemanticsNodes().filter { it.size.height < top - pageTop }
-            fun under(node: androidx.compose.ui.semantics.SemanticsNode) = node.positionInRoot.y < screen && node.fullBottom() > top + 1f
+            // Partly shown: with the viewport ending at the stack's top, a node wholly past it is not in the tree a service reads.
+            fun under(node: androidx.compose.ui.semantics.SemanticsNode) = node.positionInRoot.y < top - 1f && node.fullBottom() > top + 1f
             fun pick() = nodes(androidx.compose.ui.test.hasText("00시", substring = true) and inPage)
                 .filter { tab == Tab.HOURLY && under(it) }.maxByOrNull { it.fullBottom() }
                 ?: nodes(reachable).filter(::under).maxByOrNull { it.fullBottom() }

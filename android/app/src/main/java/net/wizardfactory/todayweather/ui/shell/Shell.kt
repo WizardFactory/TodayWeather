@@ -158,6 +158,8 @@ object ShellTags {
     const val BOTTOM_MENU = "shell-bottom-menu"
     /** The end of a scrolling page: as tall as the floating stack ([StackSpacer]). */
     const val STACK_PADDING = "shell-stack-padding"
+    /** The box of the selected page's content: it ends at the stack's top with touch exploration on or keyboard input. */
+    const val PAGE_VIEWPORT = "shell-page-viewport"
     /** The rounded menu's surface. */
     const val TAB_MENU = "shell-tab-menu"
     fun tab(tab: Tab) = "shell-tab-${tab.state}"
@@ -223,9 +225,9 @@ class TabContent(
  * iOS layout of #3261, reference: AdMob iOS app). The page runs the window's whole height, and over it, from the bottom,
  * lie the navigation bar's inset (counted once), the translucent rounded menu and, while one is reserved, the [banner]
  * directly above the menu with an 8 dp non-interactive gap. Each page scrolls under the stack, with real content and input
- * there, and ends with end padding at the stack's height ([StackSpacer], [LocalStackPadding]); keyboard focus and a caret
- * bring an item above the stack ([stackBringIntoView]); accessibility's show-on-screen and a growing stack keep the node a
- * reader is on above it ([StackFocus]). The menu never moves.
+ * there, and ends with end padding at the stack's height ([StackSpacer], [LocalStackPadding]); a caret and keyboard focus
+ * bring an item above the stack ([stackBringIntoView]). With touch exploration on or keyboard input
+ * ([rememberViewportEndsAtStack]) the page's viewport ends at the stack's top instead (design D). The menu never moves.
  * The strip is reserved at the adaptive banner's height for its width while the banner wants it, the window keeps a
  * 360 dp viewport with it (BA-7) and nothing hides it (the keyboard, S02's editing, the side menu, the exit question and
  * every [CoverBanner] dialog, BA-6); it is reserved or released, changing that padding, only at a stable transition
@@ -317,20 +319,27 @@ fun TodayWeatherShell(
         val stack = BottomArea.heightDp(menuBlock, strip?.heightDp, window.bottomInsetDp)
         val contentPadding = BottomArea.contentPaddingDp(stack, imeDp)
         val backdrop = rememberBackdrop()
-        // Show-on-screen and a growing stack keep the node a reader is on above the stack (CODEX-3271-11, -18 to -20).
-        val focus = rememberStackFocus()
-        SideEffect { focus.padding(contentPadding * density.density, imeDp * density.density) }
+        // Design D (review round 9): with touch exploration on or keyboard input, each page's viewport ends at the stack's
+        // top, so every framework path that brings something into view (show-on-screen, focus, the focused child when the
+        // viewport shrinks, accessibility scrolling) keeps it above the stack by geometry. With touch, the page runs under
+        // the stack and ends with an end padding (design C).
+        val viewportEndsAtStack = rememberViewportEndsAtStack()
 
         Column(Modifier.fillMaxSize()) {
             Spacer(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(ShellColors.statusBar))
             Box(Modifier.fillMaxWidth().weight(1f).windowInsetsPadding(WindowInsets.sides).backdropScrolls(backdrop).nestedScroll(reservation.scrolls)) {
                 // The page runs the whole height under the floating stack; with the keyboard up it ends at the keyboard's top
                 // (BA-11), and the stack stays where it is, under the keyboard.
-                Box(Modifier.fillMaxSize().padding(bottom = imeDp.dp).recordBackdrop(backdrop).testTag(ShellTags.page(selected)).stackPage(focus)) {
-                    // The page's content runs under the stack (design C of review round 5): each page ends its scroll with
-                    // end padding at the stack's height (StackSpacer) and brings focused items above it (stackBringIntoView).
-                    CompositionLocalProvider(LocalStackPadding provides contentPadding.dp, LocalStackFocus provides focus) {
-                        RefreshablePage(tab, colors) { onRefresh(selected) }
+                Box(Modifier.fillMaxSize().padding(bottom = imeDp.dp).recordBackdrop(backdrop).testTag(ShellTags.page(selected))) {
+                    // Touch: the content runs under the stack and each page ends with end padding at the stack's height
+                    // (StackSpacer). Accessibility or keyboard: the page's box ends at the stack's top and the pages take no
+                    // end padding; nothing of the page is drawn under the stack, over which the menu floats on the page's
+                    // background. Only this padding changes between the two; the scroll position stays, and so does the
+                    // first row shown.
+                    Box(Modifier.fillMaxSize().padding(bottom = if (viewportEndsAtStack) contentPadding.dp else 0.dp).testTag(ShellTags.PAGE_VIEWPORT)) {
+                        CompositionLocalProvider(LocalStackPadding provides if (viewportEndsAtStack) 0.dp else contentPadding.dp) {
+                            RefreshablePage(tab, colors) { onRefresh(selected) }
+                        }
                     }
                     val header = tab.header
                     if (header != null) {

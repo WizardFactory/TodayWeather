@@ -170,9 +170,11 @@ class BottomAreaDeviceTest {
     @Test fun BA_12_withoutABanner() = pages(BottomAreaWalk.Case.NONE, "none")
 
     /**
-     * CODEX-3271-21: an accessibility service (UiAutomation, through the platform's accessibility path and the compose
-     * view's node provider) asks to show a Hourly node that the stack partly covers; its whole bottom ends above the
-     * stack's top. On API 28 and below the shell reads Compose's accessibility delegate through AndroidX's reflection.
+     * CODEX-3271-21 (design D): an accessibility service (UiAutomation, through the platform's accessibility path and the
+     * compose view's node provider) turns touch exploration on, as a screen reader does, and asks to show a Hourly node
+     * that the viewport's end partly cuts; with touch exploration on the viewport ends at the stack's top, and the node's
+     * whole bottom ends above it. Where the platform does not turn touch exploration on for the service, the page stays
+     * in touch mode and the test checks Compose's own result instead: the node whole inside the page.
      */
     @Test
     fun BA_12_accessibilityShowOnScreenThroughTheService() {
@@ -181,6 +183,25 @@ class BottomAreaDeviceTest {
         assertEquals("the strip", stripExpected, walk.stripShown())
         // The instrumentation's one UiAutomation: asking for another with other flags reconnects it and drops the rotation lock.
         val automation = instrumentation.uiAutomation
+        val serviceInfo = automation.serviceInfo
+        val flags = serviceInfo.flags
+        serviceInfo.flags = flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_REQUEST_TOUCH_EXPLORATION_MODE
+        automation.serviceInfo = serviceInfo
+        try {
+            showOnScreenThroughTheService(walk, automation)
+        } finally {
+            automation.serviceInfo = automation.serviceInfo.also { it.flags = flags }
+        }
+    }
+
+    private fun showOnScreenThroughTheService(walk: BottomAreaWalk, automation: UiAutomation) {
+        val manager = rule.activity.getSystemService(android.view.accessibility.AccessibilityManager::class.java)
+        val exploring = runCatching { rule.waitUntil(10_000) { manager.isTouchExplorationEnabled } }.isSuccess
+        rule.waitForIdle()
+        quiet()
+        File(out, "$label-show-on-screen.txt").writeText("touch exploration: $exploring\n")
+        val viewport = rule.onNodeWithTag(ShellTags.PAGE_VIEWPORT).fetchSemanticsNode().boundsInRoot.bottom
+        if (exploring) assertEquals("touch exploration: the viewport ends at the stack's top", walk.stackTopPx(), viewport, 1f)
         rule.waitUntil(10_000) { automation.rootInActiveWindow != null }
         val inPage = hasAnyAncestor(hasTestTag(ForecastTags.PAGE)) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Text)
         fun bottom(node: SemanticsNode) = node.positionInRoot.y + node.size.height
@@ -196,7 +217,7 @@ class BottomAreaDeviceTest {
                 label.isNotBlank() && nodes.count { text(it).contains(label) } == 1 && node.size.height < top - pageTop
             }
         }
-        fun partlyCovered() = candidates().filter { it.positionInRoot.y < walk.stackTopPx() && bottom(it) > walk.stackTopPx() + 1f && it.positionInRoot.y < screen }
+        fun partlyCovered() = candidates().filter { it.positionInRoot.y < walk.stackTopPx() - 1f && bottom(it) > walk.stackTopPx() + 1f && it.positionInRoot.y < screen }
             .maxByOrNull(::bottom)
         var row = partlyCovered()
         if (row == null) {
@@ -230,7 +251,12 @@ class BottomAreaDeviceTest {
         val after = rule.onNode(SemanticsMatcher("node ${row.id}") { it.id == row.id }).fetchSemanticsNode()
         val top = walk.stackTopPx()
         capture("show-on-screen")
-        assertTrue("\"$label\" ended at $before px, now at ${bottom(after)} px; the stack's top is $top px", bottom(after) <= top + 1f)
+        if (exploring) {
+            assertTrue("\"$label\" ended at $before px, now at ${bottom(after)} px; the stack's top is $top px", bottom(after) <= top + 1f)
+        } else {
+            val page = rule.onNodeWithTag(ShellTags.page(Tab.HOURLY)).fetchSemanticsNode().boundsInRoot.bottom
+            assertTrue("touch mode: \"$label\" ends at ${bottom(after)} px inside the page ending at $page px", bottom(after) <= page + 1f)
+        }
     }
 
     private fun imeBottom(): Int {

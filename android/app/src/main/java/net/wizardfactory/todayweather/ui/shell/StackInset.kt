@@ -1,15 +1,20 @@
 package net.wizardfactory.todayweather.ui.shell
 
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
+import android.view.accessibility.AccessibilityManager
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusEventModifierNode
-import androidx.compose.ui.focus.FocusState
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -40,37 +45,22 @@ fun StackSpacer() {
 }
 
 /**
- * On a page's content, right after `verticalScroll(scroll)` (#3270): each bring-into-view request from below (keyboard
- * focus, a text field's caret) is extended downward by the stack's height before the scroll container sees it, so the
- * item lands above the stack. A horizontal scroller inside handles its own requests first. In the shell it also gives
- * [StackFocus] the page's [scroll] and tells it when the input focus inside moves.
+ * On a page's content, right after `verticalScroll` (#3270): each bring-into-view request from below (a text field's
+ * caret, keyboard focus) is extended downward by the stack's height ([LocalStackPadding]) before the scroll container
+ * sees it, so the item lands above the stack. With the viewport ending at the stack's top that height is 0. A horizontal
+ * scroller inside handles its own requests first.
  */
 @Composable
-fun Modifier.stackBringIntoView(scroll: ScrollState): Modifier {
-    val focus = LocalStackFocus.current
-    if (focus != null) {
-        DisposableEffect(focus, scroll) {
-            focus.page = scroll
-            onDispose { if (focus.page === scroll) focus.page = null }
-        }
-    }
-    return this then StackBringIntoViewElement(LocalStackPadding.current, focus)
-}
+fun Modifier.stackBringIntoView(): Modifier = this then StackBringIntoViewElement(LocalStackPadding.current)
 
-private data class StackBringIntoViewElement(val padding: Dp, val focus: StackFocus?) : ModifierNodeElement<StackBringIntoViewNode>() {
-    override fun create() = StackBringIntoViewNode(padding, focus)
+private data class StackBringIntoViewElement(val padding: Dp) : ModifierNodeElement<StackBringIntoViewNode>() {
+    override fun create() = StackBringIntoViewNode(padding)
     override fun update(node: StackBringIntoViewNode) {
         node.padding = padding
-        node.focus = focus
     }
 }
 
-private class StackBringIntoViewNode(var padding: Dp, var focus: StackFocus?) : Modifier.Node(), BringIntoViewModifierNode,
-    FocusEventModifierNode {
-    override fun onFocusEvent(focusState: FocusState) {
-        focus?.inputFocusEvent()
-    }
-
+private class StackBringIntoViewNode(var padding: Dp) : Modifier.Node(), BringIntoViewModifierNode {
     override suspend fun bringIntoView(childCoordinates: LayoutCoordinates, boundsProvider: () -> Rect?) {
         val own = requireLayoutCoordinates()
         val extra = with(requireDensity()) { padding.toPx() }
@@ -81,4 +71,23 @@ private class StackBringIntoViewNode(var padding: Dp, var focus: StackFocus?) : 
             child.translate(inOwn).let { it.copy(bottom = it.bottom + extra) }
         }
     }
+}
+
+/**
+ * Whether each page's viewport ends at the stack's top (design D, review round 9 of #3270): with the platform's touch
+ * exploration on (a screen reader, followed as it changes) or keyboard input (Compose's input mode). Touch otherwise:
+ * the page runs under the stack.
+ */
+@Composable
+fun rememberViewportEndsAtStack(): Boolean {
+    val context = LocalContext.current
+    val manager = remember(context) { context.getSystemService(AccessibilityManager::class.java) }
+    var exploring by remember(manager) { mutableStateOf(manager?.isTouchExplorationEnabled == true) }
+    DisposableEffect(manager) {
+        val listener = AccessibilityManager.TouchExplorationStateChangeListener { exploring = it }
+        manager?.addTouchExplorationStateChangeListener(listener)
+        exploring = manager?.isTouchExplorationEnabled == true
+        onDispose { manager?.removeTouchExplorationStateChangeListener(listener) }
+    }
+    return exploring || LocalInputModeManager.current.inputMode == InputMode.Keyboard
 }
