@@ -310,29 +310,17 @@ google.com, pub-<publisher ID>, DIRECT, f08c47fec0942fa0
 
 The publisher ID is the `pub-` form the AdSense console shows (the client build uses the `ca-pub-` form of the same digits). AdSense's snippet for the site is identical to the `/app-ads.txt` line, so the two files hold the same text. `/ads.txt` is a root object of the landing bucket next to `/app-ads.txt` and a protected path of the [landing distribution](../../specs/landing.md): landing releases never emit, rewrite or delete it.
 
-Published on 2026-12-02 for the AdSense ownership check (#3277, owner operation O1). The procedure keeps every file in a temporary directory outside the repository and stops at the first failed step:
+Published on 2026-12-02 for the AdSense ownership check (#3277, owner operation O1). It is a one-time operation, recorded here as steps with the check each one needs; the operator reads each result and stops at the first one that differs. A later change to the file follows the same steps.
 
-```sh
-set -eu
-work=$(mktemp -d)
-fetch() { # fetch URL FILE: save the body, require HTTP 200
-  code=$(curl -sS -o "$2" -w '%{http_code}' "$1")
-  [ "$code" = 200 ] || { echo "$1 answered $code" >&2; return 1; }
-}
-printf 'google.com, pub-<publisher ID>, DIRECT, f08c47fec0942fa0\n' > "$work/ads.txt"
-fetch https://todayweather.ai/app-ads.txt "$work/app-ads.before"
-if aws s3api head-object --bucket "$LANDING_BUCKET" --key ads.txt >/dev/null 2>&1; then
-  echo 'ads.txt already exists; nothing is overwritten' >&2; exit 1
-fi   # put-object --if-none-match also refuses an existing key
-aws s3api put-object --bucket "$LANDING_BUCKET" --key ads.txt --body "$work/ads.txt" \
-  --content-type 'text/plain; charset=utf-8' --cache-control 'public, max-age=300' \
-  --server-side-encryption AES256 --if-none-match '*'          # prints the VersionId; record it
-fetch https://todayweather.ai/ads.txt "$work/ads.live"     && cmp "$work/ads.live" "$work/ads.txt"
-fetch https://todayweather.ai/app-ads.txt "$work/app-ads.after" && cmp "$work/app-ads.before" "$work/app-ads.after"
-fetch https://todayweather.ai/ "$work/index.html"
-```
+1. Take the line from the AdSense console (Sites › `todayweather.ai` › Ads.txt snippet) into a file outside the repository. Check: it reads `google.com, pub-` followed by 16 digits, `, DIRECT, f08c47fec0942fa0`.
+2. Note the live `/app-ads.txt`: `curl -sS -D - https://todayweather.ai/app-ads.txt`. Check: `HTTP/2 200`; note its `etag` and `x-amz-version-id`.
+3. Confirm the key is free: `aws s3api head-object --bucket "$LANDING_BUCKET" --key ads.txt`. Check: the error is `Not Found` (404). Any other result, including an access error, stops the procedure.
+4. Create the object: `aws s3api put-object --bucket "$LANDING_BUCKET" --key ads.txt --body <file> --content-type 'text/plain; charset=utf-8' --cache-control 'public, max-age=300' --server-side-encryption AES256 --if-none-match '*'`. Check: the command succeeds and prints a `VersionId`; record it. `--if-none-match '*'` refuses to replace an existing object.
+5. Read it back through the CDN: `curl -sS -D - https://todayweather.ai/ads.txt`. Check: `HTTP/2 200`, `content-type: text/plain; charset=utf-8`, `cache-control: public, max-age=300`, `x-amz-version-id` equal to the one recorded in step 4, and the body equal to the line of step 1.
+6. Read `/app-ads.txt` and `/` again. Check: `/app-ads.txt` returns 200 with the `etag` and `x-amz-version-id` of step 2; `/` returns 200.
+7. In AdSense, verify ownership with "Ads.txt snippet" and request the review. Check: the site list shows the ads.txt status "Authorized" and the site "Getting ready" until Google answers.
 
-Then in AdSense, Sites › `todayweather.ai` › verify ownership with "Ads.txt snippet" and request the review. The site list shows the ads.txt status "Authorized" and the site "Getting ready" until Google answers. On 2026-12-02 every step passed: `/ads.txt` returned 200 as `text/plain; charset=utf-8` with `public, max-age=300` and the expected body, `/app-ads.txt` was byte-identical before and after, and `/` returned 200.
+On 2026-12-02 every check passed.
 
 `$LANDING_BUCKET` is the operator-verified `$LANDING_BUCKET` of the [landing plan](../../plans/landing.md); its name and the AWS profile stay outside the repository. To undo the publication, delete that object version and invalidate `/ads.txt`; the AdSense site can be removed in the console.
 
