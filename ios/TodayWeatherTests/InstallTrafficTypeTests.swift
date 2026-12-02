@@ -6,10 +6,8 @@ import Testing
 /// bundle carries a provisioning profile (Xcode, ad hoc) or its App Store receipt is the TestFlight `sandboxReceipt`,
 /// `production` otherwise (App Store installs carry neither); debug builds and test units stay `development`.
 struct InstallTrafficTypeTests {
-    static let release = AdsSettings(nativeUnit: "ca-app-pub-1234567890123456/1234567890",
-                                     interstitialUnit: "ca-app-pub-1234567890123456/1234567891", releaseAds: true)
-    static let test = AdsSettings(nativeUnit: AdsSettings.testNativeUnit, interstitialUnit: AdsSettings.testInterstitialUnit,
-                                  releaseAds: false)
+    static let release = AdsSettings(bannerUnit: "ca-app-pub-1234567890123456/1234567890", releaseAds: true)
+    static let test = AdsSettings(bannerUnit: AdsSettings.testBannerUnit, releaseAds: false)
     static let all = [InstallSource(provisioned: false, sandboxReceipt: false), InstallSource(provisioned: true, sandboxReceipt: false),
                       InstallSource(provisioned: false, sandboxReceipt: true), InstallSource(provisioned: true, sandboxReceipt: true)]
 

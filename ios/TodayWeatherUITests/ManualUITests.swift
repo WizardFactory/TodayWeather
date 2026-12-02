@@ -35,8 +35,9 @@ final class ManualUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 0.8)
         // Not over the system share sheet (querying the app's tree under it stalls the run) or on the Home Screen.
         if adsOff && !name.contains("share") && !name.contains("widgets") {
-            let ad = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'native-ad-'"))
-            XCTAssertFalse(ad.firstMatch.exists, "\(name): an ad-free capture shows no native ad")
+            // The anchored banner: the only in-app ad view since #3263 retired the native cards.
+            let ad = app.descendants(matching: .any).matching(NSPredicate(format: "identifier IN {'admob-banner', 'shell-banner'}"))
+            XCTAssertFalse(ad.firstMatch.exists, "\(name): an ad-free capture shows no banner")
         }
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = name

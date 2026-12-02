@@ -3,7 +3,7 @@ import Testing
 import TWDomain
 
 /// The App Open allowance (specs/issue-3246.md "Allowance"), case for case with the Android `DailyAllowanceTest`: the
-/// interstitial's daily cap store generalized from one display to N charges. A new `DailyAllowance` over the same
+/// retired interstitial's daily cap store rules generalized from one display to N charges. A new `DailyAllowance` over the same
 /// `Disk` is a restart.
 @MainActor
 struct DailyAllowanceTests {
@@ -324,29 +324,24 @@ struct DailyAllowanceTests {
         FileManager.default.temporaryDirectory.appendingPathComponent("app-open-\(UUID().uuidString)", isDirectory: true)
     }
 
-    @Test("AL-13: App Open keeps its own file beside the interstitial's forecast-ad-day.json") func al13() throws {
+    /// #3263 retired the forecast interstitial: the record an older build left (`forecast-ad-day.json`, its day spent)
+    /// is never read or written, also when it lies in the same folder.
+    @Test("AL-13: App Open keeps its own file; an older build's interstitial record is never touched") func al13() throws {
         let folder = directory()
         defer { try? FileManager.default.removeItem(at: folder) }
-        // The interstitial shows today and spends its own record.
-        let visits = ForecastAdVisits(directory: folder, localDay: { 20_261_130 }, draw: { 0 })
-        visits.markVisible(.forecast)
-        visits.markVisible(.dailyforecast)
-        let id = try #require(visits.reserve(from: .forecast, to: .dailyforecast, readPastChart: true, navigate: {}))
-        visits.displayed(id)
-        visits.finish(id, failedBeforeDisplay: false)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let interstitialFile = folder.appendingPathComponent("forecast-ad-day.json")
-        let interstitialBefore = try Data(contentsOf: interstitialFile)
-        #expect(!visits.available)
+        let interstitialBefore = Data(#"{"date":20261130,"hourly":true,"daily":true,"spent":true}"#.utf8)
+        try interstitialBefore.write(to: interstitialFile)
 
         let file = AppOpenAllowanceFile(directory: folder)
         let allowance = file.allowance()
         #expect(allowance.charged(a) == 0, "App Open is evaluated with its own count 0")
         let charge = try #require(allowance.reserve(a, cap: 1))
         allowance.impression(charge, date: a)
-        #expect(try Data(contentsOf: interstitialFile) == interstitialBefore, "the interstitial's record is unchanged")
-        #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent(AppOpenAllowanceFile.name).path))
+        #expect(try Data(contentsOf: interstitialFile) == interstitialBefore, "the older build's record is unchanged")
+        #expect(try file.load() == AllowanceDay(date: a, count: 1))
         #expect(AppOpenAllowanceFile.name != "forecast-ad-day.json")
-        #expect(!visits.available)
     }
 
     @Test("AL-2: the file record survives a restart and is excluded from backup") func fileRestart() throws {

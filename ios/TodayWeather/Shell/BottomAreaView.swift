@@ -4,7 +4,7 @@ import UIKit
 
 /// The anchored banner the shell hosts in its strip below the menu (#3261, specs/issue-3246.md BA-1 to BA-12), as the
 /// app's `TwAds` reports it: whether it `wanted`s a strip, whether it is `shown` in the reserved one (then `content` is
-/// drawn), whether app UI the shell does not own covers it (a share sheet, the forecast interstitial), the adaptive
+/// drawn), whether app UI the shell does not own covers it (a share sheet), the adaptive
 /// banner's height for a strip width (`height`, whole points), and `place`, which hears the layout's strips: the one that
 /// fits (nil: omitted, BA-7), the one reserved and laid out (nil: none) and whether something covers it (BA-6).
 struct ShellBanner {

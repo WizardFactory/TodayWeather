@@ -120,7 +120,7 @@ public final class TwAds {
         evaluate()
     }
 
-    /// A sheet or full-screen ad the shell does not draw (the share sheet, the forecast interstitial) starts or ends
+    /// A sheet the shell does not draw (the share sheet) starts or ends
     /// over the app: decided at once, in the same call, so no request or show slips under it before the layout hears of
     /// it (BA-6, CODEX-3269-5).
     public func setAppCovered(_ value: Bool) {

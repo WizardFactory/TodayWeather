@@ -50,15 +50,22 @@ extension HostedShellTests {
             FileManager.default.temporaryDirectory.appendingPathComponent("app-open-\(UUID().uuidString)", isDirectory: true)
         }
 
-        /// The hosted shell on the Hourly tab with its weather page, scrolled down.
-        private static func hostedShell() throws -> (ShellModel, HostedView, UIScrollView) {
-            let shell = ShellFixture.shell()
+        /// The hosted shell on the Hourly tab with its weather page; with `banner`, the app's banner in its strip, as
+        /// `RootView` gives it for that window.
+        private static func hostedShell(_ shell: ShellModel = ShellFixture.shell(),
+                                        banner: (Monetization, UUID)? = nil) throws -> (ShellModel, HostedView, UIScrollView) {
             shell.select(.forecast)
             let content = try WeatherScreenshotTests.content("kma-seoul-hourly")
             let tab = TabContent(title: content.page.title, page: AnyView(WeatherPageView(content: content, theme: .light)))
-            let hosted = try HostedView(ShellFrame(model: shell, insets: BannerLayoutTests.insets, content: { _ in tab })
-                                            .environment(\.locale, Locale(identifier: "ko_KR")).ignoresSafeArea(),
-                                        size: CGSize(width: 393, height: 852))
+            let size = CGSize(width: 393, height: 852)
+            let hosted: HostedView
+            if let (monetization, window) = banner {
+                hosted = try HostedView(BannerHostView(monetization: monetization, window: window, shell: shell,
+                                                                              tab: tab), size: size)
+            } else {
+                hosted = try HostedView(ShellFrame(model: shell, insets: BannerLayoutTests.insets, content: { _ in tab })
+                                            .environment(\.locale, Locale(identifier: "ko_KR")).ignoresSafeArea(), size: size)
+            }
             let scroll = try #require(hosted.elements().compactMap { $0 as? UIScrollView }.first { candidate in
                 let frame = candidate.convert(candidate.bounds, to: hosted.window)
                 return frame.height > 300
@@ -165,8 +172,7 @@ extension HostedShellTests {
             func setUserProperty(_ value: String, forName name: String) {}
         }
 
-        static let settings = AdsSettings(nativeUnit: AdsSettings.testNativeUnit, interstitialUnit: AdsSettings.testInterstitialUnit,
-                                          bannerUnit: AdsSettings.testBannerUnit, appOpenUnit: AdsSettings.testAppOpenUnit,
+        static let settings = AdsSettings(bannerUnit: AdsSettings.testBannerUnit, appOpenUnit: AdsSettings.testAppOpenUnit,
                                           releaseAds: false)
 
         @Test("AC5: a Google demo App Open ad shows on entry; the SDK close returns to the same tab once",
@@ -181,14 +187,14 @@ extension HostedShellTests {
             let monetization = Monetization(analytics: analytics, settings: Self.settings, openURL: { _ in }, appOpenDirectory: folder)
             monetization.configSource = {
                 FixedConfig(["tw_banner_enabled": "true", "tw_banner_delay_seconds": "0", "tw_app_banner_enabled": "true",
-                             "tw_native_enabled": "false", "tw_interstitial_enabled": "false",
                              "tw_app_open_enabled": "true", "tw_app_open_chance": "100", "tw_app_open_daily_cap": "5"])
             }
-            let (shell, hosted, scroll) = try Self.hostedShell()
+            // The banner in its strip (#3263: the manual's App Open captures show it hidden and back).
+            let window = UUID()
+            let (shell, hosted, scroll) = try Self.hostedShell(banner: (monetization, window))
             defer { hosted.close() }
             monetization.setupDone = { true }
             monetization.attach(shell)
-            let window = UUID()
             monetization.bannerWindowAppeared(window)
             monetization.uiStarted()
             try await hosted.settle(500)
@@ -227,6 +233,7 @@ extension HostedShellTests {
                 hosted.window.drawHierarchy(in: hosted.window.bounds, afterScreenUpdates: true)
             }
             try image.pngData()?.write(to: output.appending(path: "presented.png"))
+            Attachment.record(try #require(image.pngData()), named: "app-open-shown.png")
             // The SDK's close: its dismissal of the ad's view controller.
             await withCheckedContinuation { done in presented.dismiss(animated: false) { done.resume() } }
             for _ in 0..<50 where monetization.appOpen.presenting { try await Task.sleep(for: .milliseconds(100)) }
@@ -235,11 +242,26 @@ extension HostedShellTests {
             #expect(shell.selected == .forecast && shell.selectionRevision == revision, "the same tab, resumed once")
             #expect(abs(scroll.contentOffset.y - offset.y) < 0.5, "the same scroll position")
             #expect(monetization.bannerHeldForAppOpen, "PR-4: still hidden until the next deliberate interaction")
-            monetization.userInteracted()
+            try Self.attach(hosted, "app-open-closed")
+            // The next deliberate interaction: a tab selection (PR-4), Hourly again.
+            shell.select(.forecast)
+            for _ in 0..<50 where monetization.bannerHeldForAppOpen { try await Task.sleep(for: .milliseconds(100)) }
             #expect(!monetization.bannerHeldForAppOpen)
+            for _ in 0..<150 where !monetization.bannerShown { try await Task.sleep(for: .milliseconds(200)) }
+            try await hosted.settle(500)
+            print("APP-OPEN-CAPTURE banner back=\(monetization.bannerShown)")
+            try Self.attach(hosted, "app-open-banner-back")
             #expect(sdk.appOpen.filter { $0 == "show" }.count == 1 && sdk.appOpen.filter { $0 == "hide" }.count == 1,
                     "one presentation: \(sdk.appOpen)")
             print("APP-OPEN-CAPTURE app_open \(sdk.appOpen) \(output.path)")
+        }
+
+        /// The window's render as a test attachment named `name`.png.
+        private static func attach(_ hosted: HostedView, _ name: String) throws {
+            let image = UIGraphicsImageRenderer(bounds: hosted.window.bounds).image { _ in
+                hosted.window.drawHierarchy(in: hosted.window.bounds, afterScreenUpdates: true)
+            }
+            Attachment.record(try #require(image.pngData()), named: "\(name).png")
         }
     }
 }

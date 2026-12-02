@@ -1,9 +1,20 @@
 #!/usr/bin/env python3
-"""Verify UMP request ordering, SDK outcomes and analytics consent in the three-launch simulator smoke."""
+"""Verify UMP request ordering, the absence of retired-format requests and analytics consent in the three-launch
+simulator smoke."""
 import json
+import re
 import sqlite3
 import sys
 from pathlib import Path
+
+# A request, load or outcome of the formats #3263 retired: the app's own lifecycle lines (`native request`,
+# `interstitial loaded`, ...) and the Ads SDK's native and interstitial loaders by name.
+RETIRED = re.compile(r"\b(native|interstitial) (request|loaded|failed|impression|show)\b|"
+                     r"GADAdLoader|GADNativeAd|GADInterstitialAd|NativeAdLoader|InterstitialAd\.load")
+
+
+def retired_lines(log):
+    return [line.strip() for line in log if RETIRED.search(line)]
 
 
 def lines(path: Path):
@@ -40,11 +51,16 @@ def main():
     def find(log, text):
         return next((i for i, l in enumerate(log) if text in l), None)
 
+    # #3263 (2.2.0): the native card and the interstitial are retired, so no launch may request either; without Remote
+    # Config (dummy Firebase) the banner and App Open keep their in-app default off and request nothing either.
+    formats = ("banner", "app_open", "native", "interstitial")
     first = logs["1-explainer"]
-    formats = ("native", "interstitial")
-    check("launch 1: neither format may request during the UMP explainer",
+    check("launch 1: no format may request during the UMP explainer",
           find(first, '"operation":"request_policy"') is None
           and all(find(first, f"{fmt} request") is None for fmt in formats))
+    for name in names:
+        retired = retired_lines(logs[name])
+        check(f"{name}: no native or interstitial request or SDK load (retired, #3263)", not retired, retired[:5])
 
     for name, status, personalized in (("2-denied", "denied", "false"), ("3-allowed-opted-in", "authorized", "true")):
         # Use one chronological stream for ordering. The console and unified log can duplicate events differently.
@@ -55,12 +71,8 @@ def main():
         check(f"{name}: Ads SDK started", find(log, "admob initialize ready") is not None)
         check(f"{name}: live consent policy", policy is not None and expected in log[policy])
         requests = {fmt: find(log, f"{fmt} request") for fmt in formats}
-        check(f"{name}: saved places requests a native test ad after the policy; no earlier interstitial",
-              policy is not None and requests["native"] is not None
-              and all(index > policy for index in requests.values() if index is not None), requests)
-        outcome = next((event for event in ("loaded", "failed") if find(log, f"native {event}") is not None), None)
-        check(f"{name}: native SDK request received an outcome", outcome is not None, outcome)
-        check(f"{name}: no fixed banner is requested", find(log, "banner request") is None)
+        check(f"{name}: no ad is requested without Remote Config (banner and App Open default off)",
+              all(index is None for index in requests.values()), requests)
 
     # The SDK logs each event ("Logging event:") at the debug level of the unified log. A launch counts only when its
     # stream holds the SDK's start and at least one of its debug-level messages, so an empty event list is a reading

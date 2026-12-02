@@ -79,7 +79,7 @@ public final class AppOpenService {
     private var undeliveredEnds: [String: Bool] = [:]
 
     /// `scheduler` runs the evaluation `routeSettleMs` after an activation (the app: `MainClock`). `otherFullScreen`:
-    /// another full-screen ad (the forecast interstitial) is presented. `setupDone`: first-use setup has finished (the
+    /// another full-screen ad is presented (none in this build since #3263 retired the forecast interstitial). `setupDone`: first-use setup has finished (the
     /// start gate passed); nil while the state is not read yet.
     public init(request: @escaping AppOpenRequest, allowance: DailyAllowance, entries: AppOpenEntries, config: AppOpenRemoteConfig,
                 canRequestAds: @escaping @MainActor () -> Bool, unitUsable: Bool, today: @escaping @MainActor () -> Int,
