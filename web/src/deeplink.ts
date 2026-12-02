@@ -5,6 +5,12 @@ import {
   type Place,
   type Pollutant,
 } from "@todayweather/core";
+import {
+  NO_KEYS,
+  isKeySegment,
+  savedPlaceForSegment,
+  type PlaceKeys,
+} from "./addresses";
 
 export const LINK_ORIGIN = "https://link.todayweather.ai";
 // Store links from the web app carry its campaign (App Store Connect `ct`, Google Play `referrer`).
@@ -179,13 +185,16 @@ export function coordinateIdPoint(
 /**
  * The place a weather or air route shows, as the screen chooses it: catalog cities only for a link arrival
  * ([catalogOnlyRoute]); otherwise a saved place, a catalog city, or the point of a coordinate id that is not saved
- * (`resolvePlace`), which has no name to share. Undefined when the screen shows no place.
+ * (`resolvePlace`), which has no name to share. An `s_<key>` segment is the saved place with that key, and the link
+ * is built from the stored place, never from the key (AD-7). Undefined when the screen shows no place.
  */
 function routePlace(
   places: Place[],
   id: string,
   catalogOnly: boolean,
+  keys: PlaceKeys,
 ): Partial<Pick<Place, "id" | "name" | "lat" | "lon">> | undefined {
+  if (isKeySegment(id)) return savedPlaceForSegment(places, keys, id);
   if (catalogOnly) return PLACES.find((p) => p.id === id);
   return (
     places.find((p) => p.id === id) ??
@@ -215,6 +224,8 @@ export function canonicalLinkForRoute(
   places: Place[],
   /** The router state of a link arrival (`linkPlaceKind`), when there is one. */
   kind?: LinkPlaceKind,
+  /** Keys of saved coordinate places, for `s_<key>` addresses. */
+  keys: PlaceKeys = NO_KEYS,
 ): string {
   const clean =
     pathname.length > 1 && pathname.endsWith("/")
@@ -242,14 +253,14 @@ export function canonicalLinkForRoute(
   if (weatherMatch) {
     const id = decodeSegment(weatherMatch[1]);
     const view = weatherMatch[2] === "daily" ? "daily" : "hourly";
-    const place = routePlace(places, id, catalogOnlyRoute(params, kind));
+    const place = routePlace(places, id, catalogOnlyRoute(params, kind), keys);
     return place ? shareLink(place, view) : `${LINK_ORIGIN}/open`;
   }
 
   const airMatch = /^\/air\/([^/]+)$/.exec(clean);
   if (airMatch) {
     const id = decodeSegment(airMatch[1]);
-    const place = routePlace(places, id, catalogOnlyRoute(params, kind));
+    const place = routePlace(places, id, catalogOnlyRoute(params, kind), keys);
     return place
       ? shareLink(place, "air", params.get("pollutant") ?? undefined)
       : `${LINK_ORIGIN}/open`;

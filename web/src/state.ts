@@ -11,6 +11,14 @@ import {
   type Weather,
 } from "@todayweather/core";
 import { coordinateIdPoint } from "./deeplink";
+import {
+  KEY_PATTERN,
+  NO_KEYS,
+  isCoordinateId,
+  isKeySegment,
+  savedPlaceForSegment,
+  type PlaceKeys,
+} from "./addresses";
 import { isLanguage, language, t, type Language } from "./i18n";
 import { autoUnits } from "./locale";
 export type Settings = {
@@ -134,7 +142,10 @@ export function restoreState(storage: Pick<Storage, "getItem">): SavedState {
 export function resolvePlace(
   state: SavedState,
   id: string | undefined,
+  keys: PlaceKeys = NO_KEYS,
 ): Place | undefined {
+  // `s_<key>`: a saved coordinate place of this browser, else the unknown-place state (AD-8).
+  if (isKeySegment(id)) return savedPlaceForSegment(state.places, keys, id!);
   const known =
     state.places.find((p) => p.id === id) ?? PLACES.find((p) => p.id === id);
   if (known) return known;
@@ -338,16 +349,24 @@ export async function deleteSnapshotsFor(placeId: string): Promise<void> {
 export async function pruneSnapshots(now = Date.now()): Promise<void> {
   await deleteSnapshotKeys(expiredSnapshotKeys(await snapshotEntries(), now));
 }
-/** Clear this app's browser data: preferences and the snapshot database. */
+/** Clear this app's browser data: preferences, place keys and the snapshot database. */
 export async function clearLocalData(
   storage: Pick<Storage, "removeItem">,
+  locks: KeyLocks | undefined = defaultLocks(),
 ): Promise<void> {
-  try {
-    storage.removeItem(STATE_KEY);
-    storage.removeItem("tw.web.v1.display");
-  } catch {
-    /* Storage may be unavailable; the database is still cleared. */
-  }
+  const clear = () => {
+    try {
+      storage.removeItem(KEYS_KEY);
+      storage.removeItem(STATE_KEY);
+      storage.removeItem("tw.web.v1.display");
+    } catch {
+      /* Storage may be unavailable; the database is still cleared. */
+    }
+  };
+  // The whole keys record goes inside the lock (AD-11, AD-12). Without Web Locks there is
+  // no lock to take, and the record must still go with the rest of the data.
+  if (locks) await locks.request(KEYS_LOCK, clear).catch(clear);
+  else clear();
   if (!globalThis.indexedDB) return;
   await new Promise<void>((resolve) => {
     const req = indexedDB.deleteDatabase("tw.web.v1.snapshots");
@@ -597,4 +616,196 @@ export async function readSnapshot(key: string): Promise<Weather | undefined> {
     weather = validateSnapshot(value, key);
   if (value && !weather) await snapshots("readwrite", (s) => s.delete(key));
   return weather;
+}
+
+/*
+ * Place keys (#3277 spec AD-1, AD-5, AD-6, AD-11, AD-12, AD-14): a separate localStorage record, so a build from
+ * before this change, which rewrites the preferences with the fields it knows, never drops it (AD-10). Every write of
+ * the record happens inside one Web Locks lock, after reading the record again inside that lock.
+ */
+export const KEYS_KEY = "tw.web.v1.place-keys";
+export const KEYS_LOCK = "tw.web.v1.place-keys";
+/** The part of the Web Locks `LockManager` the record uses. */
+export type KeyLocks = {
+  request<T>(name: string, callback: () => T | Promise<T>): Promise<T>;
+};
+export type KeyStore = {
+  storage: Pick<Storage, "getItem" | "setItem" | "removeItem">;
+  /** Absent when the browser has no Web Locks: no key is issued in that session (AD-12). */
+  locks?: KeyLocks;
+  random?: (bytes: Uint8Array) => Uint8Array;
+};
+export function defaultLocks(): KeyLocks | undefined {
+  return (globalThis.navigator as { locks?: KeyLocks } | undefined)?.locks;
+}
+const MAX_KEYS = 200;
+const validKey = (key: unknown): key is string =>
+  typeof key === "string" && key.length <= 64 && KEY_PATTERN.test(key);
+/** The stored record, validated: invalid entries and repeated keys are ignored. */
+export function readPlaceKeys(storage: Pick<Storage, "getItem">): PlaceKeys {
+  try {
+    const parsed = JSON.parse(storage.getItem(KEYS_KEY) ?? "null");
+    if (!record(parsed) || parsed.version !== 1) return { places: {} };
+    const seen = new Set<string>();
+    const places: Record<string, string> = {};
+    if (record(parsed.places))
+      for (const [id, key] of Object.entries(parsed.places).slice(0, MAX_KEYS)) {
+        if (!isCoordinateId(id) || id.length > 100 || !validKey(key) || seen.has(key))
+          continue;
+        seen.add(key);
+        places[id] = key;
+      }
+    const current =
+      validKey(parsed.current) && !seen.has(parsed.current) ? parsed.current : undefined;
+    return current ? { places, current } : { places };
+  } catch {
+    return { places: {} };
+  }
+}
+function serializeKeys(keys: PlaceKeys): string {
+  return JSON.stringify({ version: 1, ...keys });
+}
+const sameKeys = (a: PlaceKeys, b: PlaceKeys) => serializeKeys(a) === serializeKeys(b);
+const emptyKeys = (keys: PlaceKeys) => !Object.keys(keys.places).length && !keys.current;
+function writeKeys(storage: KeyStore["storage"], keys: PlaceKeys): boolean {
+  try {
+    if (emptyKeys(keys)) storage.removeItem(KEYS_KEY);
+    else storage.setItem(KEYS_KEY, serializeKeys(keys));
+    return sameKeys(readPlaceKeys(storage), keys);
+  } catch {
+    return false;
+  }
+}
+const ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
+function newKey(taken: Set<string>, random: KeyStore["random"]): string {
+  const fill =
+    random ?? ((bytes: Uint8Array<ArrayBuffer>) => crypto.getRandomValues(bytes));
+  for (;;) {
+    const bytes: Uint8Array = fill(new Uint8Array(12));
+    const key = Array.from(bytes, (b) => ALPHABET[b % 36]).join("");
+    if (!taken.has(key)) {
+      taken.add(key);
+      return key;
+    }
+  }
+}
+/**
+ * Keys for the coordinate places of `next`, using every key the record already has (AD-12). The current-location
+ * entry keeps its key (AD-6); an entry promoted to a favorite takes it along, so its address stays.
+ */
+export function issueKeys(
+  keys: PlaceKeys,
+  before: Place[],
+  next: Place[],
+  random?: KeyStore["random"],
+): PlaceKeys {
+  const places = { ...keys.places };
+  let current = keys.current;
+  const taken = new Set([...Object.values(places), ...(current ? [current] : [])]);
+  const entry = before.find((p) => p.current);
+  const entryRemains = next.some((p) => p.current);
+  for (const p of next) {
+    if (!isCoordinateId(p.id)) continue;
+    if (p.current) {
+      current ??= newKey(taken, random);
+    } else if (!places[p.id]) {
+      if (current && !entryRemains && entry?.id === p.id) {
+        places[p.id] = current;
+        current = undefined;
+      } else places[p.id] = newKey(taken, random);
+    }
+  }
+  return current ? { places, current } : { places };
+}
+/** The record without the keys of places this change removed; every other key stays. */
+export function dropKeys(keys: PlaceKeys, before: Place[], next: Place[]): PlaceKeys {
+  const places = { ...keys.places };
+  for (const p of before)
+    if (!p.current && !next.some((n) => n.id === p.id && !n.current)) delete places[p.id];
+  const current =
+    before.some((p) => p.current) && !next.some((p) => p.current) ? undefined : keys.current;
+  return current ? { places, current } : { places };
+}
+/** Keys whose place is not in the preferences are removed at start (AD-14). */
+function withoutOrphans(keys: PlaceKeys, saved: Place[]): PlaceKeys {
+  const places = Object.fromEntries(
+    Object.entries(keys.places).filter(([id]) =>
+      saved.some((p) => p.id === id && !p.current),
+    ),
+  );
+  const current = saved.some((p) => p.current && isCoordinateId(p.id))
+    ? keys.current
+    : undefined;
+  return current ? { places, current } : { places };
+}
+/**
+ * At start, before the first render: remove orphan keys and give every saved coordinate place a key (AD-5), inside
+ * the lock. Returns the record as read back; without Web Locks the record is only read.
+ */
+export async function startPlaceKeys(store: KeyStore): Promise<PlaceKeys> {
+  const { storage, locks } = store;
+  if (!locks) return readPlaceKeys(storage);
+  try {
+    return await locks.request(KEYS_LOCK, () => {
+      const saved = restoreState(storage).places;
+      const keys = readPlaceKeys(storage);
+      const next = issueKeys(withoutOrphans(keys, saved), saved, saved, store.random);
+      if (!sameKeys(next, keys)) writeKeys(storage, next);
+      return readPlaceKeys(storage);
+    });
+  } catch {
+    return readPlaceKeys(storage);
+  }
+}
+/**
+ * Saving places that include a new coordinate place (AD-14), inside the lock: the keys first, then the preferences
+ * (`preferences` is the text to store), each read back; then the keys of places this change removed. Returns the
+ * keys as read back, or undefined when the place counts as unsaved (a failed write, or no Web Locks).
+ */
+export async function savePlaces(
+  store: KeyStore,
+  before: SavedState,
+  next: SavedState,
+  preferences: string,
+): Promise<PlaceKeys | undefined> {
+  const { storage, locks } = store;
+  if (!locks) return;
+  try {
+    return await locks.request(KEYS_LOCK, () => {
+      const keys = readPlaceKeys(storage);
+      const issued = issueKeys(keys, before.places, next.places, store.random);
+      if (!sameKeys(issued, keys) && !writeKeys(storage, issued)) return;
+      if (!sameKeys(readPlaceKeys(storage), issued)) return;
+      try {
+        storage.setItem(STATE_KEY, preferences);
+        if (storage.getItem(STATE_KEY) !== preferences) return;
+      } catch {
+        return;
+      }
+      const dropped = dropKeys(issued, before.places, next.places);
+      if (!sameKeys(dropped, issued)) writeKeys(storage, dropped);
+      return readPlaceKeys(storage);
+    });
+  } catch {
+    return;
+  }
+}
+/** After places were removed and the preferences written: remove their keys inside the lock (AD-11). */
+export async function dropPlaceKeys(
+  store: KeyStore,
+  before: Place[],
+  next: Place[],
+): Promise<PlaceKeys | undefined> {
+  const { storage, locks } = store;
+  if (!locks) return;
+  try {
+    return await locks.request(KEYS_LOCK, () => {
+      const keys = readPlaceKeys(storage);
+      const dropped = dropKeys(keys, before, next);
+      if (!sameKeys(dropped, keys)) writeKeys(storage, dropped);
+      return readPlaceKeys(storage);
+    });
+  } catch {
+    return;
+  }
 }

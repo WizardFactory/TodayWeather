@@ -1,19 +1,21 @@
-import { useParams, Link } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import { BellOff } from "lucide-react";
 import { useApp } from "./context";
 import { resolvePlace } from "./state";
 import { PageTitle, Empty } from "./components";
 import { t, useLanguage } from "./i18n";
 import { placeName } from "./places";
+import { AppLink } from "./navigation";
+import { placePath, placeSegment } from "./addresses";
 export default function Notifications() {
   useLanguage();
   const { locationId } = useParams();
-  const { state } = useApp();
-  const place = resolvePlace(state, locationId);
+  const { state, keys } = useApp();
+  const place = resolvePlace(state, locationId, keys);
   if (!place)
     return (
       <Empty title={t("notifications.notFound")}>
-        <Link to="/locations">{t("notifications.viewLocations")}</Link>
+        <AppLink to="/locations">{t("notifications.viewLocations")}</AppLink>
       </Empty>
     );
   return (
@@ -27,9 +29,12 @@ export default function Notifications() {
         <div>
           <h2>{t("notifications.heading")}</h2>
           <p>{t("notifications.body")}</p>
-          <Link className="button" to={`/weather/${place.id}/hourly`}>
+          <AppLink
+            className="button"
+            to={placePath(placeSegment(state.places, keys, place.id), "hourly")}
+          >
             {t("common.viewWeather")}
-          </Link>
+          </AppLink>
         </div>
       </section>
     </>

@@ -2,15 +2,19 @@ import { useState, useEffect, useRef, type FormEvent } from "react";
 import {
   Routes,
   Route,
-  NavLink,
-  Link,
-  Navigate,
-  useNavigate,
   useParams,
   useLocation,
   useSearchParams,
   useNavigationType,
 } from "react-router-dom";
+import { AppLink, NavItem, Redirect, staysInDocument, useGo } from "./navigation";
+import {
+  NO_KEYS,
+  isCoordinateId,
+  placePath,
+  placeSegment,
+  type PlaceKeys,
+} from "./addresses";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Sun,
@@ -56,10 +60,16 @@ import {
   addPlace,
   removePlace,
   clearLocalData,
+  defaultLocks,
   deleteSnapshotsFor,
+  dropPlaceKeys,
   pruneSnapshots,
+  readPlaceKeys,
+  savePlaces,
   weatherKey,
+  KEYS_KEY,
   STATE_KEY,
+  type KeyStore,
   type SavedState,
 } from "./state";
 import {
@@ -121,24 +131,60 @@ import {
   validateDisplay,
   legacyTheme,
   applyDisplay,
+  type DisplayPreferences,
 } from "./display";
 import { useConfirm } from "./ConfirmDialog";
 type InstallEvent = Event & { prompt: () => Promise<void> };
 const UPDATE_REQUESTED = "tw.web.v1.update-requested";
+/** Set before a document load that follows a failed place save, so the next document shows the storage notice (AD-14). */
+const SAVE_FAILED = "tw.web.v1.place-save-failed";
 /** Start-screen route for `/`; `locations` applies only there. */
-function routeFor(state: SavedState, id: string) {
+function routeFor(state: SavedState, keys: PlaceKeys, id: string) {
   return state.settings.startup === "locations"
     ? "/locations"
-    : weatherRoute(state, id);
+    : weatherRoute(state, keys, id);
 }
-/** Selecting a place always opens its weather in the preferred view. */
-function weatherRoute(state: SavedState, id: string) {
+/** Selecting a place always opens its weather in the preferred view, at its address (AD-2). */
+function weatherRoute(state: SavedState, keys: PlaceKeys, id: string) {
   const view = state.settings.startup;
-  return view === "air"
-    ? `/air/${id}`
-    : `/weather/${id}/${view === "locations" ? "hourly" : view}`;
+  return placePath(
+    placeSegment(state.places, keys, id),
+    view === "locations" ? "hourly" : view,
+  );
 }
-export default function App() {
+/**
+ * Whether `next` holds a coordinate place, or a current-location entry, that `before` did not (AD-14). With the
+ * arguments swapped: whether the change removed one (AD-11).
+ */
+function addsCoordinatePlace(before: SavedState, next: SavedState) {
+  return next.places.some(
+    (p) =>
+      isCoordinateId(p.id) &&
+      !before.places.some((b) => b.id === p.id && !!b.current === !!p.current),
+  );
+}
+function keyStore(): KeyStore | undefined {
+  try {
+    return { storage: localStorage, locks: defaultLocks() };
+  } catch {
+    return undefined;
+  }
+}
+function takeSaveFailed() {
+  try {
+    const failed = sessionStorage.getItem(SAVE_FAILED) === "1";
+    sessionStorage.removeItem(SAVE_FAILED);
+    return failed;
+  } catch {
+    return false;
+  }
+}
+export default function App({
+  initialKeys = NO_KEYS,
+}: {
+  /** The keys record as the start read it back (`startPlaceKeys`, AD-5). */
+  initialKeys?: PlaceKeys;
+}) {
   const [state, setState] = useState(() => {
       try {
         return restoreState(localStorage);
@@ -162,9 +208,16 @@ export default function App() {
     [installPrompt, setInstallPrompt] = useState<InstallEvent>(),
     [updateReady, setUpdateReady] = useState(false),
     [updateApplied, setUpdateApplied] = useState(false),
-    [offline, setOffline] = useState(!navigator.onLine);
+    [offline, setOffline] = useState(!navigator.onLine),
+    [keys, setKeyState] = useState(initialKeys),
+    [placeSaveFailed, setPlaceSaveFailed] = useState(takeSaveFailed);
   const latestState = useRef(state);
   latestState.current = state;
+  const latestKeys = useRef(keys);
+  latestKeys.current = keys;
+  const latestDisplay = useRef({ display, osDark });
+  latestDisplay.current = { display, osDark };
+  const selections = useRef<Promise<void>>(Promise.resolve());
   const registration = useRef<ServiceWorkerRegistration | undefined>(undefined);
   // Narrow layouts show the sidebar as an off-canvas menu.
   const [compact, setCompact] = useState(
@@ -207,7 +260,7 @@ export default function App() {
       menuButton.current?.focus();
     }
   }, [menuOpen]);
-  const navigate = useNavigate(),
+  const go = useGo(),
     location = useLocation(),
     navigationType = useNavigationType();
   const caps = useQuery({
@@ -221,14 +274,60 @@ export default function App() {
     query.addEventListener("change", changed);
     return () => query.removeEventListener("change", changed);
   }, []);
+  /** The preferences as stored, with the legacy theme an older build reads. */
+  const compatible = (
+    s: SavedState,
+    d: DisplayPreferences = latestDisplay.current.display,
+  ): SavedState => ({
+    ...s,
+    settings: {
+      ...s.settings,
+      theme: legacyTheme(d, latestDisplay.current.osDark),
+    },
+  });
+  const persistNow = (s: SavedState, d?: DisplayPreferences) => {
+    try {
+      saveState(compatible(s, d), localStorage);
+    } catch {
+      /* The effect below reports unavailable storage. */
+    }
+  };
+  const adopt = (next: SavedState, nextKeys: PlaceKeys) => {
+    latestState.current = next;
+    setState(next);
+    if (nextKeys !== latestKeys.current) {
+      latestKeys.current = nextKeys;
+      setKeyState(nextKeys);
+    }
+  };
+  const setKeys = (nextKeys: PlaceKeys) => {
+    latestKeys.current = nextKeys;
+    setKeyState(nextKeys);
+  };
+  /**
+   * Store a change of the place list. A new coordinate place is saved inside the keys lock, key first, preferences
+   * second, both read back (AD-14); removed places lose their keys after the preferences are written (AD-11).
+   * Returns the keys to use, or undefined when the change could not be stored and the places count as unsaved.
+   */
+  const changePlaces = async (
+    before: SavedState,
+    next: SavedState,
+    d?: DisplayPreferences,
+  ): Promise<PlaceKeys | undefined> => {
+    const store = keyStore();
+    if (store?.locks && addsCoordinatePlace(before, next))
+      return savePlaces(store, before, next, JSON.stringify(compatible(next, d)));
+    persistNow(next, d);
+    if (store?.locks && addsCoordinatePlace(next, before))
+      void dropPlaceKeys(store, before.places, next.places).then(
+        (k) => k && setKeys(k),
+      );
+    return latestKeys.current;
+  };
   useEffect(() => {
     applyDisplay(display, osDark);
-    const compatible = {
-      ...state,
-      settings: { ...state.settings, theme: legacyTheme(display, osDark) },
-    };
     try {
-      const a = saveState(compatible, localStorage),
+      const a = saveState(compatible(state, display), localStorage),
         b = saveDisplay(display, localStorage);
       setStorageOk(a && b);
     } catch {
@@ -248,10 +347,15 @@ export default function App() {
   useEffect(() => {
     // Another tab changed favorites or settings: adopt the stored state.
     const changed = (e: StorageEvent) => {
-      if (e.key !== STATE_KEY && e.key !== DISPLAY_KEY && e.key !== null)
-        return;
       try {
-        setState(restoreState(localStorage));
+        // Another tab issued or removed place keys (AD-12).
+        if (e.key === KEYS_KEY || e.key === null)
+          setKeys(readPlaceKeys(localStorage));
+        if (e.key !== STATE_KEY && e.key !== DISPLAY_KEY && e.key !== null)
+          return;
+        const next = restoreState(localStorage);
+        latestState.current = next;
+        setState(next);
         setDisplay(restoreDisplay(localStorage));
       } catch {
         /* Keep the in-memory state. */
@@ -281,7 +385,7 @@ export default function App() {
       firstRoute.current = false;
       initialRootRedirect.current = location.pathname === "/";
     } else if (initialRootRedirect.current && navigationType === "REPLACE") {
-      // Initial start_url "/" redirecting via <Navigate replace> is part of
+      // Initial start_url "/" redirecting (a replacing Redirect) is part of
       // first load and should not hijack focus on launch.
       initialRootRedirect.current = false;
     } else {
@@ -405,33 +509,71 @@ export default function App() {
     }
     waiting.postMessage({ type: "SKIP_WAITING" });
   };
-  const select = (place: Place, destination?: (id: string) => string) => {
-    const before = latestState.current;
-    try {
-      const next = addPlace(before, place);
-      latestState.current = next;
-      setState(next);
+  /**
+   * Select (and save) a place, then open it at its address (AD-2). `destination` builds the address from the place's
+   * segment for a link landing or a saved preview, which replaces the current address (AD-3). Selections run one
+   * after another, because saving a coordinate place waits for the keys lock.
+   */
+  const select = (place: Place, destination?: (segment: string) => string) => {
+    selections.current = selections.current.then(async () => {
+      const before = latestState.current;
+      let next: SavedState;
+      try {
+        next = addPlace(before, place);
+      } catch {
+        // Full list: show the place without saving it.
+        if (!destination) go(weatherRoute(before, latestKeys.current, place.id));
+        setToast(t("toast.listFull"));
+        return;
+      }
+      const nextKeys = await changePlaces(before, next);
+      if (!nextKeys) {
+        // AD-14: the place counts as unsaved. A preview stays at its own address; another place opens at its
+        // coordinate address. Neither shows an s_<key> address.
+        setPlaceSaveFailed(true);
+        if (destination) return;
+        const target = weatherRoute(before, latestKeys.current, place.id);
+        if (!staysInDocument(target))
+          try {
+            sessionStorage.setItem(SAVE_FAILED, "1");
+          } catch {
+            /* The next document cannot show the notice. */
+          }
+        go(target);
+        return;
+      }
+      adopt(next, nextKeys);
+      setPlaceSaveFailed(false);
       // A replaced current-location entry must not leave its weather behind.
       for (const old of before.places)
         if (!next.places.some((p) => p.id === old.id))
           void deleteSnapshotsFor(old.id);
-      navigate(
-        destination?.(next.selectedId!) ?? weatherRoute(next, next.selectedId!),
-        {
-          replace: !!destination,
-          state: destination ? { linkPlaceKind: "saved" } : undefined,
-        },
-      );
-    } catch {
-      // Full list: show the place without saving it.
-      if (!destination) navigate(weatherRoute(before, place.id));
-      setToast(t("toast.listFull"));
-    }
+      const segment = placeSegment(next.places, nextKeys, next.selectedId!);
+      go(destination?.(segment) ?? weatherRoute(next, nextKeys, next.selectedId!), {
+        replace: !!destination,
+        state: destination ? { linkPlaceKind: "saved" } : undefined,
+      });
+    }).catch(() => undefined);
+  };
+  const removeSaved = (id: string) => {
+    const before = latestState.current;
+    const next = removePlace(before, id);
+    void changePlaces(before, next);
+    adopt(next, latestKeys.current);
+  };
+  const replacePlaces = async (next: SavedState, d: DisplayPreferences) => {
+    const before = latestState.current;
+    const nextKeys = await changePlaces(before, next, d);
+    if (!nextKeys) return false;
+    adopt(next, nextKeys);
+    setDisplay(d);
+    return true;
   };
   const selected = state.places.find((p) => p.id === state.selectedId);
   const navWeather = selected
     ? routeFor(
         { ...state, settings: { ...state.settings, startup: "hourly" } },
+        keys,
         selected.id,
       )
     : "/start";
@@ -455,9 +597,21 @@ export default function App() {
         installPrompt,
         updateReady,
         applyUpdate,
+        keys,
+        setKeys,
+        removeSaved,
+        replacePlaces,
       }}
     >
-      <a className="skip-link" href="#main-content">
+      <a
+        className="skip-link"
+        href="#main-content"
+        onClick={(e) => {
+          // Move focus without a fragment in the address (AD-13 treats a fragment as not clean).
+          e.preventDefault();
+          mainRef.current?.focus();
+        }}
+      >
         {t("shell.skipToContent")}
       </a>
       <div className="app-shell">
@@ -467,7 +621,7 @@ export default function App() {
           inert={compact && !menuOpen ? true : undefined}
           aria-label={t("shell.mainMenu")}
         >
-          <Link to="/" className="brand">
+          <AppLink to="/" className="brand">
             <span className="brand-mark">
               <Sun size={27} />
             </span>
@@ -475,7 +629,7 @@ export default function App() {
               {t("app.name")}
               <small>TODAY WEATHER</small>
             </div>
-          </Link>
+          </AppLink>
           <button
             className="mobile-close icon-button"
             aria-label={t("shell.closeMenu")}
@@ -488,38 +642,42 @@ export default function App() {
           </button>
           <div className="sidebar-label">{t("shell.myWeather")}</div>
           <nav>
-            <Link
+            <AppLink
               to={navWeather}
               className={weatherNavActive ? "nav-item active" : "nav-item"}
               aria-current={weatherNavActive ? "page" : undefined}
             >
               <CloudSun size={19} /> {t("nav.weather")}
-            </Link>
-            <Link
-              to={selected ? "/air/" + selected.id : "/start"}
+            </AppLink>
+            <AppLink
+              to={
+                selected
+                  ? placePath(placeSegment(state.places, keys, selected.id), "air")
+                  : "/start"
+              }
               className={airNavActive ? "nav-item active" : "nav-item"}
               aria-current={airNavActive ? "page" : undefined}
             >
               <Wind size={19} /> {t("nav.air")}
-            </Link>
-            <NavLink to="/locations" className="nav-item">
+            </AppLink>
+            <NavItem to="/locations" className="nav-item">
               <MapPin size={19} /> {t("nav.locations")}
-            </NavLink>
-            <NavLink to="/nation/weather" className="nav-item">
+            </NavItem>
+            <NavItem to="/nation/weather" className="nav-item">
               <Map size={19} /> {t("nav.nationWeather")}
-            </NavLink>
-            <NavLink to="/nation/air" className="nav-item">
+            </NavItem>
+            <NavItem to="/nation/air" className="nav-item">
               <Wind size={19} /> {t("nav.nationAir")}
-            </NavLink>
-            <NavLink to="/warnings" className="nav-item">
+            </NavItem>
+            <NavItem to="/warnings" className="nav-item">
               <Bell size={19} /> {t("nav.warnings")}
-            </NavLink>
+            </NavItem>
           </nav>
           <div className="sidebar-section-title">
             <span className="sidebar-label">{t("sidebar.saved")}</span>
-            <Link to="/locations" aria-label={t("sidebar.addPlace")}>
+            <AppLink to="/locations" aria-label={t("sidebar.addPlace")}>
               <Plus size={16} />
-            </Link>
+            </AppLink>
           </div>
           <div className="saved-city-list">
             {state.places.length ? (
@@ -541,12 +699,12 @@ export default function App() {
             )}
           </div>
           <div className="sidebar-bottom">
-            <NavLink className="nav-item" to="/settings">
+            <NavItem className="nav-item" to="/settings">
               <SettingsIcon size={19} /> {t("nav.settings")}
-            </NavLink>
-            <NavLink className="nav-item" to="/help">
+            </NavItem>
+            <NavItem className="nav-item" to="/help">
               <HelpCircle size={19} /> {t("nav.help")}
-            </NavLink>
+            </NavItem>
             <DesktopAppQrCard compact={compact} />
             <div className="install-card">
               <Download size={20} />
@@ -558,7 +716,7 @@ export default function App() {
                 onClick={() =>
                   installPrompt
                     ? void installPrompt.prompt()
-                    : navigate("/help#install")
+                    : go("/help#install")
                 }
               >
                 {t("install.button")} <ArrowUpRight size={13} />
@@ -594,18 +752,18 @@ export default function App() {
               </button>
               <span className="topbar-label">{t("topbar.tagline")}</span>
             </div>
-            <Link to="/locations" className="search-link">
+            <AppLink to="/locations" className="search-link">
               <Search size={17} />
               <span>{t("topbar.search")}</span>
               <kbd>{t("topbar.searchKey")}</kbd>
-            </Link>
-            <Link
+            </AppLink>
+            <AppLink
               className="icon-button topbar-settings"
               aria-label={t("nav.settings")}
               to="/settings"
             >
               <SettingsIcon size={18} />
-            </Link>
+            </AppLink>
           </header>
           <main id="main-content" tabIndex={-1} ref={mainRef}>
             {offline && (
@@ -613,7 +771,7 @@ export default function App() {
                 {t("status.offline")}
               </div>
             )}
-            {!storageOk && (
+            {(!storageOk || placeSaveFailed) && (
               <div className="notice warning">
                 {t("status.storageUnavailable")}
               </div>
@@ -638,7 +796,7 @@ export default function App() {
                 path="/"
                 element={
                   selected ? (
-                    <Navigate replace to={routeFor(state, selected.id)} />
+                    <Redirect to={routeFor(state, keys, selected.id)} />
                   ) : (
                     <Welcome />
                   )
@@ -672,7 +830,7 @@ export default function App() {
                 path="*"
                 element={
                   <Empty title={t("notFound.title")}>
-                    <Link to="/">{t("notFound.home")}</Link>
+                    <AppLink to="/">{t("notFound.home")}</AppLink>
                   </Empty>
                 }
               />
@@ -729,7 +887,7 @@ function DesktopAppQrCard({ compact }: { compact: boolean }) {
 }
 
 function LinkArrivalBanner({ compact }: { compact: boolean }) {
-  const { state } = useApp();
+  const { state, keys } = useApp();
   const location = useLocation();
   const [dismissed, setDismissed] = useState(() => {
     try {
@@ -739,11 +897,13 @@ function LinkArrivalBanner({ compact }: { compact: boolean }) {
     }
   });
   // The same place the screen shows: a link arrival without a place links to the app only.
+  // A saved place's link is built from the stored place, never from its key (AD-7).
   const canonicalUrl = canonicalLinkForRoute(
     location.pathname,
     location.search,
     state.places,
     location.state?.linkPlaceKind,
+    keys,
   );
   useEffect(() => {
     const meta = document.querySelector<HTMLMetaElement>(
@@ -787,29 +947,30 @@ function LinkArrivalBanner({ compact }: { compact: boolean }) {
 function CoordinatePlace({
   savePreview,
 }: {
-  savePreview: (place: Place, destination: (id: string) => string) => void;
+  savePreview: (place: Place, destination: (segment: string) => string) => void;
 }) {
-  const { state } = useApp();
+  const { state, keys } = useApp();
   const [search] = useSearchParams();
   const value = parseCoordinateLink(search);
   if (!value) {
     return (
       <Empty title={t("link.invalidLocation")}>
-        <Link to="/locations">{t("weather.manageLocations")}</Link>
+        <AppLink to="/locations">{t("weather.manageLocations")}</AppLink>
       </Empty>
     );
   }
   const { lat, lon, name, view, pollutant } = value;
   const fromLink = search.get("from") === "link";
-  const routeTo = (id: string) =>
-    linkedWeatherPath(id, view, pollutant, fromLink);
+  const routeTo = (segment: string) =>
+    linkedWeatherPath(segment, view, pollutant, fromLink);
   const saved = nearbySaved(state.places, lat, lon);
   const match = saved ?? nearbyCatalog(lat, lon);
   if (match) {
+    // A saved coordinate place lands on its s_<key> address (AD-3); the router state of an in-document landing is
+    // derived from the address after a document load.
     return (
-      <Navigate
-        replace
-        to={routeTo(match.id)}
+      <Redirect
+        to={routeTo(saved ? placeSegment(state.places, keys, saved.id) : match.id)}
         state={{ linkPlaceKind: saved ? "saved" : "catalog" }}
       />
     );
@@ -838,8 +999,7 @@ function PublicPlace() {
   const p = PLACES.find((p) => p.id === publicId);
   if (p && (search.has("view") || search.has("pollutant"))) {
     return (
-      <Navigate
-        replace
+      <Redirect
         state={{ linkPlaceKind: "catalog" }}
         to={linkedWeatherPath(
           p.id,
@@ -906,7 +1066,7 @@ function Welcome() {
   );
 }
 function Locations({ embedded = false }: { embedded?: boolean }) {
-  const { state, setState, select, notify, capabilities } = useApp();
+  const { state, keys, removeSaved, select, notify, capabilities } = useApp();
   const [search, setSearch] = useState(""),
     [query, setQuery] = useState(""),
     [locating, setLocating] = useState(false),
@@ -968,7 +1128,7 @@ function Locations({ embedded = false }: { embedded?: boolean }) {
     );
   }
   function deletePlace(p: Place) {
-    setState((s) => removePlace(s, p.id));
+    removeSaved(p.id);
     void deleteSnapshotsFor(p.id);
     notify(t("locations.deleted", { name: placeName(p) }));
   }
@@ -1114,14 +1274,17 @@ function Locations({ embedded = false }: { embedded?: boolean }) {
                   </span>
                 </button>
                 <div className="location-card-actions">
-                  <Link
+                  <AppLink
                     aria-label={t("locations.notificationsFor", {
                       name: placeName(p),
                     })}
-                    to={"/notifications/" + p.id}
+                    to={
+                      "/notifications/" +
+                      encodeURIComponent(placeSegment(state.places, keys, p.id))
+                    }
                   >
                     <Bell size={17} />
-                  </Link>
+                  </AppLink>
                   <button
                     className="icon-button"
                     aria-label={t("locations.delete", { name: placeName(p) })}
@@ -1533,16 +1696,26 @@ const unitNames: Record<string, MessageKey> = {
 const unitName = (value: string) =>
   value in unitNames ? t(unitNames[value]) : standardName(value);
 function SettingsPage() {
-  const { state, setState, display, setDisplay, notify, capabilities } =
-    useApp();
+  const {
+    state,
+    setState,
+    display,
+    setDisplay,
+    notify,
+    capabilities,
+    setKeys,
+    replacePlaces,
+  } = useApp();
   const { confirm, dialog } = useConfirm();
   const upload = useRef<HTMLInputElement>(null);
   const importTrigger = useRef<HTMLButtonElement>(null);
   const queryClient = useQueryClient();
   async function clearData(invoker: HTMLButtonElement) {
     if (!(await confirm(t("settings.data.confirm"), invoker))) return;
+    // Removes the whole place-keys record too (AD-11).
     await clearLocalData(localStorage);
     queryClient.removeQueries({ queryKey: ["stored-weather"] });
+    setKeys(NO_KEYS);
     setState(defaultState());
     setDisplay(defaultDisplay());
     notify(t("settings.data.cleared"));
@@ -1586,19 +1759,22 @@ function SettingsPage() {
       ) {
         notify(t("settings.import.cancelled"));
       } else {
-        // Places dropped by the import must not leave stored weather behind.
-        for (const old of state.places)
-          if (!imported.places.some((p) => p.id === old.id))
-            void deleteSnapshotsFor(old.id);
-        setState(imported);
-        setDisplay(
-          parsed.display
-            ? validateDisplay(parsed.display)
-            : restoreDisplay({
-                getItem: (key) => (key === STATE_KEY ? raw : null),
-              }),
-        );
-        notify(t("settings.import.done"));
+        // The backup has no keys; an imported coordinate place receives one (AD-7), key first (AD-14).
+        const importedDisplay = parsed.display
+          ? validateDisplay(parsed.display)
+          : restoreDisplay({
+              getItem: (key) => (key === STATE_KEY ? raw : null),
+            });
+        const before = state.places;
+        if (!(await replacePlaces(imported, importedDisplay))) {
+          notify(t("status.storageUnavailable"));
+        } else {
+          // Places dropped by the import must not leave stored weather behind.
+          for (const old of before)
+            if (!imported.places.some((p) => p.id === old.id))
+              void deleteSnapshotsFor(old.id);
+          notify(t("settings.import.done"));
+        }
       }
     } catch (e) {
       notify((e as Error).message);
@@ -1841,12 +2017,12 @@ function SettingsPage() {
       <section className="panel">
         <SectionHead title={t("settings.service.title")} />
         <div className="button-row">
-          <Link className="text-link" to="/help">
+          <AppLink className="text-link" to="/help">
             {t("settings.service.privacy")} <ChevronRight size={15} />
-          </Link>
-          <Link className="text-link" to="/membership">
+          </AppLink>
+          <AppLink className="text-link" to="/membership">
             {t("settings.service.pricing")} <ChevronRight size={15} />
-          </Link>
+          </AppLink>
           <a
             className="text-link"
             href="https://github.com/WizardFactory/TodayWeather/issues"

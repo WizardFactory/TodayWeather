@@ -381,6 +381,10 @@ test.describe("install and updates (G19, N11)", () => {
     await page.goto("/weather/seoul/hourly");
     await page.getByRole("button", { name: /설치 안내/ }).click();
     await expect(page).toHaveURL(/\/help#install$/);
+    // An address with a fragment is not clean, so it opens as a new document (#3277 AD-9); wait for that document.
+    await expect(
+      page.getByRole("heading", { name: "홈 화면에 추가하기" }),
+    ).toBeVisible();
     await page.evaluate(() => {
       const e = new Event("beforeinstallprompt", { cancelable: true }) as any;
       e.prompt = () => ((window as any).prompted = true);

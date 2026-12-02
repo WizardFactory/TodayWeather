@@ -8,6 +8,7 @@ import type { Place } from "@todayweather/core";
 import type { DisplayPreferences } from "./display";
 import type { SavedState } from "./state";
 import type { Capabilities } from "./api";
+import type { PlaceKeys } from "./addresses";
 export type AppContextValue = {
   state: SavedState;
   display: DisplayPreferences;
@@ -21,6 +22,13 @@ export type AppContextValue = {
   installPrompt?: { prompt: () => Promise<void> };
   updateReady: boolean;
   applyUpdate: () => void;
+  /** Keys of saved coordinate places, as last read back (AD-1, AD-12). */
+  keys: PlaceKeys;
+  setKeys: (keys: PlaceKeys) => void;
+  /** Delete a saved place: preferences first, then its key (AD-11). */
+  removeSaved: (id: string) => void;
+  /** Replace the places (backup import); false when they could not be stored (AD-14). */
+  replacePlaces: (next: SavedState, display: DisplayPreferences) => Promise<boolean>;
 };
 export const AppContext = createContext<AppContextValue>(null!);
 export const useApp = () => useContext(AppContext);
