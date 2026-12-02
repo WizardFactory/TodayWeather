@@ -44,66 +44,62 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Velocity
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.toSize
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.node.ModifierNodeElement
-import androidx.compose.ui.node.requireDensity
-import androidx.compose.ui.node.requireLayoutCoordinates
-import androidx.compose.ui.relocation.BringIntoViewModifierNode
-import androidx.compose.ui.relocation.bringIntoView
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.layout.onGloballyPositioned
 
 /**
- * The bottom content padding of the page under the floating stack (#3270, specs/issue-3246.md BA-10): the stack's height
- * (menu block, the reserved strip, the navigation bar's inset), less what the keyboard covers. The shell provides it to
- * the selected tab's page; outside the shell it is 0.
+ * The content of the page's vertical scroll that runs past its viewport (#3270, design return of review round 3). Each
+ * page's scroll viewport ends at the floating stack's top, so every framework path that asks what is visible (focus,
+ * bring-into-view, accessibility's show-on-screen, `performScrollTo`, keeping the focused item in view when the viewport
+ * shrinks) sees the area under the stack as hidden. The scroll container clips its content to the viewport; to keep the
+ * translucent look, the page's content is recorded where it draws ([stackOverflow]) and the shell draws it again under
+ * the stack ([StackOverflow]), at the same place, where it takes no touches: the strip's guard, the menu and the
+ * navigation inset lie over it, and the menu blurs it.
  */
-val LocalStackPadding = compositionLocalOf { 0.dp }
+@Stable
+class PageOverflow internal constructor(internal val layer: GraphicsLayer) {
+    /** The recorded content's top-left in the root: it moves with the scroll. */
+    internal var origin by mutableStateOf(Offset.Zero)
+    internal var recorded by mutableStateOf(false)
+}
 
-/**
- * The end of a scrolling page's content: as tall as the floating stack over it ([LocalStackPadding]), so the page's last
- * row scrolls above the stack and its taps run its own handler (BA-12). Only the page's own vertical scroll ends with it;
- * a horizontal scroller inside the page (a chart, a table) takes none.
- */
+/** The shell's [PageOverflow] for the selected page; null outside the shell. */
+val LocalPageOverflow = compositionLocalOf<PageOverflow?> { null }
+
 @Composable
-fun StackSpacer() {
-    val height = LocalStackPadding.current
-    if (height > 0.dp) Spacer(Modifier.fillMaxWidth().height(height).testTag(ShellTags.STACK_PADDING))
+internal fun rememberPageOverflow(): PageOverflow {
+    val layer = rememberGraphicsLayer()
+    return remember(layer) { PageOverflow(layer) }
 }
 
 /**
- * The page's vertical scroll treats the area under the floating stack as hidden when it brings an item into view
- * (CODEX-3271-10): keyboard focus (Tab, arrows), an accessibility service's request or a text field's caret scroll the
- * item above the stack, not merely inside the scroll container. Put it right after the page's `verticalScroll`, on its
- * content: each request from below is extended downward by the stack's padding ([LocalStackPadding]) before the scroll
- * container sees it. Horizontal scrollers inside the page handle their requests first and are not affected.
+ * On the content of a page's vertical scroll, right after `verticalScroll`: draws the content as before and records it
+ * for the shell to draw again under the floating stack ([LocalPageOverflow]). Outside the shell it changes nothing.
  */
 @Composable
-fun Modifier.stackBringIntoView(): Modifier {
-    val padding = LocalStackPadding.current
-    return this then StackBringIntoViewElement(padding)
-}
-
-private data class StackBringIntoViewElement(val padding: Dp) : ModifierNodeElement<StackBringIntoViewNode>() {
-    override fun create() = StackBringIntoViewNode(padding)
-    override fun update(node: StackBringIntoViewNode) {
-        node.padding = padding
+fun Modifier.stackOverflow(): Modifier {
+    val overflow = LocalPageOverflow.current ?: return this
+    return this.onGloballyPositioned { overflow.origin = it.positionInRoot() }.drawWithContent {
+        overflow.layer.record { this@drawWithContent.drawContent() }
+        overflow.recorded = true
+        drawLayer(overflow.layer)
     }
 }
 
-private class StackBringIntoViewNode(var padding: Dp) : Modifier.Node(), BringIntoViewModifierNode {
-    override suspend fun bringIntoView(childCoordinates: LayoutCoordinates, boundsProvider: () -> Rect?) {
-        val own = requireLayoutCoordinates()
-        val extra = with(requireDensity()) { padding.toPx() }
-        bringIntoView {
-            if (!childCoordinates.isAttached || !own.isAttached) return@bringIntoView null
-            val child = boundsProvider() ?: Rect(Offset.Zero, childCoordinates.size.toSize())
-            val inOwn = own.localBoundingBoxOf(childCoordinates, clipBounds = false).topLeft
-            child.translate(inOwn).let { it.copy(bottom = it.bottom + extra) }
-        }
-    }
+/**
+ * Draws the page's content that runs past its viewport ([PageOverflow]) in this element, under the floating stack, at
+ * the place it would have without the viewport's clip. It takes no touches.
+ */
+@Composable
+internal fun StackOverflow(overflow: PageOverflow, modifier: Modifier) {
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    Spacer(modifier.onGloballyPositioned { origin = it.positionInRoot() }.drawBehind {
+        if (!overflow.recorded) return@drawBehind
+        val from = overflow.origin - origin
+        clipRect { translate(from.x, from.y) { drawLayer(overflow.layer) } }
+    })
 }
 
 /**

@@ -97,11 +97,10 @@ class ShellBottomAreaTest {
                 TodayWeatherShell(ShellState(theme, "KR", Tab.HOURLY, "2.1.0"), onRefresh = {}, onMenuRow = {}, onExit = {}, banner = banner?.host(),
                     overlay = { if (over()) Box(Modifier.fillMaxSize().testTag(OVER)) }) {
                     if (!longPage) TabContent() else TabContent(page = {
-                        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).testTag(LONG_PAGE)) {
-                            // A horizontal scroller inside the page: the stack's padding is not its own.
+                        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).stackOverflow().testTag(LONG_PAGE)) {
+                            // A horizontal scroller inside the page: the viewport's end is not its own.
                             Row(Modifier.horizontalScroll(rememberScrollState()).testTag(NESTED)) { Text("wide", Modifier.width(800.dp).height(40.dp)) }
                             repeat(ROWS) { i -> Text("row $i", Modifier.fillMaxWidth().height(48.dp).clickable { rowTaps += i }.testTag(row(i))) }
-                            StackSpacer()
                         }
                     })
                 }
@@ -132,9 +131,8 @@ class ShellBottomAreaTest {
     private fun root(): DpRect = rule.onRoot().getBoundsInRoot()
     private fun height(r: DpRect) = r.bottom - r.top
 
-    /** The page's bottom content padding (0: none). */
-    private fun stackPadding(): Dp = if (!exists(ShellTags.STACK_PADDING)) 0.dp
-    else height(rule.onNodeWithTag(ShellTags.STACK_PADDING).getUnclippedBoundsInRoot())
+    /** How far the long page's viewport ends above the page's bottom: the stack over it, less the keyboard (0: none). */
+    private fun stackPadding(): Dp = bounds(ShellTags.page(Tab.HOURLY)).bottom - rule.onNodeWithTag(LONG_PAGE).getUnclippedBoundsInRoot().bottom
 
     private fun quiet() {
         rule.mainClock.advanceTimeBy(StripReservation.QUIET_MS + 50)
@@ -239,7 +237,8 @@ class ShellBottomAreaTest {
         banner.onReserved = {
             val strip = tagged(ShellTags.BANNER_STRIP)
             stripAtRequest = strip.isNotEmpty() && strip.first().size.height > 0
-            paddingAtRequest = tagged(ShellTags.STACK_PADDING).firstOrNull()?.let { with(rule.density) { it.size.height.toDp() } }
+            val page = tagged(ShellTags.page(Tab.HOURLY)).first().boundsInRoot.bottom
+            paddingAtRequest = with(rule.density) { (page - tagged(LONG_PAGE).first().boundsInRoot.bottom).toDp() }
         }
         banner.wanted = true
         rule.waitForIdle()
@@ -309,6 +308,19 @@ class ShellBottomAreaTest {
 
     @Test
     fun BA_2_narrowWindowsAtXhdpiMatchTheBannerToTheMenuToThePixel() = narrowSweep()
+
+    /** CODEX-3271-5 (round 3): at 440 dpi a 4 dp inset rounds to 11 px and a 2 dp space to 6 px; the tabs still keep 48 dp. */
+    @Test
+    @Config(qualifiers = "w384dp-h832dp-440dpi")
+    fun BA_2_narrowWindowsAt440DpiMatchTheBannerToTheMenuToThePixel() = narrowSweep()
+
+    @Test
+    @Config(qualifiers = "w384dp-h832dp-hdpi")
+    fun BA_2_narrowWindowsAtHdpiMatchTheBannerToTheMenuToThePixel() = narrowSweep()
+
+    @Test
+    @Config(qualifiers = "w384dp-h832dp-xxhdpi")
+    fun BA_2_narrowWindowsAtXxhdpiMatchTheBannerToTheMenuToThePixel() = narrowSweep()
 
     /** CODEX-3271-5: a 220 dp window narrows the margins to 7 dp; the banner has exactly the menu's 206 dp width. */
     @Test
@@ -528,7 +540,6 @@ class ShellBottomAreaTest {
     fun BA_10_aNestedHorizontalScrollerTakesNoPadding() {
         show(TestBanner(), longPage = true)
         near("the horizontal scroller is its content's height", 40.dp, height(bounds(NESTED)))
-        rule.onAllNodesWithTag(ShellTags.STACK_PADDING).assertCountEquals(1)
     }
 
     @Test

@@ -156,8 +156,6 @@ object ShellTags {
     const val BANNER_STRIP = "shell-banner-strip"
     /** The menu block: the floating rounded four-tab menu with the space around it, above the navigation bar. */
     const val BOTTOM_MENU = "shell-bottom-menu"
-    /** The end of a scrolling page: its bottom content padding, the floating stack's height ([StackSpacer]). */
-    const val STACK_PADDING = "shell-stack-padding"
     /** The rounded menu's surface. */
     const val TAB_MENU = "shell-tab-menu"
     fun tab(tab: Tab) = "shell-tab-${tab.state}"
@@ -222,8 +220,8 @@ class TabContent(
  * The shell owns the floating bottom stack (specs/issue-3246.md BA-1 to BA-12, [BottomArea]; #3270, AK 2026-12-02: the
  * iOS layout of #3261, reference: AdMob iOS app). The page runs the window's whole height, and over it, from the bottom,
  * lie the navigation bar's inset (counted once), the translucent rounded menu and, while one is reserved, the [banner]
- * directly above the menu with an 8 dp non-interactive gap. Each scrolling page ends with a bottom content padding of
- * the stack's height ([LocalStackPadding], [StackSpacer]), so its end scrolls above the stack. The menu never moves.
+ * directly above the menu with an 8 dp non-interactive gap. Each page's viewport ends at the stack's top, and what its
+ * scroll draws past it is drawn again under the stack ([PageOverflow], [stackOverflow]). The menu never moves.
  * The strip is reserved at the adaptive banner's height for its width while the banner wants it, the window keeps a
  * 360 dp viewport with it (BA-7) and nothing hides it (the keyboard, S02's editing, the side menu, the exit question and
  * every [CoverBanner] dialog, BA-6); it is reserved or released, changing that padding, only at a stable transition
@@ -310,20 +308,27 @@ fun TodayWeatherShell(
                 report.send()
             }
         }
-        // The stack over the page (BA-10): the menu block, the reserved strip (not the fill) and the inset. Every scrolling
-        // page ends with this much padding, less what the keyboard covers (BA-11).
+        // The stack over the page (BA-10): the menu block, the reserved strip (not the fill) and the inset. The page's
+        // viewport ends at its top, less what the keyboard covers (BA-11).
         val stack = BottomArea.heightDp(menuBlock, strip?.heightDp, window.bottomInsetDp)
         val contentPadding = BottomArea.contentPaddingDp(stack, imeDp)
         val backdrop = rememberBackdrop()
+        val overflow = rememberPageOverflow()
         Column(Modifier.fillMaxSize()) {
             Spacer(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(ShellColors.statusBar))
             Box(Modifier.fillMaxWidth().weight(1f).windowInsetsPadding(WindowInsets.sides).backdropScrolls(backdrop).nestedScroll(reservation.scrolls)) {
                 // The page runs the whole height under the floating stack; with the keyboard up it ends at the keyboard's top
                 // (BA-11), and the stack stays where it is, under the keyboard.
                 Box(Modifier.fillMaxSize().padding(bottom = imeDp.dp).recordBackdrop(backdrop).testTag(ShellTags.page(selected))) {
-                    CompositionLocalProvider(LocalStackPadding provides contentPadding.dp) {
-                        RefreshablePage(tab, colors) { onRefresh(selected) }
+                    // The page's viewport ends at the stack's top (design return of review round 3): every framework path
+                    // that brings something into view sees the area under the stack as hidden. What the page's scroll draws
+                    // past it is drawn again under the stack (StackOverflow), so the translucent menu still shows the page.
+                    Box(Modifier.fillMaxSize().padding(bottom = contentPadding.dp)) {
+                        CompositionLocalProvider(LocalPageOverflow provides overflow) {
+                            RefreshablePage(tab, colors) { onRefresh(selected) }
+                        }
                     }
+                    StackOverflow(overflow, Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(contentPadding.dp))
                     val header = tab.header
                     if (header != null) {
                         header(colors) { navigation.menuOpen = true }
@@ -572,9 +577,9 @@ internal fun Modifier.menuBox() = layout { measurable, constraints ->
     layout(constraints.maxWidth, placeable.height) { placeable.place(box.leftPx, 0) }
 }
 
-private val TabTarget = 48.dp
-private val TabSpacing = 2.dp
-private val MenuInset = 4.dp
+private val TabTarget = BottomArea.TAB_TARGET_DP.dp
+private val TabSpacing = BottomArea.TAB_SPACING_DP.dp
+private val MenuInset = BottomArea.MENU_INSET_DP.dp
 private val MenuMaxWidth = BottomArea.MENU_MAX_WIDTH_DP.dp
 
 /** The selected pill's outline while high-contrast text is on (#3270, as iOS with Increase Contrast, CODEX-3269-21). */

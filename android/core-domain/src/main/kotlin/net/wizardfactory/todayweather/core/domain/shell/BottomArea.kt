@@ -47,8 +47,21 @@ object BottomArea {
      */
     const val GAP_DP = 8f
 
+    /** A tab's least width (BA-8), the space between tabs and the menu surface's inset at each side, as the menu lays them out. */
+    const val TAB_TARGET_DP = 48f
+    const val TAB_SPACING_DP = 2f
+    const val MENU_INSET_DP = 4f
+
     /** The narrowest menu: four 48 dp targets, 2 dp between them and the surface's 4 dp inset at each side (BA-8). */
-    const val MENU_LEAST_DP = 4 * 48f + 3 * 2f + 2 * 4f
+    const val MENU_LEAST_DP = 4 * TAB_TARGET_DP + 3 * TAB_SPACING_DP + 2 * MENU_INSET_DP
+
+    /**
+     * [MENU_LEAST_DP] in whole pixels at [density], from the parts the menu's row lays out (CODEX-3271-5, round 3): the two
+     * insets and the three spaces rounded as Compose rounds a dp to pixels, and four tabs of 48 dp rounded up, so the row's
+     * weights give each tab at least 48 dp.
+     */
+    fun menuLeastPx(density: Float): Int =
+        2 * (MENU_INSET_DP * density).roundToInt() + 3 * (TAB_SPACING_DP * density).roundToInt() + 4 * ceil(TAB_TARGET_DP * density - EPSILON).toInt()
 
     /**
      * The margin at each side of the menu and the banner: [MARGIN_DP], less in a window too narrow for [MENU_LEAST_DP]
@@ -72,7 +85,7 @@ object BottomArea {
      * banner are laid out in this box, so their edges are the same pixels.
      */
     fun menuPixels(availablePx: Int, density: Float): MenuPixels {
-        val least = ceil(MENU_LEAST_DP * density - EPSILON).toInt()
+        val least = menuLeastPx(density)
         val margin = (MARGIN_DP * density).roundToInt()
         val cap = (MENU_MAX_WIDTH_DP * density).roundToInt()
         val width = if (availablePx - 2 * margin >= least) min(cap, availablePx - 2 * margin) else min(availablePx, least)

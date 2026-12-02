@@ -89,8 +89,7 @@ import net.wizardfactory.todayweather.search.Prediction
 import net.wizardfactory.todayweather.ui.chart.ChartImages
 import net.wizardfactory.todayweather.ui.chart.rememberChartImages
 import net.wizardfactory.todayweather.ui.shell.rememberKeyboardOpen
-import net.wizardfactory.todayweather.ui.shell.StackSpacer
-import net.wizardfactory.todayweather.ui.shell.stackBringIntoView
+import net.wizardfactory.todayweather.ui.shell.stackOverflow
 import net.wizardfactory.todayweather.ui.shell.BarButton
 import net.wizardfactory.todayweather.ui.shell.FixedLine
 import net.wizardfactory.todayweather.ui.shell.Glyphs
@@ -272,7 +271,7 @@ fun rememberPlacesTab(state: AppState, entries: Map<String, WeatherEntry>, theme
         },
         page = {
             // The page starts under the header bar, which the shell draws over it.
-            Column(Modifier.fillMaxSize().background(colors.page).verticalScroll(scroll).stackBringIntoView().testTag(PlacesTags.PAGE).padding(top = headerHeight)) {
+            Column(Modifier.fillMaxSize().background(colors.page).verticalScroll(scroll).stackOverflow().testTag(PlacesTags.PAGE).padding(top = headerHeight)) {
                 if (searching) {
                     FindButton(colors) { page.findByLocation() }
                     val shownTowns = towns?.towns.orEmpty()
@@ -318,8 +317,6 @@ fun rememberPlacesTab(state: AppState, entries: Map<String, WeatherEntry>, theme
                         }
                     }
                 }
-                // The list's end scrolls above the shell's floating menu and banner (#3270, BA-10).
-                StackSpacer()
             }
         },
     )
