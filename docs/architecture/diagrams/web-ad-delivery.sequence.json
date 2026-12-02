@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": {
+    "title": "WebApp ad delivery (proposed, #3277)",
+    "locale": "en",
+    "quality_profile": "showcase",
+    "output": "docs/architecture/diagrams/web-ad-delivery.html"
+  },
+  "participants": [
+    { "id": "reader", "type": "external", "label": "Reader", "sublabel": "Browser or installed PWA" },
+    { "id": "page", "type": "frontend", "label": "Page", "sublabel": "Weather, air, saved places" },
+    { "id": "slot", "type": "frontend", "label": "AdSlot", "sublabel": "web/src/ads" },
+    { "id": "loader", "type": "backend", "label": "Ad loader", "sublabel": "One script per document" },
+    { "id": "google", "type": "external", "label": "Google AdSense", "sublabel": "Ad script and consent" }
+  ],
+  "segments": [
+    { "from": 150, "to": 240, "label": "Eligibility" },
+    { "from": 245, "to": 360, "label": "Script and consent" },
+    { "from": 365, "to": 480, "label": "Request" },
+    { "from": 485, "to": 600, "label": "Lifetime" }
+  ],
+  "messages": [
+    { "id": "open-page", "from": "reader", "to": "page", "y": 160, "label": "opens a page", "variant": "default" },
+    { "id": "content-rendered", "from": "page", "to": "slot", "y": 190, "label": "content rendered", "variant": "default", "note": "Eligible: ads build, online, no coordinates in the address" },
+    { "id": "need-script", "from": "slot", "to": "loader", "y": 250, "label": "first eligible slot", "variant": "default" },
+    { "id": "load-script", "from": "loader", "to": "google", "y": 280, "label": "load ad script once", "variant": "emphasis" },
+    { "id": "consent", "from": "google", "to": "reader", "y": 310, "label": "consent message where required", "variant": "security", "note": "EEA, UK, Switzerland and US states: Google's own message" },
+    { "id": "scroll-near", "from": "reader", "to": "slot", "y": 370, "label": "scrolls within one viewport", "variant": "default" },
+    { "id": "request", "from": "slot", "to": "google", "y": 400, "label": "one request, light or dark unit", "variant": "emphasis" },
+    { "id": "status", "from": "google", "to": "slot", "y": 430, "label": "filled or unfilled", "variant": "return", "note": "Unfilled or blocked: zero height, no gap" },
+    { "id": "same-page", "from": "reader", "to": "page", "y": 490, "label": "refetch, focus, theme, view switch", "variant": "default" },
+    { "id": "keep", "from": "page", "to": "slot", "y": 520, "label": "keep the slot, no request", "variant": "default" },
+    { "id": "navigate", "from": "reader", "to": "page", "y": 550, "label": "navigates to another page", "variant": "default" },
+    { "id": "replace", "from": "page", "to": "slot", "y": 580, "label": "replace the slot", "variant": "default" }
+  ],
+  "activations": [
+    { "participant": "page", "from": 160, "to": 590, "type": "frontend" },
+    { "participant": "slot", "from": 190, "to": 590, "type": "frontend" },
+    { "participant": "loader", "from": 250, "to": 290, "type": "backend" },
+    { "participant": "google", "from": 280, "to": 440, "type": "external" }
+  ],
+  "cards": [
+    {
+      "dot": "rose",
+      "title": "No slot",
+      "items": [
+        "Start, nationwide views, warnings, settings, help and shared-link previews",
+        "Loading, error, empty and offline states",
+        "Addresses with coordinates: p_<lat>_<lon> or /loc"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Build decides",
+      "items": [
+        "Publisher and unit values come only from build-time values",
+        "Without them: no ad script, no consent request, no slot element",
+        "No URL parameter or stored setting turns ads off"
+      ]
+    },
+    {
+      "dot": "orange",
+      "title": "Policy",
+      "items": [
+        "The built index.html carries the hash-based strict CSP",
+        "Tests use a stub ad script and never reach the ad network",
+        "Turning ads off means releasing an ad-free build"
+      ]
+    }
+  ]
+}
