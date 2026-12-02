@@ -1,9 +1,11 @@
 #!/bin/sh
 # adb test double for test-runners.sh: an emulator that is offline, has neither package and answers every other
 # command with nothing. An instrumentation prints the raw output of $FAKE_ADB_CASE (passed: every test passes;
-# skipped: the test is skipped by an assumption) and exits with $FAKE_ADB_STATUS.
+# skipped: the test is skipped by an assumption) and exits with $FAKE_ADB_STATUS. With stuck, waking the screen hangs.
 case "$*" in
     "get-state") echo device ;;
+    # stuck: waking the screen never returns, as a stuck adb call (release CI run 46858244685).
+    "shell input keyevent KEYCODE_WAKEUP") [ "${FAKE_ADB_CASE:-}" = stuck ] && exec /bin/sleep 600 ;;
     "emu avd name") printf 'tw_fake_fold\r\nOK\r\n' ;;
     "shell dumpsys connectivity") echo "Active default network: none" ;;
     "shell pm list packages"*) printf 'package:android\r\n' ;;

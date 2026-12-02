@@ -328,7 +328,10 @@ fun TodayWeatherShell(
         val view = LocalView.current
         // A page over the tabs ends at the strip's top, or without one at the navigation inset's (OverlayHost).
         val overBottom = if (strip != null) stack else window.bottomInsetDp
-        SideEffect { viewport.padding(view, contentPadding * density.density, overBottom * density.density, imeDp * density.density) }
+        SideEffect {
+            viewport.padding(view, contentPadding * density.density, overBottom * density.density, imeDp * density.density,
+                overTabs = overlayState.shown, dialog = covers.any || exitAsked)
+        }
 
         Column(Modifier.fillMaxSize()) {
             Spacer(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(ShellColors.statusBar))
@@ -350,7 +353,8 @@ fun TodayWeatherShell(
                     }
                 }
                 // The floating menu above the navigation bar; it never moves (BA-5).
-                // While a page over the tabs covers it, the menu is out of the accessibility tree and keyboard focus (CODEX-3271-38).
+                // While a page over the tabs covers it, the menu is out of the accessibility tree (CODEX-3271-38); keyboard
+                // focus behind that page is #3276.
                 MenuBlock(selected, colors, overlayState.shown, Modifier.align(Alignment.BottomCenter)
                     .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)).onSizeChanged { menuBlockPx = it.height }) { tab ->
                     if (!onTabTap(tab) && tab != selected) {
@@ -370,7 +374,7 @@ fun TodayWeatherShell(
                 }
             }
         }
-        MenuPanel(state, navigation, onMenuRow)
+        MenuPanel(state, navigation, viewport, onMenuRow)
         tab.popups(this)
         popups()
         if (exitAsked) {
@@ -575,7 +579,8 @@ private fun BarTitle(title: String, colors: ShellColors, modifier: Modifier = Mo
  */
 @Composable
 private fun MenuBlock(selected: Tab, colors: ShellColors, covered: Boolean, modifier: Modifier = Modifier, onTab: (Tab) -> Unit) {
-    // Covered by a page over the tabs: no node a service can reach, focus or click, and no keyboard focus.
+    // Covered by a page over the tabs: out of the accessibility tree, so no node a service can reach, focus or click
+    // (CODEX-3271-38). Keyboard focus behind a page over the tabs is #3276; the focus properties here do not settle it.
     val hidden = if (!covered) Modifier else Modifier.clearAndSetSemantics {}.focusProperties { onEnter = { cancelFocusChange() } }.focusGroup()
     Box(modifier.fillMaxWidth().then(hidden).testTag(ShellTags.BOTTOM_MENU)
         .padding(vertical = BottomArea.MENU_PADDING_DP.dp).menuMargins(), contentAlignment = Alignment.TopCenter) {
@@ -661,14 +666,15 @@ private val MenuShape = RoundedCornerShape(28.dp)
 /** The selected pill, concentric with the surface 4 dp inside it. */
 private val TabShape = RoundedCornerShape(24.dp)
 
-/** The side menu sliding in over the page (200 ms). */
+/** The side menu sliding in over the page (200 ms). Composed, also while it leaves, it covers the pages ([CoversPages]). */
 @Composable
-private fun MenuPanel(state: ShellState, navigation: ShellNavigation, onMenuRow: (MenuRow) -> Unit) {
+private fun MenuPanel(state: ShellState, navigation: ShellNavigation, viewport: PageViewport, onMenuRow: (MenuRow) -> Unit) {
     AnimatedVisibility(
         visible = navigation.menuOpen,
         enter = slideInHorizontally(tween(200)) { -it },
         exit = slideOutHorizontally(tween(200)) { -it },
     ) {
+        CoversPages(viewport)
         SideMenu(state) { row ->
             if (row == null) navigation.menuOpen = false else onMenuRow(row)
         }

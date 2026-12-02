@@ -27,4 +27,11 @@ for suite in device-tests parity shell-fit window-fit; do
     check "$suite" passed 7 1
     check "$suite" skipped 0 1
 done
+# A stuck device step ends the device tests at its limit (30 s for waking the screen) and names it.
+check device-tests stuck 0 1
+if grep -q "CoreOnDeviceTest: waking the screen did not finish within 30 s" "$TMP/log"; then
+    echo "ok   device-tests: a stuck step is named"
+else
+    echo "FAIL device-tests: a stuck step is not named"; tail -n 15 "$TMP/log"; failed=1
+fi
 exit $failed

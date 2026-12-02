@@ -24,12 +24,19 @@ import androidx.compose.ui.layout.positionInRoot
  * - Every vertically scrolling page registers its [ScrollState] and its viewport while it is composed ([scrollOwner]):
  *   the tab's page on the tab layer, a page over the tabs on the layer above, which wins.
  * - At the padding change, in the shell's composition and before the shrunken viewport is laid out, the node is read from
- *   the compose view's public `AccessibilityNodeProvider.findFocus(FOCUS_ACCESSIBILITY)`. The owner is the topmost
- *   registered scroll whose old viewport holds the node's centre; its new end is its own old end less its own layer's
- *   growth. That scroll alone moves by what the new end would cut of the node (`min(node bottom, old end) - new end`), at
- *   most until the node's top reaches its viewport's top, with `dispatchRawDelta`: no animation, nothing in flight.
+ *   the compose view's public `AccessibilityNodeProvider.findFocus(FOCUS_ACCESSIBILITY)`. A layer under a surface the
+ *   registry does not hold (the side menu while it is composed, also while it leaves; a dialog or popup in the shell; a
+ *   page over the tabs for the tab layer) moves nothing: the node may be that surface's (CODEX-3271-42). The owner is the
+ *   topmost registered scroll of an uncovered layer whose old viewport holds the node's centre; its new end is its own old
+ *   end less its own layer's growth. That scroll alone moves by what the new end would cut of the node
+ *   (`min(node bottom, old end) - new end`), at most until the node's top reaches its viewport's top, with
+ *   `dispatchRawDelta`: no animation, nothing in flight.
  *   What the old scroll range can take moves at once; the rest, if the node lies at the content's end, moves as that
  *   scroll is laid out with the new viewport in the same frame. Nothing outlives the frame.
+ * - The node info names no owner the app can read: its parent and child links need an accessibility service's connection
+ *   (`getParent` refuses an unsealed info), and its node id and Compose's semantics tree are hidden or internal outside
+ *   test APIs. So the shell names the surfaces over each layer instead. In a page's viewport only the header lies outside
+ *   its registered scroll, at the top, which a shrinking end does not reach (the move is then negative).
  */
 @Stable
 internal class PageViewport {
@@ -43,6 +50,9 @@ internal class PageViewport {
     }
 
     private val owners = mutableListOf<Owner>()
+
+    /** Shell surfaces over both layers that hold nodes of their own, composed now ([CoversPages]). */
+    private var surfaces = 0
     private var bottom = 0f
     private val layerPadding = FloatArray(2)
     private var imePx = 0f
@@ -55,6 +65,14 @@ internal class PageViewport {
         owners -= owner
     }
 
+    fun addSurface() {
+        surfaces++
+    }
+
+    fun removeSurface() {
+        surfaces--
+    }
+
     /** The tab's viewport is laid out: where it ends in the root. */
     fun placed(coordinates: LayoutCoordinates) {
         bottom = coordinates.positionInRoot().y + coordinates.size.height
@@ -62,25 +80,32 @@ internal class PageViewport {
 
     /**
      * The shell composed each layer's bottom padding above the shell's bottom, the tab's viewport [tab] and a page over
-     * the tabs [over], with the keyboard at [ime] (pixels); the pages still have the old layout. A layer that grew with the
-     * keyboard unchanged (a strip reserved, a larger navigation inset) keeps the accessibility focus shown in its pages.
+     * the tabs [over], with the keyboard at [ime] (pixels); the pages still have the old layout. [overTabs]: a page over
+     * the tabs is shown; [dialog]: a dialog, sheet or popup of the shell is. A layer that grew with the keyboard unchanged
+     * (a strip reserved, a larger navigation inset) keeps the accessibility focus shown in its pages, unless it is covered.
      */
-    fun padding(view: View, tab: Float, over: Float, ime: Float) {
+    fun padding(view: View, tab: Float, over: Float, ime: Float, overTabs: Boolean, dialog: Boolean) {
         val grew = floatArrayOf(tab - layerPadding[TAB_LAYER], over - layerPadding[OVER_LAYER])
         val keyboard = ime == imePx
         layerPadding[TAB_LAYER] = tab
         layerPadding[OVER_LAYER] = over
         imePx = ime
-        if (keyboard && bottom > 0f && grew.any { it > 0.5f }) keepAccessibilityFocus(view, grew)
+        val covered = when {
+            surfaces > 0 || dialog -> OVER_LAYER
+            overTabs -> TAB_LAYER
+            else -> NO_LAYER
+        }
+        if (keyboard && bottom > 0f && grew.any { it > 0.5f }) keepAccessibilityFocus(view, grew, covered)
     }
 
     /**
-     * The focused node's owner is the topmost registered scroll whose old viewport holds the node's centre (the node's
-     * bounds may run past its layout: the provider reports a small control's minimum touch target, CODEX-3271-20). Its
-     * new viewport end is its own old end less its own layer's growth (CODEX-3271-41). It moves by what of the node the
-     * new end would cut, `min(node bottom, old end) - new end`, at most until the node's top reaches its viewport's top.
+     * The focused node's owner is the topmost registered scroll above the [covered] layers whose old viewport holds the
+     * node's centre (the node's bounds may run past its layout: the provider reports a small control's minimum touch
+     * target, CODEX-3271-20). Its new viewport end is its own old end less its own layer's growth (CODEX-3271-41). It
+     * moves by what of the node the new end would cut, `min(node bottom, old end) - new end`, at most until the node's top
+     * reaches its viewport's top.
      */
-    private fun keepAccessibilityFocus(view: View, grew: FloatArray) {
+    private fun keepAccessibilityFocus(view: View, grew: FloatArray, covered: Int) {
         val focus = view.accessibilityNodeProvider?.findFocus(AccessibilityNodeInfo.FOCUS_ACCESSIBILITY) ?: return
         val bounds = Rect().also(focus::getBoundsInScreen)
         if (bounds.isEmpty) return
@@ -88,7 +113,7 @@ internal class PageViewport {
         val top = bounds.top - origin[1].toFloat()
         val bottom = bounds.bottom - origin[1].toFloat()
         val centre = (top + bottom) / 2f
-        val owner = owners.filter { top < it.bottom && bottom > it.top && centre >= it.top && centre <= it.bottom }
+        val owner = owners.filter { it.layer > covered && top < it.bottom && bottom > it.top && centre >= it.top && centre <= it.bottom }
             .maxByOrNull { it.layer } ?: return
         val shrink = grew[owner.layer]
         if (shrink <= 0.5f) return
@@ -102,8 +127,22 @@ internal class PageViewport {
     }
 
     internal companion object {
+        /** No layer: nothing covers the pages. */
+        const val NO_LAYER = -1
         const val TAB_LAYER = 0
         const val OVER_LAYER = 1
+    }
+}
+
+/**
+ * Composed in a shell surface that lies over the pages of both layers with nodes of its own (the side menu, through its
+ * exit): while it is composed no page moves for the accessibility focus (CODEX-3271-42).
+ */
+@Composable
+internal fun CoversPages(viewport: PageViewport) {
+    DisposableEffect(viewport) {
+        viewport.addSurface()
+        onDispose { viewport.removeSurface() }
     }
 }
 

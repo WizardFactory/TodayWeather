@@ -100,7 +100,7 @@
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AdMobBanner.kt": "197d0df2728a3b5cb9206435f85d6b70ec8c09f157a02b2951d0b351e03025b4",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenAds.kt": "9c8194af471da6c9ae3a93a64dfa10c6b713da53647770d46e1c04e3cab8806a",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenService.kt": "e05c143761026cc1a39f74fa99d3df8b4a0e2dc1cf5b06042e0e67b45ef61868",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt": "f4e19c257b15eb3e77ec343103f7ab49a61f9a3fa62795f00589cbbc5384c6bf",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt": "b27b0ea04a8af4ac27e05409a6fbf2916210b0af29d5c4b458f1a1025fba6f03",
     "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt": "b9792ead984fec75552f438e32b9c8cf9ec69313265f637423bdc9e8601acd9b",
     "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BannerDecision.kt": "0f4c52c67badbf96f5b4a5890cad1cf0729b70719f07361499c70f0b47dcd6bc",
     "android/app/build.gradle.kts": "7ae65d881d0b92c9a93498e427e9bcab10f13b4f9b69e3a947803a7973e406ae"
@@ -239,6 +239,16 @@
         "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt"
       ],
       "scope": "After the capture, round 13 chose the focused node's owner by its centre and moved it by its own layer's new end (a small control's touch bounds, a page over the tabs' inset). None of these changes what these light-theme phone captures show; the hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "review-round-14",
+      "issue": 3270,
+      "review": "CODEX-3271-42, -43",
+      "date": "2026-12-02 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt"
+      ],
+      "scope": "After the capture, round 14 kept the pages still while a surface outside the page registry (the side menu, also as it leaves; a dialog; a page over the tabs for the tab layer) may hold the accessibility focus, and reworded the covered menu's comments. None of these changes what these light-theme phone captures show; the hashes are renewed, the capture was not rerun."
     }
   ]
 }

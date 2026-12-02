@@ -1063,6 +1063,41 @@ class ShellBottomAreaTest {
     }
 
     /**
+     * CODEX-3271-42 (round 14): the reviewer's sequence. The forecast is scrolled 150 px, the side menu is open (the strip
+     * released) and a menu row low on the screen has the accessibility focus; Back closes the menu and reserves the strip
+     * at once. During the menu's exit the provider still returns that row, which lies where the forecast's viewport is but
+     * belongs to no registered page: no page moves.
+     */
+    @Test @Config(sdk = [24, 34])
+    fun aFocusOnTheClosingSideMenuMovesNoPage() {
+        accessibleLongPage()
+        assertTrue("the strip is reserved", exists(ShellTags.BANNER_STRIP))
+        rule.onNodeWithTag(LONG_PAGE).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 150f) }
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        assertEquals("the forecast is scrolled 150 px", 150f, pageOffset(), 0.5f)
+        rule.onNodeWithTag(ShellTags.MENU_BUTTON).performClick()
+        rule.waitForIdle()
+        quiet()
+        assertFalse("the open menu released the strip", exists(ShellTags.BANNER_STRIP))
+        val oldEnd = viewportBottomPx()
+        val stripPx = with(rule.density) { 50.dp.toPx() }
+        // A menu row whose centre lies in the forecast's viewport and whose bottom the strip's viewport end would cut.
+        val target = MenuRow.entries.map { ShellTags.row(it) }.filter(::exists).map(::node).firstOrNull {
+            val centre = it.positionInRoot.y + it.size.height / 2f
+            centre < oldEnd && it.fullBottom() > oldEnd - stripPx && it.positionInRoot.y > node(LONG_PAGE).boundsInRoot.top
+        } ?: error("no menu row lies across the strip's viewport end ($oldEnd px)")
+        assertTrue("the focus was handled", accessibilityAction(target.id, accessibilityFocus))
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.waitForIdle()
+        quiet()
+        assertTrue("Back reserved the strip again", exists(ShellTags.BANNER_STRIP))
+        assertFalse("the menu is closed", exists(ShellTags.MENU))
+        assertEquals("the forecast did not move", 150f, pageOffset(), 0.5f)
+    }
+
+    /**
      * CODEX-3271-20 (round 10, design E): a row with the accessibility focus, shown whole just above the menu; then the
      * banner is reserved. The shell reads the focus (`findFocus`) before the viewport shrinks and scrolls the page by the
      * overlap with the new padding: the row stays whole above the stack and keeps the focus.
