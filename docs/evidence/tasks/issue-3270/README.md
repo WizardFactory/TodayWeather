@@ -22,6 +22,7 @@ Without a banner the page ends above the menu block and no banner-height gap rem
 | File | Device | Appearance | State | Navigation |
 | --- | --- | --- | --- | --- |
 | `emu-light-search-keyboard.png` | phone | light | Saved Places search: the keyboard hides the banner (BA-11) | three-button |
+| `emu-light-settings-banner.png` | phone | light | Settings (units), a page over the tabs: it ends at the hairline above the banner, and its cover hides the menu (round 11, CODEX-3271-35; app built from the round-11 code) | three-button |
 | `emu-dark-search-keyboard-gesture.png` | phone | dark | Saved Places search: the keyboard hides the banner (BA-11) | gesture |
 | `emu-light-hourly-banner-gesture.png` | phone | light | Hourly with the test banner | gesture |
 | `emu-dark-hourly-banner-end-gesture.png` | phone | dark | Hourly scrolled to the end with the test banner (BA-12) | gesture |
