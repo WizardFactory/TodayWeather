@@ -349,6 +349,15 @@ export default function App({
       }
     };
     window.addEventListener("storage", changed);
+    // With the listener in place, catch a salt change since the start's last read, or a salt still to be created
+    // (CODEX-3285-29).
+    let stored: string | null | undefined;
+    try {
+      stored = localStorage.getItem(SALT_KEY);
+    } catch {
+      stored = undefined;
+    }
+    if (initialSalt === null || stored !== initialSalt) restartSalt();
     void pruneSnapshots();
     return () => window.removeEventListener("storage", changed);
   }, []);

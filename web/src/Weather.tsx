@@ -43,7 +43,12 @@ import {
 import { useApp } from "./context";
 import { fetchWeather, readStoredWeather } from "./api";
 import { weatherKey, resolvePlace } from "./state";
-import { catalogOnlyRoute, linkPollutant, shareLink } from "./deeplink";
+import {
+  catalogOnlyRoute,
+  linkArrivalPlace,
+  linkPollutant,
+  shareLink,
+} from "./deeplink";
 import {
   WeatherIcon,
   Stamp,
@@ -158,7 +163,7 @@ export default function WeatherPage({
   const place =
     preview ??
     (catalogOnly
-      ? PLACES.find((p) => p.id === locationId)
+      ? linkArrivalPlace(state.places, locationId)
       : resolvePlace(state, locationId, salt));
   // AD-3: the old p_… address of a saved coordinate place goes to its s_<key> address, keeping the view, pollutant
   // and from=link (a p_… ID names its own coordinates, so a link arrival there is the same place). The place is
@@ -313,7 +318,7 @@ export default function WeatherPage({
         <AppLink to="/locations">{t("weather.manageLocations")}</AppLink>
       </Empty>
     );
-  const placeAddress = catalogOnly
+  const placeAddress = catalogOnly && !isCoordinateId(place.id)
     ? place.id
     : placeSegment(state.places, addressSalt, place.id);
   const headerPlace = preview && data ? data.location : place;

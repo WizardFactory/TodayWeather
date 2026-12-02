@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { createBrowserRouter, RouterProvider } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import App from "./App";
-import { restoreState, startSalt } from "./state";
+import { SALT_KEY, canonicalSalt, restoreState, startSalt } from "./state";
 import { detectLanguage, setLanguage } from "./i18n";
 import { configureFormats } from "./locale";
 import "./generated/tokens.css";
@@ -16,6 +16,13 @@ import type { Salt } from "./addresses";
    it (AD-13). */
 startDocument(window);
 watchAddress(window);
+// Another tab may remove or replace the salt while this start awaits; listen before the first await
+// (CODEX-3285-29).
+let saltChanged = false;
+const noticeSalt = (event: StorageEvent) => {
+  if (event.key === SALT_KEY || event.key === null) saltChanged = true;
+};
+addEventListener("storage", noticeSalt);
 // The address salt (AD-1, AD-5, AD-12): read, or created once inside its lock; only the creation can wait.
 let salt: Salt = null;
 try {
@@ -49,6 +56,16 @@ const client = new QueryClient({
     },
   },
 });
+// Immediately before the first render: the salt as stored now. A value that changed meanwhile is used only when it is
+// canonical; otherwise the app starts without one and reads or creates it again once its own listener is in place.
+let latest: string | null | undefined;
+try {
+  latest = localStorage.getItem(SALT_KEY);
+} catch {
+  latest = undefined;
+}
+if (saltChanged || latest !== salt) salt = canonicalSalt(latest) ? latest : null;
+removeEventListener("storage", noticeSalt);
 const router = createBrowserRouter([
   { path: "*", element: <App initialSalt={salt} /> },
 ]);

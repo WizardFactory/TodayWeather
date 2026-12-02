@@ -694,10 +694,14 @@ for (const locks of [true, false])
     expect(await savedIds(page)).toEqual(["seoul"]);
   });
 
-test("CODEX-3285-9 with an older worker in control, an offline save keeps the p_… address the old shell can open", async ({
-  browser,
-}) => {
-  // A copy of the build whose worker is the one from before this change: it does not answer PLACE_KEYS.
+/**
+ * A copy of the build served by its own server, whose worker is the one from before this change: it does not answer
+ * PLACE_KEYS. The callback gets a Korean browser context with the weather API stubbed.
+ */
+async function withOlderWorker(
+  browser: import("@playwright/test").Browser,
+  run: (origin: string, context: import("@playwright/test").BrowserContext) => Promise<void>,
+) {
   const root = await mkdtemp(join(tmpdir(), "tw-old-worker-"));
   await cp("web/dist", root, { recursive: true });
   const sw = await readFile(join(root, "sw.js"), "utf8");
@@ -734,6 +738,18 @@ test("CODEX-3285-9 with an older worker in control, an offline save keeps the p_
   const context = await browser.newContext({ locale: "ko-KR" });
   await context.route(API + "/**", (r) => r.fulfill({ json: { ...weather, name: "선택한 지역" } }));
   try {
+    await run(origin, context);
+  } finally {
+    await context.close();
+    server.close();
+    await rm(root, { recursive: true, force: true });
+  }
+}
+
+test("CODEX-3285-9 with an older worker in control, an offline save keeps the p_… address the old shell can open", async ({
+  browser,
+}) => {
+  await withOlderWorker(browser, async (origin, context) => {
     const page = await context.newPage();
     await page.goto(origin + "/locations");
     await page.waitForFunction(() => !!navigator.serviceWorker.controller);
@@ -749,9 +765,95 @@ test("CODEX-3285-9 with an older worker in control, an offline save keeps the p_
     await expect(page.getByRole("heading", { name: "old-worker" })).toBeVisible();
     expect(await page.evaluate(() => (window as any).__doc)).toBe(doc);
     expect(await savedIds(page)).toEqual(["p_1.5_2.5"]);
-  } finally {
-    await context.close();
-    server.close();
-    await rm(root, { recursive: true, force: true });
+  });
+});
+
+test("CODEX-3285-24 with an older worker in control, a view tab on an s_ link arrival opens the saved place at p_…", async ({
+  browser,
+}) => {
+  await withOlderWorker(browser, async (origin, context) => {
+    await context.addInitScript(
+      ([key, value]) => {
+        if (localStorage.getItem(key) === null) localStorage.setItem(key, value);
+      },
+      [PREFS, JSON.stringify({ version: 1, places: [home], selectedId: home.id })] as const,
+    );
+    const page = await context.newPage();
+    await page.goto(origin + "/locations");
+    await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+    const segment = await segmentFor(page, home);
+    await page.goto(`${origin}/weather/${segment}/hourly?from=link`);
+    await expect(page.getByRole("heading", { name: home.name })).toBeVisible();
+    // The older worker cannot answer s_ addresses, so the next view opens the place's p_… address as a new document,
+    // without router state: the stored place with exactly that coordinate ID is still the one shown.
+    await page.getByRole("button", { name: "일별", exact: true }).click();
+    await expect(page).toHaveURL(`${origin}/weather/${home.id}/daily?from=link`);
+    await expect(page.getByRole("heading", { name: home.name })).toBeVisible();
+    await expect(page.getByText("공유한 지역을 찾을 수 없습니다")).toHaveCount(0);
+  });
+});
+
+test("CODEX-3285-28 an imported place with a catalog ID 0.03° from the city opens its own point; the city's link opens the city", async ({
+  page,
+}) => {
+  // Within 0.04° of Seoul but not at its point: stored under its coordinate ID, so links name one point each.
+  await seed(page, [{ ...seoul, name: "Imported", lat: 37.597, lon: 126.978 }], "seoul");
+  const requests: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().includes("/weather/v000903/coord/")) requests.push(new URL(r.url()).pathname);
+  });
+  // A shared link (from=link) and a direct /loc visit both open the matched point.
+  for (const search of ["lat=37.597&lon=126.978&from=link", "lat=37.597&lon=126.978"]) {
+    requests.length = 0;
+    await page.goto(`/loc?${search}`);
+    await expect(page).toHaveURL(/\/weather\/s_[a-z2-7]{13}\/hourly(\?from=link)?$/);
+    await expect(page.getByRole("heading", { name: "Imported" })).toBeVisible();
+    await expect.poll(() => requests).toEqual(["/weather/v000903/coord/37.597,126.978"]);
   }
+  expect(await savedIds(page)).toEqual(["p_37.597_126.978"]);
+  // The city's own point opens the catalog city.
+  requests.length = 0;
+  await page.goto("/loc?lat=37.567&lon=126.978&from=link");
+  await expect(page).toHaveURL(/\/weather\/seoul\/hourly\?from=link$/);
+  await expect.poll(() => requests).toEqual(["/weather/v000903/coord/37.567,126.978"]);
+});
+
+test.describe("an English start, so the language file can be delayed", () => {
+  // No service worker, so the language file always comes over the network the test can hold.
+  test.use({ locale: "en-US", serviceWorkers: "block" });
+  test("CODEX-3285-29 a tab whose start overlaps a clear in another tab uses the salt stored when it renders", async ({
+    page,
+    context,
+  }) => {
+    await page.goto("/settings");
+    const before = (await saltOf(page))!;
+    // The second tab reads the salt, then waits for its language file.
+    const other = await context.newPage();
+    let requested!: () => void;
+    const languageRequested = new Promise<void>((r) => (requested = r));
+    let release!: () => void;
+    const released = new Promise<void>((r) => (release = r));
+    await other.route(/\/assets\/en-[^/]+\.js$/, async (route) => {
+      requested();
+      await released;
+      await route.continue();
+    });
+    void other.goto("/loc?lat=1.5&lon=2.5&name=later", { waitUntil: "commit" });
+    await languageRequested;
+    // Meanwhile the first tab clears the data: the salt is removed and created again.
+    await page.getByRole("button", { name: "Delete TodayWeather data in this browser" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Confirm", exact: true }).click();
+    await expect.poll(() => saltOf(page)).not.toBe(before);
+    await expect.poll(() => saltOf(page)).not.toBeNull();
+    release();
+    // The second tab saves a place; its address uses the salt stored now, so it resolves after a restart.
+    await other.getByRole("button", { name: "Add to favorites" }).click();
+    await expect(other).toHaveURL(/\/weather\/s_[a-z2-7]{13}\/hourly$/);
+    const stored = (await saltOf(other))!;
+    expect(stored).not.toBe(before);
+    expect(new URL(other.url()).pathname.split("/")[2]).toBe(`s_${addressKey(stored, { id: "p_1.5_2.5" })}`);
+    await other.reload();
+    await expect(other.getByRole("heading", { name: "later" })).toBeVisible();
+    await other.close();
+  });
 });

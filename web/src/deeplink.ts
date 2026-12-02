@@ -5,7 +5,7 @@ import {
   type Place,
   type Pollutant,
 } from "@todayweather/core";
-import { isKeySegment, savedPlaceForSegment, type Salt } from "./addresses";
+import { isCoordinateId, isKeySegment, savedPlaceForSegment, type Salt } from "./addresses";
 
 export const LINK_ORIGIN = "https://link.todayweather.ai";
 // Store links from the web app carry its campaign (App Store Connect `ct`, Google Play `referrer`).
@@ -190,7 +190,7 @@ function routePlace(
   salt: Salt,
 ): Partial<Pick<Place, "id" | "name" | "lat" | "lon">> | undefined {
   if (isKeySegment(id)) return savedPlaceForSegment(places, salt, id);
-  if (catalogOnly) return PLACES.find((p) => p.id === id);
+  if (catalogOnly) return linkArrivalPlace(places, id);
   return (
     places.find((p) => p.id === id) ??
     PLACES.find((p) => p.id === id) ??
@@ -200,6 +200,18 @@ function routePlace(
 
 /** What the router knows about a link arrival's place: a catalog city, or a place the user has saved. */
 export type LinkPlaceKind = "catalog" | "saved";
+
+/**
+ * The place a link arrival without router state shows: the catalog city, or a stored place whose ID is exactly the
+ * `p_<lat>_<lon>` segment. That ID names its own point, so it is the same place and not an unrelated favorite
+ * (#3277 CODEX-3285-24); any other saved place stays excluded.
+ */
+export function linkArrivalPlace(places: Place[], id: string | undefined): Place | undefined {
+  return (
+    PLACES.find((p) => p.id === id) ??
+    (id && isCoordinateId(id) ? places.find((p) => p.id === id) : undefined)
+  );
+}
 
 /**
  * Whether a weather or air route shows catalog cities only: a link arrival (`from=link`) must never open an unrelated

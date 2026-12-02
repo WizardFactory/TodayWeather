@@ -55,6 +55,7 @@ export function restoreState(storage: Pick<Storage, "getItem">): SavedState {
     const places: Place[] = [];
     /** Old ID → coordinate ID of places normalised below, so the selection follows them. */
     const renamed = new Map<string, string>();
+    const originals = new Set<string>();
     for (const p of Array.isArray(parsed.places) ? parsed.places : []) {
       try {
         if (
@@ -75,15 +76,20 @@ export function restoreState(storage: Pick<Storage, "getItem">): SavedState {
         } catch {
           /* Preserve saved places whose optional precise point did not validate. */
         }
-        // A place with a catalog ID but a point away from that catalog city (only an import can make one) gets its
-        // coordinate ID, so an address or link landing never depends on which of the two the router meant (#3277).
+        // The first occurrence of an ID wins, as before normalisation (CODEX-3285-30).
+        if (originals.has(p.id)) continue;
+        // A place keeps a catalog ID only at exactly that city's rounded point; anywhere else (only an import can
+        // make one) it gets its coordinate ID, so a place with a catalog ID and the catalog city are always the same
+        // point and no landing depends on which of the two the router meant (#3277 AD-3, CODEX-3285-28).
         const city = PLACES.find((x) => x.id === p.id);
+        const cityPoint = city && coordinates(city.lat, city.lon);
         const id =
-          city && (Math.abs(city.lat - c.lat) > 0.04 || Math.abs(city.lon - c.lon) > 0.04)
+          cityPoint && (cityPoint.lat !== c.lat || cityPoint.lon !== c.lon)
             ? placeId(c.lat, c.lon)
             : p.id;
-        if (id !== p.id) renamed.set(p.id, id);
+        originals.add(p.id);
         if (places.some((x) => x.id === id)) continue;
+        if (id !== p.id) renamed.set(p.id, id);
         places.push({
           id,
           name: p.name,

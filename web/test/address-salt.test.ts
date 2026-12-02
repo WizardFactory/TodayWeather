@@ -221,27 +221,50 @@ describe("derived addresses resolve (AD-6, AD-7, AD-8, AD-10)", () => {
     expect(resolvePlace(state, b, CANONICAL)).toMatchObject({ lat: 3, lon: 0 });
   });
 
-  it("CODEX-3285-5 a saved place with a catalog ID but another point gets its coordinate ID when read or imported", () => {
+  it("CODEX-3285-5 CODEX-3285-28 a catalog ID is kept only at exactly the catalog point; any other point gets its coordinate ID", () => {
     const imported = JSON.stringify({
       version: 1,
       places: [
         { ...PLACES[0], name: "Imported", lat: 44, lon: 21 },
         PLACES[1],
-        { ...PLACES[2], lat: PLACES[2].lat + 0.01 },
+        // 0.01° to 0.04° away: no longer kept (CODEX-3285-28).
+        { ...PLACES[2], name: "Near", lat: PLACES[2].lat + 0.03 },
+        // The catalog point, written with more digits: the same rounded point keeps its ID.
+        { ...PLACES[3], lat: PLACES[3].lat + 0.0002 },
         coordinate(44, 21),
       ],
       selectedId: PLACES[0].id,
     });
     const state = restoreState({ getItem: () => imported });
-    // Name, address and order are kept; the catalog city near its own point keeps its ID; a duplicate is dropped.
+    // Name, address and order are kept; a duplicate of a normalised ID is dropped.
+    const near = `p_${Math.round((PLACES[2].lat + 0.03) * 1000) / 1000}_${PLACES[2].lon}`;
     expect(state.places.map((p) => [p.id, p.name])).toEqual([
       ["p_44_21", "Imported"],
       [PLACES[1].id, PLACES[1].name],
-      [PLACES[2].id, PLACES[2].name],
+      [near, "Near"],
+      [PLACES[3].id, PLACES[3].name],
     ]);
     expect(state.places[0].address).toBe(PLACES[0].address);
     expect(state.selectedId).toBe("p_44_21");
     expect(placeSegment(state.places, CANONICAL, "p_44_21")).toMatch(S);
+  });
+
+  it("CODEX-3285-30 a repeated catalog ID: the first occurrence wins, and the selection follows only the kept entry", () => {
+    const restore = (places: object[]) =>
+      restoreState({ getItem: () => JSON.stringify({ version: 1, places, selectedId: "seoul" }) });
+    const elsewhere = { ...PLACES[0], name: "Imported", lat: 44, lon: 21 };
+    // The catalog city first: it stays; the later copy elsewhere is a duplicate of "seoul" and is dropped.
+    const first = restore([PLACES[0], elsewhere, PLACES[1]]);
+    expect(first.places.map((p) => p.id)).toEqual(["seoul", PLACES[1].id]);
+    expect(first.selectedId).toBe("seoul");
+    // The copy elsewhere first: it is kept under its coordinate ID, the later catalog copy is dropped.
+    const second = restore([elsewhere, PLACES[0], PLACES[1]]);
+    expect(second.places.map((p) => p.id)).toEqual(["p_44_21", PLACES[1].id]);
+    expect(second.selectedId).toBe("p_44_21");
+    // A normalised ID that repeats an existing coordinate ID: the first entry wins and keeps the selection mapping.
+    const third = restore([coordinate(44, 21), elsewhere]);
+    expect(third.places.map((p) => [p.id, p.name])).toEqual([["p_44_21", "44,21"]]);
+    expect(third.selectedId).toBe("p_44_21");
   });
 
   it("AD-7 an imported coordinate place resolves with this browser's salt; the backup carries no salt", async () => {
