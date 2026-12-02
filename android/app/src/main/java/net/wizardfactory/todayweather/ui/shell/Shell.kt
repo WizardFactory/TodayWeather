@@ -6,6 +6,15 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.foundation.focusGroup
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -328,53 +337,82 @@ fun TodayWeatherShell(
         val view = LocalView.current
         // A page over the tabs ends at the strip's top, or without one at the navigation inset's (OverlayHost).
         val overBottom = if (strip != null) stack else window.bottomInsetDp
+        val shellFocus = remember(viewport) { ShellFocus(viewport) }
+        val focusManager = LocalFocusManager.current
+        val inputMode = LocalInputModeManager.current
+        val tabCovered = overlayState.shown || menuOpen
         SideEffect {
             viewport.padding(view, contentPadding * density.density, overBottom * density.density, imeDp * density.density,
                 overTabs = overlayState.shown, dialog = covers.any || exitAsked)
+        }
+        LaunchedEffect(menuOpen, overlayState.shown) {
+            when {
+                menuOpen -> {} // MenuPanel moves focus once its FocusRequester is attached inside AnimatedVisibility.
+                overlayState.shown -> shellFocus.enterOverlay(focusManager)
+                else -> if (!navigation.menuOpen && !overlayState.shown) {
+                    shellFocus.exitCover(focusManager, inputMode.inputMode)
+                }
+            }
         }
 
         Column(Modifier.fillMaxSize()) {
             Spacer(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(ShellColors.statusBar))
             Box(Modifier.fillMaxWidth().weight(1f).windowInsetsPadding(WindowInsets.sides).nestedScroll(reservation.scrolls)) {
-                // The page's box runs down to the window's bottom, or with the keyboard up to the keyboard's top (BA-11);
-                // the stack stays where it is, under the keyboard. Below the viewport it shows the page's background.
-                Box(Modifier.fillMaxSize().padding(bottom = imeDp.dp).background(colors.page).testTag(ShellTags.page(selected))) {
-                    // The page's viewport ends at the stack's top (BA-10): nothing of the page lies under the banner or the menu.
-                    Box(Modifier.fillMaxSize().padding(bottom = contentPadding.dp).onPlaced(viewport::placed).testTag(ShellTags.PAGE_VIEWPORT)) {
-                        ScrollLayer(viewport, PageViewport.TAB_LAYER) { RefreshablePage(tab, colors) { onRefresh(selected) } }
+                // Both the tab page/header and MenuBlock belong to the tab layer (#3276): covered by an overlay or the
+                // side menu, the whole layer rejects keyboard focus entry while saving/restoring its focused descendant.
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .focusRequester(shellFocus.tabs)
+                        .focusProperties { if (tabCovered) onEnter = { cancelFocusChange() } }
+                        .focusGroup(),
+                ) {
+                    // The page's box runs down to the window's bottom, or with the keyboard up to the keyboard's top (BA-11);
+                    // the stack stays where it is, under the keyboard. Below the viewport it shows the page's background.
+                    Box(Modifier.fillMaxSize().padding(bottom = imeDp.dp).background(colors.page).testTag(ShellTags.page(selected))) {
+                        // The page's viewport ends at the stack's top (BA-10): nothing of the page lies under the banner or the menu.
+                        Box(Modifier.fillMaxSize().padding(bottom = contentPadding.dp).onPlaced(viewport::placed).testTag(ShellTags.PAGE_VIEWPORT)) {
+                            ScrollLayer(viewport, PageViewport.TAB_LAYER) { RefreshablePage(tab, colors) { onRefresh(selected) } }
+                        }
+                        val header = tab.header
+                        if (header != null) {
+                            header(colors) { navigation.menuOpen = true }
+                        } else {
+                            HeaderBar(colors, tab.title, onMenu = { navigation.menuOpen = true }, beforeTitle = { tab.beforeTitle(this, colors) },
+                                afterTitle = { tab.afterTitle(this, colors) },
+                                scrolled = if (state.theme == Theme.PHOTO) tab.scrolled else ({ 0f })) { tab.actions(this, colors) }
+                        }
                     }
-                    val header = tab.header
-                    if (header != null) {
-                        header(colors) { navigation.menuOpen = true }
-                    } else {
-                        HeaderBar(colors, tab.title, onMenu = { navigation.menuOpen = true }, beforeTitle = { tab.beforeTitle(this, colors) },
-                            afterTitle = { tab.afterTitle(this, colors) },
-                            scrolled = if (state.theme == Theme.PHOTO) tab.scrolled else ({ 0f })) { tab.actions(this, colors) }
-                    }
-                }
-                // The floating menu above the navigation bar; it never moves (BA-5).
-                // While a page over the tabs covers it, the menu is out of the accessibility tree (CODEX-3271-38); keyboard
-                // focus behind that page is #3276.
-                MenuBlock(selected, colors, overlayState.shown, Modifier.align(Alignment.BottomCenter)
-                    .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)).onSizeChanged { menuBlockPx = it.height }) { tab ->
-                    if (!onTabTap(tab) && tab != selected) {
-                        navigation.selected = tab
-                        onSelect(tab)
+                    // The floating menu above the navigation bar; it never moves (BA-5).
+                    // While a page over the tabs covers it, the menu is out of the accessibility tree (CODEX-3271-38);
+                    // the enclosing tab-layer focusGroup blocks keyboard focus when covered (#3276).
+                    MenuBlock(selected, colors, overlayState.shown, shellFocus.selectedTab, Modifier.align(Alignment.BottomCenter)
+                        .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)).onSizeChanged { menuBlockPx = it.height }) { tab ->
+                        if (!onTabTap(tab) && tab != selected) {
+                            navigation.selected = tab
+                            onSelect(tab)
+                        }
                     }
                 }
                 // A page over the tabs covers the menu; with a strip its content ends above the banner, which floats over it.
                 // It also draws the hairline where the visible page ends, the tab's or the page over the tabs.
-                OverlayHost(overBottom.dp, (imeDp + contentPadding).dp, colors.page, colors.tabLine, overlayState) {
-                    ScrollLayer(viewport, PageViewport.OVER_LAYER) { overlay() }
+                OverlayHost(overBottom.dp, (imeDp + contentPadding).dp, colors.page, colors.tabLine, overlayState, shellFocus.overlay, blocked = menuOpen) {
+                    CompositionLocalProvider(
+                        LocalOverlayFocus provides { if (!navigation.menuOpen && overlayState.shown) shellFocus.enterOverlay(focusManager) },
+                    ) {
+                        ScrollLayer(viewport, PageViewport.OVER_LAYER) { overlay() }
+                    }
                 }
                 // The banner floats directly above the menu, at the menu's width.
                 if (strip != null) {
                     BannerStripBox(strip, banner, report, Modifier.align(Alignment.BottomCenter)
-                        .padding(bottom = (window.bottomInsetDp + menuBlock - BottomArea.MENU_PADDING_DP).coerceAtLeast(0f).dp))
+                        .padding(bottom = (window.bottomInsetDp + menuBlock - BottomArea.MENU_PADDING_DP).coerceAtLeast(0f).dp)
+                        .focusProperties { if (menuOpen) onEnter = { cancelFocusChange() } }
+                        .focusGroup())
                 }
             }
         }
-        MenuPanel(state, navigation, viewport, onMenuRow)
+        MenuPanel(state, navigation, viewport, shellFocus, focusManager, onMenuRow)
         tab.popups(this)
         popups()
         if (exitAsked) {
@@ -431,13 +469,28 @@ private fun BannerStripBox(strip: Strip, banner: ShellBanner?, report: StripRepo
  * pixel row, drawn without semantics or touches.
  */
 @Composable
-private fun BoxScope.OverlayHost(bottom: Dp, tabBottom: Dp, backdrop: Color, line: Color, state: OverlayState, overlay: @Composable BoxScope.() -> Unit) {
+private fun BoxScope.OverlayHost(
+    bottom: Dp,
+    tabBottom: Dp,
+    backdrop: Color,
+    line: Color,
+    state: OverlayState,
+    focusRequester: FocusRequester,
+    blocked: Boolean,
+    overlay: @Composable BoxScope.() -> Unit,
+) {
     val scope = this
-    Layout(content = {
-        Box(Modifier.background(backdrop).swallowTouches())
-        scope.overlay()
-        Spacer(Modifier.drawBehind { drawRect(line) })
-    }) { measurables, constraints ->
+    Layout(
+        content = {
+            Box(Modifier.background(backdrop).swallowTouches())
+            scope.overlay()
+            Spacer(Modifier.drawBehind { drawRect(line) })
+        },
+        modifier = Modifier
+            .focusRequester(focusRequester)
+            .focusProperties { if (blocked) onEnter = { cancelFocusChange() } }
+            .focusGroup(),
+    ) { measurables, constraints ->
         val hairline = measurables.last().measure(Constraints.fixed(constraints.maxWidth, 1))
         val shown = measurables.size > 2
         // Heard by the menu (its semantics), which the page over the tabs covers.
@@ -578,13 +631,20 @@ private fun BarTitle(title: String, colors: ShellColors, modifier: Modifier = Mo
  * targets with them. No background and no line of its own: the page's background shows around the menu (#3270).
  */
 @Composable
-private fun MenuBlock(selected: Tab, colors: ShellColors, covered: Boolean, modifier: Modifier = Modifier, onTab: (Tab) -> Unit) {
+private fun MenuBlock(
+    selected: Tab,
+    colors: ShellColors,
+    covered: Boolean,
+    selectedTabFocus: FocusRequester,
+    modifier: Modifier = Modifier,
+    onTab: (Tab) -> Unit,
+) {
     // Covered by a page over the tabs: out of the accessibility tree, so no node a service can reach, focus or click
-    // (CODEX-3271-38). Keyboard focus behind a page over the tabs is #3276; the focus properties here do not settle it.
-    val hidden = if (!covered) Modifier else Modifier.clearAndSetSemantics {}.focusProperties { onEnter = { cancelFocusChange() } }.focusGroup()
+    // (CODEX-3271-38). Keyboard focus isolation and restoration live on the enclosing tab-layer focusGroup (#3276).
+    val hidden = if (!covered) Modifier else Modifier.clearAndSetSemantics {}
     Box(modifier.fillMaxWidth().then(hidden).testTag(ShellTags.BOTTOM_MENU)
         .padding(vertical = BottomArea.MENU_PADDING_DP.dp).menuMargins(), contentAlignment = Alignment.TopCenter) {
-        TabMenu(selected, colors, onTab)
+        TabMenu(selected, colors, onTab, selectedTabFocus = selectedTabFocus)
     }
 }
 
@@ -625,7 +685,7 @@ private val PillOutline = 1.5.dp
  * wraps (balanced, hyphenated) and makes the menu taller at large text sizes.
  */
 @Composable
-fun TabMenu(selected: Tab, colors: ShellColors, onTab: (Tab) -> Unit) {
+fun TabMenu(selected: Tab, colors: ShellColors, onTab: (Tab) -> Unit, selectedTabFocus: FocusRequester? = null) {
     val highContrast = rememberHighContrastText()
     Row(
         Modifier.widthIn(max = MenuMaxWidth).fillMaxWidth().testTag(ShellTags.TAB_MENU).background(colors.menuSurface, MenuShape)
@@ -634,27 +694,30 @@ fun TabMenu(selected: Tab, colors: ShellColors, onTab: (Tab) -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         for (tab in Tab.entries) {
-            val on = tab == selected
-            val ink = colors.tabText
-            val (glyph, label) = when (tab) {
-                Tab.LOCATIONS -> Glyphs.STAR_OUTLINE to R.string.LOC_SAVED_LOCATIONS
-                Tab.HOURLY -> Glyphs.CLOCK_OUTLINE to R.string.LOC_HOURLY_FORECAST
-                Tab.DAILY -> Glyphs.CALENDAR_OUTLINE to R.string.LOC_DAILY_FORECAST
-                Tab.AIR -> Glyphs.CLOUD_OUTLINE to R.string.LOC_AIR_INFORMATION
-            }
-            val pill = if (!on) Modifier else Modifier.background(colors.tabIndicator, TabShape)
-                .then(if (highContrast) Modifier.border(PillOutline, colors.tabIndicatorOutline, TabShape) else Modifier)
-            Column(
-                Modifier.weight(1f).heightIn(min = TabTarget).clip(TabShape).then(pill)
-                    .selectable(selected = on, role = Role.Tab, onClick = { onTab(tab) }).testTag(ShellTags.tab(tab))
-                    .padding(horizontal = 4.dp, vertical = 4.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Icon { LineText(glyph, line(24.sp, 24.sp, ink, family = Glyphs.ionicons)) }
-                // A label too long for its item (large text, a narrow window) wraps onto as many lines as it needs (BA-8).
-                LineText(stringResource(label), line(11.sp, 14.sp, ink, if (on) FontWeight.SemiBold else FontWeight.Normal)
-                    .copy(textAlign = TextAlign.Center, hyphens = Hyphens.Auto, lineBreak = LineBreak.Heading), maxLines = Int.MAX_VALUE)
+            key(tab) {
+                val on = tab == selected
+                val ink = colors.tabText
+                val (glyph, label) = when (tab) {
+                    Tab.LOCATIONS -> Glyphs.STAR_OUTLINE to R.string.LOC_SAVED_LOCATIONS
+                    Tab.HOURLY -> Glyphs.CLOCK_OUTLINE to R.string.LOC_HOURLY_FORECAST
+                    Tab.DAILY -> Glyphs.CALENDAR_OUTLINE to R.string.LOC_DAILY_FORECAST
+                    Tab.AIR -> Glyphs.CLOUD_OUTLINE to R.string.LOC_AIR_INFORMATION
+                }
+                val pill = if (!on) Modifier else Modifier.background(colors.tabIndicator, TabShape)
+                    .then(if (highContrast) Modifier.border(PillOutline, colors.tabIndicatorOutline, TabShape) else Modifier)
+                val focusTarget = if (on && selectedTabFocus != null) Modifier.focusRequester(selectedTabFocus) else Modifier
+                Column(
+                    Modifier.weight(1f).heightIn(min = TabTarget).clip(TabShape).then(pill).then(focusTarget)
+                        .selectable(selected = on, role = Role.Tab, onClick = { onTab(tab) }).testTag(ShellTags.tab(tab))
+                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Icon { LineText(glyph, line(24.sp, 24.sp, ink, family = Glyphs.ionicons)) }
+                    // A label too long for its item (large text, a narrow window) wraps onto as many lines as it needs (BA-8).
+                    LineText(stringResource(label), line(11.sp, 14.sp, ink, if (on) FontWeight.SemiBold else FontWeight.Normal)
+                        .copy(textAlign = TextAlign.Center, hyphens = Hyphens.Auto, lineBreak = LineBreak.Heading), maxLines = Int.MAX_VALUE)
+                }
             }
         }
     }
@@ -668,15 +731,33 @@ private val TabShape = RoundedCornerShape(24.dp)
 
 /** The side menu sliding in over the page (200 ms). Composed, also while it leaves, it covers the pages ([CoversPages]). */
 @Composable
-private fun MenuPanel(state: ShellState, navigation: ShellNavigation, viewport: PageViewport, onMenuRow: (MenuRow) -> Unit) {
+private fun MenuPanel(
+    state: ShellState,
+    navigation: ShellNavigation,
+    viewport: PageViewport,
+    shellFocus: ShellFocus,
+    focusManager: FocusManager,
+    onMenuRow: (MenuRow) -> Unit,
+) {
     AnimatedVisibility(
         visible = navigation.menuOpen,
         enter = slideInHorizontally(tween(200)) { -it },
         exit = slideOutHorizontally(tween(200)) { -it },
     ) {
         CoversPages(viewport)
-        SideMenu(state) { row ->
-            if (row == null) navigation.menuOpen = false else onMenuRow(row)
+        LaunchedEffect(navigation.menuOpen) {
+            if (navigation.menuOpen) shellFocus.enterMenu(focusManager)
+        }
+        Box(
+            Modifier
+                .fillMaxSize()
+                .focusRequester(shellFocus.menu)
+                .focusProperties { if (!navigation.menuOpen) onEnter = { cancelFocusChange() } }
+                .focusGroup(),
+        ) {
+            SideMenu(state) { row ->
+                if (row == null) navigation.menuOpen = false else onMenuRow(row)
+            }
         }
     }
 }
@@ -705,14 +786,25 @@ fun SideMenu(state: ShellState, onRow: (MenuRow?) -> Unit) {
             rows.forEachIndexed { i, row ->
                 val previous = rows.getOrNull(i - 1)
                 if (row.button) {
-                    Spacer(Modifier.height(snapped(if (previous?.button == true) 10.dp else 9.dp)))
-                    MenuButton(row, state.menuValues[row], colors, snapped(47.dp)) { onRow(row) }
-                    if (rows.getOrNull(i + 1)?.button == false) Spacer(Modifier.height(snapped(9.dp)))
-                    // The last block ends the list with its 10 dp margin when the privacy rows come last (#2990).
-                    if (i == rows.lastIndex) Spacer(Modifier.height(snapped(10.dp)))
+                    val topGap = snapped(if (previous?.button == true) 10.dp else 9.dp)
+                    val buttonHeight = snapped(47.dp)
+                    val middleGap = if (rows.getOrNull(i + 1)?.button == false) snapped(9.dp) else null
+                    val bottomGap = if (i == rows.lastIndex) snapped(10.dp) else null
+                    key(row) {
+                        Spacer(Modifier.height(topGap))
+                        MenuButton(row, state.menuValues[row], colors, buttonHeight) { onRow(row) }
+                        if (middleGap != null) Spacer(Modifier.height(middleGap))
+                        // The last block ends the list with its 10 dp margin when the privacy rows come last (#2990).
+                        if (bottomGap != null) Spacer(Modifier.height(bottomGap))
+                    }
                 } else {
-                    MenuItem(row, state, colors, snapped(1.dp), snapped(54.85.dp)) { onRow(row) }
-                    if (rows.getOrNull(i + 1)?.button != false) Box(Modifier.fillMaxWidth().height(snapped(1.dp)).background(colors.menuBorder))
+                    val topBorder = snapped(1.dp)
+                    val itemHeight = snapped(54.85.dp)
+                    val bottomBorder = if (rows.getOrNull(i + 1)?.button != false) snapped(1.dp) else null
+                    key(row) {
+                        MenuItem(row, state, colors, topBorder, itemHeight) { onRow(row) }
+                        if (bottomBorder != null) Box(Modifier.fillMaxWidth().height(bottomBorder).background(colors.menuBorder))
+                    }
                 }
             }
         }
@@ -870,4 +962,61 @@ internal fun ExitDialog(onCancel: () -> Unit, onConfirm: () -> Unit) {
 @Stable
 private class OverlayState {
     var shown by mutableStateOf(false)
+}
+
+/** Moves keyboard focus into the currently shown page over the tabs when its route changes (#3276). */
+internal val LocalOverlayFocus = staticCompositionLocalOf<() -> Unit> { {} }
+
+/**
+ * Coordinates hardware-keyboard focus across the shell's three mutually covering layers (#3276):
+ * tab content + header + bottom menu ([tabs]), pages over the tabs ([overlay]), and the side menu ([menu]).
+ */
+@Stable
+private class ShellFocus(private val viewport: PageViewport) {
+    val tabs = FocusRequester()
+    val selectedTab = FocusRequester()
+    val overlay = FocusRequester()
+    val menu = FocusRequester()
+
+    private var covered = false
+    private var savedTabChild = false
+
+    private fun saveTabIfNeeded() {
+        if (!covered) {
+            viewport.saveTabFocus()
+            savedTabChild = tabs.saveFocusedChild()
+            covered = true
+        }
+    }
+
+    private fun focusOrClear(target: FocusRequester, focusManager: FocusManager) {
+        if (!target.requestFocus()) {
+            focusManager.clearFocus(force = true)
+        }
+    }
+
+    fun enterOverlay(focusManager: FocusManager) {
+        saveTabIfNeeded()
+        focusOrClear(overlay, focusManager)
+    }
+
+    fun enterMenu(focusManager: FocusManager) {
+        saveTabIfNeeded()
+        focusOrClear(menu, focusManager)
+    }
+
+    fun exitCover(focusManager: FocusManager, inputMode: InputMode) {
+        if (!covered) return
+        covered = false
+        val restore = savedTabChild
+        savedTabChild = false
+        if (inputMode == InputMode.Touch) {
+            focusManager.clearFocus(force = true)
+            return
+        }
+        val restored = restore && tabs.restoreFocusedChild()
+        if (!restored && !selectedTab.requestFocus()) {
+            focusManager.clearFocus(force = true)
+        }
+    }
 }

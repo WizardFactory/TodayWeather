@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
@@ -72,7 +73,11 @@ fun SettingsPage(title: String, rows: List<SettingsRow>, radio: Boolean, colors:
                 return ((Math.round(y) - top) / px).dp
             }
             rows.forEachIndexed { i, row ->
-                Item(row, radio, colors, snapped(1.dp), snapped(54.85.dp), Modifier.testTag(SettingsTags.row(i))) { onRow(i) }
+                val border = snapped(1.dp)
+                val height = snapped(54.85.dp)
+                key(i) {
+                    Item(row, radio, colors, border, height, Modifier.testTag(SettingsTags.row(i))) { onRow(i) }
+                }
             }
             if (rows.isNotEmpty()) Box(Modifier.fillMaxWidth().height(snapped(1.dp)).background(colors.menuBorder))
         }

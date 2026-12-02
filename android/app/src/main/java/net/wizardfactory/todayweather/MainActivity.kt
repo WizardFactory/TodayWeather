@@ -61,6 +61,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import net.wizardfactory.todayweather.ui.shell.CoverBanner
+import net.wizardfactory.todayweather.ui.shell.LocalOverlayFocus
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewModelScope
@@ -711,16 +712,20 @@ fun AppContent(
             },
             overlay = {
                 pages.lastOrNull()?.let { route ->
-                    if (AlarmRoutes.known(route)) {
-                        AlarmsScreen(route, returns, theme, alarms!!, onBack = ::back, openAppSettings = openAppSettings)
-                    } else if (NationRoutes.known(route)) {
-                        // A page restored after the process ended has not sent its request in this one.
-                        LaunchedEffect(route) { nation?.ensure(route) }
-                        NationScreen(route, nationPages[route], theme, AppLocale.region(), state.units, texts, onBack = ::back)
-                    } else {
-                        SettingsScreen(route, state, theme, texts, onBack = ::back,
-                            onUnit = { name -> open(SettingsRoutes.list(name)) },
-                            onChoose = { name, value -> settings?.choose(name, value) })
+                    key(route) {
+                        val focusOverlay = LocalOverlayFocus.current
+                        LaunchedEffect(route) { focusOverlay() }
+                        if (AlarmRoutes.known(route)) {
+                            AlarmsScreen(route, returns, theme, alarms!!, onBack = ::back, openAppSettings = openAppSettings)
+                        } else if (NationRoutes.known(route)) {
+                            // A page restored after the process ended has not sent its request in this one.
+                            LaunchedEffect(route) { nation?.ensure(route) }
+                            NationScreen(route, nationPages[route], theme, AppLocale.region(), state.units, texts, onBack = ::back)
+                        } else {
+                            SettingsScreen(route, state, theme, texts, onBack = ::back,
+                                onUnit = { name -> open(SettingsRoutes.list(name)) },
+                                onChoose = { name, value -> settings?.choose(name, value) })
+                        }
                     }
                 }
             },
