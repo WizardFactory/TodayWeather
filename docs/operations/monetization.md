@@ -37,7 +37,7 @@ The native apps read the same pair plus per-format switches (#3041, #3059, #3211
 | --- | --- | --- | --- |
 | `tw_banner_enabled` | `true` | `true`/`false` (whole pair) | Every ad format of the build off when `false`: the native card, the interstitial and the anchored banner in builds before #3262 (and every iOS build until #3263), the anchored banner and App Open in Android builds with #3262. iOS builds from #3061 to before #3216 apply it to no format; Cordova clients apply it to their banner. |
 | `tw_banner_delay_seconds` | `0` | integer 0..120 (whole pair) | Android: the anchored banner waits this long after the app opened, and in builds before #3262 the native card and the forecast interstitial too; App Open does not (see `tw_app_open_enabled`). iOS: the anchored banner only. |
-| `tw_app_banner_enabled` | `false` | `true`/`false`; anything but `true` is off | The anchored adaptive banner under the tab bar (#3211); on Android from #3259 in a reserved strip at the bottom of the app, below the rounded menu, omitted when the window is too short ([spec](../../specs/issue-3246.md#bottom-area)). |
+| `tw_app_banner_enabled` | `false` | `true`/`false`; anything but `true` is off | The anchored adaptive banner under the tab bar (#3211); on iOS from #3261 in a reserved strip floating directly above the translucent rounded menu (AK, 2026-12-01); on Android from #3259 below the rounded menu at the bottom of the app until #3270 moves it to the same layout (AK, 2026-12-02); omitted when the window is too short ([spec](../../specs/issue-3246.md#bottom-area)). |
 | `tw_native_enabled` | `true` | `true`/`false`; anything but `true` is off | The in-content native card. Read by the builds that have one: Android before #3262 (2.0.0 to 2.1.0) and iOS until #3263. Android builds with #3262 neither register a default for it nor read it. |
 | `tw_interstitial_enabled` | `true` | `true`/`false`; anything but `true` is off | The forecast interstitial. Same builds as `tw_native_enabled`. |
 | `tw_interstitial_chance` | `30` | integer 0..100 (ASCII digits); anything else uses `30` | Chance in percent that an eligible repeat Hourly/Daily transition shows the forecast interstitial (#3213); `0` never, `100` every eligible transition, still at most one display per day. Read by Android 2.1.0 (not by 2.0.x, nor by builds with #3262) and by iOS from #3213 until #3263. Each draw reads the current value: Android from the activated values at opening and from a fetch that answers after the 12-second deadline; iOS also from published changes in an open app (Realtime API). A chance-only change does not restart ad loading. |
@@ -387,11 +387,11 @@ collection are verified; iOS experimentation follows the Android pilot.
 No production experiment has been activated. Real revenue/export table checks require actual
 eligible traffic after app linkage and release.
 
-**`ad_policy_exposure` differs by build (#3259).** [`client/analytics/banner-experiment.json`](../../client/analytics/banner-experiment.json)
-uses it as the activation event as the Cordova app and the native Android builds before #3259 log it: once per app open,
-when the anchored banner has loaded while the policy applies, which happens during `tw_banner_delay_seconds` because those
-builds preload the banner. Native Android builds with #3259 request the banner only into its reserved strip after the
-delay, so the event is logged once the delay has ended and that load has succeeded. A user who leaves before the delay
+**`ad_policy_exposure` differs by build (#3259, #3261).** [`client/analytics/banner-experiment.json`](../../client/analytics/banner-experiment.json)
+uses it as the activation event as the Cordova app and the native builds before #3259 (Android) and #3261 (iOS) log it:
+once per app open, when the anchored banner has loaded while the policy applies, which happens during
+`tw_banner_delay_seconds` because those builds preload the banner. Native Android builds with #3259 and iOS builds with
+#3261 request the banner only into its reserved strip after the delay, so the event is logged once the delay has ended and that load has succeeded. A user who leaves before the delay
 ends (30 s in the `delay30` variant), or whose banner gets no fill, is not activated in those builds, while the same user
 is activated in the `baseline` (0 s) variant as soon as a banner loads. Evaluate the delay within one build range and with every
 assigned user of that range as the denominator (revenue and retention per assigned user, whether or not the user was

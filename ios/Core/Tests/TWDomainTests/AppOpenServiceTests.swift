@@ -617,6 +617,7 @@ struct AppOpenServiceTests {
         let run = BannerPolicyTests.Ads(policy: ["tw_banner_enabled": "true", "tw_banner_delay_seconds": "60"])
         let f = Fixture(clock: run.clock)
         f.service.onPresenting = { run.ads.holdForFullScreen() }
+        run.reserve()
         run.ads.onAdapterReady()
         run.banner.load()
         #expect(!run.ads.shown, "the banner waits for its delay")
@@ -635,6 +636,8 @@ struct AppOpenServiceTests {
         run.clock.advance(60_000 - AppOpenService.routeSettleMs - 1)
         #expect(!run.ads.shown)
         run.clock.advance(1)
+        #expect(run.banner.creates == 1, "#3261: requested at 60 s, into its strip")
+        run.banner.load()
         #expect(run.ads.shown, "the banner at 60 s")
     }
 

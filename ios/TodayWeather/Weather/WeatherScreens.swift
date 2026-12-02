@@ -443,9 +443,12 @@ final class WeatherScreens {
             shell.show(pollenPopup(rows))
         case .url(let url):
             // `openUrl`: the system browser (`window.open(src, '_system')` on the device).
-            if let url = URL(string: url) { HandOff.open(url) }
+            if let url = URL(string: url) { openURL(url) }
         }
     }
+
+    /// Opens a page's link in the system browser (`HandOff`); hosted tests record it instead (#3261).
+    @ObservationIgnored var openURL: @MainActor (URL) -> Void = { HandOff.open($0) }
 
     /// `showPollenInfo`: per pollen type its label and grade, the information and the advice, then the source.
     func pollenPopup(_ rows: [PollenRow]) -> Popup {

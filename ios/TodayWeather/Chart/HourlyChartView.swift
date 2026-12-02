@@ -188,6 +188,8 @@ struct OpeningScrollView<Content: View>: View {
             }
             .onAppear { proxy.scrollTo(Marker.opening, anchor: .leading) }
             .onChange(of: applyCount) { proxy.scrollTo(Marker.opening, anchor: .leading) }
+            // The shell's bottom content inset is for the page's vertical scroll, not this one (#3261).
+            .withoutShellBottomInset()
         }
     }
 

@@ -255,4 +255,17 @@ final class IPadUITests: XCTestCase {
         }
         XCTAssertEqual(checked.count, 17 * 2, "\(checked)")
     }
+
+    /// #3261 iPad captures: turns the iPad simulator to `TEST_RUNNER_TW_IPAD_TURN` (`portrait` or `landscape`) and
+    /// leaves it there, so `BottomAreaCaptureTests` (app-hosted, which cannot turn its own scene on iPadOS 26.5) launches
+    /// in that orientation.
+    func testTurnTheIPadForTheBannerCaptures() throws {
+        let turn = ProcessInfo.processInfo.environment["TW_IPAD_TURN"]
+        try XCTSkipUnless(turn == "portrait" || turn == "landscape", "run for the #3261 iPad captures")
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "an iPad simulator")
+        let orientation: UIDeviceOrientation = turn == "landscape" ? .landscapeLeft : .portrait
+        XCUIDevice.shared.orientation = orientation
+        Thread.sleep(forTimeInterval: 2)
+        XCTAssertEqual(XCUIDevice.shared.orientation, orientation)
+    }
 }

@@ -634,7 +634,7 @@ struct AirCellRow: View {
             }
             .padding(.horizontal, 10)
             if scrolls {
-                ScrollView(.horizontal, showsIndicators: false) { row }
+                ScrollView(.horizontal, showsIndicators: false) { row }.withoutShellBottomInset()
             } else {
                 row
             }

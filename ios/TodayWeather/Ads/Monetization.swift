@@ -13,7 +13,7 @@ import UIKit
 ///   EEA, the United Kingdom and Switzerland, 2026-11-24), when the shell is created (after the Cordova migration, after
 ///   `AnalyticsGuard` turned collection off); the menu's 이용 통계 row changes it.
 /// - The ads start when the shell first shows a tab, as TabCtrl's `TwAds.init()` (S01 comes first, IN-10): Remote
-///   Config and UMP gate native cards, forecast interstitials and the anchored banner under the tab bar (#3211,
+///   Config and UMP gate native cards, forecast interstitials and the anchored banner in its strip below the menu (#3211, #3261,
 ///   `tw_app_banner_enabled`). `tw_banner_enabled` gates every format. A build without valid AdMob identifiers
 ///   (`AdsSettings`) requests no ads; one without a banner unit requests no banner.
 /// - App Open (#3260, `tw_app_open_enabled`, off by default) has one owner here, the app's, not a scene's
@@ -46,17 +46,24 @@ final class Monetization {
     }()
 
     private(set) var nativeAds: ForecastNativeAds?
-    /// The anchored banner shows (the slot under the tab bar, #3211).
+    /// The anchored banner shows in its strip below the menu (#3211, #3261).
     private(set) var bannerShown = false
+    /// The anchored banner wants a strip: the owning window's shell reserves one when it fits (#3261, BA-3).
+    private(set) var bannerWanted = false
+    /// Sheets and full-screen ads over the app that the shell does not draw (the share sheet, the forecast
+    /// interstitial): the banner hides under them (#3261, BA-6).
+    private(set) var bannerCovers = 0
+    /// Counts the banner's owners (BA-9): the owning window's shell reports its strip again to each new owner.
+    private(set) var bannerOwnerGeneration = 0
     @ObservationIgnored private(set) var banner: AdMobBanner?
-    @ObservationIgnored private var twAds: TwAds?
+    /// Observed: a window's shell that asked before the ads started (no banner then) asks again once they have (#3261).
+    private var twAds: TwAds?
     @ObservationIgnored private var sessionStart: Int64?
     /// The windows that can show the banner, in the order they appeared; the first one shows it (CODEX-3211-3: one
     /// `BannerView` cannot be in two iPad windows).
     private var bannerWindows: [UUID] = []
-    @ObservationIgnored private var windowWidths: [UUID: CGFloat] = [:]
-    /// The width the current banner was requested for (the owner window's).
-    @ObservationIgnored private var width: CGFloat?
+    /// The adaptive banner's height for a strip width (Google's; hosted tests give their own).
+    @ObservationIgnored var bannerHeight: @MainActor (Int) -> Int = { AdMobBanner.height(forWidth: $0) }
     @ObservationIgnored private var interstitial: ForecastInterstitial?
     @ObservationIgnored let analytics: UsageAnalytics
     @ObservationIgnored private let settings: AdsSettings?
@@ -235,34 +242,25 @@ final class Monetization {
 
     /// A window's root appeared; the first window still open shows the banner.
     func bannerWindowAppeared(_ window: UUID) {
+        let owner = bannerWindows.first
         if !bannerWindows.contains(window) { bannerWindows.append(window) }
-        ownerWidthChanged()
+        ownerMaybeChanged(from: owner)
         refreshEligibility()
     }
 
     func bannerWindowDisappeared(_ window: UUID) {
+        let owner = bannerWindows.first
         bannerWindows.removeAll { $0 == window }
-        windowWidths[window] = nil
-        ownerWidthChanged()
+        ownerMaybeChanged(from: owner)
         // CODEX-3211-7: without a window nothing can show the banner, so it is not requested.
         refreshEligibility()
     }
 
-    /// A window's width changed (a rotation or a resized window): a new banner for the showing window's width
-    /// (`orientationchange`).
-    func windowWidthChanged(_ window: UUID, _ newWidth: CGFloat) {
-        windowWidths[window] = newWidth
-        ownerWidthChanged()
-    }
-
-    /// The width of the window that shows the banner.
-    var bannerWindowWidth: CGFloat? { bannerWindows.first.flatMap { windowWidths[$0] } }
-
-    private func ownerWidthChanged() {
-        guard let newWidth = bannerWindowWidth else { return }
-        defer { width = newWidth }
-        guard let old = width, abs(old - newWidth) >= 0.5 else { return }
-        twAds?.refresh()
+    /// BA-9 (#3261): only the owning window hosts the banner view; another owner gets a new banner for its own strip.
+    private func ownerMaybeChanged(from owner: UUID?) {
+        guard let owner, bannerWindows.first != owner else { return }
+        twAds?.ownerChanged()
+        bannerOwnerGeneration += 1
     }
 
     /// The forecast interstitial may load and show now (tests).
@@ -271,15 +269,27 @@ final class Monetization {
     /// Whether `window` is the one that shows the banner.
     func showsBanner(in window: UUID) -> Bool { bannerWindows.first == window }
 
-    /// The banner for `ShellView(banner:)` of `window` while it shows there; nil reserves no space.
-    func bannerView(for window: UUID) -> AnyView? {
-        showsBanner(in: window) ? bannerView : nil
+    /// The banner for `ShellView(banner:)` of `window` while that window owns it and a banner unit is configured; nil:
+    /// no strip in that window (#3261).
+    func shellBanner(for window: UUID) -> ShellBanner? {
+        guard showsBanner(in: window), let twAds else { return nil }
+        let content: AnyView = banner.map { AnyView(BannerSlot(banner: $0)) } ?? AnyView(EmptyView())
+        let generation = bannerOwnerGeneration
+        return ShellBanner(wanted: bannerWanted, shown: bannerShown, covered: bannerCovers > 0, generation: generation,
+                           height: bannerHeight,
+                           place: { [weak self, weak twAds] slot, reserved, covered in
+                               // CODEX-3269-3: a window that no longer owns the banner (or an earlier owner's report)
+                               // cannot overwrite the owner's strip.
+                               guard let self, self.showsBanner(in: window), self.bannerOwnerGeneration == generation else { return }
+                               twAds?.place(slot: slot, reserved: reserved, covered: covered)
+                           }, content: content)
     }
 
-    /// The banner while it shows; nil reserves no space.
-    var bannerView: AnyView? {
-        guard bannerShown, let banner, banner.view != nil else { return nil }
-        return AnyView(BannerSlot(banner: banner))
+    /// A sheet or full-screen ad the shell does not draw starts (`true`) or ends (`false`) over the app: the banner
+    /// hides under it (#3261, BA-6), decided in this same call (CODEX-3269-5).
+    func coverBanner(_ covering: Bool) {
+        bannerCovers = max(0, bannerCovers + (covering ? 1 : -1))
+        twAds?.setAppCovered(bannerCovers > 0)
     }
 
     /// An analytics event of the schema (`Monetization.track`): the weather path's `weather_fetch` and `weather_load`
@@ -395,6 +405,8 @@ final class Monetization {
                                             chance: { [weak config] in
                                                 config?.interstitialChance ?? RemoteBannerConfig.defaultInterstitialChance
                                             })
+        // BA-6 (#3261): the banner hides, and its strip goes, while a forecast interstitial covers the app.
+        interstitial?.onPresentingChange = { [weak self] in self?.coverBanner($0) }
         if pageScreen() == nil { interstitial?.markVisible(shell.selected) }
         if let unit = settings.bannerUnit {
             let adapter: any BannerAdapter
@@ -403,7 +415,6 @@ final class Monetization {
             } else {
                 // AdMobBanner logs its own lifecycle lines; TwAds' show and hide go through `trackAd`.
                 let banner = AdMobBanner(unitID: unit, platform: platform, track: { name, params in analytics.track(name, params) },
-                                         width: { [weak self] in self?.bannerWindowWidth },
                                          // E-10: the return from the advertiser is no App Open entry.
                                          handoffs: appOpen.entries)
                 self.banner = banner
@@ -413,6 +424,7 @@ final class Monetization {
                             track: { name, params in _ = trackAd(name, params) },
                             log: { log.notice("\($0, privacy: .public)") })
             ads.onShownChange = { [weak self] in self?.bannerShown = $0 }
+            ads.onWantedChange = { [weak self] in self?.bannerWanted = $0 }
             twAds = ads
         }
         config.onChange = { [weak self] in

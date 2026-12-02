@@ -1,0 +1,405 @@
+import SwiftUI
+import TWDomain
+import UIKit
+
+/// The anchored banner the shell hosts in its strip below the menu (#3261, specs/issue-3246.md BA-1 to BA-12), as the
+/// app's `TwAds` reports it: whether it `wanted`s a strip, whether it is `shown` in the reserved one (then `content` is
+/// drawn), whether app UI the shell does not own covers it (a share sheet, the forecast interstitial), the adaptive
+/// banner's height for a strip width (`height`, whole points), and `place`, which hears the layout's strips: the one that
+/// fits (nil: omitted, BA-7), the one reserved and laid out (nil: none) and whether something covers it (BA-6).
+struct ShellBanner {
+    var wanted: Bool
+    var shown: Bool
+    var covered: Bool = false
+    /// The owner's generation: a new owner (`TwAds.ownerChanged`) hears the strip again even when the layout is the same.
+    var generation = 0
+    var height: @MainActor (Int) -> Int
+    var place: @MainActor (_ slot: Strip?, _ reserved: Strip?, _ covered: Bool) -> Void
+    var content: AnyView
+}
+
+/// The strip the shell has reserved (BA-3 to BA-6): it follows the layout's target only at a stable transition, with
+/// no finger down and no scroll for `quietMs` (the lift of a tap that opened a sheet, the end of a fling or of a
+/// trackpad or mouse-wheel scroll), through `BannerStrip`. Touches and scroll events come from `ShellWindowProbe`; a
+/// scroll view still dragging or decelerating when the target changes or the quiet period ends counts as a scroll too
+/// (CODEX-3269-1: a pointer scroll has no touch).
+@MainActor
+@Observable
+final class StripReservation {
+    /// How long nothing may move before the strip is reserved or released.
+    static let quietMs = 300
+
+    /// The reserved strip; nil: none, the page viewport extends to the menu (BA-10).
+    private(set) var reserved: Strip?
+    @ObservationIgnored private let machine = BannerStrip()
+    @ObservationIgnored private var quietTask: Task<Void, Never>?
+    /// Whether a scroll view of the window is dragging or decelerating now (a fling outlives its finger; a trackpad
+    /// scroll has none).
+    @ObservationIgnored var scrolling: @MainActor () -> Bool = { false }
+
+    var stable: Bool { machine.stable }
+
+    func target(_ strip: Strip?) {
+        if strip != reserved && scrolling() { scrolled() }
+        let next = machine.target(strip)
+        if next != reserved { reserved = next }
+    }
+
+    func touchDown() {
+        quietTask?.cancel()
+        machine.touchDown()
+    }
+
+    func touchUp() {
+        machine.touchUp()
+        restartQuiet()
+    }
+
+    /// Content scrolled: by a finger, a fling, a trackpad or a mouse wheel.
+    func scrolled() {
+        machine.scrolled()
+        restartQuiet()
+    }
+
+    private func restartQuiet() {
+        quietTask?.cancel()
+        quietTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(Self.quietMs))
+            guard let self, !Task.isCancelled else { return }
+            // A fling or a pointer scroll goes on: the strip waits for its end.
+            if self.scrolling() { return self.scrolled() }
+            let next = self.machine.quiet()
+            if next != self.reserved { self.reserved = next }
+        }
+    }
+}
+
+/// What the shell reads from its window (#3261): every touch and every pointer scroll, seen and never handled, which
+/// hold the strip (`StripReservation`), the scroll views still moving, and the keyboard's height from the window's
+/// bottom (BA-11), for the keyboard of this window's screen only.
+struct ShellWindowProbe: UIViewRepresentable {
+    let reservation: StripReservation
+    let keyboard: (CGFloat) -> Void
+
+    func makeUIView(context: Context) -> ProbeView {
+        let view = ProbeView()
+        view.isUserInteractionEnabled = false
+        view.update(reservation: reservation, keyboard: keyboard)
+        return view
+    }
+
+    func updateUIView(_ view: ProbeView, context: Context) {
+        view.update(reservation: reservation, keyboard: keyboard)
+    }
+
+    final class ProbeView: UIView {
+        private var reservation: StripReservation?
+        private var keyboard: (CGFloat) -> Void = { _ in }
+        private lazy var watcher = TouchWatcher(target: nil, action: nil)
+        private(set) lazy var scrollWatcher = ScrollWatcher()
+        private var observers: [NSObjectProtocol] = []
+
+        func update(reservation: StripReservation, keyboard: @escaping (CGFloat) -> Void) {
+            self.keyboard = keyboard
+            guard self.reservation !== reservation else { return }
+            self.reservation = reservation
+            watcher.down = { [weak reservation] in reservation?.touchDown() }
+            watcher.up = { [weak reservation] in reservation?.touchUp() }
+            scrollWatcher.moved = { [weak reservation] in reservation?.scrolled() }
+            reservation.scrolling = { [weak self] in self?.window.map(Self.scrolling) ?? false }
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            watcher.view?.removeGestureRecognizer(watcher)
+            scrollWatcher.view?.removeGestureRecognizer(scrollWatcher)
+            observers.forEach(NotificationCenter.default.removeObserver)
+            observers = []
+            guard let window else { return }
+            window.addGestureRecognizer(watcher)
+            window.addGestureRecognizer(scrollWatcher)
+            let center = NotificationCenter.default
+            observers = [
+                center.addObserver(forName: UIResponder.keyboardWillChangeFrameNotification, object: nil, queue: .main) { [weak self] note in
+                    let end = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue
+                    let source = Self.source(of: note)
+                    MainActor.assumeIsolated { self?.keyboardMoved(to: end, source: source) }
+                },
+                center.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main) { [weak self] note in
+                    let source = Self.source(of: note)
+                    MainActor.assumeIsolated { self?.keyboardMoved(to: nil, source: source) }
+                },
+            ]
+        }
+
+        /// Where a keyboard notification comes from: none (no object), a screen (the keyboard's, iOS 16.1 and later)
+        /// or something else.
+        enum Source: Sendable { case none, screen(ObjectIdentifier), other }
+
+        nonisolated static func source(of note: Notification) -> Source {
+            guard let object = note.object else { return .none }
+            guard let screen = object as? UIScreen else { return .other }
+            return .screen(ObjectIdentifier(screen))
+        }
+
+        /// The screen a keyboard notification is about: its object, else this window's; nil when it belongs to another
+        /// screen (CODEX-3269-2).
+        private func screen(of source: Source) -> UIScreen? {
+            guard let window else { return nil }
+            switch source {
+            case .none: return window.screen
+            case .screen(let id): return id == ObjectIdentifier(window.screen) ? window.screen : nil
+            case .other: return nil
+            }
+        }
+
+        /// The keyboard's end frame, in its screen's coordinates, as its height above this window's bottom edge where
+        /// it overlaps the window; 0 when hidden or when it does not reach into the window. A notification of another
+        /// screen's keyboard changes nothing.
+        func keyboardMoved(to end: CGRect?, source: Source) {
+            guard let window, let screen = screen(of: source) else { return }
+            guard let end, !end.isEmpty else { return keyboard(0) }
+            let overlap = window.convert(end, from: screen.coordinateSpace).intersection(window.bounds)
+            keyboard(overlap.isNull || overlap.isEmpty ? 0 : window.bounds.maxY - overlap.minY)
+        }
+
+        /// A scroll view in `window` is dragging or decelerating.
+        static func scrolling(_ window: UIWindow) -> Bool {
+            var queue: [UIView] = [window]
+            while let view = queue.popLast() {
+                if let scroll = view as? UIScrollView, scroll.isDragging || scroll.isDecelerating { return true }
+                queue += view.subviews
+            }
+            return false
+        }
+    }
+
+    /// A recognizer that never recognizes: it sees every touch of its window before the views handle it, delays and
+    /// cancels nothing, and fails once the last finger lifts.
+    final class TouchWatcher: UIGestureRecognizer, UIGestureRecognizerDelegate {
+        var down: () -> Void = {}
+        var up: () -> Void = {}
+        private var touching = 0
+
+        override init(target: Any?, action: Selector?) {
+            super.init(target: target, action: action)
+            cancelsTouchesInView = false
+            delaysTouchesBegan = false
+            delaysTouchesEnded = false
+            delegate = self
+        }
+
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+            if touching == 0 { down() }
+            touching += touches.count
+        }
+
+        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { lifted(touches) }
+        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { lifted(touches) }
+
+        private func lifted(_ touches: Set<UITouch>) {
+            touching = max(0, touching - touches.count)
+            guard touching == 0 else { return }
+            up()
+            state = .failed
+        }
+
+        override func reset() {
+            super.reset()
+            if touching > 0 { up() }
+            touching = 0
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+    }
+
+    /// Trackpad and mouse-wheel scrolling of the window (CODEX-3269-1): a pan that takes scroll events only (no
+    /// touches), recognized beside every other recognizer and cancelling nothing; each step of it is a scroll.
+    final class ScrollWatcher: UIPanGestureRecognizer, UIGestureRecognizerDelegate {
+        var moved: () -> Void = {}
+
+        init() {
+            super.init(target: nil, action: nil)
+            addTarget(self, action: #selector(scrollEvent))
+            allowedScrollTypesMask = .all
+            allowedTouchTypes = []
+            cancelsTouchesInView = false
+            delaysTouchesBegan = false
+            delaysTouchesEnded = false
+            delegate = self
+        }
+
+        /// A step of a pointer scroll (began, changed or ended).
+        @objc func scrollEvent() { moved() }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+    }
+}
+
+/// The menu block of the floating stack (BA-1): `BottomArea.menuPadding` above and below the `TabMenu` (the top one is
+/// the gap under a banner) and the shell's margins beside it, inside the side insets; no background and no line, so the
+/// page shows around the menu and through it (AK, 2026-12-01, reference: AdMob iOS app).
+struct MenuBlock: View {
+    let selected: ShellTab
+    let colors: ShellColors
+    let catalog: Catalog
+    var theme: Theme = .light
+    let insets: ShellInsets
+    let onTap: (ShellTab) -> Void
+
+    var body: some View {
+        TabMenu(selected: selected, colors: colors, catalog: catalog, theme: theme, onTap: onTap)
+            .padding(.vertical, BottomArea.menuPadding)
+            .padding(.horizontal, BottomArea.margin)
+            .padding(.leading, insets.leading)
+            .padding(.trailing, insets.trailing)
+            .frame(maxWidth: .infinity)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("shell-bottom-menu")
+    }
+}
+
+/// The floating, rounded four-tab menu (#3261, spec BA-8; AK, 2026-12-01, reference: AdMob iOS app): Locations, Hourly,
+/// Daily and Air in the Cordova order with their outlined glyphs over their labels, on a translucent surface (the
+/// Liquid Glass effect on iOS 26 and later, the thin material before) with a thin rounded outline, fully rounded ends,
+/// up to 600 pt wide on large windows; the page shows through it. The selected tab is a soft filled pill (light gray on
+/// the light surface, a subtle light fill on the dark one) with a semibold label; with Increase Contrast the pill also
+/// gets a clear outline (CODEX-3269-21). The surface follows the theme: dark for the dark theme and
+/// for the old theme's colored weather tabs (white text), light otherwise. Each tab is a button of at least 48 × 48 pt
+/// with the selected trait on the current one; a 24 pt glyph over an 11 pt label, which grows with Dynamic Type at
+/// accessibility sizes (the shell's `CordovaChromeTextSize`), wraps onto as many lines as it needs and makes the menu
+/// taller.
+struct TabMenu: View {
+    let selected: ShellTab
+    let colors: ShellColors
+    let catalog: Catalog
+    var theme: Theme = .light
+    let onTap: (ShellTab) -> Void
+    @ScaledMetric(relativeTo: .caption2) private var labelSize = ShellMetrics.menuLabel
+    @ScaledMetric(relativeTo: .caption2) private var labelLine = ShellMetrics.menuLabelLine
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    /// The surface's appearance: dark where the menu's text is white (the dark theme, the old theme's weather tabs).
+    var scheme: ColorScheme { colors.tabText == CssColor(0xFFFFFF) ? .dark : .light }
+
+    var body: some View {
+        let surface = RoundedRectangle(cornerRadius: ShellMetrics.menuRadius, style: .continuous)
+        let pill = RoundedRectangle(cornerRadius: ShellMetrics.menuTabRadius, style: .continuous)
+        HStack(alignment: .center, spacing: ShellMetrics.menuTabSpacing) {
+            ForEach(ShellTab.allCases, id: \.self) { tab in
+                let on = tab == selected
+                Button { onTap(tab) } label: {
+                    VStack(spacing: 0) {
+                        Text(Glyphs.tab(tab))
+                            .font(Glyphs.ionicons(ShellMetrics.menuGlyph))
+                            .frame(height: ShellMetrics.menuGlyph)
+                        Text(catalog(tab.textKey))
+                            .font(.system(size: labelSize, weight: on ? .semibold : .regular))
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(minHeight: labelLine)
+                    }
+                    .foregroundStyle(colors.tabText.color)
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 4)
+                    .frame(maxWidth: .infinity, minHeight: ShellMetrics.menuTarget)
+                    .background {
+                        if on { pill.fill(Color.primary.opacity(ShellMetrics.menuPillOpacity)) }
+                    }
+                    .overlay {
+                        // Increase Contrast: a clear outline around the soft pill (CODEX-3269-21).
+                        if on && contrast == .increased {
+                            pill.strokeBorder(Color.primary.opacity(ShellMetrics.menuPillOutlineOpacity),
+                                              lineWidth: ShellMetrics.menuPillOutline)
+                        }
+                    }
+                    .contentShape(pill)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("shell-tab-\(tab.rawValue)")
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .padding(ShellMetrics.menuInset)
+        .frame(maxWidth: ShellMetrics.menuMaxWidth)
+        .modifier(TranslucentSurface(shape: surface))
+        .overlay(surface.strokeBorder(Color.primary.opacity(ShellMetrics.menuOutlineOpacity), lineWidth: 1))
+        .environment(\.colorScheme, scheme)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("shell-tab-menu")
+    }
+}
+
+/// The menu's translucent surface: Liquid Glass on iOS 26 and later, the thin material before.
+private struct TranslucentSurface<S: Shape>: ViewModifier {
+    let shape: S
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.glassEffect(.regular, in: shape)
+        } else {
+            content.background(.ultraThinMaterial, in: shape)
+        }
+    }
+}
+
+/// The reserved strip (BA-2, BA-3): a box of the banner's size, directly above the menu at the menu's width (the menu
+/// block's top padding is the gap); it stays empty (inert, the page showing through) while the banner loads, after it
+/// failed and while it is hidden. The banner itself, the ad's creative, is opaque.
+struct BannerStripView: View {
+    let strip: Strip
+    let banner: ShellBanner?
+    let colors: ShellColors
+
+    var body: some View {
+        ZStack {
+            if let banner, banner.shown {
+                banner.content.accessibilityElement(children: .contain).accessibilityIdentifier("shell-banner")
+            }
+        }
+        .frame(width: CGFloat(strip.width), height: CGFloat(strip.height))
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("shell-banner-strip")
+    }
+}
+
+/// The reserved strip's non-interactive area (BA-2, CODEX-3269-17, CODEX-3269-22): the window's width from the strip's
+/// top down to the menu's surface, so the margins beside the ad and the gap below it. The page scrolls under it, so it
+/// takes the touches there itself and does nothing with them, keeping a tap that misses the ad or a tab from the row
+/// behind; the ad lies above it and keeps its own. A plain UIKit view: the window's hit test (SwiftUI's own, for the
+/// hosting view) resolves the point to it. Shown only while a strip is reserved; hidden from VoiceOver, which reaches
+/// the rows by navigation.
+struct BannerStripGuard: UIViewRepresentable {
+    final class GuardView: UIView {
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            backgroundColor = .clear
+            isUserInteractionEnabled = true
+            isAccessibilityElement = false
+            accessibilityIdentifier = "shell-banner-guard"
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        // The touches end here: nothing is forwarded to the responders behind.
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {}
+        override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {}
+        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {}
+        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {}
+    }
+
+    func makeUIView(context: Context) -> GuardView { GuardView() }
+    func updateUIView(_ view: GuardView, context: Context) {}
+}
+
+extension View {
+    /// A horizontal scroll view inside a page takes none of the shell's bottom content inset, which is for the page's
+    /// own vertical scroll (`ShellFrame`'s `contentMargins`, #3261). On iOS 26 SwiftUI already leaves a nested scroll
+    /// view's insets at zero (measured); this states the intent and `BottomAreaFitTests.BA_12_…` checks the insets.
+    func withoutShellBottomInset() -> some View {
+        contentMargins(.bottom, 0, for: .scrollContent).contentMargins(.bottom, 0, for: .scrollIndicators)
+    }
+}
