@@ -1,11 +1,29 @@
 #!/bin/sh
 # adb test double for test-runners.sh: an emulator that is offline, has neither package and answers every other
 # command with nothing. An instrumentation prints the raw output of $FAKE_ADB_CASE (passed: every test passes;
-# skipped: the test is skipped by an assumption) and exits with $FAKE_ADB_STATUS. With stuck, waking the screen hangs.
+# skipped: the test is skipped by an assumption) and exits with $FAKE_ADB_STATUS. Stalls, as on the hosted API 24
+# emulator (release CI runs 46858244685 and 46873243719):
+#   stuck          waking the screen never returns
+#   deaf           waking the screen ignores SIGTERM and returns 0 after 33 s
+#   stuck-cleanup  waking the screen never returns, nor does a removal after it
+#   install-once   the first install of the app never returns, the retry does
+#   install-twice  every install never returns
+# Each call is appended to $FAKE_ADB_LOG; $FAKE_ADB_STATE is a directory for what a case remembers.
+[ -z "${FAKE_ADB_LOG:-}" ] || echo "$*" >> "$FAKE_ADB_LOG"
 case "$*" in
     "get-state") echo device ;;
-    # stuck: waking the screen never returns, as a stuck adb call (release CI run 46858244685).
-    "shell input keyevent KEYCODE_WAKEUP") [ "${FAKE_ADB_CASE:-}" = stuck ] && exec /bin/sleep 600 ;;
+    "shell input keyevent KEYCODE_WAKEUP")
+        case "${FAKE_ADB_CASE:-}" in
+            stuck) exec /bin/sleep 600 ;;
+            deaf) trap '' TERM; /bin/sleep 33; exit 0 ;;
+            stuck-cleanup) : > "$FAKE_ADB_STATE/woken"; exec /bin/sleep 600 ;;
+        esac ;;
+    "uninstall "*) [ "${FAKE_ADB_CASE:-}" = stuck-cleanup ] && [ -e "$FAKE_ADB_STATE/woken" ] && exec /bin/sleep 600 ;;
+    "install "*app-debug.apk|"install -r "*app-debug.apk)
+        case "${FAKE_ADB_CASE:-}" in
+            install-twice) exec /bin/sleep 600 ;;
+            install-once) [ -e "$FAKE_ADB_STATE/installed" ] || { : > "$FAKE_ADB_STATE/installed"; exec /bin/sleep 600; } ;;
+        esac ;;
     "emu avd name") printf 'tw_fake_fold\r\nOK\r\n' ;;
     "shell dumpsys connectivity") echo "Active default network: none" ;;
     "shell pm list packages"*) printf 'package:android\r\n' ;;

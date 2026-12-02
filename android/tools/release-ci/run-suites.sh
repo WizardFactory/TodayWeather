@@ -32,6 +32,8 @@ for suite in "$@"; do
     status=0
     sh "$runner" "$OUT/$suite" > "$OUT/$suite.log" 2>&1 || status=$?
     seconds=$(($(date +%s) - start))
+    # A retried install (bounded.sh) is shown whatever the result.
+    grep "retrying once" "$OUT/$suite.log" | tee -a "$OUT/summary.txt" || true
     if [ "$status" = 0 ]; then
         echo "passed $suite ${seconds}s" | tee -a "$OUT/summary.txt"
     else

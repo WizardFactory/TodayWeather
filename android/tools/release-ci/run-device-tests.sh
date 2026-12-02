@@ -15,6 +15,9 @@
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/../emulator/offline.sh"
+# Every adb call, offline_cleanup's included, is a step with a time limit (bounded.sh): a stall ends the run with status
+# 4 naming the step; a stalled install restarts adb and is retried once.
+. "$HERE/bounded.sh"
 emulator_guard
 OUT=${1:?pass an evidence directory}
 shift
@@ -29,34 +32,22 @@ shift
     BottomAreaDeviceTest:rotation=90,nav=gestural,strip=omitted
 APP=$HERE/../../app/build/outputs/apk
 SOURCES=$HERE/../../app/src/androidTest/java/net/wizardfactory/todayweather
-trap offline_cleanup EXIT
-trap 'exit 130' INT TERM
-
-# Runs a device step with a time limit in seconds and returns its status. A step still running at its limit is
-# stopped and the run ends naming it (status 4), so a stuck adb call cannot use up the job's timeout silently
-# (release CI run 46858244685: the API 24 job stopped before the third BottomAreaDeviceTest run's instrumentation
-# and sat there for 44 minutes). The message goes to the runner's stderr (fd 3) even when the step's own output is
-# discarded. The watchdog uses /bin/sleep: test-runners.sh replaces sleep on the PATH with one that returns at once.
-exec 3>&2
-step() {
-    step_limit=$1
-    step_name=$2
-    shift 2
-    step_start=$(date +%s)
-    "$@" &
-    step_pid=$!
-    ( /bin/sleep "$step_limit" && kill "$step_pid" ) >/dev/null 2>&1 &
-    step_watch=$!
-    step_status=0
-    wait "$step_pid" || step_status=$?
-    pkill -P "$step_watch" >/dev/null 2>&1 || true
-    kill "$step_watch" >/dev/null 2>&1 || true
-    if [ "$step_status" != 0 ] && [ $(($(date +%s) - step_start)) -ge "$step_limit" ]; then
-        echo "$step_name did not finish within $step_limit s; stopped" >&3
-        exit 4
-    fi
-    return "$step_status"
+# On every exit: a step that timed out in a command substitution makes the status 4, then offline_cleanup removes both
+# packages through bounded adb calls; when the removal cannot be confirmed in time the network stays off and the run
+# ends (status 4 for a stalled call, 5 for an unconfirmed removal).
+device_exit() {
+    device_status=$?
+    set +e
+    rm -f "$STEP_MARK"
+    [ ! -e "$STEP_FAILED" ] || device_status=4
+    rm -f "$STEP_FAILED"
+    # The cleanup's own stall ends it with status 4 (step) or 5 (packages_removed); it leaves no mark behind.
+    STEP_FAILED=/dev/null
+    (exit "$device_status")
+    offline_cleanup
 }
+trap device_exit EXIT
+trap 'exit 130' INT TERM
 
 go_offline
 mkdir -p "$OUT"
@@ -65,6 +56,7 @@ mkdir -p "$OUT"
     echo "model $(adb shell getprop ro.product.model | tr -d '\r')"
     echo "abi $(adb shell getprop ro.product.cpu.abi | tr -d '\r')"
 } > "$OUT/device.txt"
+steps_finished
 for spec in "$@"; do
     class=${spec%%:*}
     argument=""
@@ -73,17 +65,18 @@ for spec in "$@"; do
     # Each entry has its own evidence file: a class can run with several arguments.
     evidence="$OUT/$(printf '%s' "$spec" | tr ':=,.' '____').txt"
     declared=$(grep -c '^ *@Test' "$SOURCES/$class.kt") || { echo "$class declares no test" >&2; exit 1; }
-    step 120 "$spec: removing the test package" adb uninstall $PKG.test >/dev/null 2>&1 || true
-    step 120 "$spec: removing the app" adb uninstall $PKG >/dev/null 2>&1 || true
-    step 300 "$spec: installing the app" adb install "$APP/debug/app-debug.apk" >/dev/null
-    step 300 "$spec: installing the test package" adb install "$APP/androidTest/debug/app-debug-androidTest.apk" >/dev/null
+    step "$ADB_LIMIT" "$spec: removing the test package" adb uninstall $PKG.test >/dev/null 2>&1 || true
+    step "$ADB_LIMIT" "$spec: removing the app" adb uninstall $PKG >/dev/null 2>&1 || true
+    install_apk "the app" "$APP/debug/app-debug.apk"
+    install_apk "the test package" "$APP/androidTest/debug/app-debug-androidTest.apk"
     # An unlocked, awake screen, so a test's activity comes to the front.
-    step 30 "$spec: waking the screen" adb shell input keyevent KEYCODE_WAKEUP
-    step 30 "$spec: dismissing the keyguard" adb shell wm dismiss-keyguard
-    # As instrument in offline.sh, with a limit: the output is the evidence, adb's status goes to INSTRUMENT_STATUS.
+    step "$ADB_LIMIT" "$spec: waking the screen" adb shell input keyevent KEYCODE_WAKEUP
+    step "$ADB_LIMIT" "$spec: dismissing the keyguard" adb shell wm dismiss-keyguard
+    # As instrument in offline.sh, with a limit and never retried: the output is the evidence, adb's status goes to
+    # INSTRUMENT_STATUS.
     INSTRUMENT_STATUS=0
     # shellcheck disable=SC2086
-    step 900 "$spec: the instrumentation" adb shell am instrument -w -r $argument -e class "$PKG.$class" "$PKG.test/$PKG.TestRunner" \
+    step "$INSTRUMENT_LIMIT" "$spec: the instrumentation" adb shell am instrument -w -r $argument -e class "$PKG.$class" "$PKG.test/$PKG.TestRunner" \
         > "$evidence" || INSTRUMENT_STATUS=$?
     if ! instrumentation_passed "$evidence" "$declared" "$INSTRUMENT_STATUS"; then
         tr -d '\r' < "$evidence" | grep -E '^INSTRUMENTATION_(STATUS: (test|stack)=|STATUS_CODE: -|RESULT|FAILED|CODE)|Exception|Error' | head -n 40 >&2 || true
