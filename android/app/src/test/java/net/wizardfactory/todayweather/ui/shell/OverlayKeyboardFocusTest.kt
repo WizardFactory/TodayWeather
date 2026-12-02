@@ -185,7 +185,11 @@ class OverlayKeyboardFocusTest {
         )
     }
 
-    private fun setupAppContent(startupTab: Tab = Tab.HOURLY, withAlarms: Boolean = false) {
+    private fun setupAppContent(
+        startupTab: Tab = Tab.HOURLY,
+        withAlarms: Boolean = false,
+        notificationsEnabled: Boolean = true,
+    ) {
         val startupPage = when (startupTab) {
             Tab.HOURLY -> "0"
             Tab.DAILY -> "1"
@@ -213,8 +217,8 @@ class OverlayKeyboardFocusTest {
         val alarms = if (!withAlarms) null else AlarmsHost { s, openSettings ->
             val notifications = object : NotificationAccess {
                 override val available = true
-                override fun enabled() = true
-                override suspend fun request() = true
+                override fun enabled() = notificationsEnabled
+                override suspend fun request() = notificationsEnabled
             }
             AlarmPage(memory, notifications, post = {}, openSettings = openSettings, scope = s)
         }
@@ -708,5 +712,221 @@ class OverlayKeyboardFocusTest {
 
         rule.onNodeWithTag(PlacesTags.INPUT).assertIsNotFocused()
         assertTrue("Search mode did not activate", rule.onAllNodesWithTag(PlacesTags.FIND).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun openingAboutPopupFromSideMenuIsolatesFocusAndRestoresAboutRow() {
+        setupAppContent(Tab.HOURLY)
+        leaveTouchMode()
+
+        rule.onNodeWithTag(ShellTags.MENU_BUTTON).requestFocus()
+        rule.waitForIdle()
+        assertEquals(ShellTags.MENU_BUTTON, focusedTag())
+
+        pressEnter()
+        assertTrue("Side menu opened", rule.onAllNodesWithTag(ShellTags.MENU).fetchSemanticsNodes().isNotEmpty())
+        assertEquals(ShellTags.MENU_BACK, focusedTag())
+
+        var hops = 0
+        while (focusedTag() != ShellTags.row(MenuRow.ABOUT) && hops++ < 30) {
+            pressTab()
+            assertFocusStaysInside(ShellTags.MENU, "seek about #$hops")
+        }
+        assertEquals(ShellTags.row(MenuRow.ABOUT), focusedTag())
+
+        pressEnter()
+        assertTrue("About popup opened", rule.onAllNodesWithTag(PopupTags.POPUP).fetchSemanticsNodes().isNotEmpty())
+        assertEquals(PopupTags.BUTTON, focusedTag())
+        assertFocusStaysInside(PopupTags.POPUP, "about open")
+
+        repeat(6) { step ->
+            pressShiftTab()
+            assertFocusStaysInside(PopupTags.POPUP, "about Shift+Tab #$step")
+        }
+        repeat(6) { step ->
+            pressTab()
+            assertFocusStaysInside(PopupTags.POPUP, "about Tab #$step")
+        }
+        for (dir in listOf(Key.DirectionUp, Key.DirectionDown)) {
+            repeat(3) { step ->
+                pressDirection(dir)
+                assertFocusStaysInside(PopupTags.POPUP, "about $dir #$step")
+            }
+        }
+
+        assertEquals(PopupTags.BUTTON, focusedTag())
+        pressEnter()
+
+        assertTrue("About popup closed", rule.onAllNodesWithTag(PopupTags.POPUP).fetchSemanticsNodes().isEmpty())
+        assertTrue("Side menu stays open", rule.onAllNodesWithTag(ShellTags.MENU).fetchSemanticsNodes().isNotEmpty())
+        assertEquals("Focus restored to About row", ShellTags.row(MenuRow.ABOUT), focusedTag())
+    }
+
+    @Test
+    fun openingAlarmsWithPermissionPopupIsolatesFocusInsidePopupAndRestoresAlarmsOnClose() {
+        setupAppContent(Tab.LOCATIONS, withAlarms = true, notificationsEnabled = false)
+        leaveTouchMode()
+
+        rule.onNodeWithTag(PlacesTags.bell(1)).performScrollTo().requestFocus()
+        rule.waitForIdle()
+        assertEquals(PlacesTags.bell(1), focusedTag())
+
+        pressEnter()
+        assertTrue("Alarms opened", rule.onAllNodesWithTag(AlarmsTags.PAGE).fetchSemanticsNodes().isNotEmpty())
+        assertTrue("Permission popup opened", rule.onAllNodesWithTag(PopupTags.POPUP).fetchSemanticsNodes().isNotEmpty())
+        assertEquals(PopupTags.BUTTON, focusedTag())
+        assertFocusStaysInside(PopupTags.POPUP, "alarm permission popup open")
+
+        repeat(6) { step ->
+            pressShiftTab()
+            assertFocusStaysInside(PopupTags.POPUP, "alarm permission Shift+Tab #$step")
+        }
+        repeat(6) { step ->
+            pressTab()
+            assertFocusStaysInside(PopupTags.POPUP, "alarm permission Tab #$step")
+        }
+        for (dir in listOf(Key.DirectionUp, Key.DirectionDown)) {
+            repeat(3) { step ->
+                pressDirection(dir)
+                assertFocusStaysInside(PopupTags.POPUP, "alarm permission $dir #$step")
+            }
+        }
+
+        // First button is Close; bring focus back to it if moved to Settings button.
+        pressShiftTab()
+        assertFocusStaysInside(PopupTags.POPUP, "seek alarm permission button")
+        pressEnter()
+
+        assertTrue("Permission popup closed", rule.onAllNodesWithTag(PopupTags.POPUP).fetchSemanticsNodes().isEmpty())
+        assertTrue("Alarms stays open", rule.onAllNodesWithTag(AlarmsTags.PAGE).fetchSemanticsNodes().isNotEmpty())
+        assertEquals("Alarms back holds focus after popup closes", AlarmsTags.BACK, focusedTag())
+
+        rule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        rule.waitForIdle()
+
+        assertTrue("Alarms closed", rule.onAllNodesWithTag(AlarmsTags.PAGE).fetchSemanticsNodes().isEmpty())
+        assertEquals("Focus restored to Places bell opener", PlacesTags.bell(1), focusedTag())
+        assertEquals(Tab.LOCATIONS, selectedTab())
+    }
+
+    @Test
+    fun returningFromNestedSettingsRadioPageRestoresOpeningUnitRow() {
+        setupAppContent(Tab.HOURLY)
+        leaveTouchMode()
+
+        rule.onNodeWithTag(ShellTags.MENU_BUTTON).requestFocus()
+        rule.waitForIdle()
+        pressEnter()
+        assertEquals(ShellTags.MENU_BACK, focusedTag())
+
+        var hops = 0
+        while (focusedTag() != ShellTags.row(MenuRow.UNITS) && hops++ < 30) {
+            pressTab()
+            assertFocusStaysInside(ShellTags.MENU, "menu seek units #$hops")
+        }
+        assertEquals(ShellTags.row(MenuRow.UNITS), focusedTag())
+        pressEnter()
+        assertEquals(SettingsTags.BACK, focusedTag())
+
+        hops = 0
+        while (focusedTag() != SettingsTags.row(2) && hops++ < 20) {
+            pressTab()
+            assertFocusStaysInside(SettingsTags.PAGE, "settings seek row-2 #$hops")
+        }
+        assertEquals(SettingsTags.row(2), focusedTag())
+        pressEnter()
+
+        assertEquals("Nested radio page moves focus to back button", SettingsTags.BACK, focusedTag())
+        assertFocusStaysInside(SettingsTags.PAGE, "nested radio open")
+
+        repeat(4) { step ->
+            pressTab()
+            assertFocusStaysInside(SettingsTags.PAGE, "nested Tab #$step")
+        }
+        hops = 0
+        while (focusedTag() != SettingsTags.BACK && hops++ < 20) {
+            pressShiftTab()
+            assertFocusStaysInside(SettingsTags.PAGE, "nested seek back #$hops")
+        }
+        assertEquals(SettingsTags.BACK, focusedTag())
+        pressEnter()
+
+        assertTrue("Returned to 단위설정", rule.onAllNodesWithTag(SettingsTags.PAGE).fetchSemanticsNodes().isNotEmpty())
+        assertEquals("Focus restored to opening unit row", SettingsTags.row(2), focusedTag())
+
+        rule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        rule.waitForIdle()
+
+        assertTrue("Settings closed", rule.onAllNodesWithTag(SettingsTags.PAGE).fetchSemanticsNodes().isEmpty())
+        assertEquals("Focus restored to MENU_BUTTON", ShellTags.MENU_BUTTON, focusedTag())
+        assertEquals(Tab.HOURLY, selectedTab())
+    }
+
+    @Test
+    fun firstFrameEnterAfterOpeningOverlayDoesNotActivateHiddenTab() {
+        val rowTaps = mutableListOf<Int>()
+        var over by mutableStateOf(false)
+        val rows = List(6) { i -> SettingsRow("Setting $i", "v$i") }
+        rule.setContent {
+            TodayWeatherShell(
+                ShellState(Theme.LIGHT, "KR", Tab.HOURLY, "2.1.0"),
+                onRefresh = {},
+                onMenuRow = {},
+                onExit = {},
+                overlay = {
+                    if (over) {
+                        SettingsPage(
+                            "Settings",
+                            rows,
+                            radio = false,
+                            ShellColors.menu(Theme.LIGHT),
+                            onBack = { over = false },
+                            onRow = {},
+                        )
+                    }
+                },
+            ) {
+                TabContent(
+                    title = "Hourly",
+                    page = {
+                        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                            repeat(60) { i ->
+                                Text(
+                                    "row $i",
+                                    Modifier.fillMaxWidth().height(48.dp).clickable { rowTaps += i }.testTag("row-$i"),
+                                )
+                            }
+                        }
+                    },
+                )
+            }
+        }
+        rule.waitForIdle()
+        leaveTouchMode()
+
+        rule.onNodeWithTag(ShellTags.tab(Tab.DAILY)).requestFocus()
+        rule.waitForIdle()
+        assertEquals(ShellTags.tab(Tab.DAILY), focusedTag())
+        assertEquals(Tab.HOURLY, selectedTab())
+
+        rule.mainClock.autoAdvance = false
+        try {
+            over = true
+            rule.mainClock.advanceTimeByFrame()
+            rule.onRoot().performKeyInput { pressKey(Key.Enter) }
+            rule.mainClock.advanceTimeByFrame()
+        } finally {
+            rule.mainClock.autoAdvance = true
+        }
+        rule.waitForIdle()
+
+        assertEquals("First-frame Enter must not select hidden Daily tab", Tab.HOURLY, selectedTab())
+        assertTrue("First-frame Enter must not activate background row", rowTaps.isEmpty())
+        if (over) {
+            assertEquals(SettingsTags.BACK, focusedTag())
+            over = false
+            rule.waitForIdle()
+        }
+        assertEquals(ShellTags.tab(Tab.DAILY), focusedTag())
     }
 }

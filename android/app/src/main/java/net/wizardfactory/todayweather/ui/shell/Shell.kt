@@ -8,11 +8,16 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.activity.compose.BackHandler
@@ -293,7 +298,9 @@ fun TodayWeatherShell(
     val latestBanner by rememberUpdatedState(banner)
     DisposableEffect(reservation) { onDispose { latestBanner?.place?.invoke(null, null, false) } }
 
-    CompositionLocalProvider(LocalBannerCovers provides covers) {
+    val modalFocus = remember { ModalFocusStack() }
+
+    CompositionLocalProvider(LocalBannerCovers provides covers, LocalModalFocus provides modalFocus) {
     Box(Modifier.fillMaxSize().background(colors.page)
         // Test tags as resource IDs for UiAutomator: the baseline profile journeys find tabs and pages in any language
         // (#3224). Semantics only; nothing is laid out or drawn differently.
@@ -340,32 +347,36 @@ fun TodayWeatherShell(
         val shellFocus = remember(viewport) { ShellFocus(viewport) }
         val focusManager = LocalFocusManager.current
         val inputMode = LocalInputModeManager.current
-        val tabCovered = overlayState.shown || menuOpen
+        val currentFocusManager by rememberUpdatedState(focusManager)
+        val currentInputMode by rememberUpdatedState(inputMode)
         SideEffect {
             viewport.padding(view, contentPadding * density.density, overBottom * density.density, imeDp * density.density,
                 overTabs = overlayState.shown, dialog = covers.any || exitAsked)
         }
-        LaunchedEffect(menuOpen, overlayState.shown) {
-            when {
-                menuOpen -> {} // MenuPanel moves focus once its FocusRequester is attached inside AnimatedVisibility.
-                overlayState.shown -> shellFocus.enterOverlay(focusManager)
-                else -> if (!navigation.menuOpen && !overlayState.shown) {
-                    shellFocus.exitCover(focusManager, inputMode.inputMode)
+        LaunchedEffect(shellFocus, navigation, overlayState, modalFocus) {
+            snapshotFlow { Triple(navigation.menuOpen, overlayState.shown, modalFocus.top) }
+                .collect { (menu, over, modal) ->
+                    when {
+                        modal != null -> shellFocus.enterModal(modal.requester, currentFocusManager, menu, over)
+                        menu -> shellFocus.resumeMenuIfFromModal(currentFocusManager, currentInputMode.inputMode)
+                        over -> shellFocus.enterOrResumeOverlay(currentFocusManager, currentInputMode.inputMode)
+                        else -> if (!navigation.menuOpen && !overlayState.shown && !modalFocus.hasAny) {
+                            shellFocus.exitCover(currentFocusManager, currentInputMode.inputMode)
+                        }
+                    }
                 }
-            }
         }
 
         Column(Modifier.fillMaxSize()) {
             Spacer(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(ShellColors.statusBar))
             Box(Modifier.fillMaxWidth().weight(1f).windowInsetsPadding(WindowInsets.sides).nestedScroll(reservation.scrolls)) {
-                // Both the tab page/header and MenuBlock belong to the tab layer (#3276): covered by an overlay or the
-                // side menu, the whole layer rejects keyboard focus entry while saving/restoring its focused descendant.
+                // Both the tab page/header and MenuBlock belong to the tab layer (#3276): covered by an overlay,
+                // the side menu, or a modal popup, the whole layer rejects keyboard focus entry and covered activation.
                 Box(
                     Modifier
                         .fillMaxSize()
                         .focusRequester(shellFocus.tabs)
-                        .focusProperties { if (tabCovered) onEnter = { cancelFocusChange() } }
-                        .focusGroup(),
+                        .blockCoveredFocus { overlayState.shown || navigation.menuOpen || modalFocus.hasAny },
                 ) {
                     // The page's box runs down to the window's bottom, or with the keyboard up to the keyboard's top (BA-11);
                     // the stack stays where it is, under the keyboard. Below the viewport it shows the page's background.
@@ -396,9 +407,11 @@ fun TodayWeatherShell(
                 }
                 // A page over the tabs covers the menu; with a strip its content ends above the banner, which floats over it.
                 // It also draws the hairline where the visible page ends, the tab's or the page over the tabs.
-                OverlayHost(overBottom.dp, (imeDp + contentPadding).dp, colors.page, colors.tabLine, overlayState, shellFocus.overlay, blocked = menuOpen) {
+                OverlayHost(overBottom.dp, (imeDp + contentPadding).dp, colors.page, colors.tabLine, overlayState, shellFocus.overlay,
+                    blocked = { navigation.menuOpen || modalFocus.hasShellModal }) {
                     CompositionLocalProvider(
-                        LocalOverlayFocus provides { if (!navigation.menuOpen && overlayState.shown) shellFocus.enterOverlay(focusManager) },
+                        LocalInOverlay provides true,
+                        LocalOverlayFocus provides { if (!navigation.menuOpen && overlayState.shown && !modalFocus.hasAny) shellFocus.enterOverlay(focusManager) },
                     ) {
                         ScrollLayer(viewport, PageViewport.OVER_LAYER) { overlay() }
                     }
@@ -407,12 +420,11 @@ fun TodayWeatherShell(
                 if (strip != null) {
                     BannerStripBox(strip, banner, report, Modifier.align(Alignment.BottomCenter)
                         .padding(bottom = (window.bottomInsetDp + menuBlock - BottomArea.MENU_PADDING_DP).coerceAtLeast(0f).dp)
-                        .focusProperties { if (menuOpen) onEnter = { cancelFocusChange() } }
-                        .focusGroup())
+                        .blockCoveredFocus { navigation.menuOpen || modalFocus.hasAny })
                 }
             }
         }
-        MenuPanel(state, navigation, viewport, shellFocus, focusManager, onMenuRow)
+        MenuPanel(state, navigation, viewport, shellFocus, modalFocus, focusManager, onMenuRow)
         tab.popups(this)
         popups()
         if (exitAsked) {
@@ -476,7 +488,7 @@ private fun BoxScope.OverlayHost(
     line: Color,
     state: OverlayState,
     focusRequester: FocusRequester,
-    blocked: Boolean,
+    blocked: () -> Boolean,
     overlay: @Composable BoxScope.() -> Unit,
 ) {
     val scope = this
@@ -488,8 +500,7 @@ private fun BoxScope.OverlayHost(
         },
         modifier = Modifier
             .focusRequester(focusRequester)
-            .focusProperties { if (blocked) onEnter = { cancelFocusChange() } }
-            .focusGroup(),
+            .blockCoveredFocus(blocked),
     ) { measurables, constraints ->
         val hairline = measurables.last().measure(Constraints.fixed(constraints.maxWidth, 1))
         val shown = measurables.size > 2
@@ -736,6 +747,7 @@ private fun MenuPanel(
     navigation: ShellNavigation,
     viewport: PageViewport,
     shellFocus: ShellFocus,
+    modalFocus: ModalFocusStack,
     focusManager: FocusManager,
     onMenuRow: (MenuRow) -> Unit,
 ) {
@@ -746,16 +758,15 @@ private fun MenuPanel(
     ) {
         CoversPages(viewport)
         LaunchedEffect(navigation.menuOpen) {
-            if (navigation.menuOpen) shellFocus.enterMenu(focusManager)
+            if (navigation.menuOpen && !modalFocus.hasAny) shellFocus.enterMenu(focusManager)
         }
         Box(
             Modifier
                 .fillMaxSize()
                 .focusRequester(shellFocus.menu)
-                .focusProperties { if (!navigation.menuOpen) onEnter = { cancelFocusChange() } }
-                .focusGroup(),
+                .blockCoveredFocus { !navigation.menuOpen || modalFocus.hasAny },
         ) {
-            SideMenu(state) { row ->
+            SideMenu(state, scrollFocus = shellFocus.menuScroll) { row ->
                 if (row == null) navigation.menuOpen = false else onMenuRow(row)
             }
         }
@@ -768,13 +779,14 @@ private fun MenuPanel(
  * (`.item.button.button-block`) with 9 to 10 dp around them. [onRow] null means close.
  */
 @Composable
-fun SideMenu(state: ShellState, onRow: (MenuRow?) -> Unit) {
+fun SideMenu(state: ShellState, scrollFocus: FocusRequester? = null, onRow: (MenuRow?) -> Unit) {
     val colors = ShellColors.menu(state.theme)
     Column(Modifier.fillMaxSize().background(colors.menuList).testTag(ShellTags.MENU)) {
         Spacer(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(ShellColors.statusBar))
         PlainHeader(stringResource(R.string.LOC_TODAYWEATHER), colors, { onRow(null) }, Modifier.windowInsetsPadding(WindowInsets.sides), ShellTags.MENU_BACK)
         val rows = MenuRow.entries.filter { !it.krOnly || state.region == "KR" }
-        Column(Modifier.fillMaxWidth().weight(1f).windowInsetsPadding(WindowInsets.sides).verticalScroll(rememberScrollState())) {
+        val scrollModifier = if (scrollFocus != null) Modifier.focusRequester(scrollFocus) else Modifier
+        Column(Modifier.fillMaxWidth().weight(1f).windowInsetsPadding(WindowInsets.sides).then(scrollModifier).verticalScroll(rememberScrollState())) {
             // Chrome puts each box edge on the device pixel nearest its fractional position; so does this list.
             val px = LocalDensity.current.density
             var y = 0f
@@ -967,9 +979,63 @@ private class OverlayState {
 /** Moves keyboard focus into the currently shown page over the tabs when its route changes (#3276). */
 internal val LocalOverlayFocus = staticCompositionLocalOf<() -> Unit> { {} }
 
+/** Marks whether the composition sits inside [OverlayHost] so modal popups avoid blocking their own overlay host. */
+internal val LocalInOverlay = staticCompositionLocalOf { false }
+
+/** Tracks active modal popups/dialogs/loading overlays inside [TodayWeatherShell] (#3276). */
+internal val LocalModalFocus = staticCompositionLocalOf<ModalFocusStack?> { null }
+
 /**
- * Coordinates hardware-keyboard focus across the shell's three mutually covering layers (#3276):
- * tab content + header + bottom menu ([tabs]), pages over the tabs ([overlay]), and the side menu ([menu]).
+ * Rejects keyboard focus entry and Enter/Space activation while [covered] holds, evaluating [covered]
+ * dynamically so first-frame transitions cannot leak focus or clicks (#3276).
+ */
+internal fun Modifier.blockCoveredFocus(covered: () -> Boolean): Modifier = this
+    .focusProperties { if (covered()) onEnter = { cancelFocusChange() } }
+    .onPreviewKeyEvent { event ->
+        covered() && (event.key == Key.Enter || event.key == Key.NumPadEnter || event.key == Key.DirectionCenter || event.key == Key.Spacebar)
+    }
+    .focusGroup()
+
+/** Coordinates active modal popups, dialogs, and loading overlays drawn above the shell layers (#3276). */
+@Stable
+internal class ModalFocusStack {
+    class Entry(val requester: FocusRequester, val inOverlay: Boolean)
+
+    private val entries = mutableStateListOf<Entry>()
+    val top: Entry? get() = entries.lastOrNull()
+    val hasAny: Boolean get() = entries.isNotEmpty()
+    val hasShellModal: Boolean get() = entries.any { !it.inOverlay }
+
+    fun isTop(entry: Entry): Boolean = entries.lastOrNull() === entry
+
+    fun push(entry: Entry) {
+        if (entries.none { it === entry }) entries += entry
+    }
+
+    fun remove(entry: Entry) {
+        entries.removeAll { it === entry }
+    }
+}
+
+/** Registers a modal popup, dialog, or loading overlay on [LocalModalFocus] while composed (#3276). */
+@Composable
+internal fun Modifier.modalFocusLayer(): Modifier {
+    val stack = LocalModalFocus.current ?: return this
+    val inOverlay = LocalInOverlay.current
+    val entry = remember(stack, inOverlay) { ModalFocusStack.Entry(FocusRequester(), inOverlay) }
+    DisposableEffect(stack, entry) {
+        stack.push(entry)
+        onDispose { stack.remove(entry) }
+    }
+    return this
+        .focusRequester(entry.requester)
+        .blockCoveredFocus { !stack.isTop(entry) }
+}
+
+/**
+ * Coordinates hardware-keyboard focus across the shell's covering layers (#3276):
+ * tab content + header + bottom menu ([tabs]), pages over the tabs ([overlay]), the side menu ([menu]),
+ * and modal popups tracked by [ModalFocusStack].
  */
 @Stable
 private class ShellFocus(private val viewport: PageViewport) {
@@ -977,13 +1043,17 @@ private class ShellFocus(private val viewport: PageViewport) {
     val selectedTab = FocusRequester()
     val overlay = FocusRequester()
     val menu = FocusRequester()
+    val menuScroll = FocusRequester()
 
     private var covered = false
     private var savedTabChild = false
+    private var modalActive = false
+    private var savedMenuChild = false
+    private var savedOverlayChild = false
 
     private fun saveTabIfNeeded() {
         if (!covered) {
-            viewport.saveTabFocus()
+            viewport.saveLayerFocus(PageViewport.TAB_LAYER)
             savedTabChild = tabs.saveFocusedChild()
             covered = true
         }
@@ -995,17 +1065,75 @@ private class ShellFocus(private val viewport: PageViewport) {
         }
     }
 
+    fun enterModal(target: FocusRequester, focusManager: FocusManager, menuOpen: Boolean, overlayShown: Boolean) {
+        saveTabIfNeeded()
+        if (!modalActive) {
+            savedMenuChild = if (menuOpen) {
+                menuScroll.saveFocusedChild()
+                menu.saveFocusedChild()
+            } else {
+                false
+            }
+            savedOverlayChild = if (overlayShown) {
+                viewport.saveLayerFocus(PageViewport.OVER_LAYER)
+                overlay.saveFocusedChild()
+            } else {
+                false
+            }
+            modalActive = true
+        }
+        focusOrClear(target, focusManager)
+    }
+
     fun enterOverlay(focusManager: FocusManager) {
         saveTabIfNeeded()
+        modalActive = false
+        savedOverlayChild = false
         focusOrClear(overlay, focusManager)
     }
 
     fun enterMenu(focusManager: FocusManager) {
         saveTabIfNeeded()
+        modalActive = false
+        savedMenuChild = false
         focusOrClear(menu, focusManager)
     }
 
+    fun resumeMenuIfFromModal(focusManager: FocusManager, inputMode: InputMode) {
+        if (!modalActive) return
+        modalActive = false
+        val restore = savedMenuChild
+        savedMenuChild = false
+        if (inputMode == InputMode.Touch) {
+            focusManager.clearFocus(force = true)
+            return
+        }
+        if (!(restore && menu.restoreFocusedChild())) {
+            focusOrClear(menu, focusManager)
+        }
+    }
+
+    fun enterOrResumeOverlay(focusManager: FocusManager, inputMode: InputMode) {
+        if (modalActive) {
+            modalActive = false
+            val restore = savedOverlayChild
+            savedOverlayChild = false
+            if (inputMode == InputMode.Touch) {
+                focusManager.clearFocus(force = true)
+                return
+            }
+            if (!(restore && overlay.restoreFocusedChild())) {
+                focusOrClear(overlay, focusManager)
+            }
+        } else {
+            enterOverlay(focusManager)
+        }
+    }
+
     fun exitCover(focusManager: FocusManager, inputMode: InputMode) {
+        modalActive = false
+        savedMenuChild = false
+        savedOverlayChild = false
         if (!covered) return
         covered = false
         val restore = savedTabChild

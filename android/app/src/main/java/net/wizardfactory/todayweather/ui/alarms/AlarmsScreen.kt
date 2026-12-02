@@ -35,6 +35,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
@@ -89,7 +90,10 @@ import net.wizardfactory.todayweather.ui.shell.LineText
 import net.wizardfactory.todayweather.ui.shell.PlainHeader
 import net.wizardfactory.todayweather.ui.shell.PopupButton
 import net.wizardfactory.todayweather.ui.shell.ShellColors
+import net.wizardfactory.todayweather.ui.shell.blockCoveredFocus
+import net.wizardfactory.todayweather.ui.shell.layerFocusContainer
 import net.wizardfactory.todayweather.ui.shell.line
+import net.wizardfactory.todayweather.ui.shell.modalFocusLayer
 import net.wizardfactory.todayweather.ui.text.CssMetrics
 import net.wizardfactory.todayweather.ui.text.CssFixedLine
 import net.wizardfactory.todayweather.ui.text.CssText
@@ -201,7 +205,7 @@ fun AlarmsScreen(route: String, visit: Int, theme: Theme, host: AlarmsHost, onBa
     val title by page.title.collectAsState()
     val colors = PushColors.of(theme)
     BackHandler(onBack = page::back)
-    Column(Modifier.fillMaxSize().background(colors.page).testTag(AlarmsTags.PAGE)) {
+    Column(Modifier.fillMaxSize().background(colors.page).layerFocusContainer().blockCoveredFocus { popup != null }.testTag(AlarmsTags.PAGE)) {
         PlainHeader(title, ShellColors.menu(theme), onBack = page::cancel, backTag = AlarmsTags.BACK)
         settings?.let { s -> Content(s, colors, page, zone()) }
     }
@@ -262,8 +266,10 @@ private fun Content(s: AlarmSettings, colors: PushColors, page: AlarmPage, zone:
             Description(stringResource(R.string.LOC_ALARM_DESCRIPTION), colors, Modifier.testTag(AlarmsTags.description(1)))
             Item(colors, bottomBorder = true, horizontal = if (narrow) 8.dp else 16.dp) { Days(s.days, colors, narrow, page::toggleDay) }
             s.rows(zone).forEach { (index, seconds) ->
-                AlarmItem(AlarmRow.text(seconds), Glyphs.IOS_GEAR_OUTLINE, colors, bottomBorder = true, Modifier.testTag(AlarmsTags.row(index))) {
-                    page.openPicker(index)
+                key(index) {
+                    AlarmItem(AlarmRow.text(seconds), Glyphs.IOS_GEAR_OUTLINE, colors, bottomBorder = true, Modifier.testTag(AlarmsTags.row(index))) {
+                        page.openPicker(index)
+                    }
                 }
             }
             if (s.canAdd) AlarmItem("HH:MM", Glyphs.IOS_PLUS_EMPTY, colors, bottomBorder = false, Modifier.testTag(AlarmsTags.ADD)) {
@@ -391,11 +397,13 @@ private fun Days(days: List<Boolean>, colors: PushColors, narrow: Boolean, onTog
     Layout({
         labels.forEachIndexed { i, label ->
             val on = days.getOrElse(i) { false }
-            Box(Modifier.clip(RoundedCornerShape(4.dp))
-                .background(if (on) Color(0xFFE5E5E5) else Color.Transparent)
-                .border(1.dp, if (on) Color(0xFFA2A2A2) else Color(0xFFCCCCCC), RoundedCornerShape(4.dp))
-                .clickable { onToggle(i) }.testTag(AlarmsTags.day(i)).padding(horizontal = 1.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
-                CssFixedLine(label, line(size, TextUnit.Unspecified, if (on) colors.dayActiveText else colors.dayText, FontWeight.Medium), 32.dp)
+            key(i) {
+                Box(Modifier.clip(RoundedCornerShape(4.dp))
+                    .background(if (on) Color(0xFFE5E5E5) else Color.Transparent)
+                    .border(1.dp, if (on) Color(0xFFA2A2A2) else Color(0xFFCCCCCC), RoundedCornerShape(4.dp))
+                    .clickable { onToggle(i) }.testTag(AlarmsTags.day(i)).padding(horizontal = 1.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
+                    CssFixedLine(label, line(size, TextUnit.Unspecified, if (on) colors.dayActiveText else colors.dayText, FontWeight.Medium), 32.dp)
+                }
             }
         }
     }, Modifier.fillMaxWidth()) { parts, c ->
@@ -537,7 +545,7 @@ private fun TimePickerPopup(popup: AlarmPopup.Picker, page: AlarmPage) {
     BackHandler(onBack = page::back)
     CoverBanner()
     val time = popup.time
-    Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars).background(Color(0x66000000)).pointerInput(Unit) {}
+    Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars).modalFocusLayer().background(Color(0x66000000)).pointerInput(Unit) {}
         .testTag(AlarmsTags.PICKER_BACKDROP), contentAlignment = Alignment.Center) {
         Column(Modifier.width(250.dp).background(Color.White).testTag(AlarmsTags.PICKER)) {
             Box(Modifier.fillMaxWidth().height(44.dp).border(1.dp, Color(0xFFDDDDDD)).testTag(AlarmsTags.PICKER_HEADING), contentAlignment = Alignment.Center) {

@@ -51,8 +51,11 @@ internal class PageViewport {
         var rest = 0f
     }
 
+    /** Non-scroll focus container registered on a shell layer (#3276) so nested focus targets survive covering. */
+    internal class FocusContainer(val layer: Int, val focus: FocusRequester)
+
     private val owners = mutableListOf<Owner>()
-    private val tabFocusContainers = mutableListOf<FocusRequester>()
+    private val focusContainers = mutableListOf<FocusContainer>()
 
     /** Shell surfaces over both layers that hold nodes of their own, composed now ([CoversPages]). */
     private var surfaces = 0
@@ -68,21 +71,21 @@ internal class PageViewport {
         owners -= owner
     }
 
-    fun addTabFocusContainer(requester: FocusRequester) {
-        tabFocusContainers += requester
+    fun addFocusContainer(container: FocusContainer) {
+        focusContainers += container
     }
 
-    fun removeTabFocusContainer(requester: FocusRequester) {
-        tabFocusContainers -= requester
+    fun removeFocusContainer(container: FocusContainer) {
+        focusContainers -= container
     }
 
     /**
-     * Saves the focused child inside each registered scrollable container on the tab layer (#3276),
-     * so `tabs.restoreFocusedChild()` can recurse back to the exact focused item inside scrolled pages.
+     * Saves the focused child inside each registered scrollable or focus container on [layer] (#3276),
+     * so `restoreFocusedChild()` on the covering layer can recurse back to the exact focused descendant.
      */
-    fun saveTabFocus() {
-        owners.forEach { if (it.layer == TAB_LAYER) it.focus.saveFocusedChild() }
-        tabFocusContainers.forEach { it.saveFocusedChild() }
+    fun saveLayerFocus(layer: Int) {
+        owners.forEach { if (it.layer == layer) it.focus.saveFocusedChild() }
+        focusContainers.forEach { if (it.layer == layer) it.focus.saveFocusedChild() }
     }
 
     fun addSurface() {
@@ -212,17 +215,18 @@ fun Modifier.scrollOwner(state: ScrollState): Modifier {
 }
 
 /**
- * On a nested scroll container inside a tab page, right before `horizontalScroll`/`verticalScroll`:
- * lets the shell save and restore keyboard focus inside it across overlays (#3276).
+ * Registers a container on its current [ScrollOwners.layer] so nested focus targets (such as horizontal
+ * scrollers on the tab layer or `AlarmsScreen`/`NationScreen` over the tabs) save and restore focus across
+ * overlays and modal popups (#3276).
  */
 @Composable
-internal fun Modifier.tabFocusScroll(): Modifier {
+internal fun Modifier.layerFocusContainer(): Modifier {
     val owners = LocalScrollOwners.current ?: return this
-    if (owners.layer != PageViewport.TAB_LAYER) return this
     val focus = remember { FocusRequester() }
-    DisposableEffect(owners, focus) {
-        owners.viewport.addTabFocusContainer(focus)
-        onDispose { owners.viewport.removeTabFocusContainer(focus) }
+    val container = remember(owners, focus) { PageViewport.FocusContainer(owners.layer, focus) }
+    DisposableEffect(owners, container) {
+        owners.viewport.addFocusContainer(container)
+        onDispose { owners.viewport.removeFocusContainer(container) }
     }
     return this.focusRequester(focus)
 }

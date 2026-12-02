@@ -1,7 +1,7 @@
 package net.wizardfactory.todayweather.ui.air
 
+import net.wizardfactory.todayweather.ui.shell.layerFocusContainer
 import net.wizardfactory.todayweather.ui.shell.scrollOwner
-import net.wizardfactory.todayweather.ui.shell.tabFocusScroll
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -352,7 +352,7 @@ private fun Label(text: String, color: Color, modifier: Modifier) {
 private fun Cells(cells: List<AirCell>, colors: AirColors, minWidth: Dp, preferredWidth: Dp? = null, tag: (Int) -> String, onTap: (Int) -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val available = constraints.maxWidth
-        Box(Modifier.fillMaxWidth().tabFocusScroll().horizontalScroll(rememberScrollState())) {
+        Box(Modifier.fillMaxWidth().layerFocusContainer().horizontalScroll(rememberScrollState())) {
             Layout(content = {
                 cells.forEachIndexed { i, cell ->
                     key(i) {
