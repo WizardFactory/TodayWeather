@@ -437,7 +437,26 @@ it.each([
           "connect-src 'self'",
         );
     },
-    /connect-src lacks https:\/\/todayweather\.wizardfactory\.net/,
+    /not a recognized state.*connect-src is "'self'"/,
+  ],
+  [
+    "CODEX-3283-2: a Bridge header with an extra script-src-elem 'none'",
+    (f: ReturnType<typeof matching>) => {
+      f.headersConfig.SecurityHeadersConfig.ContentSecurityPolicy.ContentSecurityPolicy =
+        templateCsp("bridge", [BOOTSTRAP_HASH]) + "; script-src-elem 'none'";
+    },
+    /not a recognized state.*script-src-elem/,
+  ],
+  [
+    "CODEX-3283-2: an Original header whose frame-ancestors also admits another origin",
+    (f: ReturnType<typeof matching>) => {
+      f.headersConfig.SecurityHeadersConfig.ContentSecurityPolicy.ContentSecurityPolicy =
+        templateCsp("original", []).replace(
+          "frame-ancestors 'none'",
+          "frame-ancestors 'none' https://x.example",
+        );
+    },
+    /not a recognized state.*frame-ancestors/,
   ],
   [
     "a CSP that is none of the three header states",

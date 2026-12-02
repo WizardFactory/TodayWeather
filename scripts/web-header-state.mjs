@@ -16,6 +16,11 @@
  *     header and that the change is allowed for the live index.html (spec
  *     CS-8), then prints the configuration with only the policy text replaced
  *     by the template's text for the new state.
+ *
+ *   node scripts/web-header-state.mjs verify --policy-config <file> [--base <origin>]
+ *     After the change is deployed: fails unless the live response header
+ *     equals the policy of <file> (the configuration `plan` printed, or the
+ *     output of get-response-headers-policy-config), and prints its state.
  */
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -23,15 +28,35 @@ import { pathToFileURL } from "node:url";
 import {
   HEADER_STATES,
   headerChangeProblem,
+  policyDifference,
   readDocument,
   readHeader,
   templateCsp,
 } from "./web-csp.mjs";
 
-const normalize = (text) =>
-  String(text ?? "")
-    .replace(/\s+/g, " ")
-    .trim();
+const policyOf = (policyConfig) => {
+  const config = policyConfig?.ResponseHeadersPolicyConfig ?? policyConfig;
+  const text =
+    config?.SecurityHeadersConfig?.ContentSecurityPolicy?.ContentSecurityPolicy;
+  if (!text)
+    throw Error("The policy configuration has no Content-Security-Policy");
+  return { config, text };
+};
+
+/**
+ * The state of the live header when it equals the configuration's policy;
+ * otherwise an error naming the difference (the change is not deployed yet,
+ * or another policy is attached).
+ */
+export function verifyHeader({ policyConfig, live }) {
+  const { text } = policyOf(policyConfig);
+  const difference = policyDifference(live.csp, text);
+  if (difference)
+    throw Error(
+      `The live response does not carry the configured Content-Security-Policy (${difference}); wait until the distribution is deployed (aws cloudfront wait distribution-deployed), then retry`,
+    );
+  return readHeader(text).state;
+}
 
 /**
  * The new response headers policy configuration for a header change, or an
@@ -41,17 +66,10 @@ const normalize = (text) =>
 export function planHeaderChange({ to, hashes = [], policyConfig, live }) {
   if (!HEADER_STATES.includes(to))
     throw Error(`--to must be one of ${HEADER_STATES.join(", ")}`);
-  const config = policyConfig?.ResponseHeadersPolicyConfig ?? policyConfig;
-  const configured =
-    config?.SecurityHeadersConfig?.ContentSecurityPolicy?.ContentSecurityPolicy;
-  if (!configured)
-    throw Error("The policy configuration has no Content-Security-Policy");
-  if (normalize(live.csp) !== normalize(configured))
-    throw Error(
-      "The live response does not carry the configured Content-Security-Policy; wait until the distribution is deployed (aws cloudfront wait distribution-deployed) and that the invalidation completed, then retry",
-    );
+  const { config, text } = policyOf(policyConfig);
+  verifyHeader({ policyConfig, live });
   const problem = headerChangeProblem({
-    from: readHeader(configured),
+    from: readHeader(text),
     to,
     hashes,
     document: readDocument(live.html),
@@ -73,38 +91,49 @@ export function artifactHash(dir) {
   return document.bootstrapHash;
 }
 
+const USAGE =
+  "Usage: web-header-state.mjs hash <dir> | plan --to <state> [--hashes a,b] --policy-config <file> [--base <origin>] | verify --policy-config <file> [--base <origin>]";
+
 export async function main(argv, { fetch: get = fetch } = {}) {
   const [command, ...rest] = argv;
   if (command === "hash" && rest.length === 1) {
     console.log(artifactHash(resolve(rest[0])));
     return;
   }
-  if (command !== "plan")
-    throw Error(
-      "Usage: web-header-state.mjs hash <dir> | plan --to <state> [--hashes a,b] --policy-config <file> [--base <origin>]",
-    );
+  if (command !== "plan" && command !== "verify") throw Error(USAGE);
+  const allowed =
+    command === "plan"
+      ? ["--to", "--hashes", "--policy-config", "--base"]
+      : ["--policy-config", "--base"];
   const options = { base: "https://app.todayweather.ai", hashes: "" };
   for (let i = 0; i < rest.length; i++) {
     const key = rest[i];
-    if (!["--to", "--hashes", "--policy-config", "--base"].includes(key))
-      throw Error("Unknown option: " + key);
+    if (!allowed.includes(key)) throw Error("Unknown option: " + key);
     if (!rest[i + 1] || rest[i + 1].startsWith("--"))
       throw Error("Missing value: " + key);
     options[key.slice(2).replace("-config", "Config")] = rest[++i];
   }
   if (!options.policyConfig) throw Error("Missing --policy-config");
+  const policyConfig = JSON.parse(readFileSync(options.policyConfig, "utf8"));
   const base = new URL(options.base).origin;
   const response = await get(base + "/", { redirect: "manual" });
   if (response.status !== 200)
     throw Error(`${base}/ returned ${response.status}`);
+  const live = {
+    csp: response.headers.get("content-security-policy") ?? "",
+    html: await response.text(),
+  };
+  if (command === "verify") {
+    console.log(
+      `${base}/ carries the configured ${verifyHeader({ policyConfig, live })} header`,
+    );
+    return;
+  }
   const next = planHeaderChange({
     to: options.to,
     hashes: options.hashes ? options.hashes.split(",") : [],
-    policyConfig: JSON.parse(readFileSync(options.policyConfig, "utf8")),
-    live: {
-      csp: response.headers.get("content-security-policy") ?? "",
-      html: await response.text(),
-    },
+    policyConfig,
+    live,
   });
   console.log(JSON.stringify(next, null, 2));
 }

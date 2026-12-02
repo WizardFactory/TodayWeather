@@ -36,9 +36,14 @@ function releaseBuiltAt(env: Env): string {
  * script did. Appended to the /theme.js source to form the bootstrap; it
  * names no file, so the bootstrap hash changes only with its source.
  */
+// The attribute is not covered by the hash, and 'strict-dynamic' trusts what
+// the bootstrap adds, so it loads only a same-origin script directly under
+// /assets/ (the form the build writes) and otherwise nothing.
 const ENTRY_LOADER =
-  "(function(){var entry=document.currentScript.getAttribute('data-entry');" +
-  "function start(){var s=document.createElement('script');s.type='module';s.src=entry;document.head.appendChild(s);}" +
+  "(function(){var entry=document.currentScript.getAttribute('data-entry'),url;" +
+  "try{url=new URL(entry,location.href);}catch(e){return;}" +
+  "if(!/^\\/assets\\/[A-Za-z0-9._-]+\\.js$/.test(entry)||url.origin!==location.origin||url.pathname!==entry)return;" +
+  "function start(){var s=document.createElement('script');s.type='module';s.src=url.pathname;document.head.appendChild(s);}" +
   "if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start);else start();})();\n";
 /** The inline bootstrap: the saved appearance (web/public/theme.js), then the entry. */
 export function bootstrapSource(

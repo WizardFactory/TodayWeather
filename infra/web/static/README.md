@@ -175,10 +175,13 @@ aws cloudfront update-response-headers-policy --id "$POLICY_ID" \
   --if-match "$(jq -r .ETag "$WEB_BACKUP_DIR/headers-before.json")" \
   --response-headers-policy-config "file://$WEB_BACKUP_DIR/headers-new.json"
 aws cloudfront wait distribution-deployed --id "$WEB_DISTRIBUTION"
+node scripts/web-header-state.mjs verify --policy-config "$WEB_BACKUP_DIR/headers-new.json"
 node scripts/web-live-smoke.mjs --base https://app.todayweather.ai --json test-results/web-live-smoke.json
 ```
 
-`--to reduced` and `--to original` take no `--hashes`. Wait for the distribution to report deployed and run the live smoke after every header change and every upload; each step below leaves an allowed pair, so the smoke passes after each. Keep `headers-before.json` (with its `ContentSecurityPolicy`) as the restore input of that step.
+`--to reduced` and `--to original` take no `--hashes`. After every header change, `verify` must confirm that the live response header equals the planned policy (same directives and sources) before the smoke and the next step; it fails while the change is still propagating or when another policy is attached. Wait for the distribution to report deployed and run the live smoke after every header change and every upload; each step below leaves an allowed pair, so the smoke passes after each.
+
+A live header counts as a state only when its directives equal the template's policy for that state (directive order and spacing aside); any other header, for example one with an extra `script-src-elem` or a `frame-ancestors` that admits an origin, is refused by the uploader, `plan` and the smoke. Before the first upload with this preflight, compare the live policy with the template's Original text (`node -e 'import("./scripts/web-csp.mjs").then(m => console.log(m.templateCsp("original")))'`) and align it under its own authorization if it differs. A document policy counts only as an active `meta` element in `<head>` before the bootstrap; the bootstrap loads only a same-origin entry directly under `/assets/`. Keep `headers-before.json` (with its `ContentSecurityPolicy`) as the restore input of that step.
 
 **Rollout.**
 
@@ -299,7 +302,7 @@ Then perform every step below, using the corresponding snapshot fields for a gua
 
 ## Live smoke
 
-`scripts/web-live-smoke.mjs` is an unmocked, read-only Chromium smoke of the static app and the public API it calls. It sends GET requests only (to the site under test, plus the app's own weather, nationwide and warnings requests and one geocode request to the API), needs no credentials and changes nothing.
+`scripts/web-live-smoke.mjs` is an unmocked, read-only Chromium smoke of the static app and the public API it calls. It sends GET requests only (to the site under test, plus the app's own weather, nationwide and warnings requests and one geocode request to the API), needs no credentials and changes nothing. Before its first navigation it aborts every request to Google's ad and consent hosts (`*.googlesyndication.com`, `*.doubleclick.net`, `*.googleadservices.com`, `*.googletagservices.com`, `*.adtrafficquality.google`, `fundingchoicesmessages.google.com`, `adservice.google.com`), so no run makes an ad request; the JSON result counts them in `adRequestsBlocked`.
 
 ```sh
 # Pre-deploy: build, then serve web/dist on a free local port with the preview (stopped afterwards)

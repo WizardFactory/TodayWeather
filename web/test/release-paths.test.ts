@@ -16,13 +16,24 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
-// @ts-expect-error standalone policy module shared by the release tools
-import { livePolicyProblems, scriptHash } from "../../scripts/web-csp.mjs";
-// @ts-expect-error standalone header-change tool
-import { planHeaderChange } from "../../scripts/web-header-state.mjs";
+import {
+  livePolicyProblems,
+  readHeader,
+  scriptHash,
+  // @ts-expect-error standalone policy module shared by the release tools
+} from "../../scripts/web-csp.mjs";
+// @ts-expect-error standalone smoke command
+import { checkLivePolicy } from "../../scripts/web-live-smoke.mjs";
+// @ts-expect-error standalone preview server
+import { startStaticPreview } from "../../scripts/web-static-preview.mjs";
+import {
+  planHeaderChange,
+  verifyHeader,
+  // @ts-expect-error standalone header-change tool
+} from "../../scripts/web-header-state.mjs";
 // @ts-expect-error standalone backup step of the guarded workflow
 import { snapshot } from "../../scripts/web-release-snapshot.mjs";
 // @ts-expect-error CommonJS stand-in CLI of the tests
@@ -279,7 +290,7 @@ class Site {
       { encoding: "utf8", env: this.env() },
     );
     expect(wait.status, wait.stderr).toBe(0);
-    this.smoke();
+    await this.smoke();
     return upload;
   }
   /** The live response: header, index.html and the entry module's status. */
@@ -299,14 +310,45 @@ class Site {
       entryStatus: entry && objects[entry] ? 200 : 404,
     };
   }
-  smoke() {
-    expect(livePolicyProblems(this.live())).toEqual([]);
+  served = 0;
+  /**
+   * The live smoke's policy check: the CS-9 rules on the live state, and the
+   * smoke's own check over HTTP against the preview serving the bucket's
+   * current files in the live header state. Returns the served header.
+   */
+  async smoke() {
+    const live = this.live();
+    expect(livePolicyProblems(live)).toEqual([]);
+    const root = join(this.dir, `served-${++this.served}`);
+    for (const [key, o] of Object.entries(
+      this.objects() as Record<string, { body: string }>,
+    )) {
+      mkdirSync(dirname(join(root, key)), { recursive: true });
+      writeFileSync(join(root, key), Buffer.from(o.body, "base64"));
+    }
+    const { state, hashes } = readHeader(live.csp);
+    const preview = await startStaticPreview({ root, state, hashes, port: 0 });
+    try {
+      const checked = await checkLivePolicy(async (path: string) => {
+        const r = await fetch(preview.url + path, { redirect: "manual" });
+        return {
+          status: r.status,
+          headers: Object.fromEntries(r.headers),
+          text: r.text(),
+        };
+      });
+      expect(checked.policy.header).toBe(state);
+      const r = await fetch(preview.url + "/");
+      return r.headers.get("content-security-policy") ?? "";
+    } finally {
+      await preview.close();
+    }
   }
   /**
    * The operator's header change (README "Header states"): plan from the
    * live configuration, then update-response-headers-policy with its output.
    */
-  changeHeader(to: string, hashes: string[] = []) {
+  async changeHeader(to: string, hashes: string[] = []) {
     const state = this.state;
     const next = planHeaderChange({
       to,
@@ -345,7 +387,11 @@ class Site {
     state.headersPolicy.etag =
       "H" + (Number(state.headersPolicy.etag.slice(1)) + 1);
     this.state = state;
-    this.smoke();
+    // The runbook's verify step, then the smoke (CODEX-3283-6).
+    const served = await this.smoke();
+    expect(verifyHeader({ policyConfig: next, live: { csp: served } })).toBe(
+      to,
+    );
   }
   updates: Log = [];
   objects() {
@@ -357,10 +403,10 @@ class Site {
 }
 
 /** Today's deployment, put in place before the sequence under test. */
-const seed = (site: Site, dist: string) => {
+const seed = async (site: Site, dist: string) => {
   const result = site.upload(dist);
   expect(result.status, result.stderr).toBe(0);
-  site.smoke();
+  await site.smoke();
 };
 const COMMIT = (n: number) => String(n).repeat(40).slice(0, 40);
 const writes = (log: Log) =>
@@ -371,70 +417,77 @@ const writes = (log: Log) =>
 describe.each([
   ["the manual uploader", "manual"],
   ["the guarded release workflow's script sequence", "guarded"],
-] as const)("rollout and rollback through %s (CS-6 to CS-9)", (_name, path) => {
-  const sites: Site[] = [];
-  afterAll(() => sites.forEach((s) => s.close()));
-  const ship = async (site: Site, dist: string) => {
-    const result =
-      path === "manual" ? site.upload(dist) : await site.release(dist);
-    expect(result.status, result.stderr).toBe(0);
-    if (path === "manual") site.smoke();
-  };
-  it(
-    "rolls out the document policy and an ads release, and rolls back to an artifact from before the change",
-    { timeout: 60_000 },
-    async () => {
-      const site = new Site();
-      sites.push(site);
-      const old = site.artifact("old", INDEX.old, COMMIT(1));
-      const adFree = site.artifact("adfree", INDEX.adFree(BOOT.a), COMMIT(2));
-      const ads = site.artifact("ads", INDEX.ads(BOOT.a), COMMIT(3));
-      // Today: Original header, artifact without a document policy.
-      seed(site, old);
-      // Rollout 1-3.
-      site.changeHeader("bridge", [scriptHash(BOOT.a)]);
-      await ship(site, adFree);
-      site.changeHeader("reduced");
-      await ship(site, ads);
-      // Rollback 1-4.
-      await ship(site, adFree);
-      site.changeHeader("bridge", [scriptHash(BOOT.a)]);
-      await ship(site, old);
-      site.changeHeader("original");
-      expect(site.live().html).toBe(INDEX.old);
-    },
-  );
-  it(
-    "refuses an artifact the live header cannot serve before any write",
-    { timeout: 60_000 },
-    async () => {
-      const site = new Site();
-      sites.push(site);
-      const old = site.artifact("old", INDEX.old, COMMIT(1));
-      const adFree = site.artifact("adfree", INDEX.adFree(BOOT.a), COMMIT(2));
-      const adFreeB = site.artifact("adfreeb", INDEX.adFree(BOOT.b), COMMIT(4));
-      const ads = site.artifact("ads", INDEX.ads(BOOT.a), COMMIT(3));
-      seed(site, old);
-      const refuse = async (dist: string, reason: RegExp) => {
-        const before = site.objects();
-        const calls = site.log.length;
-        const result =
-          path === "manual" ? site.upload(dist) : await site.release(dist);
-        expect(result.status).toBe(1);
-        expect(result.stderr).toMatch(reason);
-        expect(writes(site.log.slice(calls))).toEqual([]);
-        expect(site.objects()).toEqual(before);
-      };
-      await refuse(adFree, /Original header blocks the bootstrap/);
-      await refuse(ads, /needs the Reduced header/);
-      site.changeHeader("bridge", [scriptHash(BOOT.a)]);
-      await refuse(adFreeB, /lacks the artifact's bootstrap hash/);
-      await ship(site, adFree);
-      site.changeHeader("reduced");
-      await refuse(old, /without a script policy/);
-    },
-  );
-});
+] as const)(
+  "rollout and rollback through %s, with the smoke policy check over HTTP (CS-6 to CS-9, CODEX-3283-6, CODEX-3283-7)",
+  (_name, path) => {
+    const sites: Site[] = [];
+    afterAll(() => sites.forEach((s) => s.close()));
+    const ship = async (site: Site, dist: string) => {
+      const result =
+        path === "manual" ? site.upload(dist) : await site.release(dist);
+      expect(result.status, result.stderr).toBe(0);
+      if (path === "manual") await site.smoke();
+    };
+    it(
+      "rolls out the document policy and an ads release, and rolls back to an artifact from before the change",
+      { timeout: 60_000 },
+      async () => {
+        const site = new Site();
+        sites.push(site);
+        const old = site.artifact("old", INDEX.old, COMMIT(1));
+        const adFree = site.artifact("adfree", INDEX.adFree(BOOT.a), COMMIT(2));
+        const ads = site.artifact("ads", INDEX.ads(BOOT.a), COMMIT(3));
+        // Today: Original header, artifact without a document policy.
+        await seed(site, old);
+        // Rollout 1-3.
+        await site.changeHeader("bridge", [scriptHash(BOOT.a)]);
+        await ship(site, adFree);
+        await site.changeHeader("reduced");
+        await ship(site, ads);
+        // Rollback 1-4.
+        await ship(site, adFree);
+        await site.changeHeader("bridge", [scriptHash(BOOT.a)]);
+        await ship(site, old);
+        await site.changeHeader("original");
+        expect(site.live().html).toBe(INDEX.old);
+      },
+    );
+    it(
+      "refuses an artifact the live header cannot serve before any write",
+      { timeout: 60_000 },
+      async () => {
+        const site = new Site();
+        sites.push(site);
+        const old = site.artifact("old", INDEX.old, COMMIT(1));
+        const adFree = site.artifact("adfree", INDEX.adFree(BOOT.a), COMMIT(2));
+        const adFreeB = site.artifact(
+          "adfreeb",
+          INDEX.adFree(BOOT.b),
+          COMMIT(4),
+        );
+        const ads = site.artifact("ads", INDEX.ads(BOOT.a), COMMIT(3));
+        await seed(site, old);
+        const refuse = async (dist: string, reason: RegExp) => {
+          const before = site.objects();
+          const calls = site.log.length;
+          const result =
+            path === "manual" ? site.upload(dist) : await site.release(dist);
+          expect(result.status).toBe(1);
+          expect(result.stderr).toMatch(reason);
+          expect(writes(site.log.slice(calls))).toEqual([]);
+          expect(site.objects()).toEqual(before);
+        };
+        await refuse(adFree, /Original header blocks the bootstrap/);
+        await refuse(ads, /needs the Reduced header/);
+        await site.changeHeader("bridge", [scriptHash(BOOT.a)]);
+        await refuse(adFreeB, /lacks the artifact's bootstrap hash/);
+        await ship(site, adFree);
+        await site.changeHeader("reduced");
+        await refuse(old, /without a script policy/);
+      },
+    );
+  },
+);
 
 // Shapes of every AWS call the tools and the runbook make, kept for replay.
 const replay = new Site();
@@ -446,9 +499,9 @@ it.skipIf(!AWS)(
   async () => {
     const old = replay.artifact("old", INDEX.old, COMMIT(1));
     const adFree = replay.artifact("adfree", INDEX.adFree(BOOT.a), COMMIT(2));
-    seed(replay, old);
+    await seed(replay, old);
     expect((await replay.release(old)).status).toBe(0);
-    replay.changeHeader("bridge", [scriptHash(BOOT.a)]);
+    await replay.changeHeader("bridge", [scriptHash(BOOT.a)]);
     expect((await replay.release(adFree)).status).toBe(0);
     const scratch = join(replay.dir, "replay");
     mkdirSync(scratch);

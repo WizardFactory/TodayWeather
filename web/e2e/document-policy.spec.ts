@@ -227,6 +227,47 @@ for (const state of ["bridge", "reduced"] as const)
     });
   });
 
+test("CODEX-3283-1: under the reduced header a changed data-entry cannot load a module from another origin", async ({
+  browser,
+}) => {
+  const root = copy(dist);
+  const index = join(root, "index.html");
+  const built = readFileSync(index, "utf8");
+  const entry = readDocument(built).entry;
+  for (const changed of [`${OTHER}${entry}`, `//other.example.test${entry}`]) {
+    // The attribute is outside the hashed text, so the bootstrap still runs.
+    writeFileSync(
+      index,
+      built.replace(`data-entry="${entry}"`, `data-entry="${changed}"`),
+    );
+    const preview = await serve({ root, state: "reduced" });
+    const context = await browser.newContext();
+    const { escaped } = await guard(context);
+    const page = await context.newPage();
+    const requested: string[] = [];
+    page.on("request", (r) => requested.push(r.url()));
+    await page.goto(preview.url + "/settings");
+    await page.waitForLoadState("load");
+    // The bootstrap ran (appearance applied) but loaded no entry at all.
+    await expect(page.locator("html")).toHaveAttribute(
+      "data-resolved-appearance",
+      /light|dark/,
+    );
+    await page.waitForTimeout(300);
+    expect(escaped, changed).toEqual([]);
+    expect(
+      requested.filter((u) => !u.startsWith(preview.url)),
+      changed,
+    ).toEqual([]);
+    expect(
+      requested.some((u) => u.endsWith(".js")),
+      changed,
+    ).toBe(false);
+    expect(await page.locator("#root").innerHTML()).toBe("");
+    await context.close();
+  }
+});
+
 test("a frozen pre-change shell behind the bridge header loads /theme.js, installs its worker and starts offline (CS-6)", async ({
   browser,
 }) => {

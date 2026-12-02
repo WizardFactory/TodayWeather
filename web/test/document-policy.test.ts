@@ -12,8 +12,11 @@ import { tmpdir } from "node:os";
 import { runInNewContext } from "node:vm";
 // @ts-expect-error standalone policy module shared by the release tools
 import * as csp from "../../scripts/web-csp.mjs";
-// @ts-expect-error standalone header-change tool
-import { planHeaderChange } from "../../scripts/web-header-state.mjs";
+import {
+  planHeaderChange,
+  verifyHeader,
+  // @ts-expect-error standalone header-change tool
+} from "../../scripts/web-header-state.mjs";
 // @ts-expect-error standalone preview server
 import { startStaticPreview } from "../../scripts/web-static-preview.mjs";
 
@@ -490,6 +493,11 @@ describe("build: bootstrap and document policy (CS-1, CS-2)", () => {
     };
     runInNewContext(source, {
       document,
+      URL,
+      location: {
+        href: "https://app.todayweather.ai/settings",
+        origin: "https://app.todayweather.ai",
+      },
       localStorage: { getItem: (k: string) => storage[k] ?? null },
       matchMedia: () => ({ matches: false }),
     });
@@ -497,6 +505,43 @@ describe("build: bootstrap and document policy (CS-1, CS-2)", () => {
     expect(added).toEqual([]);
     listeners.DOMContentLoaded();
     expect(added).toEqual([{ type: "module", src: "/assets/index-abc.js" }]);
+  });
+  it("CODEX-3283-1: the bootstrap loads only a same-origin entry under /assets/", async () => {
+    const html: string = await transform(viteOutput);
+    const source = html.match(/<script\b[^>]*>([\s\S]*?)<\/script>/)![1];
+    const load = (entry: string) => {
+      const added: Record<string, string>[] = [];
+      runInNewContext(source, {
+        document: {
+          documentElement: { dataset: {}, style: { setProperty() {} } },
+          readyState: "complete",
+          currentScript: { getAttribute: () => entry },
+          querySelector: () => null,
+          createElement: () => ({}),
+          head: { appendChild: (s: Record<string, string>) => added.push(s) },
+          addEventListener() {},
+        },
+        URL,
+        location: {
+          href: "https://app.todayweather.ai/weather/seoul/hourly",
+          origin: "https://app.todayweather.ai",
+        },
+        localStorage: { getItem: () => null },
+        matchMedia: () => ({ matches: false }),
+      });
+      return added.map((s) => s.src);
+    };
+    expect(load("/assets/index-abc.js")).toEqual(["/assets/index-abc.js"]);
+    for (const entry of [
+      "https://other.example/assets/index-abc.js",
+      "//other.example/assets/index-abc.js",
+      "/other/index-abc.js",
+      "/assets/../x.js",
+      "/assets/index-abc.js?x=1",
+      "data:text/javascript,alert(1)",
+      "",
+    ])
+      expect(load(entry), entry).toEqual([]);
   });
   it("fails the build when index.html is not in the expected shape", async () => {
     await expect(
@@ -529,8 +574,7 @@ describe("service worker navigations under a document policy (CS-10, CS-11)", ()
       fetch: network,
       self: {
         location: { origin: "https://app.todayweather.ai" },
-        addEventListener: (name: string, fn: Function) =>
-          (handlers[name] = fn),
+        addEventListener: (name: string, fn: Function) => (handlers[name] = fn),
       },
     });
     let result: unknown;
@@ -557,5 +601,110 @@ describe("service worker navigations under a document policy (CS-10, CS-11)", ()
     expect((response as Response).headers.get("content-security-policy")).toBe(
       "stored header",
     );
+  });
+});
+
+describe("review round 1 (PR #3283)", () => {
+  it("CODEX-3283-2: a header is a state only when its directives equal the template's", () => {
+    // Directive order and spacing do not matter.
+    const reordered = ORIGINAL.split("; ").reverse().join(";  ");
+    expect(header(reordered).state).toBe("original");
+    const blocked = bridge(hash(BOOT_A)) + "; script-src-elem 'none'";
+    const framed = REDUCED.replace(
+      "frame-ancestors 'none'",
+      "frame-ancestors 'none' https://x.example",
+    );
+    for (const text of [
+      blocked,
+      framed,
+      ORIGINAL + "; script-src 'unsafe-inline'",
+      bridge("sha256-short="),
+    ])
+      expect(header(text).state, text).toBe("unknown");
+    expect(csp.compatibilityProblem(doc(DOC.adFreeA), header(blocked))).toMatch(
+      /recogni.*script-src-elem/,
+    );
+    expect(csp.compatibilityProblem(doc(DOC.adsA), header(framed))).toMatch(
+      /recogni.*frame-ancestors/,
+    );
+    const smoke = (text: string, html: string) =>
+      csp.livePolicyProblems({ csp: text, html, entryStatus: 200 }).join(" | ");
+    expect(smoke(blocked, DOC.adFreeA)).toMatch(/script-src-elem/);
+    expect(smoke(framed, DOC.adFreeA)).toMatch(/frame-ancestors/);
+  });
+  it("CODEX-3283-3: only an active policy in <head> before the bootstrap counts", () => {
+    const meta = `<meta http-equiv="Content-Security-Policy" content="${adFreePolicy(BOOT_A)}"/>`;
+    const forms = {
+      commented: head(null, `<!--${meta}-->${bootstrapTag(BOOT_A)}`),
+      afterBootstrap: head(null, bootstrapTag(BOOT_A) + meta),
+      inBody: head(null, bootstrapTag(BOOT_A)).replace(
+        '<div id="root">',
+        meta + '<div id="root">',
+      ),
+    };
+    for (const [name, html] of Object.entries(forms)) {
+      expect(doc(html).kind, name).toBe("none");
+      expect(
+        csp.compatibilityProblem(doc(html), header(REDUCED)),
+        name,
+      ).toMatch(/without a script policy/);
+    }
+    // A commented-out script is not a second script element.
+    expect(
+      doc(DOC.adFreeA.replace("</head>", "<!--<script>x()</script>--></head>"))
+        .problems,
+    ).toEqual([]);
+  });
+  it("CODEX-3283-1: a document naming an entry outside same-origin /assets/ has a problem", () => {
+    for (const entry of [
+      "https://other.example/assets/index-new.js",
+      "//other.example/assets/index-new.js",
+      "/other/index-new.js",
+    ])
+      expect(
+        doc(DOC.adFreeA.replace("/assets/index-new.js", entry)).problems.join(),
+        entry,
+      ).toMatch(/entry/);
+  });
+  it("CODEX-3283-4: Reduced to Bridge needs an ad-free live document whose hash is in the new header", () => {
+    const change = (html: string) =>
+      csp.headerChangeProblem({
+        from: header(REDUCED),
+        to: "bridge",
+        hashes: [hash(BOOT_A)],
+        document: doc(html),
+      });
+    expect(change(DOC.old)).toMatch(/ad-free/);
+    expect(
+      change(readFileSync("web/e2e/pre-policy-shell/index.html", "utf8")),
+    ).toMatch(/ad-free/);
+    expect(change(DOC.adsA)).toMatch(/ad-free/);
+    expect(change(DOC.adFreeB)).toMatch(/hash/);
+    expect(change(DOC.adFreeA)).toBeNull();
+    expect(
+      csp.headerChangeProblem({
+        from: header(bridge(hash(BOOT_A))),
+        to: "reduced",
+        document: doc(DOC.old),
+      }),
+    ).toMatch(/document policy/);
+  });
+  it("CODEX-3283-6: verifies that the live header equals the planned configuration", () => {
+    const config = {
+      ResponseHeadersPolicyConfig: {
+        SecurityHeadersConfig: {
+          ContentSecurityPolicy: { ContentSecurityPolicy: REDUCED },
+        },
+      },
+    };
+    expect(verifyHeader({ policyConfig: config, live: { csp: REDUCED } })).toBe(
+      "reduced",
+    );
+    expect(() =>
+      verifyHeader({
+        policyConfig: config,
+        live: { csp: bridge(hash(BOOT_A)) },
+      }),
+    ).toThrow(/does not carry/);
   });
 });

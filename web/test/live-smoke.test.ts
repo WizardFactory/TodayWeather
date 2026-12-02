@@ -160,6 +160,25 @@ it("flags precache and shell entries that would break cache.addAll", () => {
         '<link href="//cdn.test/x.css"><script src="/theme.js"></script>',
     ),
   ).toEqual(["/icon.svg", "/theme.js", "/assets/i-1.js", "/assets/i-1.css"]);
+  // CODEX-3283-5: the hosts the smoke blocks.
+  for (const host of [
+    "pagead2.googlesyndication.com",
+    "googlesyndication.com",
+    "tpc.googlesyndication.com",
+    "securepubads.g.doubleclick.net",
+    "www.googleadservices.com",
+    "fundingchoicesmessages.google.com",
+    "ep1.adtrafficquality.google",
+  ])
+    expect(smoke.isAdHost(host), host).toBe(true);
+  for (const host of [
+    "app.todayweather.ai",
+    "todayweather.wizardfactory.net",
+    "fonts.googleapis.com",
+    "notgooglesyndication.com",
+    "google.com",
+  ])
+    expect(smoke.isAdHost(host), host).toBe(false);
   // The entry module a document policy's bootstrap names (CS-9).
   expect(
     smoke.shellReferences(

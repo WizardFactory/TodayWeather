@@ -342,6 +342,78 @@ export function parsePrecache(text) {
     : null;
 }
 /**
+ * Google ad and consent hosts (AdSense, Ad Manager, Funding Choices, ad
+ * traffic quality). The smoke aborts every request to them, so no run of it
+ * (scheduled, local or after a deployment) makes an ad request.
+ */
+export const AD_HOSTS = [
+  "googlesyndication.com",
+  "doubleclick.net",
+  "googleadservices.com",
+  "googletagservices.com",
+  "adtrafficquality.google",
+  "fundingchoicesmessages.google.com",
+  "adservice.google.com",
+];
+export const isAdHost = (hostname) =>
+  AD_HOSTS.some(
+    (host) => hostname === host || String(hostname).endsWith("." + host),
+  );
+/**
+ * Aborts requests to AD_HOSTS in a browser context and returns the live
+ * counts it records: { total, hosts: { <hostname>: n } }.
+ */
+export async function blockAdHosts(context) {
+  const blocked = { total: 0, hosts: {} };
+  await context.route(
+    (url) => isAdHost(url.hostname),
+    (route) => {
+      const host = new URL(route.request().url()).hostname;
+      blocked.total++;
+      blocked.hosts[host] = (blocked.hosts[host] ?? 0) + 1;
+      return route.abort("blockedbyclient");
+    },
+  );
+  return blocked;
+}
+/**
+ * The live policy check (spec CS-9) and the shell's cache headers. `get`
+ * returns { status, headers (lower-case names), text (string or promise) }
+ * for a path of the site. Throws with the problems; returns the evidence and
+ * the recorded `policy` (header state, document policy kind, bootstrap hash).
+ */
+export async function checkLivePolicy(get) {
+  const index = await get("/");
+  const csp = index.headers["content-security-policy"] ?? "";
+  const html = await index.text;
+  const document = readDocument(html);
+  const asset = document.entry;
+  if (!asset) throw Error("index.html names no entry module");
+  const script = await get(asset);
+  const problems = livePolicyProblems({
+    csp,
+    html,
+    entryStatus: script.status,
+  });
+  if (problems.length) throw Error(problems.join("; "));
+  const worker = await get("/sw.js");
+  const workerCache = worker.headers["cache-control"] ?? "";
+  if (worker.status !== 200 || !workerCache.includes("no-cache"))
+    throw Error(`/sw.js ${worker.status} cache-control ${workerCache}`);
+  const assetCache = script.headers["cache-control"] ?? "";
+  if (!assetCache.includes("immutable"))
+    throw Error(`${asset} ${script.status} cache-control ${assetCache}`);
+  const policy = {
+    header: readHeader(csp).state,
+    document: document.kind,
+    bootstrapHash: document.bootstrapHash,
+  };
+  return {
+    policy,
+    evidence: `CSP ${policy.header} header with ${document.kind === "none" ? "no document policy" : `${document.kind} document policy ${document.bootstrapHash}`}; sw.js ${workerCache}; ${asset} ${assetCache}`,
+  };
+}
+/**
  * Same-origin absolute paths in index.html `src`/`href` attributes and the
  * entry module the bootstrap names (`data-entry`).
  */
@@ -662,6 +734,8 @@ export async function runSmoke({ base, target, expectCommit, screenshots }) {
       locale: "ko-KR",
       timezoneId: "Asia/Seoul",
     });
+    // Before any navigation: no run of the smoke makes an ad request.
+    result.adRequestsBlocked = await blockAdHosts(context);
     const http = context.request;
     const get = (path) =>
       http.get(base + path, { timeout: STEP_TIMEOUT, maxRedirects: 0 });
@@ -830,33 +904,12 @@ export async function runSmoke({ base, target, expectCommit, screenshots }) {
       },
     );
     await check("HTML, worker and asset headers", "hosting", async () => {
-      const index = await get("/");
-      const csp = index.headers()["content-security-policy"] ?? "";
-      const html = await index.text();
-      // The header and the document policy must be an allowed pair (CS-9).
-      const document = readDocument(html);
-      const asset = document.entry;
-      if (!asset) throw Error("index.html names no entry module");
-      const script = await get(asset);
-      const problems = livePolicyProblems({
-        csp,
-        html,
-        entryStatus: script.status(),
+      const checked = await checkLivePolicy(async (path) => {
+        const r = await get(path);
+        return { status: r.status(), headers: r.headers(), text: r.text() };
       });
-      if (problems.length) throw Error(problems.join("; "));
-      const worker = await get("/sw.js");
-      const workerCache = worker.headers()["cache-control"] ?? "";
-      if (worker.status() !== 200 || !workerCache.includes("no-cache"))
-        throw Error(`/sw.js ${worker.status()} cache-control ${workerCache}`);
-      const assetCache = script.headers()["cache-control"] ?? "";
-      if (!assetCache.includes("immutable"))
-        throw Error(`${asset} ${script.status()} cache-control ${assetCache}`);
-      result.policy = {
-        header: readHeader(csp).state,
-        document: document.kind,
-        bootstrapHash: document.bootstrapHash,
-      };
-      return `CSP ${result.policy.header} header with ${document.kind === "none" ? "no document policy" : `${document.kind} document policy ${document.bootstrapHash}`}; sw.js ${workerCache}; ${asset} ${assetCache}`;
+      result.policy = checked.policy;
+      return checked.evidence;
     });
     // Every file the shell loads (theme script, hashed bundle, icons).
     const served = async (paths) => {
