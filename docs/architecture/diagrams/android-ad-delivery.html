@@ -5351,8 +5351,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <text data-detail="context" x="126" y="264.1" class="t-muted" font-size="8" text-anchor="middle">Consent, both flags, delay</text>
         </g>
 
-        <g id="node-strip" data-node-id="strip" data-node-label="Reserve strip" tabindex="0" role="button" aria-label="Focus Reserve strip, Above the floating menu, Anchored banner (#3211, #3259, #3270)" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="Above the floating menu" data-node-context="Anchored banner (#3211, #3259, #3270)">
-          <title>Reserve strip · Above the floating menu · Anchored banner (#3211, #3259, #3270)</title>
+        <g id="node-strip" data-node-id="strip" data-node-label="Reserve strip" tabindex="0" role="button" aria-label="Focus Reserve strip, Fixed space above the menu, Anchored banner (#3211, #3259, #3270)" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="Fixed space above the menu" data-node-context="Anchored banner (#3211, #3259, #3270)">
+          <title>Reserve strip · Fixed space above the menu · Anchored banner (#3211, #3259, #3270)</title>
           <rect x="313.2" y="217" width="156" height="52" rx="8" class="c-mask"/>
           <rect x="313.2" y="217" width="156" height="52" rx="8" class="c-frontend" data-animate="node" style="--step:11" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(319.2 223) scale(0.6875)">
@@ -5362,7 +5362,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
             <circle cx="6.3" cy="4.8" r=".7" class="sigil-fill"/>
           </g>
           <text data-node-label="" data-detail-anchor="" x="391.2" y="238" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Reserve strip</text>
-          <text data-detail="context" x="391.2" y="255" class="t-muted" font-size="8" text-anchor="middle">Above the floating menu</text>
+          <text data-detail="context" x="391.2" y="255" class="t-muted" font-size="8" text-anchor="middle">Fixed space above the menu</text>
         </g>
 
         <g id="node-bannershow" data-node-id="bannershow" data-node-label="Show adaptive banner" tabindex="0" role="button" aria-label="Focus Show adaptive banner, At the menu&#39;s width, Anchored banner (#3211, #3259, #3270)" aria-pressed="false" data-node-kind="external" data-node-sublabel="At the menu&#39;s width" data-node-context="Anchored banner (#3211, #3259, #3270)">
@@ -5649,8 +5649,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <ul>
           <li>tw_banner_enabled off stops every format. tw_app_banner_enabled (default off) switches the banner; tw_banner_delay_seconds delays only the banner.</li>
           <li>One decision reads every input: a request needs a reserved strip the window still has, no no-fill at that width and 5 s since the last request.</li>
-          <li>The page scrolls under the translucent menu; the banner floats 8 dp above it at its width (600 dp at most), and the gap and margins take their touches. Pages end with the stack&#39;s height as padding.</li>
-          <li>Keyboard, menus, dialogs, the privacy form and App Open hide it. Off, unfilled or omitted, the padding covers the menu only.</li>
+          <li>The banner sits 8 dp above the opaque menu at its width (600 dp at most), in a fixed space with no page under it; each page&#39;s viewport ends above the stack at a hairline (design E, AK 2026-12-02).</li>
+          <li>Keyboard, menus, dialogs, the privacy form and App Open hide it. Off, unfilled or omitted, the viewport ends at the menu block.</li>
         </ul>
       </div>
 

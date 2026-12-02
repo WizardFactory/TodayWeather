@@ -90,7 +90,7 @@
       "col": 1,
       "type": "frontend",
       "label": "Reserve strip",
-      "sublabel": "Above the floating menu",
+      "sublabel": "Fixed space above the menu",
       "width": 156
     },
     {
@@ -173,8 +173,8 @@
       "items": [
         "tw_banner_enabled off stops every format. tw_app_banner_enabled (default off) switches the banner; tw_banner_delay_seconds delays only the banner.",
         "One decision reads every input: a request needs a reserved strip the window still has, no no-fill at that width and 5 s since the last request.",
-        "The page scrolls under the translucent menu; the banner floats 8 dp above it at its width (600 dp at most), and the gap and margins take their touches. Pages end with the stack's height as padding.",
-        "Keyboard, menus, dialogs, the privacy form and App Open hide it. Off, unfilled or omitted, the padding covers the menu only."
+        "The banner sits 8 dp above the opaque menu at its width (600 dp at most), in a fixed space with no page under it; each page's viewport ends above the stack at a hairline (design E, AK 2026-12-02).",
+        "Keyboard, menus, dialogs, the privacy form and App Open hide it. Off, unfilled or omitted, the viewport ends at the menu block."
       ]
     },
     {
