@@ -329,7 +329,7 @@ fun TodayWeatherShell(
                 Box(Modifier.fillMaxSize().padding(bottom = imeDp.dp).recordBackdrop(backdrop).testTag(ShellTags.page(selected)).stackPage(focus)) {
                     // The page's content runs under the stack (design C of review round 5): each page ends its scroll with
                     // end padding at the stack's height (StackSpacer) and brings focused items above it (stackBringIntoView).
-                    CompositionLocalProvider(LocalStackPadding provides contentPadding.dp) {
+                    CompositionLocalProvider(LocalStackPadding provides contentPadding.dp, LocalStackFocus provides focus) {
                         RefreshablePage(tab, colors) { onRefresh(selected) }
                     }
                     val header = tab.header

@@ -4,15 +4,15 @@ import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityEvent
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusState
-import androidx.compose.ui.focus.onFocusEvent
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -21,7 +21,6 @@ import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.SemanticsPropertyKey
@@ -38,50 +37,58 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
- * Keeps the node a reader is on above the floating stack (#3270, review rounds 5 to 7), where the page's own scroll
+ * Keeps the node a reader is on above the floating stack (#3270, review rounds 5 to 8), where the page's own scroll
  * does not: its viewport runs under the stack. The shell wraps the compose view's accessibility delegate: every call
- * goes to Compose's own delegate and node provider unchanged; it notes the latest show-on-screen request and where the
- * platform's accessibility focus is.
+ * goes to Compose's own delegate and node provider unchanged, and it hears show-on-screen requests and the platform's
+ * accessibility focus there. The selected page's scroll ([page]) and its input focus moves come from
+ * [stackBringIntoView].
  *
- * A correction is pending for at most one moment, and it stores only its targets: a node id and its kind ([Kind]),
- * never an amount. It is scheduled
- * - after Compose has handled `ACTION_SHOW_ON_SCREEN` (CODEX-3271-11): that node, as the latest request;
- * - when the stack's padding grows with the keyboard unchanged, a banner reserved late (CODEX-3271-12, -19, -20): the
- *   input-focused node and the accessibility-focused node, each only if it showed whole between its scroll's top and
- *   the old stack's top, read from the nodes' unclipped layout when the shell composes the new padding (before it is
- *   laid out). A node the reader had scrolled away from is never a target.
+ * | Rule | |
+ * | --- | --- |
+ * | Correction | One immediate, non-animated `scrollBy` of the page, run two frames after the change that scheduled it (once that change and what it set off, such as a strip released in its own reservation, are composed and laid out), from the state of that moment: by however much the target runs under the stack, stopping where its top reaches the viewport's top. No animation, so nothing is in flight afterwards. |
+ * | Explicit target | At most one: the latest node Compose handled `ACTION_SHOW_ON_SCREEN` for. It is dropped only by a new show-on-screen request, a different node gaining the accessibility focus or the input focus (the same node gaining it keeps it), the accessibility focus cleared from it, and a pointer press or scroll on the page. The stack growing or shrinking keeps it: it is measured against the stack of the moment it runs. |
+ * | Grow targets | When the stack grows with the keyboard unchanged (a banner reserved late), the input-focused and the accessibility-focused node, each only if it showed whole between its scroll's top and the old stack's top when the growth started (read from the nodes' unclipped layout as the shell composes the new padding). Dropped by the focus moving away from it, the stack shrinking or released before the correction runs, and a pointer press or scroll on the page. |
+ * | Runs | After a show-on-screen request and after a growth. A target counts if it is attached, inside the page's own scroll, still the explicit target or still the focused node of its kind, and runs under the current stack. An explicit target wins over grow targets; grow targets are used once. |
  *
- * It runs from the next frame and computes everything then, from the current state (CODEX-3271-22, -23): a target counts
- * only while it is still the latest show-on-screen request, or still the input-focused or accessibility-focused node
- * for its kind, is still attached and overlaps the current stack. The nearest vertical scroll inside the shell's page
- * box ([StackPage]) moves by however much the target runs under the stack, at most until its top reaches that scroll's
- * top; with no target left, nothing moves. A new request, an accessibility focus moved or cleared, an input focus
- * change (focus entering or leaving the page at once; a move inside it when the correction runs), the stack shrinking
- * or released, and a pointer press or scroll on the page cancel a correction that is pending or running. A node above the stack, a node outside the page and every other accessibility action are left
- * as Compose leaves them.
+ * A node above the stack, a node outside the page and every other accessibility action are left as Compose leaves them.
  */
 internal class StackFocus(private val view: View, private val scope: CoroutineScope) {
-    /** What a target is to the reader. */
-    private enum class Kind { SHOW_ON_SCREEN, INPUT_FOCUS, ACCESSIBILITY_FOCUS }
+    private enum class Kind { INPUT_FOCUS, ACCESSIBILITY_FOCUS }
 
     private data class Target(val id: Int, val kind: Kind)
 
     /** The page box's bottom in the root's pixels. */
     var pageBottomPx = 0f
 
+    /** The selected page's own vertical scroll ([stackBringIntoView]); null without one. */
+    var page: ScrollState? = null
+
     /** The page's end padding in pixels (the stack over the page, less the keyboard), and the keyboard's height. */
     private var paddingPx = 0f
     private var imePx = 0f
 
-    /** The latest handled show-on-screen request, and the node with the platform's accessibility focus. */
-    private var latestShown: Int? = null
+    private var explicit: Int? = null
+    private val grow = mutableListOf<Target>()
     private var accessibilityFocused: Int? = null
+    private var inputFocused: Int? = null
+
+    /** Hears each correction made: the target's node id and the pixels scrolled (tests). */
+    var onCorrection: ((target: Int, by: Float) -> Unit)? = null
 
     private var correction: Job? = null
+    private var inputCheck: Job? = null
     private var original: AccessibilityDelegateCompat? = null
     private var wrapper: AccessibilityDelegateCompat? = null
 
     private fun stackTop() = pageBottomPx - paddingPx
+
+    /**
+     * The node the provider last focused for accessibility, if Compose still has the focus there: Compose can drop it
+     * on its own (a node removed, a touch), without a provider call.
+     */
+    private fun accessibilityFocusedNow(): Int? = accessibilityFocused?.takeIf { id ->
+        original?.getAccessibilityNodeProvider(view)?.createAccessibilityNodeInfo(id)?.isAccessibilityFocused == true
+    }
 
     /** Wraps the view's current delegate (Compose's); false: the view has none, and nothing changes. */
     fun install(): Boolean {
@@ -94,41 +101,26 @@ internal class StackFocus(private val view: View, private val scope: CoroutineSc
         return true
     }
 
-    /** Puts Compose's delegate back, unless something else replaced the wrapper since, and drops a pending correction. */
+    /** Puts Compose's delegate back, unless something else replaced the wrapper since, and drops every target. */
     fun remove() {
-        cancel()
+        userInput()
         val wrapped = wrapper ?: return
         if (ViewCompat.getAccessibilityDelegate(view) === wrapped) ViewCompat.setAccessibilityDelegate(view, original)
         wrapper = null
         original = null
     }
 
-    /** The page box's focus state, as last seen. */
-    private var pageFocus: FocusState? = null
-
-    /**
-     * The page box's focus event: a change of its state (focus entering or leaving the page) drops a correction. The
-     * event also repeats when the shell recomposes; that changes nothing. A move between two nodes inside the page keeps
-     * the state, and the correction finds it when it runs ([inputFocused]).
-     */
-    fun focusEvent(state: FocusState) {
-        if (pageFocus != null && state != pageFocus) cancel()
-        pageFocus = state
-    }
-
-    /** The input-focused node's id, if any. */
-    private fun inputFocused(nodes: List<SemanticsNode>) = nodes.lastOrNull { it.config.getOrNull(SemanticsProperties.Focused) == true }?.id
-
-    /** Drops a pending or running correction: a pointer press or scroll on the page, a focus change. */
-    fun cancel() {
+    /** A pointer pressed or scrolled on the page: the reader moves it, so every target and a pending correction go. */
+    fun userInput() {
+        explicit = null
+        grow.clear()
         correction?.cancel()
         correction = null
     }
 
     /**
-     * The shell composed [padding] with the keyboard at [ime] (pixels); the page still has the old layout. A growth with
-     * the keyboard unchanged keeps the focused nodes that showed above the old stack above the new one; a shrink drops a
-     * correction.
+     * The shell composed [padding] with the keyboard at [ime] (pixels); the page still has the old layout. A shrink
+     * drops the grow targets; a growth with the keyboard unchanged picks them and runs a correction.
      */
     fun padding(padding: Float, ime: Float) {
         val old = paddingPx
@@ -137,51 +129,97 @@ internal class StackFocus(private val view: View, private val scope: CoroutineSc
         val keyboard = ime == imePx
         imePx = ime
         when {
-            padding < old - 0.5f -> cancel()
+            padding < old - 0.5f -> grow.clear()
             padding > old + 0.5f && keyboard && pageBottomPx > 0f -> grew(oldTop)
         }
     }
 
-    /** The focused nodes that showed whole above [oldTop], the stack's top before it grew, are the targets. */
     private fun grew(oldTop: Float) {
         val nodes = nodes() ?: return
-        val focused = nodes.lastOrNull { it.config.getOrNull(SemanticsProperties.Focused) == true }
-        val accessibility = accessibilityFocused?.let { id -> nodes.firstOrNull { it.id == id } }
-        val targets = listOfNotNull(focused?.let { it to Kind.INPUT_FOCUS }, accessibility?.let { it to Kind.ACCESSIBILITY_FOCUS })
-            .filter { (node, _) ->
-                val scroller = scroller(node) ?: return@filter false
+        syncInput(nodes)
+        grow.clear()
+        listOfNotNull(inputFocused?.let { Target(it, Kind.INPUT_FOCUS) }, accessibilityFocusedNow()?.let { Target(it, Kind.ACCESSIBILITY_FOCUS) })
+            .filterTo(grow) { target ->
+                val node = nodes.firstOrNull { it.id == target.id } ?: return@filterTo false
+                val scroller = scroller(node) ?: return@filterTo false
                 node.positionInRoot.y >= viewportTop(scroller) - 0.5f && node.positionInRoot.y + node.size.height <= oldTop + 0.5f
             }
-            .map { (node, kind) -> Target(node.id, kind) }
-        if (targets.isEmpty()) cancel() else correct(targets)
+        if (explicit != null || grow.isNotEmpty()) run()
     }
 
-    /** The one correction: replaces a pending or running one, and runs from the next frame (the new layout). */
-    private fun correct(targets: List<Target>) {
-        cancel()
-        // The input focus when the correction is scheduled: if it moved by the time it runs, nothing moves.
-        val input = nodes()?.let(::inputFocused)
+    /** The input focus moved inside the page ([stackBringIntoView]): read where it is once the frame is laid out. */
+    fun inputFocusEvent() {
+        if (inputCheck?.isActive == true) return
+        inputCheck = scope.launch {
+            withFrameNanos { }
+            nodes()?.let(::syncInput)
+        }
+    }
+
+    /** Notes the input-focused node; a different node gaining the focus drops the explicit target and other input targets. */
+    private fun syncInput(nodes: List<SemanticsNode>) {
+        val id = nodes.lastOrNull { it.config.getOrNull(SemanticsProperties.Focused) == true }?.id
+        if (id == inputFocused) return
+        inputFocused = id
+        if (id != null && explicit != null && explicit != id) explicit = null
+        grow.removeAll { it.kind == Kind.INPUT_FOCUS && it.id != id }
+    }
+
+    /**
+     * The one correction: replaces a pending one. It runs once the change that scheduled it is composed and laid out and
+     * the shell has applied what that change set off (a strip the banner released in its own reservation): two frames.
+     */
+    private fun run() {
+        correction?.cancel()
         correction = scope.launch {
             withFrameNanos { }
+            withFrameNanos { }
             val nodes = nodes() ?: return@launch
-            if (inputFocused(nodes) != input) return@launch
-            val top = stackTop()
-            val moves = targets.mapNotNull { target ->
-                val node = nodes.firstOrNull { it.id == target.id } ?: return@mapNotNull null
-                val current = when (target.kind) {
-                    Kind.SHOW_ON_SCREEN -> latestShown == target.id
-                    Kind.ACCESSIBILITY_FOCUS -> accessibilityFocused == target.id
-                    Kind.INPUT_FOCUS -> node.config.getOrNull(SemanticsProperties.Focused) == true
+            syncInput(nodes)
+            val explicitTarget = explicit
+            var corrected: Int? = null
+            val by = if (explicitTarget != null) {
+                grow.clear()
+                val node = nodes.firstOrNull { it.id == explicitTarget }
+                if (node == null || !node.layoutInfo.isAttached) {
+                    explicit = null
+                    null
+                } else {
+                    overlap(node)
                 }
-                if (!current || !node.layoutInfo.isAttached) return@mapNotNull null
-                val scroller = scroller(node) ?: return@mapNotNull null
-                val bottom = node.positionInRoot.y + node.size.height
-                if (bottom <= top + 0.5f) return@mapNotNull null
-                scroller to minOf(bottom - top, node.positionInRoot.y - viewportTop(scroller))
+            } else {
+                val targets = grow.filter { target ->
+                    when (target.kind) {
+                        Kind.INPUT_FOCUS -> inputFocused == target.id
+                        Kind.ACCESSIBILITY_FOCUS -> accessibilityFocusedNow() == target.id
+                    }
+                }
+                grow.clear()
+                targets.mapNotNull { target -> nodes.firstOrNull { it.id == target.id }?.takeIf { it.layoutInfo.isAttached }?.let(::overlap)?.let { target.id to it } }
+                    .maxByOrNull { it.second }?.also { corrected = it.first }?.second
             }
-            val (scroller, by) = moves.maxByOrNull { it.second } ?: return@launch
-            if (by > 0.5f) scroller.config.getOrNull(SemanticsActions.ScrollByOffset)?.invoke(Offset(0f, by))
+            val scroll = page
+            val target = explicitTarget ?: corrected
+            if (by != null && by > 0.5f && scroll != null && target != null) {
+                scroll.scrollBy(by)
+                onCorrection?.invoke(target, by)
+            }
         }
+    }
+
+    /**
+     * How far the page's own scroll moves [node] up to end above the current stack, stopping where its top reaches the
+     * viewport's top; null when it lies above the stack or outside the page's own scroll.
+     */
+    private fun overlap(node: SemanticsNode): Float? {
+        val scroll = page ?: return null
+        val scroller = scroller(node) ?: return null
+        val range = scroller.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange) ?: return null
+        // The page's own scroll, not a vertical scroll nested inside it.
+        if (range.maxValue() != scroll.maxValue.toFloat() || range.value() != scroll.value.toFloat()) return null
+        val below = node.positionInRoot.y + node.size.height - stackTop()
+        if (below <= 0.5f) return null
+        return minOf(below, node.positionInRoot.y - viewportTop(scroller))
     }
 
     /**
@@ -205,11 +243,7 @@ internal class StackFocus(private val view: View, private val scope: CoroutineSc
         val ancestors = generateSequence(node.parent, SemanticsNode::parent).toList()
         val page = ancestors.indexOfFirst { it.config.getOrNull(StackPage) != null }
         if (page < 0) return null
-        // The page's own vertical scroll, not a horizontal scroller around the node.
-        return ancestors.subList(0, page).firstOrNull {
-            it.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange) != null &&
-                it.config.getOrNull(SemanticsActions.ScrollByOffset) != null
-        }
+        return ancestors.subList(0, page).firstOrNull { it.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange) != null }
     }
 
     /** Compose's delegate, unchanged, with its node provider wrapped. */
@@ -233,10 +267,7 @@ internal class StackFocus(private val view: View, private val scope: CoroutineSc
         override fun performAccessibilityAction(host: View, action: Int, args: Bundle?) = compose.performAccessibilityAction(host, action, args)
     }
 
-    /**
-     * Compose's node provider, unchanged; it notes the latest handled show-on-screen and where the platform's
-     * accessibility focus is, and schedules or cancels the correction.
-     */
+    /** Compose's node provider, unchanged; what it handled sets or drops the targets. */
     private inner class Provider(val inner: AccessibilityNodeProviderCompat) : AccessibilityNodeProviderCompat() {
         override fun createAccessibilityNodeInfo(virtualViewId: Int) = inner.createAccessibilityNodeInfo(virtualViewId)
         override fun findAccessibilityNodeInfosByText(text: String, virtualViewId: Int) = inner.findAccessibilityNodeInfosByText(text, virtualViewId)
@@ -248,15 +279,19 @@ internal class StackFocus(private val view: View, private val scope: CoroutineSc
             val handled = inner.performAction(virtualViewId, action, arguments)
             if (handled) when (action) {
                 AccessibilityActionCompat.ACTION_SHOW_ON_SCREEN.id -> {
-                    latestShown = virtualViewId
-                    correct(listOf(Target(virtualViewId, Kind.SHOW_ON_SCREEN)))
+                    // A focus move before the request does not drop it.
+                    nodes()?.let(::syncInput)
+                    explicit = virtualViewId
+                    run()
                 }
                 AccessibilityNodeInfoCompat.ACTION_ACCESSIBILITY_FOCUS -> {
-                    if (accessibilityFocused != virtualViewId) cancel()
+                    if (explicit != null && explicit != virtualViewId) explicit = null
+                    grow.removeAll { it.kind == Kind.ACCESSIBILITY_FOCUS && it.id != virtualViewId }
                     accessibilityFocused = virtualViewId
                 }
                 AccessibilityNodeInfoCompat.ACTION_CLEAR_ACCESSIBILITY_FOCUS -> {
-                    cancel()
+                    if (explicit == virtualViewId) explicit = null
+                    grow.removeAll { it.kind == Kind.ACCESSIBILITY_FOCUS && it.id == virtualViewId }
                     if (accessibilityFocused == virtualViewId) accessibilityFocused = null
                 }
             }
@@ -267,6 +302,9 @@ internal class StackFocus(private val view: View, private val scope: CoroutineSc
 
 /** Marks the shell's page box: [StackFocus] corrects only nodes inside it. Not exported to accessibility. */
 internal val StackPage = SemanticsPropertyKey<Unit>("StackPage")
+
+/** The shell's [StackFocus] for the selected page's [stackBringIntoView]; null outside the shell. */
+internal val LocalStackFocus = staticCompositionLocalOf<StackFocus?> { null }
 
 /** The shell's [StackFocus] on this composition's view, installed while it is composed. */
 @Composable
@@ -282,18 +320,17 @@ internal fun rememberStackFocus(): StackFocus {
 }
 
 /**
- * On the shell's page box: marks it ([StackPage]), records its bottom, and cancels a correction when the input focus
- * inside changes or a pointer presses or scrolls on the page (seen before the page handles it).
+ * On the shell's page box: marks it ([StackPage]), records its bottom, and drops the targets when a pointer presses or
+ * scrolls on the page (seen before the page handles it).
  */
 internal fun Modifier.stackPage(focus: StackFocus): Modifier =
     semantics { this[StackPage] = Unit }
-        .onFocusEvent(focus::focusEvent)
         .onPlaced { focus.pageBottomPx = it.positionInRoot().y + it.size.height }
         .pointerInput(focus) {
             awaitPointerEventScope {
                 while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
-                    if (event.type == PointerEventType.Press || event.type == PointerEventType.Scroll) focus.cancel()
+                    if (event.type == PointerEventType.Press || event.type == PointerEventType.Scroll) focus.userInput()
                 }
             }
         }

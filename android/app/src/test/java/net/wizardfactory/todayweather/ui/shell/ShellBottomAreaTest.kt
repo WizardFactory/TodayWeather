@@ -41,6 +41,10 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.withKeyDown
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.performSemanticsAction
@@ -107,7 +111,8 @@ class ShellBottomAreaTest {
                 TodayWeatherShell(ShellState(theme, "KR", Tab.HOURLY, "2.1.0"), onRefresh = { refreshes++ }, onMenuRow = {}, onExit = {}, banner = banner?.host(),
                     overlay = { if (over()) Box(Modifier.fillMaxSize().testTag(OVER)) }) {
                     if (!longPage) TabContent() else TabContent(refreshing = false, page = {
-                        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).stackBringIntoView().testTag(LONG_PAGE)) {
+                        val scroll = rememberScrollState()
+                        Column(Modifier.fillMaxSize().verticalScroll(scroll).stackBringIntoView(scroll).testTag(LONG_PAGE)) {
                             // A horizontal scroller inside the page: the stack's padding is not its own.
                             Row(Modifier.horizontalScroll(rememberScrollState()).testTag(NESTED)) { Text("wide", Modifier.width(800.dp).height(40.dp)) }
                             repeat(ROWS) { i ->
@@ -925,6 +930,97 @@ class ShellBottomAreaTest {
     }
 
     /**
+     * CODEX-3271-25: Tab focuses a row near the page's top; show-on-screen of a row under the stack starts a correction;
+     * three frames later Shift+Tab moves the focus to the row above. The correction was one immediate scroll, so nothing
+     * moves after the key: the newly focused row ends whole inside the page.
+     */
+    @Test
+    fun shiftTabAfterACorrectionLeavesTheNewlyFocusedRowShown() {
+        show(TestBanner(), longPage = true)
+        insets()
+        quiet()
+        leaveTouchMode()
+        rule.onNodeWithTag(row(1)).requestFocus()
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        assertEquals("row 1 has the focus", true, node(row(1)).config.getOrNull(SemanticsProperties.Focused))
+        // The lowest row still inside the page, deep under the stack: Compose alone does not scroll for it, the correction
+        // moves the page far (more than row 0's distance from the page's top).
+        val pageBottom = node(ShellTags.page(Tab.HOURLY)).boundsInRoot.bottom
+        val underRow = (0 until ROWS).last { node(row(it)).fullBottom() <= pageBottom }
+        assertTrue("row $underRow runs under the stack", node(row(underRow)).fullBottom() > stackTopPx() + 100f)
+        val under = node(row(underRow)).id
+        accessibility()
+        rule.mainClock.autoAdvance = false
+        rule.runOnUiThread { composeView().accessibilityNodeProvider!!.performAction(under, showOnScreen, null) }
+        repeat(3) { rule.mainClock.advanceTimeByFrame() }
+        rule.onRoot().performKeyInput { withKeyDown(Key.ShiftLeft) { pressKey(Key.Tab) } }
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        assertEquals("row 0 has the focus", true, node(row(0)).config.getOrNull(SemanticsProperties.Focused))
+        val pageTop = node(ShellTags.page(Tab.HOURLY)).positionInRoot.y
+        assertTrue("row 0 starts at ${node(row(0)).positionInRoot.y} px, inside the page from $pageTop px",
+            node(row(0)).positionInRoot.y >= pageTop - 0.5f && node(row(0)).fullBottom() <= stackTopPx() + 1f)
+    }
+
+    /**
+     * CODEX-3271-26: a row that the menu partly covers has the accessibility focus; show-on-screen of it and a banner
+     * reserved in the same frame. The request stays and is measured against the new stack: the row ends above it.
+     */
+    @Test @Config(sdk = [24, 34])
+    fun aShowOnScreenWithABannerReservedInTheSameFrameEndsAboveTheNewStack() {
+        val banner = TestBanner(wanted = false)
+        show(banner, longPage = true)
+        if (android.os.Build.VERSION.SDK_INT > 24) insets()
+        quiet()
+        val i = rowUnderTheStack()
+        val id = node(row(i)).id
+        accessibility()
+        var handled = listOf<Boolean>()
+        rule.runOnUiThread {
+            val provider = composeView().accessibilityNodeProvider!!
+            handled = listOf(provider.performAction(id, android.view.accessibility.AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null),
+                provider.performAction(id, showOnScreen, null))
+            banner.wanted = true
+        }
+        rule.waitForIdle()
+        quiet()
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        assertEquals("the focus and the request were handled", listOf(true, true), handled)
+        assertTrue("the strip is reserved", exists(ShellTags.BANNER_STRIP))
+        assertTrue("row $i ends at ${node(row(i)).fullBottom()} px, the stack's top is ${stackTopPx()} px", node(row(i)).fullBottom() <= stackTopPx() + 1f)
+    }
+
+    /**
+     * CODEX-3271-27: show-on-screen of a row the stack partly covers, then the accessibility focus on the same row; the
+     * focus on the requested node keeps the request, and the row ends above the stack.
+     */
+    @Test @Config(sdk = [24, 34])
+    fun theAccessibilityFocusOnTheRequestedRowKeepsItsRequest() {
+        show(TestBanner(), longPage = true)
+        if (android.os.Build.VERSION.SDK_INT > 24) insets()
+        quiet()
+        val i = rowUnderTheStack()
+        val id = node(row(i)).id
+        accessibility()
+        var handled = listOf<Boolean>()
+        rule.runOnUiThread {
+            val provider = composeView().accessibilityNodeProvider!!
+            handled = listOf(provider.performAction(id, showOnScreen, null),
+                provider.performAction(id, android.view.accessibility.AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null))
+        }
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        assertEquals("the request and the focus were handled", listOf(true, true), handled)
+        assertTrue("row $i ends at ${node(row(i)).fullBottom()} px, the stack's top is ${stackTopPx()} px", node(row(i)).fullBottom() <= stackTopPx() + 1f)
+    }
+
+    /**
      * CODEX-3271-14: a page that drew its content under the stack is replaced by one that draws none there;
      * the margin beside the menu shows the new page's background, not the old page's pixels.
      */
@@ -934,7 +1030,8 @@ class ShellBottomAreaTest {
         rule.setContent {
             TodayWeatherShell(ShellState(Theme.LIGHT, "KR", Tab.HOURLY, "2.1.0"), onRefresh = {}, onMenuRow = {}, onExit = {}) {
                 if (!magenta) TabContent() else TabContent(page = {
-                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).stackBringIntoView()) {
+                    val scroll = rememberScrollState()
+                    Column(Modifier.fillMaxSize().verticalScroll(scroll).stackBringIntoView(scroll)) {
                         androidx.compose.foundation.layout.Spacer(Modifier.fillMaxWidth().height(3000.dp)
                             .then(Modifier.background(androidx.compose.ui.graphics.Color.Magenta)))
                     }
