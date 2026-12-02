@@ -75,7 +75,9 @@ Release CI is [Android release verification](../../.github/workflows/android-rel
 | `shell-fit` | `large-screen/run-shell-fit.sh` | `ShellFitDeviceTest` with gesture and three-button navigation, on the tablet and the foldable |
 | `window-fit` | `large-screen/run-window-fit.sh` | `WindowFitDeviceTest`: split screen, rotation, fold, font scale 1.0 and 1.3 |
 
-`release-ci/run-suites.sh` runs a job's suites in turn and reports each, so one run shows every failure. Every suite reads adb's status and the raw instrumentation status of each test (`instrument` and `instrumentation_passed` in `emulator/offline.sh`): a failed adb, or a failed, crashed, ignored or assumption-skipped test fails it, where the plain `OK (N tests)` line would count a skipped test as run. PR CI checks this with recorded outputs and an adb test double (`emulator/test-instrumentation-passed.sh`, `release-ci/test-runners.sh`).
+`release-ci/run-suites.sh` runs a job's suites in turn and reports their results. Every suite reads adb's status and the raw instrumentation status of each test (`instrument` and `instrumentation_passed` in `emulator/offline.sh`): a failed adb, or a failed, crashed, ignored or assumption-skipped test fails it, where the plain `OK (N tests)` line would count a skipped test as run. PR CI checks this with recorded outputs and an adb test double (`emulator/test-instrumentation-passed.sh`, `release-ci/test-runners.sh`).
+
+The `device-tests` runner uses Python 3 to bound adb calls, including cleanup. The default is 60 seconds per call, 120 seconds for an install and 900 seconds for instrumentation. A deadline logs the adb step and returns status 4 after sending TERM and then KILL to the command's process group. An interrupted install or removal can leave work pending inside Android, so the runner leaves networking disabled if it cannot confirm the package outcome. The suite driver stops after a supervision or cleanup failure to avoid starting another suite on that emulator. PR CI exercises these paths under both `sh` and `dash`.
 
 Start a run for a commit and read its result:
 
