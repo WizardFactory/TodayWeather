@@ -18,6 +18,10 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.TraversableNode
+import androidx.compose.ui.node.traverseDescendants
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.activity.compose.BackHandler
@@ -302,6 +306,7 @@ fun TodayWeatherShell(
 
     CompositionLocalProvider(LocalBannerCovers provides covers, LocalModalFocus provides modalFocus) {
     Box(Modifier.fillMaxSize().background(colors.page)
+        .modalFocusRoot(modalFocus)
         // Test tags as resource IDs for UiAutomator: the baseline profile journeys find tabs and pages in any language
         // (#3224). Semantics only; nothing is laid out or drawn differently.
         .semantics { testTagsAsResourceId = true }
@@ -357,8 +362,11 @@ fun TodayWeatherShell(
             snapshotFlow { Triple(navigation.menuOpen, overlayState.shown, modalFocus.top) }
                 .collect { (menu, over, modal) ->
                     when {
-                        modal != null -> shellFocus.enterModal(modal.requester, currentFocusManager, menu, over)
+                        modal != null && !modal.inOverlay ->
+                            shellFocus.enterModal(modal, modalFocus, currentFocusManager, currentInputMode.inputMode, menu, over)
                         menu -> shellFocus.resumeMenuIfFromModal(currentFocusManager, currentInputMode.inputMode)
+                        modal != null ->
+                            shellFocus.enterModal(modal, modalFocus, currentFocusManager, currentInputMode.inputMode, menuOpen = false, overlayShown = over)
                         over -> shellFocus.enterOrResumeOverlay(currentFocusManager, currentInputMode.inputMode)
                         else -> if (!navigation.menuOpen && !overlayState.shown && !modalFocus.hasAny) {
                             shellFocus.exitCover(currentFocusManager, currentInputMode.inputMode)
@@ -758,13 +766,13 @@ private fun MenuPanel(
     ) {
         CoversPages(viewport)
         LaunchedEffect(navigation.menuOpen) {
-            if (navigation.menuOpen && !modalFocus.hasAny) shellFocus.enterMenu(focusManager)
+            if (navigation.menuOpen && !modalFocus.hasShellModal) shellFocus.enterMenu(focusManager)
         }
         Box(
             Modifier
                 .fillMaxSize()
                 .focusRequester(shellFocus.menu)
-                .blockCoveredFocus { !navigation.menuOpen || modalFocus.hasAny },
+                .blockCoveredFocus { !navigation.menuOpen || modalFocus.hasShellModal },
         ) {
             SideMenu(state, scrollFocus = shellFocus.menuScroll) { row ->
                 if (row == null) navigation.menuOpen = false else onMenuRow(row)
@@ -996,38 +1004,139 @@ internal fun Modifier.blockCoveredFocus(covered: () -> Boolean): Modifier = this
     }
     .focusGroup()
 
+private object ModalNodeKey
+
+private class ModalRootNode(var stack: ModalFocusStack) : Modifier.Node() {
+    override fun onAttach() {
+        stack.attachRoot(this)
+    }
+
+    override fun onDetach() {
+        stack.detachRoot(this)
+    }
+}
+
+private class ModalRootElement(private val stack: ModalFocusStack) : ModifierNodeElement<ModalRootNode>() {
+    override fun create(): ModalRootNode = ModalRootNode(stack)
+
+    override fun update(node: ModalRootNode) {
+        if (node.stack !== stack) {
+            val previous = node.stack
+            node.stack = stack
+            previous.detachRoot(node)
+            if (node.isAttached) stack.attachRoot(node)
+        }
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "modalFocusRoot"
+    }
+
+    override fun equals(other: Any?): Boolean = other is ModalRootElement && other.stack === stack
+
+    override fun hashCode(): Int = stack.hashCode()
+}
+
+private class ModalEntryNode(
+    var entry: ModalFocusStack.Entry,
+    var stack: ModalFocusStack,
+) : Modifier.Node(), TraversableNode {
+    override val traverseKey: Any = ModalNodeKey
+    var active = false
+
+    override fun onAttach() {
+        active = true
+        stack.refreshOrder()
+    }
+
+    override fun onDetach() {
+        // isAttached remains true during onDetach(), so refreshOrder() relies on active = false.
+        active = false
+        stack.refreshOrder()
+    }
+}
+
+private class ModalEntryElement(
+    private val entry: ModalFocusStack.Entry,
+    private val stack: ModalFocusStack,
+) : ModifierNodeElement<ModalEntryNode>() {
+    override fun create(): ModalEntryNode = ModalEntryNode(entry, stack)
+
+    override fun update(node: ModalEntryNode) {
+        val oldStack = node.stack
+        val oldEntry = node.entry
+        node.entry = entry
+        node.stack = stack
+        if (oldStack !== stack) oldStack.refreshOrder()
+        if (oldStack !== stack || oldEntry !== entry) stack.refreshOrder()
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "modalFocusLayer"
+    }
+
+    override fun equals(other: Any?): Boolean =
+        other is ModalEntryElement && other.entry === entry && other.stack === stack
+
+    override fun hashCode(): Int = 31 * entry.hashCode() + stack.hashCode()
+}
+
+private fun Modifier.modalFocusRoot(stack: ModalFocusStack): Modifier = this then ModalRootElement(stack)
+
 /** Coordinates active modal popups, dialogs, and loading overlays drawn above the shell layers (#3276). */
 @Stable
 internal class ModalFocusStack {
-    class Entry(val requester: FocusRequester, val inOverlay: Boolean)
+    class Entry(val requester: FocusRequester, val inOverlay: Boolean) {
+        var savedChild = false
+    }
 
     private val entries = mutableStateListOf<Entry>()
+    private var rootNode: Modifier.Node? = null
+
     val top: Entry? get() = entries.lastOrNull()
     val hasAny: Boolean get() = entries.isNotEmpty()
     val hasShellModal: Boolean get() = entries.any { !it.inOverlay }
 
     fun isTop(entry: Entry): Boolean = entries.lastOrNull() === entry
 
-    fun push(entry: Entry) {
-        if (entries.none { it === entry }) entries += entry
+    fun contains(entry: Entry): Boolean = entries.any { it === entry }
+
+    internal fun attachRoot(node: Modifier.Node) {
+        rootNode = node
+        refreshOrder()
     }
 
-    fun remove(entry: Entry) {
-        entries.removeAll { it === entry }
+    internal fun detachRoot(node: Modifier.Node) {
+        if (rootNode === node) {
+            rootNode = null
+            refreshOrder()
+        }
+    }
+
+    /** Rebuilds [entries] in DFS pre-order matching Compose's visual back-to-front paint order. */
+    internal fun refreshOrder() {
+        val ordered = mutableListOf<Entry>()
+        val root = rootNode?.takeIf { it.isAttached }
+        root?.traverseDescendants(ModalNodeKey) { node ->
+            if (node is ModalEntryNode && node.active && node.stack === this) {
+                ordered += node.entry
+            }
+            TraversableNode.Companion.TraverseDescendantsAction.ContinueTraversal
+        }
+        if (entries.size == ordered.size && entries.indices.all { entries[it] === ordered[it] }) return
+        entries.clear()
+        entries.addAll(ordered)
     }
 }
 
-/** Registers a modal popup, dialog, or loading overlay on [LocalModalFocus] while composed (#3276). */
+/** Registers a modal popup, dialog, or loading overlay on [LocalModalFocus] while attached (#3276). */
 @Composable
 internal fun Modifier.modalFocusLayer(): Modifier {
     val stack = LocalModalFocus.current ?: return this
     val inOverlay = LocalInOverlay.current
     val entry = remember(stack, inOverlay) { ModalFocusStack.Entry(FocusRequester(), inOverlay) }
-    DisposableEffect(stack, entry) {
-        stack.push(entry)
-        onDispose { stack.remove(entry) }
-    }
     return this
+        .then(ModalEntryElement(entry, stack))
         .focusRequester(entry.requester)
         .blockCoveredFocus { !stack.isTop(entry) }
 }
@@ -1047,7 +1156,7 @@ private class ShellFocus(private val viewport: PageViewport) {
 
     private var covered = false
     private var savedTabChild = false
-    private var modalActive = false
+    private var activeModal: ModalFocusStack.Entry? = null
     private var savedMenuChild = false
     private var savedOverlayChild = false
 
@@ -1065,9 +1174,18 @@ private class ShellFocus(private val viewport: PageViewport) {
         }
     }
 
-    fun enterModal(target: FocusRequester, focusManager: FocusManager, menuOpen: Boolean, overlayShown: Boolean) {
+    fun enterModal(
+        modal: ModalFocusStack.Entry,
+        modalFocus: ModalFocusStack,
+        focusManager: FocusManager,
+        inputMode: InputMode,
+        menuOpen: Boolean,
+        overlayShown: Boolean,
+    ) {
         saveTabIfNeeded()
-        if (!modalActive) {
+        val prev = activeModal
+        if (prev === modal) return
+        if (prev == null) {
             savedMenuChild = if (menuOpen) {
                 menuScroll.saveFocusedChild()
                 menu.saveFocusedChild()
@@ -1080,28 +1198,38 @@ private class ShellFocus(private val viewport: PageViewport) {
             } else {
                 false
             }
-            modalActive = true
+        } else if (modalFocus.contains(prev)) {
+            prev.savedChild = prev.requester.saveFocusedChild()
         }
-        focusOrClear(target, focusManager)
+        activeModal = modal
+        val restore = modal.savedChild
+        modal.savedChild = false
+        if (inputMode == InputMode.Touch) {
+            focusManager.clearFocus(force = true)
+            return
+        }
+        if (!(restore && modal.requester.restoreFocusedChild())) {
+            focusOrClear(modal.requester, focusManager)
+        }
     }
 
     fun enterOverlay(focusManager: FocusManager) {
         saveTabIfNeeded()
-        modalActive = false
+        activeModal = null
         savedOverlayChild = false
         focusOrClear(overlay, focusManager)
     }
 
     fun enterMenu(focusManager: FocusManager) {
         saveTabIfNeeded()
-        modalActive = false
+        activeModal = null
         savedMenuChild = false
         focusOrClear(menu, focusManager)
     }
 
     fun resumeMenuIfFromModal(focusManager: FocusManager, inputMode: InputMode) {
-        if (!modalActive) return
-        modalActive = false
+        if (activeModal == null) return
+        activeModal = null
         val restore = savedMenuChild
         savedMenuChild = false
         if (inputMode == InputMode.Touch) {
@@ -1114,8 +1242,8 @@ private class ShellFocus(private val viewport: PageViewport) {
     }
 
     fun enterOrResumeOverlay(focusManager: FocusManager, inputMode: InputMode) {
-        if (modalActive) {
-            modalActive = false
+        if (activeModal != null) {
+            activeModal = null
             val restore = savedOverlayChild
             savedOverlayChild = false
             if (inputMode == InputMode.Touch) {
@@ -1131,7 +1259,7 @@ private class ShellFocus(private val viewport: PageViewport) {
     }
 
     fun exitCover(focusManager: FocusManager, inputMode: InputMode) {
-        modalActive = false
+        activeModal = null
         savedMenuChild = false
         savedOverlayChild = false
         if (!covered) return

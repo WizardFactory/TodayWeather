@@ -46,12 +46,16 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import net.wizardfactory.todayweather.AppContent
+import net.wizardfactory.todayweather.R
 import net.wizardfactory.todayweather.core.data.AlarmPage
 import net.wizardfactory.todayweather.core.data.GeocodeClient
 import net.wizardfactory.todayweather.core.data.HttpGet
+import net.wizardfactory.todayweather.core.data.HttpStatusException
 import net.wizardfactory.todayweather.core.data.LocationAccess
 import net.wizardfactory.todayweather.core.data.NotificationAccess
 import net.wizardfactory.todayweather.core.data.PlacesPage
@@ -69,11 +73,13 @@ import net.wizardfactory.todayweather.core.storage.Location
 import net.wizardfactory.todayweather.core.storage.Place
 import net.wizardfactory.todayweather.core.storage.Settings
 import net.wizardfactory.todayweather.core.storage.UnitSettings
+import net.wizardfactory.todayweather.notify.PushMessage
 import net.wizardfactory.todayweather.search.BundledTowns
 import net.wizardfactory.todayweather.ui.alarms.AlarmsHost
 import net.wizardfactory.todayweather.ui.alarms.AlarmsTags
 import net.wizardfactory.todayweather.ui.forecast.ForecastTags
 import net.wizardfactory.todayweather.ui.forecast.PhotoLoader
+import net.wizardfactory.todayweather.ui.forecast.RETRY_DIALOG
 import net.wizardfactory.todayweather.ui.forecast.WeatherTabHost
 import net.wizardfactory.todayweather.ui.forecast.forecastTexts
 import net.wizardfactory.todayweather.ui.places.PlacesHost
@@ -81,6 +87,7 @@ import net.wizardfactory.todayweather.ui.places.PlacesTags
 import net.wizardfactory.todayweather.ui.settings.SettingsPage
 import net.wizardfactory.todayweather.ui.settings.SettingsRow
 import net.wizardfactory.todayweather.ui.settings.SettingsTags
+import net.wizardfactory.todayweather.ui.start.LocationPopupTags
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -189,7 +196,9 @@ class OverlayKeyboardFocusTest {
         startupTab: Tab = Tab.HOURLY,
         withAlarms: Boolean = false,
         notificationsEnabled: Boolean = true,
-    ) {
+        messages: Flow<PushMessage>? = null,
+        failWeather: () -> Boolean = { false },
+    ): WeatherSession {
         val startupPage = when (startupTab) {
             Tab.HOURLY -> "0"
             Tab.DAILY -> "1"
@@ -204,7 +213,13 @@ class OverlayKeyboardFocusTest {
                 settings = Settings(startupPage = startupPage, theme = "light"),
             ),
         )
-        val http = HttpGet { url, _ -> if ("/geocode/" in url) geocodeSeoul else seoulC }
+        val http = HttpGet { url, _ ->
+            when {
+                "/geocode/" in url -> geocodeSeoul
+                failWeather() -> throw HttpStatusException(500)
+                else -> seoulC
+            }
+        }
         val repository = WeatherRepository(
             "https://server.test.invalid",
             null,
@@ -261,11 +276,29 @@ class OverlayKeyboardFocusTest {
                 settings = settings,
                 places = places,
                 alarms = alarms,
+                messages = messages,
                 startTab = startupTab,
             )
         }
         session.reload(WeatherSession.Sender.INIT)
         rule.waitForIdle()
+        return session
+    }
+
+    private fun seekRetryCloseButton() {
+        val closeLabel = rule.activity.getString(R.string.LOC_CLOSE)
+        fun isCloseFocused(): Boolean {
+            val focused = rule.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Focused, true), useUnmergedTree = false)
+                .fetchSemanticsNodes().lastOrNull() ?: return false
+            val text = focused.config.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text }
+            return text == closeLabel
+        }
+        var hops = 0
+        while (!isCloseFocused() && hops++ < 6) {
+            pressTab()
+            assertFocusStaysInside(RETRY_DIALOG, "seek retry close #$hops")
+        }
+        assertTrue("Retry close button focused", isCloseFocused())
     }
 
     @Test
@@ -928,5 +961,108 @@ class OverlayKeyboardFocusTest {
             rule.waitForIdle()
         }
         assertEquals(ShellTags.tab(Tab.DAILY), focusedTag())
+    }
+
+    @Test
+    fun foregroundPushArrivingBehindRetryDialogKeepsFocusAndEnterOnRetryDialog() {
+        val messages = MutableSharedFlow<PushMessage>(extraBufferCapacity = 4)
+        var failWeather = false
+        val session = setupAppContent(Tab.HOURLY, messages = messages, failWeather = { failWeather })
+        leaveTouchMode()
+
+        rule.onNodeWithTag(ShellTags.MENU_BUTTON).requestFocus()
+        rule.waitForIdle()
+        assertEquals(ShellTags.MENU_BUTTON, focusedTag())
+
+        failWeather = true
+        session.reload(WeatherSession.Sender.TAB)
+        rule.waitForIdle()
+        assertTrue("RetryDialog opened", rule.onAllNodesWithTag(RETRY_DIALOG).fetchSemanticsNodes().isNotEmpty())
+        assertFocusStaysInside(RETRY_DIALOG, "retry open")
+
+        assertTrue(messages.tryEmit(PushMessage("Push Title", "Push Body", emptyMap(), "msg-1", foreground = true)))
+        rule.waitForIdle()
+        assertEquals("Both popups mounted", 2, rule.onAllNodesWithTag(PopupTags.POPUP).fetchSemanticsNodes().size)
+        assertTrue("RetryDialog still present", rule.onAllNodesWithTag(RETRY_DIALOG).fetchSemanticsNodes().isNotEmpty())
+        assertTrue("Push popup present behind retry", rule.onAllNodes(hasText("Push Body", substring = true)).fetchSemanticsNodes().isNotEmpty())
+
+        assertFocusStaysInside(RETRY_DIALOG, "after push behind retry")
+
+        repeat(4) { step ->
+            pressTab()
+            assertFocusStaysInside(RETRY_DIALOG, "retry Tab #$step")
+        }
+        repeat(4) { step ->
+            pressShiftTab()
+            assertFocusStaysInside(RETRY_DIALOG, "retry Shift+Tab #$step")
+        }
+        repeat(2) { step ->
+            pressDirection(Key.DirectionUp)
+            assertFocusStaysInside(RETRY_DIALOG, "retry Up #$step")
+        }
+        repeat(2) { step ->
+            pressDirection(Key.DirectionDown)
+            assertFocusStaysInside(RETRY_DIALOG, "retry Down #$step")
+        }
+
+        seekRetryCloseButton()
+        pressEnter()
+
+        assertTrue("RetryDialog closed by Enter", rule.onAllNodesWithTag(RETRY_DIALOG).fetchSemanticsNodes().isEmpty())
+        assertEquals("Push popup remains open", 1, rule.onAllNodesWithTag(PopupTags.POPUP).fetchSemanticsNodes().size)
+        assertEquals(PopupTags.BUTTON, focusedTag())
+        assertFocusStaysInside(PopupTags.POPUP, "push revealed after retry closes")
+
+        pressEnter()
+        assertTrue("All popups closed", rule.onAllNodesWithTag(PopupTags.POPUP).fetchSemanticsNodes().isEmpty())
+        assertEquals("Focus restored to opener", ShellTags.MENU_BUTTON, focusedTag())
+    }
+
+    @Test
+    fun closingCoveringModalRestoresPreviouslyFocusedControlInUnderlyingModal() {
+        var failWeather = false
+        val session = setupAppContent(Tab.HOURLY, failWeather = { failWeather })
+        leaveTouchMode()
+
+        rule.onNodeWithTag(ShellTags.MENU_BUTTON).requestFocus()
+        rule.waitForIdle()
+        assertEquals(ShellTags.MENU_BUTTON, focusedTag())
+
+        session.openStartPopup()
+        rule.waitForIdle()
+        assertTrue("StartChoicePopup opened", rule.onAllNodesWithTag(LocationPopupTags.START_CHOICE).fetchSemanticsNodes().isNotEmpty())
+        assertEquals(LocationPopupTags.startChoice(false), focusedTag())
+
+        pressTab()
+        assertEquals("Second choice focused", LocationPopupTags.startChoice(true), focusedTag())
+
+        failWeather = true
+        session.reload(WeatherSession.Sender.TAB)
+        rule.waitForIdle()
+        assertTrue("StartChoicePopup still mounted", rule.onAllNodesWithTag(LocationPopupTags.START_CHOICE).fetchSemanticsNodes().isNotEmpty())
+        assertTrue("RetryDialog opened on top", rule.onAllNodesWithTag(RETRY_DIALOG).fetchSemanticsNodes().isNotEmpty())
+        assertFocusStaysInside(RETRY_DIALOG, "retry over start choice")
+
+        repeat(4) { step ->
+            pressTab()
+            assertFocusStaysInside(RETRY_DIALOG, "retry Tab #$step")
+        }
+        repeat(4) { step ->
+            pressShiftTab()
+            assertFocusStaysInside(RETRY_DIALOG, "retry Shift+Tab #$step")
+        }
+
+        seekRetryCloseButton()
+        pressEnter()
+
+        assertTrue("RetryDialog closed", rule.onAllNodesWithTag(RETRY_DIALOG).fetchSemanticsNodes().isEmpty())
+        assertTrue("StartChoicePopup stays open", rule.onAllNodesWithTag(LocationPopupTags.START_CHOICE).fetchSemanticsNodes().isNotEmpty())
+        assertEquals("Focus restored to second choice", LocationPopupTags.startChoice(true), focusedTag())
+
+        rule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        rule.waitForIdle()
+        assertTrue("StartChoicePopup closed", rule.onAllNodesWithTag(LocationPopupTags.START_CHOICE).fetchSemanticsNodes().isEmpty())
+        assertEquals(Tab.LOCATIONS, selectedTab())
+        assertEquals("Focus falls back to Locations tab after StartChoicePopup back", ShellTags.tab(Tab.LOCATIONS), focusedTag())
     }
 }

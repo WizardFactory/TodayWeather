@@ -558,25 +558,29 @@ private fun TimePickerPopup(popup: AlarmPopup.Picker, page: AlarmPage) {
                     time.meridian to (TimePicker::changeMeridian to TimePicker::changeMeridian))
                 columns.forEachIndexed { i, (value, arrows) ->
                     if (i > 0) Colon()
-                    Column(Modifier.width(57.5.dp).padding(5.dp)) {
-                        Arrow(Glyphs.CHEVRON_UP, Modifier.testTag(AlarmsTags.up(i))) { page.turnPicker(arrows.first) }
-                        Box(Modifier.fillMaxWidth().height(40.dp).border(1.dp, Color(0xFFDDDDDD)), contentAlignment = Alignment.Center) {
-                            CssFixedLine(AnnotatedString(value), line(16.sp, TextUnit.Unspecified, Color.Black), 38.dp)
+                    key(i) {
+                        Column(Modifier.width(57.5.dp).padding(5.dp)) {
+                            Arrow(Glyphs.CHEVRON_UP, Modifier.testTag(AlarmsTags.up(i))) { page.turnPicker(arrows.first) }
+                            Box(Modifier.fillMaxWidth().height(40.dp).border(1.dp, Color(0xFFDDDDDD)), contentAlignment = Alignment.Center) {
+                                CssFixedLine(AnnotatedString(value), line(16.sp, TextUnit.Unspecified, Color.Black), 38.dp)
+                            }
+                            Arrow(Glyphs.CHEVRON_DOWN, Modifier.testTag(AlarmsTags.down(i))) { page.turnPicker(arrows.second) }
                         }
-                        Arrow(Glyphs.CHEVRON_DOWN, Modifier.testTag(AlarmsTags.down(i))) { page.turnPicker(arrows.second) }
                     }
                 }
             }
             Row(Modifier.fillMaxWidth().height(44.dp)) {
                 listOf(Triple(R.string.LOC_SETTING, AlarmsTags.PICKER_SET) { page.pickerSet() },
                     Triple(R.string.LOC_DELETE, AlarmsTags.PICKER_DELETE) { page.answerPicker(0) },
-                    Triple(R.string.LOC_CLOSE, AlarmsTags.PICKER_CLOSE) { page.answerPicker(null) }).forEachIndexed { i, (key, tag, onTap) ->
+                    Triple(R.string.LOC_CLOSE, AlarmsTags.PICKER_CLOSE) { page.answerPicker(null) }).forEachIndexed { i, (labelRes, tag, onTap) ->
                     if (i > 0) Spacer(Modifier.width(1.dp))
-                    // `.button` is 45 dp high in the 44 dp bar: it overflows the popup by 1 dp at the bottom.
-                    Box(Modifier.weight(1f).wrapContentHeight(Alignment.Top, unbounded = true).height(45.dp).alpha(0.87f).clip(RoundedCornerShape(2.dp))
-                        .background(Color(0xFF444444))
-                        .clickable(onClick = onTap).testTag(tag), contentAlignment = Alignment.Center) {
-                        CssFixedLine(chromeRuns(stringResource(key)), line(15.sp, TextUnit.Unspecified, Color.White, FontWeight.Bold), 20.dp)
+                    key(i) {
+                        // `.button` is 45 dp high in the 44 dp bar: it overflows the popup by 1 dp at the bottom.
+                        Box(Modifier.weight(1f).wrapContentHeight(Alignment.Top, unbounded = true).height(45.dp).alpha(0.87f).clip(RoundedCornerShape(2.dp))
+                            .background(Color(0xFF444444))
+                            .clickable(onClick = onTap).testTag(tag), contentAlignment = Alignment.Center) {
+                            CssFixedLine(chromeRuns(stringResource(labelRes)), line(15.sp, TextUnit.Unspecified, Color.White, FontWeight.Bold), 20.dp)
+                        }
                     }
                 }
             }
