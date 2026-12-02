@@ -89,8 +89,9 @@ export function restoreState(storage: Pick<Storage, "getItem">): SavedState {
             ? p.id
             : placeId(c.lat, c.lon);
         originals.add(p.id);
-        if (places.some((x) => x.id === id)) continue;
         if (id !== p.id) renamed.set(p.id, id);
+        // Merged into an entry already kept at the same point: a selection on it selects that entry (CODEX-3285-34).
+        if (places.some((x) => x.id === id)) continue;
         places.push({
           id,
           name: p.name,

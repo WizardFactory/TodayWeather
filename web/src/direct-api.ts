@@ -253,8 +253,10 @@ export async function directApi(
     };
     if (route === "/locations/reverse") {
       const warningLocation = exactCoordinates(url.searchParams.get("lat"), url.searchParams.get("lon"));
+      // The demo answer keeps the nearby catalog name but, like live mode, the ID of the point itself: a stored ID
+      // always names its own point (#3277 AD-3, CODEX-3285-33).
       return mode === "demo"
-        ? { ...p, ...c }
+        ? { ...p, ...c, id: placeId(c.lat, c.lon) }
         : {...geo(await upstream(`/geocode/v000903/coord/${c.lat},${c.lon}`, {
             noStore: true,
           })), warningLocation};

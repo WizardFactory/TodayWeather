@@ -185,6 +185,35 @@ describe("static browser API transport", () => {
     expect(await api<any>("/warnings/KR")).toBeDefined();
     expect(fetcher).not.toHaveBeenCalled();
   });
+  it("CODEX-3285-33 a demo current location keeps its ID and address through save, reload and an older build's rewrite", async () => {
+    vi.stubEnv("VITE_WEB_MODE", "demo");
+    fetcher.mockRejectedValue(new Error("No network"));
+    const { api } = await import("../src/api");
+    const { addPlace, defaultState, restoreState, STATE_KEY } = await import("../src/state");
+    const { placeSegment } = await import("../src/addresses");
+    // Near Seoul but not at its catalog point: the answer carries the point's own coordinate ID, as live mode does.
+    const here = await api<import("@todayweather/core").Place>("/locations/reverse?lat=37.573&lon=126.978");
+    expect(here.id).toBe("p_37.573_126.978");
+    const salt = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8";
+    const saved = addPlace(defaultState(), { ...here, current: true });
+    const address = placeSegment(saved.places, salt, here.id);
+    const reloaded = restoreState({ getItem: () => JSON.stringify(saved) });
+    expect(reloaded.places.map((p) => p.id)).toEqual([here.id]);
+    expect(placeSegment(reloaded.places, salt, here.id)).toBe(address);
+    // An older build rewrites the preferences with the fields it knows; the ID survives.
+    const rewritten = JSON.stringify({
+      version: 1,
+      places: reloaded.places.map(({ id, name, address, country, lat, lon, current }) => ({
+        id, name, address, country, lat, lon, ...(current ? { current } : {}),
+      })),
+      selectedId: reloaded.selectedId,
+      settings: reloaded.settings,
+    });
+    const back = restoreState({ getItem: (key) => (key === STATE_KEY ? rewritten : null) });
+    expect(back.places.map((p) => p.id)).toEqual([here.id]);
+    expect(back.selectedId).toBe(here.id);
+    expect(placeSegment(back.places, salt, here.id)).toBe(address);
+  });
   it("rejects removed proxy mode instead of silently changing transport", async () => {
     vi.stubEnv("VITE_WEB_TRANSPORT", "proxy");
     await expect(import("../src/api")).rejects.toThrow("direct");

@@ -290,6 +290,17 @@ describe("derived addresses resolve (AD-6, AD-7, AD-8, AD-10)", () => {
       if (p.id.startsWith("p_")) expect(p.id).toBe(`p_${p.lat}_${p.lon}`);
   });
 
+  it("CODEX-3285-34 a selection on an entry merged into another at the same point selects the kept entry", () => {
+    const stored = JSON.stringify({
+      version: 1,
+      places: [PLACES[0], coordinate(44, 21), { ...coordinate(0, 0), id: "legacy-saved", lat: 44, lon: 21 }],
+      selectedId: "legacy-saved",
+    });
+    const state = restoreState({ getItem: () => stored });
+    expect(state.places.map((p) => p.id)).toEqual(["seoul", "p_44_21"]);
+    expect(state.selectedId).toBe("p_44_21");
+  });
+
   it("CODEX-3285-30 a repeated catalog ID: the first occurrence wins, and the selection follows only the kept entry", () => {
     const restore = (places: object[]) =>
       restoreState({ getItem: () => JSON.stringify({ version: 1, places, selectedId: "seoul" }) });
