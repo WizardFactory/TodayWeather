@@ -310,7 +310,7 @@ google.com, pub-<publisher ID>, DIRECT, f08c47fec0942fa0
 
 The publisher ID is the `pub-` form the AdSense console shows (the client build uses the `ca-pub-` form of the same digits). AdSense's snippet for the site is identical to the `/app-ads.txt` line, so the two files hold the same text. `/ads.txt` is a root object of the landing bucket next to `/app-ads.txt` and a protected path of the [landing distribution](../../specs/landing.md): landing releases never emit, rewrite or delete it.
 
-Published on 2026-12-02 for the AdSense ownership check (#3277, owner operation O1). It is a one-time operation, recorded here as steps with the check each one needs; the operator reads each result and stops at the first one that differs. A later change to the file follows the same steps.
+Published on 2026-12-02 for the AdSense ownership check (#3277, owner operation O1). This records the first publication, as steps with the check each one needs; the operator reads each result and stops at the first one that differs. Replacing the file later is a different operation: record the current `VersionId` and `ETag`, then overwrite only with `--if-match` on that `ETag` instead of `--if-none-match '*'`, and repeat the checks of steps 5 to 7.
 
 1. Take the line from the AdSense console (Sites › `todayweather.ai` › Ads.txt snippet) into a file outside the repository. Check: it reads `google.com, pub-` followed by 16 digits, `, DIRECT, f08c47fec0942fa0`.
 2. Note the live `/app-ads.txt`: `curl -sS -D - https://todayweather.ai/app-ads.txt`. Check: `HTTP/2 200`; note its `etag` and `x-amz-version-id`.
