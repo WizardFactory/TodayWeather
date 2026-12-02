@@ -241,15 +241,6 @@
    "mean": 2.64,
    "heightDifference": 0
   },
-  "375x667-en-US-shell-tabs": {
-   "measured": {
-    "strong": 0,
-    "mean": 1.548
-   },
-   "strong": 0.0005,
-   "mean": 2.06,
-   "heightDifference": 0
-  },
   "375x667-en-US-start-access": {
    "measured": {
     "strong": 0.00373,
@@ -518,15 +509,6 @@
    },
    "strong": 0.002,
    "mean": 1.91,
-   "heightDifference": 0
-  },
-  "375x667-ko-KR-shell-tabs": {
-   "measured": {
-    "strong": 0,
-    "mean": 1.578
-   },
-   "strong": 0.0005,
-   "mean": 2.1,
    "heightDifference": 0
   },
   "375x667-ko-KR-start-access": {
@@ -925,15 +907,6 @@
    "mean": 1.67,
    "heightDifference": 0
   },
-  "440x956-en-US-shell-tabs": {
-   "measured": {
-    "strong": 0.00081,
-    "mean": 0.26
-   },
-   "strong": 0.0018,
-   "mean": 0.52,
-   "heightDifference": 0
-  },
   "440x956-en-US-start-access": {
    "measured": {
     "strong": 0.00286,
@@ -1202,15 +1175,6 @@
    },
    "strong": 0.0039,
    "mean": 1.37,
-   "heightDifference": 0
-  },
-  "440x956-ko-KR-shell-tabs": {
-   "measured": {
-    "strong": 0,
-    "mean": 0.005
-   },
-   "strong": 0.0005,
-   "mean": 0.21,
    "heightDifference": 0
   },
   "440x956-ko-KR-start-access": {

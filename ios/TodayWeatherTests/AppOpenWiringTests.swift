@@ -33,11 +33,26 @@ extension HostedShellTests {
         /// The banner as a fixture: it loads at once and makes no SDK request (CODEX-3267-21).
         @MainActor final class FixtureBanner: BannerAdapter {
             private(set) var creates = 0
-            func create(onLoaded: @escaping @MainActor () -> Void, onFailed: @escaping @MainActor () -> Void) {
+            private(set) var widths: [Int] = []
+            func create(width: Int, onLoaded: @escaping @MainActor () -> Void, onFailed: @escaping @MainActor () -> Void) {
                 creates += 1
+                widths.append(width)
                 onLoaded()
             }
             func destroy() {}
+        }
+
+        /// The shell as `RootView` draws it for a window: the window's banner from `Monetization`, read at each update.
+        struct WiredShell: View {
+            let monetization: Monetization
+            let window: UUID
+            let shell: ShellModel
+            let launch: AppLaunch
+
+            var body: some View {
+                ShellView(model: shell, content: { launch.tabContent($0) }, banner: monetization.shellBanner(for: window),
+                          page: launch.pageView)
+            }
         }
 
         /// A key press for `UIWindow.sendEvent` (UIKit makes no public input events; a press set that is empty reaches no
@@ -101,10 +116,13 @@ extension HostedShellTests {
                 launch.migrationFinished(state)
                 let shell = try #require(launch.shell)
                 let launch = self.launch
-                hosted = try HostedView(ShellView(model: shell, content: { launch.tabContent($0) }, page: launch.pageView),
+                let window = UUID()
+                // A fixed adaptive height: no Google SDK call (CODEX-3267-21).
+                monetization.bannerHeight = { _ in 56 }
+                hosted = try HostedView(WiredShell(monetization: monetization, window: window, shell: shell, launch: launch),
                                         size: CGSize(width: 393, height: 852))
                 presenter = ScenePresenter(token: "wiring-scene") { [weak host = hosted.host] in host }
-                monetization.bannerWindowAppeared(UUID())
+                monetization.bannerWindowAppeared(window)
                 monetization.uiStarted()
             }
 

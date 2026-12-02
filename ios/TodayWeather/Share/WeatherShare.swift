@@ -85,7 +85,14 @@ struct SystemSharePresenter: SharePresenting {
         // An app it switches to leaves while it shows; a cancel or an activity inside the app leaves nothing (E-2).
         let entries = Monetization.shared.appOpen.entries
         let handoff = entries.begin(.sheet)
-        sheet.completionWithItemsHandler = { _, _, _, _ in MainActor.assumeIsolated { entries.ended(handoff) } }
+        // BA-6 (#3261): the banner hides, and its strip goes, while the sheet shows.
+        Monetization.shared.coverBanner(true)
+        sheet.completionWithItemsHandler = { _, _, _, _ in
+            MainActor.assumeIsolated {
+                entries.ended(handoff)
+                Monetization.shared.coverBanner(false)
+            }
+        }
         top.present(sheet, animated: true)
     }
 

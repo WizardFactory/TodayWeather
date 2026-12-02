@@ -116,7 +116,8 @@ struct MatrixScreenshotTests {
         let f = try await PlacesScreenshotTests.fixture("list", language: language)
         let places = f.places
         let view = ShellFrame(model: f.shell, insets: display.insets, content: { places.content($0, live: false) })
-            .frame(width: display.width, height: display.webViewHeight)
+            // 80 pt taller: the floating menu (#3261), taller than the Cordova tab bar, stays below the compared region.
+            .frame(width: display.width, height: display.webViewHeight + 80)
             .environment(\.cssFallbackLanguage, "ko")
         let reference = try References.image(Self.file(display, language, "places-\(language)-list.png"))
         try report.compare("\(size)-\(language)-places-list", render(view, display, language: language).top(reference.height), reference)
@@ -220,22 +221,10 @@ struct MatrixScreenshotTests {
         let menuImage = menu.render { render(view, display, language: language) }
         let menuReference = try menu.reference(Self.file(display, language, "shell-\(language)-light-menu.png"))
         try report.measure(menu, menuName, menuImage, menuReference)
-        // X1: the tab bar and the header bar on Hourly (the header without the page's own buttons, as ShellScreenshotTests).
+        // X1: the header bar on Hourly (without the page's own buttons, as ShellScreenshotTests). The Cordova tab bar gave
+        // way to the rounded menu (#3261), which `BannerLayoutTests` lays out at every size instead.
         shell.select(.forecast)
         let colors = ShellColors.of(.light, tab: .forecast)
-        let catalog = Catalog(code: shell.locale.catalog)
-        var legacyColors = colors
-        legacyColors.tabSelected = colors.tabText
-        let tabsName = "\(size)-\(language)-shell-tabs"
-        var tabsMeasurement = ScreenshotMeasurement("matrix-\(tabsName)")
-        let tabs = tabsMeasurement.render { render(TabBar(selected: .forecast, colors: legacyColors, catalog: catalog, insets: insets, onTap: { _ in })
-            .frame(width: display.width), display, width: display.width, language: language) }
-        let tabsReference = try tabsMeasurement.reference(Self.file(display, language, "shell-\(language)-light-forecast-tabs.png"))
-        // The home indicator iOS drew over the WebView's bottom inset in some captures (system UI, not the page's).
-        let indicator = CGRect(x: display.width / 2 - 75, y: CGFloat(tabsReference.height) / display.scale - 14, width: 150, height: 12)
-        let masks = ShellScreenshotTests.legacySelection(.forecast, width: display.width) + (display.bottom > 0 ? [indicator] : [])
-        let maskedTabs = tabsMeasurement.prepare { tabs.copying(masks, from: tabsReference, scale: display.scale) }
-        try report.measure(tabsMeasurement, tabsName, maskedTabs, tabsReference)
         let headerName = "\(size)-\(language)-shell-header"
         var headerMeasurement = ScreenshotMeasurement("matrix-\(headerName)")
         let reference = try headerMeasurement.reference(Self.file(display, language, "shell-\(language)-light-forecast-header.png"))

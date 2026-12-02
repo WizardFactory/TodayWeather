@@ -170,9 +170,12 @@ final class FakeBanner: BannerAdapter {
     private(set) var pending: [(loaded: @MainActor () -> Void, failed: @MainActor () -> Void)] = []
     var creates = 0
     var destroys = 0
+    /// The widths of the requests, in order.
+    var widths: [Int] = []
 
-    func create(onLoaded: @escaping @MainActor () -> Void, onFailed: @escaping @MainActor () -> Void) {
+    func create(width: Int, onLoaded: @escaping @MainActor () -> Void, onFailed: @escaping @MainActor () -> Void) {
         creates += 1
+        widths.append(width)
         events.append("create")
         pending.append((onLoaded, onFailed))
     }

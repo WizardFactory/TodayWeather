@@ -105,7 +105,7 @@ Release CI is [iOS release verification](../../.github/workflows/ios-release.yml
 | Job | What it checks |
 | --- | --- |
 | PR checks on the commit | The PR job above, on the verified commit |
-| App-hosted suites on the simulator | `xcodebuild test` of the `TodayWeather` scheme without a selector, so new tests run too. Tests that need production access or a Cordova build (`AirLiveTests`, `ProductionNationTests`, `CordovaUpgradeTests`) skip without their variables, as they did before |
+| App-hosted suites on the simulator | `xcodebuild test` of the `TodayWeather` scheme without a selector, so new tests run too. Tests that need production access or a Cordova build (`AirLiveTests`, `ProductionNationTests`, `CordovaUpgradeTests`) skip without their variables, as they did before. Then the `bottom` mode of `ios/tools/places-ui/run-places-ui.sh` (XCUITest, local fixture server, ad hoc signing, no secret) on its own `tw_ci_places` simulator: Saved Places' last row lies above the rounded menu and a coordinate tap opens its place (#3261 BA-12); its logs and screenshots are uploaded as `places-ui-bottom-<run>-<attempt>` |
 | Verified commit | Fails unless both jobs passed, and names the commit |
 
 Start it and read it as for Android, from a branch or tag at the commit: `gh workflow run ios-release.yml --ref <branch or tag> -f ref=<full SHA>`. The nightly run is scheduled for 03:00 Asia/Seoul (18:00 UTC) and starts late in the same way: the five runs from 2026-11-25 to 2026-11-29 started 5.0 to 7.7 hours after that time, about 08:00 to 10:45 Asia/Seoul. It does nothing when no input of the iOS PR workflow and neither workflow changed since the last passed nightly run.

@@ -149,6 +149,33 @@ jobs:
           path: ${{ runner.temp }}/ios-full-tests.json
           if-no-files-found: ignore
           retention-days: 14
+      # #3261 BA-12 with a real touch: Saved Places' last row lies above the rounded menu and a coordinate tap on it opens
+      # its place (PlacesUITests, `bottom` mode of run-places-ui.sh). Local fixture server, ad hoc signing, no secret; the
+      # script refuses simulators not named tw*, so it gets its own one of the job's device and OS.
+      - name: Saved Places tap above the menu (UI test, local fixture server)
+        id: places-ui
+        working-directory: ios
+        run: |
+          os=$(printf '%s' "$SIMULATOR" | sed -n 's/.*OS=\([0-9.]*\).*/\1/p')
+          device=$(printf '%s' "$SIMULATOR" | sed -n 's/.*name=\([^,]*\).*/\1/p' | tr ' ' '-')
+          udid=$(xcrun simctl create tw_ci_places "com.apple.CoreSimulator.SimDeviceType.$device" \
+            "com.apple.CoreSimulator.SimRuntime.iOS-$(printf '%s' "$os" | tr . -)")
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+          sh tools/places-ui/run-places-ui.sh bottom "$RUNNER_TEMP/places-ui-bottom" "$udid"
+      - name: Remove the UI test's simulator
+        if: always() && steps.places-ui.outputs.udid != ''
+        env:
+          UDID: ${{ steps.places-ui.outputs.udid }}
+        run: |
+          xcrun simctl shutdown "$UDID" 2>/dev/null || true
+          xcrun simctl delete "$UDID"
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.places-ui.outcome != 'skipped'
+        with:
+          name: places-ui-bottom-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/places-ui-bottom
+          if-no-files-found: ignore
+          retention-days: 14
       # The screenshot tests write their renders and difference images to the test host's tmp/chart-compare; keep
       # them when a comparison fails, so a difference of the CI toolchain can be looked at.
       - name: Collect the screenshot comparisons

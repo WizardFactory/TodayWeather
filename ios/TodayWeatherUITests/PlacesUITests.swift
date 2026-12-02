@@ -9,6 +9,8 @@ import XCTest
 /// - `fixture` (#2960 AC3): a build whose server is the script's local fixture server (no Places key): 서울 from S01, 부산
 ///   from S02's town search; on Hourly a drag across the chart scrolls the chart and keeps the place, and a swipe on the
 ///   header block changes it.
+/// - `bottom` (#3261 BA-12): the same fixture build; Saved Places' last row lies above the rounded menu and a coordinate
+///   tap at its name opens that place.
 /// - `production` (#2960 AC2): a build with the private server URL and Places key: 부산 and London searched with the
 ///   Places SDK and added, the header swiped between them, London deleted. No alarm is set, so no deletion reaches the
 ///   push server.
@@ -141,6 +143,66 @@ final class PlacesUITests: XCTestCase {
         element("forecast-header").swipeLeft()
         XCTAssertTrue(waitForTitle({ $0 == "서울" }, 15), "the header's swipe: \(title)")
         shot("after-header-swipe")
+    }
+
+    // MARK: #3261 BA-12
+
+    /// BA-12 with a real touch (CODEX-3269-7): Saved Places' last row lies above the rounded menu, and a tap at its
+    /// name's centre (a coordinate, not an element's accessibility action) opens that place on Hourly. 서울 from S01,
+    /// 부산 from the town search; another place is selected before the tap, so only the row's own tap gesture can open the
+    /// last row's place. The build has no banner (no Firebase, so the in-app default `tw_app_banner_enabled` false).
+    func testTheLastSavedPlaceOpensFromATapAboveTheMenu() throws {
+        try XCTSkipUnless(mode == "bottom", "run by ios/tools/places-ui/run-places-ui.sh bottom")
+        continueAfterFailure = false
+        app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages", "(ko-KR)", "-AppleLocale", "ko_KR"]
+        app.launch()
+        closeNotice()
+        tap("start-shortcut-0")
+        XCTAssertTrue(waitForTitle { $0 == "서울" }, "Hourly for 서울: \(title)")
+        // The search field, focused once S02 has settled (the keyboard shows).
+        tap("shell-tab-search")
+        let input = element("places-input")
+        XCTAssertTrue(input.waitForExistence(timeout: 30))
+        Thread.sleep(forTimeInterval: 1.5)
+        for _ in 0..<3 where !app.keyboards.firstMatch.exists {
+            input.tap()
+            _ = app.keyboards.firstMatch.waitForExistence(timeout: 5)
+        }
+        input.typeText("부산")
+        tapResult("places-town-0")
+        XCTAssertTrue(waitForTitle { $0 == "부산광역시" }, "Hourly for 부산광역시: \(title)")
+        var selected = title
+        // The last row of the list, and the place it opens.
+        func lastRow() throws -> Int {
+            tap("shell-tab-search")
+            XCTAssertTrue(element("places-row-1").waitForExistence(timeout: 30), "the saved places")
+            return try XCTUnwrap((0..<10).last { element("places-row-\($0)").exists }, "a last row")
+        }
+        var last = try lastRow()
+        let target = element("places-name-\(last)").label.contains("부산") ? "부산광역시" : "서울"
+        if target == selected {
+            // Another place selected first, so only the row's tap can open the target.
+            tap("shell-tab-forecast")
+            element("forecast-header").swipeLeft()
+            XCTAssertTrue(waitForTitle({ $0 != target && !$0.isEmpty }, 15), "another place selected: \(title)")
+            selected = title
+            last = try lastRow()
+        }
+        let row = element("places-row-\(last)").frame
+        let name = element("places-name-\(last)")
+        // The top of the floating stack: the banner's strip when one is reserved, else the menu's surface (the tabs
+        // with the surface's 4 pt inset).
+        let strip = element("shell-banner-strip")
+        let top = strip.exists ? strip.frame.minY : element("shell-tab-search").frame.minY - 4
+        XCTAssertLessThanOrEqual(row.maxY, top + 0.5, "the last row \(row) lies above the banner and menu, from \(top)")
+        shot("bottom-places-last-row")
+        // A tap at the name's centre, by coordinate.
+        let center = CGVector(dx: name.frame.midX, dy: name.frame.midY)
+        app.coordinate(withNormalizedOffset: .zero).withOffset(center).tap()
+        XCTAssertTrue(waitForTitle({ $0 == target }, 15), "the last row's tap opens \(target) (was \(selected)): \(title)")
+        XCTAssertTrue(element("shell-tab-forecast").isSelected, "on Hourly")
+        shot("bottom-opened-from-row")
     }
 
     // MARK: #2960 AC2

@@ -92,6 +92,13 @@ struct ForecastDetailRead {
         return viewport.maxY >= min(44, height)
     }
 
+    /// `reachesDetail` for a laid-out block. The vertical scroll view's bounds come without its content insets: the
+    /// floating banner and menu (the page's bottom content margin, #3261) are not part of them, so a block behind the
+    /// stack is not visible to this check (CODEX-3269-18, `BannerLayoutTests.BA_10_aDetailBehindTheStackIsNotRead`).
+    static func reachesDetail(_ geometry: GeometryProxy) -> Bool {
+        reachesDetail(height: geometry.size.height, viewport: geometry.bounds(of: .scrollView(axis: .vertical)))
+    }
+
     mutating func observeDetail(_ reached: Bool) -> Bool {
         reachedDetails = reached
         return take()
@@ -144,8 +151,7 @@ struct WeatherPageView: View {
                 WeatherBlockView(block: block, content: content, theme: theme, actions: actions)
                     .onGeometryChange(for: Bool?.self) { geometry in
                         guard block == firstDetail else { return nil }
-                        return ForecastDetailRead.reachesDetail(height: geometry.size.height,
-                            viewport: geometry.bounds(of: .scrollView(axis: .vertical)))
+                        return ForecastDetailRead.reachesDetail(geometry)
                     } action: { reached in
                         if let reached, reading.observeDetail(reached) { chartRead(tab) }
                     }
@@ -766,9 +772,25 @@ struct AirRows: View {
                 .contentShape(Rectangle())
                 .onTapGesture { if let action = row.action { perform(action) } }
                 .accessibilityAddTraits(row.action == nil ? [] : .isButton)
+                // The tap's own action for VoiceOver, on rows with one only (#3261, CODEX-3269-10).
+                .modifier(RowAction(action: row.action, perform: perform))
             }
         }
         .frame(maxWidth: .infinity)
+    }
+}
+
+/// A row's page action as its VoiceOver default action, the closure its tap runs; a row without one gets none.
+private struct RowAction: ViewModifier {
+    let action: PageAction?
+    let perform: (PageAction) -> Void
+
+    func body(content: Content) -> some View {
+        if let action {
+            content.accessibilityAction { perform(action) }
+        } else {
+            content
+        }
     }
 }
 
@@ -839,7 +861,7 @@ private struct DayCells: View {
                 }
             }
             if scrolls {
-                ScrollView(.horizontal, showsIndicators: false) { row }
+                ScrollView(.horizontal, showsIndicators: false) { row }.withoutShellBottomInset()
             } else {
                 row
             }
@@ -906,6 +928,8 @@ private struct AttributionView: View {
         .contentShape(Rectangle())
         .onTapGesture(perform: open)
         .accessibilityAddTraits(.isLink)
+        // The tap's own action for VoiceOver (#3261: a link that could not be activated).
+        .accessibilityAction { open() }
         .accessibilityIdentifier("forecast-attribution")
     }
 }

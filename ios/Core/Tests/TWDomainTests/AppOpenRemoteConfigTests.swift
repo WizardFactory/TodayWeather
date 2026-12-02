@@ -190,6 +190,7 @@ struct AppOpenRemoteConfigTests {
 
     @Test("PR-4: the banner hides while App Open shows and stays hidden until the next interaction") func pr4() {
         let run = BannerPolicyTests.Ads()
+        run.reserve()
         run.ads.onAdapterReady()
         run.banner.load()
         #expect(run.ads.shown)
@@ -208,11 +209,13 @@ struct AppOpenRemoteConfigTests {
 
     @Test("PR-4: a hold before the banner loads keeps it hidden after the load") func pr4BeforeLoad() {
         let run = BannerPolicyTests.Ads()
+        run.reserve()
         run.ads.holdForFullScreen()
         run.ads.onAdapterReady()
         run.banner.load()
-        #expect(!run.ads.shown)
+        #expect(!run.ads.shown && run.banner.creates == 0, "#3261: no request while held")
         run.ads.releaseFullScreenHold()
+        run.banner.load()
         #expect(run.ads.shown)
     }
 

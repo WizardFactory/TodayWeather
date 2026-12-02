@@ -7,8 +7,8 @@ import UIKit
 /// The shell keeps everything visible (IN-07, #2956): in iPad windows of every orientation and Split View or Stage
 /// Manager size, on a small iPhone and in landscape, at the default text size and at `xxxLarge` (Dynamic Type), in the
 /// six catalogs' longest labels. Checked on the views' accessibility elements as laid out in a window: every tab item
-/// and menu row inside the window's width, the tab bar inside its height, tab items side by side, and each tab label
-/// needing no more than the two lines it may take, in a button tall enough for it.
+/// and menu row inside the window's width, the rounded tab menu inside its height (#3261), tabs side by side and at
+/// least 48 × 48 pt, and each tab label in a button tall enough for all its lines (the menu grows, BA-8).
 extension HostedShellTests {
 @MainActor
 struct ShellFitTests {
@@ -109,22 +109,22 @@ struct ShellFitTests {
         let labelType = dynamicType.isAccessibilitySize ? dynamicType : min(dynamicType, .large)
         let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(labelType))
         let font = UIFont.systemFont(ofSize: UIFontMetrics(forTextStyle: .caption2)
-            .scaledValue(for: ShellMetrics.tabLabel, compatibleWith: traits))
+            .scaledValue(for: ShellMetrics.menuLabel, compatibleWith: traits))
         var previous: CGRect?
         for tab in ShellTab.allCases {
             let element = try #require(hosted.element("shell-tab-\(tab.rawValue)"), "\(where_) tab \(tab)")
             let frame = element.accessibilityFrame
             #expect(frame.minX >= -0.5 && frame.maxX <= size.width + 0.5, "\(where_) tab \(tab) \(frame) in \(size)")
             #expect(frame.minY >= 0 && frame.maxY <= size.height + 0.5, "\(where_) tab \(tab) \(frame) in \(size)")
+            #expect(frame.width >= ShellMetrics.menuTarget - 0.5 && frame.height >= ShellMetrics.menuTarget - 0.5,
+                    "\(where_) tab \(tab) target \(frame.size)")
             if let previous { #expect(frame.minX >= previous.maxX - 0.5, "\(where_) tab \(tab) overlaps") }
             previous = frame
-            // The label at the item's width (2 pt padding at each side): at most two lines, and room for them.
+            // The label at the tab's width (4 pt padding at each side) on as many lines as it needs, with room for them.
             let text = catalog(tab.textKey) as NSString
-            let needed = text.boundingRect(with: CGSize(width: frame.width - 4, height: .greatestFiniteMagnitude),
+            let needed = text.boundingRect(with: CGSize(width: frame.width - 8, height: .greatestFiniteMagnitude),
                                            options: [.usesLineFragmentOrigin], attributes: [.font: font], context: nil)
-            let lines = Int((needed.height / font.lineHeight).rounded())
-            #expect(lines <= 2, "\(where_) tab \(tab) label '\(text)' needs \(lines) lines")
-            #expect(frame.height + 0.5 >= ShellMetrics.tabGlyphLine + needed.height, "\(where_) tab \(tab) \(frame.height) < \(needed.height)")
+            #expect(frame.height + 0.5 >= ShellMetrics.menuGlyph + needed.height, "\(where_) tab \(tab) \(frame.height) < \(needed.height)")
         }
     }
 }
