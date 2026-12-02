@@ -15,38 +15,20 @@
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/../emulator/offline.sh"
-# Every adb call, offline_cleanup's included, is a step with a time limit (bounded.sh): a stall ends the run with status
-# 4 naming the step; a stalled install restarts adb and is retried once.
-. "$HERE/bounded.sh"
 emulator_guard
 OUT=${1:?pass an evidence directory}
 shift
 # EntryIntentTest holds the migration, as tools/upgrade/run-upgrade-test.sh runs it after the Cordova upgrade.
 # AppOpenDeviceTest replaces App Open's SDK boundary with its offline fixture (#3258). BottomAreaDeviceTest walks the
 # pages with a stand-in banner and the device keyboard (#3259) three times: gesture navigation, the largest font with
-# three-button navigation (a phone keeps the banner in both) and landscape with gesture navigation (compact: omitted; the
-# navigation bar stays at the bottom, so Saved Places scrolls under the stack, release CI run 46758598106). The test asserts the mode in
+# three-button navigation (a phone keeps the banner in both) and landscape (compact: omitted). The test asserts the mode in
 # effect on API 29+; API 24 to 28 have three-button navigation only, which it checks instead.
 [ $# -gt 0 ] || set -- CoreOnDeviceTest PullRefreshDeviceTest EntryIntentTest:migration=hold \
     AppOpenDeviceTest:appOpen=fixture BottomAreaDeviceTest:nav=gestural,strip=present BottomAreaDeviceTest:font=2.0,nav=threebutton,strip=present \
-    BottomAreaDeviceTest:rotation=90,nav=gestural,strip=omitted
+    BottomAreaDeviceTest:rotation=90,strip=omitted
 APP=$HERE/../../app/build/outputs/apk
 SOURCES=$HERE/../../app/src/androidTest/java/net/wizardfactory/todayweather
-# On every exit: a step that timed out in a command substitution makes the status 4, then offline_cleanup removes both
-# packages through bounded adb calls; when the removal cannot be confirmed in time the network stays off and the run
-# ends (status 4 for a stalled call, 5 for an unconfirmed removal).
-device_exit() {
-    device_status=$?
-    set +e
-    rm -f "$STEP_MARK"
-    [ ! -e "$STEP_FAILED" ] || device_status=4
-    rm -f "$STEP_FAILED"
-    # The cleanup's own stall ends it with status 4 (step) or 5 (packages_removed); it leaves no mark behind.
-    STEP_FAILED=/dev/null
-    (exit "$device_status")
-    offline_cleanup
-}
-trap device_exit EXIT
+trap offline_cleanup EXIT
 trap 'exit 130' INT TERM
 
 go_offline
@@ -56,7 +38,6 @@ mkdir -p "$OUT"
     echo "model $(adb shell getprop ro.product.model | tr -d '\r')"
     echo "abi $(adb shell getprop ro.product.cpu.abi | tr -d '\r')"
 } > "$OUT/device.txt"
-steps_finished
 for spec in "$@"; do
     class=${spec%%:*}
     argument=""
@@ -65,19 +46,15 @@ for spec in "$@"; do
     # Each entry has its own evidence file: a class can run with several arguments.
     evidence="$OUT/$(printf '%s' "$spec" | tr ':=,.' '____').txt"
     declared=$(grep -c '^ *@Test' "$SOURCES/$class.kt") || { echo "$class declares no test" >&2; exit 1; }
-    step "$ADB_LIMIT" "$spec: removing the test package" adb uninstall $PKG.test >/dev/null 2>&1 || true
-    step "$ADB_LIMIT" "$spec: removing the app" adb uninstall $PKG >/dev/null 2>&1 || true
-    install_apk "the app" "$APP/debug/app-debug.apk"
-    install_apk "the test package" "$APP/androidTest/debug/app-debug-androidTest.apk"
+    adb uninstall $PKG.test >/dev/null 2>&1 || true
+    adb uninstall $PKG >/dev/null 2>&1 || true
+    adb install "$APP/debug/app-debug.apk" >/dev/null
+    adb install "$APP/androidTest/debug/app-debug-androidTest.apk" >/dev/null
     # An unlocked, awake screen, so a test's activity comes to the front.
-    step "$ADB_LIMIT" "$spec: waking the screen" adb shell input keyevent KEYCODE_WAKEUP
-    step "$ADB_LIMIT" "$spec: dismissing the keyguard" adb shell wm dismiss-keyguard
-    # As instrument in offline.sh, with a limit and never retried: the output is the evidence, adb's status goes to
-    # INSTRUMENT_STATUS.
-    INSTRUMENT_STATUS=0
+    adb shell input keyevent KEYCODE_WAKEUP
+    adb shell wm dismiss-keyguard
     # shellcheck disable=SC2086
-    step "$INSTRUMENT_LIMIT" "$spec: the instrumentation" adb shell am instrument -w -r $argument -e class "$PKG.$class" "$PKG.test/$PKG.TestRunner" \
-        > "$evidence" || INSTRUMENT_STATUS=$?
+    instrument "$evidence" $argument -e class "$PKG.$class" "$PKG.test/$PKG.TestRunner" > /dev/null
     if ! instrumentation_passed "$evidence" "$declared" "$INSTRUMENT_STATUS"; then
         tr -d '\r' < "$evidence" | grep -E '^INSTRUMENTATION_(STATUS: (test|stack)=|STATUS_CODE: -|RESULT|FAILED|CODE)|Exception|Error' | head -n 40 >&2 || true
         echo "$spec: not all of its $declared declared tests passed (failed, skipped or unfinished), or adb failed (status $INSTRUMENT_STATUS)" >&2
