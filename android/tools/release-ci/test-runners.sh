@@ -27,4 +27,5 @@ for suite in device-tests parity shell-fit window-fit; do
     check "$suite" passed 7 1
     check "$suite" skipped 0 1
 done
+python3 "$HERE/test/adb-deadlines.py" || failed=1
 exit $failed
