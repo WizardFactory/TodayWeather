@@ -100,6 +100,7 @@ import net.wizardfactory.todayweather.ui.shell.LineText
 import net.wizardfactory.todayweather.ui.shell.OutlinedText
 import net.wizardfactory.todayweather.ui.shell.HeaderParagraph
 import net.wizardfactory.todayweather.ui.shell.StackSpacer
+import net.wizardfactory.todayweather.ui.shell.stackBringIntoView
 import net.wizardfactory.todayweather.ui.shell.outlineOffsets
 import net.wizardfactory.todayweather.ui.shell.referenceLine
 import net.wizardfactory.todayweather.ui.shell.line
@@ -156,7 +157,7 @@ fun WeatherPage(
     val daily = content.type == ForecastType.MID
     val colors = ForecastColors.of(theme, daily)
     val page = content.page
-    Column(modifier.fillMaxSize().background(colors.page).verticalScroll(scrollState).testTag(ForecastTags.PAGE)) {
+    Column(modifier.fillMaxSize().background(colors.page).verticalScroll(scrollState).stackBringIntoView().testTag(ForecastTags.PAGE)) {
         // `.card:first-child`: the header block, its 5 dp margin, the chart and 10 dp of padding.
         Column(Modifier.fillMaxWidth().cardShadow().background(colors.card)) {
             HeaderBlock(page, content.metrics, theme, colors, photo, photoGradient, onPrevious, onNext, onAction)

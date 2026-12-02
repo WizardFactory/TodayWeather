@@ -275,6 +275,41 @@ class ShellBottomAreaTest {
         assertFalse(exists(ShellTags.BANNER_STRIP))
     }
 
+    /**
+     * CODEX-3271-5 (round 2): across narrow window widths the banner's edges are the menu's to the pixel and every tab is at
+     * least 48 dp, at mdpi (where a 7.5 dp margin is half a pixel) and at xhdpi.
+     */
+    private fun narrowSweep() {
+        val banner = TestBanner()
+        var width by mutableStateOf<Dp?>(218.dp)
+        show(banner, width = { width })
+        val density = rule.density.density
+        fun px(v: Dp) = Math.round(v.value * density)
+        val problems = mutableListOf<String>()
+        for (w in 218..230) {
+            width = w.dp
+            rule.waitForIdle()
+            quiet()
+            val menu = bounds(ShellTags.TAB_MENU)
+            val ad = bounds(ShellTags.BANNER)
+            if (px(menu.left) != px(ad.left) || px(menu.right) != px(ad.right)) {
+                problems += "$w dp: menu ${px(menu.left)}..${px(menu.right)} px, banner ${px(ad.left)}..${px(ad.right)} px"
+            }
+            for (tab in Tab.entries) {
+                val box = bounds(ShellTags.tab(tab))
+                if (px(box.right) - px(box.left) < Math.round(48 * density)) problems += "$w dp: $tab is ${px(box.right) - px(box.left)} px"
+            }
+        }
+        assertEquals(emptyList<String>(), problems)
+    }
+
+    @Test
+    @Config(qualifiers = "w384dp-h832dp-mdpi")
+    fun BA_2_narrowWindowsAtMdpiMatchTheBannerToTheMenuToThePixel() = narrowSweep()
+
+    @Test
+    fun BA_2_narrowWindowsAtXhdpiMatchTheBannerToTheMenuToThePixel() = narrowSweep()
+
     /** CODEX-3271-5: a 220 dp window narrows the margins to 7 dp; the banner has exactly the menu's 206 dp width. */
     @Test
     fun BA_2_aNarrowWindowGivesTheBannerTheMenusWidth() {

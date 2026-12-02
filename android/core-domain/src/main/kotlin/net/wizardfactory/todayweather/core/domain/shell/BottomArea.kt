@@ -1,6 +1,8 @@
 package net.wizardfactory.todayweather.core.domain.shell
 
+import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.roundToInt
 import kotlin.math.max
 import kotlin.math.min
 
@@ -50,7 +52,7 @@ object BottomArea {
 
     /**
      * The margin at each side of the menu and the banner: [MARGIN_DP], less in a window too narrow for [MENU_LEAST_DP]
-     * with it (CODEX-3271-5), never below 0.
+     * with it (CODEX-3271-5), never below 0. In dp, for the model; the layout uses [menuPixels].
      */
     fun menuMarginDp(window: WindowSize): Float =
         ((window.widthDp - window.sideInsetsDp - MENU_LEAST_DP) / 2).coerceIn(0f, MARGIN_DP)
@@ -59,11 +61,36 @@ object BottomArea {
     fun menuWidthDp(window: WindowSize): Float =
         max(0f, min(MENU_MAX_WIDTH_DP, window.widthDp - window.sideInsetsDp - 2 * menuMarginDp(window)))
 
+    /** The menu's and the banner's box in the pixels of the space beside the side insets: left edge and width. */
+    data class MenuPixels(val leftPx: Int, val widthPx: Int)
+
+    /**
+     * The one pixel computation of the menu's and the banner's box (CODEX-3271-5, round 2), in [availablePx] (the window
+     * without its side insets) at [density]: the [MARGIN_DP] margins rounded to whole pixels while the menu keeps at least
+     * [MENU_LEAST_DP] rounded up (so each of the four tabs keeps 48 dp), at most [MENU_MAX_WIDTH_DP]; in a narrower window
+     * the menu takes [MENU_LEAST_DP] and the margins share the rest, the odd pixel going to the right one. The menu and the
+     * banner are laid out in this box, so their edges are the same pixels.
+     */
+    fun menuPixels(availablePx: Int, density: Float): MenuPixels {
+        val least = ceil(MENU_LEAST_DP * density - EPSILON).toInt()
+        val margin = (MARGIN_DP * density).roundToInt()
+        val cap = (MENU_MAX_WIDTH_DP * density).roundToInt()
+        val width = if (availablePx - 2 * margin >= least) min(cap, availablePx - 2 * margin) else min(availablePx, least)
+        val box = max(0, width)
+        return MenuPixels((availablePx - box) / 2, box)
+    }
+
     /**
      * The strip's inner width, which the banner is requested at and its adaptive height and BA-7 use: the menu's width
-     * ([menuWidthDp], the one computation for both), whole dp rounded down.
+     * ([menuPixels], the one computation for both) at [density], whole dp rounded down.
      */
-    fun stripWidthDp(window: WindowSize): Int = floor(menuWidthDp(window)).toInt()
+    fun stripWidthDp(window: WindowSize, density: Float = 1f): Int {
+        val available = floor((window.widthDp - window.sideInsetsDp) * density + EPSILON).toInt()
+        return floor(menuPixels(available, density).widthPx / density + EPSILON).toInt()
+    }
+
+    /** Float error tolerated when pixels are turned back into dp. */
+    private const val EPSILON = 0.001f
 
     /** What a reserved strip adds to the stack above the menu block: the rest of the gap (none) and the banner. */
     fun stripDp(bannerHeightDp: Int): Float = GAP_DP - MENU_PADDING_DP + bannerHeightDp
@@ -90,8 +117,8 @@ object BottomArea {
      * The strips of a [window] whose menu block measured [menuBlockDp] (0: not measured yet), with the adaptive banner's
      * height for a width ([bannerHeightDp]), while the banner is [wanted] and while something [hidden] it (BA-6).
      */
-    fun plan(window: WindowSize, menuBlockDp: Float, bannerHeightDp: (Int) -> Int, wanted: Boolean, hidden: Boolean): StripPlan {
-        val width = stripWidthDp(window)
+    fun plan(window: WindowSize, menuBlockDp: Float, bannerHeightDp: (Int) -> Int, wanted: Boolean, hidden: Boolean, density: Float = 1f): StripPlan {
+        val width = stripWidthDp(window, density)
         if (width <= 0 || menuBlockDp <= 0f) return StripPlan(null, null)
         val height = bannerHeightDp(width)
         val slot = Strip(width, height).takeIf { height > 0 && fits(window, menuBlockDp, height) }

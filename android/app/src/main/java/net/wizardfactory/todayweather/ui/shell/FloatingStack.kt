@@ -44,6 +44,15 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.toSize
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.requireDensity
+import androidx.compose.ui.node.requireLayoutCoordinates
+import androidx.compose.ui.relocation.BringIntoViewModifierNode
+import androidx.compose.ui.relocation.bringIntoView
 import androidx.compose.ui.unit.dp
 
 /**
@@ -62,6 +71,39 @@ val LocalStackPadding = compositionLocalOf { 0.dp }
 fun StackSpacer() {
     val height = LocalStackPadding.current
     if (height > 0.dp) Spacer(Modifier.fillMaxWidth().height(height).testTag(ShellTags.STACK_PADDING))
+}
+
+/**
+ * The page's vertical scroll treats the area under the floating stack as hidden when it brings an item into view
+ * (CODEX-3271-10): keyboard focus (Tab, arrows), an accessibility service's request or a text field's caret scroll the
+ * item above the stack, not merely inside the scroll container. Put it right after the page's `verticalScroll`, on its
+ * content: each request from below is extended downward by the stack's padding ([LocalStackPadding]) before the scroll
+ * container sees it. Horizontal scrollers inside the page handle their requests first and are not affected.
+ */
+@Composable
+fun Modifier.stackBringIntoView(): Modifier {
+    val padding = LocalStackPadding.current
+    return this then StackBringIntoViewElement(padding)
+}
+
+private data class StackBringIntoViewElement(val padding: Dp) : ModifierNodeElement<StackBringIntoViewNode>() {
+    override fun create() = StackBringIntoViewNode(padding)
+    override fun update(node: StackBringIntoViewNode) {
+        node.padding = padding
+    }
+}
+
+private class StackBringIntoViewNode(var padding: Dp) : Modifier.Node(), BringIntoViewModifierNode {
+    override suspend fun bringIntoView(childCoordinates: LayoutCoordinates, boundsProvider: () -> Rect?) {
+        val own = requireLayoutCoordinates()
+        val extra = with(requireDensity()) { padding.toPx() }
+        bringIntoView {
+            if (!childCoordinates.isAttached || !own.isAttached) return@bringIntoView null
+            val child = boundsProvider() ?: Rect(Offset.Zero, childCoordinates.size.toSize())
+            val inOwn = own.localBoundingBoxOf(childCoordinates, clipBounds = false).topLeft
+            child.translate(inOwn).let { it.copy(bottom = it.bottom + extra) }
+        }
+    }
 }
 
 /**

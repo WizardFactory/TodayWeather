@@ -65,6 +65,29 @@ class BottomAreaTest {
         assertEquals(600, BottomArea.stripWidthDp(narrow.copy(widthDp = 633f)))
     }
 
+    /**
+     * CODEX-3271-5 (round 2): one pixel box for the menu and the banner. 221 dp at mdpi: a 206 px menu, the odd pixel in
+     * the right margin (7 and 8 px). Across widths and densities the box keeps the least menu (four 48 dp tabs) where it
+     * fits, stays inside the window and is centered to the pixel.
+     */
+    @Test
+    fun BA_2_theMenusPixelBoxIsSharedAndKeepsFour48DpTabs() {
+        assertEquals(BottomArea.MenuPixels(7, 206), BottomArea.menuPixels(221, 1f))
+        assertEquals(BottomArea.MenuPixels(15, 412), BottomArea.menuPixels(442, 2f))
+        assertEquals(BottomArea.MenuPixels(424, 1200), BottomArea.menuPixels(2048, 2f), "the 600 dp cap at xhdpi, centered")
+        assertEquals(206, BottomArea.stripWidthDp(WindowSize(221f, 800f, 24f, 48f, 0f), 1f))
+        val problems = mutableListOf<String>()
+        for (density in listOf(1f, 1.5f, 2f, 2.625f, 2.75f, 3f, 3.5f)) for (available in 150..2400) {
+            val box = BottomArea.menuPixels(available, density)
+            val least = kotlin.math.ceil(BottomArea.MENU_LEAST_DP * density - 0.001f).toInt()
+            val right = available - box.leftPx - box.widthPx
+            if (box.widthPx < minOf(available, least)) problems += "$density $available: ${box.widthPx} px under the least $least"
+            if (box.leftPx < 0 || right < 0 || right - box.leftPx !in 0..1) problems += "$density $available: margins ${box.leftPx} and $right"
+            if (box.widthPx > (BottomArea.MENU_MAX_WIDTH_DP * density).toInt() + 1) problems += "$density $available: over the cap"
+        }
+        assertEquals(emptyList(), problems.take(10))
+    }
+
     @Test
     fun BA_2_theGuardRunsFromTheBannersTopToTheMenusSurface() {
         assertEquals(51f + 8f, BottomArea.guardDp(51))

@@ -563,8 +563,9 @@ fun AppContent(
     val shareTab by rememberUpdatedState(navigation.selected)
     val sharePollutant by rememberUpdatedState(airShown ?: airCode)
     // The system's share sheet covers the app from the tap until the app is resumed again (BA-6, CODEX-3271-4); then the
-    // other cover conditions decide on their own.
-    val shareSheet = remember { mutableStateOf(false) }
+    // other cover conditions decide on their own. Saved with the screens' state: an activity recreated under the sheet keeps
+    // it (it is never resumed in between), and only an actual return (ON_RESUME) ends it.
+    val shareSheet = rememberSaveable { mutableStateOf(false) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) shareSheet.value = false }

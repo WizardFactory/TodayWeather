@@ -95,12 +95,12 @@
     "android/app/src/androidTest/java/net/wizardfactory/todayweather/TestRunner.kt": "43e81574d960a0fccd96e97d23506a508b668909e70db58675c93873416e38cf",
     "android/app/src/androidTest/java/net/wizardfactory/todayweather/ScreenFitWalk.kt": "d042197900e5c2b77305a550682625d8e7b250ddc8cf8784d5426dfa1d7fa2f1",
     "android/tools/emulator/run-ads-check.sh": "dd944b727f7d4b76f1b99e78232f4bf899f2b0b3ec4c2d52313e51d552cd9d87",
-    "android/app/src/main/java/net/wizardfactory/todayweather/MainActivity.kt": "ebf5b21c139d2c365ec6abf9d279c682e75fa91ad9bbb2a67ab651a403511c1e",
+    "android/app/src/main/java/net/wizardfactory/todayweather/MainActivity.kt": "255eac74ae51713426d3d126e5501335b4245f615f889278aa8644c77fc552e6",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/TwAds.kt": "fafbd42c3e80296bfbff498835a9bacc926074ef6ac4cb9682561a92cb147741",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AdMobBanner.kt": "197d0df2728a3b5cb9206435f85d6b70ec8c09f157a02b2951d0b351e03025b4",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenAds.kt": "9c8194af471da6c9ae3a93a64dfa10c6b713da53647770d46e1c04e3cab8806a",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenService.kt": "e05c143761026cc1a39f74fa99d3df8b4a0e2dc1cf5b06042e0e67b45ef61868",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt": "d09cab6ee1cab04626a0f2946f350636def0e45959ffd04d168bbf7f83c4f793",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt": "743da766713b7ae007cabc12324f7a9e8c9064a1f508b096d11225bc6e1d0007",
     "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt": "b9792ead984fec75552f438e32b9c8cf9ec69313265f637423bdc9e8601acd9b",
     "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BannerDecision.kt": "0f4c52c67badbf96f5b4a5890cad1cf0729b70719f07361499c70f0b47dcd6bc",
     "android/app/build.gradle.kts": "7ae65d881d0b92c9a93498e427e9bcab10f13b4f9b69e3a947803a7973e406ae"
@@ -141,6 +141,17 @@
         "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BannerDecision.kt"
       ],
       "scope": "After the capture, review round 1 moved the strip's touch guard behind the ad, made the banner request wait for the laid-out strip, matched loads by width and height, narrowed the margins in windows under 238 dp, hid the banner under the share sheet and kept the dark navigation style across configuration changes. None of these changes what these light-theme phone captures show; the hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "review-round-2",
+      "issue": 3270,
+      "review": "CODEX-3271-4, -5, -10",
+      "date": "2026-12-02 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/MainActivity.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt"
+      ],
+      "scope": "After the capture, review round 2 kept the share-sheet cover across state restoration, gave the menu and the banner one pixel box (narrow windows) and made focus scroll items above the stack. None of these changes what these light-theme phone captures show; the hashes are renewed, the capture was not rerun."
     }
   ]
 }

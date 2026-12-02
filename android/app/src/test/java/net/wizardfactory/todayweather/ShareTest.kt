@@ -79,11 +79,12 @@ class ShareTest {
     private lateinit var repository: WeatherRepository
     private lateinit var memory: Memory
 
-    private fun show(places: List<Place>, banner: net.wizardfactory.todayweather.ui.shell.TestBanner? = null) {
+    private fun show(places: List<Place>, banner: net.wizardfactory.todayweather.ui.shell.TestBanner? = null,
+                     restorer: androidx.compose.ui.test.junit4.StateRestorationTester? = null, lifecycle: androidx.lifecycle.LifecycleOwner? = null) {
         memory = Memory(AppState(places = places, placeIndex = 0, units = UnitSettings.defaults("KR")))
         repository = WeatherRepository("https://server.test.invalid", null, HttpGet { _, _ -> seoulBody }, io = Dispatchers.Unconfined, compute = Dispatchers.Unconfined)
         val session = WeatherSession(repository, scope, memory, { listOf("ko-KR") }, { null })
-        rule.setContent {
+        render = {
             val state by memory.flow.collectAsState()
             val entries by repository.weather.collectAsState()
             val loading by repository.loading.collectAsState()
@@ -91,13 +92,57 @@ class ShareTest {
             val context = LocalContext.current
             val share = WeatherShare(context, memory::current, { repository.weather.value }, session::openStartPopup)
             val host = WeatherTabHost(forecastTexts(context), PhotoLoader(context), { repository.cached(it) }, session::previous, session::next, {})
-            AppContent(state, entries, loading, retry, session, host, "test", onExit = {}, share = share::share, banner = banner?.host())
+            val app = @androidx.compose.runtime.Composable {
+                AppContent(state, entries, loading, retry, session, host, "test", onExit = {}, share = share::share, banner = banner?.host())
+            }
+            // A test lifecycle for the app's screens, so the window stays shown while the app is not resumed.
+            if (lifecycle == null) app() else androidx.compose.runtime.CompositionLocalProvider(androidx.lifecycle.compose.LocalLifecycleOwner provides lifecycle, content = app)
         }
+        if (restorer != null) restorer.setContent(render) else rule.setContent(render)
         session.reload(WeatherSession.Sender.INIT)
         rule.waitForIdle()
     }
 
+    /** What [show] set, for a recreated activity. */
+    private lateinit var render: @androidx.compose.runtime.Composable () -> Unit
+
     private fun shared(): Intent? = shadowOf(rule.activity).nextStartedActivity
+
+    /**
+     * CODEX-3271-4 (round 2): the activity's state is restored (recreated) while the share sheet still covers it, never
+     * resumed in between: the banner stays hidden and its strip released; the actual return (ON_RESUME) brings it back.
+     */
+    @Test
+    fun theShareSheetStillCoversTheBannerAfterTheStateIsRestored() {
+        val banner = net.wizardfactory.todayweather.ui.shell.TestBanner()
+        val restorer = androidx.compose.ui.test.junit4.StateRestorationTester(rule)
+        // The screens' lifecycle, which the test moves as the system would under the sheet (Robolectric hides a paused
+        // activity's window from the test, so the activity itself stays resumed).
+        val owner = object : androidx.lifecycle.LifecycleOwner {
+            val registry = androidx.lifecycle.LifecycleRegistry(this)
+            override val lifecycle: androidx.lifecycle.Lifecycle get() = registry
+        }
+        rule.runOnUiThread { owner.registry.currentState = androidx.lifecycle.Lifecycle.State.RESUMED }
+        show(listOf(seoul), banner, restorer, owner)
+        quiet()
+        assertTrue(bannerShows(), "the banner shows before the share")
+        rule.onNodeWithTag(WeatherTabTags.SHARE).performClick()
+        rule.waitForIdle()
+        quiet()
+        assertNull(banner.reservedStrip, "the strip is released under the sheet")
+        rule.runOnUiThread { owner.registry.currentState = androidx.lifecycle.Lifecycle.State.STARTED }
+        // The composition's state is saved and restored (as a recreated activity's), the lifecycle staying at STARTED.
+        restorer.emulateSavedInstanceStateRestore()
+        rule.waitForIdle()
+        quiet()
+        assertTrue(!bannerShows(), "the restored screens keep the banner hidden")
+        assertTrue(banner.covered, "TwAds hears it as covered")
+        assertNull(banner.reservedStrip, "and the strip stays released")
+        rule.runOnUiThread { owner.registry.currentState = androidx.lifecycle.Lifecycle.State.RESUMED }
+        rule.waitForIdle()
+        quiet()
+        assertTrue(bannerShows(), "the actual return (ON_RESUME) brings the banner back")
+    }
 
     private fun quiet() {
         rule.mainClock.advanceTimeBy(net.wizardfactory.todayweather.ui.shell.StripReservation.QUIET_MS + 50)

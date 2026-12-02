@@ -287,7 +287,7 @@ fun TodayWeatherShell(
         val tab = content(selected)
         // BA-6: what hides the banner; the user's action (a tap, the keyboard's field) comes first, so the strip goes at its lift.
         val hidden = imeVisible || navigation.menuOpen || exitAsked || covers.any || tab.hidesBanner
-        val stripWidth = BottomArea.stripWidthDp(window)
+        val stripWidth = BottomArea.stripWidthDp(window, density.density)
         // The Ads SDK sizes the anchored adaptive banner from the width and the window's or display's height: a new height
         // at the same width asks again (CODEX-3271-3).
         val configuration = LocalConfiguration.current
@@ -296,7 +296,7 @@ fun TodayWeatherShell(
         }
         val menuBlock = menuBlockPx.dp()
         val plan = if (banner == null) StripPlan(null, null)
-        else BottomArea.plan(window, menuBlock, { bannerHeight }, wanted = banner.wanted, hidden = hidden)
+        else BottomArea.plan(window, menuBlock, { bannerHeight }, wanted = banner.wanted, hidden = hidden, density = density.density)
         // Nothing is planned before the window and the menu are measured: a restored strip stays until then.
         val measured = windowPx != IntSize.Zero && menuBlockPx > 0
         SideEffect {
@@ -395,7 +395,7 @@ private fun BannerStripBox(strip: Strip, banner: ShellBanner?, report: StripRepo
             }
         }, contentAlignment = Alignment.TopCenter) {
         Box(Modifier.matchParentSize().swallowTouches())
-        Box(Modifier.size(strip.widthDp.dp, strip.heightDp.dp)) {
+        Box(Modifier.menuBox().height(strip.heightDp.dp)) {
             if (banner?.shown == true) Box(Modifier.fillMaxSize().testTag(ShellTags.BANNER)) { banner.content() }
         }
     }
@@ -559,11 +559,17 @@ private fun MenuBlock(selected: Tab, colors: ShellColors, backdrop: Backdrop?, m
  * [BottomArea.MARGIN_DP] at each side, less where the window cannot fit the menu's four targets with them; centered.
  * The one computation the banner's width uses too ([BottomArea.menuMarginDp], CODEX-3271-5).
  */
-private fun Modifier.menuMargins() = layout { measurable, constraints ->
-    val available = constraints.maxWidth.toDp().value
-    val margin = BottomArea.menuMarginDp(WindowSize(available, 0f, 0f, 0f, 0f)).dp.roundToPx()
-    val placeable = measurable.measure(constraints.offset(horizontal = -2 * margin))
-    layout(constraints.maxWidth, placeable.height) { placeable.place((constraints.maxWidth - placeable.width) / 2, 0) }
+private fun Modifier.menuMargins() = menuBox()
+
+/**
+ * The menu's and the banner's one pixel box ([BottomArea.menuPixels], CODEX-3271-5): the element takes the whole width it
+ * is given and lays out its content at the box's left edge and width, so the menu and the banner have the same edges to
+ * the pixel and every tab keeps 48 dp.
+ */
+internal fun Modifier.menuBox() = layout { measurable, constraints ->
+    val box = BottomArea.menuPixels(constraints.maxWidth, density)
+    val placeable = measurable.measure(constraints.copy(minWidth = box.widthPx, maxWidth = box.widthPx))
+    layout(constraints.maxWidth, placeable.height) { placeable.place(box.leftPx, 0) }
 }
 
 private val TabTarget = 48.dp
