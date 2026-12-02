@@ -271,7 +271,7 @@ fun rememberPlacesTab(state: AppState, entries: Map<String, WeatherEntry>, theme
         },
         page = {
             // The page starts under the header bar, which the shell draws over it.
-            Column(Modifier.fillMaxSize().background(colors.page).verticalScroll(scroll).stackOverflow().testTag(PlacesTags.PAGE).padding(top = headerHeight)) {
+            Column(Modifier.fillMaxSize().background(colors.page).verticalScroll(scroll).stackOverflow(scroll).testTag(PlacesTags.PAGE).padding(top = headerHeight)) {
                 if (searching) {
                     FindButton(colors) { page.findByLocation() }
                     val shownTowns = towns?.towns.orEmpty()

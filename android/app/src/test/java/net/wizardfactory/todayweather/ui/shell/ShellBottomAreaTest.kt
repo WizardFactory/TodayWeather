@@ -31,6 +31,9 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.foundation.background
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -41,6 +44,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
@@ -97,7 +101,8 @@ class ShellBottomAreaTest {
                 TodayWeatherShell(ShellState(theme, "KR", Tab.HOURLY, "2.1.0"), onRefresh = {}, onMenuRow = {}, onExit = {}, banner = banner?.host(),
                     overlay = { if (over()) Box(Modifier.fillMaxSize().testTag(OVER)) }) {
                     if (!longPage) TabContent() else TabContent(page = {
-                        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).stackOverflow().testTag(LONG_PAGE)) {
+                        val scroll = rememberScrollState()
+                        Column(Modifier.fillMaxSize().verticalScroll(scroll).stackOverflow(scroll).testTag(LONG_PAGE)) {
                             // A horizontal scroller inside the page: the viewport's end is not its own.
                             Row(Modifier.horizontalScroll(rememberScrollState()).testTag(NESTED)) { Text("wide", Modifier.width(800.dp).height(40.dp)) }
                             repeat(ROWS) { i -> Text("row $i", Modifier.fillMaxWidth().height(48.dp).clickable { rowTaps += i }.testTag(row(i))) }
@@ -534,6 +539,58 @@ class ShellBottomAreaTest {
         rule.waitForIdle()
         assertEquals("the end is still the end", end, offset(), 0.5f)
         assertTrue(exists(ShellTags.BANNER_STRIP))
+    }
+
+    /**
+     * Release CI run 46790383800 (PullRefreshDeviceTest): the page's content runs on under the stack, so a drag that starts
+     * there, beside the menu or under it, scrolls the page as before the viewport ended at the stack's top (and as on
+     * iOS); the menu's own tabs and the banner's strip keep their touches.
+     */
+    @Test
+    fun aDragStartingBesideTheMenuScrollsThePage() {
+        show(TestBanner(wanted = false), longPage = true)
+        insets()
+        fun offset() = rule.onNodeWithTag(LONG_PAGE).fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
+        val menu = bounds(ShellTags.TAB_MENU)
+        val y = (menu.top + menu.bottom) / 2
+        rule.onRoot().performTouchInput {
+            swipe(Offset(6.dp.toPx(), y.toPx()), Offset(6.dp.toPx(), y.toPx() - 300.dp.toPx()), durationMillis = 300)
+        }
+        rule.waitForIdle()
+        assertTrue("the page scrolled (${offset()})", offset() > 0f)
+        rule.onNodeWithTag(ShellTags.tab(Tab.HOURLY)).assertIsSelected()
+    }
+
+    /**
+     * CODEX-3271-14: a page that drew its content past the viewport (under the stack) is replaced by one that draws none;
+     * the margin beside the menu shows the new page's background, not the old page's pixels.
+     */
+    @Test
+    fun aPageThatLeavesTakesItsOverflowWithIt() {
+        var magenta by mutableStateOf(true)
+        rule.setContent {
+            TodayWeatherShell(ShellState(Theme.LIGHT, "KR", Tab.HOURLY, "2.1.0"), onRefresh = {}, onMenuRow = {}, onExit = {}) {
+                if (!magenta) TabContent() else TabContent(page = {
+                    val scroll = rememberScrollState()
+                    Column(Modifier.fillMaxSize().verticalScroll(scroll).stackOverflow(scroll)) {
+                        androidx.compose.foundation.layout.Spacer(Modifier.fillMaxWidth().height(3000.dp)
+                            .then(Modifier.background(androidx.compose.ui.graphics.Color.Magenta)))
+                    }
+                })
+            }
+        }
+        rule.waitForIdle()
+        val menu = bounds(ShellTags.TAB_MENU)
+        fun marginPixel(): Int {
+            val image = rule.onRoot().captureToImage().asAndroidBitmap()
+            val d = rule.density.density
+            return image.getPixel((menu.left.value / 2 * d).toInt(), ((menu.top.value + menu.bottom.value) / 2 * d).toInt())
+        }
+        assertEquals("the scrolled page runs under the stack", android.graphics.Color.MAGENTA, marginPixel())
+        magenta = false
+        rule.waitForIdle()
+        val pixel = marginPixel()
+        assertTrue("the margin shows the new page's background (${Integer.toHexString(pixel)})", pixel != android.graphics.Color.MAGENTA)
     }
 
     @Test

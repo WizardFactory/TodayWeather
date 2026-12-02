@@ -45,6 +45,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.ScrollableState
+import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -63,6 +66,9 @@ class PageOverflow internal constructor(internal val layer: GraphicsLayer) {
     /** The recorded content's top-left in the root: it moves with the scroll. */
     internal var origin by mutableStateOf(Offset.Zero)
     internal var recorded by mutableStateOf(false)
+
+    /** The recording page's vertical scroll: a drag that starts on its content under the stack scrolls it. */
+    internal var scroll: ScrollableState? by mutableStateOf(null)
 }
 
 /** The shell's [PageOverflow] for the selected page; null outside the shell. */
@@ -79,8 +85,17 @@ internal fun rememberPageOverflow(): PageOverflow {
  * for the shell to draw again under the floating stack ([LocalPageOverflow]). Outside the shell it changes nothing.
  */
 @Composable
-fun Modifier.stackOverflow(): Modifier {
+fun Modifier.stackOverflow(scroll: ScrollableState): Modifier {
     val overflow = LocalPageOverflow.current ?: return this
+    // The page owns the recording and the drags under the stack while it is composed; when it leaves, nothing of it is
+    // drawn or scrolled there any more (CODEX-3271-14). A page that replaces it records again at its first draw.
+    DisposableEffect(overflow, scroll) {
+        overflow.scroll = scroll
+        onDispose {
+            overflow.recorded = false
+            if (overflow.scroll === scroll) overflow.scroll = null
+        }
+    }
     return this.onGloballyPositioned { overflow.origin = it.positionInRoot() }.drawWithContent {
         overflow.layer.record { this@drawWithContent.drawContent() }
         overflow.recorded = true
@@ -95,7 +110,11 @@ fun Modifier.stackOverflow(): Modifier {
 @Composable
 internal fun StackOverflow(overflow: PageOverflow, modifier: Modifier) {
     var origin by remember { mutableStateOf(Offset.Zero) }
-    Spacer(modifier.onGloballyPositioned { origin = it.positionInRoot() }.drawBehind {
+    // The page's content runs on here, so a drag that starts on it (beside or under the menu) scrolls the page, as it did
+    // before the viewport ended at the stack's top and as on iOS; taps do nothing here.
+    val scroll = overflow.scroll
+    val drag = if (scroll == null) Modifier else Modifier.scrollable(scroll, Orientation.Vertical, reverseDirection = true)
+    Spacer(modifier.then(drag).onGloballyPositioned { origin = it.positionInRoot() }.drawBehind {
         if (!overflow.recorded) return@drawBehind
         val from = overflow.origin - origin
         clipRect { translate(from.x, from.y) { drawLayer(overflow.layer) } }

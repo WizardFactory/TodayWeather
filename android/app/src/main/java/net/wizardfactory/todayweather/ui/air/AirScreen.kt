@@ -141,7 +141,7 @@ fun AirScreen(
 ) {
     val colors = AirColors.of(theme)
     val page = content.page
-    Column(modifier.fillMaxSize().background(colors.page.page).verticalScroll(scrollState).stackOverflow().testTag(AirTags.PAGE)) {
+    Column(modifier.fillMaxSize().background(colors.page.page).verticalScroll(scrollState).stackOverflow(scrollState).testTag(AirTags.PAGE)) {
         // `.card:first-child`: the header block and its 5 dp margin, the gauge and 10 dp of padding.
         Column(Modifier.fillMaxWidth().cardShadow().background(colors.page.card)) {
             Header(page, content.metrics, theme, colors, onPrevious, onNext, onWeather)

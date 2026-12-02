@@ -116,12 +116,18 @@ class BottomAreaFitTest {
             if (!inPage) return@repeat
             underPage++
             val top = walk.stackTopPx()
-            val bottom = focused.boundsInRoot.bottom
+            val bottom = focused.fullBottom()
             if (bottom > top + 1f) problems += "Tab ${press + 1}: the focused ${focused.config.getOrNull(SemanticsProperties.Text)} ends at $bottom px, under the stack's top $top px"
         }
         assertEquals("Tab reached the page's items", true, underPage > 0)
         assertEquals(emptyList<String>(), problems)
     }
+
+    /**
+     * The node's whole bottom in the root's pixels, from its layout and not its clipped bounds (CODEX-3271-13): an item the
+     * viewport clips at the stack's top still reports where it really ends.
+     */
+    private fun androidx.compose.ui.semantics.SemanticsNode.fullBottom(): Float = positionInRoot.y + size.height
 
     /** Shows the pages with [case]'s banner and 24 dp status and navigation insets, on Hourly. */
     private fun hourly(case: BottomAreaWalk.Case): BottomAreaWalk {
@@ -168,7 +174,8 @@ class BottomAreaFitTest {
         assertEquals("the banner shows", true, walk.stripShown())
         val row = rule.onAllNodes(androidx.compose.ui.test.hasText("00시", substring = true) and
             androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.hasTestTag(ForecastTags.PAGE))).fetchSemanticsNodes()
-            .maxByOrNull { it.boundsInRoot.bottom } ?: error("no 00시 row on Hourly")
+            .maxByOrNull { it.fullBottom() } ?: error("no 00시 row on Hourly")
+        assertEquals("before the request the row runs under the stack", true, row.fullBottom() > walk.stackTopPx() + 1f)
         val compose = (rule.activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as ViewGroup).getChildAt(0)
         org.robolectric.Shadows.shadowOf(rule.activity.getSystemService(android.view.accessibility.AccessibilityManager::class.java)).setEnabled(true)
         var handled = false
@@ -182,7 +189,7 @@ class BottomAreaFitTest {
         val after = rule.onNode(SemanticsMatcher("node ${row.id}") { it.id == row.id }).fetchSemanticsNode()
         assertEquals("the provider took the request", true, handled)
         val top = walk.stackTopPx()
-        assertEquals("the row ends at ${after.boundsInRoot.bottom} px, the stack's top is $top px", true, after.boundsInRoot.bottom <= top + 1f)
+        assertEquals("the row ends at ${after.fullBottom()} px, the stack's top is $top px", true, after.fullBottom() <= top + 1f)
     }
 
     /**
@@ -205,7 +212,7 @@ class BottomAreaFitTest {
             rule.mainClock.advanceTimeBy(1_000)
             rule.waitForIdle()
             val node = focusedInPage() ?: continue
-            if (node.boundsInRoot.bottom > walk.stackTopPx() - 60 * rule.density.density) {
+            if (node.fullBottom() > walk.stackTopPx() - 60 * rule.density.density) {
                 focused = node
                 break
             }
@@ -220,7 +227,8 @@ class BottomAreaFitTest {
         assertEquals("the strip is reserved", true, walk.stripShown())
         val after = rule.onNode(SemanticsMatcher("node ${row.id}") { it.id == row.id }, useUnmergedTree = true).fetchSemanticsNode()
         val top = walk.stackTopPx()
-        assertEquals("the focused row ends at ${after.boundsInRoot.bottom} px, the stack's top is $top px", true, after.boundsInRoot.bottom <= top + 1f)
+        assertEquals("the focused row ends at ${after.fullBottom()} px, the stack's top is $top px", true, after.fullBottom() <= top + 1f)
+        assertEquals("the same row keeps the focus after the reservation", true, after.config.getOrNull(SemanticsProperties.Focused))
     }
 
     private fun pages(case: BottomAreaWalk.Case, name: String, navigationDp: Int = 0, statusDp: Int = 0, strip: Boolean? = null) {
