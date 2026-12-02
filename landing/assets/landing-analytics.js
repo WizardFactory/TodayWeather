@@ -5,7 +5,7 @@
   const settings = document.getElementById('analytics-settings');
   const options = document.getElementById('analytics-options');
   const readChoice = () => document.cookie.match(/(?:^|; )tw_consent=(granted|denied)(?:;|$)/)?.[1];
-  const page = new URL('https://todayweather.ai/');
+  const page = new URL(location.pathname, location.origin);
   const incoming = new URLSearchParams(location.search);
   const campaigns = {utm_source: ['google', 'todayweather.ai'], utm_medium: ['cpc', 'web'], utm_campaign: ['landing']};
   for (const [field, allowed] of Object.entries(campaigns)) {
@@ -29,9 +29,16 @@
     // The tag can inspect the document before it processes queued settings.
     // Start on a clean URL and, when needed, a document with no referrer.
     if (location.search !== page.search || location.hash || document.referrer) {
+      try {
+        if (sessionStorage.getItem('tw_cleaning_landing_url')) return;
+        sessionStorage.setItem('tw_cleaning_landing_url', '1');
+      } catch {
+        return;
+      }
       location.replace(page.href);
       return;
     }
+    try { sessionStorage.removeItem('tw_cleaning_landing_url'); } catch { /* Already clean. */ }
     started = true;
     window.dataLayer = window.dataLayer || [];
     window.gtag = command;
@@ -50,18 +57,22 @@
     document.head.append(tag);
   }
 
+  function clearMeasurement() {
+    if (started) window['ga-disable-' + id] = true;
+    for (const name of ['_ga', '_ga_' + id.slice(2)]) {
+      const expire = name + '=; Max-Age=0; Path=/; Secure; SameSite=Lax';
+      document.cookie = expire;
+      document.cookie = expire + '; Domain=' + location.hostname;
+    }
+    if (started) location.reload();
+  }
+
   function choose(choice) {
     document.cookie = 'tw_consent=' + choice + '; Path=/; Max-Age=15552000; SameSite=Lax; Secure';
     changes?.postMessage(choice);
-    if (choice === 'denied' && started) {
-      window['ga-disable-' + id] = true;
-      for (const name of ['_ga', '_ga_' + id.slice(2)]) {
-        const expire = name + '=; Max-Age=0; Path=/; Secure; SameSite=Lax';
-        document.cookie = expire;
-        document.cookie = expire + '; Domain=' + location.hostname;
-      }
-      location.reload();
-      return;
+    if (choice === 'denied') {
+      clearMeasurement();
+      if (started) return;
     }
     start();
     setExpanded(false);
@@ -84,10 +95,8 @@
     if (event.persisted && started && readChoice() !== 'granted') location.reload();
   });
   changes?.addEventListener('message', () => {
-    if (started && readChoice() !== 'granted') {
-      window['ga-disable-' + id] = true;
-      location.reload();
-    }
+    if (readChoice() !== 'granted') clearMeasurement();
   });
+  if (readChoice() !== 'granted') clearMeasurement();
   start();
 })();

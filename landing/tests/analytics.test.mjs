@@ -11,7 +11,7 @@ test('a visitor can decline, grant, follow store links and withdraw', async () =
   });
   assert.doesNotMatch(render(''), /data-measurement-id|id="analytics-settings"/);
   const html = render('G-TEST123');
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH});
   try {
     const page = await browser.newPage();
     const tags = [];
@@ -28,7 +28,11 @@ test('a visitor can decline, grant, follow store links and withdraw', async () =
       await route.abort();
     });
     await page.goto('https://todayweather.ai/?utm_source=google&unreviewed=private');
+    await page.context().addCookies(['_ga','_ga_TEST123'].map(name => ({
+      name, value: 'stale', domain: '.todayweather.ai', path: '/', secure: true,
+    })));
     await page.locator('#analytics-deny').click();
+    assert.ok(!(await page.context().cookies()).some(c => c.name.startsWith('_ga')));
     await page.reload();
     assert.deepEqual(tags, []);
     await page.locator('#analytics-settings').click();
