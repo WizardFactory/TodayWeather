@@ -3,6 +3,7 @@ import {
   PLACES,
   POLLUTANTS,
   parseUnits,
+  placeId,
   coordinates,
   exactCoordinates,
   validDaySummary,
@@ -52,6 +53,8 @@ export function restoreState(storage: Pick<Storage, "getItem">): SavedState {
     const parsed = JSON.parse(storage.getItem(STATE_KEY) ?? "null");
     if (!parsed || parsed.version !== 1) return defaultState();
     const places: Place[] = [];
+    /** Old ID → coordinate ID of places normalised below, so the selection follows them. */
+    const renamed = new Map<string, string>();
     for (const p of Array.isArray(parsed.places) ? parsed.places : []) {
       try {
         if (
@@ -72,9 +75,17 @@ export function restoreState(storage: Pick<Storage, "getItem">): SavedState {
         } catch {
           /* Preserve saved places whose optional precise point did not validate. */
         }
-        if (places.some((x) => x.id === p.id)) continue;
+        // A place with a catalog ID but a point away from that catalog city (only an import can make one) gets its
+        // coordinate ID, so an address or link landing never depends on which of the two the router meant (#3277).
+        const city = PLACES.find((x) => x.id === p.id);
+        const id =
+          city && (Math.abs(city.lat - c.lat) > 0.04 || Math.abs(city.lon - c.lon) > 0.04)
+            ? placeId(c.lat, c.lon)
+            : p.id;
+        if (id !== p.id) renamed.set(p.id, id);
+        if (places.some((x) => x.id === id)) continue;
         places.push({
-          id: p.id,
+          id,
           name: p.name,
           address: typeof p.address === "string" ? p.address.slice(0, 300) : "",
           country: typeof p.country === "string" ? p.country.slice(0, 3) : "",
@@ -105,11 +116,12 @@ export function restoreState(storage: Pick<Storage, "getItem">): SavedState {
     const units = { ...autoUnits() };
     for (const k of userUnits)
       (units as Record<string, string>)[k] = stored![k];
+    const selected = renamed.get(parsed.selectedId) ?? parsed.selectedId;
     return {
       version: 1,
       places,
-      selectedId: places.some((p) => p.id === parsed.selectedId)
-        ? parsed.selectedId
+      selectedId: places.some((p) => p.id === selected)
+        ? selected
         : (places[0]?.id ?? null),
       settings: {
         units,
@@ -632,19 +644,33 @@ export type SaltLocks = {
 export function defaultLocks(): SaltLocks | undefined {
   return (globalThis.navigator as { locks?: SaltLocks } | undefined)?.locks;
 }
-/** At least 128 random bits, base64url. */
-const SALT_PATTERN = /^[A-Za-z0-9_-]{22,128}$/;
-function newSalt(random: (bytes: Uint8Array<ArrayBuffer>) => Uint8Array): string {
-  const bytes = random(new Uint8Array(32));
+/** 32 random bytes as base64url without padding: exactly 43 characters (AD-1). */
+const SALT_BYTES = 32;
+function encodeSalt(bytes: Uint8Array): string {
   return btoa(String.fromCharCode(...bytes))
     .replace(/\+/g, "-")
     .replace(/\//g, "_")
     .replace(/=+$/, "");
 }
 /**
+ * Whether a stored value is a salt in its canonical form: 43 base64url characters that decode to 32 bytes and encode
+ * back to the same text (CODEX-3285-22). Anything else is not used, and never overwritten.
+ */
+export function canonicalSalt(value: unknown): value is string {
+  if (typeof value !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(value)) return false;
+  try {
+    const binary = atob(value.replace(/-/g, "+").replace(/_/g, "/") + "=");
+    if (binary.length !== SALT_BYTES) return false;
+    return encodeSalt(Uint8Array.from(binary, (c) => c.charCodeAt(0))) === value;
+  } catch {
+    return false;
+  }
+}
+/**
  * This browser's salt, created on the first start. Read first; only when the read returned `null` (never when it
- * threw) is the salt created, inside the lock, after reading it again there, and then read back. Without Web Locks,
- * or when the salt cannot be read, created or validated, the session has no salt and makes no `s_<key>` address.
+ * threw) is the salt created, inside the lock, after reading it again there; it is used only when the value read back
+ * equals the value written. Without Web Locks, or when the salt cannot be read or created, or is not canonical, the
+ * session has no salt and makes no `s_<key>` address.
  */
 export async function startSalt(
   storage: Pick<Storage, "getItem" | "setItem">,
@@ -662,35 +688,33 @@ export async function startSalt(
     }
   };
   const valid = (value: string | null | undefined): Salt =>
-    typeof value === "string" && SALT_PATTERN.test(value) ? value : null;
+    canonicalSalt(value) ? value : null;
   const first = read();
   if (first !== null) return valid(first);
   try {
     return await locks.request(SALT_LOCK, () => {
       const again = read();
       if (again !== null) return valid(again);
+      const salt = encodeSalt(random(new Uint8Array(SALT_BYTES)));
       try {
-        storage.setItem(SALT_KEY, newSalt(random));
+        storage.setItem(SALT_KEY, salt);
       } catch {
         return null;
       }
-      return valid(read());
+      return read() === salt ? valid(salt) : null;
     });
   } catch {
     return null;
   }
 }
 /**
- * Write the preferences text and read it back (AD-14, CODEX-3285-6). False when it was not stored as given: the
- * caller keeps the previous state.
+ * Write the preferences text (AD-14, CODEX-3285-6). A save or an import counts when `setItem` completes; when it
+ * throws, the caller keeps the previous state. No read-back and no rollback.
  */
-export function writePreferences(
-  storage: Pick<Storage, "getItem" | "setItem">,
-  text: string,
-): boolean {
+export function writePreferences(storage: Pick<Storage, "setItem">, text: string): boolean {
   try {
     storage.setItem(STATE_KEY, text);
-    return storage.getItem(STATE_KEY) === text;
+    return true;
   } catch {
     return false;
   }

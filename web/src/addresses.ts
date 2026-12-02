@@ -110,10 +110,16 @@ export const addressOf = (location: Pick<Location, "href" | "origin">) =>
     ? location.href.slice(location.origin.length) || "/"
     : location.href;
 
-/** The key of a saved coordinate place, derived from the salt, or undefined (not a coordinate place, or no salt). */
-export function keyOf(place: Place, salt: Salt): string | undefined {
+/**
+ * The key of a saved coordinate place, derived from the salt, or undefined (not a coordinate place, or no salt). Only
+ * the first current-location entry of the list has the role key HMAC(salt, "current"); any other entry marked current
+ * (possible in old or imported preferences) uses HMAC(salt, place ID), so no two places share an address
+ * (CODEX-3285-23).
+ */
+export function keyOf(places: Place[], place: Place, salt: Salt): string | undefined {
   if (!salt || !isCoordinateId(place.id)) return;
-  return addressKey(salt, place);
+  const role = !!place.current && places.find((p) => p.current)?.id === place.id;
+  return addressKey(salt, { id: place.id, current: role });
 }
 
 /**
@@ -122,7 +128,7 @@ export function keyOf(place: Place, salt: Salt): string | undefined {
  */
 export function placeSegment(places: Place[], salt: Salt, id: string): string {
   const place = places.find((p) => p.id === id);
-  const key = place && keyOf(place, salt);
+  const key = place && keyOf(places, place, salt);
   return key ? `s_${key}` : id;
 }
 
@@ -134,7 +140,7 @@ export function savedPlaceForSegment(
 ): Place | undefined {
   if (!salt || !isKeySegment(segment)) return;
   const key = segment.slice(2);
-  return places.find((p) => keyOf(p, salt) === key);
+  return places.find((p) => keyOf(places, p, salt) === key);
 }
 
 export type PlaceView = "hourly" | "daily" | "overview" | "air";

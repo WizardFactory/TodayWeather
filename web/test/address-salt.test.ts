@@ -9,6 +9,7 @@ import {
   removePlace,
   resolvePlace,
   restoreState,
+  canonicalSalt,
   startSalt,
   weatherKey,
   writePreferences,
@@ -16,6 +17,7 @@ import {
   type SavedState,
 } from "../src/state";
 import { placeSegment, savedPlaceForSegment } from "../src/addresses";
+import { addressKey } from "../src/address-key";
 
 // Test doubles: an in-memory Storage shared by "tabs" and a FIFO lock manager like Web Locks.
 function memoryStorage() {
@@ -73,6 +75,9 @@ const coordinate = (lat: number, lon: number, extra: Partial<Place> = {}): Place
 const seed = (storage: ReturnType<typeof memoryStorage>, state: SavedState) =>
   storage.data.set(STATE_KEY, JSON.stringify(state));
 const S = /^s_[a-z2-7]{13}$/;
+/** Bytes 0..31 and 100..131 in base64url without padding. */
+const CANONICAL = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8";
+const OTHER = "ZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXp7fH1-f4CBgoM";
 
 describe("address salt (AD-1, AD-5, AD-12)", () => {
   it("AD-12 two tabs starting together create one salt and agree on it", async () => {
@@ -90,21 +95,43 @@ describe("address salt (AD-1, AD-5, AD-12)", () => {
 
   it("AD-12 a salt that cannot be read is never replaced; the session makes no s_ address", async () => {
     const storage = memoryStorage();
-    storage.data.set(SALT_KEY, "existing-salt-value-000001");
+    storage.data.set(SALT_KEY, CANONICAL);
     storage.failReads.add(SALT_KEY);
     expect(await startSalt(storage, fakeLocks(), random)).toBeNull();
     expect(storage.writes).toEqual([]);
     storage.failReads.clear();
-    expect(await startSalt(storage, fakeLocks(), random)).toBe("existing-salt-value-000001");
-    // An existing value that is not a valid salt is not overwritten either.
-    storage.data.set(SALT_KEY, "short");
+    expect(await startSalt(storage, fakeLocks(), random)).toBe(CANONICAL);
+  });
+
+  it.each([
+    ["too short", "short"],
+    ["25 characters that do not decode", "a".repeat(25)],
+    ["44 characters", CANONICAL + "A"],
+    ["padding", CANONICAL.slice(0, 42) + "="],
+    ["43 characters whose last one has spare bits set", CANONICAL.slice(0, 42) + "B"],
+    ["standard base64 alphabet", "+" + CANONICAL.slice(1)],
+  ])("CODEX-3285-22 a stored salt that is not canonical (%s) is not used and not overwritten", async (_, value) => {
+    expect(canonicalSalt(value)).toBe(false);
+    const storage = memoryStorage();
+    storage.data.set(SALT_KEY, value);
     expect(await startSalt(storage, fakeLocks(), random)).toBeNull();
-    expect(storage.data.get(SALT_KEY)).toBe("short");
+    expect(storage.data.get(SALT_KEY)).toBe(value);
+    expect(storage.writes).toEqual([]);
+  });
+
+  it("CODEX-3285-22 a created salt is used only when the value read back equals the value written", async () => {
+    expect(canonicalSalt(CANONICAL)).toBe(true);
+    const storage = memoryStorage();
+    const replacing = {
+      ...storage,
+      getItem: (k: string) => (k === SALT_KEY && storage.data.has(k) ? OTHER : storage.getItem(k)),
+    };
+    expect(await startSalt(replacing, fakeLocks(), random)).toBeNull();
   });
 
   it("AD-12 without Web Locks, or when the salt cannot be written, no salt is used", async () => {
     const storage = memoryStorage();
-    storage.data.set(SALT_KEY, "existing-salt-value-000001");
+    storage.data.set(SALT_KEY, CANONICAL);
     expect(await startSalt(storage, null, random)).toBeNull();
     const empty = memoryStorage();
     empty.failWrites.add(SALT_KEY);
@@ -175,9 +202,46 @@ describe("derived addresses resolve (AD-6, AD-7, AD-8, AD-10)", () => {
     const address = placeSegment(state.places, salt, home.id);
     expect(savedPlaceForSegment(state.places, salt, address)).toEqual(home);
     expect(savedPlaceForSegment(removePlace(state, home.id).places, salt, address)).toBeUndefined();
-    expect(savedPlaceForSegment(state.places, "another-salt-value-00001", address)).toBeUndefined();
+    expect(savedPlaceForSegment(state.places, OTHER, address)).toBeUndefined();
     expect(savedPlaceForSegment(state.places, null, address)).toBeUndefined();
     expect(resolvePlace(defaultState(), address, salt)).toBeUndefined();
+  });
+
+  it("CODEX-3285-23 of two entries marked current, only the first has the role key; each opens its own point", () => {
+    const first = coordinate(2, 0, { current: true });
+    const second = coordinate(3, 0, { current: true });
+    const stored = JSON.stringify({ version: 1, places: [first, second] });
+    const state = restoreState({ getItem: () => stored });
+    const a = placeSegment(state.places, CANONICAL, first.id);
+    const b = placeSegment(state.places, CANONICAL, second.id);
+    expect(a).not.toBe(b);
+    expect(a).toBe(`s_${addressKey(CANONICAL, { id: "x", current: true })}`);
+    expect(b).toBe(`s_${addressKey(CANONICAL, { id: second.id })}`);
+    expect(resolvePlace(state, a, CANONICAL)).toMatchObject({ lat: 2, lon: 0 });
+    expect(resolvePlace(state, b, CANONICAL)).toMatchObject({ lat: 3, lon: 0 });
+  });
+
+  it("CODEX-3285-5 a saved place with a catalog ID but another point gets its coordinate ID when read or imported", () => {
+    const imported = JSON.stringify({
+      version: 1,
+      places: [
+        { ...PLACES[0], name: "Imported", lat: 44, lon: 21 },
+        PLACES[1],
+        { ...PLACES[2], lat: PLACES[2].lat + 0.01 },
+        coordinate(44, 21),
+      ],
+      selectedId: PLACES[0].id,
+    });
+    const state = restoreState({ getItem: () => imported });
+    // Name, address and order are kept; the catalog city near its own point keeps its ID; a duplicate is dropped.
+    expect(state.places.map((p) => [p.id, p.name])).toEqual([
+      ["p_44_21", "Imported"],
+      [PLACES[1].id, PLACES[1].name],
+      [PLACES[2].id, PLACES[2].name],
+    ]);
+    expect(state.places[0].address).toBe(PLACES[0].address);
+    expect(state.selectedId).toBe("p_44_21");
+    expect(placeSegment(state.places, CANONICAL, "p_44_21")).toMatch(S);
   });
 
   it("AD-7 an imported coordinate place resolves with this browser's salt; the backup carries no salt", async () => {
@@ -192,14 +256,17 @@ describe("derived addresses resolve (AD-6, AD-7, AD-8, AD-10)", () => {
 });
 
 describe("confirmed writes (AD-14, CODEX-3285-6, CODEX-3285-18)", () => {
-  it("CODEX-3285-6 a preferences write counts only when it reads back", () => {
+  it("CODEX-3285-6 CODEX-3285-20 a save or import counts when setItem completes, and not when it throws", () => {
     const storage = memoryStorage();
     expect(writePreferences(storage, "{\"version\":1}")).toBe(true);
     storage.failWrites.add(STATE_KEY);
     expect(writePreferences(storage, "{\"version\":2}")).toBe(false);
     expect(storage.data.get(STATE_KEY)).toBe("{\"version\":1}");
-    const silent = { getItem: () => "{\"version\":1}", setItem: () => undefined };
-    expect(writePreferences(silent, "{\"version\":3}")).toBe(false);
+    // No read-back: a completed write counts, also when a later read would fail.
+    storage.failWrites.clear();
+    storage.failReads.add(STATE_KEY);
+    expect(writePreferences(storage, "{\"version\":3}")).toBe(true);
+    expect(storage.data.get(STATE_KEY)).toBe("{\"version\":3}");
   });
 
   const database = (outcome: "success" | "error" | "blocked") => ({

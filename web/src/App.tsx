@@ -195,6 +195,33 @@ export default function App({
   const addressSalt = shellKnowsKeys ? salt : null;
   const latestAddressSalt = useRef(addressSalt);
   latestAddressSalt.current = addressSalt;
+  const saltRun = useRef(0);
+  /**
+   * The stored salt was removed or replaced: stop using the old one at once (no `s_` address is made or resolved with
+   * it), then read or create it again, and apply only the newest run's result, only while it is still the stored
+   * value (CODEX-3285-26). Storage that cannot even be reached leaves the session without a salt (CODEX-3285-25).
+   */
+  const restartSalt = () => {
+    const run = ++saltRun.current;
+    setSalt(null);
+    let storage: Storage;
+    try {
+      storage = localStorage;
+    } catch {
+      return;
+    }
+    void startSalt(storage).then(
+      (next) => {
+        if (run !== saltRun.current || next === null) return;
+        try {
+          if (storage.getItem(SALT_KEY) === next) setSalt(next);
+        } catch {
+          /* Unreadable: stay without a salt. */
+        }
+      },
+      () => undefined,
+    );
+  };
   const latestDisplay = useRef({ display, osDark });
   latestDisplay.current = { display, osDark };
   const registration = useRef<ServiceWorkerRegistration | undefined>(undefined);
@@ -309,9 +336,8 @@ export default function App({
     // Another tab changed favorites or settings: adopt the stored state.
     const changed = (e: StorageEvent) => {
       try {
-        // Another tab cleared the browser data (and the salt): read it, or create a new one, again.
-        if (e.key === SALT_KEY || e.key === null)
-          void startSalt(localStorage).then(setSalt);
+        // Another tab removed or replaced the salt (cleared the browser data).
+        if (e.key === SALT_KEY || e.key === null) restartSalt();
         if (e.key !== STATE_KEY && e.key !== DISPLAY_KEY && e.key !== null)
           return;
         const next = restoreState(localStorage);
@@ -337,7 +363,9 @@ export default function App({
     }
     window.scrollTo(0, 0);
     // A section asked for in the router state (the install help), without a fragment in the address (CODEX-3285-4).
-    const section = (location.state as { section?: string } | null)?.section;
+    const section =
+      (location.state as { section?: string } | null)?.section ??
+      (firstRoute.current ? arrived().section : undefined);
     if (section) document.getElementById(section)?.scrollIntoView({ block: "start" });
     // Move focus to the new page so screen readers announce it, except for
     // in-page tab switches that keep focus on the pressed tab. History
@@ -559,7 +587,7 @@ export default function App({
         applyUpdate,
         salt,
         addressSalt,
-        setSalt,
+        restartSalt,
         replacePlaces,
         showStorageNotice: () => setStorageNotice(true),
       }}
@@ -1667,7 +1695,7 @@ function SettingsPage() {
     setDisplay,
     notify,
     capabilities,
-    setSalt,
+    restartSalt,
     replacePlaces,
   } = useApp();
   const { confirm, dialog } = useConfirm();
@@ -1685,19 +1713,18 @@ function SettingsPage() {
       /* Storage unavailable. */
     }
     queryClient.removeQueries({ queryKey: ["stored-weather"] });
-    let stored = defaultState();
-    let storedDisplay = defaultDisplay();
-    try {
-      stored = restoreState(localStorage);
-      storedDisplay = restoreDisplay(localStorage);
-    } catch {
-      /* Unreadable storage shows the defaults. */
-    }
-    setState(stored);
-    setDisplay(storedDisplay);
-    // A cleared salt is created again; one that survived stays.
-    void startSalt(localStorage).then(setSalt, () => setSalt(null));
+    // Every path reports the result (CODEX-3285-25).
     notify(t(cleared ? "settings.data.cleared" : "settings.data.clearFailed"));
+    try {
+      const storage = localStorage;
+      storage.getItem(STATE_KEY); // Throws when storage cannot be read: the screen then stays as it is.
+      setState(restoreState(storage));
+      setDisplay(restoreDisplay(storage));
+    } catch {
+      /* Unreadable storage: keep the screen. */
+    }
+    // A cleared salt is created again; one that survived stays.
+    restartSalt();
   }
   const settings = state.settings;
   function exportData() {

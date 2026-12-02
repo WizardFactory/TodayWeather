@@ -189,18 +189,19 @@ test("AD-3 a /loc link landing on a saved place keeps the view, pollutant and fr
   await expect(page).toHaveURL(/\/locations$/);
 });
 
-test("CODEX-3285-5 a /loc landing on a saved place with a catalog ID opens that place; a catalog link does not", async ({
+test("CODEX-3285-5 an imported place with a catalog ID but another point opens as itself; a catalog link opens the city", async ({
   page,
 }) => {
-  // An imported favorite whose ID is a catalog ID but whose point is elsewhere.
+  // An imported favorite whose ID is a catalog ID but whose point is elsewhere: it is stored under its coordinate ID.
   await seed(page, [{ ...seoul, name: "Imported", lat: 44, lon: 21 }], "seoul");
   const linked = page.waitForRequest((r) => /\/weather\/v000903\/coord\/44,21$/.test(new URL(r.url()).pathname));
   await page.goto("/loc?lat=44&lon=21&from=link");
-  await expect(page).toHaveURL(/\/weather\/seoul\/hourly\?from=link$/);
-  // A catalog ID shows the catalog's localized name either way; the requested point tells the places apart.
+  await expect(page).toHaveURL(/\/weather\/s_[a-z2-7]{13}\/hourly\?from=link$/);
+  await expect(page.getByRole("heading", { name: "Imported" })).toBeVisible();
   await linked;
-  expect(await loads(page)).toEqual(["/loc?lat=44&lon=21&from=link", "/weather/seoul/hourly?from=link"]);
-  // A public catalog link with the same address, opened as a new navigation, opens the catalog city.
+  expect(segmentOf(page)).toBe(await segmentFor(page, { id: "p_44_21" }));
+  expect(await savedIds(page)).toEqual(["p_44_21"]);
+  // A public catalog link opens the catalog city.
   const tab = await page.context().newPage();
   const requested: string[] = [];
   tab.on("request", (r) => {
@@ -214,15 +215,23 @@ test("CODEX-3285-5 a /loc landing on a saved place with a catalog ID opens that 
 
 test.describe("without a service worker, so the test sees the navigation request", () => {
   test.use({ serviceWorkers: "block" });
-  test("CODEX-3285-16 a hand-over left by a navigation that never arrived is not used by a later direct visit", async ({
+  const imported = { ...seoul, name: "Imported", lat: 44, lon: 21 };
+  const coordinateRequests = (page: Page) => {
+    const requested: string[] = [];
+    page.on("request", (r) => {
+      if (r.url().includes("/weather/v000903/coord/")) requested.push(new URL(r.url()).pathname);
+    });
+    return requested;
+  };
+
+  test("CODEX-3285-16 a cancelled navigation's hand-over never decides which place a later visit opens", async ({
     page,
   }) => {
-    test.slow();
-    await seed(page, [{ ...seoul, name: "Imported", lat: 44, lon: 21 }], "seoul");
+    await seed(page, [imported], "seoul");
     // The /loc landing's document replacement is aborted, so no document consumes its hand-over.
     let aborted!: () => void;
     const abort = new Promise<void>((resolve) => (aborted = resolve));
-    const landing = (url: URL) => url.pathname === "/weather/seoul/hourly";
+    const landing = (url: URL) => url.pathname.startsWith("/weather/");
     await page.route(landing, async (route) => {
       await route.abort();
       aborted();
@@ -230,16 +239,31 @@ test.describe("without a service worker, so the test sees the navigation request
     await page.goto("/loc?lat=44&lon=21&from=link");
     await abort;
     await page.unroute(landing);
-    // Later, the same public address is opened directly: it is a catalog link, not the saved place.
-    await page.waitForTimeout(10_500);
-    const requested: string[] = [];
-    page.on("request", (r) => {
-      if (r.url().includes("/weather/v000903/coord/")) requested.push(new URL(r.url()).pathname);
-    });
+    // The browser shows its error page for the aborted load.
+    await expect.poll(() => page.url()).toContain("chrome-error://");
+    // At once, the public catalog address is opened directly: it opens the catalog city.
+    const requested = coordinateRequests(page);
     await page.goto("/weather/seoul/hourly?from=link");
     await expect(page.locator(".temperature")).toBeVisible();
     expect(requested).toEqual(["/weather/v000903/coord/37.567,126.978"]);
     expect(await page.evaluate(() => sessionStorage.getItem("tw.web.v1.navigation"))).toBeNull();
+  });
+
+  test("CODEX-3285-21 a /loc landing that takes longer than the hand-over window still opens the saved place", async ({
+    page,
+  }) => {
+    test.slow();
+    await seed(page, [imported], "seoul");
+    const landing = (url: URL) => url.pathname.startsWith("/weather/");
+    await page.route(landing, async (route) => {
+      await new Promise((r) => setTimeout(r, 10_500));
+      await route.continue();
+    });
+    const requested = coordinateRequests(page);
+    await page.goto("/loc?lat=44&lon=21&from=link");
+    await expect(page).toHaveURL(/\/weather\/s_[a-z2-7]{13}\/hourly\?from=link$/, { timeout: 20_000 });
+    await expect(page.getByRole("heading", { name: "Imported" })).toBeVisible();
+    await expect.poll(() => requested).toEqual(["/weather/v000903/coord/44,21"]);
   });
 });
 
@@ -260,7 +284,7 @@ test("AD-4 AD-8 unsaved coordinate addresses stay; an unknown key shows the unkn
   await expect(page.getByRole("heading", { name: "선택한 지역" })).toBeVisible();
   await expect(page).toHaveURL(/\/weather\/p_9\.5_9\.5\/hourly$/);
   // A well-formed key that no stored place derives (another browser's salt, or a deleted place).
-  const foreign = `s_${addressKey("another-browsers-salt-000001", home)}`;
+  const foreign = `s_${addressKey("ZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXp7fH1-f4CBgoM", home)}`;
   await page.goto(`/weather/${foreign}/hourly?from=link`);
   await expect(page.getByText("먼저 지역을 선택해 주세요")).toBeVisible();
   await page.goto("/air/s_abcdefgh23456");
@@ -409,7 +433,7 @@ test("AD-12 a tab starting while another creates the salt waits for it and uses 
         void navigator.locks.request(key, async () => {
           acquired();
           await new Promise<void>((finish) => ((window as any).__finishSalt = finish));
-          localStorage.setItem(key, "created-by-the-other-tab-0001");
+          localStorage.setItem(key, "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8");
         });
       }),
     SALT,
@@ -421,9 +445,9 @@ test("AD-12 a tab starting while another creates the salt waits for it and uses 
   await page.evaluate(() => (window as any).__finishSalt());
   await expect(other.getByRole("link", { name: `${home.name} 알림 안내` })).toHaveAttribute(
     "href",
-    `/notifications/s_${addressKey("created-by-the-other-tab-0001", home)}`,
+    `/notifications/s_${addressKey("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8", home)}`,
   );
-  expect(await saltOf(other)).toBe("created-by-the-other-tab-0001");
+  expect(await saltOf(other)).toBe("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8");
   await other.close();
 });
 
@@ -439,7 +463,12 @@ test("AD-12 AD-8 a place deleted in one tab while the other shows its address", 
   await other.close();
 });
 
-for (const reason of ["no Web Locks", "an unreadable salt", "a salt that cannot be written"] as const)
+for (const reason of [
+  "no Web Locks",
+  "an unreadable salt",
+  "a salt that cannot be written",
+  "a stored salt that is not canonical",
+] as const)
   test(`AD-12 with ${reason}, saved coordinate places keep their p_… addresses`, async ({ page }) => {
     await seed(page, [home], home.id);
     await page.context().addInitScript(
@@ -462,7 +491,10 @@ for (const reason of ["no Web Locks", "an unreadable salt", "a salt that cannot 
       [reason, SALT] as const,
     );
     if (reason === "an unreadable salt")
-      await page.context().addInitScript((key) => localStorage.setItem(key, "existing-salt-value-000001"), SALT);
+      await page.context().addInitScript((key) => localStorage.setItem(key, "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"), SALT);
+    // CODEX-3285-22: decodes to 31 bytes, so it is not a 43-character canonical salt.
+    if (reason === "a stored salt that is not canonical")
+      await page.context().addInitScript((key) => localStorage.setItem(key, "a".repeat(41)), SALT);
     await page.goto("/locations");
     await expect(page.getByRole("link", { name: `${home.name} 알림 안내` })).toHaveAttribute(
       "href",
@@ -471,11 +503,32 @@ for (const reason of ["no Web Locks", "an unreadable salt", "a salt that cannot 
     // A read failure never replaces the salt.
     if (reason === "an unreadable salt")
       expect(await page.evaluate((k) => Object.getOwnPropertyDescriptor(localStorage, k)?.value, SALT)).toBe(
-        "existing-salt-value-000001",
+        "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
       );
     if (reason === "a salt that cannot be written")
       expect(await page.evaluate((k) => Object.keys(localStorage).includes(k), SALT)).toBe(false);
+    // An invalid stored value is never overwritten.
+    if (reason === "a stored salt that is not canonical") expect(await saltOf(page)).toBe("a".repeat(41));
   });
+
+test("CODEX-3285-23 two entries marked current each open their own point", async ({ page }) => {
+  const first = { ...home, name: "첫째", current: true };
+  const second = { ...work, name: "둘째", current: true };
+  await seed(page, [first, second], first.id);
+  await page.goto("/locations");
+  const salt = (await saltOf(page))!;
+  const hrefs = await Promise.all(
+    [first, second].map((p) => page.getByRole("link", { name: `${p.name} 알림 안내` }).getAttribute("href")),
+  );
+  expect(hrefs).toEqual([
+    `/notifications/s_${addressKey(salt, { id: first.id, current: true })}`,
+    `/notifications/s_${addressKey(salt, { id: second.id })}`,
+  ]);
+  for (const [i, place] of [first, second].entries()) {
+    await page.goto(`/weather/${hrefs[i]!.split("/")[2]}/hourly`);
+    await expect(page.getByRole("heading", { name: place.name })).toBeVisible();
+  }
+});
 
 test("AD-14 a preview save whose preferences write fails stays unsaved after a reload; a later save succeeds", async ({
   page,
@@ -561,6 +614,55 @@ test("CODEX-3285-18 clearing that cannot remove the preferences says so and keep
   await expect(page.locator(".sidebar").getByRole("button", { name: home.name })).toBeVisible();
   // The salt was removed; the place keeps its ID and gets an address from the new salt.
   expect(await saltOf(page)).not.toBe(salt);
+});
+
+test("CODEX-3285-25 clearing when storage cannot be reached at all says so", async ({ page }) => {
+  await seed(page, [home], home.id);
+  await page.goto("/settings");
+  await page.evaluate(() =>
+    Object.defineProperty(window, "localStorage", {
+      configurable: true,
+      get() {
+        throw new DOMException("denied", "SecurityError");
+      },
+    }),
+  );
+  await page.getByRole("button", { name: /데이터 삭제/ }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "확인", exact: true }).click();
+  await expect(page.locator(".toast")).toContainText("모두 삭제하지 못했습니다");
+  // The screen keeps what it showed: the place was not removed.
+  await expect(page.locator(".sidebar").getByRole("button", { name: home.name })).toBeVisible();
+});
+
+test("CODEX-3285-26 a tab whose salt another tab removed stops using it and adopts only the new stored salt", async ({
+  page,
+  context,
+}) => {
+  await seed(page, [home], home.id);
+  await page.goto("/locations");
+  const old = (await saltOf(page))!;
+  const link = page.getByRole("link", { name: `${home.name} 알림 안내` });
+  await expect(link).toHaveAttribute("href", `/notifications/s_${addressKey(old, home)}`);
+  // The other tab clears the data, but the preferences cannot be removed: the place stays, the salt goes.
+  const other = await context.newPage();
+  await other.goto("/settings");
+  await other.evaluate((key) => {
+    const remove = Storage.prototype.removeItem;
+    Storage.prototype.removeItem = function (k: string) {
+      if (k === key) throw new DOMException("denied", "SecurityError");
+      return remove.call(this, k);
+    };
+  }, PREFS);
+  await other.getByRole("button", { name: /데이터 삭제/ }).click();
+  await other.getByRole("dialog").getByRole("button", { name: "확인", exact: true }).click();
+  await expect(other.locator(".toast")).toContainText("모두 삭제하지 못했습니다");
+  await expect.poll(() => saltOf(page)).not.toBe(old);
+  const fresh = (await saltOf(page))!;
+  // This tab follows the stored salt; the old one makes no address any more.
+  await expect(link).toHaveAttribute("href", `/notifications/s_${addressKey(fresh, home)}`);
+  await page.goto(`/weather/s_${addressKey(old, home)}/hourly`);
+  await expect(page.getByText("먼저 지역을 선택해 주세요")).toBeVisible();
+  await other.close();
 });
 
 for (const locks of [true, false])

@@ -15,16 +15,17 @@ import { addressOf, cleanAddress } from "./addresses";
  * addresses of the document's own kind; every other move loads a document (`location.assign`, or `location.replace`
  * for a redirect), so a clean document's history holds clean addresses only.
  *
- * A move the app makes by loading a document hands its in-app context to the next document once, through
+ * A move the app makes by loading a document hands presentation state to the next document once, through
  * sessionStorage: that it was an in-app navigation (focus moves to the page, CODEX-3285-8), a notice to show
- * (CODEX-3285-7) and the router state (the landing's saved or catalog place, a help section; CODEX-3285-4, -5).
+ * (CODEX-3285-7) and a help section to scroll to (CODEX-3285-4). It never decides which place opens: that follows
+ * from the address alone, so a cancelled navigation can at worst move focus or show a notice once (CODEX-3285-16, -21).
  */
 
 let clean: boolean | undefined;
 const HANDOVER = "tw.web.v1.navigation";
 export type Notice = "listFull" | "storage";
-export type Arrival = { focus?: boolean; notice?: Notice };
-type Handover = Arrival & { to: string; at: number; state?: unknown };
+export type Arrival = { focus?: boolean; notice?: Notice; section?: string };
+type Handover = Arrival & { to: string; at: number };
 let arrival: Arrival = {};
 /** A hand-over older than this belongs to a navigation that never arrived (cancelled or failed). */
 export const HANDOVER_MAX_AGE = 10_000;
@@ -66,14 +67,12 @@ export function startDocument(win: Window = window): boolean {
     /* Nothing was handed over. */
   }
   const handover = acceptHandover(raw, win.location.href, Date.now());
-  if (handover) {
-    arrival = { focus: handover.focus, notice: handover.notice };
-    if (handover.state !== undefined && !win.history.state?.usr)
-      win.history.replaceState(
-        { usr: handover.state, key: Math.random().toString(36).slice(2, 10), idx: 0 },
-        "",
-      );
-  }
+  if (handover)
+    arrival = {
+      focus: handover.focus === true,
+      notice: handover.notice === "listFull" || handover.notice === "storage" ? handover.notice : undefined,
+      section: typeof handover.section === "string" ? handover.section : undefined,
+    };
   return clean;
 }
 
@@ -108,10 +107,13 @@ export type GoOptions = {
 
 function loadDocument(to: string, { replace = false, state, focus = true, notice }: GoOptions) {
   const href = new URL(to, window.location.href).href;
+  // Only presentation goes along; the router state stays behind.
+  const asked = (state as { section?: unknown } | null | undefined)?.section;
+  const section = typeof asked === "string" ? asked : undefined;
   try {
     window.sessionStorage.setItem(
       HANDOVER,
-      JSON.stringify({ to: href, at: Date.now(), focus, notice, state } satisfies Handover),
+      JSON.stringify({ to: href, at: Date.now(), focus, notice, section } satisfies Handover),
     );
   } catch {
     /* The next document starts like a direct load. */

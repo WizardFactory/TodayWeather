@@ -26,7 +26,8 @@ export type AppContextValue = {
   salt: Salt;
   /** The salt used to make addresses: none while the controlling worker's shell cannot resolve them (CODEX-3285-9). */
   addressSalt: Salt;
-  setSalt: (salt: Salt) => void;
+  /** Drop the salt and read or create it again (after clearing, or a change in another tab). */
+  restartSalt: () => void;
   /** Replace the places (backup import); false when the preferences could not be stored (AD-14, CODEX-3285-6). */
   replacePlaces: (next: SavedState, display: DisplayPreferences) => Promise<boolean>;
   showStorageNotice: () => void;

@@ -36,6 +36,14 @@ describe("derived address keys (AD-1, AD-6)", () => {
     expect(addressKey(salt, { id: "p_37.5_127.2" })).not.toBe(key);
   });
 
+  it("CODEX-3285-27 fixed vector: the HMAC key is the UTF-8 bytes of the stored 43-character salt string", () => {
+    // Computed outside this code base: Python hmac.new(salt.encode("utf-8"), place_id.encode("utf-8"), sha256),
+    // first 65 bits in base32 (a-z2-7). The salt is bytes 0..31 in base64url without padding.
+    const salt = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8";
+    expect(addressKey(salt, { id: "p_37.5_127.1" })).toBe("tp43xjhsq2oif");
+    expect(addressKey(salt, { id: "p_35.1_129", current: true })).toBe("purnreih2kbfv");
+  });
+
   it("AD-6 the current-location entry's key is HMAC(salt, \"current\"), whatever its position", () => {
     const salt = "q2VfXv0kq0mZ6l1H3R5tHw";
     const here = addressKey(salt, { id: "p_37.5_127", current: true });
