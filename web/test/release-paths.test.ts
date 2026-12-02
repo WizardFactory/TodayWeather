@@ -517,8 +517,14 @@ it.skipIf(!AWS)(
         },
       );
       // Parsed and validated: the only failure is the unreachable endpoint.
-      expect(result.stdout + result.stderr, key).toMatch(
-        /Could not connect to the endpoint URL/,
+      // The wording of that failure depends on the CLI's transfer client
+      // (`s3 cp` through the CRT client reports the socket error itself).
+      const output = result.stdout + result.stderr;
+      expect(output, key).not.toMatch(
+        /usage: aws|Unknown options|Invalid choice|Parameter validation failed|the following arguments are required|Error parsing parameter/,
+      );
+      expect(output, key).toMatch(
+        /Could not connect to the endpoint URL|AWS_IO_SOCKET_CONNECTION_REFUSED|Connection refused/,
       );
     }
   },
