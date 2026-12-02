@@ -41,6 +41,8 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
@@ -629,13 +631,32 @@ class ShellBottomAreaTest {
         assertTrue("the scroller moved (${offset()})", offset() > 0f)
     }
 
+    private fun composeView() = (rule.activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as ViewGroup).getChildAt(0)
+
+    /** Accessibility on, with touch exploration, as a screen reader turns it on. */
+    private fun accessibility() {
+        org.robolectric.Shadows.shadowOf(rule.activity.getSystemService(android.view.accessibility.AccessibilityManager::class.java)).apply {
+            setEnabled(true)
+            setTouchExplorationEnabled(true)
+        }
+    }
+
+    /** The window leaves touch mode, as its first key does on a device (ViewRootImpl), so clickables take the focus. */
+    private fun leaveTouchMode() {
+        rule.runOnUiThread {
+            val decor = rule.activity.window.decorView
+            val root = decor.javaClass.getMethod("getViewRootImpl").invoke(decor)
+            root.javaClass.getDeclaredMethod("ensureTouchMode", Boolean::class.javaPrimitiveType).apply { isAccessible = true }.invoke(root, false)
+        }
+        rule.waitForIdle()
+    }
+
     /** Performs [action] on the node [id] through the compose view's real accessibility node provider, as a service does. */
     private fun accessibilityAction(id: Int, action: Int): Boolean {
-        val compose = (rule.activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as ViewGroup).getChildAt(0)
-        org.robolectric.Shadows.shadowOf(rule.activity.getSystemService(android.view.accessibility.AccessibilityManager::class.java)).setEnabled(true)
+        accessibility()
         var handled = false
         rule.runOnUiThread {
-            val provider = compose.accessibilityNodeProvider ?: error("no accessibility node provider")
+            val provider = composeView().accessibilityNodeProvider ?: error("no accessibility node provider")
             handled = provider.performAction(id, action, null)
         }
         rule.waitForIdle()
@@ -715,6 +736,107 @@ class ShellBottomAreaTest {
         assertEquals("the row's own handler ran", listOf(i), rowTaps)
         assertEquals("nothing scrolled", before, pageOffset(), 0.5f)
         assertEquals("the banner took no click", 0, banner.clicks)
+    }
+
+    /**
+     * CODEX-3271-18: in the same frame, show-on-screen of a row under the stack and then of a row already shown; only the
+     * latest request is corrected, so the shown row stays where Compose alone leaves it (it needs no scroll).
+     */
+    @Test @Config(sdk = [24, 34])
+    fun onlyTheLatestShowOnScreenIsCorrected() {
+        show(TestBanner(), longPage = true)
+        insets()
+        quiet()
+        val under = rowUnderTheStack()
+        val shown = (0 until ROWS).first { node(row(it)).positionInRoot.y > node(ShellTags.page(Tab.HOURLY)).positionInRoot.y + 100f }
+        val top = node(row(shown)).positionInRoot.y
+        val before = pageOffset()
+        val ids = listOf(node(row(under)).id, node(row(shown)).id)
+        accessibility()
+        var handled = listOf<Boolean>()
+        rule.runOnUiThread {
+            val provider = composeView().accessibilityNodeProvider ?: error("no accessibility node provider")
+            handled = ids.map { provider.performAction(it, showOnScreen, null) }
+        }
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        assertEquals("both requests were handled", listOf(true, true), handled)
+        assertEquals("row $shown stays where Compose leaves it", top, node(row(shown)).positionInRoot.y, 0.5f)
+        assertEquals("nothing scrolled", before, pageOffset(), 0.5f)
+    }
+
+    /**
+     * CODEX-3271-19: Tab focuses a row; the reader scrolls past it with the mouse wheel; then the banner is reserved. The
+     * row did not show before the stack grew, so the page stays where the reader left it.
+     */
+    @Test
+    fun aGrowingStackLeavesAFocusedRowTheReaderScrolledAwayFrom() {
+        val banner = TestBanner(wanted = false)
+        show(banner, longPage = true)
+        insets()
+        quiet()
+        leaveTouchMode()
+        val i = (0 until ROWS).last { node(row(it)).fullBottom() <= stackTopPx() - 1f }
+        rule.onNodeWithTag(row(i)).requestFocus()
+        rule.waitForIdle()
+        assertEquals("row $i has the focus", true, node(row(i)).config.getOrNull(SemanticsProperties.Focused))
+        val pageTop = node(ShellTags.page(Tab.HOURLY)).positionInRoot.y
+        var wheels = 0
+        while (node(row(i)).fullBottom() > pageTop && wheels++ < 40) {
+            rule.onNodeWithTag(LONG_PAGE).performMouseInput { moveTo(center); scroll(3f) }
+            rule.waitForIdle()
+            rule.mainClock.advanceTimeBy(500)
+            rule.waitForIdle()
+        }
+        assertTrue("the wheel scrolled row $i off the page's top", node(row(i)).fullBottom() <= pageTop)
+        quiet()
+        val read = pageOffset()
+        banner.wanted = true
+        rule.waitForIdle()
+        quiet()
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        assertTrue("the strip is reserved", exists(ShellTags.BANNER_STRIP))
+        assertEquals("the page stays where the reader scrolled it", read, pageOffset(), 0.5f)
+        assertEquals("row $i keeps the focus", true, node(row(i)).config.getOrNull(SemanticsProperties.Focused))
+    }
+
+    /**
+     * CODEX-3271-20: an accessibility service focuses a row that shows whole just above the menu (and shows it on
+     * screen); then the banner is reserved over it. The row ends whole above the new stack and keeps the focus.
+     */
+    @Test
+    fun aGrowingStackKeepsTheAccessibilityFocusedRowAboveIt() {
+        val banner = TestBanner(wanted = false)
+        show(banner, longPage = true)
+        insets()
+        quiet()
+        val i = (0 until ROWS).last { node(row(it)).fullBottom() <= stackTopPx() - 1f }
+        accessibility()
+        var handled = listOf<Boolean>()
+        rule.runOnUiThread {
+            val provider = composeView().accessibilityNodeProvider ?: error("no accessibility node provider")
+            val id = node(row(i)).id
+            handled = listOf(provider.performAction(id, android.view.accessibility.AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null),
+                provider.performAction(id, showOnScreen, null))
+        }
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        assertEquals("the focus and show-on-screen were handled", listOf(true, true), handled)
+        val before = node(row(i)).fullBottom()
+        banner.wanted = true
+        rule.waitForIdle()
+        quiet()
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        assertTrue("the strip is reserved", exists(ShellTags.BANNER_STRIP))
+        assertTrue("row $i shows before the growth ($before) and now ends at ${node(row(i)).fullBottom()} px, the stack's top is ${stackTopPx()} px",
+            node(row(i)).fullBottom() <= stackTopPx() + 1f)
+        var focused: Boolean? = null
+        rule.runOnUiThread { focused = composeView().accessibilityNodeProvider?.createAccessibilityNodeInfo(node(row(i)).id)?.isAccessibilityFocused }
+        assertEquals("row $i keeps the accessibility focus", true, focused)
     }
 
     /**

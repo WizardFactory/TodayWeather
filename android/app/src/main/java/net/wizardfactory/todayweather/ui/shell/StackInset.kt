@@ -6,8 +6,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusEventModifierNode
-import androidx.compose.ui.focus.FocusState
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -20,7 +18,6 @@ import androidx.compose.ui.relocation.bringIntoView
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
-import kotlinx.coroutines.launch
 
 /**
  * The stack's height over the page's bottom (#3270): menu block, the reserved strip and the navigation inset, less what the
@@ -41,36 +38,21 @@ fun StackSpacer() {
 /**
  * On a page's content, right after `verticalScroll` (#3270): each bring-into-view request from below (keyboard focus, a
  * text field's caret) is extended downward by the stack's height before the scroll container sees it, so the item lands
- * above the stack; and when the stack grows while an item inside has the focus, the last such item is brought into view
- * again (a banner reserved late). A horizontal scroller inside handles its own requests first.
+ * above the stack. A horizontal scroller inside handles its own requests first. What a growing stack covers is
+ * [StackFocus]'s.
  */
 @Composable
 fun Modifier.stackBringIntoView(): Modifier = this then StackBringIntoViewElement(LocalStackPadding.current)
 
 private data class StackBringIntoViewElement(val padding: Dp) : ModifierNodeElement<StackBringIntoViewNode>() {
     override fun create() = StackBringIntoViewNode(padding)
-    override fun update(node: StackBringIntoViewNode) = node.update(padding)
+    override fun update(node: StackBringIntoViewNode) {
+        node.padding = padding
+    }
 }
 
-private class StackBringIntoViewNode(private var padding: Dp) : Modifier.Node(), BringIntoViewModifierNode, FocusEventModifierNode {
-    private var hasFocus = false
-    private var last: Pair<LayoutCoordinates, () -> Rect?>? = null
-
-    override fun onFocusEvent(focusState: FocusState) {
-        hasFocus = focusState.hasFocus
-    }
-
-    fun update(value: Dp) {
-        val grew = value > padding
-        padding = value
-        val request = last ?: return
-        if (grew && hasFocus && isAttached && request.first.isAttached) {
-            coroutineScope.launch { bringIntoView(request.first, request.second) }
-        }
-    }
-
+private class StackBringIntoViewNode(var padding: Dp) : Modifier.Node(), BringIntoViewModifierNode {
     override suspend fun bringIntoView(childCoordinates: LayoutCoordinates, boundsProvider: () -> Rect?) {
-        last = childCoordinates to boundsProvider
         val own = requireLayoutCoordinates()
         val extra = with(requireDensity()) { padding.toPx() }
         bringIntoView {
