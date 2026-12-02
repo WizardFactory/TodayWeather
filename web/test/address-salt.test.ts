@@ -10,6 +10,7 @@ import {
   resolvePlace,
   restoreState,
   canonicalSalt,
+  usableSalt,
   startSalt,
   weatherKey,
   writePreferences,
@@ -18,6 +19,7 @@ import {
 } from "../src/state";
 import { placeSegment, savedPlaceForSegment } from "../src/addresses";
 import { addressKey } from "../src/address-key";
+import { linkArrivalPlace } from "../src/deeplink";
 
 // Test doubles: an in-memory Storage shared by "tabs" and a FIFO lock manager like Web Locks.
 function memoryStorage() {
@@ -127,6 +129,15 @@ describe("address salt (AD-1, AD-5, AD-12)", () => {
       getItem: (k: string) => (k === SALT_KEY && storage.data.has(k) ? OTHER : storage.getItem(k)),
     };
     expect(await startSalt(replacing, fakeLocks(), random)).toBeNull();
+  });
+
+  it("CODEX-3285-31 one rule decides whether a stored value is usable: Web Locks present and canonical", () => {
+    const locks = fakeLocks();
+    expect(usableSalt(CANONICAL, locks)).toBe(CANONICAL);
+    expect(usableSalt(CANONICAL, null)).toBeNull();
+    expect(usableSalt("a".repeat(41), locks)).toBeNull();
+    expect(usableSalt(null, locks)).toBeNull();
+    expect(usableSalt(undefined, locks)).toBeNull();
   });
 
   it("AD-12 without Web Locks, or when the salt cannot be written, no salt is used", async () => {
@@ -247,6 +258,36 @@ describe("derived addresses resolve (AD-6, AD-7, AD-8, AD-10)", () => {
     expect(state.places[0].address).toBe(PLACES[0].address);
     expect(state.selectedId).toBe("p_44_21");
     expect(placeSegment(state.places, CANONICAL, "p_44_21")).toMatch(S);
+  });
+
+  it("CODEX-3285-32 every stored ID is a catalog ID at its exact point or the coordinate ID of the place's own point", () => {
+    const stored = JSON.stringify({
+      version: 1,
+      places: [
+        // The reviewer's case: a coordinate ID that names another point.
+        { ...coordinate(0, 0), name: "Mismatch", lat: 44, lon: 21 },
+        // A valid coordinate ID, written with the same rounding, stays.
+        coordinate(1.5, 2.5),
+        // Any other ID (an old or hand-made backup) gets the coordinate ID of its point.
+        { ...coordinate(0, 0), id: "future-city", name: "Future", lat: 3.25, lon: 4.5 },
+        // A coordinate ID with a different spelling of the same point is rewritten to the canonical one.
+        { ...coordinate(5, 6), id: "p_5.000_6" },
+      ],
+      selectedId: "p_0_0",
+    });
+    const state = restoreState({ getItem: () => stored });
+    expect(state.places.map((p) => [p.id, p.name])).toEqual([
+      ["p_44_21", "Mismatch"],
+      ["p_1.5_2.5", "1.5,2.5"],
+      ["p_3.25_4.5", "Future"],
+      ["p_5_6", "5,6"],
+    ]);
+    expect(state.selectedId).toBe("p_44_21");
+    // The p_0_0 link arrival no longer finds a place that is not at 0,0; a valid p_ place is still found.
+    expect(linkArrivalPlace(state.places, "p_0_0")).toBeUndefined();
+    expect(linkArrivalPlace(state.places, "p_1.5_2.5")?.name).toBe("1.5,2.5");
+    for (const p of state.places)
+      if (p.id.startsWith("p_")) expect(p.id).toBe(`p_${p.lat}_${p.lon}`);
   });
 
   it("CODEX-3285-30 a repeated catalog ID: the first occurrence wins, and the selection follows only the kept entry", () => {

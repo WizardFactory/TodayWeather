@@ -135,7 +135,9 @@ test.describe("shared location", () => {
       0,
     );
     await page.goto("/loc?lat=0.01&lon=0.01&from=link");
-    await expect(page).toHaveURL(/\/weather\/future-city\/hourly\?from=link$/);
+    // #3277: a stored ID is a catalog ID at its point or the place's own coordinate ID, so "future-city" is kept as
+    // p_0_0 and the landing uses its coordinate-free address.
+    await expect(page).toHaveURL(/\/weather\/s_[a-z2-7]{13}\/hourly\?from=link$/);
     await expect(page.getByRole("heading", { name: "Imported" })).toBeVisible();
   });
 

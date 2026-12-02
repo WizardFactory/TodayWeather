@@ -20,7 +20,7 @@ const home = { id: "p_37.5_127.1", name: "우리 동네", lat: 37.5, lon: 127.1,
 const work = { id: "p_35.2_129.1", name: "회사", lat: 35.2, lon: 129.1, address: "", country: "KR" };
 const seoul = { id: "seoul", name: "서울", lat: 37.567, lon: 126.978, address: "", country: "KR" };
 const fullList = Array.from({ length: 30 }, (_, i) => ({
-  id: `x${i}`,
+  id: `p_${10 + i}_10`,
   name: `장소 ${i}`,
   lat: 10 + i,
   lon: 10,
@@ -323,7 +323,7 @@ test("CODEX-3285-8 an in-app move across kinds from the mobile menu focuses the 
 test("AD-9 CODEX-3285-7 a full list opens an address result unsaved in a new document with the notice; Back and Forward cross documents", async ({
   page,
 }) => {
-  await seed(page, fullList, "x0");
+  await seed(page, fullList, "p_10_10");
   await page.goto("/locations");
   const clean = await docId(page);
   await page.getByLabel("지역 검색").fill("중구");
@@ -349,7 +349,7 @@ test("AD-9 CODEX-3285-7 a full list opens an address result unsaved in a new doc
 });
 
 test("CODEX-3285-7 saving a preview with a full list keeps the preview and says so", async ({ page }) => {
-  await seed(page, fullList, "x0");
+  await seed(page, fullList, "p_10_10");
   await page.goto("/loc?lat=1&lon=1&name=preview");
   await page.getByRole("button", { name: "즐겨찾기 추가" }).click();
   await expect(page.locator(".toast")).toContainText("관심지역이 가득 차 저장하지 않고 표시합니다.");
@@ -856,4 +856,59 @@ test.describe("an English start, so the language file can be delayed", () => {
     await expect(other.getByRole("heading", { name: "later" })).toBeVisible();
     await other.close();
   });
+});
+
+test("CODEX-3285-31 without Web Locks a salt stored in advance is never used, also after a storage event", async ({
+  page,
+  context,
+}) => {
+  await seed(page, [home], home.id);
+  await context.addInitScript(
+    ([key, value]) => {
+      Object.defineProperty(Navigator.prototype, "locks", { get: () => undefined, configurable: true });
+      if (localStorage.getItem(key) === null) localStorage.setItem(key, value);
+    },
+    [SALT, "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"] as const,
+  );
+  // Record the link of the first render, before any later change could correct it.
+  await page.addInitScript(() => {
+    new MutationObserver((_, observer) => {
+      const link = document.querySelector<HTMLAnchorElement>('a[href^="/notifications/"]');
+      if (!link) return;
+      (window as any).__firstHref = link.getAttribute("href");
+      observer.disconnect();
+    }).observe(document, { childList: true, subtree: true });
+  });
+  await page.goto("/locations");
+  const link = page.getByRole("link", { name: `${home.name} 알림 안내` });
+  await expect(link).toHaveAttribute("href", `/notifications/${home.id}`);
+  expect(await page.evaluate(() => (window as any).__firstHref)).toBe(`/notifications/${home.id}`);
+  // Another tab replaces the salt: still no s_ address.
+  const other = await context.newPage();
+  await other.goto("/settings");
+  await other.evaluate(
+    ([key, value]) => localStorage.setItem(key, value),
+    [SALT, "ZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXp7fH1-f4CBgoM"] as const,
+  );
+  await page.waitForTimeout(300);
+  await expect(link).toHaveAttribute("href", `/notifications/${home.id}`);
+  await page.goto(`/weather/s_${addressKey("ZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXp7fH1-f4CBgoM", home)}/hourly`);
+  await expect(page.getByText("먼저 지역을 선택해 주세요")).toBeVisible();
+  await other.close();
+});
+
+test("CODEX-3285-32 a stored p_ ID that names another point is replaced; only a matching p_ ID opens from a link", async ({
+  page,
+}) => {
+  await seed(page, [{ ...home, id: "p_0_0", name: "Mismatch", lat: 44, lon: 21 }, home], "p_0_0");
+  await page.goto("/locations");
+  expect(await savedIds(page)).toEqual(["p_44_21", home.id]);
+  // The address says 0,0: no stored place is at that point, so the link arrival shows nothing.
+  await page.goto("/weather/p_0_0/hourly?from=link");
+  await expect(page.getByText("공유한 지역을 찾을 수 없습니다")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Mismatch" })).toHaveCount(0);
+  // A stored p_ ID at its own point still opens (and moves to its s_ address).
+  await page.goto(`/weather/${home.id}/hourly?from=link`);
+  await expect(page).toHaveURL(/\/weather\/s_[a-z2-7]{13}\/hourly\?from=link$/);
+  await expect(page.getByRole("heading", { name: home.name })).toBeVisible();
 });

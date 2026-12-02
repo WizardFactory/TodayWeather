@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { createBrowserRouter, RouterProvider } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import App from "./App";
-import { SALT_KEY, canonicalSalt, restoreState, startSalt } from "./state";
+import { SALT_KEY, restoreState, startSalt, usableSalt } from "./state";
 import { detectLanguage, setLanguage } from "./i18n";
 import { configureFormats } from "./locale";
 import "./generated/tokens.css";
@@ -64,7 +64,7 @@ try {
 } catch {
   latest = undefined;
 }
-if (saltChanged || latest !== salt) salt = canonicalSalt(latest) ? latest : null;
+if (saltChanged || latest !== salt) salt = usableSalt(latest);
 removeEventListener("storage", noticeSalt);
 const router = createBrowserRouter([
   { path: "*", element: <App initialSalt={salt} /> },

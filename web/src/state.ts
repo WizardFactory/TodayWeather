@@ -78,15 +78,16 @@ export function restoreState(storage: Pick<Storage, "getItem">): SavedState {
         }
         // The first occurrence of an ID wins, as before normalisation (CODEX-3285-30).
         if (originals.has(p.id)) continue;
-        // A place keeps a catalog ID only at exactly that city's rounded point; anywhere else (only an import can
-        // make one) it gets its coordinate ID, so a place with a catalog ID and the catalog city are always the same
-        // point and no landing depends on which of the two the router meant (#3277 AD-3, CODEX-3285-28).
+        // A stored ID is either a catalog ID at exactly that city's rounded point, or the coordinate ID of the place's
+        // own rounded point; any other ID (only an import or old data can make one) becomes the place's coordinate
+        // ID. Every ID then names its own point, so no landing, link arrival or app link depends on which place the
+        // router meant (#3277 AD-3, CODEX-3285-28, CODEX-3285-32).
         const city = PLACES.find((x) => x.id === p.id);
         const cityPoint = city && coordinates(city.lat, city.lon);
         const id =
-          cityPoint && (cityPoint.lat !== c.lat || cityPoint.lon !== c.lon)
-            ? placeId(c.lat, c.lon)
-            : p.id;
+          cityPoint && cityPoint.lat === c.lat && cityPoint.lon === c.lon
+            ? p.id
+            : placeId(c.lat, c.lon);
         originals.add(p.id);
         if (places.some((x) => x.id === id)) continue;
         if (id !== p.id) renamed.set(p.id, id);
@@ -673,6 +674,17 @@ export function canonicalSalt(value: unknown): value is string {
   }
 }
 /**
+ * The one rule for using a stored value as the salt (CODEX-3285-31): the browser has Web Locks and the value is
+ * canonical. Every read path (start, the re-read before the first render, App's re-read and its `storage` listener)
+ * goes through it; a caller also passes the value as stored now.
+ */
+export function usableSalt(
+  value: unknown,
+  locks: SaltLocks | null = defaultLocks() ?? null,
+): Salt {
+  return locks && canonicalSalt(value) ? value : null;
+}
+/**
  * This browser's salt, created on the first start. Read first; only when the read returned `null` (never when it
  * threw) is the salt created, inside the lock, after reading it again there; it is used only when the value read back
  * equals the value written. Without Web Locks, or when the salt cannot be read or created, or is not canonical, the
@@ -693,8 +705,7 @@ export async function startSalt(
       return undefined;
     }
   };
-  const valid = (value: string | null | undefined): Salt =>
-    canonicalSalt(value) ? value : null;
+  const valid = (value: string | null | undefined): Salt => usableSalt(value, locks);
   const first = read();
   if (first !== null) return valid(first);
   try {

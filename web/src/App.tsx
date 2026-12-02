@@ -64,6 +64,7 @@ import {
   pruneSnapshots,
   saveState,
   startSalt,
+  usableSalt,
   weatherKey,
   writePreferences,
   SALT_KEY,
@@ -214,7 +215,7 @@ export default function App({
       (next) => {
         if (run !== saltRun.current || next === null) return;
         try {
-          if (storage.getItem(SALT_KEY) === next) setSalt(next);
+          if (usableSalt(storage.getItem(SALT_KEY)) === next) setSalt(next);
         } catch {
           /* Unreadable: stay without a salt. */
         }
@@ -357,7 +358,7 @@ export default function App({
     } catch {
       stored = undefined;
     }
-    if (initialSalt === null || stored !== initialSalt) restartSalt();
+    if (initialSalt === null || usableSalt(stored) !== initialSalt) restartSalt();
     void pruneSnapshots();
     return () => window.removeEventListener("storage", changed);
   }, []);
