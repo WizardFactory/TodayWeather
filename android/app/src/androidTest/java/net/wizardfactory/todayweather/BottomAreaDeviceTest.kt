@@ -5,7 +5,16 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.view.ViewGroup
 import android.view.WindowManager
+import android.view.accessibility.AccessibilityNodeInfo
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.performSemanticsAction
+import net.wizardfactory.todayweather.ui.forecast.ForecastTags
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -159,6 +168,92 @@ class BottomAreaDeviceTest {
     @Test fun BA_12_withANoFill() = pages(BottomAreaWalk.Case.NO_FILL, "no-fill")
     @Test fun BA_12_withoutABanner() = pages(BottomAreaWalk.Case.NONE, "none")
 
+    /**
+     * CODEX-3271-21 (design E): an accessibility service (UiAutomation, through the platform's accessibility path and the
+     * compose view's node provider) asks for touch exploration, as a screen reader does, and asks to show a Hourly node
+     * that the viewport's end partly cuts. The viewport ends at the stack's top in every input mode, so the node's whole
+     * bottom ends above the stack; the mode the platform gave is recorded with the evidence.
+     */
+    @Test
+    fun BA_12_accessibilityShowOnScreenThroughTheService() {
+        val walk = walk()
+        walk.show(BottomAreaWalk.Case.LOADED)
+        assertEquals("the strip", stripExpected, walk.stripShown())
+        // The instrumentation's one UiAutomation: asking for another with other flags reconnects it and drops the rotation lock.
+        val automation = instrumentation.uiAutomation
+        val serviceInfo = automation.serviceInfo
+        val flags = serviceInfo.flags
+        serviceInfo.flags = flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_REQUEST_TOUCH_EXPLORATION_MODE
+        automation.serviceInfo = serviceInfo
+        try {
+            showOnScreenThroughTheService(walk, automation)
+        } finally {
+            automation.serviceInfo = automation.serviceInfo.also { it.flags = flags }
+        }
+    }
+
+    private fun showOnScreenThroughTheService(walk: BottomAreaWalk, automation: UiAutomation) {
+        val manager = rule.activity.getSystemService(android.view.accessibility.AccessibilityManager::class.java)
+        val exploring = runCatching { rule.waitUntil(10_000) { manager.isTouchExplorationEnabled } }.isSuccess
+        rule.waitForIdle()
+        quiet()
+        File(out, "$label-show-on-screen.txt").writeText("touch exploration: $exploring\n")
+        android.util.Log.i("BottomAreaDeviceTest", "show-on-screen with touch exploration: $exploring")
+        val viewport = rule.onNodeWithTag(ShellTags.PAGE_VIEWPORT).fetchSemanticsNode().boundsInRoot.bottom
+        assertEquals("the viewport ends at the stack's top", walk.stackTopPx(), viewport, 1f)
+        rule.waitUntil(10_000) { automation.rootInActiveWindow != null }
+        val inPage = hasAnyAncestor(hasTestTag(ForecastTags.PAGE)) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Text)
+        fun bottom(node: SemanticsNode) = node.positionInRoot.y + node.size.height
+        val screen = rule.onRoot().fetchSemanticsNode().size.height
+        val pageTop = rule.onNodeWithTag(ShellTags.page(Tab.HOURLY)).fetchSemanticsNode().positionInRoot.y
+        fun text(node: SemanticsNode) = node.config.getOrNull(SemanticsProperties.Text)?.joinToString(" ") { it.text }.orEmpty()
+        // A node a reader reaches by its text, alone with it on the page, short enough to fit above the stack.
+        fun candidates(): List<SemanticsNode> {
+            val nodes = rule.onAllNodes(inPage).fetchSemanticsNodes()
+            val top = walk.stackTopPx()
+            return nodes.filter { node ->
+                val label = text(node)
+                label.isNotBlank() && nodes.count { text(it).contains(label) } == 1 && node.size.height < top - pageTop
+            }
+        }
+        fun partlyCovered() = candidates().filter { it.positionInRoot.y < walk.stackTopPx() - 1f && bottom(it) > walk.stackTopPx() + 1f && it.positionInRoot.y < screen }
+            .maxByOrNull(::bottom)
+        var row = partlyCovered()
+        if (row == null) {
+            // None straddles the stack's top here: scroll until the next one below it does.
+            val next = candidates().filter { it.positionInRoot.y >= walk.stackTopPx() }.minByOrNull { it.positionInRoot.y }
+                ?: error("no node below the stack's top")
+            val by = bottom(next) - walk.stackTopPx() - next.size.height / 2f
+            rule.onNodeWithTag(ForecastTags.PAGE).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, by) }
+            rule.waitForIdle()
+            row = partlyCovered() ?: error("no node straddles the stack's top after scrolling by $by px")
+        }
+        // The service's node for it: the same top, left and right on screen (its bottom is cut where the stack covers it).
+        val label = text(row)
+        val origin = IntArray(2)
+        rule.runOnUiThread { (rule.activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as ViewGroup).getChildAt(0).getLocationOnScreen(origin) }
+        val want = row.boundsInRoot
+        fun all(node: AccessibilityNodeInfo): Sequence<AccessibilityNodeInfo> = sequence {
+            yield(node)
+            for (i in 0 until node.childCount) node.getChild(i)?.let { yieldAll(all(it)) }
+        }
+        val info = all(automation.rootInActiveWindow).firstOrNull { node ->
+            val r = android.graphics.Rect().also(node::getBoundsInScreen)
+            kotlin.math.abs(r.top - (want.top + origin[1])) <= 2f && kotlin.math.abs(r.left - (want.left + origin[0])) <= 2f &&
+                kotlin.math.abs(r.right - (want.right + origin[0])) <= 2f
+        } ?: error("the service finds no node at ${want.left + origin[0]},${want.top + origin[1]} for \"$label\"")
+        val before = bottom(row)
+        assertTrue("the service's request was handled", info.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id))
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        val after = rule.onNode(SemanticsMatcher("node ${row.id}") { it.id == row.id }).fetchSemanticsNode()
+        val top = walk.stackTopPx()
+        capture("show-on-screen")
+        assertTrue("\"$label\" ended at $before px, now at ${bottom(after)} px; the stack's top is $top px (touch exploration: $exploring)",
+            bottom(after) <= top + 1f)
+    }
+
     private fun imeBottom(): Int {
         var bottom = 0
         rule.runOnUiThread {
@@ -213,6 +308,7 @@ class BottomAreaDeviceTest {
         assertTrue("editing hides the banner", !bannerShows())
         quiet()
         assertTrue("editing releases the strip", !walk.stripShown())
+        // The list scrolls under the floating menu: its end padding lets the last row scroll above it (#3270).
         rule.onNodeWithTag(PlacesTags.row(3)).performScrollTo()
         rule.waitForIdle()
         val row = bounds(PlacesTags.row(3))

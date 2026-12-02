@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "product": "TodayWeather Android native, branch feat/3262-android-retire-native-interstitial (after 2.1.0)",
-  "issue": 3262,
-  "product_base_commit": "653700c050ebd648ecbde2f2bf43c9e366d0534e",
-  "candidate": "Debug build of the commit above with the private Firebase configuration (app/google-services.json, copied for the build only); Google's test ad units of the debug build. No release APK.",
-  "capture_date": "2026-11-30",
+  "product": "TodayWeather Android native, branch feat/3270-android-floating-menu (2.2.0 candidate work)",
+  "issue": 3270,
+  "product_base_commit": "1e0045e57",
+  "candidate": "Debug build of the commit above (no private Firebase configuration: the banner and App Open need none, and no analytics check was part of this capture); Google's test ad units of the debug build. No release APK.",
+  "capture_date": "2026-12-02",
   "environment": {
-    "device": "task-owned API 36 emulator (AVD tw_prerel36, google/sdk_gphone64_arm64/emu64a:16/BE2A.250530.026.F3/13894323), three-button navigation",
+    "device": "task-owned API 36 emulator (AVD tw_prerel36, google_apis arm64-v8a), headless with SwiftShader, three-button navigation",
     "system_locale": "en-US",
     "timezone": "Asia/Seoul",
     "raw_pixels": [
@@ -15,20 +15,20 @@
     ],
     "density_dpi": 420
   },
-  "capture": "android/tools/emulator/run-ads-check.sh (online, then offline opt-in) on tw_prerel36, which passed: Ads SDK requests 1 banner, 0 native, 0 interstitial; 0 analytics events in the online run. FixedRemoteConfig (androidTest) supplied the switches: `banner` (tw_app_banner_enabled true) for AdsDeviceTest, `appopen` (tw_app_open_enabled true, chance 100, a cap no run reaches) for AppOpenOnlineDeviceTest; both modes also served tw_native_enabled and tw_interstitial_enabled true and tw_interstitial_chance 100, which this build ignores. No Firebase console value was changed. ScreenFitWalk / AppOpenDevice seeded the Seoul corpus fixture; the test app has no weather server.",
+  "capture": "reports-local script capture-supplement.sh of #3270 (the online part of android/tools/emulator/run-ads-check.sh without its analytics log checks): AdsDeviceTest#hourlyDailySwitchesRequestNoNativeOrInterstitialAdWhileTheBannerShowsAndAnalyticsStaysOff with -e ads online -e adFormats banner, then AppOpenOnlineDeviceTest with -e adFormats appopen, each in a new install; both reported OK (1 test). FixedRemoteConfig (androidTest) supplied the switches; no Firebase console value was changed. ScreenFitWalk / AppOpenDevice seeded the Seoul corpus fixture; the test app has no weather server.",
   "apk_sha256": {
-    "app-debug.apk": "8422dd1e784c93531c8e3242fdafd4747474dc514edff43d7c6cd39d38c9d5ec",
-    "app-debug-androidTest.apk": "a0f0d31e47fb4ae59a245978018b50e97cf1c6d4d81f945d86ecc7b56338a221"
+    "app-debug.apk": "7cc03d56f96ababd0c42a6dcb56cbc525e75e2656a23f8451157337da38353ec",
+    "app-debug-androidTest.apk": "f26f681e1dd32b9b4e8006c000839ed33639dd731136021d8b4d72a96e1d3598"
   },
   "processing": "RGB, Lanczos resize 1080x2400 -> 720x1600, 256-color MEDIANCUT without dithering. No content replaced or redrawn.",
   "screenshots": {
     "screenshots/hourly-banner.png": {
-      "sha256": "e22f235afcda537666d032f225388e263ef07c737d8bf6718568b9ba432a4e1e",
+      "sha256": "336bc99fa1152d2eac91400ddea6d51393e093c7839e56e375071ba972baca62",
       "size": [
         720,
         1600
       ],
-      "raw_sha256": "648b51e42b768d6fdb189f72b658a293691fa7dd4e6eea65110ff07613b418ec",
+      "raw_sha256": "b24df1ae89c8aa32e0f824a7ad8eb64e5c79347ebaf80ff4cef5e731dd8c2ef1",
       "raw_size": [
         1080,
         2400
@@ -36,12 +36,12 @@
       "capture": "AdsDeviceTest#hourlyDailySwitchesRequestNoNativeOrInterstitialAdWhileTheBannerShowsAndAnalyticsStaysOff, its first capture (Hourly with the test banner). Raw file retired-hourly-banner.png."
     },
     "screenshots/daily-direct.png": {
-      "sha256": "bbe3df529f4d910f72b79632abf84dac345aa43d4d8916747cf8a6dd8cfe43c1",
+      "sha256": "be95f395f4c96ad5f253806d78e8567da8d57f7eab80cb267f8f5f58d1bcfecc",
       "size": [
         720,
         1600
       ],
-      "raw_sha256": "72371b5848e5d0fc81b7f4706a9b8b4ebdacb42fe8c7eba0aff2d4f171d2e172",
+      "raw_sha256": "f1fd90b8712bf0ae432713a4fab3fc29869db54c01a326a606e4ba8996fd4cf2",
       "raw_size": [
         1080,
         2400
@@ -49,12 +49,12 @@
       "capture": "Same test, after its first Hourly -> Daily switch (taken after a read past the chart). Raw file retired-daily-direct.png."
     },
     "screenshots/app-open-shown.png": {
-      "sha256": "e181e28a60e83b3ec40c23f81bd5fcefd58e50fb41a5c55b58d3711867a1600e",
+      "sha256": "7ec5396f95bd0a0dcbe8847f3d7f1746eaa421716ce43375dec0ce3cc4578fe1",
       "size": [
         720,
         1600
       ],
-      "raw_sha256": "7df47906e2fc91265a76a603663fc1674a15acc1b0890fb152cb4f82a2727157",
+      "raw_sha256": "62b67dc4a5dff89c3e8bed694c463b42b4617cf6663f45079737819f1d742859",
       "raw_size": [
         1080,
         2400
@@ -62,12 +62,12 @@
       "capture": "AppOpenOnlineDeviceTest#PR_2_PR_3_PR_4_googlesTestAdShowsOnAReturnAndClosesToTheSameTab: Google's App Open test ad on the return from Home, after the impression callback. Raw file app-open-shown.png."
     },
     "screenshots/app-open-closed.png": {
-      "sha256": "4c255f12aa9f6972920e5f0b848cfe6cb5edca666523470e8c1febfc410c26b8",
+      "sha256": "994b7534a33ff63e9b9d6f9b261fa44cb0cd50a96f83d2fc9613847fd8b72a2d",
       "size": [
         720,
         1600
       ],
-      "raw_sha256": "536bfb2eb0b3a3b5f620f0d2a4336cd0f7effd10dc34acb816bd76147a057680",
+      "raw_sha256": "12e1426d957e682e5ff4059287d7be9bc922b5655eba2a6f81c2f67adb1e0503",
       "raw_size": [
         1080,
         2400
@@ -75,12 +75,12 @@
       "capture": "Same test, after the ad closed and the resume reload's retry dialog was closed with an accessibility click (the banner is held until the next deliberate interaction). Raw file app-open-closed.png."
     },
     "screenshots/app-open-banner-back.png": {
-      "sha256": "9e3f708a3e64498d767952db3e53e726ae1eb2a6f1b369ebaaaeec19cd065294",
+      "sha256": "c667931da82209e3ca2430650d17a02b5de48d65d679086ba3a2f793a47cf5c1",
       "size": [
         720,
         1600
       ],
-      "raw_sha256": "7b3a317a738401d073d121f35f6adf67c02491a01012d00f494645cabb929459",
+      "raw_sha256": "96c4c16b036ad8b0dfaffa816a7aa7e5c740a30013acbd2438c7bbd121e12a89",
       "raw_size": [
         1080,
         2400
@@ -89,44 +89,166 @@
     }
   },
   "sources": {
-    "android/app/src/androidTest/java/net/wizardfactory/todayweather/AdsDeviceTest.kt": "8a82b6fa8acd5e496980271336d15b9f08e1401f6aec7662877c756a4beb9bbd",
+    "android/app/src/androidTest/java/net/wizardfactory/todayweather/AdsDeviceTest.kt": "dcb34411c205c37813b8fabdf92a54e05216beb3949e8010e691ba6089d623b5",
     "android/app/src/androidTest/java/net/wizardfactory/todayweather/AppOpenOnlineDeviceTest.kt": "8a7bd6d47164421375206a9093ada137fd4656ab5e2f73b2bc7024d964df9a8e",
     "android/app/src/androidTest/java/net/wizardfactory/todayweather/AppOpenDeviceTest.kt": "0bcc310d1d2055275f367eddba007af084f55eee7479e22647cebc39a3bb2e80",
     "android/app/src/androidTest/java/net/wizardfactory/todayweather/TestRunner.kt": "43e81574d960a0fccd96e97d23506a508b668909e70db58675c93873416e38cf",
     "android/app/src/androidTest/java/net/wizardfactory/todayweather/ScreenFitWalk.kt": "d042197900e5c2b77305a550682625d8e7b250ddc8cf8784d5426dfa1d7fa2f1",
     "android/tools/emulator/run-ads-check.sh": "dd944b727f7d4b76f1b99e78232f4bf899f2b0b3ec4c2d52313e51d552cd9d87",
-    "android/app/src/main/java/net/wizardfactory/todayweather/MainActivity.kt": "27801c3b1d8daea48d0c08abf3079e2291785c63eb3f7220ec0fd611ad90335e",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ads/TwAds.kt": "df9eee44cc57c515554d058f893b02d13fa05663fa84cf3b26724a7d6581d13d",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ads/AdMobBanner.kt": "507f2ce153dbb610dd4d5eeb31d0bd753686d3a130386a9337bb38bf72e5a4a7",
+    "android/app/src/main/java/net/wizardfactory/todayweather/MainActivity.kt": "255eac74ae51713426d3d126e5501335b4245f615f889278aa8644c77fc552e6",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ads/TwAds.kt": "fafbd42c3e80296bfbff498835a9bacc926074ef6ac4cb9682561a92cb147741",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ads/AdMobBanner.kt": "197d0df2728a3b5cb9206435f85d6b70ec8c09f157a02b2951d0b351e03025b4",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenAds.kt": "9c8194af471da6c9ae3a93a64dfa10c6b713da53647770d46e1c04e3cab8806a",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenService.kt": "e05c143761026cc1a39f74fa99d3df8b4a0e2dc1cf5b06042e0e67b45ef61868",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt": "1262ae38ed72a42552949b272a0985cfcdb2bcfad058856060a90dad7da4681d",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt": "f6f1408505a416e00a8b576914e820c8938436a76586e5cab32c124d6c981718",
-    "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BannerDecision.kt": "3e8f365ddd4a83b6763af2b434909ed15c93074641000521ed1105f91773a4c9",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt": "b27b0ea04a8af4ac27e05409a6fbf2916210b0af29d5c4b458f1a1025fba6f03",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt": "b9792ead984fec75552f438e32b9c8cf9ec69313265f637423bdc9e8601acd9b",
+    "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BannerDecision.kt": "0f4c52c67badbf96f5b4a5890cad1cf0729b70719f07361499c70f0b47dcd6bc",
     "android/app/build.gradle.kts": "7ae65d881d0b92c9a93498e427e9bcab10f13b4f9b69e3a947803a7973e406ae"
   },
-  "manual_sha256": "83c2869345e711838b1810719f01aefc8e44800fee2c93f27d64553a49a291a1",
-  "pdf_sha256": "2740b2ebda2b942b9d122ef054d3280cebfb5b20c5b847815e0ff05f6a86e453",
+  "manual_sha256": "2a029e142456d6b9829cb21a7cefdac2031e732c852d31ba32c962970566a101",
+  "pdf_sha256": "e6df211f50371250ea3e3452d205d9a795bd61527d656dbc12188c42110521ee",
   "limitations": [
     "Google test ads on an emulator; real creatives, fill, paid impressions and revenue are outside these screenshots.",
     "The App Open captures show App Open on every eligible entry (chance 100); the published default is off, chance 30, cap 1.",
     "The weather is the Seoul corpus fixture; its summary lines are Korean while the controls follow the English system locale.",
+    "Light theme with three-button navigation only; the dark theme, gesture navigation, a tablet and the keyboard are in docs/evidence/tasks/issue-3270.",
     "Built with the screenshot-manual skill (PDF title in ASCII: the builder needs a font for non-ASCII text)."
   ],
   "previous_edition": {
-    "commit": "cfe3d4ff5",
-    "scope": "The native-card edition (2026-11-19: hourly, daily, locations and air native cards; 2026-11-26: the anchored banner under the tab bar, #3211) is superseded by #3262; its record is in this file at that commit."
+    "commit": "f2be15dd5",
+    "scope": "The #3262 edition (2026-11-30: the banner in its own strip below an opaque rounded menu) is superseded by #3270; its record is in this file at that commit."
   },
   "source_updates": [
     {
-      "id": "release-app-id-rehash",
-      "issue": 3262,
-      "review": "CODEX-3268-1",
-      "date": "2026-11-30 (Asia/Seoul)",
+      "id": "dark-navigation-scrim",
+      "issue": 3270,
+      "date": "2026-12-02 (Asia/Seoul)",
       "changed_sources": [
-        "android/app/build.gradle.kts"
+        "android/app/src/main/java/net/wizardfactory/todayweather/MainActivity.kt"
       ],
-      "scope": "No screenshot, source text or PDF changed. android/app/build.gradle.kts changed after the capture: release builds now also check the AdMob app ID format (CODEX-3268-1). Debug builds, which these captures use, are unchanged; the hash is renewed, the capture was not rerun. Later the version became 2.2.0 (202000) (CODEX-3268-2, AK 2026-11-30); the captures show no version, so they still match."
+      "scope": "After the capture, MainActivity asks for the dark navigation-bar style in the dark theme only. These captures use the light theme, whose navigation bar keeps the system appearance, so they still match; the hash is renewed."
+    },
+    {
+      "id": "review-round-1",
+      "issue": 3270,
+      "review": "CODEX-3271-1..-9",
+      "date": "2026-12-02 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/MainActivity.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ads/TwAds.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt",
+        "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BannerDecision.kt"
+      ],
+      "scope": "After the capture, review round 1 moved the strip's touch guard behind the ad, made the banner request wait for the laid-out strip, matched loads by width and height, narrowed the margins in windows under 238 dp, hid the banner under the share sheet and kept the dark navigation style across configuration changes. None of these changes what these light-theme phone captures show; the hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "review-round-2",
+      "issue": 3270,
+      "review": "CODEX-3271-4, -5, -10",
+      "date": "2026-12-02 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/MainActivity.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt"
+      ],
+      "scope": "After the capture, review round 2 kept the share-sheet cover across state restoration, gave the menu and the banner one pixel box (narrow windows) and made focus scroll items above the stack. None of these changes what these light-theme phone captures show; the hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "review-round-3",
+      "issue": 3270,
+      "review": "CODEX-3271-5, -11, -12 (design return)",
+      "date": "2026-12-02 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt"
+      ],
+      "scope": "After the capture, review round 3 ended each page's viewport at the stack's top and draws the content past it again under the stack, and computed the menu's least pixel width from its parts. None of these changes what these light-theme phone captures show; the hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "review-round-5",
+      "issue": 3270,
+      "review": "CODEX-3271-11, -15, -16, -17 (design C)",
+      "date": "2026-12-02 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt"
+      ],
+      "scope": "After the capture, round 5 returned the pages to real content under the stack with an end padding of the stack's height (as these captures were taken) and added an accessibility hook that brings a node shown on screen above the stack. None of these changes what these light-theme phone captures show; the hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "review-round-6",
+      "issue": 3270,
+      "review": "CODEX-3271-18, -19, -20, -21",
+      "date": "2026-12-02 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt"
+      ],
+      "scope": "After the capture, round 6 replaced the focus-on-grow hook with one stack-grow policy for the input- and accessibility-focused nodes and kept one pending show-on-screen correction. None of these changes what these light-theme phone captures show; the hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "review-round-8",
+      "issue": 3270,
+      "review": "CODEX-3271-25, -26, -27",
+      "date": "2026-12-02 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt"
+      ],
+      "scope": "After the capture, round 8 made each correction one immediate scroll under a rule table and gave the shell's pages their scroll for it. None of these changes what these light-theme phone captures show; the hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "review-round-9",
+      "issue": 3270,
+      "review": "CODEX-3271-28 to -31 (design D)",
+      "date": "2026-12-02 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt"
+      ],
+      "scope": "After the capture, round 9 removed the corrections: with touch exploration on or keyboard input each page's viewport ends at the stack's top (touch, as these captures were taken, is unchanged). None of these changes what these light-theme phone captures show; the hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "design-e-recapture",
+      "issue": 3270,
+      "date": "2026-12-02 (Asia/Seoul)",
+      "scope": "AK's design E (2026-12-02): an opaque menu, the banner in a fixed space and the page ending above the stack at a hairline. All five captures were taken again on the same emulator with the same scripts from the debug build of 1e0045e57 (the previous edition's captures came from 1c089bb64); the manual's text and PDF were rebuilt and every page was rendered and looked at."
+    },
+    {
+      "id": "review-round-11",
+      "issue": 3270,
+      "review": "CODEX-3271-20, -34, -35, -36",
+      "date": "2026-12-02 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/androidTest/java/net/wizardfactory/todayweather/AdsDeviceTest.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt"
+      ],
+      "scope": "After the capture, round 11 drew the hairline on the shell layer (also over pages over the tabs), scrolled the focused node's own scroll at a reservation and took a node ending exactly at the viewport's end as shown. None of these changes what these light-theme phone captures show; the hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "review-round-12",
+      "issue": 3270,
+      "review": "CODEX-3271-23, -37, -38, -39",
+      "date": "2026-12-02 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt"
+      ],
+      "scope": "After the capture, round 12 registered each page's scroll with the shell, moved the focused node's owner at once in the frame of the shrink and took the covered menu out of the accessibility tree. None of these changes what these light-theme phone captures show; the hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "review-round-13",
+      "issue": 3270,
+      "review": "CODEX-3271-20, -23, -41",
+      "date": "2026-12-02 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt"
+      ],
+      "scope": "After the capture, round 13 chose the focused node's owner by its centre and moved it by its own layer's new end (a small control's touch bounds, a page over the tabs' inset). None of these changes what these light-theme phone captures show; the hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "review-round-14",
+      "issue": 3270,
+      "review": "CODEX-3271-42, -43",
+      "date": "2026-12-02 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt"
+      ],
+      "scope": "After the capture, round 14 kept the pages still while a surface outside the page registry (the side menu, also as it leaves; a dialog; a page over the tabs for the tab layer) may hold the accessibility focus, and reworded the covered menu's comments. None of these changes what these light-theme phone captures show; the hashes are renewed, the capture was not rerun."
     }
   ]
 }

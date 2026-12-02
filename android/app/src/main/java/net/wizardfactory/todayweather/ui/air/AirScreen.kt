@@ -1,5 +1,6 @@
 package net.wizardfactory.todayweather.ui.air
 
+import net.wizardfactory.todayweather.ui.shell.scrollOwner
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -140,7 +141,7 @@ fun AirScreen(
 ) {
     val colors = AirColors.of(theme)
     val page = content.page
-    Column(modifier.fillMaxSize().background(colors.page.page).verticalScroll(scrollState).testTag(AirTags.PAGE)) {
+    Column(modifier.fillMaxSize().background(colors.page.page).scrollOwner(scrollState).verticalScroll(scrollState).testTag(AirTags.PAGE)) {
         // `.card:first-child`: the header block and its 5 dp margin, the gauge and 10 dp of padding.
         Column(Modifier.fillMaxWidth().cardShadow().background(colors.page.card)) {
             Header(page, content.metrics, theme, colors, onPrevious, onNext, onWeather)

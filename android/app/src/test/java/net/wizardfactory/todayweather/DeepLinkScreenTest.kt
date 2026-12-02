@@ -26,6 +26,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -130,7 +131,7 @@ abstract class DeepLinkScreens {
                     { listOf("ko-KR") }), NoLocation, s, removeAlarms = {}, openPlace = opener::show)
             }
             AppContent(LinkPreview.overlay(saved!!, unsaved), entries, loading, retry, session, host, "test", onExit = {}, places = places,
-                link = link, onLinkHandled = opener::handled, preview = shown != null, onAddPreview = { preview.add() }, share = { view, pollutant -> shared += view to pollutant })
+                link = link, onLinkHandled = opener::handled, preview = shown != null, onAddPreview = { preview.add() }, share = { view, pollutant -> shared += view to pollutant; true })
         }
         session.reload(WeatherSession.Sender.INIT)
         rule.waitForIdle()
@@ -236,7 +237,7 @@ class DeepLinkScreenTest : DeepLinkScreens() {
         open("https://link.todayweather.ai/air/seoul?pollutant=pm25")
         rule.onNodeWithTag(AirTags.code("pm25")).assertIsSelected()
         rule.onNodeWithTag(WeatherTabTags.SHARE).performClick()
-        rule.onNodeWithTag(AirTags.code("pm10")).performClick()
+        rule.onNodeWithTag(AirTags.code("pm10")).performScrollTo().performClick()
         rule.waitForIdle()
         rule.onNodeWithTag(WeatherTabTags.SHARE).performClick()
         rule.waitForIdle()

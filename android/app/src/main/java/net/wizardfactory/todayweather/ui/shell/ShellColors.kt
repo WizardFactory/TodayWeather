@@ -17,17 +17,27 @@ data class ShellColors(
     val headerOutline: Color? = null,
 ) {
     /**
-     * The selected tab's filled pill in the rounded menu (#3259, spec BA-8): the tab's accent itself, at least 3:1 against
-     * the menu's surface as a non-text indicator (WCAG 1.4.11, CODEX-3266-11) in every theme.
+     * The floating menu's surface (#3270), opaque (design E, AK 2026-12-02): dark where the menu's text
+     * ([tabText]) is white (the dark theme, the old theme's colored weather tabs), white otherwise, so the text keeps at
+     * least 4.5:1 on it whatever the theme's tab-bar color.
      */
-    val tabIndicator: Color get() = tabSelected
+    val menuSurface: Color get() = if (tabText == Color.White) DARK_SURFACE else Color.White
 
-    /** The selected tab's icon and label on its pill: the menu's surface color, at least 4.5:1 on the accent. */
-    val tabSelectedInk: Color get() = tabBar
+    /** The menu's thin outline: its text color at 12 %. */
+    val menuOutline: Color get() = tabText.copy(alpha = 0.12f)
+
+    /** The selected tab's soft pill (#3270, spec BA-8): the menu's text color at 10 % over the surface. */
+    val tabIndicator: Color get() = tabText.copy(alpha = 0.1f)
+
+    /** The selected pill's outline while high-contrast text is on: the text color at 60 %, at least 3:1 on the surface. */
+    val tabIndicatorOutline: Color get() = tabText.copy(alpha = 0.6f)
 
     companion object {
         /** Status bar color of the Cordova build (config.xml). */
         val statusBar = Color(0xFF111111)
+
+        /** The dark menu surface: the dark theme's tab bar. */
+        private val DARK_SURFACE = Color(0xFF1B1B1B)
 
         fun of(theme: Theme, tab: Tab): ShellColors {
             val light = ShellColors(

@@ -1,19 +1,19 @@
 {
   "title": "TodayWeather for Android: advertising",
-  "scenario": "Android build after #3262 (the redesign of #3246), with English controls and the saved Seoul forecast of the test fixture (its summary lines are Korean). The pages carry no ads and tab switches open their tab directly: the in-content native cards and the full-screen ad between Hourly and Daily are retired. One adaptive banner sits in its own strip at the bottom of the app, below the rounded tab menu, and an App Open ad may cover the app when it is opened again. The operator switches both formats remotely; these captures use Google's test ads with both formats on and App Open shown on every eligible entry.",
+  "scenario": "Android build after #3262 and #3270 (the redesign of #3246), with English controls and the saved Seoul forecast of the test fixture (its summary lines are Korean). The pages carry no ads and tab switches open their tab directly: the in-content native cards and the full-screen ad between Hourly and Daily are retired. The page ends above a rounded, opaque tab menu at a thin line; one adaptive banner sits directly above the menu at the menu's width, in a space of its own that no page content enters, and an App Open ad may cover the app when it is opened again. The operator switches both formats remotely; these captures use Google's test ads with both formats on and App Open shown on every eligible entry.",
   "steps": [
     {
       "title": "Hourly forecast with the banner",
-      "instruction": "Open Hourly and read the chart. The tab menu stays where it is; the banner is below it, separated by a gap, and never covers the forecast.",
+      "instruction": "Open Hourly and read the chart. The page ends at a thin line above the banner and the tab menu, which stay where they are; the banner sits directly above the menu, separated by a small gap that does not react to taps.",
       "screenshot": "screenshots/hourly-banner.png",
-      "caption": "Google's test banner sits in its strip below the rounded menu, above the system navigation bar.",
-      "expected": "The whole forecast scrolls above the menu. Without a banner (switched off, not filled or too little room), no empty strip remains."
+      "caption": "Google's test banner above the opaque rounded menu, at the menu's width; no page content lies under the banner or the menu.",
+      "expected": "Scrolled to the end, the last row of the forecast stops above the banner. Without a banner (switched off, not filled or too little room), the page stops above the menu and no empty strip remains."
     },
     {
       "title": "Switch to Daily",
       "instruction": "Tap Daily, then Hourly again, as often as you like, also after scrolling past the chart.",
       "screenshot": "screenshots/daily-direct.png",
-      "caption": "Daily opened at once from Hourly; the banner stays below the menu.",
+      "caption": "Daily opened at once from Hourly; the banner stays above the menu.",
       "expected": "Each tap opens its tab directly. No full-screen ad appears between tabs and no ad card is added to the pages."
     },
     {
@@ -34,7 +34,7 @@
       "title": "The banner returns",
       "instruction": "Continue reading: tap, scroll or select a tab.",
       "screenshot": "screenshots/app-open-banner-back.png",
-      "caption": "After Hourly was selected, the test banner is back in its strip below the menu.",
+      "caption": "After Hourly was selected, the test banner is back above the menu.",
       "expected": "The banner comes back with your next deliberate action, not while the App Open ad has just closed."
     }
   ]

@@ -2,6 +2,10 @@ package net.wizardfactory.todayweather.ui.shell
 
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.foundation.focusGroup
+import androidx.compose.runtime.Stable
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -65,6 +69,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.PlatformTextStyle
@@ -100,6 +106,11 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.offset
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
 import net.wizardfactory.todayweather.core.domain.shell.BottomArea
 import net.wizardfactory.todayweather.core.domain.shell.Strip
 import net.wizardfactory.todayweather.core.domain.shell.StripPlan
@@ -144,10 +155,15 @@ object ShellTags {
     const val REFRESHING = "shell-refreshing"
     /** The banner while it shows, inside its strip. */
     const val BANNER = "shell-banner"
-    /** The reserved banner strip below the menu, with its margins (#3259). */
+    /**
+     * The reserved banner strip directly above the menu (#3270): the window's width from the banner's top down to the
+     * menu's surface, so the margins beside the ad and the gap below it, which take their touches themselves.
+     */
     const val BANNER_STRIP = "shell-banner-strip"
-    /** The menu block: the rounded four-tab menu with the space around it. */
+    /** The menu block: the floating rounded four-tab menu with the space around it, above the navigation bar. */
     const val BOTTOM_MENU = "shell-bottom-menu"
+    /** The box of the selected page's content, its viewport: it ends at the stack's top (BA-10). */
+    const val PAGE_VIEWPORT = "shell-page-viewport"
     /** The rounded menu's surface. */
     const val TAB_MENU = "shell-tab-menu"
     fun tab(tab: Tab) = "shell-tab-${tab.state}"
@@ -203,19 +219,23 @@ class TabContent(
 
 /**
  * The frame every screen shares (gate of AN-07, #2886): the page of the selected tab under its header bar, the
- * bottom area with the rounded four-tab menu and the banner strip (#3259), the full-screen side menu and the exit
+ * floating stack with the rounded four-tab menu and the banner (#3270), the full-screen side menu and the exit
  * confirmation. Android back closes the menu, then a dialog, and on a main tab asks before leaving ([onExit]).
  * [content] gives the selected tab's page and bar; it is composed while its tab is selected, so a page starts afresh
  * each time. [overlay] shows a page over the tab page and the menu (the settings pages, #2891): the tab stays as it
  * was under it, as the Cordova tabs stayed cached under a page outside them. [popups] shows the app's own popups.
  *
- * The shell owns everything below the page viewport (specs/issue-3246.md BA-1 to BA-12, [BottomArea]): the menu block,
- * then, while one is reserved, the [banner]'s strip at the bottom of the app with a non-interactive gap above it, then
- * the navigation bar's inset, counted once. Pages keep their own margins and add no spacer. The strip is reserved at
- * the adaptive banner's height for its width while the banner wants it, the window keeps a 360 dp viewport with it
- * (BA-7) and nothing hides it (the keyboard, S02's editing, the side menu, the exit question and every [CoverBanner]
- * dialog, BA-6); it is reserved or released only at a stable transition ([StripReservation]), so a fill or a failure
- * never moves the menu (BA-5). With the keyboard up the page ends at its top (BA-11).
+ * The shell owns the floating bottom stack (specs/issue-3246.md BA-1 to BA-12, [BottomArea]; #3270, AK 2026-12-02, design
+ * E: a fixed space for the banner, as AdMob's banner guidance asks, and an opaque menu). From the bottom lie the
+ * navigation bar's inset (counted once), the opaque rounded menu and, while one is reserved, the [banner] directly above
+ * the menu with an 8 dp non-interactive gap. Each page's viewport ends at the stack's top (its box padded by the stack's
+ * height, [ShellTags.PAGE_VIEWPORT]): nothing of the page lies under the banner or the menu, and the strip's margins, the
+ * gap and the area around the menu show the page's background. The menu never moves.
+ * The strip is reserved at the adaptive banner's height for its width while the banner wants it, the window keeps a
+ * 360 dp viewport with it (BA-7) and nothing hides it (the keyboard, S02's editing, the side menu, the exit question and
+ * every [CoverBanner] dialog, BA-6); it is reserved or released, changing that padding, only at a stable transition
+ * ([StripReservation]), so a fill or a failure never moves anything (BA-5). With the keyboard up the page ends at its
+ * top (BA-11).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -224,7 +244,7 @@ fun TodayWeatherShell(
     onRefresh: (Tab) -> Unit,
     onMenuRow: (MenuRow) -> Unit,
     onExit: () -> Unit,
-    /** The anchored banner; null: none, and the page extends to the menu. */
+    /** The anchored banner; null: none, and the page's content padding covers the menu only. */
     banner: ShellBanner? = null,
     navigation: ShellNavigation = rememberShellNavigation(state.startupTab),
     /** A tab the user selected on the tab bar. */
@@ -248,7 +268,9 @@ fun TodayWeatherShell(
     val density = LocalDensity.current
     val direction = LocalLayoutDirection.current
     var windowPx by remember { mutableStateOf(IntSize.Zero) }
-    var menuBlockPx by remember { mutableIntStateOf(0) }
+    // Kept across the activity's recreation, with the reserved strip (rememberStripReservation): the restored page ends
+    // with the same padding at its first frame, so its saved reading position is not cut short (#3270).
+    var menuBlockPx by rememberSaveable { mutableIntStateOf(0) }
     fun Int.dp() = this / density.density
     val sides = WindowInsets.sides.let { it.getLeft(density, direction) + it.getRight(density, direction) }.dp()
     val window = WindowSize(windowPx.width.dp(), windowPx.height.dp(), WindowInsets.statusBars.getTop(density).dp(),
@@ -258,6 +280,7 @@ fun TodayWeatherShell(
     val imeVisible = rememberKeyboardOpen()
     val imeDp = maxOf(WindowInsets.ime.getBottom(density), windowKeyboard).dp()
     val strip = reservation.reserved
+    val report = remember(reservation) { StripReport(reservation) }
     val latestBanner by rememberUpdatedState(banner)
     DisposableEffect(reservation) { onDispose { latestBanner?.place?.invoke(null, null, false) } }
 
@@ -271,75 +294,174 @@ fun TodayWeatherShell(
         val tab = content(selected)
         // BA-6: what hides the banner; the user's action (a tap, the keyboard's field) comes first, so the strip goes at its lift.
         val hidden = imeVisible || navigation.menuOpen || exitAsked || covers.any || tab.hidesBanner
-        val stripWidth = BottomArea.stripWidthDp(window)
-        val bannerHeight = remember(stripWidth, banner != null) { if (banner != null && stripWidth > 0) banner.heightDp(stripWidth) else 0 }
-        val plan = if (banner == null) StripPlan(null, null)
-        else BottomArea.plan(window, menuBlockPx.dp(), { bannerHeight }, wanted = banner.wanted, hidden = hidden)
-        SideEffect {
-            reservation.target(plan.target)
-            banner?.place?.invoke(plan.slot?.widthDp, reservation.reserved?.widthDp, hidden)
+        val stripWidth = BottomArea.stripWidthDp(window, density.density)
+        // The Ads SDK sizes the anchored adaptive banner from the width and the window's or display's height: a new height
+        // at the same width asks again (CODEX-3271-3).
+        val configuration = LocalConfiguration.current
+        val bannerHeight = remember(stripWidth, banner != null, windowPx.height, configuration.screenHeightDp, configuration.orientation) {
+            if (banner != null && stripWidth > 0) banner.heightDp(stripWidth) else 0
         }
+        val menuBlock = menuBlockPx.dp()
+        val plan = if (banner == null) StripPlan(null, null)
+        else BottomArea.plan(window, menuBlock, { bannerHeight }, wanted = banner.wanted, hidden = hidden, density = density.density)
+        // Nothing is planned before the window and the menu are measured: a restored strip stays until then.
+        val measured = windowPx != IntSize.Zero && menuBlockPx > 0
+        SideEffect {
+            report.banner = banner
+            report.slot = plan.slot
+            report.hidden = hidden
+            if (measured) {
+                reservation.target(plan.target)
+                // The banner hears of a strip once it is laid out with the pages' padding (BannerStripBox), so a request
+                // waits for a strip on screen (BA-3, CODEX-3271-2); a release needs no layout and is heard at once.
+                report.send()
+            }
+        }
+        // The stack over the page (BA-10): the menu block, the reserved strip (not the fill) and the inset. The page's
+        // viewport ends above it, less what the keyboard covers (BA-11).
+        val stack = BottomArea.heightDp(menuBlock, strip?.heightDp, window.bottomInsetDp)
+        val contentPadding = BottomArea.contentPaddingDp(stack, imeDp)
+        // A reserved strip shrinks the viewport: the node with the accessibility focus, shown whole until now, stays shown
+        // (keepAccessibilityFocus); Compose keeps the input-focused child in view itself.
+        val viewport = remember { PageViewport() }
+        val overlayState = remember { OverlayState() }
+        val view = LocalView.current
+        // A page over the tabs ends at the strip's top, or without one at the navigation inset's (OverlayHost).
+        val overBottom = if (strip != null) stack else window.bottomInsetDp
+        SideEffect {
+            viewport.padding(view, contentPadding * density.density, overBottom * density.density, imeDp * density.density,
+                overTabs = overlayState.shown, dialog = covers.any || exitAsked)
+        }
+
         Column(Modifier.fillMaxSize()) {
-            // The WebView's area, with the menu. With a strip under it, the navigation bar is below the strip, not in this area.
-            val web = if (strip != null) Modifier.consumeWindowInsets(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)) else Modifier
-            Box(Modifier.fillMaxWidth().weight(1f).then(web).nestedScroll(reservation.scrolls)) {
-                Column(Modifier.fillMaxSize()) {
-                    Spacer(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(ShellColors.statusBar))
-                    Box(Modifier.fillMaxWidth().weight(1f).windowInsetsPadding(WindowInsets.sides)) {
-                        Column(Modifier.fillMaxSize()) {
-                            // BA-11: with the keyboard up the page ends at its top; the bottom area stays where it is, under it.
-                            val below = BottomArea.heightDp(menuBlockPx.dp(), strip?.heightDp, window.bottomInsetDp)
-                            val keyboard = BottomArea.keyboardPaddingDp(imeDp, below)
-                            Box(Modifier.fillMaxWidth().weight(1f).padding(bottom = keyboard.dp).testTag(ShellTags.page(selected))) {
-                                RefreshablePage(tab, colors) { onRefresh(selected) }
-                                val header = tab.header
-                                if (header != null) {
-                                    header(colors) { navigation.menuOpen = true }
-                                } else {
-                                    HeaderBar(colors, tab.title, onMenu = { navigation.menuOpen = true }, beforeTitle = { tab.beforeTitle(this, colors) },
-                                        afterTitle = { tab.afterTitle(this, colors) },
-                                        scrolled = if (state.theme == Theme.PHOTO) tab.scrolled else ({ 0f })) { tab.actions(this, colors) }
-                                }
-                            }
-                            MenuBlock(selected, colors, Modifier.onSizeChanged { menuBlockPx = it.height }) { tab ->
-                                if (!onTabTap(tab) && tab != selected) {
-                                    navigation.selected = tab
-                                    onSelect(tab)
-                                }
-                            }
-                        }
-                        overlay()
+            Spacer(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(ShellColors.statusBar))
+            Box(Modifier.fillMaxWidth().weight(1f).windowInsetsPadding(WindowInsets.sides).nestedScroll(reservation.scrolls)) {
+                // The page's box runs down to the window's bottom, or with the keyboard up to the keyboard's top (BA-11);
+                // the stack stays where it is, under the keyboard. Below the viewport it shows the page's background.
+                Box(Modifier.fillMaxSize().padding(bottom = imeDp.dp).background(colors.page).testTag(ShellTags.page(selected))) {
+                    // The page's viewport ends at the stack's top (BA-10): nothing of the page lies under the banner or the menu.
+                    Box(Modifier.fillMaxSize().padding(bottom = contentPadding.dp).onPlaced(viewport::placed).testTag(ShellTags.PAGE_VIEWPORT)) {
+                        ScrollLayer(viewport, PageViewport.TAB_LAYER) { RefreshablePage(tab, colors) { onRefresh(selected) } }
                     }
-                    if (strip == null) Spacer(Modifier.fillMaxWidth().windowInsetsBottomHeight(WindowInsets.navigationBars).background(colors.page))
+                    val header = tab.header
+                    if (header != null) {
+                        header(colors) { navigation.menuOpen = true }
+                    } else {
+                        HeaderBar(colors, tab.title, onMenu = { navigation.menuOpen = true }, beforeTitle = { tab.beforeTitle(this, colors) },
+                            afterTitle = { tab.afterTitle(this, colors) },
+                            scrolled = if (state.theme == Theme.PHOTO) tab.scrolled else ({ 0f })) { tab.actions(this, colors) }
+                    }
                 }
-                MenuPanel(state, navigation, onMenuRow)
-                tab.popups(this)
-                popups()
-                if (exitAsked) {
-                    ExitDialog(onCancel = { exitAsked = false }, onConfirm = { exitAsked = false; onExit() })
+                // The floating menu above the navigation bar; it never moves (BA-5).
+                // While a page over the tabs covers it, the menu is out of the accessibility tree (CODEX-3271-38); keyboard
+                // focus behind that page is #3276.
+                MenuBlock(selected, colors, overlayState.shown, Modifier.align(Alignment.BottomCenter)
+                    .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)).onSizeChanged { menuBlockPx = it.height }) { tab ->
+                    if (!onTabTap(tab) && tab != selected) {
+                        navigation.selected = tab
+                        onSelect(tab)
+                    }
+                }
+                // A page over the tabs covers the menu; with a strip its content ends above the banner, which floats over it.
+                // It also draws the hairline where the visible page ends, the tab's or the page over the tabs.
+                OverlayHost(overBottom.dp, (imeDp + contentPadding).dp, colors.page, colors.tabLine, overlayState) {
+                    ScrollLayer(viewport, PageViewport.OVER_LAYER) { overlay() }
+                }
+                // The banner floats directly above the menu, at the menu's width.
+                if (strip != null) {
+                    BannerStripBox(strip, banner, report, Modifier.align(Alignment.BottomCenter)
+                        .padding(bottom = (window.bottomInsetDp + menuBlock - BottomArea.MENU_PADDING_DP).coerceAtLeast(0f).dp))
                 }
             }
-            if (strip != null) {
-                BannerStripBox(strip, banner, colors)
-                Spacer(Modifier.fillMaxWidth().windowInsetsBottomHeight(WindowInsets.navigationBars).background(colors.page))
-            }
+        }
+        MenuPanel(state, navigation, viewport, onMenuRow)
+        tab.popups(this)
+        popups()
+        if (exitAsked) {
+            ExitDialog(onCancel = { exitAsked = false }, onConfirm = { exitAsked = false; onExit() })
         }
     }
     }
 }
 
 /**
- * The reserved strip (BA-2, BA-3): the rest of the gap above, [BottomArea.STRIP_BOTTOM_DP] below and the shell's
- * margins at the sides, none of them interactive, around a box of the banner's size, inert while it loads or fails.
+ * What the shell tells the banner ([ShellBanner.place]): the strip the window can host, whether something hides it,
+ * and the reserved strip only once [BannerStripBox] has laid it out with the pages' padding ([laidOut]), so TwAds requests
+ * the banner into a strip that is on screen (BA-3, CODEX-3271-2, as iOS reports the strip its body lays out).
+ */
+private class StripReport(private val reservation: StripReservation) {
+    var banner: ShellBanner? = null
+    var slot: Strip? = null
+    var hidden = false
+    var laidOut: Strip? = null
+
+    fun send() {
+        banner?.place?.invoke(slot, laidOut?.takeIf { it == reservation.reserved }, hidden)
+    }
+}
+
+/**
+ * The reserved strip (BA-2, BA-3): from the banner's top down to the menu's surface, the window's width, with a box of
+ * the banner's size at its top, centered at the menu's width. The banner is opaque; the rest of the strip (the margins
+ * beside the ad and the gap below it) shows the page's background: the page's viewport ends above the strip, so nothing
+ * of the page lies there and no guard is needed. Inert while the banner loads or fails. Once laid out, it is reported to the banner ([report]).
  */
 @Composable
-private fun BannerStripBox(strip: Strip, banner: ShellBanner?, colors: ShellColors) {
-    Box(Modifier.fillMaxWidth().testTag(ShellTags.BANNER_STRIP).background(colors.page).windowInsetsPadding(WindowInsets.sides)
-        .padding(horizontal = BottomArea.MARGIN_DP.dp)
-        .padding(top = (BottomArea.GAP_DP - BottomArea.MENU_PADDING_DP).dp, bottom = BottomArea.STRIP_BOTTOM_DP.dp), contentAlignment = Alignment.Center) {
-        Box(Modifier.size(strip.widthDp.dp, strip.heightDp.dp)) {
+private fun BannerStripBox(strip: Strip, banner: ShellBanner?, report: StripReport, modifier: Modifier) {
+    DisposableEffect(report) { onDispose { report.laidOut = null } }
+    Box(modifier.fillMaxWidth().height(BottomArea.guardDp(strip.heightDp).dp).testTag(ShellTags.BANNER_STRIP)
+        .onGloballyPositioned {
+            if (report.laidOut != strip) {
+                report.laidOut = strip
+                report.send()
+            }
+        }, contentAlignment = Alignment.TopCenter) {
+        Box(Modifier.menuBox().height(strip.heightDp.dp)) {
             if (banner?.shown == true) Box(Modifier.fillMaxSize().testTag(ShellTags.BANNER)) { banner.content() }
         }
+    }
+}
+
+/**
+ * A page over the tabs ([overlay]: the settings pages, alarms, nationwide pages), over the page and the menu down to
+ * [bottom] above the window's bottom, and below it a block of the [backdrop] color that covers the menu and takes its
+ * touches; nothing of it is laid out while the overlay shows nothing. On top of both it draws the hairline where the
+ * visible page ends (AK, 2026-12-02; CODEX-3271-35): the page over the tabs' bottom, or without one the tab's viewport
+ * end, [tabBottom] above the window's bottom. The hairline is 1 px of [line] across the width, the visible page's last
+ * pixel row, drawn without semantics or touches.
+ */
+@Composable
+private fun BoxScope.OverlayHost(bottom: Dp, tabBottom: Dp, backdrop: Color, line: Color, state: OverlayState, overlay: @Composable BoxScope.() -> Unit) {
+    val scope = this
+    Layout(content = {
+        Box(Modifier.background(backdrop).swallowTouches())
+        scope.overlay()
+        Spacer(Modifier.drawBehind { drawRect(line) })
+    }) { measurables, constraints ->
+        val hairline = measurables.last().measure(Constraints.fixed(constraints.maxWidth, 1))
+        val shown = measurables.size > 2
+        // Heard by the menu (its semantics), which the page over the tabs covers.
+        if (state.shown != shown) state.shown = shown
+        val bottomPx = bottom.roundToPx().coerceIn(0, constraints.maxHeight)
+        val above = constraints.maxHeight - bottomPx
+        val cover = if (shown) measurables[0].measure(Constraints.fixed(constraints.maxWidth, bottomPx)) else null
+        val pages = measurables.subList(1, measurables.size - 1).map { it.measure(Constraints(maxWidth = constraints.maxWidth, maxHeight = above)) }
+        val end = if (shown) above else constraints.maxHeight - tabBottom.roundToPx().coerceIn(0, constraints.maxHeight)
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            cover?.place(0, above)
+            pages.forEach { it.place(0, 0) }
+            hairline.place(0, end - 1)
+        }
+    }
+}
+
+/** Takes every touch inside the element and does nothing with it, so nothing under it hears the touch (BA-2). */
+private fun Modifier.swallowTouches() = pointerInput(Unit) {
+    awaitEachGesture {
+        do {
+            val event = awaitPointerEvent()
+            event.changes.forEach { it.consume() }
+        } while (event.changes.any { it.pressed })
     }
 }
 
@@ -451,66 +573,88 @@ private fun BarTitle(title: String, colors: ShellColors, modifier: Modifier = Mo
 }
 
 /**
- * The menu block at the top of the bottom area (BA-1): a hairline over the page's color, [BottomArea.MENU_PADDING_DP]
- * above and below the [TabMenu] and the shell's margins at its sides, narrowed in a window too narrow for four 48 dp
- * targets with them.
+ * The menu block of the floating stack (BA-1): [BottomArea.MENU_PADDING_DP] above and below the [TabMenu] (the top one
+ * is the gap under a banner) and the shell's margins at its sides, narrowed in a window too narrow for four 48 dp
+ * targets with them. No background and no line of its own: the page's background shows around the menu (#3270).
  */
 @Composable
-private fun MenuBlock(selected: Tab, colors: ShellColors, modifier: Modifier = Modifier, onTab: (Tab) -> Unit) {
-    Box(modifier.fillMaxWidth().testTag(ShellTags.BOTTOM_MENU).background(colors.page).hairline(colors.tabLine, bottom = false)
+private fun MenuBlock(selected: Tab, colors: ShellColors, covered: Boolean, modifier: Modifier = Modifier, onTab: (Tab) -> Unit) {
+    // Covered by a page over the tabs: out of the accessibility tree, so no node a service can reach, focus or click
+    // (CODEX-3271-38). Keyboard focus behind a page over the tabs is #3276; the focus properties here do not settle it.
+    val hidden = if (!covered) Modifier else Modifier.clearAndSetSemantics {}.focusProperties { onEnter = { cancelFocusChange() } }.focusGroup()
+    Box(modifier.fillMaxWidth().then(hidden).testTag(ShellTags.BOTTOM_MENU)
         .padding(vertical = BottomArea.MENU_PADDING_DP.dp).menuMargins(), contentAlignment = Alignment.TopCenter) {
         TabMenu(selected, colors, onTab)
     }
 }
 
-/** [BottomArea.MARGIN_DP] at each side, less where the window cannot fit the menu's four targets with them; centered. */
-private fun Modifier.menuMargins() = layout { measurable, constraints ->
-    val least = (TabTarget * 4 + MenuInset * 2 + TabSpacing * 3).roundToPx()
-    val margin = ((constraints.maxWidth - least) / 2).coerceIn(0, BottomArea.MARGIN_DP.dp.roundToPx())
-    val placeable = measurable.measure(constraints.offset(horizontal = -2 * margin))
-    layout(constraints.maxWidth, placeable.height) { placeable.place((constraints.maxWidth - placeable.width) / 2, 0) }
-}
-
-private val TabTarget = 48.dp
-private val TabSpacing = 2.dp
-private val MenuInset = 4.dp
-private val MenuMaxWidth = 600.dp
+/**
+ * [BottomArea.MARGIN_DP] at each side, less where the window cannot fit the menu's four targets with them; centered.
+ * The one computation the banner's width uses too ([BottomArea.menuMarginDp], CODEX-3271-5).
+ */
+private fun Modifier.menuMargins() = menuBox()
 
 /**
- * The rounded, inset four-tab menu (#3259, spec BA-8): Locations, Hourly, Daily and Air in the Cordova order with their
- * outlined glyphs and labels, on the theme's tab-bar surface with a 1 dp outline and fully rounded ends, up to 600 dp
- * wide on large windows. The selected tab is a pill filled with its accent ([ShellColors.tabIndicator]), its icon and
- * label in the surface color ([ShellColors.tabSelectedInk]); the others are at 0.7 opacity, as the Cordova tabs were.
- * Each tab is a selectable `Tab` of one group for TalkBack and at least 48 × 48 dp; a 24 dp glyph over an 11 sp
- * label, which wraps (balanced, hyphenated) and makes the menu taller at large text sizes.
+ * The menu's and the banner's one pixel box ([BottomArea.menuPixels], CODEX-3271-5): the element takes the whole width it
+ * is given and lays out its content at the box's left edge and width, so the menu and the banner have the same edges to
+ * the pixel and every tab keeps 48 dp.
+ */
+internal fun Modifier.menuBox() = layout { measurable, constraints ->
+    val box = BottomArea.menuPixels(constraints.maxWidth, density)
+    val placeable = measurable.measure(constraints.copy(minWidth = box.widthPx, maxWidth = box.widthPx))
+    layout(constraints.maxWidth, placeable.height) { placeable.place(box.leftPx, 0) }
+}
+
+private val TabTarget = BottomArea.TAB_TARGET_DP.dp
+private val TabSpacing = BottomArea.TAB_SPACING_DP.dp
+private val MenuInset = BottomArea.MENU_INSET_DP.dp
+private val MenuMaxWidth = BottomArea.MENU_MAX_WIDTH_DP.dp
+
+/** The selected pill's outline while high-contrast text is on (#3270, as iOS with Increase Contrast, CODEX-3269-21). */
+private val PillOutline = 1.5.dp
+
+/**
+ * The floating, rounded four-tab menu (#3270, spec BA-8; AK, 2026-12-02: as the iOS menu of #3261, reference: AdMob iOS
+ * app; design E: opaque, as Android's bottom menus are): Locations, Hourly, Daily and Air in the Cordova order with their
+ * outlined glyphs over their labels, on an opaque surface with a thin outline and fully rounded ends, up to 600 dp wide
+ * on large windows. The surface is
+ * dark where the menu's text is white (the dark theme, the old theme's colored weather tabs) and light otherwise
+ * ([ShellColors.menuSurface]). The selected tab is a soft filled pill ([ShellColors.tabIndicator]) with a semibold
+ * label; with high-contrast text on, the pill also gets a clear outline ([ShellColors.tabIndicatorOutline]). Each tab
+ * is a selectable `Tab` of one group for TalkBack and at least 48 × 48 dp; a 24 dp glyph over an 11 sp label, which
+ * wraps (balanced, hyphenated) and makes the menu taller at large text sizes.
  */
 @Composable
 fun TabMenu(selected: Tab, colors: ShellColors, onTab: (Tab) -> Unit) {
+    val highContrast = rememberHighContrastText()
     Row(
-        Modifier.widthIn(max = MenuMaxWidth).fillMaxWidth().testTag(ShellTags.TAB_MENU).clip(MenuShape).background(colors.tabBar)
-            .border(1.dp, colors.tabLine, MenuShape).padding(MenuInset).selectableGroup(),
+        Modifier.widthIn(max = MenuMaxWidth).fillMaxWidth().testTag(ShellTags.TAB_MENU).background(colors.menuSurface, MenuShape)
+            .border(1.dp, colors.menuOutline, MenuShape).padding(MenuInset).selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(TabSpacing),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         for (tab in Tab.entries) {
             val on = tab == selected
-            val ink = if (on) colors.tabSelectedInk else colors.tabText
+            val ink = colors.tabText
             val (glyph, label) = when (tab) {
                 Tab.LOCATIONS -> Glyphs.STAR_OUTLINE to R.string.LOC_SAVED_LOCATIONS
                 Tab.HOURLY -> Glyphs.CLOCK_OUTLINE to R.string.LOC_HOURLY_FORECAST
                 Tab.DAILY -> Glyphs.CALENDAR_OUTLINE to R.string.LOC_DAILY_FORECAST
                 Tab.AIR -> Glyphs.CLOUD_OUTLINE to R.string.LOC_AIR_INFORMATION
             }
+            val pill = if (!on) Modifier else Modifier.background(colors.tabIndicator, TabShape)
+                .then(if (highContrast) Modifier.border(PillOutline, colors.tabIndicatorOutline, TabShape) else Modifier)
             Column(
-                Modifier.weight(1f).heightIn(min = TabTarget).clip(TabShape).background(if (on) colors.tabIndicator else Color.Transparent)
+                Modifier.weight(1f).heightIn(min = TabTarget).clip(TabShape).then(pill)
                     .selectable(selected = on, role = Role.Tab, onClick = { onTab(tab) }).testTag(ShellTags.tab(tab))
-                    .alpha(if (on) 1f else 0.7f).padding(horizontal = 4.dp, vertical = 4.dp),
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
                 Icon { LineText(glyph, line(24.sp, 24.sp, ink, family = Glyphs.ionicons)) }
                 // A label too long for its item (large text, a narrow window) wraps onto as many lines as it needs (BA-8).
-                LineText(stringResource(label), line(11.sp, 14.sp, ink).copy(textAlign = TextAlign.Center, hyphens = Hyphens.Auto, lineBreak = LineBreak.Heading), maxLines = Int.MAX_VALUE)
+                LineText(stringResource(label), line(11.sp, 14.sp, ink, if (on) FontWeight.SemiBold else FontWeight.Normal)
+                    .copy(textAlign = TextAlign.Center, hyphens = Hyphens.Auto, lineBreak = LineBreak.Heading), maxLines = Int.MAX_VALUE)
             }
         }
     }
@@ -522,14 +666,15 @@ private val MenuShape = RoundedCornerShape(28.dp)
 /** The selected pill, concentric with the surface 4 dp inside it. */
 private val TabShape = RoundedCornerShape(24.dp)
 
-/** The side menu sliding in over the page (200 ms). */
+/** The side menu sliding in over the page (200 ms). Composed, also while it leaves, it covers the pages ([CoversPages]). */
 @Composable
-private fun MenuPanel(state: ShellState, navigation: ShellNavigation, onMenuRow: (MenuRow) -> Unit) {
+private fun MenuPanel(state: ShellState, navigation: ShellNavigation, viewport: PageViewport, onMenuRow: (MenuRow) -> Unit) {
     AnimatedVisibility(
         visible = navigation.menuOpen,
         enter = slideInHorizontally(tween(200)) { -it },
         exit = slideOutHorizontally(tween(200)) { -it },
     ) {
+        CoversPages(viewport)
         SideMenu(state) { row ->
             if (row == null) navigation.menuOpen = false else onMenuRow(row)
         }
@@ -719,4 +864,10 @@ internal fun ExitDialog(onCancel: () -> Unit, onConfirm: () -> Unit) {
         listOf(PopupButton(stringResource(R.string.LOC_CANCEL), onTap = onCancel),
             PopupButton(stringResource(R.string.LOC_OK), onTap = onConfirm)),
         onBack = onCancel, modifier = Modifier.testTag(ShellTags.EXIT_DIALOG))
+}
+
+/** Whether a page over the tabs shows ([OverlayHost] lays it out). */
+@Stable
+private class OverlayState {
+    var shown by mutableStateOf(false)
 }

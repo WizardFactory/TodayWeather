@@ -1,5 +1,6 @@
 package net.wizardfactory.todayweather.ui.places
 
+import net.wizardfactory.todayweather.ui.shell.scrollOwner
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -107,6 +108,8 @@ object PlacesTags {
     const val INPUT = "places-input"
     const val MODE = "places-mode"
     const val LIST = "places-list"
+    /** The page's scroll container (the list and its end padding under the floating stack, #3270). */
+    const val PAGE = "places-page"
     const val FIND = "places-find"
     const val TOWN_DIVIDER = "places-town-divider"
     const val GOOGLE_DIVIDER = "places-google-divider"
@@ -268,7 +271,7 @@ fun rememberPlacesTab(state: AppState, entries: Map<String, WeatherEntry>, theme
         },
         page = {
             // The page starts under the header bar, which the shell draws over it.
-            Column(Modifier.fillMaxSize().background(colors.page).verticalScroll(scroll).padding(top = headerHeight)) {
+            Column(Modifier.fillMaxSize().background(colors.page).scrollOwner(scroll).verticalScroll(scroll).testTag(PlacesTags.PAGE).padding(top = headerHeight)) {
                 if (searching) {
                     FindButton(colors) { page.findByLocation() }
                     val shownTowns = towns?.towns.orEmpty()

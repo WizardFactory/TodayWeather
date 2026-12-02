@@ -44,6 +44,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,6 +57,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.core.os.LocaleListCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import net.wizardfactory.todayweather.ui.shell.CoverBanner
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewModelScope
@@ -160,6 +165,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var opened: OpenedModel
     private lateinit var banner: AdMobBanner
     private var resumedBefore = false
+    /** The dark theme shows: the navigation bar's style reads it whenever it is applied (#3270, CODEX-3271-6). */
+    private var darkPage = false
     /** This activity as App Open's presenter while resumed (#3258); the owner is the application's. */
     private val appOpenPresenter = object : AppOpenPresenter {
         // The view model's token, not the activity: the owner keeps it after this activity is gone (CODEX-3265-26).
@@ -191,7 +198,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
-        enableShellSystemBars()
+        enableShellSystemBars { darkPage }
         splash.setKeepOnScreenCondition { !app.migration.isCompleted }
         opened = ViewModelProvider(this)[OpenedModel::class.java]
         app.location.attach(this)
@@ -241,6 +248,12 @@ class MainActivity : ComponentActivity() {
             // The start page closed in this app open: the tabs open on Hourly (`close()`).
             var afterStart by rememberSaveable { mutableStateOf(false) }
             val s = state ?: return@setContent
+            // The pages run under the navigation bar (#3270): its scrim follows the dark theme.
+            val dark = Theme.of(s.settings.theme) == Theme.DARK
+            LaunchedEffect(dark) {
+                darkPage = dark
+                enableShellSystemBars { darkPage }
+            }
             CompositionLocalProvider(LocalLineMeasurer provides rememberTextMeasurer(cacheSize = 64)) {
                 if (s.startShows && previewPlace == null) {
                     LaunchedEffect(Unit) {
@@ -277,7 +290,7 @@ class MainActivity : ComponentActivity() {
                 }
                 val bannerWanted by opened.ads.wanted.collectAsState()
                 val bannerShown by opened.ads.shown.collectAsState()
-                // #3259: the shell reserves the banner's strip below the menu and tells TwAds what it reserved.
+                // #3259, #3270: the shell reserves the banner's strip directly above the menu and tells TwAds what it reserved.
                 val shellBanner = ShellBanner(bannerWanted, bannerShown, heightDp = banner::heightDp, place = opened.ads::place) { BannerSlot(banner) }
                 AppContent(s, entries, loading, retry, session, host, BuildConfig.VERSION_NAME, onExit = ::finish, settings = opened.settings,
                     handoffs = handoffs, nation = opened.nation, privacy = privacy, banner = shellBanner,
@@ -395,7 +408,7 @@ class MainActivity : ComponentActivity() {
  * - the shell with the weather tabs (#2887) and the Air tab (#2888);
  * - over the tabs, the settings pages, the menu's hand-offs and About popup (#2891), and the nationwide and warning
  *   pages (#2892);
- * - the menu's privacy rows, the banner in its strip below the menu (#3259) and the routes reported to analytics (#2894);
+ * - the menu's privacy rows, the banner in its strip directly above the menu (#3259, #3270) and the routes reported to analytics (#2894);
  * - the retry confirmation, the current position's confirmation (O03 `forecast`) and, with no enabled place, the start
  *   choice O02 that a weather page, a weather or Air tab tapped or a share opens (#2889).
  * - the saved places S02 in the Locations tab (#2890);
@@ -421,7 +434,7 @@ fun AppContent(
     handoffs: MenuHandoffs = MenuHandoffs(),
     nation: NationLoads? = null,
     privacy: PrivacyActions? = null,
-    /** The anchored banner in its strip below the menu (AN-15, #3259); null: none. */
+    /** The anchored banner in its strip directly above the menu (AN-15, #3259, #3270); null: none. */
     banner: ShellBanner? = null,
     /** The route shown, as the Cordova state names it (`$stateChangeSuccess`, `screen_view`). */
     onScreen: (String) -> Unit = {},
@@ -447,8 +460,11 @@ fun AppContent(
      */
     preview: Boolean = false,
     onAddPreview: () -> Unit = {},
-    /** The share button with the tab shared from and its pollutant; null: [host]'s. */
-    share: ((WeatherView, String?) -> Unit)? = null,
+    /**
+     * The share button with the tab shared from and its pollutant; null: [host]'s. True when the system's chooser opened
+     * over the app: the banner hides under it until the app is back in front (BA-6, CODEX-3271-4).
+     */
+    share: ((WeatherView, String?) -> Boolean)? = null,
     /** A deliberate weather interaction: a tab selected or a scroll, by any input (PR-4, #3258). */
     onInteraction: () -> Unit = {},
 ) {
@@ -546,12 +562,22 @@ fun AppContent(
     val addPreview by rememberUpdatedState(onAddPreview)
     val shareTab by rememberUpdatedState(navigation.selected)
     val sharePollutant by rememberUpdatedState(airShown ?: airCode)
+    // The system's share sheet covers the app from the tap until the app is resumed again (BA-6, CODEX-3271-4); then the
+    // other cover conditions decide on their own. Saved with the screens' state: an activity recreated under the sheet keeps
+    // it (it is never resumed in between), and only an actual return (ON_RESUME) ends it.
+    val shareSheet = rememberSaveable { mutableStateOf(false) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) shareSheet.value = false }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
     val bellHost = remember(host, alarms, share) {
         WeatherTabHost(host.texts, host.photos, host.readCache, host.onPrevious, host.onNext, host.onExpand,
             onBell = if (alarms == null) host.onBell else ({ open(AlarmRoutes.of(selectedIndex)) }),
             onShare = if (share == null) host.onShare else ({
                 val view = when (shareTab) { Tab.DAILY -> WeatherView.DAILY; Tab.AIR -> WeatherView.AIR; else -> WeatherView.HOURLY }
-                share(view, if (view == WeatherView.AIR) sharePollutant else null)
+                if (share(view, if (view == WeatherView.AIR) sharePollutant else null)) shareSheet.value = true
             }),
             onLocationGlyph = host.onLocationGlyph, locationEnabled = host.locationEnabled,
             onSearch = ::openSearch, unsaved = { previewShown }, onStar = { addPreview() })
@@ -699,6 +725,7 @@ fun AppContent(
                 }
             },
             popups = {
+                if (shareSheet.value) CoverBanner()
                 if (about) About { texts[it] }.let { a -> IonicAlert(a.title, a.lines, a.ok, onClose = { about = false }) }
                 if (intro && alertIntro != null) {
                     // `showAlertInfoEvent`: Close keeps the migrated alerts off, OK turns them on; back answers nothing (A22).

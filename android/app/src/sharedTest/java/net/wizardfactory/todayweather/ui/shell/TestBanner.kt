@@ -1,5 +1,6 @@
 package net.wizardfactory.todayweather.ui.shell
 
+import android.view.View
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -11,29 +12,58 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.viewinterop.AndroidView
+import net.wizardfactory.todayweather.core.domain.shell.Strip
 
 /**
- * A stand-in for the app's banner (TwAds with its AdMob view) in shell tests (#3259): it wants a strip while [wanted],
- * fills it once [loaded] (a failed load is `wanted = false`, as TwAds stops wanting the strip), and shows a magenta box
- * that counts its [clicks] in the reserved strip that nothing covers, as TwAds decides. It records what the shell last
- * [place]d: the width that fits (BA-7), the reserved width and whether something covers it (BA-6).
+ * A stand-in for the app's banner (TwAds with its AdMob view) in shell tests (#3259, #3270): it wants a strip while
+ * [wanted], fills it once [loaded] (a failed load is `wanted = false`, as TwAds stops wanting the strip), and shows a
+ * magenta box that counts its [clicks] in the reserved strip that nothing covers, as TwAds decides ([view]: a clickable
+ * Android `View` instead, as the AdView is). Its adaptive height for a width is [heightDp], which a test changes as the
+ * Ads SDK's answer changes with the window. It records what the shell last [place]d: the strip that fits (BA-7), the
+ * strip laid out and whether something covers it (BA-6); [onReserved] runs, synchronously, each time the shell reports a
+ * laid-out strip, where TwAds would request the banner.
  */
-class TestBanner(wanted: Boolean = true, loaded: Boolean = true, private val heightDp: Int = 50) {
+class TestBanner(wanted: Boolean = true, loaded: Boolean = true, heightDp: Int = 50, private val view: Boolean = false) {
     var wanted by mutableStateOf(wanted)
     var loaded by mutableStateOf(loaded)
-    var slot by mutableStateOf<Int?>(null)
+    var heightDp by mutableIntStateOf(heightDp)
+    var slotStrip by mutableStateOf<Strip?>(null)
         private set
-    var reserved by mutableStateOf<Int?>(null)
+    var reservedStrip by mutableStateOf<Strip?>(null)
         private set
     var covered by mutableStateOf(false)
         private set
     var clicks by mutableIntStateOf(0)
         private set
+    var onReserved: (Strip) -> Unit = {}
 
-    /** TwAds's `shown`: loaded, wanted, in a reserved strip the window still has a slot for, uncovered. */
-    val shown: Boolean get() = wanted && loaded && reserved != null && reserved == slot && !covered
+    /** The width that fits (null: omitted, BA-7). */
+    val slot: Int? get() = slotStrip?.widthDp
+
+    /** The laid-out strip's width (null: none). */
+    val reserved: Int? get() = reservedStrip?.widthDp
+
+    /** TwAds's `shown`: loaded, wanted, in a laid-out strip the window still has a slot for, uncovered. */
+    val shown: Boolean get() = wanted && loaded && reservedStrip != null && reservedStrip == slotStrip && !covered
 
     /** The host to pass to the shell; call it in composition so the shell follows these states. */
-    fun host(content: @Composable () -> Unit = { Box(Modifier.fillMaxSize().background(Color.Magenta).clickable { clicks++ }) }) =
-        ShellBanner(wanted, shown, heightDp = { heightDp }, place = { s, r, c -> slot = s; reserved = r; covered = c }, content = content)
+    fun host(content: @Composable () -> Unit = { defaultContent() }) =
+        ShellBanner(wanted, shown, heightDp = { heightDp }, place = { s, r, c ->
+            val before = reservedStrip
+            slotStrip = s
+            reservedStrip = r
+            covered = c
+            if (r != null && r != before) onReserved(r)
+        }, content = content)
+
+    @Composable
+    private fun defaultContent() {
+        if (view) {
+            AndroidView(factory = { View(it).apply { setBackgroundColor(android.graphics.Color.MAGENTA); setOnClickListener { clicks++ } } },
+                modifier = Modifier.fillMaxSize())
+        } else {
+            Box(Modifier.fillMaxSize().background(Color.Magenta).clickable { clicks++ })
+        }
+    }
 }

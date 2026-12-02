@@ -1,33 +1,36 @@
 package net.wizardfactory.todayweather.core.domain.shell
 
 /**
- * The anchored banner's one decision (plans/issue-3246.md "Banner decision"; specs/issue-3246.md BA-3 to BA-9; #3259):
- * a pure function of every current input, evaluated on each change, whose [Action] the banner's owner executes.
+ * The anchored banner's one decision (plans/issue-3246.md "Banner decision"; specs/issue-3246.md BA-3 to BA-9; #3259,
+ * #3270): a pure function of every current input, evaluated on each change, whose [Action] the banner's owner executes.
  *
- * A request needs all of: [Inputs.eligible] and [Inputs.wanted], not [Inputs.covered], a reserved strip whose width the
- * window has a slot of now ([Inputs.slotMatches]), that width without a no-fill in this activity
+ * A request needs all of: [Inputs.eligible] and [Inputs.wanted], not [Inputs.covered], a reserved strip laid out on
+ * screen whose size the window has a slot of now ([Inputs.slotMatches]), its width without a no-fill in this activity
  * ([Inputs.noFillWidths]), and the spacing deadline passed ([Inputs.requestNotBefore]). A loaded banner shows only while
- * the same conditions (spacing excepted) hold for its width; otherwise it is hidden and kept. A banner loading at the
- * reserved width keeps the strip inert. Lost eligibility discards the banner and forgets the no-fills.
+ * the same conditions (spacing excepted) hold for its strip; otherwise it is hidden and kept. A banner loading for the
+ * reserved strip keeps it inert. Lost eligibility discards the banner and forgets the no-fills. A loading or loaded
+ * banner is matched by width and height: the adaptive height can change at the same width (the window's height changed,
+ * CODEX-3271-3), and a banner of the old size does not show in the new strip. The no-fill history is kept by width
+ * (BA-4): a width that got no fill is not requested again at another height (as iOS, CODEX-3269-12).
  */
 object BannerDecision {
-    /** The banner's load: none, loading at a width, or loaded at a width. */
+    /** The banner's load: none, loading for a strip, or loaded for a strip. */
     sealed interface Load {
         data object None : Load
-        data class Loading(val widthDp: Int) : Load
-        data class Loaded(val widthDp: Int) : Load
+        data class Loading(val strip: Strip) : Load
+        data class Loaded(val strip: Strip) : Load
     }
 
     data class Inputs(
-        /** The strip the shell reserved (null: none). */
-        val reservedWidthDp: Int?,
-        /** The window has a slot of exactly the reserved width now (a fling can keep a strip whose slot went, BA-5). */
+        /** The strip the shell reserved and laid out (null: none). */
+        val reserved: Strip?,
+        /** The window has a slot of exactly the reserved strip now (a fling can keep a strip whose slot went, BA-5). */
         val slotMatches: Boolean,
         /** Consent permits requests and the switches are on; false discards. */
         val eligible: Boolean,
         /** The delay has passed, no page hides the banner and no full-screen ad covers the app. */
         val wanted: Boolean,
-        /** A keyboard, dialog, menu or editing covers the strip (BA-6). */
+        /** A keyboard, dialog, sheet, menu or editing covers the strip (BA-6). */
         val covered: Boolean,
         /** Widths whose load got no fill in this activity (BA-4). */
         val noFillWidths: Set<Int>,
@@ -38,12 +41,12 @@ object BannerDecision {
     )
 
     sealed interface Action {
-        /** Hide any banner (keeping a loaded one) and request one of [widthDp]. */
-        data class Request(val widthDp: Int) : Action
+        /** Hide any banner (keeping a loaded one) and request one for [strip]. */
+        data class Request(val strip: Strip) : Action
         /** Hide; decide again at [at] (the spacing deadline). */
         data class Wait(val at: Long) : Action
-        /** Show the banner loaded at [widthDp]. */
-        data class Show(val widthDp: Int) : Action
+        /** Show the banner loaded for [strip]. */
+        data class Show(val strip: Strip) : Action
         /** Hide; keep whatever is loaded or loading. */
         data object Hide : Action
         /** Hide, destroy the banner and forget the no-fills. */
@@ -52,16 +55,16 @@ object BannerDecision {
 
     fun decide(inputs: Inputs): Action = with(inputs) {
         if (!eligible) return if (load != Load.None || noFillWidths.isNotEmpty()) Action.Discard else Action.Hide
-        val width = reservedWidthDp
-        if (width == null || !slotMatches || !wanted || covered || width in noFillWidths) return Action.Hide
+        val strip = reserved
+        if (strip == null || !slotMatches || !wanted || covered || strip.widthDp in noFillWidths) return Action.Hide
         when (load) {
-            Load.Loaded(width) -> Action.Show(width)
-            Load.Loading(width) -> Action.Hide
-            else -> requestNotBefore?.takeIf { now < it }?.let { Action.Wait(it) } ?: Action.Request(width)
+            Load.Loaded(strip) -> Action.Show(strip)
+            Load.Loading(strip) -> Action.Hide
+            else -> requestNotBefore?.takeIf { now < it }?.let { Action.Wait(it) } ?: Action.Request(strip)
         }
     }
 
-    /** The banner wants a strip [slotWidthDp] wide: while [wanted], any but a width whose load got no fill. */
-    fun wantsStrip(wanted: Boolean, slotWidthDp: Int?, noFillWidths: Set<Int>): Boolean =
-        wanted && (slotWidthDp == null || slotWidthDp !in noFillWidths)
+    /** The banner wants the window's [slot]: while [wanted], any but a strip whose width got no fill. */
+    fun wantsStrip(wanted: Boolean, slot: Strip?, noFillWidths: Set<Int>): Boolean =
+        wanted && (slot == null || slot.widthDp !in noFillWidths)
 }

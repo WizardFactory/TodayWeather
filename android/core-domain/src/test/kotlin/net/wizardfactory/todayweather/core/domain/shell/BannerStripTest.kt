@@ -102,6 +102,17 @@ class BannerStripTest {
         assertEquals(wider, machine.quiet())
     }
 
+    /** #3270: a recreated activity keeps the strip it had until its layout asks for another, at a stable moment. */
+    @Test
+    fun BA_10_aRestoredStripStaysUntilTheLayoutAsksForAnother() {
+        val machine = BannerStrip(strip)
+        assertEquals(strip, machine.reserved)
+        machine.touchDown()
+        assertEquals(strip, machine.target(null), "kept under a finger")
+        machine.touchUp()
+        assertNull(machine.quiet())
+    }
+
     @Test
     fun BA_10_noTargetNoReservation() {
         val machine = BannerStrip()

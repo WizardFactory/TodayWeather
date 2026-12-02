@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
@@ -34,7 +36,7 @@ import net.wizardfactory.todayweather.core.domain.shell.BannerStrip
 import net.wizardfactory.todayweather.core.domain.shell.Strip
 
 /**
- * The anchored banner the shell hosts in its strip below the menu (#3259, specs/issue-3246.md BA-1 to BA-12), as the
+ * The anchored banner the shell hosts in its strip directly above the menu (#3259, #3270, specs/issue-3246.md BA-1 to BA-12), as the
  * app's [net.wizardfactory.todayweather.ads.TwAds] reports it: whether it [wanted]s a strip, whether it is [shown] in
  * the reserved one (then [content] is drawn), the adaptive banner's height for a strip width ([heightDp], both dp), and
  * [place], which hears the layout's strip: the width that fits (null: omitted, BA-7), the reserved width (null: none)
@@ -44,7 +46,7 @@ class ShellBanner(
     val wanted: Boolean,
     val shown: Boolean,
     val heightDp: (Int) -> Int,
-    val place: (slotWidthDp: Int?, reservedWidthDp: Int?, covered: Boolean) -> Unit,
+    val place: (slot: Strip?, reserved: Strip?, covered: Boolean) -> Unit,
     val content: @Composable () -> Unit,
 )
 
@@ -54,12 +56,12 @@ class ShellBanner(
  * [BannerStrip]. Touches come from [observeTouches] on the shell's root, scrolls from [scrolls] around the pages.
  */
 @Stable
-internal class StripReservation(private val scope: CoroutineScope) {
-    private val machine = BannerStrip()
+internal class StripReservation(private val scope: CoroutineScope, initial: Strip? = null) {
+    private val machine = BannerStrip(initial)
     private var quietJob: Job? = null
 
-    /** The reserved strip; null: none, the page viewport extends to the menu (BA-10). */
-    var reserved: Strip? by mutableStateOf(null)
+    /** The reserved strip; null: none, the page's content padding covers the menu only (BA-10). */
+    var reserved: Strip? by mutableStateOf(initial)
         private set
 
     fun target(strip: Strip?) {
@@ -113,10 +115,17 @@ internal class StripReservation(private val scope: CoroutineScope) {
     }
 }
 
+/**
+ * The shell's [StripReservation], whose strip survives the activity's recreation (#3270): the restored page then ends
+ * with the same padding at its first frame, so its saved reading position is not cut short.
+ */
 @Composable
 internal fun rememberStripReservation(): StripReservation {
     val scope = rememberCoroutineScope()
-    return remember(scope) { StripReservation(scope) }
+    val saved = rememberSaveable { mutableStateOf<IntArray?>(null) }
+    val reservation = remember(scope) { StripReservation(scope, saved.value?.let { Strip(it[0], it[1]) }) }
+    SideEffect { saved.value = reservation.reserved?.let { intArrayOf(it.widthDp, it.heightDp) } }
+    return reservation
 }
 
 /** Every finger on the shell, seen before any child handles it and never consumed: a touch in progress holds the strip. */
