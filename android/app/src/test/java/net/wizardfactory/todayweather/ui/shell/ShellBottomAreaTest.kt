@@ -629,6 +629,94 @@ class ShellBottomAreaTest {
         assertTrue("the scroller moved (${offset()})", offset() > 0f)
     }
 
+    /** Performs [action] on the node [id] through the compose view's real accessibility node provider, as a service does. */
+    private fun accessibilityAction(id: Int, action: Int): Boolean {
+        val compose = (rule.activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as ViewGroup).getChildAt(0)
+        org.robolectric.Shadows.shadowOf(rule.activity.getSystemService(android.view.accessibility.AccessibilityManager::class.java)).setEnabled(true)
+        var handled = false
+        rule.runOnUiThread {
+            val provider = compose.accessibilityNodeProvider ?: error("no accessibility node provider")
+            handled = provider.performAction(id, action, null)
+        }
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        return handled
+    }
+
+    private val showOnScreen = android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id
+
+    private fun node(tag: String) = rule.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode()
+    private fun androidx.compose.ui.semantics.SemanticsNode.fullBottom() = positionInRoot.y + size.height
+    private fun pageOffset() = node(LONG_PAGE).config[SemanticsProperties.VerticalScrollAxisRange].value()
+    /** The stack's top: the strip's while one is reserved, else the menu block's. */
+    private fun stackTopPx() = node(if (exists(ShellTags.BANNER_STRIP)) ShellTags.BANNER_STRIP else ShellTags.BOTTOM_MENU).boundsInRoot.top
+
+    /** The first row whose bottom runs under the stack's top: it shows, partly, above the banner. */
+    private fun rowUnderTheStack(): Int = (0 until ROWS).first { node(row(it)).fullBottom() > stackTopPx() + 1f }
+
+    /**
+     * CODEX-3271-11 through the real node provider: show-on-screen of a row that runs under the stack ends with the row
+     * whole above the stack.
+     */
+    @Test @Config(sdk = [24, 34])
+    fun accessibilityShowOnScreenBringsANodeUnderTheStackAboveIt() {
+        show(TestBanner(), longPage = true)
+        insets()
+        quiet()
+        val i = rowUnderTheStack()
+        assertTrue("the provider took the request", accessibilityAction(node(row(i)).id, showOnScreen))
+        assertTrue("row $i ends at ${node(row(i)).fullBottom()} px, the stack's top is ${stackTopPx()} px",
+            node(row(i)).fullBottom() <= stackTopPx() + 1f)
+    }
+
+    /** CODEX-3271-11: the same for a node inside the low horizontal scroller; Compose scrolls that scroller as well. */
+    @Test @Config(sdk = [24, 34])
+    fun accessibilityShowOnScreenBringsANodeInANestedScrollerAboveTheStack() {
+        show(TestBanner(), longPage = true)
+        insets()
+        quiet()
+        val wide = rule.onAllNodes(androidx.compose.ui.test.hasText("wide") and
+            androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.hasTestTag(NESTED_LOW)), useUnmergedTree = true).fetchSemanticsNodes().single()
+        assertTrue("the low scroller starts under the stack", wide.fullBottom() > stackTopPx() + 1f)
+        assertTrue(accessibilityAction(wide.id, showOnScreen))
+        val after = node(NESTED_LOW)
+        assertTrue("the low scroller ends at ${after.fullBottom()} px, the stack's top is ${stackTopPx()} px", after.fullBottom() <= stackTopPx() + 1f)
+    }
+
+    /** Show-on-screen of a row already above the stack, or of a node outside the page (a menu tab), scrolls nothing. */
+    @Test @Config(sdk = [24, 34])
+    fun accessibilityShowOnScreenOfAVisibleRowOrTheMenuScrollsNothing() {
+        show(TestBanner(), longPage = true)
+        insets()
+        quiet()
+        rule.onNodeWithTag(LONG_PAGE).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 300f) }
+        rule.waitForIdle()
+        val before = pageOffset()
+        val visible = (0 until ROWS).first { node(row(it)).boundsInRoot.top > node(LONG_PAGE).boundsInRoot.top + 200f }
+        accessibilityAction(node(row(visible)).id, showOnScreen)
+        assertEquals("a row above the stack: no scroll", before, pageOffset(), 0.5f)
+        accessibilityAction(node(ShellTags.tab(Tab.DAILY)).id, showOnScreen)
+        assertEquals("a menu tab: no scroll", before, pageOffset(), 0.5f)
+        rule.onNodeWithTag(ShellTags.tab(Tab.HOURLY)).assertIsSelected()
+    }
+
+    /** Another action through the same provider, a click on a row under the stack, runs the row's handler and scrolls nothing. */
+    @Test @Config(sdk = [24, 34])
+    fun anotherAccessibilityActionIsUnaffected() {
+        val banner = TestBanner()
+        show(banner, longPage = true)
+        insets()
+        quiet()
+        val i = rowUnderTheStack()
+        val before = pageOffset()
+        assertTrue("the click was handled",
+            accessibilityAction(node(row(i)).id, android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK))
+        assertEquals("the row's own handler ran", listOf(i), rowTaps)
+        assertEquals("nothing scrolled", before, pageOffset(), 0.5f)
+        assertEquals("the banner took no click", 0, banner.clicks)
+    }
+
     /**
      * CODEX-3271-14: a page that drew its content under the stack is replaced by one that draws none there;
      * the margin beside the menu shows the new page's background, not the old page's pixels.

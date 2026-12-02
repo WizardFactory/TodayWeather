@@ -8,6 +8,8 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -16,6 +18,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
+import net.wizardfactory.todayweather.core.domain.shell.Tab
 import net.wizardfactory.todayweather.ui.forecast.ForecastTags
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
@@ -164,32 +167,81 @@ class BottomAreaFitTest {
             ?.takeIf { node -> generateSequence(node) { it.parent }.any { it.config.getOrNull(SemanticsProperties.TestTag) == ForecastTags.PAGE } }
 
     /**
-     * CODEX-3271-11: an accessibility service asks the platform to show Hourly's 00시–03시 air row on screen
-     * (`ACTION_SHOW_ON_SCREEN` through the view's real `AccessibilityNodeProvider`); with the banner shown the row ends
-     * whole above the stack.
+     * CODEX-3271-11: an accessibility service asks the platform to show a node on screen (`ACTION_SHOW_ON_SCREEN` through
+     * the view's real `AccessibilityNodeProvider`); with the banner shown, Hourly's 00시–03시 air row, and on Daily and
+     * Air the lowest node on screen that runs under the stack, end whole above it.
      */
     @Test
-    fun BA_12_accessibilityShowOnScreenBringsTheRowAboveTheStack() {
+    fun BA_12_accessibilityShowOnScreenBringsTheRowAboveTheStack() = showOnScreen(listOf(Tab.HOURLY, Tab.DAILY, Tab.AIR))
+
+    /**
+     * CODEX-3271-11 on all four pages of a short landscape phone, where Saved Places' last row also runs under the stack;
+     * on a page with no such node at its start, the page is first scrolled so that one runs under the stack.
+     */
+    @Test @Config(qualifiers = "+w800dp-h360dp-land")
+    fun BA_12_accessibilityShowOnScreenOnAllFourPagesInLandscape() =
+        showOnScreen(listOf(Tab.HOURLY, Tab.DAILY, Tab.AIR, Tab.LOCATIONS), strip = false)
+
+    /**
+     * On each of [tabs]: an accessibility node (the merged tree, as a service sees it: text or an action) of the page
+     * that runs under the stack, its top on screen; show-on-screen through the real node provider must end it whole
+     * above the stack. Hourly takes its 00시–03시 air row when it runs there. Where no node runs there, the page is first
+     * scrolled until the next node below the stack's top runs half under it. [strip]: whether the banner's strip is
+     * expected.
+     */
+    private fun showOnScreen(tabs: List<Tab>, strip: Boolean = true) {
         val walk = hourly(BottomAreaWalk.Case.LOADED)
-        assertEquals("the banner shows", true, walk.stripShown())
-        val row = rule.onAllNodes(androidx.compose.ui.test.hasText("00시", substring = true) and
-            androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.hasTestTag(ForecastTags.PAGE))).fetchSemanticsNodes()
-            .maxByOrNull { it.fullBottom() } ?: error("no 00시 row on Hourly")
-        assertEquals("before the request the row runs under the stack", true, row.fullBottom() > walk.stackTopPx() + 1f)
+        assertEquals("the banner's strip", strip, walk.stripShown())
         val compose = (rule.activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as ViewGroup).getChildAt(0)
         org.robolectric.Shadows.shadowOf(rule.activity.getSystemService(android.view.accessibility.AccessibilityManager::class.java)).setEnabled(true)
-        var handled = false
-        rule.runOnUiThread {
-            val provider = compose.accessibilityNodeProvider ?: error("no accessibility node provider")
-            handled = provider.performAction(row.id, android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id, null)
+        val problems = mutableListOf<String>()
+        val pages = mapOf(Tab.HOURLY to ForecastTags.PAGE, Tab.DAILY to ForecastTags.PAGE, Tab.AIR to "air-page", Tab.LOCATIONS to "places-page")
+        for (tab in tabs) {
+            val page = pages.getValue(tab)
+            rule.onNodeWithTag(ShellTags.tab(tab)).performClick()
+            rule.waitForIdle()
+            rule.mainClock.advanceTimeBy(StripReservation.QUIET_MS + 50)
+            rule.waitForIdle()
+            val inPage = androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.hasTestTag(page))
+            val top = walk.stackTopPx()
+            val screen = rule.onRoot().fetchSemanticsNode().size.height
+            val pageTop = rule.onNodeWithTag(page).fetchSemanticsNode().positionInRoot.y
+            val reachable = (SemanticsMatcher.keyIsDefined(SemanticsProperties.Text) or SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick)) and inPage
+            // Short enough to fit above the stack.
+            fun nodes(matcher: SemanticsMatcher) = rule.onAllNodes(matcher).fetchSemanticsNodes().filter { it.size.height < top - pageTop }
+            fun under(node: androidx.compose.ui.semantics.SemanticsNode) = node.positionInRoot.y < screen && node.fullBottom() > top + 1f
+            fun pick() = nodes(androidx.compose.ui.test.hasText("00시", substring = true) and inPage)
+                .filter { tab == Tab.HOURLY && under(it) }.maxByOrNull { it.fullBottom() }
+                ?: nodes(reachable).filter(::under).maxByOrNull { it.fullBottom() }
+            var found = pick()
+            if (found == null) {
+                val next = nodes(reachable).filter { it.positionInRoot.y >= top }.minByOrNull { it.positionInRoot.y }
+                if (next != null) {
+                    val by = next.fullBottom() - top - next.size.height / 2f
+                    rule.onNodeWithTag(page).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, by) }
+                    rule.waitForIdle()
+                    found = pick()
+                }
+            }
+            val row = found ?: run {
+                problems += "$tab: no node runs under the stack's top $top px"
+                continue
+            }
+            var handled = false
+            rule.runOnUiThread {
+                val provider = compose.accessibilityNodeProvider ?: error("no accessibility node provider")
+                handled = provider.performAction(row.id, android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id, null)
+            }
+            rule.waitForIdle()
+            rule.mainClock.advanceTimeBy(1_000)
+            rule.waitForIdle()
+            val after = rule.onNode(SemanticsMatcher("node ${row.id}") { it.id == row.id }, useUnmergedTree = true).fetchSemanticsNode()
+            if (!handled) problems += "$tab: the provider did not take the request"
+            if (after.fullBottom() > walk.stackTopPx() + 1f) {
+                problems += "$tab: node ${row.id} (${row.config.getOrNull(SemanticsProperties.Text) ?: row.config.getOrNull(SemanticsProperties.TestTag)}) ends at ${after.fullBottom()} px, the stack's top is ${walk.stackTopPx()} px"
+            }
         }
-        rule.waitForIdle()
-        rule.mainClock.advanceTimeBy(1_000)
-        rule.waitForIdle()
-        val after = rule.onNode(SemanticsMatcher("node ${row.id}") { it.id == row.id }).fetchSemanticsNode()
-        assertEquals("the provider took the request", true, handled)
-        val top = walk.stackTopPx()
-        assertEquals("the row ends at ${after.fullBottom()} px, the stack's top is $top px", true, after.fullBottom() <= top + 1f)
+        assertEquals(emptyList<String>(), problems)
     }
 
     /**

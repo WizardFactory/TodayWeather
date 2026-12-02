@@ -100,7 +100,7 @@
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AdMobBanner.kt": "197d0df2728a3b5cb9206435f85d6b70ec8c09f157a02b2951d0b351e03025b4",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenAds.kt": "9c8194af471da6c9ae3a93a64dfa10c6b713da53647770d46e1c04e3cab8806a",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenService.kt": "e05c143761026cc1a39f74fa99d3df8b4a0e2dc1cf5b06042e0e67b45ef61868",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt": "12b07796f1ab898f86ac85e68164b0f3c1174eb1f26ef7dfb56c2431fd7fde8e",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt": "8ac276eaebfa076e252dbd379507a97919b7cae4af04997a4aaa1e78c87d6d79",
     "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt": "b9792ead984fec75552f438e32b9c8cf9ec69313265f637423bdc9e8601acd9b",
     "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BannerDecision.kt": "0f4c52c67badbf96f5b4a5890cad1cf0729b70719f07361499c70f0b47dcd6bc",
     "android/app/build.gradle.kts": "7ae65d881d0b92c9a93498e427e9bcab10f13b4f9b69e3a947803a7973e406ae"
@@ -162,6 +162,16 @@
         "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt"
       ],
       "scope": "After the capture, review round 3 ended each page's viewport at the stack's top and draws the content past it again under the stack, and computed the menu's least pixel width from its parts. None of these changes what these light-theme phone captures show; the hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "review-round-5",
+      "issue": 3270,
+      "review": "CODEX-3271-11, -15, -16, -17 (design C)",
+      "date": "2026-12-02 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt"
+      ],
+      "scope": "After the capture, round 5 returned the pages to real content under the stack with an end padding of the stack's height (as these captures were taken) and added an accessibility hook that brings a node shown on screen above the stack. None of these changes what these light-theme phone captures show; the hashes are renewed, the capture was not rerun."
     }
   ]
 }
