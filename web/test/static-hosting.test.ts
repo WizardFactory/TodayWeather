@@ -22,9 +22,26 @@ const BOOTSTRAP_HASH: string = scriptHash(BOOTSTRAP);
 /** index.html forms of an artifact (spec CS-6). */
 const INDEX = {
   none: '<!doctype html><html><head><meta charset="UTF-8"/><script src="/theme.js"></script><script type="module" crossorigin src="/assets/app-abc.js"></script></head><body><div id="root"></div></body></html>',
-  adFree: `<!doctype html><html><head><meta charset="UTF-8"/><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src '${BOOTSTRAP_HASH}' 'strict-dynamic' 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://todayweather.wizardfactory.net"/><script data-entry="/assets/app-abc.js">${BOOTSTRAP}</script></head><body><div id="root"></div></body></html>`,
-  ads: `<!doctype html><html><head><meta charset="UTF-8"/><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src '${BOOTSTRAP_HASH}' 'strict-dynamic' 'unsafe-inline' 'unsafe-eval' https:; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data: https:; connect-src 'self' https:; frame-src https:"/><script data-entry="/assets/app-abc.js">${BOOTSTRAP}</script></head><body><div id="root"></div></body></html>`,
+  adFree: `<!doctype html><html lang="ko"><head><meta charset="UTF-8"/><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src '${BOOTSTRAP_HASH}' 'strict-dynamic' 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://todayweather.wizardfactory.net"/><meta name="theme-color" content="#f5f7fb"/><script data-entry="/assets/app-abc.js">${BOOTSTRAP}</script></head><body><div id="root"></div></body></html>`,
+  ads: `<!doctype html><html lang="ko"><head><meta charset="UTF-8"/><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src '${BOOTSTRAP_HASH}' 'strict-dynamic' 'unsafe-inline' 'unsafe-eval' https:; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data: https:; connect-src 'self' https:; frame-src https:"/><meta name="theme-color" content="#f5f7fb"/><script data-entry="/assets/app-abc.js">${BOOTSTRAP}</script></head><body><div id="root"></div></body></html>`,
+  templateWrapped: "",
+  noscriptWrapped: "",
+  extraDirective: "",
 };
+// CODEX-3283-3 and CODEX-3283-8: the reviewer's documents.
+const POLICY_META = INDEX.adFree.match(/<meta http-equiv=[^>]*\/>/)![0];
+INDEX.templateWrapped = INDEX.adFree.replace(
+  POLICY_META,
+  `<template>${POLICY_META}</template>`,
+);
+INDEX.noscriptWrapped = INDEX.adFree.replace(
+  POLICY_META,
+  `<noscript>${POLICY_META}</noscript>`,
+);
+INDEX.extraDirective = INDEX.adFree.replace(
+  'wizardfactory.net"/>',
+  `wizardfactory.net; script-src-elem 'none'"/>`,
+);
 const code = readFileSync("infra/web/static/route-request.js", "utf8");
 const handler = runInNewContext(code + "\nhandler;");
 it("rewrites known deep links while preserving API, asset, malformed and unknown errors", () => {
@@ -437,7 +454,7 @@ it.each([
           "connect-src 'self'",
         );
     },
-    /not a recognized state.*connect-src is "'self'"/,
+    /not a recognized state.*got .*connect-src 'self'; worker-src/,
   ],
   [
     "CODEX-3283-2: a Bridge header with an extra script-src-elem 'none'",
@@ -537,6 +554,12 @@ const HEADERS: Record<string, () => string> = {
   "bridge without its hash": () =>
     templateCsp("bridge", [scriptHash("/* another bootstrap */")]),
   reduced: () => templateCsp("reduced", []),
+  // CODEX-3283-10: browsers split policies on ASCII whitespace only.
+  "reduced with a non-ASCII space": () =>
+    templateCsp("reduced", []).replace(
+      "frame-ancestors 'none'",
+      "frame-ancestors 'none'",
+    ),
 };
 it.each([
   ["none", "original", null],
@@ -549,8 +572,16 @@ it.each([
   ["ads", "original", /needs the Reduced header/],
   ["ads", "bridge", /needs the Reduced header/],
   ["ads", "reduced", null],
+  // Review round 2: forms a browser reads differently are refused.
+  ["templateWrapped", "bridge", /form the build writes/],
+  ["templateWrapped", "reduced", /form the build writes/],
+  ["noscriptWrapped", "bridge", /form the build writes/],
+  ["noscriptWrapped", "reduced", /form the build writes/],
+  ["extraDirective", "bridge", /not an allowed text/],
+  ["extraDirective", "reduced", /not an allowed text/],
+  ["adFree", "reduced with a non-ASCII space", /not a recognized state/],
 ] as const)(
-  "CS-6: the uploader with an artifact of document policy %s under the %s header",
+  "CS-6, CODEX-3283-3, -8, -10: the uploader with an artifact of document policy %s under the %s header",
   (index, header, refusal) => {
     const fixture = matching();
     fixture.headersConfig.SecurityHeadersConfig.ContentSecurityPolicy.ContentSecurityPolicy =

@@ -1,9 +1,14 @@
 import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { readTransportSettings } from "./src/transport-config";
+import {
+  documentHead,
+  documentPolicyText,
+  scriptHash,
+  // @ts-expect-error JavaScript module shared with the release tools
+} from "../scripts/web-csp.mjs";
 type Env = Record<string, string | undefined>;
 type Git = (command: string) => string;
 const git: Git = (command) =>
@@ -51,49 +56,60 @@ export function bootstrapSource(
 ): string {
   return theme + ENTRY_LOADER;
 }
-/** Document policy of an ad-free build (spec CS, specs/issue-3277.md). */
-export function adFreeDocumentPolicy(hash: string, apiOrigin: string): string {
-  return `default-src 'self'; script-src '${hash}' 'strict-dynamic' 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' ${apiOrigin}`;
-}
 /**
- * Replaces the built shell's parser-inserted scripts (/theme.js and the entry
- * module) with the hashed bootstrap, and writes the document policy as the
- * first element after the character set (CS-1, CS-2).
+ * Rewrites the built shell into the exact head of scripts/web-csp.mjs
+ * (documentHead: charset, ad-free document policy, theme colour, hashed
+ * bootstrap naming the entry), followed by the rest of the head without the
+ * parser-inserted /theme.js and entry scripts (CS-1, CS-2). The release
+ * checks compare documents byte for byte with the same functions.
  */
 export function applyDocumentPolicy(html: string, apiOrigin: string): string {
-  const charset = '<meta charset="UTF-8"/>';
-  const scripts = [...html.matchAll(/<script\b[^>]*>[\s\S]*?<\/script>\s*/gi)];
-  const theme = scripts.filter((m) =>
-    /^<script src="\/theme\.js"><\/script>/.test(m[0]),
+  const start = html.match(
+    /^<!doctype html><html lang="([A-Za-z-]{2,12})"><head><meta charset="UTF-8"\/>/,
   );
-  const entries = scripts.flatMap((m) => {
-    const src = m[0].match(
-      /^<script type="module" crossorigin src="(\/assets\/[^"]+\.js)"><\/script>/,
+  const themeColor = html.match(
+    /<meta name="theme-color" content="(#[0-9A-Fa-f]{6})"\/>/g,
+  );
+  const scripts = html.match(/<script\b[^>]*>[\s\S]*?<\/script>\s*/gi) ?? [];
+  const theme = scripts.filter((s) =>
+    /^<script src="\/theme\.js"><\/script>/.test(s),
+  );
+  const entries = scripts.flatMap((s) => {
+    const src = s.match(
+      /^<script type="module" crossorigin src="(\/assets\/[A-Za-z0-9._-]+\.js)"><\/script>/,
     )?.[1];
-    return src ? [{ tag: m[0], src }] : [];
+    return src ? [{ tag: s, src }] : [];
   });
   if (
-    html.split(charset).length !== 2 ||
+    !start ||
+    themeColor?.length !== 1 ||
     scripts.length !== 2 ||
     theme.length !== 1 ||
-    entries.length !== 1
+    entries.length !== 1 ||
+    /content-security-policy/i.test(html)
   )
     throw Error(
-      "index.html must contain the UTF-8 charset, the /theme.js script and one entry module script, and no other script, before the document policy is written",
+      "index.html must start with the doctype, html lang, head and UTF-8 charset, and contain one theme-color meta, the /theme.js script and one entry module script, no other script and no Content-Security-Policy, before the document policy is written",
     );
   const bootstrap = bootstrapSource();
-  const hash =
-    "sha256-" + createHash("sha256").update(bootstrap, "utf8").digest("base64");
-  return html
-    .replace(entries[0].tag, "")
-    .replace(
-      theme[0][0],
-      `<script data-entry="${entries[0].src}">${bootstrap}</script>`,
-    )
-    .replace(
-      charset,
-      `${charset}<meta http-equiv="Content-Security-Policy" content="${adFreeDocumentPolicy(hash, apiOrigin)}"/>`,
-    );
+  if (bootstrap.includes("<"))
+    throw Error("The bootstrap must not contain '<' (see readDocument)");
+  const rest = html
+    .slice(start[0].length)
+    .replace(themeColor[0], "")
+    .replace(theme[0], "")
+    .replace(entries[0].tag, "");
+  return (
+    documentHead({
+      lang: start[1],
+      policy: documentPolicyText("ad-free", scriptHash(bootstrap), apiOrigin),
+      themeColor: themeColor[0].match(/#[0-9A-Fa-f]{6}/)![0],
+      entry: entries[0].src,
+    }) +
+    bootstrap +
+    "</script>" +
+    rest
+  );
 }
 export default defineConfig(({ mode }) => {
   const settings = readTransportSettings({

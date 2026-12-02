@@ -17,7 +17,7 @@ const AD_URLS = [
   "https://ep1.adtrafficquality.google/getconfig/sodar",
 ];
 
-test("CODEX-3283-5: the live smoke aborts ad hosts and lets app and API requests through", async ({
+test("CODEX-3283-5, CODEX-3283-9: the live smoke aborts ad hosts and lets app and API requests through; a test fallback records zero escaped requests", async ({
   browser,
 }) => {
   const page = `<!doctype html><html><head><meta charset="UTF-8"/></head><body><script>
@@ -39,6 +39,19 @@ test("CODEX-3283-5: the live smoke aborts ad hosts and lets app and API requests
   const origin = "http://127.0.0.1:" + (server.address() as any).port;
   const context = await browser.newContext();
   try {
+    // CODEX-3283-9: a test-only fallback, registered first so it runs only
+    // for requests no later route handles (Playwright tries the most recently
+    // registered route first). Everything that is neither this page nor the
+    // mocked API is recorded and aborted, so nothing leaves the machine even
+    // if the blocker under test regresses.
+    const escaped: string[] = [];
+    await context.route(
+      (url) => url.origin !== origin,
+      (route) => {
+        escaped.push(route.request().url());
+        return route.abort();
+      },
+    );
     const blocked = await blockAdHosts(context);
     await context.route(API + "/**", (route) =>
       route.fulfill({
@@ -58,6 +71,8 @@ test("CODEX-3283-5: the live smoke aborts ad hosts and lets app and API requests
       total: AD_URLS.length,
       hosts: Object.fromEntries(AD_URLS.map((u) => [new URL(u).hostname, 1])),
     });
+    // The blocker handled every ad request; none reached the fallback.
+    expect(escaped).toEqual([]);
   } finally {
     await context.close();
     server.close();

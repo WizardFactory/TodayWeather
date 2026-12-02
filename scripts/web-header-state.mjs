@@ -28,7 +28,7 @@ import { pathToFileURL } from "node:url";
 import {
   HEADER_STATES,
   headerChangeProblem,
-  policyDifference,
+  quoted,
   readDocument,
   readHeader,
   templateCsp,
@@ -50,10 +50,9 @@ const policyOf = (policyConfig) => {
  */
 export function verifyHeader({ policyConfig, live }) {
   const { text } = policyOf(policyConfig);
-  const difference = policyDifference(live.csp, text);
-  if (difference)
+  if (live.csp !== text)
     throw Error(
-      `The live response does not carry the configured Content-Security-Policy (${difference}); wait until the distribution is deployed (aws cloudfront wait distribution-deployed), then retry`,
+      `The live response does not carry the configured Content-Security-Policy (expected ${quoted(text)}, got ${quoted(live.csp)}); wait until the distribution is deployed (aws cloudfront wait distribution-deployed), then retry`,
     );
   return readHeader(text).state;
 }

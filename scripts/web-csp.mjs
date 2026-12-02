@@ -1,10 +1,17 @@
 /**
- * Content security policy rules shared by the WebApp release tools: the
- * document policy the build writes into index.html, the three states of the
- * CloudFront response header (spec CS, specs/issue-3277.md), the allowed
- * artifact/header pairs (CS-6), the header-change checks (CS-8) and the live
- * smoke's policy checks (CS-9). The header texts come from
- * infra/web/static/stack.json, the single template source.
+ * Content security policy rules shared by the WebApp build and release
+ * tools: the document head and policy the build writes into index.html, the
+ * three states of the CloudFront response header (spec CS,
+ * specs/issue-3277.md), the allowed artifact/header pairs (CS-6), the
+ * header-change checks (CS-8) and the live smoke's policy checks (CS-9).
+ *
+ * Every check is an exact byte comparison with text this module builds: a
+ * document must start with documentHead() and carry documentPolicyText() for
+ * the hash of its bootstrap; a header must equal the template's text
+ * (infra/web/static/stack.json) for its state. Nothing is parsed or
+ * normalised, so a form a browser could read differently (a policy in a
+ * comment, <template> or <noscript>, an extra directive, a non-ASCII space)
+ * is simply not one of the allowed texts.
  */
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -14,184 +21,153 @@ export const API_ORIGIN = "https://todayweather.wizardfactory.net";
 export const HEADER_STATES = ["original", "bridge", "reduced"];
 const TEMPLATE = new URL("../infra/web/static/stack.json", import.meta.url);
 
+/** A text in quotes for a message, with every non-ASCII character escaped. */
+export const quoted = (text) =>
+  JSON.stringify(String(text)).replace(
+    /[^\x20-\x7e]/g,
+    (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"),
+  );
+
 /** CSP hash source (without quotes) of an inline script's exact text. */
 export const scriptHash = (text) =>
   "sha256-" + createHash("sha256").update(text, "utf8").digest("base64");
 
-/** Directive name (lower case) to its source tokens; the first one wins. */
-export function parsePolicy(text) {
-  const policy = new Map();
-  for (const part of String(text ?? "").split(";")) {
-    const [name, ...tokens] = part.trim().split(/\s+/).filter(Boolean);
-    if (name && !policy.has(name.toLowerCase()))
-      policy.set(name.toLowerCase(), tokens);
-  }
-  return policy;
+/** The spec's document policy text of a kind for a bootstrap hash. */
+export function documentPolicyText(kind, hash, apiOrigin = API_ORIGIN) {
+  if (kind === "ad-free")
+    return `default-src 'self'; script-src '${hash}' 'strict-dynamic' 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' ${apiOrigin}`;
+  if (kind === "ads")
+    return `default-src 'self'; script-src '${hash}' 'strict-dynamic' 'unsafe-inline' 'unsafe-eval' https:; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data: https:; connect-src 'self' https:; frame-src https:`;
+  throw Error("Unknown document policy kind " + kind);
 }
-const unquote = (token) => token.replace(/^'|'$/g, "");
-const hashesOf = (tokens = []) =>
-  tokens.filter((t) => /^'sha256-[A-Za-z0-9+/]+=*'$/.test(t)).map(unquote);
-const allows = (policy, directive, source) =>
-  (policy.get(directive) ?? policy.get("default-src") ?? []).includes(source);
-/** The entry form the build writes and the bootstrap accepts. */
-const ENTRY = /^\/assets\/[A-Za-z0-9._-]+\.js$/;
 
 /**
- * Differences between two policies as directive sets (names case-insensitive,
- * order and repeated sources ignored), or null when they are equal. A
- * directive that appears twice is a difference: browsers use the first one.
+ * The exact start of a built index.html, up to the bootstrap's text: the
+ * character set, the policy, the theme colour the bootstrap updates (so it
+ * must be parsed before it), and the bootstrap's opening tag naming the entry
+ * module. The build writes this; the checks compare with it.
  */
-export function policyDifference(actual, expected) {
-  const read = (text) => {
-    const map = new Map();
-    let repeated = null;
-    for (const part of String(text ?? "").split(";")) {
-      const [name, ...tokens] = part.trim().split(/\s+/).filter(Boolean);
-      if (!name) continue;
-      const key = name.toLowerCase();
-      if (map.has(key)) repeated ??= key;
-      else map.set(key, [...new Set(tokens)].sort().join(" "));
-    }
-    return { map, repeated };
-  };
-  const a = read(actual);
-  const e = read(expected);
-  if (a.repeated) return `${a.repeated} appears more than once`;
-  const names = [...new Set([...a.map.keys(), ...e.map.keys()])];
-  const differing = names.filter((n) => a.map.get(n) !== e.map.get(n));
-  if (!differing.length) return null;
-  const show = (map, n) => (map.has(n) ? `"${map.get(n)}"` : "absent");
-  return differing
-    .map((n) => `${n} is ${show(a.map, n)}, expected ${show(e.map, n)}`)
-    .join("; ");
-}
+export const documentHead = ({ lang, policy, themeColor, entry }) =>
+  `<!doctype html><html lang="${lang}"><head><meta charset="UTF-8"/><meta http-equiv="Content-Security-Policy" content="${policy}"/><meta name="theme-color" content="${themeColor}"/><script data-entry="${entry}">`;
+// Reads the values documentHead() was called with; the match is then
+// compared byte for byte with documentHead() of those values.
+const HEAD =
+  /^<!doctype html><html lang="([A-Za-z-]{2,12})"><head><meta charset="UTF-8"\/><meta http-equiv="Content-Security-Policy" content="([^"<>]*)"\/><meta name="theme-color" content="(#[0-9A-Fa-f]{6})"\/><script data-entry="(\/assets\/[A-Za-z0-9._-]+\.js)">/;
+const HEAD_FORM =
+  '<!doctype html><html lang=…><head><meta charset="UTF-8"/><meta http-equiv="Content-Security-Policy" content=…/><meta name="theme-color" content=…/><script data-entry="/assets/<entry>.js">bootstrap</script> at the start, no other script element and no other mention of a Content-Security-Policy';
 
 /**
- * The policy facts of a built index.html: `kind` is `none` (no document
- * policy), `ad-free` or `ads` (a policy that admits `https:`); `entry` is the
- * entry module the document names (the bootstrap's `data-entry`, or the
- * module script of an artifact without a policy). `problems` lists why a
- * document policy cannot work as written.
+ * The policy facts of a built index.html. `kind` is `none` (the document
+ * never mentions a Content-Security-Policy: an artifact from before the
+ * document policy), `ad-free` or `ads` (it starts with documentHead() and its
+ * policy is byte-equal to that kind's text for its bootstrap's hash), or
+ * `invalid` (anything else; `problems` says why). `entry` is the entry module
+ * the document names.
  */
 export function readDocument(html, { apiOrigin = API_ORIGIN } = {}) {
-  // Comments are inert; a policy counts only in <head> before the first
-  // script (the bootstrap), where the build writes it (CS-1).
-  const text = String(html ?? "").replace(/<!--[\s\S]*?(?:-->|$)/g, "");
-  const head = text.match(/<head\b[^>]*>([\s\S]*?)<\/head\s*>/i)?.[1] ?? "";
-  const beforeScripts = head.split(/<script\b/i)[0];
-  const metas = [
-    ...beforeScripts.matchAll(
-      /<meta\s+http-equiv=["']?Content-Security-Policy["']?\s+content="([^"]*)"\s*\/?>/gi,
-    ),
-  ];
-  const scripts = [
-    ...text.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi),
-  ].map((m) => ({ attributes: m[1], text: m[2] }));
-  const attribute = (script, name) =>
-    script?.attributes.match(new RegExp(`\\s${name}="([^"]*)"`, "i"))?.[1] ??
-    null;
-  if (!metas.length) {
-    const module = scripts.find((s) => /\stype="module"/i.test(s.attributes));
+  const text = String(html ?? "");
+  const mentions = text.match(/content-security-policy/gi)?.length ?? 0;
+  const facts = {
+    policy: null,
+    bootstrap: null,
+    bootstrapHash: null,
+    entry: null,
+  };
+  if (!mentions)
     return {
       kind: "none",
-      policy: null,
-      bootstrap: null,
-      bootstrapHash: null,
-      entry: attribute(module, "src"),
+      ...facts,
+      entry:
+        text.match(
+          /<script type="module" crossorigin src="(\/assets\/[A-Za-z0-9._-]+\.js)"><\/script>/,
+        )?.[1] ?? null,
       problems: [],
     };
-  }
-  const policyText = metas[0][1];
-  const policy = parsePolicy(policyText);
-  const tokens = [...policy.values()].flat();
-  const kind = tokens.includes("https:") ? "ads" : "ad-free";
-  const problems = [];
-  if (metas.length > 1) problems.push("more than one document policy");
-  const inline = scripts.filter((s) => !attribute(s, "src"));
-  if (scripts.length !== 1 || inline.length !== 1)
-    problems.push(
-      `the document has ${scripts.length} script elements; the bootstrap must be the only one`,
+  const invalid = (problem) => ({
+    kind: "invalid",
+    ...facts,
+    problems: [problem],
+  });
+  const match = text.match(HEAD);
+  if (!match || mentions !== 1 || text.match(/<script\b/gi).length !== 1)
+    return invalid(
+      `the document mentions a Content-Security-Policy but does not have the form the build writes (${HEAD_FORM})`,
     );
-  const bootstrap = inline[0]?.text ?? null;
-  const bootstrapHash = bootstrap === null ? null : scriptHash(bootstrap);
-  const scriptSrc = policy.get("script-src") ?? [];
-  if (bootstrapHash && !hashesOf(scriptSrc).includes(bootstrapHash))
-    problems.push(
-      `the document policy's script-src hash does not match its bootstrap (${bootstrapHash})`,
-    );
-  if (!scriptSrc.includes("'strict-dynamic'"))
-    problems.push("the document policy's script-src lacks 'strict-dynamic'");
-  const entry = attribute(inline[0], "data-entry");
-  if (!entry) problems.push("the bootstrap names no entry module (data-entry)");
-  else if (!ENTRY.test(entry))
-    problems.push(
-      `the bootstrap's entry ${entry} is not a same-origin script under /assets/, so the bootstrap would not load it`,
-    );
-  if (kind === "ad-free" && !allows(policy, "connect-src", apiOrigin))
-    problems.push(
-      `the ad-free document policy's connect-src lacks ${apiOrigin}`,
-    );
-  return {
-    kind,
-    policy: policyText,
+  const [head, lang, policy, themeColor, entry] = match;
+  if (head !== documentHead({ lang, policy, themeColor, entry }))
+    return invalid("the document head differs from documentHead()");
+  const end = text.indexOf("</script>", head.length);
+  const bootstrap = end < 0 ? "" : text.slice(head.length, end);
+  // The HTML parser ends a script at its first "</script"; a bootstrap
+  // without "<" is exactly the text its hash covers.
+  if (end < 0 || bootstrap.includes("<"))
+    return invalid("the bootstrap is not an inline script without '<'");
+  Object.assign(facts, {
+    policy,
     bootstrap,
-    bootstrapHash,
+    bootstrapHash: scriptHash(bootstrap),
     entry,
-    problems,
+  });
+  for (const kind of ["ad-free", "ads"])
+    if (policy === documentPolicyText(kind, facts.bootstrapHash, apiOrigin))
+      return { kind, ...facts, problems: [] };
+  return {
+    kind: "invalid",
+    ...facts,
+    problems: [
+      `the document policy is not an allowed text for its bootstrap's hash ${facts.bootstrapHash}: expected ${quoted(documentPolicyText("ad-free", facts.bootstrapHash, apiOrigin))} (ad-free) or ${quoted(documentPolicyText("ads", facts.bootstrapHash))} (ads), got ${quoted(policy)}`,
+    ],
   };
 }
 
 /**
  * State of a Content-Security-Policy response header: `original`, `bridge`
- * (with its bootstrap hashes) or `reduced` when its directives equal the
- * template's policy for that state, otherwise `unknown` with the
- * `difference` from the nearest state.
+ * (with its bootstrap hashes) or `reduced` when the header is byte-equal to
+ * the template's text for that state, otherwise `unknown` with the expected
+ * and actual texts in `difference`.
  */
 export function readHeader(text) {
   text = String(text ?? "");
-  const script = parsePolicy(text).get("script-src");
-  const hashes = hashesOf(script ?? []);
-  const nearest = !script ? "reduced" : hashes.length ? "bridge" : "original";
+  const hashes = [...text.matchAll(/'(sha256-[A-Za-z0-9+/]{43}=)'/g)].map(
+    (m) => m[1],
+  );
+  const nearest = hashes.length
+    ? "bridge"
+    : text.includes("script-src")
+      ? "original"
+      : "reduced";
   let expected;
   try {
     expected = templateCsp(nearest, nearest === "bridge" ? hashes : []);
   } catch (error) {
-    return { state: "unknown", hashes: [], text, difference: error.message };
+    expected = null;
+    if (nearest !== "bridge") throw error;
   }
-  const difference = policyDifference(text, expected);
-  return difference
-    ? {
-        state: "unknown",
-        hashes: [],
-        text,
-        difference: `${difference} (compared with the ${nearest} policy)`,
-      }
-    : { state: nearest, hashes, text };
+  if (text === expected)
+    return { state: nearest, hashes: nearest === "bridge" ? hashes : [], text };
+  return {
+    state: "unknown",
+    hashes: [],
+    text,
+    difference: `expected the template's ${nearest} text ${expected === null ? "(none for these hashes)" : quoted(expected)}, got ${quoted(text)}`,
+  };
 }
 
 /**
  * Why an artifact (readDocument) and a live header (readHeader) cannot be
  * served together, or null for the allowed pairs of CS-6: no document policy
  * with Original or Bridge; ad-free with Bridge (its hash in the header) or
- * Reduced; ads with Reduced.
+ * Reduced; ads with Reduced. An invalid document is refused under every
+ * header.
  */
-export function compatibilityProblem(
-  document,
-  header,
-  { apiOrigin = API_ORIGIN } = {},
-) {
+export function compatibilityProblem(document, header) {
   if (!HEADER_STATES.includes(header.state))
-    return `the live Content-Security-Policy header is not a recognized state (the template's Original, Bridge or Reduced policy): ${header.difference ?? "unrecognized"}`;
+    return `the live Content-Security-Policy header is not a recognized state (byte-equal to the template's Original, Bridge or Reduced text): ${header.difference}`;
   if (document.problems.length) return document.problems.join("; ");
-  // Original and Bridge equal the template, whose connect-src has the API.
-  const headerConnect = () =>
-    allows(parsePolicy(header.text), "connect-src", apiOrigin)
-      ? null
-      : `the live header's connect-src lacks ${apiOrigin}`;
   if (document.kind === "none")
     return header.state === "reduced"
       ? "an artifact without a document policy would run without a script policy under the Reduced header; change the header to Bridge first"
-      : headerConnect();
+      : null;
   if (document.kind === "ad-free") {
     if (header.state === "original")
       return `the Original header blocks the bootstrap; change the header to Bridge with ${document.bootstrapHash} first`;
@@ -200,7 +176,7 @@ export function compatibilityProblem(
       !header.hashes.includes(document.bootstrapHash)
     )
       return `the Bridge header lacks the artifact's bootstrap hash ${document.bootstrapHash}; add it to the header first`;
-    return header.state === "bridge" ? headerConnect() : null;
+    return null;
   }
   return header.state === "reduced"
     ? null
@@ -235,8 +211,8 @@ export function headerChangeProblem({ from, to, hashes = [], document }) {
   if (step === "bridge>reduced" && document.kind === "none")
     return "the live index.html has no document policy; upload an artifact with one first";
   if (step === "reduced>bridge") {
-    if (document.kind !== "ad-free" || document.problems.length)
-      return "Reduced to Bridge needs a live index.html that is ad-free with a working document policy; upload such an artifact first";
+    if (document.kind !== "ad-free")
+      return "Reduced to Bridge needs a live index.html that is ad-free with a valid document policy; upload such an artifact first";
     if (!hashes.includes(document.bootstrapHash))
       return `the new Bridge header lacks the live bootstrap hash ${document.bootstrapHash}`;
   }
@@ -248,7 +224,10 @@ export function headerChangeProblem({ from, to, hashes = [], document }) {
     : null;
 }
 
-/** Problems of the live response for the smoke (spec CS-9). */
+/**
+ * Problems of the live response for the smoke (spec CS-9). The header must
+ * be one of the template's texts, which all end with frame-ancestors 'none'.
+ */
 export function livePolicyProblems({
   csp,
   html,
@@ -256,10 +235,8 @@ export function livePolicyProblems({
   apiOrigin = API_ORIGIN,
 }) {
   const problems = [];
-  if (!(parsePolicy(csp).get("frame-ancestors") ?? []).includes("'none'"))
-    problems.push("the header lacks frame-ancestors 'none'");
   const document = readDocument(html, { apiOrigin });
-  const pair = compatibilityProblem(document, readHeader(csp), { apiOrigin });
+  const pair = compatibilityProblem(document, readHeader(csp));
   if (pair) problems.push(pair);
   if (!document.entry) problems.push("index.html names no entry module");
   else if (entryStatus !== 200)

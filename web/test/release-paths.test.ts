@@ -47,7 +47,7 @@ const POLICY_ID = "hp-123";
 const ACCOUNT = "123456789012";
 const BOOT = { a: "/* bootstrap A */", b: "/* bootstrap B */" };
 const policyHead = (policy: string, boot: string) =>
-  `<!doctype html><html><head><meta charset="UTF-8"/><meta http-equiv="Content-Security-Policy" content="${policy}"/><script data-entry="/assets/index-new.js">${boot}</script></head><body><div id="root"></div></body></html>`;
+  `<!doctype html><html lang="ko"><head><meta charset="UTF-8"/><meta http-equiv="Content-Security-Policy" content="${policy}"/><meta name="theme-color" content="#f5f7fb"/><script data-entry="/assets/index-new.js">${boot}</script></head><body><div id="root"></div></body></html>`;
 const INDEX = {
   old: '<!doctype html><html><head><meta charset="UTF-8"/><script src="/theme.js"></script><script type="module" crossorigin src="/assets/index-old.js"></script></head><body><div id="root"></div></body></html>',
   adFree: (boot: string) =>

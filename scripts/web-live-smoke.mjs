@@ -99,8 +99,7 @@ export function unknownRainLabels(texts) {
     if (text === "강수 —" || /^강수확률 (\d+%|—)$/.test(text)) return false;
     const m = text.match(/^(강수량|강수 .+?)(?: · (.+))?$/);
     if (!m) return true;
-    if (m[1] === "강수량")
-      return m[2] !== undefined && !knownRainLabel(m[2]);
+    if (m[1] === "강수량") return m[2] !== undefined && !knownRainLabel(m[2]);
     return m[2] === undefined || !knownRainLabel(m[2]);
   });
 }
@@ -388,12 +387,11 @@ export async function checkLivePolicy(get) {
   const html = await index.text;
   const document = readDocument(html);
   const asset = document.entry;
-  if (!asset) throw Error("index.html names no entry module");
-  const script = await get(asset);
+  const script = asset ? await get(asset) : null;
   const problems = livePolicyProblems({
     csp,
     html,
-    entryStatus: script.status,
+    entryStatus: script?.status ?? null,
   });
   if (problems.length) throw Error(problems.join("; "));
   const worker = await get("/sw.js");

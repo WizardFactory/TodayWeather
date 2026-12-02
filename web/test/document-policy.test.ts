@@ -10,6 +10,9 @@ import {
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { runInNewContext } from "node:vm";
+import { createServer } from "node:http";
+// @ts-expect-error standalone smoke command
+import { checkLivePolicy } from "../../scripts/web-live-smoke.mjs";
 // @ts-expect-error standalone policy module shared by the release tools
 import * as csp from "../../scripts/web-csp.mjs";
 import {
@@ -431,7 +434,7 @@ describe("build: bootstrap and document policy (CS-1, CS-2)", () => {
   it("writes the policy first after the charset and exactly one inline script, the bootstrap (CS-1)", async () => {
     const html: string = await transform(viteOutput);
     expect(html).toMatch(
-      /^<!doctype html><html lang="ko"><head><meta charset="UTF-8"\/><meta http-equiv="Content-Security-Policy" content="[^"]+"\/><meta name="viewport"/,
+      /^<!doctype html><html lang="ko"><head><meta charset="UTF-8"\/><meta http-equiv="Content-Security-Policy" content="[^"]+"\/><meta name="theme-color" content="#f5f7fb"\/><script data-entry="\/assets\/index-abc\.js">/,
     );
     const scripts = [
       ...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g),
@@ -605,55 +608,86 @@ describe("service worker navigations under a document policy (CS-10, CS-11)", ()
 });
 
 describe("review round 1 (PR #3283)", () => {
-  it("CODEX-3283-2: a header is a state only when its directives equal the template's", () => {
-    // Directive order and spacing do not matter.
-    const reordered = ORIGINAL.split("; ").reverse().join(";  ");
-    expect(header(reordered).state).toBe("original");
+  it("CODEX-3283-2, CODEX-3283-10: a header is a state only when it is byte-equal to the template's text", () => {
     const blocked = bridge(hash(BOOT_A)) + "; script-src-elem 'none'";
     const framed = REDUCED.replace(
       "frame-ancestors 'none'",
       "frame-ancestors 'none' https://x.example",
     );
+    const nbsp = REDUCED.replace(
+      "frame-ancestors 'none'",
+      "frame-ancestors 'none'",
+    );
     for (const text of [
       blocked,
       framed,
+      nbsp,
+      ORIGINAL.split("; ").reverse().join("; "),
+      ORIGINAL.replace("; ", ";  "),
       ORIGINAL + "; script-src 'unsafe-inline'",
       bridge("sha256-short="),
     ])
       expect(header(text).state, text).toBe("unknown");
     expect(csp.compatibilityProblem(doc(DOC.adFreeA), header(blocked))).toMatch(
-      /recogni.*script-src-elem/,
+      /recogni.*expected.*got.*script-src-elem/,
     );
     expect(csp.compatibilityProblem(doc(DOC.adsA), header(framed))).toMatch(
-      /recogni.*frame-ancestors/,
+      /recogni.*https:\/\/x\.example/,
+    );
+    expect(csp.compatibilityProblem(doc(DOC.adsA), header(nbsp))).toMatch(
+      /recogni.*\\u00a0/,
     );
     const smoke = (text: string, html: string) =>
       csp.livePolicyProblems({ csp: text, html, entryStatus: 200 }).join(" | ");
-    expect(smoke(blocked, DOC.adFreeA)).toMatch(/script-src-elem/);
-    expect(smoke(framed, DOC.adFreeA)).toMatch(/frame-ancestors/);
+    expect(smoke(blocked, DOC.adFreeA)).toMatch(/recogni/);
+    expect(smoke(framed, DOC.adFreeA)).toMatch(/recogni/);
+    expect(smoke(nbsp, DOC.adsA)).toMatch(/recogni/);
   });
-  it("CODEX-3283-3: only an active policy in <head> before the bootstrap counts", () => {
+  it("CODEX-3283-3: a policy outside the exact head the build writes makes the document invalid under every header", () => {
     const meta = `<meta http-equiv="Content-Security-Policy" content="${adFreePolicy(BOOT_A)}"/>`;
     const forms = {
       commented: head(null, `<!--${meta}-->${bootstrapTag(BOOT_A)}`),
+      template: head(
+        null,
+        `<template>${meta}</template>${bootstrapTag(BOOT_A)}`,
+      ),
+      noscript: head(
+        null,
+        `<noscript>${meta}</noscript>${bootstrapTag(BOOT_A)}`,
+      ),
       afterBootstrap: head(null, bootstrapTag(BOOT_A) + meta),
       inBody: head(null, bootstrapTag(BOOT_A)).replace(
         '<div id="root">',
         meta + '<div id="root">',
       ),
+      wrappedInPlace: DOC.adFreeA.replace(meta, `<template>${meta}</template>`),
+      secondPolicy: DOC.adFreeA.replace("</head>", meta + "</head>"),
+      commentedScript: DOC.adFreeA.replace(
+        "</head>",
+        "<!--<script>x()</script>--></head>",
+      ),
     };
     for (const [name, html] of Object.entries(forms)) {
-      expect(doc(html).kind, name).toBe("none");
-      expect(
-        csp.compatibilityProblem(doc(html), header(REDUCED)),
-        name,
-      ).toMatch(/without a script policy/);
+      expect(doc(html).kind, name).toBe("invalid");
+      for (const text of [ORIGINAL, bridge(hash(BOOT_A)), REDUCED])
+        expect(csp.compatibilityProblem(doc(html), header(text)), name).toMatch(
+          /form the build writes/,
+        );
     }
-    // A commented-out script is not a second script element.
+  });
+  it("CODEX-3283-8: a document policy that is not byte-equal to the allowed text is refused", () => {
+    const extra = head(
+      adFreePolicy(BOOT_A) + "; script-src-elem 'none'",
+      bootstrapTag(BOOT_A),
+    );
+    expect(doc(extra).kind).toBe("invalid");
+    for (const text of [bridge(hash(BOOT_A)), REDUCED])
+      expect(csp.compatibilityProblem(doc(extra), header(text))).toMatch(
+        /not an allowed text.*expected.*got.*script-src-elem/,
+      );
     expect(
-      doc(DOC.adFreeA.replace("</head>", "<!--<script>x()</script>--></head>"))
-        .problems,
-    ).toEqual([]);
+      csp.livePolicyProblems({ csp: REDUCED, html: extra, entryStatus: 200 }),
+    ).not.toEqual([]);
   });
   it("CODEX-3283-1: a document naming an entry outside same-origin /assets/ has a problem", () => {
     for (const entry of [
@@ -706,5 +740,100 @@ describe("review round 1 (PR #3283)", () => {
         live: { csp: bridge(hash(BOOT_A)) },
       }),
     ).toThrow(/does not carry/);
+  });
+});
+
+describe("review round 2 (PR #3283): the smoke's policy check over HTTP", () => {
+  /** Serves `html` at / with `header` as the CSP, its entry and /sw.js. */
+  async function smokeOverHttp(header: string, html: string) {
+    const entry = csp.readDocument(html).entry ?? "/assets/index-new.js";
+    const server = createServer((req, res) => {
+      const path = new URL(req.url!, "http://local").pathname;
+      if (path === "/") {
+        res.writeHead(200, {
+          "Content-Type": "text/html; charset=utf-8",
+          "Content-Security-Policy": header,
+          "Cache-Control": "no-cache",
+        });
+        res.end(html);
+      } else if (path === entry || path === "/sw.js") {
+        res.writeHead(200, {
+          "Content-Type": "text/javascript",
+          "Cache-Control":
+            path === "/sw.js"
+              ? "no-cache"
+              : "public, max-age=31536000, immutable",
+        });
+        res.end("export {};");
+      } else {
+        res.writeHead(404);
+        res.end();
+      }
+    });
+    await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
+    const base = "http://127.0.0.1:" + (server.address() as any).port;
+    try {
+      return await checkLivePolicy(async (path: string) => {
+        const r = await fetch(base + path);
+        return {
+          status: r.status,
+          headers: Object.fromEntries(r.headers),
+          text: r.text(),
+        };
+      }).then(
+        (ok: { policy: object }) => ok.policy,
+        (error: Error) => error.message,
+      );
+    } finally {
+      server.close();
+    }
+  }
+  const meta = DOC.adFreeA.match(/<meta http-equiv=[^>]*\/>/)![0];
+  const nbspReduced = REDUCED.replace(
+    "frame-ancestors 'none'",
+    "frame-ancestors 'none'",
+  );
+  it("passes the build's documents and the template texts where the spec allows them", async () => {
+    const shell = readFileSync("web/e2e/pre-policy-shell/index.html", "utf8");
+    expect(await smokeOverHttp(ORIGINAL, shell)).toMatchObject({
+      header: "original",
+      document: "none",
+    });
+    expect(await smokeOverHttp(bridge(hash(BOOT_A)), shell)).toMatchObject({
+      header: "bridge",
+    });
+    expect(
+      await smokeOverHttp(bridge(hash(BOOT_A)), DOC.adFreeA),
+    ).toMatchObject({ header: "bridge", document: "ad-free" });
+    expect(await smokeOverHttp(REDUCED, DOC.adFreeA)).toMatchObject({
+      header: "reduced",
+      document: "ad-free",
+    });
+    expect(await smokeOverHttp(REDUCED, DOC.adsA)).toMatchObject({
+      document: "ads",
+    });
+  });
+  it("CODEX-3283-3: refuses a policy wrapped in <template> or <noscript>", async () => {
+    for (const wrapper of ["template", "noscript"])
+      for (const header of [bridge(hash(BOOT_A)), REDUCED])
+        expect(
+          await smokeOverHttp(
+            header,
+            DOC.adFreeA.replace(meta, `<${wrapper}>${meta}</${wrapper}>`),
+          ),
+        ).toMatch(/form the build writes/);
+  });
+  it("CODEX-3283-8: refuses a document policy with an extra script-src-elem 'none'", async () => {
+    const extra = DOC.adFreeA.replace(
+      `${API}"/>`,
+      `${API}; script-src-elem 'none'"/>`,
+    );
+    for (const header of [bridge(hash(BOOT_A)), REDUCED])
+      expect(await smokeOverHttp(header, extra)).toMatch(/not an allowed text/);
+  });
+  it("CODEX-3283-10: refuses a header with U+00A0 between frame-ancestors and 'none'", async () => {
+    expect(await smokeOverHttp(nbspReduced, DOC.adFreeA)).toMatch(
+      /not a recognized state.*\\u00a0/,
+    );
   });
 });
