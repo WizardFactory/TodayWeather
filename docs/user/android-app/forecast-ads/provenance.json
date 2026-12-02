@@ -100,7 +100,7 @@
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AdMobBanner.kt": "197d0df2728a3b5cb9206435f85d6b70ec8c09f157a02b2951d0b351e03025b4",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenAds.kt": "9c8194af471da6c9ae3a93a64dfa10c6b713da53647770d46e1c04e3cab8806a",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenService.kt": "e05c143761026cc1a39f74fa99d3df8b4a0e2dc1cf5b06042e0e67b45ef61868",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt": "2bde129aeab806ddc33199eafc8de506e32f2a3e9afa125cad11cf39bd6a852a",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt": "f4d151464f84a28eec440e95b5a934907d67220172ff56afa1acd25ab4d1491b",
     "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt": "b9792ead984fec75552f438e32b9c8cf9ec69313265f637423bdc9e8601acd9b",
     "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BannerDecision.kt": "0f4c52c67badbf96f5b4a5890cad1cf0729b70719f07361499c70f0b47dcd6bc",
     "android/app/build.gradle.kts": "7ae65d881d0b92c9a93498e427e9bcab10f13b4f9b69e3a947803a7973e406ae"
@@ -219,6 +219,16 @@
         "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt"
       ],
       "scope": "After the capture, round 11 drew the hairline on the shell layer (also over pages over the tabs), scrolled the focused node's own scroll at a reservation and took a node ending exactly at the viewport's end as shown. None of these changes what these light-theme phone captures show; the hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "review-round-12",
+      "issue": 3270,
+      "review": "CODEX-3271-23, -37, -38, -39",
+      "date": "2026-12-02 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt"
+      ],
+      "scope": "After the capture, round 12 registered each page's scroll with the shell, moved the focused node's owner at once in the frame of the shrink and took the covered menu out of the accessibility tree. None of these changes what these light-theme phone captures show; the hashes are renewed, the capture was not rerun."
     }
   ]
 }

@@ -2,6 +2,10 @@ package net.wizardfactory.todayweather.ui.shell
 
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.foundation.focusGroup
+import androidx.compose.runtime.Stable
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -320,6 +324,7 @@ fun TodayWeatherShell(
         // A reserved strip shrinks the viewport: the node with the accessibility focus, shown whole until now, stays shown
         // (keepAccessibilityFocus); Compose keeps the input-focused child in view itself.
         val viewport = remember { PageViewport() }
+        val overlayState = remember { OverlayState() }
         val view = LocalView.current
         SideEffect { viewport.padding(view, contentPadding * density.density, imeDp * density.density) }
 
@@ -331,7 +336,7 @@ fun TodayWeatherShell(
                 Box(Modifier.fillMaxSize().padding(bottom = imeDp.dp).background(colors.page).testTag(ShellTags.page(selected))) {
                     // The page's viewport ends at the stack's top (BA-10): nothing of the page lies under the banner or the menu.
                     Box(Modifier.fillMaxSize().padding(bottom = contentPadding.dp).onPlaced(viewport::placed).testTag(ShellTags.PAGE_VIEWPORT)) {
-                        RefreshablePage(tab, colors) { onRefresh(selected) }
+                        ScrollLayer(viewport, PageViewport.TAB_LAYER) { RefreshablePage(tab, colors) { onRefresh(selected) } }
                     }
                     val header = tab.header
                     if (header != null) {
@@ -343,7 +348,8 @@ fun TodayWeatherShell(
                     }
                 }
                 // The floating menu above the navigation bar; it never moves (BA-5).
-                MenuBlock(selected, colors, Modifier.align(Alignment.BottomCenter)
+                // While a page over the tabs covers it, the menu is out of the accessibility tree and keyboard focus (CODEX-3271-38).
+                MenuBlock(selected, colors, overlayState.shown, Modifier.align(Alignment.BottomCenter)
                     .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)).onSizeChanged { menuBlockPx = it.height }) { tab ->
                     if (!onTabTap(tab) && tab != selected) {
                         navigation.selected = tab
@@ -352,7 +358,9 @@ fun TodayWeatherShell(
                 }
                 // A page over the tabs covers the menu; with a strip its content ends above the banner, which floats over it.
                 // It also draws the hairline where the visible page ends, the tab's or the page over the tabs.
-                OverlayHost((if (strip != null) stack else window.bottomInsetDp).dp, (imeDp + contentPadding).dp, colors.page, colors.tabLine, overlay)
+                OverlayHost((if (strip != null) stack else window.bottomInsetDp).dp, (imeDp + contentPadding).dp, colors.page, colors.tabLine, overlayState) {
+                    ScrollLayer(viewport, PageViewport.OVER_LAYER) { overlay() }
+                }
                 // The banner floats directly above the menu, at the menu's width.
                 if (strip != null) {
                     BannerStripBox(strip, banner, report, Modifier.align(Alignment.BottomCenter)
@@ -417,7 +425,7 @@ private fun BannerStripBox(strip: Strip, banner: ShellBanner?, report: StripRepo
  * pixel row, drawn without semantics or touches.
  */
 @Composable
-private fun BoxScope.OverlayHost(bottom: Dp, tabBottom: Dp, backdrop: Color, line: Color, overlay: @Composable BoxScope.() -> Unit) {
+private fun BoxScope.OverlayHost(bottom: Dp, tabBottom: Dp, backdrop: Color, line: Color, state: OverlayState, overlay: @Composable BoxScope.() -> Unit) {
     val scope = this
     Layout(content = {
         Box(Modifier.background(backdrop).swallowTouches())
@@ -426,6 +434,8 @@ private fun BoxScope.OverlayHost(bottom: Dp, tabBottom: Dp, backdrop: Color, lin
     }) { measurables, constraints ->
         val hairline = measurables.last().measure(Constraints.fixed(constraints.maxWidth, 1))
         val shown = measurables.size > 2
+        // Heard by the menu (its semantics), which the page over the tabs covers.
+        if (state.shown != shown) state.shown = shown
         val bottomPx = bottom.roundToPx().coerceIn(0, constraints.maxHeight)
         val above = constraints.maxHeight - bottomPx
         val cover = if (shown) measurables[0].measure(Constraints.fixed(constraints.maxWidth, bottomPx)) else null
@@ -562,8 +572,10 @@ private fun BarTitle(title: String, colors: ShellColors, modifier: Modifier = Mo
  * targets with them. No background and no line of its own: the page's background shows around the menu (#3270).
  */
 @Composable
-private fun MenuBlock(selected: Tab, colors: ShellColors, modifier: Modifier = Modifier, onTab: (Tab) -> Unit) {
-    Box(modifier.fillMaxWidth().testTag(ShellTags.BOTTOM_MENU)
+private fun MenuBlock(selected: Tab, colors: ShellColors, covered: Boolean, modifier: Modifier = Modifier, onTab: (Tab) -> Unit) {
+    // Covered by a page over the tabs: no node a service can reach, focus or click, and no keyboard focus.
+    val hidden = if (!covered) Modifier else Modifier.clearAndSetSemantics {}.focusProperties { onEnter = { cancelFocusChange() } }.focusGroup()
+    Box(modifier.fillMaxWidth().then(hidden).testTag(ShellTags.BOTTOM_MENU)
         .padding(vertical = BottomArea.MENU_PADDING_DP.dp).menuMargins(), contentAlignment = Alignment.TopCenter) {
         TabMenu(selected, colors, onTab)
     }
@@ -844,4 +856,10 @@ internal fun ExitDialog(onCancel: () -> Unit, onConfirm: () -> Unit) {
         listOf(PopupButton(stringResource(R.string.LOC_CANCEL), onTap = onCancel),
             PopupButton(stringResource(R.string.LOC_OK), onTap = onConfirm)),
         onBack = onCancel, modifier = Modifier.testTag(ShellTags.EXIT_DIALOG))
+}
+
+/** Whether a page over the tabs shows ([OverlayHost] lays it out). */
+@Stable
+private class OverlayState {
+    var shown by mutableStateOf(false)
 }

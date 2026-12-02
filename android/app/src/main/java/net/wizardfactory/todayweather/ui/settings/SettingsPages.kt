@@ -1,5 +1,6 @@
 package net.wizardfactory.todayweather.ui.settings
 
+import net.wizardfactory.todayweather.ui.shell.scrollOwner
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -60,7 +61,8 @@ fun SettingsPage(title: String, rows: List<SettingsRow>, radio: Boolean, colors:
         PlainHeader(title, colors, onBack, backTag = SettingsTags.BACK)
         // The list scrolls when it is longer than the page: S08's (ion-content), and S07's too, whose rows (scroll="false")
         // always fit the Cordova app's fixed text size but not larger text (AN-06).
-        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
+        val scroll = rememberScrollState()
+        Column(Modifier.fillMaxWidth().weight(1f).scrollOwner(scroll).verticalScroll(scroll)) {
             // Chrome puts each box edge on the device pixel nearest its fractional position; so does this list.
             val px = LocalDensity.current.density
             var y = 44f * px

@@ -1,5 +1,6 @@
 package net.wizardfactory.todayweather.ui.nation
 
+import net.wizardfactory.todayweather.ui.shell.scrollOwner
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -146,7 +147,8 @@ fun NationScreen(route: String, page: NationPageState?, theme: Theme, region: St
 @Composable
 private fun NationWeather(page: NationPageState.Nation?, theme: Theme, units: UnitSettings, texts: ChartTexts) {
     var mode by rememberSaveable { mutableStateOf(Nationwide.Mode.SKY_TEMPERATURE) }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+    val scroll = rememberScrollState()
+    Column(Modifier.fillMaxSize().scrollOwner(scroll).verticalScroll(scroll)) {
         Spacer(Modifier.height(2.dp))
         ModeBar(NationPages.MODE_KEYS.map { keys -> keys.joinToString("/") { texts[it] } }) { mode = Nationwide.Mode.entries[it] }
         // `<p></p>` under the bar: its 10 px bottom margin takes in the map's 2 px.
@@ -159,7 +161,8 @@ private fun NationWeather(page: NationPageState.Nation?, theme: Theme, units: Un
 @Composable
 private fun NationAir(page: NationPageState.Nation?, units: UnitSettings) {
     var type by rememberSaveable { mutableStateOf(Nationwide.AIR_TYPES.first()) }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+    val scroll = rememberScrollState()
+    Column(Modifier.fillMaxSize().scrollOwner(scroll).verticalScroll(scroll)) {
         AirStrip(type) { type = it }
         Spacer(Modifier.height(2.dp))
         NationMap(NationPages.air(page?.response, type, units.airUnit), Theme.LIGHT)
@@ -376,7 +379,8 @@ internal fun nationColor(css: String): Color {
  */
 @Composable
 private fun WarningsList(cards: List<WarningCard>, texts: ChartTexts) {
-    Column(Modifier.fillMaxSize().offset(y = (-1).dp).verticalScroll(rememberScrollState()).testTag(NationTags.WARNINGS)) {
+    val scroll = rememberScrollState()
+    Column(Modifier.fillMaxSize().offset(y = (-1).dp).scrollOwner(scroll).verticalScroll(scroll).testTag(NationTags.WARNINGS)) {
         cards.forEachIndexed { i, card ->
             WarningCardBox(card, texts["LOC_SPECIAL_WEATHER_NOTE"], Modifier.offset(y = (-i).dp).testTag(NationTags.card(i)))
         }

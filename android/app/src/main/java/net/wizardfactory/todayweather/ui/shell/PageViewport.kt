@@ -3,34 +3,59 @@ package net.wizardfactory.todayweather.ui.shell
 import android.graphics.Rect
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
+import androidx.compose.foundation.ScrollState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.boundsInParent
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.node.RootForTest
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsNode
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getAllSemanticsNodes
-import androidx.compose.ui.semantics.getOrNull
-import kotlin.math.roundToInt
 
 /**
- * The selected page's viewport (#3270, design E): it ends at the stack's top. When a strip is reserved the viewport, and
- * a page over the tabs, shrink at a stable transition; Compose keeps the input-focused child in view, and this keeps the
- * node with the platform's accessibility focus shown (round 10 and 11, CODEX-3271-20, -34). At the padding change, before
- * the new layout, the node is read from the compose view's `AccessibilityNodeProvider.findFocus(FOCUS_ACCESSIBILITY)`;
- * if it shows whole (its bottom at or above its scroll's end) and the new stack would cut it, the vertical scroll that
- * owns it (its nearest ancestor with a vertical scroll range, in the semantics tree) is scrolled by the overlap through
- * that scroll's own `ScrollBy` action. Nothing is stored: without an owner nothing moves.
+ * The shell's pages and their scrolls (#3270, design E). Each page's viewport ends at the stack's top; when a strip is
+ * reserved it shrinks at a stable transition. Compose keeps the input-focused child in view; this keeps the node with the
+ * platform's accessibility focus shown (rounds 10 to 12, CODEX-3271-20, -23, -34, -37, -39):
+ *
+ * - Every vertically scrolling page registers its [ScrollState] and its viewport while it is composed ([scrollOwner]):
+ *   the tab's page on the tab layer, a page over the tabs on the layer above, which wins.
+ * - At the padding change, in the shell's composition and before the shrunken viewport is laid out, the node is read from
+ *   the compose view's public `AccessibilityNodeProvider.findFocus(FOCUS_ACCESSIBILITY)`. The owner is the topmost
+ *   registered scroll whose viewport holds that node whole (its bottom at or above the viewport's end, one pixel allowed
+ *   for the provider's whole-pixel bounds). If the new stack would cut the node, that scroll alone moves by the overlap,
+ *   at most until the node's top reaches its viewport's top, with `dispatchRawDelta`: no animation, nothing in flight.
+ *   What the old scroll range can take moves at once; the rest, if the node lies at the content's end, moves as that
+ *   scroll is laid out with the new viewport in the same frame. Nothing outlives the frame.
  */
 @Stable
 internal class PageViewport {
+    /** A registered page scroll: its state, its layer (0 the tab's page, 1 a page over the tabs) and its viewport. */
+    internal class Owner(val state: ScrollState, val layer: Int) {
+        var top = 0f
+        var bottom = 0f
+
+        /** What this frame's padding change still has to move, taken as the scroll is laid out (same frame). */
+        var rest = 0f
+    }
+
+    private val owners = mutableListOf<Owner>()
     private var bottom = 0f
     private var paddingPx = 0f
     private var imePx = 0f
 
-    /** The viewport is laid out: where it ends in the root. */
+    fun add(owner: Owner) {
+        owners += owner
+    }
+
+    fun remove(owner: Owner) {
+        owners -= owner
+    }
+
+    /** The tab's viewport is laid out: where it ends in the root. */
     fun placed(coordinates: LayoutCoordinates) {
         bottom = coordinates.positionInRoot().y + coordinates.size.height
     }
@@ -44,40 +69,70 @@ internal class PageViewport {
         val keyboard = ime == imePx
         paddingPx = padding
         imePx = ime
+        // The new stack's top: the tab's viewport end, and a page over the tabs' end, once the strip is reserved.
         if (grew > 0.5f && keyboard && bottom > 0f) keepAccessibilityFocus(view, newBottom = bottom - grew)
     }
 
-    /** Scrolls the accessibility-focused node's own scroll so the node, shown whole now, ends above [newBottom]. */
     private fun keepAccessibilityFocus(view: View, newBottom: Float) {
-        val provider = view.accessibilityNodeProvider ?: return
-        val focus = provider.findFocus(AccessibilityNodeInfo.FOCUS_ACCESSIBILITY) ?: return
+        val focus = view.accessibilityNodeProvider?.findFocus(AccessibilityNodeInfo.FOCUS_ACCESSIBILITY) ?: return
         val bounds = Rect().also(focus::getBoundsInScreen)
         if (bounds.isEmpty) return
         val origin = IntArray(2).also(view::getLocationOnScreen)
-        bounds.offset(-origin[0], -origin[1])
-        // The semantics node the provider focused: among those at its bounds, the one the provider reports as focused.
-        val nodes = (view as? RootForTest)?.semanticsOwner?.getAllSemanticsNodes(mergingEnabled = false) ?: return
-        val node = nodes.firstOrNull { node ->
-            node.boundsInRoot.let { it.left.roundToInt() < bounds.right && it.right.roundToInt() > bounds.left &&
-                it.top.roundToInt() < bounds.bottom && it.bottom.roundToInt() > bounds.top } &&
-                provider.createAccessibilityNodeInfo(node.id)?.isAccessibilityFocused == true
-        } ?: return
-        val owner = generateSequence(node.parent, SemanticsNode::parent).firstOrNull {
-            it.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange) != null && it.config.getOrNull(SemanticsActions.ScrollBy) != null
-        } ?: return
-        val viewport = viewport(owner)
-        // Shown whole: inside its scroll's viewport. Its reported bottom is rounded to whole pixels; one pixel past the
-        // viewport's end is rounding. A node the end cuts also reports the end as its bottom; scrolling it by the overlap
-        // keeps what showed of it shown.
-        if (bounds.top < viewport.first - 1f || bounds.bottom > viewport.second + 1f) return
-        val by = minOf(bounds.bottom - newBottom, bounds.top - viewport.first)
-        if (by > 0.5f) owner.config[SemanticsActions.ScrollBy].action?.invoke(0f, by)
+        val top = bounds.top - origin[1].toFloat()
+        val bottom = bounds.bottom - origin[1].toFloat()
+        val owner = owners.filter { top >= it.top - 1f && bottom <= it.bottom + 1f }.maxByOrNull { it.layer } ?: return
+        val by = minOf(bottom - newBottom, top - owner.top)
+        if (by <= 0.5f) return
+        val now = minOf(by, (owner.state.maxValue - owner.state.value).toFloat())
+        if (now > 0f) owner.state.dispatchRawDelta(now)
+        owner.rest = by - now
     }
 
-    /** The top and the bottom of [scroller]'s viewport in the root (its layout, not its semantics position, which scrolls). */
-    private fun viewport(scroller: SemanticsNode): Pair<Float, Float> {
-        val coordinates = scroller.layoutInfo.coordinates
-        val top = (coordinates.parentLayoutCoordinates?.positionInRoot()?.y ?: 0f) + coordinates.boundsInParent().top
-        return top to top + coordinates.size.height
+    internal companion object {
+        const val TAB_LAYER = 0
+        const val OVER_LAYER = 1
     }
+}
+
+/** The shell's [PageViewport] and the layer of the pages composed here; null outside the shell. */
+internal class ScrollOwners(val viewport: PageViewport, val layer: Int)
+
+internal val LocalScrollOwners = staticCompositionLocalOf<ScrollOwners?> { null }
+
+/** Composes [content] as pages of [layer] of [viewport]. */
+@Composable
+internal fun ScrollLayer(viewport: PageViewport, layer: Int, content: @Composable () -> Unit) {
+    val owners = remember(viewport, layer) { ScrollOwners(viewport, layer) }
+    CompositionLocalProvider(LocalScrollOwners provides owners, content = content)
+}
+
+/**
+ * On a page's scroll container, right before `verticalScroll(state)`: registers the scroll and its viewport with the shell
+ * while composed ([PageViewport]); outside the shell it changes nothing.
+ */
+@Composable
+fun Modifier.scrollOwner(state: ScrollState): Modifier {
+    val owners = LocalScrollOwners.current ?: return this
+    val owner = remember(owners, state) { PageViewport.Owner(state, owners.layer) }
+    DisposableEffect(owners, owner) {
+        owners.viewport.add(owner)
+        onDispose { owners.viewport.remove(owner) }
+    }
+    return this
+        .onPlaced {
+            owner.top = it.positionInRoot().y
+            owner.bottom = owner.top + it.size.height
+        }
+        .layout { measurable, constraints ->
+            val placeable = measurable.measure(constraints)
+            layout(placeable.width, placeable.height) {
+                // The scroll is measured with the new viewport: what the old range could not take moves now.
+                val rest = owner.rest
+                if (rest > 0f) {
+                    owner.rest = 0f
+                    state.dispatchRawDelta(rest)
+                }
+                placeable.place(0, 0)
+            }
+        }
 }

@@ -114,14 +114,15 @@ class ShellBottomAreaTest {
                 TodayWeatherShell(ShellState(theme, "KR", Tab.HOURLY, "2.1.0"), onRefresh = { refreshes++ }, onMenuRow = {}, onExit = {}, banner = banner?.host(),
                     overlay = {
                         if (over() && overList) {
-                            Column(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.White).verticalScroll(rememberScrollState()).testTag(OVER_LIST)) {
+                            val list = rememberScrollState()
+                            Column(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.White).scrollOwner(list).verticalScroll(list).testTag(OVER_LIST)) {
                                 repeat(40) { i -> Text("setting $i", Modifier.fillMaxWidth().height(48.dp).clickable {}.testTag(overRow(i))) }
                             }
                         } else if (over()) Box(Modifier.fillMaxSize().testTag(OVER))
                     }) {
                     if (!longPage) TabContent() else TabContent(refreshing = false, page = {
                         val scroll = rememberScrollState()
-                        Column(Modifier.fillMaxSize().verticalScroll(scroll).testTag(LONG_PAGE)) {
+                        Column(Modifier.fillMaxSize().scrollOwner(scroll).verticalScroll(scroll).testTag(LONG_PAGE)) {
                             // A horizontal scroller inside the page: the stack's padding is not its own.
                             Row(Modifier.horizontalScroll(rememberScrollState()).testTag(NESTED)) { Text("wide", Modifier.width(800.dp).height(40.dp)) }
                             repeat(ROWS) { i ->
@@ -918,6 +919,116 @@ class ShellBottomAreaTest {
         assertEquals("the hidden tab's page did not move", tabOffset, pageOffset(), 0.5f)
     }
 
+    /** One frame's state: whether the strip is reserved, where the viewport ends and the page's scroll offset. */
+    private data class Frame(val strip: Boolean, val viewportBottom: Float, val offset: Float)
+
+    private fun frame() = Frame(exists(ShellTags.BANNER_STRIP), viewportBottomPx(), pageOffset())
+
+    /** Advances [count] frames one by one with the clock held, returning the state after each. */
+    private fun frames(count: Int): List<Frame> = List(count) {
+        rule.mainClock.advanceTimeByFrame()
+        frame()
+    }
+
+    /**
+     * CODEX-3271-37 (round 12): the banner is reserved over an accessibility-focused row. The page's offset reaches its
+     * final value in the very frame the viewport shrinks (no animation, nothing in flight); the focus then moves to a row
+     * shown near the top, and nothing moves it off the page afterwards.
+     */
+    @Test @Config(sdk = [24, 34])
+    fun aReservationScrollsTheFocusedRowInTheFrameOfThePaddingChange() {
+        val banner = TestBanner(wanted = false)
+        accessibleLongPage(banner)
+        val i = (0 until ROWS).last { node(row(it)).fullBottom() <= stackTopPx() - 1f }
+        assertTrue(accessibilityAction(node(row(i)).id, accessibilityFocus))
+        val upper = (0 until ROWS).first { node(row(it)).positionInRoot.y > pageTopPx() + 150f }
+        val upperId = node(row(upper)).id
+        val start = frame()
+        rule.mainClock.autoAdvance = false
+        banner.wanted = true
+        val before = frames(40)
+        val shrink = before.indexOfFirst { kotlin.math.abs(it.viewportBottom - start.viewportBottom) > 0.5f }
+        assertTrue("the viewport shrank within 40 frames: $before", shrink >= 0)
+        assertTrue("before the shrink nothing moved: ${before.take(shrink)}", before.take(shrink).all { kotlin.math.abs(it.offset - start.offset) <= 0.5f })
+        val moved = before[shrink].offset
+        assertTrue("the page moved in the frame of the shrink (${start.offset} -> $moved)", moved > start.offset + 0.5f)
+        var handled = false
+        rule.runOnUiThread { handled = composeView().accessibilityNodeProvider!!.performAction(upperId, accessibilityFocus, null) }
+        assertTrue("the focus moved to row $upper", handled)
+        val after = frames(40)
+        assertTrue("nothing moved after the shrink's frame: ${after.map { it.offset }}", after.all { kotlin.math.abs(it.offset - moved) <= 0.5f })
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        assertEquals("the offset is final", moved, pageOffset(), 0.5f)
+        assertTrue("row $i ends whole above the stack", wholeAboveTheStack(i))
+        assertTrue("row $upper, now focused, stays on the page (top ${node(row(upper)).positionInRoot.y}, page top ${pageTopPx()})",
+            node(row(upper)).positionInRoot.y >= pageTopPx() - 0.5f)
+    }
+
+    /**
+     * CODEX-3271-23 (round 12): the banner is reserved over an accessibility-focused row and gets no fill at once, in the
+     * reservation itself. Frame by frame: the offset changes only in the frame the viewport shrinks (the row kept shown),
+     * never after the strip is released.
+     */
+    @Test @Config(sdk = [24, 34])
+    fun aStripReleasedAtOnceMovesThePageOnlyInTheFrameOfTheShrink() {
+        val banner = TestBanner(wanted = false)
+        accessibleLongPage(banner)
+        val i = (0 until ROWS).last { node(row(it)).fullBottom() <= stackTopPx() - 1f }
+        assertTrue(accessibilityAction(node(row(i)).id, accessibilityFocus))
+        banner.onReserved = { banner.wanted = false }
+        val start = frame()
+        rule.mainClock.autoAdvance = false
+        banner.wanted = true
+        val seen = frames(80)
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        val shrink = seen.indexOfFirst { kotlin.math.abs(it.viewportBottom - start.viewportBottom) > 0.5f }
+        assertTrue("the strip was reserved: $seen", shrink >= 0 && seen[shrink].strip)
+        val release = (shrink until seen.size).first { !seen[it].strip }
+        val changes = (seen.indices).filter { k -> kotlin.math.abs(seen[k].offset - (if (k == 0) start.offset else seen[k - 1].offset)) > 0.5f }
+        assertTrue("the offset changed only in the frame of the shrink ($shrink); changes at $changes, release at $release: $seen",
+            changes.all { it == shrink })
+        assertTrue("nothing after the release moved", seen.drop(release).all { kotlin.math.abs(it.offset - seen[release].offset) <= 0.5f })
+        assertEquals("the final offset", seen.last().offset, pageOffset(), 0.5f)
+        assertTrue("row $i stays whole above the stack", wholeAboveTheStack(i))
+    }
+
+    /**
+     * CODEX-3271-38 (round 12): while a page over the tabs covers the menu, the menu's tabs are no nodes a service can
+     * reach: none in the tree, and focusing or clicking a tab's id fails. Once the page closes, the menu is back and the
+     * selected tab is the one before.
+     */
+    @Test @Config(sdk = [24, 34])
+    fun aPageOverTheTabsTakesTheMenuOutOfTheAccessibilityTree() {
+        var over by mutableStateOf(false)
+        show(TestBanner(), longPage = true, over = { over }, overList = true)
+        if (android.os.Build.VERSION.SDK_INT > 24) insets()
+        quiet()
+        exploration(true)
+        val tabIds = Tab.entries.associateWith { node(ShellTags.tab(it)).id }
+        val daily = tabIds.getValue(Tab.DAILY)
+        assertTrue("before: the tab is a node", rule.onAllNodesWithTag(ShellTags.tab(Tab.DAILY), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+        over = true
+        rule.waitForIdle()
+        quiet()
+        // The accessibility tree leaves the cleared menu's tabs out: the provider has no node for any of them.
+        for (tab in Tab.entries) {
+            val id = tabIds.getValue(tab)
+            var info: android.view.accessibility.AccessibilityNodeInfo? = null
+            rule.runOnUiThread { info = composeView().accessibilityNodeProvider!!.createAccessibilityNodeInfo(id) }
+            assertTrue("the provider has no node for $tab while the page over the tabs shows ($info)", info == null)
+        }
+        assertTrue("the merged tree has no tab", rule.onAllNodesWithTag(ShellTags.tab(Tab.DAILY)).fetchSemanticsNodes().isEmpty())
+        assertEquals("focus and click on Daily fail", listOf(false, false),
+            accessibilityActions(daily to accessibilityFocus, daily to android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK))
+        over = false
+        rule.waitForIdle()
+        quiet()
+        rule.onNodeWithTag(ShellTags.tab(Tab.HOURLY)).assertIsSelected()
+        rule.onNodeWithTag(ShellTags.tab(Tab.DAILY)).assertIsNotSelected()
+    }
+
     /**
      * CODEX-3271-20 (round 10, design E): a row with the accessibility focus, shown whole just above the menu; then the
      * banner is reserved. The shell reads the focus (`findFocus`) before the viewport shrinks and scrolls the page by the
@@ -1266,7 +1377,8 @@ class ShellBottomAreaTest {
         assertTrue("the banner still shows over it", exists(ShellTags.BANNER))
         // The menu under the cover takes no tap.
         tapAt((menu.left + menu.right) / 2 + 60.dp, (menu.top + menu.bottom) / 2)
-        rule.onNodeWithTag(ShellTags.tab(Tab.HOURLY)).assertIsSelected()
+        // Covered, the menu is out of the accessibility tree (CODEX-3271-38); the selection lies in the unmerged tree.
+        rule.onNodeWithTag(ShellTags.tab(Tab.HOURLY), useUnmergedTree = true).assertIsSelected()
         over = false
         rule.waitForIdle()
         assertFalse(exists(OVER))

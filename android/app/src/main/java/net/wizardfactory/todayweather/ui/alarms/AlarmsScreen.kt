@@ -1,5 +1,6 @@
 package net.wizardfactory.todayweather.ui.alarms
 
+import net.wizardfactory.todayweather.ui.shell.scrollOwner
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -246,7 +247,8 @@ private val DAYS = listOf(R.string.LOC_SUN, R.string.LOC_MON, R.string.LOC_TUE, 
 private fun Content(s: AlarmSettings, colors: PushColors, page: AlarmPage, zone: TimeZone) = BoxWithConstraints(Modifier.fillMaxSize()) {
     // `@media (max-width: 359px)`: the weekday row's padding and buttons shrink in a narrow window.
     val narrow = maxWidth < 360.dp
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+    val scroll = rememberScrollState()
+    Column(Modifier.fillMaxSize().scrollOwner(scroll).verticalScroll(scroll)) {
         // `.list.card`: 5 dp under each card, which draws its shadow (0 1 px 3 px, 30 % black) and 2 dp corners.
         Card(colors) {
             TitleItem(stringResource(R.string.LOC_WEATHER_ALERT), colors, Modifier.testTag(AlarmsTags.title(0))) {
