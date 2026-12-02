@@ -12,7 +12,7 @@ TodayWeather separates public web responsibilities across three hostnames:
 
 | Hostname | Role | Universal / App Links | Runtime Weather API Calls |
 | --- | --- | --- | --- |
-| `https://todayweather.ai` | Brand landing page, Developer Website (`#2871`), `/app-ads.txt`, `/mobile/*` legal/support documents | **Forbidden** | **None** |
+| `https://todayweather.ai` | Brand landing page, Developer Website (`#2871`), `/app-ads.txt`, `/ads.txt` (`#3277`), `/mobile/*` legal/support documents | **Forbidden** | **None** |
 | `https://app.todayweather.ai` | Static responsive PWA & desktop web app (`web/`) | **Forbidden** | Direct public API (`todayweather.wizardfactory.net`) |
 | `https://link.todayweather.ai` | Universal Links, App Links & share hub (`#3092`) | **Yes (`/.well-known/*`)** | None (edge fallback / PWA redirect) |
 
@@ -34,6 +34,7 @@ TodayWeather separates public web responsibilities across three hostnames:
 | `/robots.txt`, `/sitemap.xml` | Served directly from S3 | `200` | `public, max-age=3600` |
 | `/landing-release.json` | Build descriptor (commit, builtAt, siteOrigin, languages) | `200` | `public, max-age=0, must-revalidate` |
 | `/app-ads.txt` | **Pass-through untouched** (owned by `#2871` release script) | `200` | Managed externally (`public, max-age=300`) |
+| `/ads.txt` | **Pass-through untouched** (AdSense seller declaration for the web, owned by `#3277`; [monetization runbook](../docs/operations/monetization.md#webapp-ads-3277)) | `200` | Managed externally (`public, max-age=300`) |
 | `/mobile/*` | **Pass-through untouched** (owned by `#2660` / policy workflow) | `200` | Managed externally (`public, max-age=300`) |
 | Any unknown path | Pass through to S3 (403/404) or dedicated static `/404.html` without rewriting arbitrary paths to `200` | `404` / `403` | — |
 
@@ -41,7 +42,7 @@ TodayWeather separates public web responsibilities across three hostnames:
 
 The `viewer-request` CloudFront Function (`cloudfront-js-2.0`) runs on `$LANDING_DISTRIBUTION` with zero external calls:
 
-1. **Protected pass-through first**: Requests for `/app-ads.txt`, `/mobile/*`, `/robots.txt`, `/sitemap.xml`, `/landing-assets/*`, `/og/*`, `/landing-release.json`, and known static icons pass directly to S3 without redirect or URI rewrite.
+1. **Protected pass-through first**: Requests for `/app-ads.txt`, `/ads.txt`, `/mobile/*`, `/robots.txt`, `/sitemap.xml`, `/landing-assets/*`, `/og/*`, `/landing-release.json`, and known static icons pass directly to S3 without redirect or URI rewrite.
 2. **Root `/` redirect precedence** (preserves parameter names and values, including repeats and escaped values, within the CloudFront event format):
    - **Priority 1 — Explicit user choice cookie (`tw_locale`)**: If cookie `tw_locale` is one of `ko | en | ja | de | fr | pt | es`, redirect `302` to `/{tw_locale}/`.
    - **Priority 2 — Browser `Accept-Language` header**: Parse ordered `Accept-Language` entries by `q`-weight (default `1.0`, ignoring `q=0`, preserving input order on ties). For each entry, extract the primary language subtag (case-insensitive, split on `-` or `_`, e.g., `pt-BR` → `pt`, `fr-CA` → `fr`, `es-MX` → `es`, `ko-KR` → `ko`, `zh-TW` → `zh`). Return the first primary subtag present in `{ko, en, ja, de, fr, pt, es}` and redirect `302` to `/{lang}/`.
@@ -171,7 +172,7 @@ Rules:
 
 ### 6.2 Security Headers & Isolated CloudFront Policy
 
-Use a landing-specific Response Headers Policy. Preserve headers and behavior for `/app-ads.txt` and `/mobile/*` through explicit path behaviors where needed. Verify these routes, including computed styles and external links, before changing the default behavior.
+Use a landing-specific Response Headers Policy. Preserve headers and behavior for `/app-ads.txt`, `/ads.txt` and `/mobile/*` through explicit path behaviors where needed. Verify these routes, including computed styles and external links, before changing the default behavior.
 
 - Retain the verified HSTS policy. Review subdomain scope before adding `includeSubDomains`.
 - `X-Content-Type-Options: nosniff`
@@ -213,7 +214,7 @@ Use only tested GA4 endpoint origins. Verify CSP on the actual browser routes, i
   - `landing-assets/*` (hashed CSS/JS/fonts/images)
   - `og/*`, `favicon.ico`, `apple-touch-icon.png`
   - `robots.txt`, `sitemap.xml`, `landing-release.json`
-- Build refuses to emit any file under `mobile/`, `app-ads.txt`, or `.well-known/` (guarded by build test and uploader allowlist).
+- Build refuses to emit any file under `mobile/`, `app-ads.txt`, `ads.txt`, or `.well-known/` (guarded by build test and uploader allowlist).
 
 ### 8.2 Safe Allowlist Uploader (`scripts/deploy-landing-static.mjs`)
 
@@ -232,8 +233,8 @@ Modelled on `scripts/deploy-web-static.mjs` with stricter co-location guards:
 
 | Layer | Planned Verification | Covered AC |
 | --- | --- | --- |
-| Edge function unit tests | Node test harness exercising `infra/landing/route-request.js` across `Accept-Language` weights, `tw_locale` cookie precedence, `zh-TW`/`it-CH` fallback, query preservation, direct locale pass-through, and `/app-ads.txt` + `/mobile/*` pass-through | AC1, AC3 |
-| Build & allowlist guard tests | Verify all 7 locale HTML files, `hreflang`/canonical/`sitemap.xml`/`robots.txt`, zero runtime weather API calls, forbidden-path rejection (`app-ads.txt`, `mobile/*`, `.well-known/*`), and dry-run/dirty-commit uploader preflight mismatches | AC1, AC2, AC7, AC8 |
+| Edge function unit tests | Node test harness exercising `infra/landing/route-request.js` across `Accept-Language` weights, `tw_locale` cookie precedence, `zh-TW`/`it-CH` fallback, query preservation, direct locale pass-through, and `/app-ads.txt` + `/ads.txt` + `/mobile/*` pass-through | AC1, AC3 |
+| Build & allowlist guard tests | Verify all 7 locale HTML files, `hreflang`/canonical/`sitemap.xml`/`robots.txt`, zero runtime weather API calls, forbidden-path rejection (`app-ads.txt`, `ads.txt`, `mobile/*`, `.well-known/*`), and dry-run/dirty-commit uploader preflight mismatches | AC1, AC2, AC7, AC8 |
 | Browser & layout tests (Playwright + axe) | Local static preview with production CSP and edge function: check all 7 languages across mobile/tablet/desktop viewports (`scrollWidth <= clientWidth`), light/dark mode, zero CSP violations, zero weather API calls, switcher cookie persistence, and GA4 eligibility, unknown or conflicting region signals, and zero Google requests before grant on opt-in paths and after denial | AC2, AC4, AC6 |
 | Policy HTML check | Link/structure/CSP check on all 21 `/mobile/{privacy,terms,support}` files (no inline script/style regressions) | AC5 |
 | Post-deploy live smoke (`scripts/landing-live-smoke.mjs`) | Read-only HTTPS checks against `https://todayweather.ai` verifying `302` at `/`, `200` on all 7 locales + `/robots.txt` + `/sitemap.xml`, protected-path `200` responses and byte hashes against the approved policy-release baseline, and CSP headers | AC1, AC3, AC5, AC8 |

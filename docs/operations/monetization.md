@@ -296,6 +296,40 @@ all assigned active users; do not compare only users who saw ads. Firebase's
 estimated-revenue objective is not the custom ARPDAU ratio. Retention/crash
 guardrails and rollback take precedence over a revenue improvement.
 
+## WebApp ads (#3277)
+
+The WebApp (`app.todayweather.ai`) is planned to carry Google AdSense in-feed ads; the contract is the [spec](../../specs/issue-3277.md) and [plan](../../plans/issue-3277.md). AdMob does not serve websites, so the web uses AdSense for Content with the Google account that owns AdMob. The AdSense site is the root domain `todayweather.ai`; it covers the `app.` subdomain.
+
+### Seller declaration (`ads.txt`)
+
+`https://todayweather.ai/ads.txt` holds one line:
+
+```text
+google.com, pub-<publisher ID>, DIRECT, f08c47fec0942fa0
+```
+
+The publisher ID is the `pub-` form the AdSense console shows (the client build uses the `ca-pub-` form of the same digits). AdSense's snippet for the site is identical to the `/app-ads.txt` line, so the two files hold the same text. `/ads.txt` is a root object of the landing bucket next to `/app-ads.txt` and a protected path of the [landing distribution](../../specs/landing.md): landing releases never emit, rewrite or delete it.
+
+Published on 2026-12-02 for the AdSense ownership check (#3277, owner operation O1):
+
+1. Confirm the object does not exist: `aws s3api head-object --bucket "$LANDING_BUCKET" --key ads.txt` returns 404.
+2. Create it without overwriting anything: `aws s3api put-object --bucket "$LANDING_BUCKET" --key ads.txt --body ads.txt --content-type 'text/plain; charset=utf-8' --cache-control 'public, max-age=300' --server-side-encryption AES256 --if-none-match '*'`. Record the returned `VersionId`.
+3. Read back through the CDN: `curl -sS -D - https://todayweather.ai/ads.txt` returns 200, `text/plain; charset=utf-8`, `public, max-age=300`, and a body identical to the local file; `/app-ads.txt` and `/` are unchanged.
+4. In AdSense, Sites › `todayweather.ai` › verify ownership with "Ads.txt snippet", then request the review. The site list shows the ads.txt status "Authorized" and the site "Getting ready" until Google answers.
+
+`$LANDING_BUCKET` is the operator-verified `$LANDING_BUCKET` of the [landing plan](../../plans/landing.md); its name and the AWS profile stay outside the repository. To undo the publication, delete that object version and invalidate `/ads.txt`; the AdSense site can be removed in the console.
+
+### State
+
+| Step | State |
+| --- | --- |
+| AdSense account | Reactivated on 2026-12-02 after acceptance of the current AdSense Online Terms (approved by AK) |
+| Site `todayweather.ai` | Ownership verified by `ads.txt`; review requested 2026-12-02; Google's answer pending ([#3277](https://github.com/WizardFactory/TodayWeather/issues/3277)) |
+| Ad units, Auto ads off, Privacy & messaging | After approval (plan O2) |
+| WebApp ad code | Not released; tasks WA-2 to WA-7 of the plan |
+
+Turning WebApp ads on or off and the production checks are part of the plan's ads release; this section gains them with WA-7.
+
 ## AdMob eligibility recovery (#2871)
 
 The [2026-11-07 evidence](../evidence/tasks/issue-2871/README.md) records the fixed client
