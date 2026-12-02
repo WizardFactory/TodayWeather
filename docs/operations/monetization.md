@@ -310,12 +310,29 @@ google.com, pub-<publisher ID>, DIRECT, f08c47fec0942fa0
 
 The publisher ID is the `pub-` form the AdSense console shows (the client build uses the `ca-pub-` form of the same digits). AdSense's snippet for the site is identical to the `/app-ads.txt` line, so the two files hold the same text. `/ads.txt` is a root object of the landing bucket next to `/app-ads.txt` and a protected path of the [landing distribution](../../specs/landing.md): landing releases never emit, rewrite or delete it.
 
-Published on 2026-12-02 for the AdSense ownership check (#3277, owner operation O1):
+Published on 2026-12-02 for the AdSense ownership check (#3277, owner operation O1). The procedure keeps every file in a temporary directory outside the repository and stops at the first failed step:
 
-1. Confirm the object does not exist: `aws s3api head-object --bucket "$LANDING_BUCKET" --key ads.txt` returns 404. Keep the hash of the live `/app-ads.txt` for step 3: `curl -fsS https://todayweather.ai/app-ads.txt -o app-ads.before && shasum -a 256 app-ads.before` (`-f` makes an HTTP error fail the step instead of hashing an error body).
-2. Create it without overwriting anything: `aws s3api put-object --bucket "$LANDING_BUCKET" --key ads.txt --body ads.txt --content-type 'text/plain; charset=utf-8' --cache-control 'public, max-age=300' --server-side-encryption AES256 --if-none-match '*'`. Record the returned `VersionId`.
-3. Read back through the CDN: `curl -sS -D - https://todayweather.ai/ads.txt` returns 200, `text/plain; charset=utf-8`, `public, max-age=300`, and a body identical to the local file (`curl -fsS https://todayweather.ai/ads.txt | cmp - ads.txt`). `curl -fsS https://todayweather.ai/app-ads.txt | cmp - app-ads.before` succeeds, and `/` still returns 200. On 2026-12-02 both checks passed.
-4. In AdSense, Sites › `todayweather.ai` › verify ownership with "Ads.txt snippet", then request the review. The site list shows the ads.txt status "Authorized" and the site "Getting ready" until Google answers.
+```sh
+set -eu
+work=$(mktemp -d)
+fetch() { # fetch URL FILE: save the body, require HTTP 200
+  code=$(curl -sS -o "$2" -w '%{http_code}' "$1")
+  [ "$code" = 200 ] || { echo "$1 answered $code" >&2; return 1; }
+}
+printf 'google.com, pub-<publisher ID>, DIRECT, f08c47fec0942fa0\n' > "$work/ads.txt"
+fetch https://todayweather.ai/app-ads.txt "$work/app-ads.before"
+if aws s3api head-object --bucket "$LANDING_BUCKET" --key ads.txt >/dev/null 2>&1; then
+  echo 'ads.txt already exists; nothing is overwritten' >&2; exit 1
+fi   # put-object --if-none-match also refuses an existing key
+aws s3api put-object --bucket "$LANDING_BUCKET" --key ads.txt --body "$work/ads.txt" \
+  --content-type 'text/plain; charset=utf-8' --cache-control 'public, max-age=300' \
+  --server-side-encryption AES256 --if-none-match '*'          # prints the VersionId; record it
+fetch https://todayweather.ai/ads.txt "$work/ads.live"     && cmp "$work/ads.live" "$work/ads.txt"
+fetch https://todayweather.ai/app-ads.txt "$work/app-ads.after" && cmp "$work/app-ads.before" "$work/app-ads.after"
+fetch https://todayweather.ai/ "$work/index.html"
+```
+
+Then in AdSense, Sites › `todayweather.ai` › verify ownership with "Ads.txt snippet" and request the review. The site list shows the ads.txt status "Authorized" and the site "Getting ready" until Google answers. On 2026-12-02 every step passed: `/ads.txt` returned 200 as `text/plain; charset=utf-8` with `public, max-age=300` and the expected body, `/app-ads.txt` was byte-identical before and after, and `/` returned 200.
 
 `$LANDING_BUCKET` is the operator-verified `$LANDING_BUCKET` of the [landing plan](../../plans/landing.md); its name and the AWS profile stay outside the repository. To undo the publication, delete that object version and invalidate `/ads.txt`; the AdSense site can be removed in the console.
 
