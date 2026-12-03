@@ -11,6 +11,11 @@ import fixture from "./ads-fixture.json" with { type: "json" };
 import { addressKey } from "../src/address-key";
 import kma from "../../docs/rewrite/examples/client-kma-response.json" with { type: "json" };
 
+// Every case here can load the ad script. With a service worker in control, WebKit's routes do not see the page's
+// requests (CI-3296-1), so the stub would be bypassed; these cases run with service workers blocked, so every ad
+// request goes through the stub's routes in every engine.
+test.use({ serviceWorkers: "block" });
+
 const PREFS = "tw.web.v1.preferences";
 const DISPLAY = "tw.web.v1.display";
 const SALT = "tw.web.v1.address-salt";

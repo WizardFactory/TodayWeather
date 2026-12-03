@@ -27,25 +27,12 @@ if (EXPECT !== undefined) {
     );
 }
 const ADS_SPECS = /ads-[^/]*\.spec\.ts$/;
-// Network isolation (CI-3296-1) is checked in every browser of either suite.
-const ISOLATION = /network-isolation\.spec\.ts$/;
 const POLICY = ADS ? /ads-policy\.spec\.ts$/ : /document-policy\.spec\.ts$/;
-const SUITE = ADS
-  ? { testMatch: [ADS_SPECS, ISOLATION] }
-  : { testIgnore: ADS_SPECS };
-// CI-3296-1, CODEX-3296-8: every browser sends anything that no route
-// answers to the isolation proxy the global setup starts
-// (web/e2e/isolation-proxy.ts, same default port), which refuses and records
-// it, so no test reaches an external host, also when a service worker
-// controls the page and a browser does not show its requests to the routes
-// (WebKit). Only loopback (the previews) bypasses it.
-const PROXY_PORT = Number(process.env.WEB_E2E_PROXY_PORT ?? 4176);
-const ISOLATED = {
-  proxy: {
-    server: `http://127.0.0.1:${PROXY_PORT}`,
-    bypass: "127.0.0.1,localhost",
-  },
-};
+const SUITE = ADS ? { testMatch: ADS_SPECS } : { testIgnore: ADS_SPECS };
+// No test may reach an external host (CI-3296-1). In the browser, routes
+// answer the API and the ad script and a catch-all aborts Google's ad hosts;
+// CI runs every browser step in a network namespace with only loopback
+// (scripts/web-e2e-offline.sh), which no browser behaviour can get around.
 // Each run of the workflow keeps its own results (WEB_E2E_OUTPUT), because a
 // run empties its output directory first.
 const OUTPUT = process.env.WEB_E2E_OUTPUT ?? "test-results";
@@ -83,31 +70,14 @@ export default defineConfig({
         browserName: "chromium",
         launchOptions: process.env.PLAYWRIGHT_EXECUTABLE_PATH
           ? {
-              ...ISOLATED,
               executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH,
               args: ["--no-sandbox"],
             }
-          : ISOLATED,
+          : undefined,
       },
     },
-    {
-      name: "webkit",
-      use: { browserName: "webkit", launchOptions: ISOLATED },
-      testMatch: [POLICY, ISOLATION],
-    },
-    {
-      name: "firefox",
-      use: {
-        browserName: "firefox",
-        launchOptions: {
-          ...ISOLATED,
-          // Firefox sends loopback through a configured proxy unless told
-          // not to, which would ignore the bypass list and refuse the previews.
-          firefoxUserPrefs: { "network.proxy.allow_hijacking_localhost": false },
-        },
-      },
-      testMatch: [POLICY, ISOLATION],
-    },
+    { name: "webkit", use: { browserName: "webkit" }, testMatch: POLICY },
+    { name: "firefox", use: { browserName: "firefox" }, testMatch: POLICY },
   ],
   webServer: {
     command: `node scripts/web-static-preview.mjs --root ${DIST} --header ${ADS ? "reduced" : "bridge"}`,

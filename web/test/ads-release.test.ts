@@ -59,7 +59,22 @@ describe("release switch (BC-6)", () => {
     expect(workflow).toContain('run: node scripts/web-ads-release.mjs inputs >> "$GITHUB_OUTPUT"');
     expect(workflow).toContain("run: node scripts/web-ads-release.mjs check web/dist");
     expect(workflow).toContain("run: npm run build:web:ads-fixture");
-    expect(workflow).toContain("run: npm run test:e2e:ads");
+    expect(workflow).toContain("run: scripts/web-e2e-offline.sh npm run test:e2e:ads");
+  });
+
+  it("CI-3296-1 every browser-test step of the workflow runs in the loopback-only network, after a step that proves it", () => {
+    const workflow = readFileSync(".github/workflows/web.yml", "utf8");
+    const runs = workflow.match(/^\s+run: .*$/gm) ?? [];
+    const browser = runs.filter((line) => /playwright test|test:e2e/.test(line));
+    expect(browser).toHaveLength(3);
+    for (const line of browser) expect(line.trim()).toMatch(/^run: scripts\/web-e2e-offline\.sh /);
+    const proof = workflow.indexOf("name: Prove the browser-test network has only loopback");
+    expect(proof).toBeGreaterThan(workflow.indexOf("kernel.apparmor_restrict_unprivileged_userns=0"));
+    expect(proof).toBeLessThan(workflow.indexOf("name: Ad-free browser suite"));
+    expect(workflow.slice(proof)).toMatch(/scripts\/web-e2e-offline\.sh curl -sS --max-time 5/);
+    const wrapper = readFileSync("scripts/web-e2e-offline.sh", "utf8");
+    expect(wrapper).toContain("unshare --user --map-root-user --net");
+    expect(wrapper).toContain("ip link set lo up");
     // The candidate artifact is web/dist; no test build is uploaded under its name.
     const upload = workflow.slice(workflow.indexOf("name: web-static-dist"));
     expect(upload.match(/path: (\S+)/)?.[1]).toBe("web/dist");

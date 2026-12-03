@@ -84,18 +84,37 @@ jobs:
       # The document policy cases (#3277 CS-3, CS-4) run in all three browsers;
       # playwright.config.ts limits WebKit and Firefox to them.
       - run: npx playwright install --with-deps chromium webkit firefox
+      # #3277 CI-3296-1: no browser test may reach an external host. Every
+      # browser-test step runs inside a network namespace that has only
+      # loopback (scripts/web-e2e-offline.sh); the runner and the uploads stay
+      # outside. Ubuntu 24.04 needs unprivileged user namespaces allowed.
+      - name: Allow user namespaces for the offline browser network
+        run: |
+          if sysctl -n kernel.apparmor_restrict_unprivileged_userns >/dev/null 2>&1; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+      - name: Prove the browser-test network has only loopback
+        run: |
+          scripts/web-e2e-offline.sh ip -brief address
+          for url in https://pagead2.googlesyndication.com/ https://1.1.1.1/ "https://[2606:4700:4700::1111]/"; do
+            if scripts/web-e2e-offline.sh curl -sS --max-time 5 -o /dev/null "$url"; then
+              echo "::error::$url was reachable inside the browser-test network"
+              exit 1
+            fi
+            echo "unreachable as required: $url"
+          done
       - name: Ad-free browser suite
-        run: npm run test:e2e
+        run: scripts/web-e2e-offline.sh npm run test:e2e
         env:
           WEB_E2E_DIST: ${{ steps.ads.outputs.ads == 'true' && 'web/dist-adfree' || 'web/dist' }}
           WEB_E2E_EXPECT: ad-free
       - name: Ads browser suite (fixture build, stub ad script)
-        run: npm run test:e2e:ads
+        run: scripts/web-e2e-offline.sh npm run test:e2e:ads
       # An ads candidate: the policy cases and one weather slot case also run
       # on the bundle that can be deployed.
       - name: Candidate checks (ads candidate only)
         if: steps.ads.outputs.ads == 'true'
-        run: npx playwright test --grep @candidate
+        run: scripts/web-e2e-offline.sh npx playwright test --grep @candidate
         env:
           WEB_E2E_DIST: web/dist
           WEB_E2E_EXPECT: ads
