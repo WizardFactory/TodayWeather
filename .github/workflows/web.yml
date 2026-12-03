@@ -85,17 +85,20 @@ jobs:
       # playwright.config.ts limits WebKit and Firefox to them.
       - run: npx playwright install --with-deps chromium webkit firefox
       # #3277 CI-3296-1: no browser test may reach an external host. Every
-      # browser-test step runs inside a network namespace that has only
-      # loopback (scripts/web-e2e-offline.sh); the runner and the uploads stay
-      # outside. Ubuntu 24.04 needs unprivileged user namespaces allowed.
+      # browser-test step runs inside a network namespace that leads nowhere
+      # (scripts/web-e2e-offline.sh: loopback and a dummy interface that drops
+      # everything, so browsers still report themselves online); the runner
+      # and the uploads stay outside. Ubuntu 24.04 needs unprivileged user
+      # namespaces allowed.
       - name: Allow user namespaces for the offline browser network
         run: |
           if sysctl -n kernel.apparmor_restrict_unprivileged_userns >/dev/null 2>&1; then
             sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           fi
-      - name: Prove the browser-test network has only loopback
+      - name: Prove the browser-test network leads nowhere
         run: |
-          scripts/web-e2e-offline.sh ip -brief address
+          scripts/web-e2e-offline.sh sh -c 'ip -brief address; ip route; ip -6 route'
+          scripts/web-e2e-offline.sh node scripts/web-e2e-online-check.mjs
           for url in https://pagead2.googlesyndication.com/ https://1.1.1.1/ "https://[2606:4700:4700::1111]/"; do
             if scripts/web-e2e-offline.sh curl -sS --max-time 5 -o /dev/null "$url"; then
               echo "::error::$url was reachable inside the browser-test network"

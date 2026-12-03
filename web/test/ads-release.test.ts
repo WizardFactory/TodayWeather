@@ -62,13 +62,13 @@ describe("release switch (BC-6)", () => {
     expect(workflow).toContain("run: scripts/web-e2e-offline.sh npm run test:e2e:ads");
   });
 
-  it("CI-3296-1 every browser-test step of the workflow runs in the loopback-only network, after a step that proves it", () => {
+  it("CI-3296-1 every browser-test step of the workflow runs in the network that leads nowhere, after a step that proves it", () => {
     const workflow = readFileSync(".github/workflows/web.yml", "utf8");
     const runs = workflow.match(/^\s+run: .*$/gm) ?? [];
     const browser = runs.filter((line) => /playwright test|test:e2e/.test(line));
     expect(browser).toHaveLength(3);
     for (const line of browser) expect(line.trim()).toMatch(/^run: scripts\/web-e2e-offline\.sh /);
-    const proof = workflow.indexOf("name: Prove the browser-test network has only loopback");
+    const proof = workflow.indexOf("name: Prove the browser-test network leads nowhere");
     expect(proof).toBeGreaterThan(workflow.indexOf("kernel.apparmor_restrict_unprivileged_userns=0"));
     expect(proof).toBeLessThan(workflow.indexOf("name: Ad-free browser suite"));
     expect(workflow.slice(proof)).toMatch(/scripts\/web-e2e-offline\.sh curl -sS --max-time 5/);

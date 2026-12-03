@@ -31,7 +31,7 @@ const POLICY = ADS ? /ads-policy\.spec\.ts$/ : /document-policy\.spec\.ts$/;
 const SUITE = ADS ? { testMatch: ADS_SPECS } : { testIgnore: ADS_SPECS };
 // No test may reach an external host (CI-3296-1). In the browser, routes
 // answer the API and the ad script and a catch-all aborts Google's ad hosts;
-// CI runs every browser step in a network namespace with only loopback
+// CI runs every browser step in a network namespace that leads nowhere
 // (scripts/web-e2e-offline.sh), which no browser behaviour can get around.
 // Each run of the workflow keeps its own results (WEB_E2E_OUTPUT), because a
 // run empties its output directory first.
