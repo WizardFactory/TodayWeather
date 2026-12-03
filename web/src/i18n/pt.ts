@@ -158,13 +158,13 @@ const pt: Catalog = {
   "ads.privacy.loading": "Carregando as opções de privacidade de anúncios do Google…",
   "ads.privacy.opened": "A mensagem de privacidade de anúncios do Google está aberta.",
   "ads.privacy.none":
-    "Na sua região não há nenhuma escolha de consentimento de anúncios para reabrir. Se o Google mostrar o próprio link de recusa nesta página, você pode usá-lo.",
+    "Nenhuma opção europeia de consentimento para anúncios se aplica à sua região. Se o Google mostrar nesta página um link de recusa para um estado dos EUA, você pode usá-lo.",
   "ads.privacy.failed":
     "Não foi possível carregar as opções de privacidade de anúncios. Verifique a conexão e tente novamente.",
   "privacy.ads.body":
     "As páginas que podem mostrar anúncios carregam o script de anúncios do Google, mesmo quando nenhum anúncio aparece. O Google e os seus parceiros usam cookies e tecnologias semelhantes para mostrar e medir anúncios. Você pode desativar os anúncios personalizados nas Configurações de anúncios do Google.",
   "privacy.ads.row":
-    "A linha “Opções de privacidade de anúncios” em Configurações também carrega o script de anúncios do Google, para reabrir a mensagem de consentimento do Google onde ela se aplica.",
+    "Ao selecionar “Opções de privacidade de anúncios” nas Configurações, o script de anúncios do Google é carregado e reabre a mensagem de consentimento europeu onde ela se aplica.",
   "privacy.ads.settings": "Configurações de anúncios do Google",
   "privacy.policy": "Política de privacidade",
   "shell.skipToContent": "Pular para o conteúdo",

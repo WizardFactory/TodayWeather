@@ -239,7 +239,11 @@ const LAYOUT_STUB = `window.adsbygoogle = {
   push() {
     window.layoutAdRequested = true;
   }
-};`;
+};
+window.__tcfapi = (command, version, callback) => {
+  if (command === "addEventListener") callback({ gdprApplies: false }, true);
+};
+for (const item of window.googlefc?.callbackQueue ?? []) item.CONSENT_API_READY?.();`;
 
 async function measureAd(page, placement) {
   const slot = page.locator(`.ad-slot[data-ad-placement="${placement}"]`);

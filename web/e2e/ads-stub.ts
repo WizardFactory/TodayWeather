@@ -24,7 +24,7 @@ const PNG = Buffer.from(
 export type StubOptions = {
   /** What the stub reports for each request. */
   fill: "filled" | "unfilled";
-  privacy?: "choice" | "none" | "silent";
+  privacy?: "choice" | "none" | "silent" | "pending";
   /** Height of the filled creative. */
   height: number;
   /** Milliseconds before the script's response; the test can also hold it with `hold()`. */
@@ -35,7 +35,7 @@ export type StubOptions = {
   thirdParty: boolean;
 };
 export type StubEvent = {
-  type: "load" | "push" | "second-script" | "privacy-open";
+  type: "load" | "push" | "second-script" | "privacy-open" | "send";
   /** `location.pathname + search + hash` of the document when the event happened. */
   address: string;
   /** The document's own ID, set by an init script, so tests can tell documents apart. */
@@ -76,24 +76,47 @@ const stubSource = (options: StubOptions) => `(function () {
     }
     ins.setAttribute("data-ad-status", options.fill);
   }
+  var pendingRequests = [];
+  var paused = window.adsbygoogle?.pauseAdRequests;
+  function send(ins) {
+    record("send");
+    if (ins) setTimeout(function () { fill(ins); }, 0);
+  }
   function push() {
     var ins = document.querySelector("ins.adsbygoogle:not([data-adsbygoogle-status])");
     record("push", { ins: ins ? { client: ins.getAttribute("data-ad-client"), slot: ins.getAttribute("data-ad-slot"), layoutKey: ins.getAttribute("data-ad-layout-key"), format: ins.getAttribute("data-ad-format") } : null });
-    if (!ins) return;
-    ins.setAttribute("data-adsbygoogle-status", "done");
-    setTimeout(function () { fill(ins); }, 0);
+    ins?.setAttribute("data-adsbygoogle-status", "done");
+    if (paused === 1) pendingRequests.push(ins);
+    else send(ins);
   }
-  window.adsbygoogle = { loaded: true, push: push };
+  window.adsbygoogle = {
+    loaded: true, push: push,
+    get pauseAdRequests() { return paused; },
+    set pauseAdRequests(next) {
+      paused = next;
+      if (next === 0) pendingRequests.splice(0).forEach(send);
+    }
+  };
   queued.forEach(push);
   var fc = window.googlefc || {};
   var fcQueue = fc.callbackQueue || [];
-  window.__tcfapi = function (method, version, callback) {
+  var listeners = new Map();
+  var nextId = 0;
+  var consent = options.privacy === "pending" ? "cmpuishown" : "tcloaded";
+  var applies = options.privacy === "choice" || options.privacy === "pending";
+  window.__answerAdConsent = function () {
+    consent = "useractioncomplete";
+    listeners.forEach(function (callback, id) {
+      callback({ gdprApplies: applies, eventStatus: consent, listenerId: id }, true);
+    });
+  };
+  window.__tcfapi = function (method, version, callback, id) {
     if (method === "addEventListener" && options.privacy !== "silent") {
-      callback({
-        gdprApplies: options.privacy === "choice",
-        eventStatus: "tcloaded",
-        listenerId: 1
-      }, true);
+      var listenerId = ++nextId;
+      listeners.set(listenerId, callback);
+      callback({ gdprApplies: applies, eventStatus: consent, listenerId: listenerId }, true);
+    } else if (method === "removeEventListener") {
+      listeners.delete(id);
     }
   };
   fc.showRevocationMessage = function () { record("privacy-open"); };

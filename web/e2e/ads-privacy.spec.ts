@@ -22,7 +22,7 @@ for (const address of ["/settings", "/settings/"]) {
 test("CP-3 reports no choice when Google says the EU framework does not apply", async ({ page, stub }) => {
   await page.goto("/settings");
   await page.getByRole("button", { name: choices }).click();
-  await expect(page.getByText(/No ad consent choice to reopen/)).toBeVisible();
+  await expect(page.getByText(/No European ad consent choice to reopen/)).toBeVisible();
   expect(stub.pushes()).toHaveLength(0);
 });
 
@@ -62,8 +62,54 @@ for (const address of ["/settings?x=1", "/settings/p_0_0"]) {
     await expect(button).toBeVisible();
     expect(stub.scriptRequests).toHaveLength(0);
     await button.click();
-    await expect(page.getByText(/No ad consent choice to reopen/)).toBeVisible();
+    await expect(page.getByText(/No European ad consent choice to reopen/)).toBeVisible();
     expect(stub.scriptRequests.map((request) => request.address)).toEqual(["/settings"]);
     expect(stub.pushes()).toHaveLength(0);
+  });
+}
+
+test("CODEX-3301-04 CP-3 retry starts a fresh document if the script itself hangs", async ({ page, stub }) => {
+  stub.hold();
+  await page.clock.install();
+  await page.goto("/settings");
+  await page.getByRole("button", { name: choices }).click();
+  await expect.poll(() => stub.scriptRequests.length).toBe(1);
+  await page.clock.fastForward(10_000);
+  const docId = () => page.evaluate(() => Reflect.get(window, "__docId"));
+  const original = await docId();
+  await page.getByRole("button", { name: "Retry" }).click();
+  await expect.poll(docId).not.toBe(original);
+  stub.release();
+  await page.getByRole("button", { name: choices }).click();
+  await expect(page.getByText(/No European ad consent choice to reopen/)).toBeVisible();
+  expect(stub.scriptRequests).toHaveLength(2);
+});
+
+for (const leave of ["stay", "settings", "fragment"] as const) {
+  test(`CODEX-3301-03 CP-1 pending consent never queues an old slot (${leave})`, async ({ page, stub }) => {
+    stub.options.privacy = "pending";
+    await page.goto("/weather/seoul/hourly");
+    const slot = page.locator('.ad-slot[data-ad-placement="weather"]');
+    await slot.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await expect.poll(() => stub.loads().length).toBe(1);
+    await expect(slot).not.toHaveClass(/filled/);
+    expect(stub.pushes()).toHaveLength(0);
+    if (leave === "settings") {
+      await page.getByRole("link", { name: "Settings" }).first().click();
+      await expect(page).toHaveURL(/\/settings$/);
+    }
+    await page.evaluate((fragment) => {
+      if (fragment) window.location.hash = "#lat=0";
+      Reflect.get(window, "__answerAdConsent")();
+    }, leave === "fragment");
+    if (leave === "stay") {
+      await expect(slot).toHaveClass(/filled/);
+      expect(stub.pushes()).toHaveLength(1);
+      expect(stub.events.filter((event) => event.type === "send")).toHaveLength(1);
+    } else {
+      await expect(slot).toHaveCount(0);
+      expect(stub.pushes()).toHaveLength(0);
+      expect(stub.events.filter((event) => event.type === "send")).toHaveLength(0);
+    }
   });
 }
