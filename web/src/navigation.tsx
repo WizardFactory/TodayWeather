@@ -99,6 +99,8 @@ export function watchAddress(win: Window = window) {
 
 export type GoOptions = {
   replace?: boolean;
+  /** Reload even if the target belongs to the same document kind. */
+  reload?: boolean;
   state?: unknown;
   /** An in-app move: the next document moves focus to the page as in-document navigation does. */
   focus?: boolean;
@@ -127,7 +129,7 @@ export function useGo() {
   const navigate = useNavigate();
   return useCallback(
     (to: string, options: GoOptions = {}) => {
-      if (staysInDocument(to))
+      if (!options.reload && staysInDocument(to))
         navigate(to, { replace: options.replace, state: options.state });
       else loadDocument(to, options);
     },

@@ -155,6 +155,19 @@ const de: Catalog = {
   "common.viewWeather": "Wetter ansehen",
   "country.KR": "Südkorea",
   "ads.label": "Werbung",
+  "ads.privacy.choices": "Datenschutzoptionen für Werbung",
+  "ads.privacy.loading": "Datenschutzoptionen für Werbung von Google werden geladen …",
+  "ads.privacy.opened": "Die Datenschutzmeldung von Google für Werbung ist geöffnet.",
+  "ads.privacy.none":
+    "In Ihrer Region gibt es keine Einwilligung für Werbung, die erneut geöffnet werden kann. Wenn Google auf dieser Seite einen eigenen Widerspruchslink zeigt, können Sie ihn verwenden.",
+  "ads.privacy.failed":
+    "Die Datenschutzoptionen für Werbung konnten nicht geladen werden. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
+  "privacy.ads.body":
+    "Seiten, die Werbung zeigen können, laden das Werbeskript von Google, auch wenn keine Anzeige erscheint. Google und seine Partner verwenden Cookies und ähnliche Technologien, um Anzeigen zu zeigen und zu messen. Personalisierte Werbung können Sie in den Google-Anzeigeneinstellungen deaktivieren.",
+  "privacy.ads.row":
+    "Die Zeile „Datenschutzoptionen für Werbung“ in den Einstellungen lädt ebenfalls das Werbeskript von Google, um die Einwilligungsmeldung von Google erneut zu öffnen, wo sie gilt.",
+  "privacy.ads.settings": "Google-Anzeigeneinstellungen",
+  "privacy.policy": "Datenschutzerklärung",
   "shell.skipToContent": "Zum Inhalt springen",
   "shell.mainMenu": "Hauptmenü",
   "shell.openMenu": "Menü öffnen",

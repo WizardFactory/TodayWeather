@@ -151,6 +151,20 @@ const ko = {
   "common.viewWeather": "날씨 보기",
   "country.KR": "대한민국",
   "ads.label": "광고",
+  // #3277 CP-3, CP-4: the Settings row and the privacy text of Help and Settings.
+  "ads.privacy.choices": "광고 개인정보 선택",
+  "ads.privacy.loading": "Google의 광고 개인정보 선택을 불러오는 중입니다…",
+  "ads.privacy.opened": "Google의 광고 개인정보 메시지를 열었습니다.",
+  "ads.privacy.none":
+    "이 지역에는 다시 열 수 있는 광고 동의 선택이 없습니다. 이 화면에 Google의 자체 거부 링크가 보이면 그 링크를 이용하세요.",
+  "ads.privacy.failed":
+    "광고 개인정보 선택을 불러오지 못했습니다. 연결을 확인하고 다시 시도해 주세요.",
+  "privacy.ads.body":
+    "광고를 표시할 수 있는 화면은 광고가 나타나지 않을 때에도 Google의 광고 스크립트를 불러옵니다. Google과 그 파트너는 광고를 표시하고 측정하기 위해 쿠키와 유사한 기술을 사용합니다. 맞춤 광고는 Google 광고 설정에서 끌 수 있습니다.",
+  "privacy.ads.row":
+    "설정의 ‘광고 개인정보 선택’도 Google의 광고 스크립트를 불러와, 해당하는 지역에서 Google의 동의 메시지를 다시 엽니다.",
+  "privacy.ads.settings": "Google 광고 설정",
+  "privacy.policy": "개인정보처리방침",
   "shell.skipToContent": "본문으로 건너뛰기",
   "shell.mainMenu": "주 메뉴",
   "shell.openMenu": "메뉴 열기",

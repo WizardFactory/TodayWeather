@@ -3,7 +3,8 @@ import { useLocation } from "react-router-dom";
 import { addressOf } from "../addresses";
 import { documentClean } from "../navigation";
 import { t, useLanguage } from "../i18n";
-import { readAdSettings, type AdSettings, type Placement, type Theme } from "./config";
+import type { AdSettings, Placement, Theme } from "./config";
+import { SETTINGS } from "./settings";
 import { adPlacement, slotAddress } from "./eligibility";
 import { loader } from "./loader";
 import { pageOf, useVisit, visits, type Visit } from "./visit";
@@ -26,7 +27,6 @@ import { pageOf, useVisit, visits, type Visit } from "./visit";
  */
 
 /** The build's ad values (BC-1 to BC-4); null in ad-free and demo builds. */
-const SETTINGS: AdSettings | null = readAdSettings(import.meta.env);
 
 declare global {
   interface Window {
