@@ -159,13 +159,13 @@ const fr: Catalog = {
   "ads.privacy.loading": "Chargement des choix de confidentialité publicitaire de Google…",
   "ads.privacy.opened": "Le message de confidentialité publicitaire de Google est ouvert.",
   "ads.privacy.none":
-    "Aucun choix de consentement publicitaire à rouvrir ne s'applique dans votre région. Si Google affiche son propre lien de refus sur cette page, vous pouvez l'utiliser.",
+    "Aucun choix européen de consentement publicitaire à rouvrir ne s’applique dans votre région. Si Google affiche ici un lien de refus pour un État américain, vous pouvez l’utiliser.",
   "ads.privacy.failed":
     "Les choix de confidentialité publicitaire n'ont pas pu être chargés. Vérifiez votre connexion et réessayez.",
   "privacy.ads.body":
     "Les pages pouvant afficher des annonces chargent le script publicitaire de Google, même lorsqu'aucune annonce n'apparaît. Google et ses partenaires utilisent des cookies et des technologies similaires pour afficher et mesurer les annonces. Vous pouvez désactiver les annonces personnalisées dans les paramètres des annonces Google.",
   "privacy.ads.row":
-    "La ligne « Choix de confidentialité publicitaire » des réglages charge aussi le script publicitaire de Google, pour rouvrir le message de consentement de Google là où il s'applique.",
+    "Lorsque vous sélectionnez « Choix de confidentialité publicitaire » dans les réglages, le script publicitaire de Google se charge et rouvre le message de consentement européen là où il s’applique.",
   "privacy.ads.settings": "Paramètres des annonces Google",
   "privacy.policy": "Politique de confidentialité",
   "shell.skipToContent": "Aller au contenu",

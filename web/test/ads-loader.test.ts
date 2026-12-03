@@ -127,12 +127,16 @@ function google(win: AdWindow, initial: TcData | null) {
   let listeners: { id: number; callback: (data: TcData | boolean | null, success: boolean) => void }[] = [];
   let next = 1;
   const reopened: number[] = [];
+  const delayed: (() => void)[] = [];
+  let delayOrdinaryCallbacks = false;
   const run = (item: unknown) => {
     if (typeof item === "function") item();
     else (item as { CONSENT_API_READY?: () => void }).CONSENT_API_READY?.();
   };
   return {
     reopened,
+    delayCallbacks: () => { delayOrdinaryCallbacks = true; },
+    flushCallbacks: () => delayed.splice(0).forEach((fn) => fn()),
     listeners: () => listeners.length,
     /** The script arrives: the API is defined and the queued items run. */
     arrive() {
@@ -148,7 +152,7 @@ function google(win: AdWindow, initial: TcData | null) {
         }
       };
       win.googlefc = {
-        callbackQueue: { push: (item) => run(item) },
+        callbackQueue: { push: (item) => typeof item === "function" && delayOrdinaryCallbacks ? delayed.push(item) : run(item) },
         showRevocationMessage: () => reopened.push(1),
       };
       queued.forEach(run);
@@ -204,7 +208,7 @@ describe("CP-1 ad requests held until Google reports the consent answer", () => 
     const silent = fake();
     void silent.loader.load(request());
     expect(paused(silent.env.window)).toBe(1);
-    for (const data of [null, { gdprApplies: true, eventStatus: "cmpuishown" }, {}]) {
+    for (const data of [null, { gdprApplies: true, eventStatus: "cmpuishown" }, { eventStatus: "tcloaded" }, {}]) {
       const { env, loader } = fake();
       const g = google(env.window, data);
       void loader.load(request());
@@ -327,9 +331,27 @@ describe("CP-3 Ad privacy choices", () => {
     added[0].onload!();
     await vi.advanceTimersByTimeAsync(PRIVACY_TIMEOUT);
     expect(await outcome).toBe("failed");
-    const before = g.listeners();
+    expect(g.listeners()).toBe(1);
     g.emit({ gdprApplies: true, eventStatus: "tcloaded" });
     expect(g.reopened).toEqual([]);
-    expect(g.listeners()).toBe(before - 1);
+    expect(g.listeners()).toBe(1);
   });
+  it.each(["cancel", "timeout"])("CP-3 cancels a deferred Google message on %s", async (reason) => {
+    vi.useFakeTimers();
+    const { env, added, loader } = fake("/settings");
+    const g = google(env.window, { gdprApplies: true, eventStatus: "tcloaded" });
+    const controller = new AbortController();
+    const outcome = loader.choosePrivacy(SETTINGS, controller.signal);
+    g.arrive();
+    g.delayCallbacks();
+    added[0].onload!();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(g.reopened).toEqual([]);
+    if (reason === "cancel") controller.abort();
+    else await vi.advanceTimersByTimeAsync(PRIVACY_TIMEOUT);
+    expect(await outcome).toBe("failed");
+    g.flushCallbacks();
+    expect(g.reopened).toEqual([]);
+  });
+
 });

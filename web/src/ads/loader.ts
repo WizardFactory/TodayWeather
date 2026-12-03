@@ -66,7 +66,8 @@ function pauseRequests(win: AdWindow, pause: boolean) {
 }
 /** Google has the visitor's answer, or none is needed: no consent framework applies, or a stored or new choice. */
 const answered = (data: TcData) =>
-  data.gdprApplies === false || data.eventStatus === "tcloaded" || data.eventStatus === "useractioncomplete";
+  data.gdprApplies === false ||
+  (data.gdprApplies === true && (data.eventStatus === "tcloaded" || data.eventStatus === "useractioncomplete"));
 const tcData = (data: TcData | boolean | null, success: boolean): TcData | null =>
   success && data && typeof data === "object" ? data : null;
 
@@ -79,7 +80,7 @@ const tcData = (data: TcData | boolean | null, success: boolean): TcData | null 
  * pause again until the next answer. Without an answer (messages not published, Google's consent script blocked)
  * no ad request is sent.
  */
-function holdUntilAnswer(win: AdWindow) {
+function holdUntilAnswer(win: AdWindow, setRequestAllowed: (allowed: boolean) => void) {
   let paused = true;
   pauseRequests(win, true);
   queueFc(win, {
@@ -91,6 +92,7 @@ function holdUntilAnswer(win: AdWindow) {
         if (pause === paused) return;
         paused = pause;
         pauseRequests(win, pause);
+        setRequestAllowed(!pause);
       }),
   });
 }
@@ -107,19 +109,29 @@ export function createLoader(env: () => LoaderEnv) {
   let loading: Promise<boolean> | undefined;
   let failedVisit: number | undefined;
   let held = false;
+  let scriptPending = false;
+  let allowed = false;
+  const listeners = new Set<() => void>();
   function add(settings: AdSettings, failed: () => void): Promise<boolean> {
     const { document, window } = env();
     if (!held) {
       held = true;
-      holdUntilAnswer(window);
+      holdUntilAnswer(window, (ready) => {
+        allowed = ready;
+        if (ready) for (const listener of listeners) listener();
+      });
     }
     const script = document.createElement("script");
     script.async = true;
     script.crossOrigin = "anonymous";
     script.src = `${AD_SCRIPT}?client=${encodeURIComponent(settings.client)}`;
     const current: Promise<boolean> = new Promise((resolve) => {
-      script.onload = () => resolve(true);
+      script.onload = () => {
+        scriptPending = false;
+        resolve(true);
+      };
       script.onerror = () => {
+        scriptPending = false;
         script.remove();
         if (loading === current) loading = undefined;
         failed();
@@ -127,10 +139,17 @@ export function createLoader(env: () => LoaderEnv) {
       };
     });
     loading = current;
+    scriptPending = true;
     document.head.appendChild(script);
     return current;
   }
   const loader = {
+    requestsAllowed: () => allowed,
+    subscribeToConsent(listener: () => void): () => void {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    scriptPending: () => scriptPending,
     load(request: LoadRequest): Promise<boolean> {
       if (loading) return loading;
       if (request.visit === failedVisit) return Promise.resolve(false);
@@ -146,10 +165,9 @@ export function createLoader(env: () => LoaderEnv) {
     },
     /** The script for the privacy press: only in a clean document at the clean Settings address; no slot, no request. */
     loadForPrivacy(settings: AdSettings | null): Promise<boolean> {
-      if (loading) return loading;
       const { address, clean } = env();
       if (!settings || !clean() || !privacyAddress(address())) return Promise.resolve(false);
-      return add(settings, () => {});
+      return loading ?? add(settings, () => {});
     },
     /**
      * CP-3, after the reader's press: loads the script if this document has not, then asks Google's TCF API whether
@@ -161,35 +179,54 @@ export function createLoader(env: () => LoaderEnv) {
       if (signal?.aborted) return Promise.resolve("failed");
       return new Promise((resolve) => {
         let done = false;
+        let removeListener: (() => void) | undefined;
         const finish = (outcome: PrivacyOutcome) => {
           if (done) return;
           done = true;
           clearTimeout(timer);
           signal?.removeEventListener("abort", abort);
+          removeListener?.();
           resolve(outcome);
         };
         const abort = () => finish("failed");
         const timer = setTimeout(abort, PRIVACY_TIMEOUT);
+        const stillOnSettings = () => env().clean() && privacyAddress(env().address());
         signal?.addEventListener("abort", abort, { once: true });
         void loader.loadForPrivacy(settings).then((ok) => {
           if (done) return;
           if (!ok) return finish("failed");
           const { window: win } = env();
           queueFc(win, {
-            CONSENT_API_READY: () =>
+            CONSENT_API_READY: () => {
+              if (done) return;
+              if (!stillOnSettings()) return finish("failed");
               win.__tcfapi?.("addEventListener", 0, (raw, success) => {
+                if (typeof raw === "object" && raw && typeof raw.listenerId === "number") {
+                  const id = raw.listenerId;
+                  removeListener = () => win.__tcfapi?.("removeEventListener", 0, () => {}, id);
+                }
+                if (done) {
+                  removeListener?.();
+                  return;
+                }
                 const data = tcData(raw, success);
-                if (!data || (!done && typeof data.gdprApplies !== "boolean")) return;
-                if (typeof data.listenerId === "number")
-                  win.__tcfapi?.("removeEventListener", 0, () => {}, data.listenerId);
-                if (done) return;
-                if (!env().clean() || !privacyAddress(env().address())) return finish("failed");
+                if (typeof data?.gdprApplies !== "boolean") return;
+                removeListener?.();
+                removeListener = undefined;
+                if (!stillOnSettings()) return finish("failed");
                 if (!data.gdprApplies) return finish("none");
-                const reopen = win.googlefc?.showRevocationMessage;
-                if (!reopen) return finish("failed");
-                queueFc(win, reopen);
-                finish("opened");
-              }),
+                queueFc(win, () => {
+                  if (done) return;
+                  if (!stillOnSettings() || !win.googlefc?.showRevocationMessage) return finish("failed");
+                  try {
+                    win.googlefc.showRevocationMessage();
+                    finish("opened");
+                  } catch {
+                    finish("failed");
+                  }
+                });
+              });
+            },
           });
         });
       });

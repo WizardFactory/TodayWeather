@@ -156,13 +156,13 @@ const en: Catalog = {
   "ads.privacy.loading": "Loading Google's ad privacy choices…",
   "ads.privacy.opened": "Google's ad privacy message is open.",
   "ads.privacy.none":
-    "No ad consent choice to reopen applies in your region. If Google shows its own opt-out link on this page, you can use it.",
+    "No European ad consent choice to reopen applies in your region. If Google shows its own US state opt-out link on this page, you can use it.",
   "ads.privacy.failed":
     "The ad privacy choices could not be loaded. Check your connection and try again.",
   "privacy.ads.body":
     "Pages that can show ads load Google's ad script, even when no ad appears. Google and its partners use cookies and similar technologies to show and measure ads. You can turn off personalized ads in Google Ads Settings.",
   "privacy.ads.row":
-    "The ‘Ad privacy choices’ row in Settings also loads Google's ad script, to reopen Google's consent message where it applies.",
+    "Pressing ‘Ad privacy choices’ in Settings also loads Google’s ad script to reopen the European consent message where it applies.",
   "privacy.ads.settings": "Google Ads Settings",
   "privacy.policy": "Privacy policy",
   "shell.skipToContent": "Skip to content",

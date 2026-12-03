@@ -28,6 +28,12 @@ export function AdPrivacyChoices() {
       go("/settings", { reload: true });
       return;
     }
+    // A browser may still execute a removed script. Retry a hanging load in
+    // a fresh document so there is only one copy of Google's script.
+    if (status === "failed" && loader.scriptPending()) {
+      go("/settings", { reload: true, replace: true });
+      return;
+    }
     const controller = new AbortController();
     request.current = controller;
     setStatus("loading");
