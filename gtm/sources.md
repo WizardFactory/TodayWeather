@@ -28,7 +28,7 @@ Last verified: 2026-11-24 (KST) with one read-only request per source. This page
 
 The Google Play service account key is the release key file named by `TW_PLAY_JSON_KEY`; it is not copied into the GTM directory. The store-build release backup holds it.
 
-When a file in this directory is added or changed, take a new `gtm-access` snapshot in the same task ([private inputs](../docs/operations/private-inputs.md#rule-back-up-every-change-in-the-same-task)).
+When any file in this directory except `aws-credentials` is added or changed, take a new `gtm-access` snapshot of the whole set in the same task, with the command in [the gtm-access snapshot](../docs/operations/private-inputs.md#the-gtm-access-snapshot). `aws-credentials` is never backed up; if it is lost, issue a new key as described in [running on another host](#running-on-another-host).
 
 ## Private bucket
 
