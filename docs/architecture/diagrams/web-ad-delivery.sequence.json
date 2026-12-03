@@ -229,7 +229,7 @@
       "title": "No slot",
       "items": [
         "Start, nationwide views, warnings, settings, help and shared-link previews",
-        "Loading, error, empty and offline states",
+        "Loading, error and empty states. Offline, no new slot; an already filled ad stays.",
         "Any address outside the allowed list; the ad script is added only in a document loaded at a clean address"
       ]
     },

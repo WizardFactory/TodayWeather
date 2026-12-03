@@ -202,11 +202,7 @@ The uploader refuses an upload that would break this order, and `plan` refuses a
 
 ## Ads release
 
-Before switching on ads, complete the [owner operations](../../../plans/issue-3277.md#owner-operations-ak)
-and the [policy and messaging checks](../../../docs/operations/monetization.md#webapp-advertising-release).
-Run the [fixture layout check](../../../docs/webapp/testing.md#3-layout-check)
-with required browsers. The existing [header transition](#header-states-and-the-document-policy)
-must reach Reduced before an ads artifact can be uploaded.
+Before switching on ads, complete the [owner operations](../../../plans/issue-3277.md#owner-operations-ak) for AdSense approval, unit setup, message configuration and publication, build inputs and approval of the policy wording. Pass the [fixture layout check](../../../docs/webapp/testing.md#3-layout-check) with required browsers. The existing [header transition](#header-states-and-the-document-policy) must reach Reduced before an ads artifact can be uploaded.
 
 1. Publish the approved policy pages and check their app links.
 2. Verify the current document-policy build in Reduced and record live smoke.

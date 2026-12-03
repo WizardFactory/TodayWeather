@@ -534,10 +534,25 @@ their public URLs before enabling the ads build. Both variables are read by a
 master-push build only after a reviewed change to `web/ads-release.json`.
 
 Follow the [static ads release runbook](../../infra/web/static/README.md#ads-release)
-for header transitions, candidate identity and rollback. In a clean regional
-browser profile, inspect the consent flow and network log. Confirm no ad request
-before a required European answer and the expected limited or non-personalized
-requests after refusal or withdrawal. Check the US state opt-out through
-Google's link. Check light and dark fills on all placements without clicking
-ads, and record impressions by unit. An unclassified request or a CSP or
-location disclosure failure blocks the release qualification.
+for header transitions, candidate identity and rollback. After upload,
+invalidation and commit-pinned live smoke, record the
+[C7 and CP-7 production results](../../specs/issue-3277.md#verification):
+
+- In a clean browser profile for each applicable region, observe the required
+  European message. Check the network log for zero ad requests before answering.
+  After refusal, verify limited or non-personalized requests. After consent,
+  verify an ad can fill. Withdraw via the Settings choice and verify the next
+  page's request mode is limited or non-personalized. Use Google's US state
+  link in a separate applicable region and verify the resulting request mode.
+- Check all three placements in light and dark themes without clicking ads.
+  Record any CSP error and the impressions by unit.
+- Preserve the network log across document loads. From an eligible ad page,
+  exercise transitions to the `/loc` preview, an unsaved `/weather/p_…` route
+  and `/settings?x=1`, including returning to those documents with Back.
+  For each address the app or a link produces, verify that the browser makes
+  no ad-network request while an ineligible address is open. Inspect the
+  addresses attached to eligible ad requests for precise location coordinates.
+  Use synthetic locations for these checks.
+
+An unclassified request, a CSP error or location disclosure fails the
+release qualification.

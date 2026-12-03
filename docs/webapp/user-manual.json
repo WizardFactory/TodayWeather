@@ -152,7 +152,7 @@
       "image": "ads-places.png",
       "intro": "The saved-places page can show an ad below your places in an ads-enabled build.",
       "steps": [
-        "Open Saved places with at least one saved city.",
+        "Open Locations with at least one saved city.",
         "Scroll below your final saved place.",
         "Type in the search field to find a place. Searching hides the ad."
       ],
@@ -166,7 +166,7 @@
       "image": "ads-privacy.png",
       "intro": "The example shows the result outside the European consent region. An ads-enabled build offers this control in Settings.",
       "steps": [
-        "Open Settings and find Ad privacy choices under Service.",
+        "Open Settings and find Ad privacy choices under About the service.",
         "Press Ad privacy choices. If European regulations apply, Google reopens its message so you can change your choice.",
         "If Google shows a US state opt-out link, use that link. Follow the Privacy policy link for more details."
       ],

@@ -4,13 +4,16 @@ import { chromium } from "@playwright/test";
 import { spawn, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createServer } from "node:net";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { once } from "node:events";
 
 const root = "web/dist-ads-fixture";
 const release = JSON.parse(readFileSync(`${root}/release.json`, "utf8"));
 if (!release.ads) throw new Error("Run npm run build:web:ads-fixture");
-const weather = JSON.parse(readFileSync("docs/rewrite/examples/client-kma-response.json", "utf8")).response;
+const weatherPath = "docs/rewrite/examples/client-kma-response.json";
+const weather = JSON.parse(readFileSync(weatherPath, "utf8")).response;
+const fileHash = (path) => createHash("sha256").update(readFileSync(path)).digest("hex");
 const out = process.argv[2] ?? "docs/webapp/manual-images";
 const portProbe = createServer().listen(0, "127.0.0.1");
 await once(portProbe, "listening");
@@ -94,7 +97,7 @@ try {
   await page.goto(origin + "/settings");
   const control = page.getByRole("button", { name: "Ad privacy choices" });
   await control.click();
-  await page.getByText(/No ad consent choice to reopen/).waitFor();
+  await page.getByText(/No European ad consent choice to reopen/).waitFor();
   await waitForCapture();
   const image = "ads-privacy.png";
   await page.locator("section.panel").filter({ has: control }).screenshot({ path: `${out}/${image}` });
@@ -102,7 +105,16 @@ try {
   writeFileSync(`${out}/ads-provenance.json`, JSON.stringify({
     revision: execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(),
     artifactCommit: release.commit,
-    browser: "Chromium with synthetic weather and advertising fixtures",
+    browser: `Chromium ${browser.version()}`,
+    fixtureFiles: Object.fromEntries(
+      readdirSync(root, { recursive: true, withFileTypes: true })
+        .filter((entry) => entry.isFile())
+        .map((entry) => `${entry.parentPath}/${entry.name}`)
+        .sort()
+        .map((path) => [path, fileHash(path)]),
+    ),
+    captureScriptSha256: fileHash(fileURLToPath(import.meta.url)),
+    weatherFixtureSha256: fileHash(weatherPath),
     images,
   }, null, 2) + "\n");
 } finally {
