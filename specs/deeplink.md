@@ -158,9 +158,10 @@ The edge applies `sharelink` whenever it answers with a store URL: a request wit
 1. **New `/loc` route:**
    - Add `/loc\/?$` to [infra/web/static/route-request.js](../infra/web/static/route-request.js) and `<Route path="/loc" element={<CoordinatePlace />} />` to [web/src/App.tsx](../web/src/App.tsx).
    - Parse and validate `lat`, `lon`, `name`, `view`, `pollutant` using the shared contract.
-   - Check saved places in `localStorage` for a nearby match (within `0.01°` on both axes; catalog match within `0.04°` when applicable). If matched, navigate to that place's requested view.
-   - If unmatched, load coordinate weather directly in an **ephemeral preview** (without auto-saving to favorites) with a clear "내 지역에 추가 (Add to favorites)" button and the requested `view` (`hourly`/`daily`/`air`).
+   - Check saved places in `localStorage` for a nearby match (within `0.01°` on both axes; catalog match within `0.04°` when applicable). If matched, navigate to that place's requested view. A saved coordinate place (current location or address search) lands on its coordinate-free address, `/weather/s_<key>/{view}` or `/air/s_<key>`, keeping `pollutant` and `from=link`; a catalog city or another saved place lands on its ID as before ([#3277 AD-3](issue-3277.md#coordinate-free-addresses)).
+   - If unmatched, load coordinate weather directly in an **ephemeral preview** (without auto-saving to favorites) with a clear "내 지역에 추가 (Add to favorites)" button and the requested `view` (`hourly`/`daily`/`air`). Saving opens the place at its `s_<key>` address once the preferences write completes; if it throws, the preview stays and shows the storage notice (AD-14).
    - Invalid coordinates render a recoverable error state with a link to `/locations`.
+   - **Document loads (AD-9).** A `/loc` preview, an unsaved `p_…` address and any address with a parameter or fragment the WebApp does not list are not clean. Entering such an address from a clean one, or leaving it for a clean one, loads a new document (`location.replace` for these landings, which replace the `/loc` entry); moves within one kind stay in the document. The old `p_…` address of a saved coordinate place is replaced by its `s_<key>` address the same way. Which place the landing shows follows from its address alone: an `s_<key>` address is a saved place, a public `/weather/{slug}/…?from=link` link opens the catalog city, and a `/weather/p_<lat>_<lon>/…?from=link` address opens the stored place with exactly that ID (the same point); any other saved place stays excluded from a link arrival. Every stored ID names its own point: a catalog ID only at exactly that city's rounded point, otherwise the place's own coordinate ID (an import or old data with any other ID is rewritten when read), so a place lands at its own `s_<key>` address and a `p_…` link arrival can only open the place at that point.
 2. **Existing `/place/:publicId` route enhancement:**
    - Support optional `view` (`hourly`/`daily`/`air`) and `pollutant` query parameters while preserving current behavior when absent.
 3. **Mobile "Open in app" (`앱에서 보기`) action & iOS Smart App Banner:**
@@ -176,6 +177,7 @@ The edge applies `sharelink` whenever it answers with a store URL: a request wit
 6. **Unified share URL generation ([web/src/Weather.tsx](../web/src/Weather.tsx)):**
    - Sharing a catalog city generates the view-specific URL defined in §7, including `/air/{slug}` from the Air tab.
    - Sharing a non-catalog place generates `https://link.todayweather.ai/loc?lat={roundedLat}&lon={roundedLon}&name={encodedName}` (using 3-decimal coordinate rounding; current GPS location applies the privacy rule in §2.1).
+   - Share links and the "Open in app" target of a saved coordinate place are built from the stored place, as above. Its key (`s_<key>`, derived from a per-browser salt) appears only in the WebApp's own address and never in a share link, a `link.todayweather.ai` URL or the backup file; an `s_<key>` address opened in another browser shows the "select a place" state ([#3277 AD-7, AD-8](issue-3277.md#coordinate-free-addresses)).
 
 ## 6. Native iOS and Android behavior
 

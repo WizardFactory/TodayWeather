@@ -46,8 +46,11 @@ test.describe("shared location", () => {
     await expect(save).toBeVisible();
     expect(await places()).toEqual([]);
     await save.click();
-    await expect(page).toHaveURL(/\/weather\/p_0_0\/daily\?from=link$/);
-    // The router marks the place saved, so the screen shows it and the app link is its link.
+    // The saved preview opens at its coordinate-free address (#3277 AD-3); its key is not in the address bar's
+    // coordinates, and the place keeps its p_… ID in the preferences.
+    await expect(page).toHaveURL(/\/weather\/s_[a-z0-9]{8,}\/daily\?from=link$/);
+    const segment = new URL(page.url()).pathname.split("/")[2];
+    // The address names a saved place, so the screen shows it and the app link is its link (AD-7).
     await expect(
       page.locator('meta[name="apple-itunes-app"]'),
     ).toHaveAttribute(
@@ -58,7 +61,7 @@ test.describe("shared location", () => {
     await page.reload();
     await expect(page.getByRole("heading", { name: "적도" })).toBeVisible();
     await page.goto("/loc?lat=0.005&lon=0.005&view=air&from=link");
-    await expect(page).toHaveURL(/\/air\/p_0_0\?from=link$/);
+    await expect(page).toHaveURL(new RegExp(`/air/${segment}\\?from=link$`));
     await expect(save).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "적도" })).toBeVisible();
   });
@@ -132,7 +135,9 @@ test.describe("shared location", () => {
       0,
     );
     await page.goto("/loc?lat=0.01&lon=0.01&from=link");
-    await expect(page).toHaveURL(/\/weather\/future-city\/hourly\?from=link$/);
+    // #3277: a stored ID is a catalog ID at its point or the place's own coordinate ID, so "future-city" is kept as
+    // p_0_0 and the landing uses its coordinate-free address.
+    await expect(page).toHaveURL(/\/weather\/s_[a-z2-7]{13}\/hourly\?from=link$/);
     await expect(page.getByRole("heading", { name: "Imported" })).toBeVisible();
   });
 

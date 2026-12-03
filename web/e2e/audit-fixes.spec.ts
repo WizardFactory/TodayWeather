@@ -158,7 +158,11 @@ test("search submission resolves addresses instead of guessing by substring (F5)
   await page.goto("/locations");
   await page.getByLabel("지역 검색").fill("중구");
   await page.getByLabel("지역 검색").press("Enter");
-  await expect(page).toHaveURL(/\/weather\/p_37\.567_126\.978\/hourly$/);
+  // The saved address-search place opens at its coordinate-free address (#3277 AD-2).
+  await expect(page).toHaveURL(/\/weather\/s_[a-z0-9]{8,}\/hourly$/);
+  await expect(
+    page.evaluate(() => localStorage.getItem("tw.web.v1.preferences")),
+  ).resolves.toContain("p_37.567_126.978");
 });
 
 test("importing a backup deletes stored weather of places it removes (F6)", async ({

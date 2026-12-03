@@ -337,6 +337,8 @@ const es: Catalog = {
   "settings.data.clear": "Eliminar los datos de TodayWeather de este navegador",
   "settings.data.confirm":
     "Se eliminarán todas las ubicaciones, los ajustes y los datos del tiempo guardados en este navegador. ¿Quieres continuar?",
+  "settings.data.clearFailed":
+    "No se pudieron eliminar todos los datos de TodayWeather de este navegador. Cierra las demás pestañas de TodayWeather e inténtalo de nuevo.",
   "settings.data.cleared":
     "Se eliminaron los datos de TodayWeather de este navegador.",
   "settings.service.title": "Información del servicio",

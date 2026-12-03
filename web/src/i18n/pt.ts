@@ -332,6 +332,8 @@ const pt: Catalog = {
   "settings.data.clear": "Excluir os dados do TodayWeather deste navegador",
   "settings.data.confirm":
     "Todos os locais, configurações e dados do tempo salvos neste navegador serão excluídos. Deseja continuar?",
+  "settings.data.clearFailed":
+    "Não foi possível excluir todos os dados do TodayWeather neste navegador. Feche as outras abas do TodayWeather e tente novamente.",
   "settings.data.cleared":
     "Os dados do TodayWeather deste navegador foram excluídos.",
   "settings.service.title": "Sobre o serviço",

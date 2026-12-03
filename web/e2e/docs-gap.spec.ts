@@ -216,11 +216,23 @@ test("current location keeps one replaceable entry and denial shows guidance", a
       page.getByRole("button", { name: "현재 위치", exact: true });
     await page.goto("/locations");
     await here().click();
-    await expect(page).toHaveURL(/\/weather\/p_37\.5_127\/hourly$/);
+    // The current-location entry opens at a coordinate-free address (#3277 AD-2) ...
+    await expect(page).toHaveURL(/\/weather\/s_[a-z0-9]{8,}\/hourly$/);
+    const first = new URL(page.url()).pathname;
     await context.setGeolocation({ latitude: 37.6, longitude: 127.1 });
     await page.goto("/locations");
     await here().click();
-    await expect(page).toHaveURL(/\/weather\/p_37\.6_127\.1\/hourly$/);
+    // ... and a new fix keeps the entry's key, so the address does not change with the position (AD-6).
+    await expect(page).toHaveURL(new RegExp(first + "$"));
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () =>
+            JSON.parse(localStorage.getItem("tw.web.v1.preferences")!).places[0]
+              .id,
+        ),
+      )
+      .toBe("p_37.6_127.1");
     await page.goto("/locations");
     await expect(page.locator(".location-card")).toHaveCount(1);
     await context.clearPermissions();
