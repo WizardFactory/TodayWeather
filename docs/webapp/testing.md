@@ -64,6 +64,15 @@ Every size runs in all UI languages (`ko`, `en`, `es`, `ja`, `de`, `pt`, `fr`) o
 
 Options: `--classes phone,tablet,desktop`, `--langs ko,de`, `--workers 8`, `--shots <dir>` (screenshots of the hourly, air and settings views), `--base <url>` (an already running site). It blocks service workers so the fixtures answer every request (Playwright WebKit bypasses page routes for pages a service worker controls) and pins the clock to the fixture date.
 
+For the three advertising placements, build the fixture artifact and run the layout check with `--ads`:
+
+```bash
+npm run build:web:ads-fixture
+npm run test:layout -- --ads --release --json reports/ads-layout.json
+```
+
+The ads check serves a local fixture, blocks service workers and rejects public requests outside the fixtures. It scrolls to the weather, air and saved-places slots, verifies the stub requests and fills each slot, and checks the layout before the fill and after changing display settings. The `--release` flag fails if a browser for a selected device class cannot start. The ads check requires the local fixture and does not accept `--base`.
+
 After an automated pass, review screenshots side by side (one image per view with all languages or sizes) for problems a measurement cannot see: overlapping chart labels, awkward line breaks, unreadable colours.
 
 ## 4. Live smoke

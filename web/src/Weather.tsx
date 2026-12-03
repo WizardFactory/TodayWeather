@@ -1186,6 +1186,7 @@ function AirDetails({
         )}
         <AirAttribution weather={w} station={station} />
       </section>
+      <AdSlot placement="air" ready />
     </>
   );
 }

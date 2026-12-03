@@ -18,6 +18,7 @@ import {
   type ControllerAtStart,
 } from "./navigation";
 import { placePath, placeSegment, type Salt } from "./addresses";
+import { AdSlot } from "./ads/AdSlot";
 import { useReportVisit } from "./ads/visit";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -1317,6 +1318,7 @@ function Locations({ embedded = false }: { embedded?: boolean }) {
               </article>
             ))}
           </div>
+          <AdSlot placement="places" ready={state.places.length > 0 && search === ""} />
           {!state.places.length && (
             <Empty title={t("locations.empty.title")}>
               {t("locations.empty.body")}
