@@ -14,6 +14,7 @@ import {
   arrived,
   useGo,
   watchController,
+  knowsKeysAtRender,
   type ControllerAtStart,
 } from "./navigation";
 import { placePath, placeSegment, type Salt } from "./addresses";
@@ -159,6 +160,8 @@ export default function App({
   /** The controlling worker as the start confirmed it (`startController`). */
   initialShell?: ControllerAtStart;
 }) {
+  // Decided once, at the first render, against the worker in control now (CODEX-3285-35).
+  const [atRender] = useState(() => knowsKeysAtRender(initialShell));
   const [state, setState] = useState(() => {
       try {
         return restoreState(localStorage);
@@ -192,7 +195,7 @@ export default function App({
     ),
     // Whether the controlling service worker's shell resolves s_<key> addresses (CODEX-3285-9, -17).
     [shellKnowsKeys, setShellKnowsKeys] = useState(
-      () => initialShell?.knowsKeys ?? !navigator.serviceWorker?.controller,
+      () => atRender.knowsKeys,
     );
   const latestState = useRef(state);
   latestState.current = state;
@@ -332,7 +335,7 @@ export default function App({
         navigator.serviceWorker,
         setShellKnowsKeys,
         undefined,
-        initialShell?.knowsKeys ? initialShell.controller : null,
+        atRender.confirmed,
       ),
     [],
   );

@@ -59,6 +59,8 @@ const client = new QueryClient({
     },
   },
 });
+// The last wait: the worker check. Nothing is awaited after it (CODEX-3285-36).
+const shell = await controllerAtStart;
 // Immediately before the first render: the salt as stored now. A value that changed meanwhile is used only when it is
 // canonical; otherwise the app starts without one and reads or creates it again once its own listener is in place.
 let latest: string | null | undefined;
@@ -69,7 +71,6 @@ try {
 }
 if (saltChanged || latest !== salt) salt = usableSalt(latest);
 removeEventListener("storage", noticeSalt);
-const shell = await controllerAtStart;
 const router = createBrowserRouter([
   { path: "*", element: <App initialSalt={salt} initialShell={shell} /> },
 ]);

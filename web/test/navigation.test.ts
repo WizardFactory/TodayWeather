@@ -4,6 +4,7 @@ import {
   HANDOVER_MAX_AGE,
   acceptHandover,
   controllerKnowsKeys,
+  knowsKeysAtRender,
   startController,
   watchController,
 } from "../src/navigation";
@@ -124,5 +125,24 @@ describe("worker check before the first render", () => {
     await settle(120);
     expect(reports.at(-1)).toBe(false);
     stop();
+  });
+});
+
+describe("first render (CODEX-3285-35)", () => {
+  it("CODEX-3285-35 s_ addresses at first render only without a controller or for the controller the start confirmed", () => {
+    const a = answering() as unknown as ServiceWorker;
+    const b = silent() as unknown as ServiceWorker;
+    const confirmedA = { controller: a, knowsKeys: true };
+    expect(knowsKeysAtRender(confirmedA, fakeContainer(a).container)).toEqual({ knowsKeys: true, confirmed: a });
+    // A answered, then B took control before the first render: B is not confirmed.
+    expect(knowsKeysAtRender(confirmedA, fakeContainer(b).container)).toEqual({ knowsKeys: false, confirmed: null });
+    // Not confirmed at start: not at render either.
+    expect(knowsKeysAtRender({ controller: a, knowsKeys: false }, fakeContainer(a).container)).toEqual({
+      knowsKeys: false,
+      confirmed: null,
+    });
+    // No controller now: no older shell can answer.
+    expect(knowsKeysAtRender(confirmedA, fakeContainer(null).container)).toEqual({ knowsKeys: true, confirmed: null });
+    expect(knowsKeysAtRender(undefined, undefined)).toEqual({ knowsKeys: true, confirmed: null });
   });
 });

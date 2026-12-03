@@ -280,3 +280,19 @@ export async function startController(
   const knowsKeys = await controllerKnowsKeys(container, timeout).catch(() => false);
   return { controller, knowsKeys: knowsKeys && container?.controller === controller };
 }
+
+/**
+ * At the first render: `s_<key>` addresses only when no worker controls the page now, or when the worker in control is
+ * the one the start confirmed. A worker that took control after that answer is not confirmed (CODEX-3285-35); the
+ * returned `confirmed` worker is the one `watchController` does not ask again.
+ */
+export function knowsKeysAtRender(
+  start: ControllerAtStart | undefined,
+  container: ServiceWorkerContainer | undefined = globalThis.navigator?.serviceWorker,
+): { knowsKeys: boolean; confirmed: ServiceWorker | null } {
+  const current = container?.controller ?? null;
+  if (!current) return { knowsKeys: true, confirmed: null };
+  return start?.knowsKeys && start.controller === current
+    ? { knowsKeys: true, confirmed: current }
+    : { knowsKeys: false, confirmed: null };
+}

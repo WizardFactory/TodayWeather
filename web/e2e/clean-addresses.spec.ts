@@ -7,6 +7,7 @@ import { test, expect } from "./fixtures";
 import type { Page } from "@playwright/test";
 import weather from "../src/demo/weather.json" with { type: "json" };
 import { addressKey } from "../src/address-key";
+import { readDocument, templateCsp } from "../../scripts/web-csp.mjs";
 
 // #3277 WA-3: coordinate-free addresses for saved coordinate places and the clean-document rule (spec AD-1 to AD-14).
 // Every document records its own load (CODEX-3285-11): an init script appends the address it was loaded at to a
@@ -35,8 +36,28 @@ test.beforeEach(async ({ page }) => {
     const log = JSON.parse(sessionStorage.getItem("__loads") ?? "[]");
     log.push(location.pathname + location.search + location.hash);
     sessionStorage.setItem("__loads", JSON.stringify(log));
+    // CODEX-3285-38: every in-document destination as well.
+    for (const method of ["pushState", "replaceState"] as const) {
+      const original = history[method];
+      history[method] = function (this: History, ...args: Parameters<History["pushState"]>) {
+        const url = args[2];
+        if (url !== undefined && url !== null) {
+          const to = new URL(String(url), location.href);
+          const seen = JSON.parse(sessionStorage.getItem("__history") ?? "[]");
+          seen.push(to.pathname + to.search + to.hash);
+          sessionStorage.setItem("__history", JSON.stringify(seen));
+        }
+        return original.apply(this, args);
+      };
+    }
   });
 });
+/** Every address this tab's documents were loaded at or moved to in-document. */
+const visited = (page: Page) =>
+  page.evaluate(() => [
+    ...(JSON.parse(sessionStorage.getItem("__loads") ?? "[]") as string[]),
+    ...(JSON.parse(sessionStorage.getItem("__history") ?? "[]") as string[]),
+  ]);
 
 /** Seed the preferences once per test (a later reload or a second tab keeps what the app stored). */
 async function seed(page: Page, places: object[], selectedId: string | null = null) {
@@ -708,8 +729,11 @@ async function withOlderWorker(
   const old = sw.replace(/\n\s*\/\/ This worker's shell resolves[^\n]*\n[^\n]*PLACE_KEYS[^\n]*/, "");
   expect(old).not.toContain("PLACE_KEYS");
   await writeFile(join(root, "sw.js"), old);
-  const csp = JSON.parse(await readFile("infra/web/static/stack.json", "utf8")).Resources.Headers.Properties
-    .ResponseHeadersPolicyConfig.SecurityHeadersConfig.ContentSecurityPolicy.ContentSecurityPolicy;
+  // The bridge header with this build's bootstrap hash, as the preview and update-flow.spec.ts send it (CODEX-3285-37).
+  const csp: string = templateCsp("bridge", [
+    readDocument(await readFile(join(root, "index.html"), "utf8")).bootstrapHash,
+  ]);
+  expect(csp).toContain("script-src");
   const types: Record<string, string> = {
     ".html": "text/html; charset=utf-8",
     ".js": "text/javascript; charset=utf-8",
@@ -836,6 +860,8 @@ test("CODEX-3285-28 an imported place with a catalog ID 0.03° from the city ope
     await expect(page).toHaveURL(/\/weather\/s_[a-z2-7]{13}\/hourly(\?from=link)?$/);
     await expect(page.getByRole("heading", { name: "Imported" })).toBeVisible();
     await expect.poll(() => requests).toEqual(["/weather/v000903/coord/37.597,126.978"]);
+    // CODEX-3285-38: the visit never passes through the p_ address, as a document or in-document.
+    expect((await visited(page)).filter((a) => a.startsWith("/weather/p_"))).toEqual([]);
   }
   expect(await savedIds(page)).toEqual(["p_37.597_126.978"]);
   // The city's own point opens the catalog city.
@@ -963,6 +989,7 @@ test.describe("a fresh document with a controlling worker names saved places by 
     await expect(page.locator(".temperature")).toBeVisible();
     await page.waitForTimeout(500);
     expect(await loads(page)).toEqual(["/loc?lat=37.5&lon=127.1", `/weather/${segmentOf(page)}/hourly`]);
+    expect((await visited(page)).filter((a) => a.startsWith("/weather/p_"))).toEqual([]);
     expect(requests).toEqual([point]);
   });
 
@@ -977,5 +1004,102 @@ test.describe("a fresh document with a controlling worker names saved places by 
     await page.waitForTimeout(500);
     expect(await loads(page)).toEqual(["/"]);
     expect(requests).toEqual([point]);
+  });
+});
+
+test.describe("a fake controlling worker, so the test decides when and whether it answers", () => {
+  // No real worker, so the fake controller below is the only one the page sees.
+  test.use({ serviceWorkers: "block" });
+  /** Worker A answers PLACE_KEYS (at once, or when the test calls `__answer`); worker B never answers. */
+  async function fakeWorkers(context: import("@playwright/test").BrowserContext, holdAnswer: boolean) {
+    await context.addInitScript((hold) => {
+      const w = window as any;
+      const make = (name: string) => ({
+        name,
+        postMessage(data: { type?: string }, ports?: MessagePort[]) {
+          if (data?.type !== "PLACE_KEYS") return;
+          w.__asked = [...(w.__asked ?? []), name];
+          if (name !== "A") return;
+          if (hold) w.__answer = () => ports?.[0]?.postMessage(true);
+          else ports?.[0]?.postMessage(true);
+        },
+      });
+      w.__workers = { A: make("A"), B: make("B") };
+      w.__current = w.__workers.A;
+      Object.defineProperty(ServiceWorkerContainer.prototype, "controller", {
+        configurable: true,
+        get: () => w.__current,
+      });
+    }, holdAnswer);
+  }
+
+  test.describe("an English start, so the language file can be held", () => {
+    test.use({ locale: "en-US" });
+    test("CODEX-3285-35 a worker change after the start's answer and before the first render gets no s_ address", async ({
+      page,
+      context,
+    }) => {
+      await seed(page, [home], home.id);
+      await fakeWorkers(context, false);
+      let requested!: () => void;
+      const languageRequested = new Promise<void>((r) => (requested = r));
+      let release!: () => void;
+      const released = new Promise<void>((r) => (release = r));
+      await page.route(/\/assets\/en-[^/]+\.js$/, async (route) => {
+        requested();
+        await released;
+        await route.continue();
+      });
+      void page.goto("/loc?lat=37.5&lon=127.1", { waitUntil: "commit" });
+      await languageRequested;
+      // A has answered; now B takes control while the start still waits for the language.
+      await expect.poll(() => page.evaluate(() => (window as any).__asked)).toEqual(["A"]);
+      await page.evaluate(() => {
+        const w = window as any;
+        w.__current = w.__workers.B;
+        navigator.serviceWorker.dispatchEvent(new Event("controllerchange"));
+      });
+      release();
+      await expect(page).toHaveURL(/\/weather\/p_37\.5_127\.1\/hourly$/);
+      await expect(page.getByRole("heading", { name: home.name })).toBeVisible();
+      // B never answers: no s_ address at any point, also after its check runs out.
+      await page.waitForTimeout(2000);
+      expect((await visited(page)).filter((a) => a.includes("/s_"))).toEqual([]);
+      await expect(page).toHaveURL(/\/weather\/p_37\.5_127\.1\/hourly$/);
+    });
+  });
+
+  test("CODEX-3285-36 a salt replaced in another tab while the start waits for the worker is the one used", async ({
+    page,
+    context,
+  }) => {
+    const OLD = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8";
+    const NEW = "ZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXp7fH1-f4CBgoM";
+    await seed(page, [home], home.id);
+    await context.addInitScript(
+      ([key, value]) => {
+        if (localStorage.getItem(key) === null) localStorage.setItem(key, value);
+      },
+      [SALT, OLD] as const,
+    );
+    await fakeWorkers(context, true);
+    const other = await context.newPage();
+    await other.goto("/help");
+    // Every document navigation the page starts, also one a later navigation overtakes before it commits.
+    const navigations: string[] = [];
+    page.on("request", (r) => {
+      if (r.isNavigationRequest() && r.frame() === page.mainFrame()) navigations.push(new URL(r.url()).pathname);
+    });
+    void page.goto("/loc?lat=37.5&lon=127.1", { waitUntil: "commit" });
+    // The start has asked A and waits for its answer (at most 300 ms).
+    await page.waitForFunction(() => typeof (window as any).__answer === "function", undefined, { polling: "raf" });
+    await other.evaluate(([key, value]) => localStorage.setItem(key, value), [SALT, NEW] as const);
+    await page.evaluate(() => (window as any).__answer());
+    await expect(page).toHaveURL(new RegExp(`/weather/s_${addressKey(NEW, home)}/hourly$`));
+    await expect(page.getByRole("heading", { name: home.name })).toBeVisible();
+    expect((await visited(page)).filter((a) => a.includes(addressKey(OLD, home)))).toEqual([]);
+    // No attempt to open the place at an address of the replaced salt, and no detour through p_.
+    expect(navigations).toEqual(["/loc", `/weather/s_${addressKey(NEW, home)}/hourly`]);
+    await other.close();
   });
 });
