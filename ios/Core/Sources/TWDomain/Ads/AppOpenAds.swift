@@ -62,7 +62,8 @@ public final class AppOpenAds {
     private let track: @MainActor (String, [String: AnalyticsValue]) -> Void
     private let setupDone: @MainActor () -> Bool
     private let weatherSettledNow: @MainActor () -> Bool
-    /// Another full-screen ad (the forecast interstitial) is presented now: nothing presents over it (E-6).
+    /// Another full-screen ad is presented now: nothing presents over it (E-6). This build has no other full-screen
+    /// format since the forecast interstitial was retired (#3263); the app passes none.
     private let otherFullScreen: @MainActor () -> Bool
 
     private var host: AppOpenHost?

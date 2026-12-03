@@ -6,7 +6,7 @@ import UIKit
 
 /// Screenshots of the bottom area (#3261) for the PR and the main-tabs manual: the app's `Monetization` with real UMP,
 /// the Google Mobile Ads SDK and Google's iOS adaptive banner demo unit, fixed Remote Config values in place of
-/// Firebase (`tw_app_banner_enabled` true, native and interstitial off), and the app's pages over the captured Seoul,
+/// Firebase (`tw_app_banner_enabled` true), and the app's pages over the captured Seoul,
 /// Busan and London answers (`PlacesFixture`), in a window of the device's size and safe area. Each theme is captured
 /// on the four tabs with the loaded test banner and without a banner, then each tab scrolled to its end with the
 /// banner; Saved Places with the search field focused; and the tabs in landscape at an accessibility text size. At
@@ -78,8 +78,7 @@ struct BottomAreaCaptureTests {
         let monetization = Monetization(analytics: analytics, settings: BannerSwitchSmokeTests.settings, openURL: { _ in })
         monetization.configSource = {
             BannerSwitchSmokeTests.FixedConfig(["tw_banner_enabled": "true", "tw_banner_delay_seconds": "0",
-                                                "tw_app_banner_enabled": "true", "tw_native_enabled": "false",
-                                                "tw_interstitial_enabled": "false"])
+                                                "tw_app_banner_enabled": "true"])
         }
         monetization.attach(shell)
         monetization.bannerWindowAppeared(window)

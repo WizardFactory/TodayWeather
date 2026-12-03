@@ -34,11 +34,13 @@ public enum AnalyticsSchema {
         ("weather_load", [("outcome", .oneOf(["success", "network_error", "invalid_response"])), ("duration_ms", duration)]),
         ("favorite_change", [("action", .oneOf(["add", "remove"]))]),
         ("location_permission", [("outcome", .oneOf(["granted", "denied", "unknown"]))]),
-        // #3260: App Open (`app_open`) and its presentation error (`show_failed`).
+        // #3260: App Open (`app_open`) and its presentation error (`show_failed`). The native card and the interstitial
+        // are retired (#3263, iOS 2.2.0): this build sends no `native` or `interstitial` format, and an event naming one
+        // is dropped. Older builds keep sending them (client/analytics/events.md).
         ("ad_lifecycle", [("action", .oneOf(["request", "loaded", "failed", "impression", "show", "hide", "consent_failed",
                                              "show_failed"])),
-                          ("ad_format", .oneOf(["banner", "native", "interstitial", "consent", "app_open"]))]),
-        ("ad_load_error", [("ad_format", .oneOf(["banner", "native", "interstitial", "app_open"])), ("error_code", .upTo(999))]),
+                          ("ad_format", .oneOf(["banner", "consent", "app_open"]))]),
+        ("ad_load_error", [("ad_format", .oneOf(["banner", "app_open"])), ("error_code", .upTo(999))]),
         ("ad_policy_exposure", [("delay_seconds", .upTo(120))]),
     ]
 

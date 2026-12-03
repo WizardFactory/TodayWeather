@@ -96,9 +96,8 @@ final class FirebaseBannerConfigSource: BannerConfigSource {
 
     func values() -> [String: String] {
         var values: [String: String] = [:]
-        for key in [RemoteBannerPolicy.enabledKey, RemoteBannerPolicy.delayKey,
-                    RemoteBannerConfig.nativeEnabledKey, RemoteBannerConfig.interstitialEnabledKey,
-                    RemoteBannerConfig.appBannerEnabledKey, RemoteBannerConfig.interstitialChanceKey,
+        // #3263 (iOS 2.2.0): the retired tw_native_enabled, tw_interstitial_enabled and tw_interstitial_chance are not read.
+        for key in [RemoteBannerPolicy.enabledKey, RemoteBannerPolicy.delayKey, RemoteBannerConfig.appBannerEnabledKey,
                     AppOpenPolicy.enabledKey, AppOpenPolicy.chanceKey, AppOpenPolicy.dailyCapKey] {
             values[key] = config.configValue(forKey: key).stringValue
         }

@@ -13,9 +13,10 @@ import UIKit
 ///   EEA, the United Kingdom and Switzerland, 2026-11-24), when the shell is created (after the Cordova migration, after
 ///   `AnalyticsGuard` turned collection off); the menu's 이용 통계 row changes it.
 /// - The ads start when the shell first shows a tab, as TabCtrl's `TwAds.init()` (S01 comes first, IN-10): Remote
-///   Config and UMP gate native cards, forecast interstitials and the anchored banner in its strip below the menu (#3211, #3261,
-///   `tw_app_banner_enabled`). `tw_banner_enabled` gates every format. A build without valid AdMob identifiers
-///   (`AdsSettings`) requests no ads; one without a banner unit requests no banner.
+///   Config and UMP gate the anchored banner in its strip above the menu (#3211, #3261, `tw_app_banner_enabled`).
+///   `tw_banner_enabled` gates every format. A build without a valid AdMob app ID and banner unit (`AdsSettings`)
+///   requests no ads. #3263 (iOS 2.2.0) retired the native cards and the forecast interstitial: tab switches navigate
+///   directly and no page holds an ad slot.
 /// - App Open (#3260, `tw_app_open_enabled`, off by default) has one owner here, the app's, not a scene's
 ///   (`appOpen`): scenes register as presenters while foreground-active (`sceneActivated`, `sceneResigned`), the app's
 ///   background and the entry routes reach its entries, and every Remote Config activation reaches its reader. A build
@@ -45,13 +46,11 @@ final class Monetization {
                             settings: settings)
     }()
 
-    private(set) var nativeAds: ForecastNativeAds?
     /// The anchored banner shows in its strip below the menu (#3211, #3261).
     private(set) var bannerShown = false
     /// The anchored banner wants a strip: the owning window's shell reserves one when it fits (#3261, BA-3).
     private(set) var bannerWanted = false
-    /// Sheets and full-screen ads over the app that the shell does not draw (the share sheet, the forecast
-    /// interstitial): the banner hides under them (#3261, BA-6).
+    /// Sheets over the app that the shell does not draw (the share sheet): the banner hides under them (#3261, BA-6).
     private(set) var bannerCovers = 0
     /// Counts the banner's owners (BA-9): the owning window's shell reports its strip again to each new owner.
     private(set) var bannerOwnerGeneration = 0
@@ -64,7 +63,6 @@ final class Monetization {
     private var bannerWindows: [UUID] = []
     /// The adaptive banner's height for a strip width (Google's; hosted tests give their own).
     @ObservationIgnored var bannerHeight: @MainActor (Int) -> Int = { AdMobBanner.height(forWidth: $0) }
-    @ObservationIgnored private var interstitial: ForecastInterstitial?
     @ObservationIgnored let analytics: UsageAnalytics
     @ObservationIgnored private let settings: AdsSettings?
     @ObservationIgnored var readTracking: @MainActor () -> TrackingStatus = { GoogleAdsPlatform.trackingStatus }
@@ -85,7 +83,6 @@ final class Monetization {
     @ObservationIgnored private var windowStarted = false
     @ObservationIgnored private var privacyFormOpen = false
     @ObservationIgnored private var previousPersonalization: Bool?
-    @ObservationIgnored private var readVisit: ShellModel.AdVisit?
     @ObservationIgnored private weak var shell: ShellModel?
     /// App Open's one owner in the process (#3260): its coordinator, allowance, entries and Remote Config reader.
     @ObservationIgnored private(set) var appOpen: AppOpenService!
@@ -98,7 +95,7 @@ final class Monetization {
     @ObservationIgnored private var weatherSettledSeen = false
 
     /// `settings` nil: no ads. `openURL` opens the policy pages (the system browser).
-    init(analytics: UsageAnalytics, settings: AdsSettings?, interstitial: ForecastInterstitial? = nil,
+    init(analytics: UsageAnalytics, settings: AdsSettings?,
          openURL: @escaping @MainActor (URL) -> Void = { HandOff.open($0) },
          appOpenDirectory folder: URL = Monetization.appOpenDirectory, appOpenRequest: AppOpenRequest? = nil,
          platform makePlatform: @escaping @MainActor () -> any AdsPlatform = { GoogleAdsPlatform() },
@@ -107,7 +104,6 @@ final class Monetization {
         self.makeBannerAdapter = makeBannerAdapter
         self.analytics = analytics
         self.settings = settings
-        self.interstitial = interstitial
         self.openURL = openURL
         appOpen = makeAppOpen(settings, folder: folder, request: appOpenRequest)
     }
@@ -117,8 +113,8 @@ final class Monetization {
     /// The folder of App Open's allowance record (`Library/Application Support/AppOpen`); tests give their own.
     static let appOpenDirectory = URL.applicationSupportDirectory.appendingPathComponent("AppOpen", isDirectory: true)
 
-    /// App Open's owner (#3260). Its allowance is `app-open-day.json` in `folder`, beside the forecast interstitial's own
-    /// record. Debug builds use Google's App Open demo unit, Release `TW_ADMOB_APP_OPEN_IOS`.
+    /// App Open's owner (#3260). Its allowance is `app-open-day.json` in `folder`. Debug builds use Google's App Open
+    /// demo unit, Release `TW_ADMOB_APP_OPEN_IOS`.
     private func makeAppOpen(_ settings: AdsSettings?, folder: URL, request: AppOpenRequest?) -> AppOpenService {
         let unit = settings?.appOpenUnit
         let defaults = UserDefaults.standard
@@ -137,7 +133,6 @@ final class Monetization {
             track: { [weak self] name, params in self?.trackAd(name, params) },
             setupDone: { [weak self] in self?.setupDone() ?? nil },
             weatherSettledNow: { [weak self] in self?.weatherSettledNow() ?? false },
-            otherFullScreen: { [weak self] in self?.interstitial?.presenting == true },
             scheduler: clock)
         // PR-4: the banner hides with the reservation and returns at the next deliberate interaction; a presentation
         // error before an impression shows weather directly, so it returns at once.
@@ -263,9 +258,6 @@ final class Monetization {
         bannerOwnerGeneration += 1
     }
 
-    /// The forecast interstitial may load and show now (tests).
-    var interstitialEnabled: Bool { interstitial?.enabled == true }
-
     /// Whether `window` is the one that shows the banner.
     func showsBanner(in window: UUID) -> Bool { bannerWindows.first == window }
 
@@ -299,11 +291,6 @@ final class Monetization {
         analytics.track(name, params)
     }
 
-    func chartRead(_ tab: ShellTab) {
-        guard let shell, shell.selected == tab, pageScreen() == nil else { return }
-        readVisit = shell.adVisit
-    }
-
     /// The Cordova state name of the page over the tabs (IN-12's settings pages, IN-13's nationwide pages), nil while
     /// the tabs show; `connect` reads it from the app's launch (`AppLaunch.pageScreen`).
     var pageScreen: @MainActor () -> String? = { nil }
@@ -315,18 +302,6 @@ final class Monetization {
     /// A new shell: the stored analytics choice applies, and the privacy rows and the screens connect.
     func attach(_ shell: ShellModel, observeInitialScreen: Bool = true) {
         self.shell = shell
-        readVisit = nil
-        shell.onForecastTap = { [weak self, weak shell] destination in
-            guard let self, let shell, UIApplication.shared.applicationState == .active,
-                  !shell.menuOpen, shell.popups.isEmpty, self.pageScreen() == nil else { return false }
-            self.refreshEligibility()
-            let visit = shell.adVisit
-            return self.interstitial?.handleIntent(from: shell.selected, to: destination,
-                                                   readPastChart: self.readVisit == visit) { [weak shell] in
-                guard let shell, shell.adVisit == visit, self.pageScreen() == nil else { return }
-                shell.select(destination)
-            } ?? false
-        }
         if AnalyticsGuard.firebaseConfigured {
             // Crash reports, as the Cordova build's Crashlytics plugin collected them (on by default, independent of
             // the analytics choice); Crashlytics itself starts with `FirebaseApp.configure()`.
@@ -372,11 +347,6 @@ final class Monetization {
         case .tab: analytics.screen(screen.2 ?? "tab.\(screen.1.rawValue)")
         }
         startAdsIfShown()
-        if case .tab = screen.0, screen.2 == nil {
-            interstitial?.markVisible(screen.1)
-        } else {
-            readVisit = nil
-        }
     }
 
     // MARK: Ads
@@ -398,35 +368,25 @@ final class Monetization {
         }
         // #3260: every activation this configuration reads reaches App Open's reader, also after the 12-second deadline.
         config.onActivated = { [weak self] values in self?.appOpen.config.activated(values) }
-        nativeAds = ForecastNativeAds(unitID: settings.nativeUnit, request: { platform.makeRequest() },
-                                      track: trackAd)
-        interstitial = ForecastInterstitial(unitID: settings.interstitialUnit, request: { platform.makeRequest() },
-                                            track: { name, params in _ = trackAd(name, params) },
-                                            chance: { [weak config] in
-                                                config?.interstitialChance ?? RemoteBannerConfig.defaultInterstitialChance
-                                            })
-        // BA-6 (#3261): the banner hides, and its strip goes, while a forecast interstitial covers the app.
-        interstitial?.onPresentingChange = { [weak self] in self?.coverBanner($0) }
-        if pageScreen() == nil { interstitial?.markVisible(shell.selected) }
-        if let unit = settings.bannerUnit {
-            let adapter: any BannerAdapter
-            if let makeBannerAdapter {
-                adapter = makeBannerAdapter()
-            } else {
-                // AdMobBanner logs its own lifecycle lines; TwAds' show and hide go through `trackAd`.
-                let banner = AdMobBanner(unitID: unit, platform: platform, track: { name, params in analytics.track(name, params) },
-                                         // E-10: the return from the advertiser is no App Open entry.
-                                         handoffs: appOpen.entries)
-                self.banner = banner
-                adapter = banner
-            }
-            let ads = TwAds(adapter: adapter, config: config, clock: clock, sessionStart: sessionStart ?? clock.nowMs,
-                            track: { name, params in _ = trackAd(name, params) },
-                            log: { log.notice("\($0, privacy: .public)") })
-            ads.onShownChange = { [weak self] in self?.bannerShown = $0 }
-            ads.onWantedChange = { [weak self] in self?.bannerWanted = $0 }
-            twAds = ads
+        // Every ad-serving build has the banner's unit (`AdsSettings`, #3263).
+        let unit = settings.bannerUnit
+        let adapter: any BannerAdapter
+        if let makeBannerAdapter {
+            adapter = makeBannerAdapter()
+        } else {
+            // AdMobBanner logs its own lifecycle lines; TwAds' show and hide go through `trackAd`.
+            let banner = AdMobBanner(unitID: unit, platform: platform, track: { name, params in analytics.track(name, params) },
+                                     // E-10: the return from the advertiser is no App Open entry.
+                                     handoffs: appOpen.entries)
+            self.banner = banner
+            adapter = banner
         }
+        let ads = TwAds(adapter: adapter, config: config, clock: clock, sessionStart: sessionStart ?? clock.nowMs,
+                        track: { name, params in _ = trackAd(name, params) },
+                        log: { log.notice("\($0, privacy: .public)") })
+        ads.onShownChange = { [weak self] in self?.bannerShown = $0 }
+        ads.onWantedChange = { [weak self] in self?.bannerWanted = $0 }
+        twAds = ads
         config.onChange = { [weak self] in
             self?.twAds?.configChanged()
             self?.refreshEligibility()
@@ -447,13 +407,11 @@ final class Monetization {
 
     /// A changed ATT/TCF choice invalidates previously loaded creatives even when ads remain permitted.
     func refreshEligibility() {
-        guard let platform, let config, let consent else { return }
+        guard let platform, config != nil, let consent else { return }
         let (tracking, record) = platform.privacyState()
         let personalized = AdRequestRule.personalized(tracking, record)
         if previousPersonalization != personalized {
-            nativeAds?.setEnabled(false)
-            interstitial?.setEnabled(false)
-            // The banner's request carries the old choice too: a new one loads with the current choice.
+            // The banner's request carries the old choice: a new one loads with the current choice.
             twAds?.setPermitted(false)
             // So does a loaded App Open ad (#3260).
             if previousPersonalization != nil { appOpen.requestRuleChanged() }
@@ -463,10 +421,6 @@ final class Monetization {
         // The banner has its own switch and delay (TwAds); it shares this consent and privacy-form gate, and needs a
         // window to show in.
         twAds?.setPermitted(permitted && !bannerWindows.isEmpty)
-        // `tw_banner_enabled` gates every format, as on Android (#3211).
-        let allowed = permitted && config.ready && config.policy.enabled
-        nativeAds?.setEnabled(allowed && config.nativeEnabled)
-        interstitial?.setEnabled(allowed && config.interstitialEnabled)
         // App Open reads its own gates now: consent, the privacy form, the latest activation (no deadline).
         appOpen.refresh()
     }

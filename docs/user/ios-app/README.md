@@ -10,7 +10,7 @@ are English with the Korean control labels. The [Android native manual](../andro
 Android app.
 
 A UI test captured the 41 screenshots on 22 November 2026 (Korea time) **without ads** (#3122): the capture build
-has no ad units, so the app requests no consent and no ads, and the test fails any screenshot that shows a native ad
+has no ad units, so the app requests no consent and no ads, and the test fails any screenshot that showed an ad
 (except over the system share sheet, where querying the app stalls the run).
 The released app shows ads (see [Ads in weather and saved places](#ads-in-weather-and-saved-places)). The test used an
 iPhone 17 Pro Max simulator (iOS 26.5, 440×956 pt at scale 3), Korean app language, default text size, a simulated
@@ -31,9 +31,16 @@ The pull-to-refresh page uses a Korean hourly forecast from an offline test fixt
 
 ## Ads in weather and saved places
 
-Each weather tab shows its forecast or air information first. An available native ad appears in the scrolling content. If it finishes loading after you reach its position, it can appear in the current tab and move the content below it. Saved Places shows a larger card after the list and hides it during search and editing. The main manual's screenshots are taken without ads; the [four placement examples](forecast-ads/manual.pdf) · [Editable guide](forecast-ads/manual.json) · [Capture details](forecast-ads/provenance.json)
+From iOS 2.2.0 (#3263) the pages carry no ads and tab switches open their tab directly. When the operator turns them
+on, one banner floats directly above the tab menu and an App Open ad may cover the app when you open it again (at most
+a set number per day; never after a widget, a notification, a link, a settings screen or the first setup). Closing the
+App Open ad returns to the same tab, place and reading position; the banner comes back with your next tap, scroll or
+tab change. The main manual's screenshots are taken without ads. [Read the guide](forecast-ads/manual.pdf) ·
+[Editable guide](forecast-ads/manual.json) · [Capture details](forecast-ads/provenance.json)
 
-The first Hourly and first Daily visit each day open immediately. After reading beyond a chart, tapping the other forecast tab on a repeat visit has a chance (30% unless changed by the operator) of showing a ready full-screen ad. The two tabs share a limit of one display per local day across saved places. Dismissing the ad opens the tab you selected.
+Builds up to 2.1.0 show the earlier formats: a native ad card in the scrolling content of each weather tab and after the
+Saved Places list, and occasionally a full-screen ad between 시간별날씨 and 일별날씨 (at most one per local day). Git
+history keeps their guide.
 
 ## Search from the header and unsaved places
 

@@ -382,46 +382,6 @@ struct BannerLayoutTests {
                 "the indicator's inset is the menu's alone: \(scroll.verticalScrollIndicatorInsets.bottom) vs \(withoutStrip)")
     }
 
-    @MainActor final class ReadLog { var values: [Bool] = [] }
-
-    /// CODEX-3269-18: the forecast's detail read measures the scroll view's visible bounds, which SwiftUI gives without
-    /// the page's bottom content inset (the floating stack): a detail block on screen but behind the banner and the menu
-    /// is not read; once its first 44 pt show above the banner it is. (The native slot's reach uses the same bounds:
-    /// `NativeAdScreenTests.aSlotBehindTheFloatingMenuIsNotReached`.)
-    @Test func BA_10_aDetailBehindTheStackIsNotRead() async throws {
-        let banner = Banner()
-        banner.shown = true
-        let log = ReadLog()
-        let content = TodayWeather.TabContent(page: AnyView(ScrollView {
-            VStack(spacing: 0) {
-                Color.clear.frame(height: Self.size.height - Self.insets.statusBar - 20)
-                Color.gray.frame(height: 200)
-                    .onGeometryChange(for: Bool.self) { ForecastDetailRead.reachesDetail($0) } action: { log.values.append($0) }
-                    .accessibilityElement().accessibilityIdentifier("test-detail")
-                Color.clear.frame(height: 1500)
-            }
-        }))
-        let hosted = try HostedView(Host(model: ShellFixture.shell(), banner: banner, content: { _ in content }), size: Self.size)
-        defer { hosted.close() }
-        try await Self.until(hosted) { hosted.element("test-banner") != nil }
-        try await hosted.settle()
-        let ad = try Self.frame(hosted, "test-banner")
-        var detail = try Self.frame(hosted, "test-detail")
-        #expect(detail.minY > ad.minY && detail.minY < Self.size.height, "on screen behind the stack: \(detail) \(ad)")
-        #expect(log.values.last == false, "behind the stack: not read \(log.values)")
-        // 30 pt above the banner: still short of 44 pt.
-        let scroll = try Self.pageScroll(hosted)
-        scroll.setContentOffset(CGPoint(x: 0, y: scroll.contentOffset.y + detail.minY - (ad.minY - 30)), animated: false)
-        try await hosted.settle()
-        detail = try Self.frame(hosted, "test-detail")
-        #expect(abs(detail.minY - (ad.minY - 30)) < 1 && log.values.last == false, "30 pt above the banner: \(detail) \(log.values)")
-        // 50 pt above the banner: read.
-        scroll.setContentOffset(CGPoint(x: 0, y: scroll.contentOffset.y + 20), animated: false)
-        try await hosted.settle()
-        detail = try Self.frame(hosted, "test-detail")
-        #expect(abs(detail.minY - (ad.minY - 50)) < 1 && log.values.last == true, "50 pt above the banner: \(detail) \(log.values)")
-    }
-
     /// BA-6: the side menu, a popup, a sheet the shell does not draw (`covered`) and S02's editing hide the banner and
     /// release its strip; it returns once none holds.
     @Test func BA_6_whatHidesTheBannerReleasesItsStrip() async throws {
@@ -705,8 +665,8 @@ struct BannerLayoutTests {
         let monetization = Monetization(analytics: analytics, settings: AppOpenWiringTests.settings, openURL: { _ in },
                                         platform: { AppOpenWiringTests.ReadyPlatform() }, bannerAdapter: { adapter })
         monetization.configSource = {
-            BannerSwitchSmokeTests.FixedConfig(["tw_banner_enabled": "true", "tw_banner_delay_seconds": "0", "tw_app_banner_enabled": "true",
-                                                "tw_native_enabled": "false", "tw_interstitial_enabled": "false"])
+            BannerSwitchSmokeTests.FixedConfig(["tw_banner_enabled": "true", "tw_banner_delay_seconds": "0",
+                                                "tw_app_banner_enabled": "true"])
         }
         monetization.bannerHeight = { _ in Self.bannerHeight }
         let shell = ShellFixture.shell()
@@ -761,8 +721,8 @@ struct BannerLayoutTests {
         let monetization = Monetization(analytics: analytics, settings: AppOpenWiringTests.settings, openURL: { _ in },
                                         platform: { AppOpenWiringTests.ReadyPlatform() }, bannerAdapter: { adapter })
         monetization.configSource = {
-            BannerSwitchSmokeTests.FixedConfig(["tw_banner_enabled": "true", "tw_banner_delay_seconds": "0", "tw_app_banner_enabled": "true",
-                                                "tw_native_enabled": "false", "tw_interstitial_enabled": "false"])
+            BannerSwitchSmokeTests.FixedConfig(["tw_banner_enabled": "true", "tw_banner_delay_seconds": "0",
+                                                "tw_app_banner_enabled": "true"])
         }
         monetization.bannerHeight = { _ in Self.bannerHeight }
         let shell = ShellFixture.shell()

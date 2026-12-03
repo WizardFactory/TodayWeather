@@ -55,8 +55,7 @@ final class ShellModel {
     /// A tap on a tab before the shell handles it: true when the app took it (no enabled place: the start choice O02,
     /// IN-10).
     @ObservationIgnored var onTabTap: (ShellTab) -> Bool = { _ in false }
-    /// A deliberate transition, after the no-place/start handler has had first refusal.
-    @ObservationIgnored var onForecastTap: (ShellTab) -> Bool = { _ in false }
+    /// Counts selections: each is a deliberate interaction (App Open, PR-4) and a new page visit (`pageVisit`).
     private(set) var selectionRevision = 0
 
     /// The places as the weather pages show them: the saved state, or with an unsaved place as its last place (#3097).
@@ -74,18 +73,20 @@ final class ShellModel {
         selected = StartupPage.tab(state?.settings.startupPage)
     }
 
-    struct AdVisit: Hashable {
+    /// The identity of the shown page: a new selection or another selected place starts the page afresh (since #3059;
+    /// kept when #3263 retired the native cards that introduced it).
+    struct PageVisit: Hashable {
         let selection: Int
         let place: Int?
         let location: Location?
         let address: String?
     }
 
-    var adVisit: AdVisit {
+    var pageVisit: PageVisit {
         let state = holder.state
         let place = state.flatMap { $0.places.indices.contains($0.placeIndex) ? $0.places[$0.placeIndex] : nil }
-        return AdVisit(selection: selectionRevision, place: state?.placeIndex, location: place?.location,
-                       address: place?.address)
+        return PageVisit(selection: selectionRevision, place: state?.placeIndex, location: place?.location,
+                         address: place?.address)
     }
 
     var theme: Theme { Theme.of(holder.state?.settings.theme) }
@@ -113,7 +114,6 @@ final class ShellModel {
     /// A tap on the tab bar.
     func tapTab(_ tab: ShellTab) {
         if onTabTap(tab) { return }
-        if onForecastTap(tab) { return }
         if selected != tab { select(tab) }
     }
 

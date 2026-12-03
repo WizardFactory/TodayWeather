@@ -99,7 +99,7 @@ PR CI is [iOS](../../.github/workflows/ios.yml), one macOS job and no simulator:
 
 1. In the full checkout, the import tools and generators run again and must change nothing under `ios/` (client assets, golden corpus, chart scenes, push requests, weather timing, air scales, settings steps, ad privacy entries, hand-back starts, the server route table). They read `client/` and `android/` and need the macOS `jsc` shell.
 2. `client/`, `android/`, `tw.ios/`, `ta.ios/` and `applewatch/` are removed; everything after builds as the standalone app.
-3. `swift test` runs the package tests of `ios/Core` on macOS.
+3. `swift test` runs the package tests of `ios/Core` on macOS, then `ios/tools/ads/test_check_release.py` the release archive's ad check cases (#3263: app ID, banner and App Open units and a marketing version of 2.2.0 or later required; a malformed app ID refused) and `test_check_tab_switch.py` the tab-switch check's judgement.
 4. `xcodebuild build-for-testing` compiles the app with its app-hosted test bundle, and the UI tests, for the iOS Simulator without booting one.
 
 Release CI is [iOS release verification](../../.github/workflows/ios-release.yml). It reruns the PR job on the commit, then runs the scheme's app-hosted suites on the iPhone 17 simulator (iOS 26.5) in the standalone checkout. That includes the screenshot comparisons and the IN-18 size and language matrix; tests that need production access or a Cordova build skip without their variables. When a comparison fails, the renders and difference images are uploaded as `screenshot-compare-<run>-<attempt>`. It signs nothing and holds no secret.

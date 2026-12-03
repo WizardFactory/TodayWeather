@@ -202,6 +202,20 @@ struct PlacesScreenTests {
         #expect(accessible.tab > standard.tab)
     }
 
+    /// #3263: a single shown place keeps its row's identifier. A list wrapper with its own identifier took over the only
+    /// row's accessibility node (the native card's slot, a second child until #3263, had hidden this), and
+    /// `PlacesUITests.testTheLastSavedPlaceOpensFromATapAboveTheMenu` could not find `places-row-1`.
+    @Test func aSingleShownPlaceKeepsItsRowIdentifier() async throws {
+        let f = try PlacesFixture(places: [.currentPositionPlaceholder, PlacesFixture.seoul])
+        let app = try await f.hosted()
+        defer { app.close() }
+        #expect(f.places.rows.map(\.lines) == [["현재위치"], ["서울"]])
+        let row = try #require(app.element("places-row-1"), "the only shown row keeps places-row-1")
+        let name = try #require(app.element("places-name-1"))
+        #expect(row.accessibilityFrame.contains(name.accessibilityFrame), "the row contains its name")
+        #expect(app.element("places-row-0") == nil, "the disabled current position shows only in edit mode")
+    }
+
     /// #2960: each place with its temperature, range and bell; a row tap selects it and opens the startup page.
     @Test func theListShowsThePlacesAndARowOpensTheStartupPage() async throws {
         let f = try PlacesFixture(places: [.currentPositionPlaceholder, PlacesFixture.seoul, PlacesFixture.london], records: [PlacesFixture.alarm(2)],

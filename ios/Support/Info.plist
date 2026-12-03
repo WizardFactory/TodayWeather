@@ -91,10 +91,6 @@
 	<!-- The app and format-specific AdMob IDs come from App.xcconfig. -->
 	<key>GADApplicationIdentifier</key>
 	<string>$(TW_ADMOB_APP_ID_IOS)</string>
-	<key>TWAdMobNativeUnit</key>
-	<string>$(TW_ADMOB_NATIVE_IOS)</string>
-	<key>TWAdMobInterstitialUnit</key>
-	<string>$(TW_ADMOB_INTERSTITIAL_IOS)</string>
 	<key>TWAdMobBannerUnit</key>
 	<string>$(TW_ADMOB_BANNER_IOS)</string>
 	<key>TWAdMobAppOpenUnit</key>

@@ -62,8 +62,7 @@ extension HostedShellTests {
             override var allPresses: Set<UIPress> { [] }
         }
 
-        static let settings = AdsSettings(nativeUnit: AdsSettings.testNativeUnit, interstitialUnit: AdsSettings.testInterstitialUnit,
-                                          bannerUnit: AdsSettings.testBannerUnit, appOpenUnit: AdsSettings.testAppOpenUnit,
+        static let settings = AdsSettings(bannerUnit: AdsSettings.testBannerUnit, appOpenUnit: AdsSettings.testAppOpenUnit,
                                           releaseAds: false)
 
         /// What the server double does with weather requests.
@@ -107,8 +106,7 @@ extension HostedShellTests {
                                             }, platform: { ReadyPlatform() }, bannerAdapter: { [banner] in banner })
                 monetization.configSource = {
                     BannerSwitchSmokeTests.FixedConfig(["tw_banner_enabled": "true", "tw_banner_delay_seconds": "0",
-                                                        "tw_app_banner_enabled": "true", "tw_native_enabled": "false",
-                                                        "tw_interstitial_enabled": "false", "tw_app_open_enabled": "true",
+                                                        "tw_app_banner_enabled": "true", "tw_app_open_enabled": "true",
                                                         "tw_app_open_chance": "100", "tw_app_open_daily_cap": "5"])
                 }
                 monetization.connect(launch)
@@ -169,9 +167,8 @@ extension HostedShellTests {
             try await app.hosted.settle(300)
             #expect(app.launch.weatherSettled, "the pages hold the cached weather")
             #expect(app.monetization.appOpen.ads.hasFreshAd, "the fixture ad loaded")
-            // CODEX-3267-21: no Google SDK request: the banner is the fixture, native and interstitial are off.
+            // CODEX-3267-21: no Google SDK request: the banner is the fixture, and no other format exists since #3263.
             #expect(app.monetization.banner == nil && app.banner.creates >= 1)
-            #expect(app.monetization.nativeAds?.enabled == false && !app.monetization.interstitialEnabled)
             try await app.activate()
             #expect(!app.presented && !app.monetization.appOpen.presenting)
         }
