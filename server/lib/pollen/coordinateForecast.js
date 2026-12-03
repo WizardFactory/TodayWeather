@@ -25,7 +25,9 @@ function createCoordinateForecast(options) {
                 return callback();
             }
             var settled = false;
+            var camsDone = !useCams;
             var googleStarted = false;
+            var googleDone = !useGoogle;
             var totalDeadlineMs = options.deadlineMs || (useCams ? 4500 : 1800);
             var googleReserveRoom = options.timeoutMs || 1400;
             var camsDeadlineMs = (useCams && useGoogle) ?
@@ -43,25 +45,39 @@ function createCoordinateForecast(options) {
                     callback(result);
                 }
             }
+            function maybeFinishEmpty() {
+                if (camsDone && (!useGoogle || (googleStarted && googleDone))) {
+                    finish();
+                }
+            }
             function fetchGoogle() {
                 if (settled || googleStarted) {
                     return;
-                }
-                if (!useGoogle) {
-                    return finish();
                 }
                 googleStarted = true;
                 if (camsTimer) {
                     clearTimeout(camsTimer);
                     camsTimer = null;
                 }
+                if (!useGoogle) {
+                    googleDone = true;
+                    return maybeFinishEmpty();
+                }
                 options.reserve(now, function (admitted) {
-                    if (settled || !admitted) {
-                        return finish();
+                    if (settled) {
+                        return;
+                    }
+                    if (!admitted) {
+                        googleDone = true;
+                        return maybeFinishEmpty();
                     }
                     google.fetch(location, options, function (result) {
-                        if (settled || result.outcome !== 'ok' || result.region !== country) {
-                            return finish();
+                        if (settled) {
+                            return;
+                        }
+                        googleDone = true;
+                        if (result.outcome !== 'ok' || result.region !== country) {
+                            return maybeFinishEmpty();
                         }
                         finish({
                             source: result.source,
@@ -75,7 +91,8 @@ function createCoordinateForecast(options) {
             }
             if (useCams) {
                 camsEurope.fetch(location, country, now, function (result) {
-                    if (settled || googleStarted) {
+                    camsDone = true;
+                    if (settled) {
                         return;
                     }
                     if (camsTimer) {
@@ -95,7 +112,10 @@ function createCoordinateForecast(options) {
                             days: result.days
                         });
                     }
-                    fetchGoogle();
+                    if (!googleStarted) {
+                        return fetchGoogle();
+                    }
+                    maybeFinishEmpty();
                 });
                 return;
             }

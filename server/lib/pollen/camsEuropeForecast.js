@@ -448,7 +448,6 @@ function createCamsEuropeForecast(deps) {
             maybeDisposeRun(activeRun);
         }
         cellCache.clear();
-        cellInflight.clear();
         activeRun = {runKey, readers: new Map(), staleReaders: [], activeReads: 0, retired: false};
         return activeRun;
     }

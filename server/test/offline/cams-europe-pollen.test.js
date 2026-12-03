@@ -558,3 +558,79 @@ test('REV-5: maxInflightCells coalesces identical cells and rejects excess disti
     assert.equal(madridOk.outcome, 'ok');
     cams.dispose();
 });
+
+test('REV-5b & REV-6: cellInflight limit persists across run rotation and slow CAMS still wins when Google budget refuses', async () => {
+    const startSec = createCams.CHUNK_SECONDS * 2592 + 3 * 3600;
+    const validTimes = Array.from({length: 48}, (_, i) => new Date((startSec + i * 3600) * 1000).toISOString());
+    let metaCall = 0;
+    let releaseFirstRun;
+    const firstRunGate = new Promise(resolve => { releaseFirstRun = resolve; });
+
+    const cams = createCams({
+        maxInflightCells: 1,
+        metaTtlMs: 1,
+        fetchMeta: async () => {
+            metaCall++;
+            return {
+                completed: true,
+                reference_time: validTimes[0],
+                last_modified_time: `2026-12-01T0${metaCall}:00:00Z`,
+                valid_times: validTimes
+            };
+        },
+        openReader: async () => {
+            if (metaCall === 1) {
+                await firstRunGate;
+            }
+            return {
+                readCellSeries: async (y, x, s, e) => new Float32Array(e - s).fill(0),
+                dispose() {}
+            };
+        }
+    });
+
+    const pParis = new Promise(resolve => cams.fetch({lat: 48.8566, lon: 2.3522}, 'FR', new Date((startSec + 6 * 3600) * 1000), resolve));
+    await new Promise(resolve => setTimeout(resolve, 20));
+    // Trigger run rotation while Paris from run-1 is still in flight; Madrid must still hit maxInflightCells=1.
+    const madridBusy = await new Promise(resolve => cams.fetch({lat: 40.4168, lon: -3.7038}, 'ES', new Date((startSec + 6 * 3600 + 50) * 1000), resolve));
+    assert.equal(madridBusy.outcome, 'failed');
+    assert.equal(madridBusy.reason, 'cams-busy');
+    releaseFirstRun();
+    assert.equal((await pParis).outcome, 'ok');
+    cams.dispose();
+
+    // REV-6: CAMS finishes after camsDeadlineMs while Google reserve denies -> valid CAMS forecast is still returned.
+    const camsSlowValid = {
+        supports: c => c === 'FR',
+        inBounds: () => true,
+        fetch(loc, country, now, cb) {
+            setTimeout(() => cb({
+                outcome: 'ok',
+                source: 'cams_europe',
+                attribution: createCams.ATTRIBUTION,
+                region: country,
+                timeZone: 'Europe/Paris',
+                unit: 'grains/m3',
+                aggregation: 'daily-max',
+                referenceTime: '2026-06-15T00:00:00.000Z',
+                days: [{dateLocal: '2026-06-15', hours: 24, plants: [{code: 'GRASS', concentration: 4.4}], types: []}]
+            }), 110);
+        }
+    };
+    let googleFetchCalled = false;
+    const hybrid = createCoordinateForecast({
+        camsEurope: camsSlowValid,
+        keyString: {google_key: 'SYNTHETIC_KEY_VALUE'},
+        reserve(at, cb) { cb(false); },
+        deadlineMs: 350,
+        camsDeadlineMs: 30,
+        timeoutMs: 100,
+        axios: {get() { googleFetchCalled = true; return Promise.reject(new Error('unexpected')); }}
+    });
+    const res = await new Promise(resolve =>
+        hybrid.fetch({lat: 48.8566, lon: 2.3522}, 'FR', new Date('2026-06-15T12:00:00Z'), resolve)
+    );
+    assert.equal(googleFetchCalled, false);
+    assert.equal(res.source, 'cams_europe');
+    assert.equal(res.days[0].plants[0].concentration, 4.4);
+});
