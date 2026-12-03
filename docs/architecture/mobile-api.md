@@ -127,47 +127,60 @@ The default server configuration leaves this product disabled. See the
 
 ### Coordinate pollen forecast (#3073)
 
-When `POLLEN_MONTHLY_REQUEST_CAP` is greater than zero, server1 can advertise
-`pollenForecastAvailable: true` on an ordinary v000903 coordinate weather reply.
-The follow-up `GET /weather/v000903/coord/{lat},{lon}/pollen-forecast` resolves the
-viewed coordinate's ISO country before a provider request. The operation uses
-the existing `GOOGLE_SECRET_KEY` with the Pollen API enabled. The allowance
-belongs to the separate Pollen SKU.
+When `CAMS_EUROPE_POLLEN_ENABLED=true` or `POLLEN_MONTHLY_REQUEST_CAP` is greater
+than zero, server1 can advertise `pollenForecastAvailable: true` on an ordinary
+v000903 coordinate weather reply. Both default to disabled (`false` / `0`). The
+follow-up `GET /weather/v000903/coord/{lat},{lon}/pollen-forecast` resolves the
+viewed coordinate's ISO country and location before selecting a provider:
 
-The optional response uses `Cache-Control: no-store` and returns `source`,
-`attribution`, `region`, `retrievedAt`, and `days`. Each `day.dateUtc` is the
-UTC date reported by Google for the viewed coordinate. The API does not
-deliver intraday values for a conversion to a complete local civil day.
-For example, a one-day Tokyo lookup at 2026-11-20 15:56 UTC returned November
-20 while Tokyo's local date was November 21. Display the source date with
-its UTC basis. [Google's DayInfo contract](https://developers.google.com/maps/documentation/pollen/reference/rest/v1/forecast/lookup#DayInfo)
+1. **Nine European focus markets (`AT`, `BE`, `CH`, `DE`, `ES`, `FR`, `GB`, `IE`, `PT`) inside the CAMS Europe grid (`30.0°N–72.0°N`, `25.0°W–45.0°E`):**
+   When `CAMS_EUROPE_POLLEN_ENABLED=true`, server1 reads hourly Copernicus
+   Atmosphere Monitoring Service (CAMS) European pollen concentrations for six
+   species (`ALDER`, `BIRCH`, `GRASS`, `MUGWORT`, `OLIVE`, `RAGWEED`) from the
+   CC BY 4.0 Open-Meteo AWS Open Data `.om` time-chunk store via HTTP Range
+   requests, spending zero Google Pollen reservations. The decoder uses
+   server-only `@openmeteo/file-reader` (`GPL-2.0-only`, never bundled into
+   WebApp or native clients). Server1 aggregates complete local calendar days
+   (`hours` `23–25` across DST transitions, starting from the viewed country's
+   local midnight using a 2-hour pre-00:00Z prefix when needed) as daily maximum
+   `concentration` in `grains/m3` (`aggregation: "daily-max"`). Out-of-bounds
+   territories (e.g. Canary Islands or western Azores) and CAMS failures fall
+   back to Google Pollen only if Google is enabled (`POLLEN_MONTHLY_REQUEST_CAP > 0`
+   with a valid `GOOGLE_SECRET_KEY`).
 
-The `plants` and `types` have their source codes,
-optional season flags and optional index values 0 through 5. Missing indices
-stay absent. A Google index, measured pollen concentration and Korean KMA
-risk grade are separate. Colombia and Uruguay are absent from Google coverage.
-The Korean Google product supplies grass where available. Existing KMA
-oak, pine and weed products keep their current route, dates and scale.
-[Google's country and species table](https://developers.google.com/maps/documentation/pollen/coverage)
+2. **Non-European Google-covered markets and fallback (`AR`, `AU`, `BR`, `CA`, `CL`, `JP`, `KR`, `MX`, `NZ`, `US`):**
+   When `POLLEN_MONTHLY_REQUEST_CAP` is greater than zero and `GOOGLE_SECRET_KEY`
+   is configured, server1 reserves from `pollen:google:m:YYYY-MM` (at most 4,750
+   monthly reservations below the 5,000 monthly free usage threshold) and queries
+   Google Pollen (`days=5`). Google returns `source: "google"`, `region`,
+   `retrievedAt`, and `days` with `day.dateUtc` (the UTC date reported by Google;
+   the API does not deliver intraday values for local civil-day conversion).
+   Missing indices stay absent (`index` 0–5 when present). Display Google dates
+   with their UTC basis. [Google's DayInfo contract](https://developers.google.com/maps/documentation/pollen/reference/rest/v1/forecast/lookup#DayInfo) ·
+   [Google's country and species table](https://developers.google.com/maps/documentation/pollen/coverage)
 
-WebApp (PWA and desktop) and the native weather repositories make the
-optional read independently of saved weather. Keep provider data out of disk
-weather snapshots and reject payloads aged 24 hours or more. An unavailable
-response is `{available: false}`; the normal forecast remains readable. The
-default cap is zero (disabled). It accepts at most 4,750 reservations per UTC
-calendar month, leaving headroom below the documented 5,000 monthly free
-usage threshold. The shared Mongo collection stores only per-month counts
-for `pollen:google:m:YYYY-MM`. A missing or invalid reservation denies the
-provider request. Normal weather and other Google billing totals have their
-own paths. External calls by other consumers of the same Google project are
-outside this local counter. [Google Maps Platform pricing](https://developers.google.com/maps/billing-and-pricing/pricing)
+All responses use `Cache-Control: no-store`. Retain the attribution returned by
+`attribution` (CAMS/Open-Meteo CC BY 4.0 or Google Maps) at display time. A
+concentration in `grains/m3`, a Google index (0–5) and a Korean KMA risk grade
+are distinct scales. Colombia and Uruguay are absent from Google coverage; Korea's
+existing KMA oak, pine and weed products keep their current route, dates and scale.
+
+WebApp (PWA and desktop) and the native weather repositories read both
+`source: "cams_europe"` (`dateLocal`, `hours`, `timeZone`, `unit`, `aggregation`,
+`referenceTime`) and `source: "google"` (`dateUtc`) independently of saved
+weather, keep provider data out of disk weather snapshots, and reject payloads
+aged 24 hours or more. An unavailable response is `{available: false}`; the
+normal forecast remains readable. Normal weather and other Google billing totals
+have their own paths; external calls by other consumers of the same Google
+project are outside the local counter. [Google Maps Platform pricing](https://developers.google.com/maps/billing-and-pricing/pricing)
 
 Both the [standard service terms](https://cloud.google.com/maps-platform/terms/maps-service-terms)
 and the [EEA service terms](https://cloud.google.com/terms/maps-platform/eea/maps-service-terms)
 give future pollen forecasts a 24-hour storage limit. Retain [Google Maps
 attribution](https://developers.google.com/maps/documentation/pollen/policies)
-at display time. See the [request sequence](diagrams/coordinate-pollen-forecast.html)
-and its [editable source](diagrams/coordinate-pollen-forecast.json).
+and CAMS/Open-Meteo attribution at display time. See the
+[request sequence](diagrams/coordinate-pollen-forecast.html) and its
+[editable source](diagrams/coordinate-pollen-forecast.json).
 
 ### Météo-France Vigilance by coordinate
 

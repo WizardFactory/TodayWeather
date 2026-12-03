@@ -8,16 +8,24 @@ var supportedCountries = new Set(['AR', 'AT', 'AU', 'BE', 'BR', 'CA', 'CH', 'CL'
     'ES', 'FR', 'GB', 'IE', 'JP', 'KR', 'MX', 'NZ', 'PT', 'US']);
 
 function createCoordinateForecast(options) {
+    var camsEurope = options.camsEurope;
+    var hasGoogleKey = http.isValidKey(options.keyString && options.keyString.google_key);
+    var googleEnabled = options.googleEnabled !== undefined ? Boolean(options.googleEnabled) :
+        (typeof options.reserve === 'function' && hasGoogleKey);
     return {
-        supports: function (country) {
-            return supportedCountries.has(country);
+        supports: function (country, location) {
+            var camsOk = Boolean(camsEurope && camsEurope.supports(country) &&
+                (!location || camsEurope.inBounds(location)));
+            return camsOk || Boolean(googleEnabled && supportedCountries.has(country));
         },
         fetch: function (location, country, now, callback) {
-            if (!supportedCountries.has(country) || !http.isValidKey(options.keyString && options.keyString.google_key)) {
+            var useCams = Boolean(camsEurope && camsEurope.supports(country) && camsEurope.inBounds(location));
+            var useGoogle = Boolean(googleEnabled && supportedCountries.has(country) && hasGoogleKey);
+            if (!useCams && !useGoogle) {
                 return callback();
             }
             var settled = false;
-            var timer = setTimeout(finish, options.deadlineMs || 1800);
+            var timer = setTimeout(finish, options.deadlineMs || (useCams ? 4500 : 1800));
             function finish(result) {
                 if (!settled) {
                     settled = true;
@@ -25,34 +33,74 @@ function createCoordinateForecast(options) {
                     callback(result);
                 }
             }
-            options.reserve(now, function (admitted) {
-                if (settled || !admitted) {
+            function fetchGoogle() {
+                if (settled || !useGoogle) {
                     return finish();
                 }
-                google.fetch(location, options, function (result) {
-                    if (result.outcome !== 'ok' || result.region !== country) {
+                options.reserve(now, function (admitted) {
+                    if (settled || !admitted) {
                         return finish();
                     }
-                    finish({
-                        source: result.source,
-                        attribution: result.attribution,
-                        region: result.region,
-                        retrievedAt: now.toISOString(),
-                        days: result.days
+                    google.fetch(location, options, function (result) {
+                        if (settled || result.outcome !== 'ok' || result.region !== country) {
+                            return finish();
+                        }
+                        finish({
+                            source: result.source,
+                            attribution: result.attribution,
+                            region: result.region,
+                            retrievedAt: now.toISOString(),
+                            days: result.days
+                        });
                     });
                 });
-            });
+            }
+            if (useCams) {
+                camsEurope.fetch(location, country, now, function (result) {
+                    if (settled) {
+                        return;
+                    }
+                    if (result && result.outcome === 'ok') {
+                        return finish({
+                            source: result.source,
+                            attribution: result.attribution,
+                            region: result.region,
+                            timeZone: result.timeZone,
+                            unit: result.unit,
+                            aggregation: result.aggregation,
+                            referenceTime: result.referenceTime,
+                            retrievedAt: now.toISOString(),
+                            days: result.days
+                        });
+                    }
+                    fetchGoogle();
+                });
+                return;
+            }
+            fetchGoogle();
+        },
+        dispose: function () {
+            if (camsEurope && typeof camsEurope.dispose === 'function') {
+                camsEurope.dispose();
+            }
         }
     };
 }
 
 module.exports = createCoordinateForecast;
 
-module.exports.defaultService = function (cap) {
+module.exports.defaultService = function (capOrOptions) {
+    var cfg = typeof capOrOptions === 'object' && capOrOptions !== null ?
+        capOrOptions : {googleMonthlyCap: capOrOptions};
+    var cap = cfg.googleMonthlyCap || 0;
+    var keyString = require('../../config/config').keyString;
+    var googleOn = cap > 0 && http.isValidKey(keyString && keyString.google_key);
     return createCoordinateForecast({
-        axios: require('axios'),
-        keyString: require('../../config/config').keyString,
-        reserve: require('./monthlyBudget')(require('../../models/air.provider.usage.model'), cap),
+        axios: googleOn ? require('axios') : undefined,
+        googleEnabled: googleOn,
+        keyString: keyString,
+        reserve: googleOn ? require('./monthlyBudget')(require('../../models/air.provider.usage.model'), cap) : undefined,
+        camsEurope: cfg.camsEuropeEnabled ? require('./camsEuropeForecast').defaultService() : undefined,
         timeoutMs: 1400
     });
 };

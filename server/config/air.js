@@ -48,6 +48,7 @@ function load(env) {
         paidMonthlyCallCap: integer(env, 'AIR_PAID_MONTHLY_CALL_CAP', 100000, 0),
         coordinateForecastEnabled: flag(env, 'AIR_COORDINATE_FORECAST_ENABLED', false),
         pollenMonthlyRequestCap: integer(env, 'POLLEN_MONTHLY_REQUEST_CAP', 0, 0, 4750),
+        camsEuropePollenEnabled: flag(env, 'CAMS_EUROPE_POLLEN_ENABLED', false),
         providerTimeoutMs: integer(env, 'AIR_PROVIDER_TIMEOUT_MS', 3000, 500, 10000),
         // Overseas weather waits at most this long for its air branch (cache read and provider chain
         // together); the chain may finish later and fill the shared cache for the next request.

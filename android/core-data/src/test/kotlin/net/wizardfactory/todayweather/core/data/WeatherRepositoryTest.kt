@@ -25,6 +25,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.double
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -166,6 +167,51 @@ class WeatherRepositoryTest {
             assertFalse(dir.listFiles()!!.single().readText().contains("pollenForecastAvailable"))
             now += 86_400_000
             assertNull(repo.coordinatePollenForecast(loaded, listOf("ko")))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun readsCamsEuropeLocalCivilDayPollenAndRejectsUnknownSource() = runTest {
+        val dir = Files.createTempDirectory("coordinate-pollen-cams").toFile()
+        try {
+            now = 1_800_000_000_000
+            val liveBody = JsonObject(Json.parseToJsonElement(londonBody).jsonObject +
+                ("pollenForecastAvailable" to kotlinx.serialization.json.JsonPrimitive(true))).toString()
+            var mode = "cams"
+            val repo = repository({ url, _ ->
+                if (!url.endsWith("/pollen-forecast")) liveBody
+                else if (mode == "cams") """{
+                    "source":"cams_europe",
+                    "attribution":"Copernicus Atmosphere Monitoring Service (CAMS) via Open-Meteo (CC BY 4.0)",
+                    "region":"GB",
+                    "timeZone":"Europe/London",
+                    "unit":"grains/m3",
+                    "aggregation":"daily-max",
+                    "referenceTime":"2027-01-15T00:00:00.000Z",
+                    "retrievedAt":"2027-01-15T08:00:00.000Z",
+                    "days":[{"dateLocal":"2027-01-15","hours":24,"plants":[{"code":"GRASS","concentration":0.0},{"code":"ALDER"}],"types":[]}]
+                }"""
+                else """{
+                    "source":"unknown", "attribution":"X", "region":"GB", "retrievedAt":"2027-01-15T08:00:00.000Z",
+                    "days":[{"dateLocal":"2027-01-15","hours":24,"plants":[{"code":"GRASS"}],"types":[]}]
+                }"""
+            }, dir)
+            val loaded = assertIs<LoadResult.Loaded>(repo.load(london, units, listOf("en"), true))
+            val pollen = repo.coordinatePollenForecast(loaded, listOf("en"))
+            assertEquals("cams_europe", pollen?.source)
+            assertEquals("Europe/London", pollen?.timeZone)
+            assertEquals("grains/m3", pollen?.unit)
+            assertEquals("daily-max", pollen?.aggregation)
+            val day = pollen?.days?.single()?.jsonObject
+            assertEquals("2027-01-15", day?.get("dateLocal")?.jsonPrimitive?.content)
+            assertEquals(24, day?.get("hours")?.jsonPrimitive?.int)
+            val plants = day?.get("plants")?.jsonArray
+            assertEquals(0.0, plants?.get(0)?.jsonObject?.get("concentration")?.jsonPrimitive?.double)
+            assertNull(plants?.get(1)?.jsonObject?.get("concentration"))
+            mode = "unknown"
+            assertNull(repo.coordinatePollenForecast(loaded, listOf("en")))
         } finally {
             dir.deleteRecursively()
         }
