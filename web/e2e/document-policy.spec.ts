@@ -19,6 +19,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { startStaticPreview } from "../../scripts/web-static-preview.mjs";
 import { readDocument } from "../../scripts/web-csp.mjs";
+import { DIST } from "./artifact";
 
 const API = "https://todayweather.wizardfactory.net";
 const OTHER = "https://other.example.test";
@@ -87,7 +88,7 @@ async function guard(context: BrowserContext) {
   return { violations, escaped };
 }
 
-const dist = "web/dist";
+const dist = DIST;
 const builtBootstrapHash = () =>
   readDocument(readFileSync(join(dist, "index.html"), "utf8")).bootstrapHash;
 

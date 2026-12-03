@@ -1,0 +1,98 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { spawnSync } from "node:child_process";
+import { describe, expect, it } from "vitest";
+import {
+  candidateAds,
+  releaseProblem,
+  readSwitch,
+  // @ts-expect-error JavaScript module run by the Web app workflow
+} from "../../scripts/web-ads-release.mjs";
+
+// #3277 BC-6: the tracked release switch, read by the workflow only.
+const MASTER_PUSH = { event: "push", ref: "refs/heads/master" };
+const SCRIPT = "scripts/web-ads-release.mjs";
+
+describe("release switch (BC-6)", () => {
+  it("BC-6 the tracked switch is off: no ad values reach any candidate", () => {
+    const tracked = readSwitch(readFileSync("web/ads-release.json", "utf8"));
+    expect(tracked).toBe(false);
+    expect(candidateAds({ switchAds: tracked, ...MASTER_PUSH })).toBe(false);
+  });
+
+  it("BC-6 the switch is exactly {\"ads\": false} or {\"ads\": true}", () => {
+    expect(readSwitch('{"ads": true}\n')).toBe(true);
+    expect(readSwitch('{"ads":false}')).toBe(false);
+    for (const text of ["", "{", "[]", '{"ads": "true"}', '{"ads": 1}', '{"ads": true, "x": 1}', "{}", "true"])
+      expect(() => readSwitch(text), text).toThrow(/web\/ads-release\.json/);
+  });
+
+  it("BC-6 only a master push with the switch on passes the repository variables to the candidate", () => {
+    expect(candidateAds({ switchAds: true, ...MASTER_PUSH })).toBe(true);
+    for (const context of [
+      { event: "pull_request", ref: "refs/pull/1/merge" },
+      { event: "workflow_dispatch", ref: "refs/heads/master" },
+      { event: "push", ref: "refs/heads/main" },
+      { event: "push", ref: "refs/heads/feat/x" },
+    ])
+      expect(candidateAds({ switchAds: true, ...context }), JSON.stringify(context)).toBe(false);
+    expect(candidateAds({ switchAds: false, ...MASTER_PUSH })).toBe(false);
+  });
+
+  it("BC-6 the candidate's release.json ads must equal the choice; an absent field counts as false", () => {
+    expect(releaseProblem({ ads: true }, true)).toBeNull();
+    expect(releaseProblem({ ads: false }, false)).toBeNull();
+    expect(releaseProblem({}, false)).toBeNull();
+    // Switch on, variables missing: the build is ad-free and the run fails.
+    expect(releaseProblem({ ads: false }, true)).toMatch(/release\.json.*ads.*false.*true/);
+    expect(releaseProblem({}, true)).toMatch(/false/);
+    expect(releaseProblem({ ads: true }, false)).toMatch(/true.*false/);
+  });
+
+  it("BC-6 C4 the Web app workflow passes ad values only by the switch's choice, checks release.json and uploads only web/dist", () => {
+    const workflow = readFileSync(".github/workflows/web.yml", "utf8");
+    // Every use of the repository variables is gated by the switch's choice for this run.
+    const uses = workflow.match(/.*vars\.VITE_ADSENSE_\w+.*/g) ?? [];
+    expect(uses).toHaveLength(2);
+    for (const line of uses) expect(line).toMatch(/\$\{\{ steps\.ads\.outputs\.ads == 'true' && vars\.VITE_ADSENSE_(CLIENT|UNITS) \|\| '' \}\}/);
+    expect(workflow).toContain('run: node scripts/web-ads-release.mjs inputs >> "$GITHUB_OUTPUT"');
+    expect(workflow).toContain("run: node scripts/web-ads-release.mjs check web/dist");
+    expect(workflow).toContain("run: npm run build:web:ads-fixture");
+    expect(workflow).toContain("run: npm run test:e2e:ads");
+    // The candidate artifact is web/dist; no test build is uploaded under its name.
+    const upload = workflow.slice(workflow.indexOf("name: web-static-dist"));
+    expect(upload.match(/path: (\S+)/)?.[1]).toBe("web/dist");
+    expect(workflow.match(/name: web-static-dist/g)).toHaveLength(1);
+  });
+
+  it("BC-6 the workflow commands: inputs prints the choice, check fails a mismatch", () => {
+    const dir = mkdtempSync(join(tmpdir(), "tw-ads-release-"));
+    try {
+      const run = (args: string[], env: Record<string, string>) =>
+        spawnSync(process.execPath, [SCRIPT, ...args], {
+          encoding: "utf8",
+          env: { PATH: process.env.PATH ?? "", ...env },
+        });
+      const switchFile = join(dir, "switch.json");
+      writeFileSync(switchFile, '{"ads": true}\n');
+      const master = { GITHUB_EVENT_NAME: "push", GITHUB_REF: "refs/heads/master" };
+      const pr = { ...master, GITHUB_EVENT_NAME: "pull_request", GITHUB_REF: "refs/pull/7/merge" };
+      expect(run(["inputs", "--switch", switchFile], master).stdout).toBe("ads=true\n");
+      expect(run(["inputs", "--switch", switchFile], pr).stdout).toBe("ads=false\n");
+      writeFileSync(join(dir, "release.json"), JSON.stringify({ ads: false }));
+      const failed = run(["check", dir, "--switch", switchFile], master);
+      expect(failed.status).toBe(1);
+      expect(failed.stderr).toMatch(/release\.json/);
+      expect(run(["check", dir, "--switch", switchFile], pr).status).toBe(0);
+      writeFileSync(join(dir, "release.json"), JSON.stringify({ ads: true }));
+      expect(run(["check", dir, "--switch", switchFile], master).status).toBe(0);
+      expect(run(["check", dir, "--switch", switchFile], pr).status).toBe(1);
+      // By default the tracked switch is read.
+      expect(run(["inputs"], master).stdout).toBe("ads=false\n");
+      expect(run(["inputs", "--switch"], master).status).toBe(1);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

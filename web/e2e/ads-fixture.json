@@ -1,0 +1,17 @@
+{
+  "client": "ca-pub-0000000000000000",
+  "units": {
+    "weather": {
+      "light": { "slot": "1000000001", "layoutKey": "-fixture+weather+light" },
+      "dark": { "slot": "1000000002", "layoutKey": "-fixture+weather+dark" }
+    },
+    "air": {
+      "light": { "slot": "1000000003", "layoutKey": "-fixture+air+light" },
+      "dark": { "slot": "1000000004", "layoutKey": "-fixture+air+dark" }
+    },
+    "places": {
+      "light": { "slot": "1000000005", "layoutKey": "-fixture+places+light" },
+      "dark": { "slot": "1000000006", "layoutKey": "-fixture+places+dark" }
+    }
+  }
+}
