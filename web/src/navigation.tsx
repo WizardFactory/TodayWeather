@@ -229,6 +229,8 @@ export function watchController(
   container: ServiceWorkerContainer | undefined,
   report: (knowsKeys: boolean) => void,
   timeout?: number,
+  /** The controller the start already confirmed (`startController`); it is not asked again. */
+  confirmed?: ServiceWorker | null,
 ): () => void {
   if (!container) {
     report(true);
@@ -236,9 +238,16 @@ export function watchController(
   }
   let generation = 0;
   let live = true;
+  let first = true;
   const check = () => {
     const current = ++generation;
     const controller = container.controller;
+    const known = first && !!controller && controller === confirmed;
+    first = false;
+    if (known) {
+      report(true);
+      return;
+    }
     report(!controller);
     if (!controller) return;
     void controllerKnowsKeys(container, timeout).then((ok) => {
@@ -251,4 +260,23 @@ export function watchController(
     live = false;
     container.removeEventListener("controllerchange", check);
   };
+}
+
+/** How long the start waits for the controlling worker's answer before the first render. */
+export const START_CHECK_TIMEOUT = 300;
+export type ControllerAtStart = { controller: ServiceWorker | null; knowsKeys: boolean };
+/**
+ * Decided before the first render, like the salt: whether the worker controlling this page knows `s_<key>` addresses,
+ * so a fresh document names a saved coordinate place by its `s_` address at once instead of going through its `p_`
+ * address first. No controller: yes. No answer within the bound, or an error: not confirmed, so `p_` addresses stay and
+ * `watchController` asks again after the first render.
+ */
+export async function startController(
+  container: ServiceWorkerContainer | undefined = globalThis.navigator?.serviceWorker,
+  timeout = START_CHECK_TIMEOUT,
+): Promise<ControllerAtStart> {
+  const controller = container?.controller ?? null;
+  if (!controller) return { controller, knowsKeys: true };
+  const knowsKeys = await controllerKnowsKeys(container, timeout).catch(() => false);
+  return { controller, knowsKeys: knowsKeys && container?.controller === controller };
 }

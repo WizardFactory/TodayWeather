@@ -9,7 +9,7 @@ import { configureFormats } from "./locale";
 import "./generated/tokens.css";
 import "./style.css";
 import { restoreDisplay, applyDisplay } from "./display";
-import { startDocument, watchAddress } from "./navigation";
+import { startController, startDocument, watchAddress } from "./navigation";
 import type { Salt } from "./addresses";
 /* Whether this document is clean is decided once, from the address it was loaded with (#3277 AD-9), and what the
    app handed over to it is read. The address watcher goes first, so a typed fragment reloads before the router sees
@@ -23,6 +23,9 @@ const noticeSalt = (event: StorageEvent) => {
   if (event.key === SALT_KEY || event.key === null) saltChanged = true;
 };
 addEventListener("storage", noticeSalt);
+/* Whether the controlling worker knows s_<key> addresses: asked now, awaited before the first render alongside the salt
+   and the language, so a fresh document names a saved coordinate place by its s_ address at once (#3277 AD-10). */
+const controllerAtStart = startController();
 // The address salt (AD-1, AD-5, AD-12): read, or created once inside its lock; only the creation can wait.
 let salt: Salt = null;
 try {
@@ -66,8 +69,9 @@ try {
 }
 if (saltChanged || latest !== salt) salt = usableSalt(latest);
 removeEventListener("storage", noticeSalt);
+const shell = await controllerAtStart;
 const router = createBrowserRouter([
-  { path: "*", element: <App initialSalt={salt} /> },
+  { path: "*", element: <App initialSalt={salt} initialShell={shell} /> },
 ]);
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

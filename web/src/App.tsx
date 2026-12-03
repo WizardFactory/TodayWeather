@@ -14,6 +14,7 @@ import {
   arrived,
   useGo,
   watchController,
+  type ControllerAtStart,
 } from "./navigation";
 import { placePath, placeSegment, type Salt } from "./addresses";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -151,9 +152,12 @@ function weatherRoute(state: SavedState, salt: Salt, id: string) {
 }
 export default function App({
   initialSalt = null,
+  initialShell,
 }: {
   /** This browser's address salt as the start read or created it (`startSalt`, AD-1). */
   initialSalt?: Salt;
+  /** The controlling worker as the start confirmed it (`startController`). */
+  initialShell?: ControllerAtStart;
 }) {
   const [state, setState] = useState(() => {
       try {
@@ -188,7 +192,7 @@ export default function App({
     ),
     // Whether the controlling service worker's shell resolves s_<key> addresses (CODEX-3285-9, -17).
     [shellKnowsKeys, setShellKnowsKeys] = useState(
-      () => !navigator.serviceWorker?.controller,
+      () => initialShell?.knowsKeys ?? !navigator.serviceWorker?.controller,
     );
   const latestState = useRef(state);
   latestState.current = state;
@@ -322,7 +326,16 @@ export default function App({
     }
   }, [state, display, osDark]);
   // Checked again, and earlier answers dropped, whenever another worker takes control (CODEX-3285-17).
-  useEffect(() => watchController(navigator.serviceWorker, setShellKnowsKeys), []);
+  useEffect(
+    () =>
+      watchController(
+        navigator.serviceWorker,
+        setShellKnowsKeys,
+        undefined,
+        initialShell?.knowsKeys ? initialShell.controller : null,
+      ),
+    [],
+  );
   // The chosen language (or the browser's) drives every text and request.
   useLanguage();
   const wantedLanguage =

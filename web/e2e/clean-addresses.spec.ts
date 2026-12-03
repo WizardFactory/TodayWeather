@@ -768,6 +768,33 @@ test("CODEX-3285-9 with an older worker in control, an offline save keeps the p_
   });
 });
 
+test("an older worker that never answers: a /loc landing gets the p_ address after the start's bound, without hanging", async ({
+  browser,
+}) => {
+  await withOlderWorker(browser, async (origin, context) => {
+    await context.addInitScript(
+      ([key, value]) => {
+        if (localStorage.getItem(key) === null) localStorage.setItem(key, value);
+      },
+      [PREFS, JSON.stringify({ version: 1, places: [home], selectedId: home.id })] as const,
+    );
+    const page = await context.newPage();
+    await page.goto(origin + "/locations");
+    await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+    const requests: string[] = [];
+    page.on("request", (r) => {
+      if (r.url().includes("/weather/v000903/coord/")) requests.push(new URL(r.url()).pathname);
+    });
+    const started = Date.now();
+    await page.goto(origin + "/loc?lat=37.5&lon=127.1");
+    await expect(page).toHaveURL(`${origin}/weather/${home.id}/hourly`);
+    await expect(page.getByRole("heading", { name: home.name })).toBeVisible();
+    expect(Date.now() - started).toBeLessThan(5000);
+    await page.waitForTimeout(500);
+    expect(requests).toEqual(["/weather/v000903/coord/37.5,127.1"]);
+  });
+});
+
 test("CODEX-3285-24 with an older worker in control, a view tab on an s_ link arrival opens the saved place at p_…", async ({
   browser,
 }) => {
@@ -911,4 +938,44 @@ test("CODEX-3285-32 a stored p_ ID that names another point is replaced; only a 
   await page.goto(`/weather/${home.id}/hourly?from=link`);
   await expect(page).toHaveURL(/\/weather\/s_[a-z2-7]{13}\/hourly\?from=link$/);
   await expect(page.getByRole("heading", { name: home.name })).toBeVisible();
+});
+
+test.describe("a fresh document with a controlling worker names saved places by s_ at once", () => {
+  const point = "/weather/v000903/coord/37.5,127.1";
+  async function controlled(page: Page, places: object[]) {
+    await seed(page, places, (places[0] as { id: string }).id);
+    await page.goto("/locations");
+    await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+    await page.evaluate(() => sessionStorage.setItem("__loads", "[]"));
+    const requests: string[] = [];
+    page.on("request", (r) => {
+      if (r.url().includes("/weather/v000903/coord/")) requests.push(new URL(r.url()).pathname);
+    });
+    return requests;
+  }
+
+  test("a /loc landing on a saved coordinate place loads two documents and requests the weather once", async ({
+    page,
+  }) => {
+    const requests = await controlled(page, [home]);
+    await page.goto("/loc?lat=37.5&lon=127.1");
+    await expect(page).toHaveURL(/\/weather\/s_[a-z2-7]{13}\/hourly$/);
+    await expect(page.locator(".temperature")).toBeVisible();
+    await page.waitForTimeout(500);
+    expect(await loads(page)).toEqual(["/loc?lat=37.5&lon=127.1", `/weather/${segmentOf(page)}/hourly`]);
+    expect(requests).toEqual([point]);
+  });
+
+  test("app start at / with a selected current-location entry opens s_ in one document and requests once", async ({
+    page,
+  }) => {
+    const requests = await controlled(page, [{ ...home, current: true }]);
+    await page.goto("/");
+    await expect(page).toHaveURL(/\/weather\/s_[a-z2-7]{13}\/hourly$/);
+    expect(segmentOf(page)).toBe(await segmentFor(page, { id: home.id, current: true }));
+    await expect(page.locator(".temperature")).toBeVisible();
+    await page.waitForTimeout(500);
+    expect(await loads(page)).toEqual(["/"]);
+    expect(requests).toEqual([point]);
+  });
 });

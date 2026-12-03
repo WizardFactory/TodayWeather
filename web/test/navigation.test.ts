@@ -4,6 +4,7 @@ import {
   HANDOVER_MAX_AGE,
   acceptHandover,
   controllerKnowsKeys,
+  startController,
   watchController,
 } from "../src/navigation";
 
@@ -95,5 +96,33 @@ describe("hand-over (CODEX-3285-16)", () => {
     expect(acceptHandover(JSON.stringify({ to: href }), href, 1_500)).toBeUndefined();
     expect(acceptHandover("{bad", href, 1_500)).toBeUndefined();
     expect(acceptHandover(null, href, 1_500)).toBeUndefined();
+  });
+});
+
+describe("worker check before the first render", () => {
+  it("startController: no controller counts as known; an answering worker is confirmed", async () => {
+    expect(await startController(fakeContainer(null).container)).toEqual({ controller: null, knowsKeys: true });
+    const worker = answering();
+    expect(await startController(fakeContainer(worker).container)).toEqual({ controller: worker, knowsKeys: true });
+  });
+
+  it("startController: an older worker that never answers is not confirmed after the bound, without hanging", async () => {
+    const worker = silent();
+    const started = Date.now();
+    expect(await startController(fakeContainer(worker).container, 50)).toEqual({ controller: worker, knowsKeys: false });
+    expect(Date.now() - started).toBeLessThan(500);
+  });
+
+  it("watchController does not withdraw s_ addresses for the controller the start confirmed, but checks a new one", async () => {
+    const confirmed = answering();
+    const { container, replace } = fakeContainer(confirmed);
+    const reports: boolean[] = [];
+    const stop = watchController(container, (ok) => reports.push(ok), 60, confirmed as unknown as ServiceWorker);
+    expect(reports).toEqual([true]);
+    replace(silent());
+    expect(reports.at(-1)).toBe(false);
+    await settle(120);
+    expect(reports.at(-1)).toBe(false);
+    stop();
   });
 });
