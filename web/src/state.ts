@@ -3,6 +3,7 @@ import {
   PLACES,
   POLLUTANTS,
   parseUnits,
+  placeId,
   coordinates,
   exactCoordinates,
   validDaySummary,
@@ -11,6 +12,7 @@ import {
   type Weather,
 } from "@todayweather/core";
 import { coordinateIdPoint } from "./deeplink";
+import { isKeySegment, savedPlaceForSegment, type Salt } from "./addresses";
 import { isLanguage, language, t, type Language } from "./i18n";
 import { autoUnits } from "./locale";
 export type Settings = {
@@ -51,6 +53,9 @@ export function restoreState(storage: Pick<Storage, "getItem">): SavedState {
     const parsed = JSON.parse(storage.getItem(STATE_KEY) ?? "null");
     if (!parsed || parsed.version !== 1) return defaultState();
     const places: Place[] = [];
+    /** Old ID → coordinate ID of places normalised below, so the selection follows them. */
+    const renamed = new Map<string, string>();
+    const originals = new Set<string>();
     for (const p of Array.isArray(parsed.places) ? parsed.places : []) {
       try {
         if (
@@ -71,9 +76,24 @@ export function restoreState(storage: Pick<Storage, "getItem">): SavedState {
         } catch {
           /* Preserve saved places whose optional precise point did not validate. */
         }
-        if (places.some((x) => x.id === p.id)) continue;
+        // The first occurrence of an ID wins, as before normalisation (CODEX-3285-30).
+        if (originals.has(p.id)) continue;
+        // A stored ID is either a catalog ID at exactly that city's rounded point, or the coordinate ID of the place's
+        // own rounded point; any other ID (only an import or old data can make one) becomes the place's coordinate
+        // ID. Every ID then names its own point, so no landing, link arrival or app link depends on which place the
+        // router meant (#3277 AD-3, CODEX-3285-28, CODEX-3285-32).
+        const city = PLACES.find((x) => x.id === p.id);
+        const cityPoint = city && coordinates(city.lat, city.lon);
+        const id =
+          cityPoint && cityPoint.lat === c.lat && cityPoint.lon === c.lon
+            ? p.id
+            : placeId(c.lat, c.lon);
+        originals.add(p.id);
+        if (id !== p.id) renamed.set(p.id, id);
+        // Merged into an entry already kept at the same point: a selection on it selects that entry (CODEX-3285-34).
+        if (places.some((x) => x.id === id)) continue;
         places.push({
-          id: p.id,
+          id,
           name: p.name,
           address: typeof p.address === "string" ? p.address.slice(0, 300) : "",
           country: typeof p.country === "string" ? p.country.slice(0, 3) : "",
@@ -104,11 +124,12 @@ export function restoreState(storage: Pick<Storage, "getItem">): SavedState {
     const units = { ...autoUnits() };
     for (const k of userUnits)
       (units as Record<string, string>)[k] = stored![k];
+    const selected = renamed.get(parsed.selectedId) ?? parsed.selectedId;
     return {
       version: 1,
       places,
-      selectedId: places.some((p) => p.id === parsed.selectedId)
-        ? parsed.selectedId
+      selectedId: places.some((p) => p.id === selected)
+        ? selected
         : (places[0]?.id ?? null),
       settings: {
         units,
@@ -134,7 +155,10 @@ export function restoreState(storage: Pick<Storage, "getItem">): SavedState {
 export function resolvePlace(
   state: SavedState,
   id: string | undefined,
+  salt: Salt = null,
 ): Place | undefined {
+  // `s_<key>`: the stored place whose derived key matches, else the unknown-place state (AD-8).
+  if (isKeySegment(id)) return savedPlaceForSegment(state.places, salt, id!);
   const known =
     state.places.find((p) => p.id === id) ?? PLACES.find((p) => p.id === id);
   if (known) return known;
@@ -338,21 +362,35 @@ export async function deleteSnapshotsFor(placeId: string): Promise<void> {
 export async function pruneSnapshots(now = Date.now()): Promise<void> {
   await deleteSnapshotKeys(expiredSnapshotKeys(await snapshotEntries(), now));
 }
-/** Clear this app's browser data: preferences and the snapshot database. */
+/**
+ * Clear this app's browser data: preferences, display, address salt (AD-11) and the snapshot database. True only when
+ * every removal is confirmed: each record reads back as absent and the database deletion succeeded (not blocked by
+ * another open connection, no error) (CODEX-3285-18).
+ */
 export async function clearLocalData(
-  storage: Pick<Storage, "removeItem">,
-): Promise<void> {
-  try {
-    storage.removeItem(STATE_KEY);
-    storage.removeItem("tw.web.v1.display");
-  } catch {
-    /* Storage may be unavailable; the database is still cleared. */
+  storage: Pick<Storage, "getItem" | "removeItem">,
+  database: Pick<IDBFactory, "deleteDatabase"> | undefined = globalThis.indexedDB,
+): Promise<boolean> {
+  let records = true;
+  for (const key of [STATE_KEY, "tw.web.v1.display", SALT_KEY]) {
+    try {
+      storage.removeItem(key);
+      if (storage.getItem(key) !== null) records = false;
+    } catch {
+      records = false;
+    }
   }
-  if (!globalThis.indexedDB) return;
-  await new Promise<void>((resolve) => {
-    const req = indexedDB.deleteDatabase("tw.web.v1.snapshots");
-    req.onsuccess = req.onerror = req.onblocked = () => resolve();
+  if (!database) return records;
+  const deleted = await new Promise<boolean>((resolve) => {
+    try {
+      const req = database.deleteDatabase("tw.web.v1.snapshots");
+      req.onsuccess = () => resolve(true);
+      req.onerror = req.onblocked = () => resolve(false);
+    } catch {
+      resolve(false);
+    }
   });
+  return records && deleted;
 }
 function withoutLiveForecastCapabilities(weather: Weather): Weather {
   const snapshot = { ...weather };
@@ -597,4 +635,105 @@ export async function readSnapshot(key: string): Promise<Weather | undefined> {
     weather = validateSnapshot(value, key);
   if (value && !weather) await snapshots("readwrite", (s) => s.delete(key));
   return weather;
+}
+
+/*
+ * Address salt (#3277 spec AD-1, AD-5, AD-12): one per-browser secret from which the keys of saved coordinate places
+ * are derived (`address-key.ts`). Nothing else about keys is stored, so there is no second record to keep consistent
+ * with the preferences. The salt is created once, inside a Web Locks lock, and never overwritten or deleted except by
+ * clearing the browser data.
+ */
+export const SALT_KEY = "tw.web.v1.address-salt";
+export const SALT_LOCK = "tw.web.v1.address-salt";
+/** The part of the Web Locks `LockManager` the salt uses. */
+export type SaltLocks = {
+  request<T>(name: string, callback: () => T | Promise<T>): Promise<T>;
+};
+export function defaultLocks(): SaltLocks | undefined {
+  return (globalThis.navigator as { locks?: SaltLocks } | undefined)?.locks;
+}
+/** 32 random bytes as base64url without padding: exactly 43 characters (AD-1). */
+const SALT_BYTES = 32;
+function encodeSalt(bytes: Uint8Array): string {
+  return btoa(String.fromCharCode(...bytes))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+}
+/**
+ * Whether a stored value is a salt in its canonical form: 43 base64url characters that decode to 32 bytes and encode
+ * back to the same text (CODEX-3285-22). Anything else is not used, and never overwritten.
+ */
+export function canonicalSalt(value: unknown): value is string {
+  if (typeof value !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(value)) return false;
+  try {
+    const binary = atob(value.replace(/-/g, "+").replace(/_/g, "/") + "=");
+    if (binary.length !== SALT_BYTES) return false;
+    return encodeSalt(Uint8Array.from(binary, (c) => c.charCodeAt(0))) === value;
+  } catch {
+    return false;
+  }
+}
+/**
+ * The one rule for using a stored value as the salt (CODEX-3285-31): the browser has Web Locks and the value is
+ * canonical. Every read path (start, the re-read before the first render, App's re-read and its `storage` listener)
+ * goes through it; a caller also passes the value as stored now.
+ */
+export function usableSalt(
+  value: unknown,
+  locks: SaltLocks | null = defaultLocks() ?? null,
+): Salt {
+  return locks && canonicalSalt(value) ? value : null;
+}
+/**
+ * This browser's salt, created on the first start. Read first; only when the read returned `null` (never when it
+ * threw) is the salt created, inside the lock, after reading it again there; it is used only when the value read back
+ * equals the value written. Without Web Locks, or when the salt cannot be read or created, or is not canonical, the
+ * session has no salt and makes no `s_<key>` address.
+ */
+export async function startSalt(
+  storage: Pick<Storage, "getItem" | "setItem">,
+  /** `null`: the browser has no Web Locks. */
+  locks: SaltLocks | null = defaultLocks() ?? null,
+  random: (bytes: Uint8Array<ArrayBuffer>) => Uint8Array = (bytes) =>
+    crypto.getRandomValues(bytes),
+): Promise<Salt> {
+  if (!locks) return null;
+  const read = (): string | null | undefined => {
+    try {
+      return storage.getItem(SALT_KEY);
+    } catch {
+      return undefined;
+    }
+  };
+  const valid = (value: string | null | undefined): Salt => usableSalt(value, locks);
+  const first = read();
+  if (first !== null) return valid(first);
+  try {
+    return await locks.request(SALT_LOCK, () => {
+      const again = read();
+      if (again !== null) return valid(again);
+      const salt = encodeSalt(random(new Uint8Array(SALT_BYTES)));
+      try {
+        storage.setItem(SALT_KEY, salt);
+      } catch {
+        return null;
+      }
+      return read() === salt ? valid(salt) : null;
+    });
+  } catch {
+    return null;
+  }
+}
+/**
+ * Write the preferences text (AD-14, CODEX-3285-6). A save or an import counts when `setItem` completes; when it
+ * throws, the caller keeps the previous state. No read-back and no rollback.
+ */
+export function writePreferences(storage: Pick<Storage, "setItem">, text: string): boolean {
+  try {
+    storage.setItem(STATE_KEY, text);
+    return true;
+  } catch {
+    return false;
+  }
 }

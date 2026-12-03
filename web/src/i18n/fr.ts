@@ -338,6 +338,8 @@ const fr: Catalog = {
   "settings.data.clear": "Supprimer les données TodayWeather de ce navigateur",
   "settings.data.confirm":
     "Tous les lieux, réglages et données météo enregistrés dans ce navigateur seront supprimés. Continuer ?",
+  "settings.data.clearFailed":
+    "Toutes les données TodayWeather de ce navigateur n’ont pas pu être supprimées. Fermez les autres onglets TodayWeather et réessayez.",
   "settings.data.cleared":
     "Les données TodayWeather de ce navigateur ont été supprimées.",
   "settings.service.title": "À propos du service",

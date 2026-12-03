@@ -9,6 +9,7 @@ import {
   canonicalLinkForRoute,
   catalogOnlyRoute,
   detectMobilePlatform,
+  linkArrivalPlace,
   nearbySaved,
   parseCoordinateLink,
   shareLink,
@@ -148,16 +149,24 @@ describe("web deep-link contract", () => {
   it("opens what the screen of a link arrival shows", () => {
     const home = { id: "p_0_0", name: "적도", address: "", country: "", lat: 0, lon: 0 };
     const sameIdAsSlug = { id: "custom-place", name: "우리집", address: "", country: "KR", lat: 37.4, lon: 127.1 };
-    // A new tab or a reload without router state: the screen finds no catalog city.
-    for (const [path, search] of [
-      ["/weather/p_0_0/daily", "?from=link"],
-      ["/air/p_0_0", "?from=link&pollutant=pm25"],
-      ["/weather/custom-place/hourly", "?from=link"],
-    ]) {
-      expect(canonicalLinkForRoute(path, search, [home, sameIdAsSlug])).toBe(
+    // A new tab or a reload without router state: an unrelated favorite with a slug-like ID is not shown, and an
+    // unsaved coordinate ID shows nothing.
+    for (const [path, search, places] of [
+      ["/weather/p_0_0/daily", "?from=link", [sameIdAsSlug]],
+      ["/air/p_0_0", "?from=link&pollutant=pm25", [sameIdAsSlug]],
+      ["/weather/custom-place/hourly", "?from=link", [home, sameIdAsSlug]],
+    ] as const) {
+      expect(canonicalLinkForRoute(path, search, [...places])).toBe(
         "https://link.todayweather.ai/open",
       );
     }
+    // #3277 CODEX-3285-24: a stored place whose ID is exactly the p_ segment is that point, so a link arrival shows it.
+    expect(canonicalLinkForRoute("/weather/p_0_0/daily", "?from=link", [home, sameIdAsSlug])).toBe(
+      "https://link.todayweather.ai/loc?lat=0&lon=0&name=%EC%A0%81%EB%8F%84&view=daily",
+    );
+    expect(linkArrivalPlace([home], "p_0_0")).toBe(home);
+    expect(linkArrivalPlace([sameIdAsSlug], "custom-place")).toBeUndefined();
+    expect(linkArrivalPlace([home], "p_0_1")).toBeUndefined();
     expect(
       canonicalLinkForRoute("/weather/custom-place/hourly", "", [sameIdAsSlug], "catalog"),
     ).toBe("https://link.todayweather.ai/open");

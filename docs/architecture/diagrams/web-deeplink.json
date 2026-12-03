@@ -3,32 +3,254 @@
   "diagram_type": "sequence",
   "meta": {
     "title": "Web shared-location preview and save",
+    "subtitle": "A saved coordinate place opens at its coordinate-free s_<key> address, derived from a per-browser salt (#3277)",
     "locale": "en",
     "quality_profile": "showcase",
     "output": "docs/architecture/diagrams/web-deeplink.html",
+    "viewBox": [
+      1080,
+      690
+    ],
+    "column_fit": "spread",
+    "legend": {
+      "entries": {
+        "emphasis": {
+          "label": "main request"
+        },
+        "dashed": {
+          "label": "follow-up request"
+        },
+        "return": {
+          "label": "return"
+        },
+        "default": {
+          "label": "lookup"
+        }
+      }
+    },
     "repository": {
       "url": "https://github.com/WizardFactory/TodayWeather",
-      "revision": "dbd0023a32fce0e5381643466dd45bee209b3516"
+      "revision": "2e5136164c680fca578937b74b5aa5d152ffaa9e"
     }
   },
   "participants": [
-    {"id":"visitor","type":"external","label":"Visitor","sublabel":"Shared coordinate link","sources":[{"path":"specs/deeplink.md","line":141,"end_line":146,"label":"Coordinate link behavior"}]},
-    {"id":"pwa","type":"frontend","label":"Web app","sublabel":"Weather preview","sources":[{"path":"specs/deeplink.md","line":141,"end_line":153,"label":"Browser link contract"}]},
-    {"id":"saved","type":"database","label":"Browser storage","sublabel":"Saved places","sources":[{"path":"specs/deeplink.md","line":144,"end_line":146,"label":"Favorite matching and add"}]},
-    {"id":"weather","type":"backend","label":"Weather API","sublabel":"Coordinate forecast","sources":[{"path":"docs/architecture/web-client.md","line":25,"end_line":25,"label":"Direct public weather requests"}]}
+    {
+      "id": "visitor",
+      "type": "external",
+      "label": "Visitor",
+      "sublabel": "Shared coordinate link",
+      "sources": [
+        {
+          "path": "specs/deeplink.md",
+          "line": 158,
+          "end_line": 164,
+          "label": "Coordinate link behavior"
+        }
+      ]
+    },
+    {
+      "id": "pwa",
+      "type": "frontend",
+      "label": "Web app",
+      "sublabel": "Preview and landing",
+      "sources": [
+        {
+          "path": "web/src/App.tsx",
+          "line": 936,
+          "end_line": 982,
+          "label": "Coordinate landing and preview"
+        },
+        {
+          "path": "web/src/App.tsx",
+          "line": 510,
+          "end_line": 544,
+          "label": "Save and open the place"
+        },
+        {
+          "path": "web/src/navigation.tsx",
+          "line": 108,
+          "end_line": 123,
+          "label": "Document load with presentation hand-over"
+        }
+      ]
+    },
+    {
+      "id": "saved",
+      "type": "database",
+      "label": "Browser storage",
+      "sublabel": "Preferences and address salt",
+      "sources": [
+        {
+          "path": "web/src/state.ts",
+          "line": 714,
+          "end_line": 721,
+          "label": "Preferences write"
+        },
+        {
+          "path": "web/src/state.ts",
+          "line": 675,
+          "end_line": 709,
+          "label": "Salt, created once"
+        },
+        {
+          "path": "web/src/address-key.ts",
+          "line": 89,
+          "end_line": 99,
+          "label": "Key derived from the salt"
+        }
+      ]
+    },
+    {
+      "id": "weather",
+      "type": "backend",
+      "label": "Weather API",
+      "sublabel": "Coordinate forecast",
+      "sources": [
+        {
+          "path": "docs/architecture/web-client.md",
+          "line": 25,
+          "end_line": 25,
+          "label": "Direct public weather requests"
+        }
+      ]
+    }
+  ],
+  "segments": [
+    {
+      "from": 150,
+      "to": 345,
+      "label": "Preview"
+    },
+    {
+      "from": 360,
+      "to": 482,
+      "label": "Save"
+    },
+    {
+      "from": 496,
+      "to": 556,
+      "label": "Landing"
+    }
   ],
   "messages": [
-    {"id":"open","from":"visitor","to":"pwa","y":160,"label":"Open /loc with coordinates","variant":"emphasis"},
-    {"id":"match","from":"pwa","to":"saved","y":200,"label":"Check nearby saved places"},
-    {"id":"miss","from":"saved","to":"pwa","y":240,"label":"No saved match","variant":"return"},
-    {"id":"fetch","from":"pwa","to":"weather","y":290,"label":"Fetch coordinate weather","variant":"emphasis"},
-    {"id":"forecast","from":"weather","to":"pwa","y":330,"label":"Weather response","variant":"return"},
-    {"id":"preview","from":"pwa","to":"visitor","y":370,"label":"Show the weather preview","variant":"return"},
-    {"id":"add","from":"visitor","to":"pwa","y":425,"label":"Tap Add to favorites","variant":"emphasis"},
-    {"id":"save","from":"pwa","to":"saved","y":465,"label":"Save if capacity permits","variant":"emphasis"}
+    {
+      "id": "open",
+      "from": "visitor",
+      "to": "pwa",
+      "y": 160,
+      "label": "Open /loc with coordinates",
+      "variant": "emphasis"
+    },
+    {
+      "id": "match",
+      "from": "pwa",
+      "to": "saved",
+      "y": 194,
+      "label": "Check nearby saved places"
+    },
+    {
+      "id": "miss",
+      "from": "saved",
+      "to": "pwa",
+      "y": 228,
+      "label": "No saved match",
+      "variant": "return"
+    },
+    {
+      "id": "fetch",
+      "from": "pwa",
+      "to": "weather",
+      "y": 262,
+      "label": "Fetch coordinate weather",
+      "variant": "emphasis"
+    },
+    {
+      "id": "forecast",
+      "from": "weather",
+      "to": "pwa",
+      "y": 296,
+      "label": "Weather response",
+      "variant": "return"
+    },
+    {
+      "id": "preview",
+      "from": "pwa",
+      "to": "visitor",
+      "y": 330,
+      "label": "Show the weather preview",
+      "variant": "return"
+    },
+    {
+      "id": "add",
+      "from": "visitor",
+      "to": "pwa",
+      "y": 372,
+      "label": "Tap Add to favorites",
+      "variant": "emphasis"
+    },
+    {
+      "id": "write",
+      "from": "pwa",
+      "to": "saved",
+      "y": 404,
+      "label": "Write preferences",
+      "variant": "emphasis"
+    },
+    {
+      "id": "confirm",
+      "from": "saved",
+      "to": "pwa",
+      "y": 436,
+      "label": "Write completed",
+      "variant": "return"
+    },
+    {
+      "id": "derive",
+      "from": "pwa",
+      "to": "saved",
+      "y": 468,
+      "label": "Key = HMAC(salt, place ID)"
+    },
+    {
+      "id": "land",
+      "from": "pwa",
+      "to": "visitor",
+      "y": 510,
+      "label": "Replace document: /weather/s_<key>/{view}",
+      "variant": "emphasis"
+    },
+    {
+      "id": "render",
+      "from": "pwa",
+      "to": "weather",
+      "y": 542,
+      "label": "Fetch the saved place's weather",
+      "variant": "dashed"
+    }
   ],
   "cards": [
-    {"dot":"cyan","title":"Existing place","items":["A nearby saved place or catalog match opens in the requested weather view."]},
-    {"dot":"rose","title":"Invalid input","items":["Invalid coordinates open a recovery page with a link to Locations."]}
+    {
+      "dot": "cyan",
+      "title": "Existing place",
+      "items": [
+        "A nearby saved coordinate place opens at its s_<key> address by document replacement; a catalog match or another saved place keeps its ID.",
+        "The address alone decides which place opens."
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Not saved",
+      "items": [
+        "Full list or a preferences write that throws: the preview stays with the notice.",
+        "No salt (no Web Locks, unreadable or invalid salt): p_… addresses only."
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Invalid input",
+      "items": [
+        "Invalid coordinates open a recovery page with a link to Locations."
+      ]
+    }
   ]
 }

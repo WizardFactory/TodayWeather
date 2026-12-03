@@ -318,6 +318,8 @@ const ko = {
   "settings.data.clear": "이 브라우저의 오늘날씨 데이터 삭제",
   "settings.data.confirm":
     "이 브라우저에 저장된 관심지역, 설정, 저장된 날씨 자료를 모두 삭제합니다. 계속할까요?",
+  "settings.data.clearFailed":
+    "이 브라우저의 오늘날씨 데이터를 모두 삭제하지 못했습니다. 다른 오늘날씨 탭을 닫고 다시 시도해 주세요.",
   "settings.data.cleared": "이 브라우저의 오늘날씨 데이터를 삭제했습니다.",
   "settings.service.title": "서비스 안내",
   "settings.service.privacy": "개인정보·데이터 안내",
