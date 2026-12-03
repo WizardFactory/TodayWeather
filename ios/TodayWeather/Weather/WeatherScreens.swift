@@ -39,6 +39,7 @@ final class WeatherScreens {
     /// The window's size in points, for the chart and header sizes (`initSize`'s `bodyWidth` and `bodyHeight`; CODEX-IN08-2):
     /// the screen until the page reports its window, then the window as it is resized.
     @ObservationIgnored private(set) var screenSize: CGSize
+    @ObservationIgnored private var attachedWindows: [UUID: CGSize] = [:]
 
     init(session: WeatherSession, shell: ShellModel, screenSize: CGSize) {
         self.session = session
@@ -216,7 +217,7 @@ final class WeatherScreens {
     }
 
     /// `applyEvent`: the selected place again, with the units and theme as they are now.
-    private func applySelected() {
+    fileprivate func applySelected() {
         guard var visit = scope, let state = session.state else { return }
         visit.fahrenheit = state.units.temperatureUnit == "F"
         visit.photoTheme = state.settings.theme == "photo"
@@ -239,6 +240,18 @@ final class WeatherScreens {
         } else if scope != nil {
             openVisit(tab)
         }
+    }
+
+    func windowChanged(_ size: CGSize, for id: UUID) {
+        guard size.width > 0, size.height > 0 else { return }
+        attachedWindows[id] = size
+        if attachedWindows.count <= 1 {
+            windowChanged(size)
+        }
+    }
+
+    func windowClosed(_ id: UUID) {
+        attachedWindows.removeValue(forKey: id)
     }
 
     /// `loadWeatherPhotosEvent`: in the photo theme the page takes the selected place's new photo, without an apply (the
@@ -296,9 +309,58 @@ final class WeatherScreens {
         return content
     }
 
+    /// Window-scoped page model so simultaneous windows keep independent chart widths, headers and detail wrapping.
+    func pageContent(for tab: ShellTab, size: CGSize?, windowResize: Int = 0) -> WeatherPageContent? {
+        guard let scope, tab == visitTab, let state = session.state else { return nil }
+        let units = Self.units(state.units)
+        if let size,
+           abs(size.width - Double(scope.metrics.bodyWidth)) >= 0.5 || abs(size.height - Double(scope.metrics.bodyHeight)) >= 0.5 {
+            var sized = ForecastScope(
+                type: tab == .forecast ? .short : .mid,
+                metrics: ChartMetrics(bodyWidth: size.width, bodyHeight: size.height),
+                fahrenheit: state.units.temperatureUnit == "F",
+                photoTheme: state.settings.theme == "photo",
+                yesterday: YesterdayText(same: texts["LOC_SAME_AS_YESTERDAY"], than: texts["LOC_THAN_YESTERDAY"]),
+                expandShortChart: scope.expand
+            )
+            let enabled = scope.cityCount ?? PlaceIndex.enabledCount(state.places.map(\.disable))
+            let pushed = scope.hasPush ?? hasPush(state)
+            _ = sized.open(selectedRecord(), enabledCount: enabled, hasPush: pushed)
+            let photo = (scope.photo ?? sized.photo)?.stringValue.flatMap { URL(string: $0) }
+            var content = WeatherPageContent(scope: sized, units: units, texts: texts, photo: photo)
+            content.scrolls = scope.scrolls
+            content.visit = visits
+            content.windowResize = windowResize
+            return content
+        }
+        let photo = scope.photo?.stringValue.flatMap { URL(string: $0) }
+        var content = WeatherPageContent(scope: scope, units: units, texts: texts, photo: photo)
+        content.visit = visits
+        content.windowResize = windowResize
+        return content
+    }
+
     /// The air page model of the shown visit.
     var airContent: AirPageContent? {
         airScope.map { AirPageContent(scope: $0, texts: texts) }
+    }
+
+    /// Window-scoped air page model so simultaneous windows keep independent header and detail wrapping widths.
+    func airContent(size: CGSize?) -> AirPageContent? {
+        guard let airScope, visitTab == .air, let state = session.state else { return nil }
+        if let size,
+           abs(size.width - Double(airScope.metrics.bodyWidth)) >= 0.5 || abs(size.height - Double(airScope.metrics.bodyHeight)) >= 0.5 {
+            var sized = AirScope(metrics: ChartMetrics(bodyWidth: size.width, bodyHeight: size.height),
+                                 airUnit: airScope.airUnit, zone: airScope.zone)
+            let enabled = airScope.cityCount ?? PlaceIndex.enabledCount(state.places.map(\.disable))
+            let pushed = airScope.hasPush ?? hasPush(state)
+            _ = sized.open(selectedRecord(), code: airScope.aqiCode, enabledCount: enabled, hasPush: pushed)
+            if airScope.stnIndex > 0 { sized.setStation(airScope.stnIndex) }
+            var content = AirPageContent(scope: sized, texts: texts)
+            content.scrolls = airScope.scrolls
+            return content
+        }
+        return airContent
     }
 
     /// What the shell shows on a weather or the air tab: the place's title with the location glyph or the spinner, the
@@ -322,17 +384,7 @@ final class WeatherScreens {
             titleAccessory: titleAccessory(tab, colors: colors),
             titleClearance: Self.titleClearance,
             actions: barActions(content.page.hasPush, state: state, colors: colors),
-            page: AnyView(WeatherPageView(content: content, theme: theme, actions: actions,
-                                          trackingNotice: trackingNotice(colors: WeatherColors.of(theme, daily: tab == .dailyforecast)))
-                .task(id: scope?.summaryExpiresAt) { [weak self] in
-                    guard let expiry = self?.scope?.summaryExpiresAt else { return }
-                    do {
-                        try await Task.sleep(for: .seconds(max(0, expiry.timeIntervalSinceNow)))
-                    } catch { return }
-                    self?.applySelected()
-                }
-                .background(ContentSizeReader { [weak self] size in self?.windowChanged(size) })
-                .accessibilityIdentifier("forecast-page-\(tab.rawValue)")))
+            page: AnyView(WeatherTabHostView(screens: self, tab: tab, actions: actions)))
     }
 
     /// S05 in the shell: the title, the location glyph (inert on S05: `switchToLocationSettings` is ForecastCtrl's, A10)
@@ -355,13 +407,10 @@ final class WeatherScreens {
             titleAccessory: titleAccessory(.air, colors: colors),
             titleClearance: Self.titleClearance,
             actions: barActions(content.page.hasPush, state: state, colors: colors),
-            page: AnyView(AirPageView(content: content, theme: theme, actions: actions,
-                                      trackingNotice: trackingNotice(colors: AirColors.of(theme).page))
-                .background(ContentSizeReader { [weak self] size in self?.windowChanged(size) })
-                .accessibilityIdentifier("air-page")))
+            page: AnyView(AirTabHostView(screens: self, actions: actions)))
     }
 
-    private func trackingNotice(colors: WeatherColors) -> TrackingNotice? {
+    fileprivate func trackingNotice(colors: WeatherColors) -> TrackingNotice? {
         guard shell.trackingStatus == .denied else { return nil }
         return TrackingNotice(catalog: catalog, colors: colors) { [weak shell] in shell?.chooseMenuRow(.trackingPermission) }
     }
@@ -492,5 +541,68 @@ final class WeatherScreens {
     static var locationEnabled: Bool {
         let status = CLLocationManager().authorizationStatus
         return status == .authorizedWhenInUse || status == .authorizedAlways
+    }
+}
+
+private struct WeatherTabHostView: View {
+    let screens: WeatherScreens
+    let tab: ShellTab
+    let actions: WeatherPageActions
+    @State private var windowID = UUID()
+    @State private var contentSize: CGSize?
+    @State private var localResize = 0
+
+    var body: some View {
+        let screens = self.screens
+        let theme = Theme.of(screens.session.state?.settings.theme ?? "light")
+        Group {
+            if let content = screens.pageContent(for: tab, size: contentSize, windowResize: localResize) {
+                WeatherPageView(content: content, theme: theme, actions: actions,
+                                trackingNotice: screens.trackingNotice(colors: WeatherColors.of(theme, daily: tab == .dailyforecast)))
+                    .task(id: screens.scope?.summaryExpiresAt) { [weak screens] in
+                        guard let expiry = screens?.scope?.summaryExpiresAt else { return }
+                        do {
+                            try await Task.sleep(for: .seconds(max(0, expiry.timeIntervalSinceNow)))
+                        } catch { return }
+                        screens?.applySelected()
+                    }
+                    .background(ContentSizeReader { size in
+                        guard size != contentSize else { return }
+                        let previous = contentSize ?? screens.screenSize
+                        contentSize = size
+                        if abs(size.width - previous.width) >= 0.5 || abs(size.height - previous.height) >= 0.5 {
+                            localResize += 1
+                        }
+                        screens.windowChanged(size, for: windowID)
+                    })
+                    .accessibilityIdentifier("forecast-page-\(tab.rawValue)")
+            }
+        }
+        .onDisappear { screens.windowClosed(windowID) }
+    }
+}
+
+private struct AirTabHostView: View {
+    let screens: WeatherScreens
+    let actions: AirPageActions
+    @State private var windowID = UUID()
+    @State private var contentSize: CGSize?
+
+    var body: some View {
+        let screens = self.screens
+        let theme = Theme.of(screens.session.state?.settings.theme ?? "light")
+        Group {
+            if let content = screens.airContent(size: contentSize) {
+                AirPageView(content: content, theme: theme, actions: actions,
+                            trackingNotice: screens.trackingNotice(colors: AirColors.of(theme).page))
+                    .background(ContentSizeReader { size in
+                        guard size != contentSize else { return }
+                        contentSize = size
+                        screens.windowChanged(size, for: windowID)
+                    })
+                    .accessibilityIdentifier("air-page")
+            }
+        }
+        .onDisappear { screens.windowClosed(windowID) }
     }
 }

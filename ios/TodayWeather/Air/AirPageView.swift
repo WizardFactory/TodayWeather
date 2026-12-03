@@ -128,6 +128,7 @@ struct AirBlockView: View {
         case .gauge:
             AirGaugeView(gauge: page.gauge, colors: colors, s: s)
                 .padding(.horizontal, 4)
+                .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("air-gauge")
                 .padding(.leading, insets.leading)
                 .padding(.trailing, insets.trailing)
@@ -201,20 +202,14 @@ private struct AirHeader: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(.top, WeatherMetrics.headerPadding(insets: insets))
             .padding(.bottom, 5)
+            .headerSwipe(width: width, previous: actions.previous, next: actions.next)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("air-header")
             .padding(.leading, insets.leading)
             .padding(.trailing, insets.trailing)
         }
         .frame(height: height)
         .background(colors.page.header.color)
-        .contentShape(Rectangle())
-        .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { value in
-            // Ionic's swipe: a horizontal fling; left shows the next place.
-            let dx = value.predictedEndTranslation.width
-            guard abs(value.translation.width) > abs(value.translation.height) else { return }
-            if dx < -60 { actions.next() } else if dx > 60 { actions.previous() }
-        })
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("air-header")
     }
 
     /// `min-height: headerHeight`, or the content with its padding when taller (larger text).

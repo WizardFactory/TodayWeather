@@ -52,8 +52,7 @@ struct ShellInsets: Equatable {
 
     /// From the window's safe area and its own scene's status bar height (0 while it is hidden, as in landscape on an iPhone).
     @MainActor static func live(_ safe: EdgeInsets, scene: UIWindowScene? = nil) -> ShellInsets {
-        let target = scene ?? UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-        return from(safe, statusBarHeight: target?.statusBarManager?.statusBarFrame.height)
+        from(safe, statusBarHeight: scene?.statusBarManager?.statusBarFrame.height)
     }
 }
 
@@ -64,6 +63,7 @@ struct WindowSceneReader: UIViewRepresentable {
     final class Probe: UIView {
         var onScene: @MainActor (UIWindowScene?) -> Void = { _ in }
         private weak var last: UIWindowScene?
+        private var hasReported = false
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
@@ -76,7 +76,9 @@ struct WindowSceneReader: UIViewRepresentable {
         }
 
         private func report() {
-            guard let scene = window?.windowScene, scene !== last else { return }
+            let scene = window?.windowScene
+            guard !hasReported || scene !== last else { return }
+            hasReported = true
             last = scene
             let onScene = self.onScene
             Task { @MainActor in onScene(scene) }

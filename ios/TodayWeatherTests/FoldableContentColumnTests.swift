@@ -184,10 +184,23 @@ struct FoldableContentColumnTests {
         let requestsBefore = f.server.requests.count
         #expect(abs(weather.screenSize.width - 386) <= 0.5, "initial width \(weather.screenSize.width)")
 
+        let initialScroll = try #require(Self.chartScroll(in: hosted.host.view))
+        try await Task.sleep(for: .milliseconds(300))
+        let end = initialScroll.contentSize.width - initialScroll.bounds.width
+        initialScroll.setContentOffset(CGPoint(x: end, y: 0), animated: false)
+        try await Task.sleep(for: .milliseconds(200))
+
         holder.insets = ShellInsets(statusBar: 0, top: 0, bottom: 21, leading: 20, trailing: 40)
         try #require(await HostedShellTests.AirLiveTests.wait(5) { abs(weather.screenSize.width - 406) <= 0.5 },
                      "updated width \(weather.screenSize.width)")
         #expect(f.server.requests.count == requestsBefore, "side-inset resize must not reload network weather")
+        let opening = try #require(weather.pageContent?.hourly?.openingOffset)
+        let reset = await HostedShellTests.AirLiveTests.wait(5) {
+            guard let s = Self.chartScroll(in: hosted.host.view) else { return false }
+            let target = min(OpeningScrollView<EmptyView>.scrollPosition(opening), max(0, s.contentSize.width - s.bounds.width))
+            return abs(s.contentOffset.x - target) <= 0.5
+        }
+        #expect(reset, "chart returns to today's opening offset after side-inset resize")
     }
 
     @Test(arguments: [InsetCase.duoClosed, .duoOpen])
@@ -286,7 +299,7 @@ struct FoldableContentColumnTests {
         let fallback = ShellInsets.from(EdgeInsets(top: 47, leading: 0, bottom: 34, trailing: 0), statusBarHeight: nil)
         #expect(fallback == ShellInsets(statusBar: 47, top: 0, bottom: 34, leading: 0, trailing: 0))
 
-        // Live scene path vs nil fallback on a hosted window.
+        // Nil scene falls back strictly to `safe.top` (never reads another window scene's status bar).
         let hosted = try HostedView(Color.clear, size: InsetCase.duoClosed.size)
         defer { hosted.close() }
         try await hosted.settle()
@@ -295,7 +308,280 @@ struct FoldableContentColumnTests {
         let fromExplicit = ShellInsets.live(safe, scene: scene)
         let expected = ShellInsets.from(safe, statusBarHeight: scene.statusBarManager?.statusBarFrame.height)
         #expect(fromExplicit == expected)
-        #expect(ShellInsets.live(safe, scene: nil).trailing == 80)
+        #expect(ShellInsets.live(safe, scene: nil) == ShellInsets(statusBar: 59, top: 0, bottom: 21, leading: 0, trailing: 80))
+
+        // WindowSceneReader lifecycle: attach -> scene, detach -> nil, reattach -> scene.
+        var seen: [UIWindowScene?] = []
+        let probeHost = try HostedView(WindowSceneReader { seen.append($0) }, size: InsetCase.duoClosed.size)
+        defer { probeHost.close() }
+        #expect(await HostedShellTests.AirLiveTests.wait(5) { (seen.last ?? nil) != nil }, "attach reports scene")
+        let expectedScene = try #require(probeHost.window.windowScene)
+        let savedRoot = probeHost.window.rootViewController
+        probeHost.window.rootViewController = nil
+        probeHost.window.isHidden = true
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(await HostedShellTests.AirLiveTests.wait(5) { seen.count >= 2 && (seen.last ?? scene) == nil },
+                "detach reports nil")
+        probeHost.window.rootViewController = savedRoot
+        probeHost.window.isHidden = false
+        try await probeHost.settle()
+        #expect(await HostedShellTests.AirLiveTests.wait(5) { (seen.last ?? nil) === expectedScene },
+                "reattach reports scene")
+    }
+
+    @Test(arguments: [InsetCase.duoClosed, .duoOpen])
+    func alarmsPopupsCenterInContentColumn(_ testCase: InsetCase) async throws {
+        for category in [ContentSizeCategory.large, .accessibilityExtraExtraExtraLarge] {
+            let f = try PlacesFixture(places: [.currentPositionPlaceholder, PlacesFixture.seoul])
+            let alarms = AlarmsScreens(
+                shell: f.shell,
+                makePage: {
+                    AlarmPage(holder: f.holder, notifications: TestNotifications(available: false, permission: true),
+                              post: { _ in }, openSettings: {}, zone: { TimeZone(identifier: "Asia/Seoul")! })
+                },
+                postList: {}
+            )
+            alarms.zone = { TimeZone(identifier: "Asia/Seoul")! }
+            let hosted = try HostedView(
+                AlarmsPageView(screens: alarms, insets: testCase.insets)
+                    .environment(\.locale, Locale(identifier: "ko_KR"))
+                    .environment(\.sizeCategory, category)
+                    .ignoresSafeArea(),
+                size: testCase.size
+            )
+            defer { hosted.close() }
+
+            alarms.open(fav: 1)
+            let page = try #require(alarms.page)
+            page.openPicker(0)
+            try await hosted.settle()
+            let picker = try #require(hosted.element("picker")?.accessibilityFrame, "\(testCase.name) \(category): picker")
+            #expect(abs(picker.midX - testCase.contentMidX) <= 2,
+                    "\(testCase.name) \(category) picker midX \(picker.midX) != \(testCase.contentMidX)")
+            #expect(picker.minX >= testCase.contentMinX - 1 && picker.maxX <= testCase.contentMaxX + 1,
+                    "\(testCase.name) \(category) picker \(picker) outside column")
+
+            page.answerPicker(nil)
+            page.setAlert(true)
+            page.cancel()
+            try await hosted.settle()
+            let confirm = try #require(hosted.element("popup")?.accessibilityFrame, "\(testCase.name) \(category): save popup")
+            #expect(abs(confirm.midX - testCase.contentMidX) <= 2,
+                    "\(testCase.name) \(category) confirm midX \(confirm.midX) != \(testCase.contentMidX)")
+            #expect(confirm.minX >= testCase.contentMinX - 1 && confirm.maxX <= testCase.contentMaxX + 1,
+                    "\(testCase.name) \(category) confirm \(confirm) outside column")
+        }
+    }
+
+    @Test func simultaneousWindowsKeepIndependentWidthsAndScrollOffsets() async throws {
+        let f = try PlacesFixture(places: [.currentPositionPlaceholder, PlacesFixture.seoul, PlacesFixture.busan])
+        let weather = f.weather
+        let holderA = DynamicHost(model: f.shell, content: { weather.content($0) }, insets: InsetCase.duoClosed.insets)
+        let holderB = DynamicHost(model: f.shell, content: { weather.content($0) }, insets: InsetCase.duoOpen.insets)
+        let hostedA = try HostedView(DynamicHostView(state: holderA), size: InsetCase.duoClosed.size)
+        defer { hostedA.close() }
+        let hostedB = try HostedView(DynamicHostView(state: holderB), size: InsetCase.duoOpen.size)
+        defer { hostedB.close() }
+
+        weather.handle(.launch)
+        try #require(await HostedShellTests.AirLiveTests.wait(10) { weather.scope?.currentWeather != nil },
+                     "two-window initial weather")
+        #expect(await HostedShellTests.AirLiveTests.wait(5) {
+            guard let a = Self.chartScroll(in: hostedA.host.view), let b = Self.chartScroll(in: hostedB.host.view) else {
+                return false
+            }
+            return abs(a.bounds.width - 386) <= 1 && abs(b.bounds.width - 871) <= 1
+        }, "both windows size their charts independently")
+
+        let place = try #require(weather.scope?.chartPlace)
+        let units = WeatherScreens.units(try #require(f.holder.state?.units))
+        let h386 = try #require(HourlyChart.build(place: place, metrics: ChartMetrics(bodyWidth: 386, bodyHeight: 678),
+                                                  texts: weather.texts, precipUnit: units.precipitation ?? "",
+                                                  windUnit: units.windSpeed ?? ""))
+        let h871 = try #require(HourlyChart.build(place: place, metrics: ChartMetrics(bodyWidth: 871, bodyHeight: 669),
+                                                  texts: weather.texts, precipUnit: units.precipitation ?? "",
+                                                  windUnit: units.windSpeed ?? ""))
+        let scrollA = try #require(Self.chartScroll(in: hostedA.host.view))
+        let scrollB = try #require(Self.chartScroll(in: hostedB.host.view))
+        #expect(abs(scrollA.contentSize.width - h386.width) <= 2, "window A chart width \(scrollA.contentSize.width) != \(h386.width)")
+        #expect(abs(scrollB.contentSize.width - h871.width) <= 2, "window B chart width \(scrollB.contentSize.width) != \(h871.width)")
+
+        // Scroll Window A away from today, then resize Window B: Window A must keep its width and scroll position.
+        try await Task.sleep(for: .milliseconds(300))
+        let endA = scrollA.contentSize.width - scrollA.bounds.width
+        scrollA.setContentOffset(CGPoint(x: endA, y: 0), animated: false)
+        try await Task.sleep(for: .milliseconds(200))
+        let requestsBefore = f.server.requests.count
+
+        holderB.insets = ShellInsets(statusBar: 0, top: 0, bottom: 21, leading: 60, trailing: 80)
+        let h811 = try #require(HourlyChart.build(place: place, metrics: ChartMetrics(bodyWidth: 811, bodyHeight: 669),
+                                                  texts: weather.texts, precipUnit: units.precipitation ?? "",
+                                                  windUnit: units.windSpeed ?? ""))
+        #expect(await HostedShellTests.AirLiveTests.wait(5) {
+            guard let a = Self.chartScroll(in: hostedA.host.view), let b = Self.chartScroll(in: hostedB.host.view) else {
+                return false
+            }
+            return abs(b.bounds.width - 811) <= 1 && abs(b.contentSize.width - h811.width) <= 2 && abs(a.bounds.width - 386) <= 1
+        }, "resizing Window B updates only Window B")
+        #expect(abs(scrollA.contentOffset.x - endA) <= 1, "Window A keeps scroll \(scrollA.contentOffset.x) vs \(endA)")
+        #expect(f.server.requests.count == requestsBefore, "no network reload on multi-window resize")
+
+        // Switch both windows to Air (S05): Window A stays inside [0, 386] while Window B spans [60, 871].
+        f.shell.select(.air)
+        try #require(await HostedShellTests.AirLiveTests.wait(10) {
+            weather.airScope != nil && hostedA.element("air-header") != nil && hostedB.element("air-header") != nil
+        })
+        try await hostedA.settle()
+        try await hostedB.settle()
+        try Self.assertInsideColumn(hostedA, ids: ["air-header", "air-gauge", "air-previous", "air-next"],
+                                    in: .duoClosed, context: "Two-window A S05")
+        let airGaugeB = try #require(hostedB.element("air-gauge")?.accessibilityFrame)
+        #expect(airGaugeB.width > 500, "Window B air gauge expands beyond Window A (\(airGaugeB.width))")
+    }
+
+    @Test func headerSwipeIgnoresSystemInsets() {
+        #expect(HeaderSwipe.action(startX: 200, width: 386, translation: CGSize(width: -90, height: 5), predictedWidth: -120) == .next)
+        #expect(HeaderSwipe.action(startX: 20, width: 386, translation: CGSize(width: 90, height: 5), predictedWidth: 120) == .previous)
+        #expect(HeaderSwipe.action(startX: 400, width: 386, translation: CGSize(width: -90, height: 5), predictedWidth: -120) == nil)
+        #expect(HeaderSwipe.action(startX: -4, width: 386, translation: CGSize(width: -90, height: 5), predictedWidth: -120) == nil)
+        #expect(HeaderSwipe.action(startX: 200, width: 386, translation: CGSize(width: 10, height: 90), predictedWidth: -120) == nil)
+    }
+
+    @Test(arguments: [InsetCase.duoClosed, .duoOpen])
+    func maxDynamicTypeWithPollenFitsInsideContentColumn(_ testCase: InsetCase) async throws {
+        var seoul = try JSONSerialization.jsonObject(with: References.data("places-kma-seoul.input.json")) as? [String: Any] ?? [:]
+        var midData = seoul["midData"] as? [String: Any] ?? [:]
+        var dailyData = midData["dailyData"] as? [[String: Any]] ?? []
+        if let idx = dailyData.firstIndex(where: { ($0["fromToday"] as? Int) == 0 }) {
+            dailyData[idx]["pollenGrade"] = 2
+            dailyData[idx]["pollenStr"] = "매우높음"
+            dailyData[idx]["flowerPineGrade"] = 2
+            dailyData[idx]["flowerPineStr"] = "높음"
+        }
+        midData["dailyData"] = dailyData
+        seoul["midData"] = midData
+        let seoulData = try JSONSerialization.data(withJSONObject: seoul)
+        let geocodeData = try References.data("places-geocode-seoul.input.json")
+
+        let holder = AppStateHolder(store: MemoryStore())
+        holder.load(AppState(places: [.currentPositionPlaceholder, PlacesFixture.seoul, PlacesFixture.busan], placeIndex: 1,
+                             units: .defaults(region: "KR"),
+                             settings: Settings(startupPage: "0", refreshInterval: "0", theme: "light"),
+                             push: PushState(type: "ios", fcmToken: "token-a", records: []),
+                             cordovaExtras: JSONObject([("startVersion", 1)])))
+        let shell = ShellModel(holder: holder, locale: ShellLocale(preferredLanguages: ["ko-KR"]), version: "test")
+        shell.trackingStatus = .denied
+        let server = WeatherTabTests.Server { url in
+            if url.path.hasPrefix("/geocode/v000903/coord/") { return .answer(0, geocodeData) }
+            return .answer(0, seoulData)
+        }
+        let repo = WeatherRepository(baseURL: "https://server.test.invalid", cacheDirectory: nil, http: server)
+        let unsaved = UnsavedPlaces(holder: holder)
+        let session = WeatherSession(repository: repo, holder: unsaved, acceptLanguage: { "ko-KR" },
+                                     photos: { nil }, loadPhotos: {}, telemetry: { _, _ in },
+                                     location: TestLocation(system: .authorizedWhenInUse))
+        let weather = WeatherScreens(session: session, shell: shell, screenSize: CGSize(width: 393, height: 852))
+        let host = GeometryReader { _ in
+            ShellFrame(model: shell, insets: testCase.insets, content: { weather.content($0) })
+                .frame(width: testCase.size.width, height: testCase.size.height)
+                .environment(\.locale, Locale(identifier: "ko_KR"))
+                .environment(\.sizeCategory, .accessibilityExtraExtraExtraLarge)
+        }
+        .ignoresSafeArea()
+        let hosted = try HostedView(host, size: testCase.size, dynamicType: .accessibility5)
+        defer { hosted.close() }
+
+        weather.handle(.launch)
+        try #require(await HostedShellTests.AirLiveTests.wait(10) { weather.scope?.currentWeather != nil })
+
+        func checkAllVisibleLeaves(_ context: String) {
+            // Assert horizontal scroll viewports stay inside the content column, and inspect leaf non-scroll elements.
+            var horizontalScrollBounds: [CGRect] = []
+            func collectScrolls(_ view: UIView) {
+                if let s = view as? UIScrollView, s.contentSize.width > s.bounds.width + 1 {
+                    let frame = s.convert(s.bounds, to: hosted.window)
+                    #expect(frame.minX >= testCase.contentMinX - 1,
+                            "\(context) horizontal scroll minX \(frame.minX) < \(testCase.contentMinX)")
+                    #expect(frame.maxX <= testCase.contentMaxX + 1,
+                            "\(context) horizontal scroll maxX \(frame.maxX) > \(testCase.contentMaxX)")
+                    horizontalScrollBounds.append(frame.insetBy(dx: -1, dy: -1))
+                    return
+                }
+                for sub in view.subviews { collectScrolls(sub) }
+            }
+            collectScrolls(hosted.host.view)
+
+            let ignoredContainers: Set<String> = [
+                "shell-page-forecast", "shell-page-dailyforecast", "shell-page-air",
+                "forecast-page-forecast", "forecast-page-dailyforecast", "air-page",
+                "shell-bottom-menu", "forecast-chart", "air-chart"
+            ]
+            var checked = 0
+            for el in hosted.elements() {
+                let id = HostedView.identifier(el)
+                if let id, ignoredContainers.contains(id) { continue }
+                if id == nil, !el.isAccessibilityElement { continue }
+                let label = el.accessibilityLabel ?? ""
+                if label.contains("스크롤 막대") || label.contains("새로 고침") { continue }
+                let frame = el.accessibilityFrame
+                guard !frame.isEmpty, frame.width > 0, frame.height > 0 else { continue }
+                // Closed SideMenu sits offscreen at -width with accessibilityHidden(true).
+                if frame.minX <= -100 { continue }
+                // Exclude items laid out horizontally inside a verified clipped horizontal UIScrollView viewport.
+                if let prefix = id, prefix.hasPrefix("air-code-") || prefix.hasPrefix("air-station-") { continue }
+                if horizontalScrollBounds.contains(where: { $0.minY <= frame.midY && frame.midY <= $0.maxY && frame.width < testCase.size.width }) {
+                    continue
+                }
+                checked += 1
+                let name = id ?? (label.isEmpty ? String(describing: type(of: el)) : label)
+                #expect(frame.minX >= testCase.contentMinX - 1,
+                        "\(context) \(name) minX \(frame.minX) < \(testCase.contentMinX)")
+                #expect(frame.maxX <= testCase.contentMaxX + 1,
+                        "\(context) \(name) maxX \(frame.maxX) > \(testCase.contentMaxX)")
+            }
+            #expect(checked > 0, "\(context): checked elements")
+        }
+
+        // S03 Hourly at max Dynamic Type, top and bottom (with forecast-pollen).
+        try await hosted.settle()
+        checkAllVisibleLeaves("\(testCase.name) xxxL S03 top")
+        _ = BottomAreaFitTests.scrollToEnd(hosted, page: hosted.window.bounds)
+        try await hosted.settle()
+        try Self.assertInsideColumn(hosted, ids: ["forecast-pollen", "tracking-open-settings"],
+                                    in: testCase, context: "\(testCase.name) xxxL S03 pollen")
+        checkAllVisibleLeaves("\(testCase.name) xxxL S03 end")
+
+        // S04 Daily at max Dynamic Type.
+        try hosted.tap("shell-tab-dailyforecast")
+        try #require(await HostedShellTests.AirLiveTests.wait(10) {
+            shell.selected == .dailyforecast && weather.scope?.type == .mid && hosted.element("forecast-header") != nil
+        })
+        try await hosted.settle()
+        checkAllVisibleLeaves("\(testCase.name) xxxL S04 top")
+        _ = BottomAreaFitTests.scrollToEnd(hosted, page: hosted.window.bounds)
+        try await hosted.settle()
+        checkAllVisibleLeaves("\(testCase.name) xxxL S04 end")
+
+        // S05 Air at max Dynamic Type.
+        try hosted.tap("shell-tab-air")
+        try #require(await HostedShellTests.AirLiveTests.wait(10) {
+            shell.selected == .air && weather.airScope != nil && hosted.element("air-header") != nil
+        })
+        try await hosted.settle()
+        checkAllVisibleLeaves("\(testCase.name) xxxL S05 top")
+        _ = BottomAreaFitTests.scrollToEnd(hosted, page: hosted.window.bounds)
+        try await hosted.settle()
+        try Self.assertInsideColumn(hosted, ids: ["air-info", "tracking-open-settings"],
+                                    in: testCase, context: "\(testCase.name) xxxL S05 end")
+        checkAllVisibleLeaves("\(testCase.name) xxxL S05 end")
+    }
+
+    private static func chartScroll(in view: UIView) -> UIScrollView? {
+        if let s = view as? UIScrollView, s.contentSize.width > s.bounds.width + 1 { return s }
+        for sub in view.subviews {
+            if let s = chartScroll(in: sub) { return s }
+        }
+        return nil
     }
 
     @MainActor @Observable fileprivate final class DynamicHost {
