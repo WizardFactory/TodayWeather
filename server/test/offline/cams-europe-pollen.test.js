@@ -300,3 +300,261 @@ test('real @openmeteo/file-reader decodes CAMS OM v3 buffer over HTTP Range requ
         await new Promise(resolve => server.close(resolve));
     }
 });
+
+test('REV-1: partial missing hours suppress species concentration and omit all-incomplete days', () => {
+    const startUtc = Date.parse('2026-06-15T22:00:00Z') / 1000;
+    const timestamps = Array.from({length: 26}, (_, i) => startUtc + i * 3600);
+    const partialWithZero = Array(26).fill(NaN);
+    partialWithZero[5] = 0; // Single valid hour amidst 23 NaNs must NOT count as full day
+    const completeDay = Array(26).fill(1.3);
+
+    const partialOnly = createCams.aggregateLocalDays(
+        timestamps,
+        {GRASS: partialWithZero},
+        'Europe/Paris',
+        new Date('2026-06-15T23:30:00Z')
+    );
+    assert.equal(partialOnly.length, 0);
+
+    const mixedDay = createCams.aggregateLocalDays(
+        timestamps,
+        {GRASS: partialWithZero, BIRCH: completeDay},
+        'Europe/Paris',
+        new Date('2026-06-15T23:30:00Z')
+    );
+    assert.equal(mixedDay.length, 1);
+    assert.deepEqual(mixedDay[0].plants.find(p => p.code === 'GRASS'), {code: 'GRASS'});
+    assert.deepEqual(mixedDay[0].plants.find(p => p.code === 'BIRCH'), {code: 'BIRCH', concentration: 1.3});
+});
+
+test('REV-2: retired OM readers wait for all pending species reads before disposal', async () => {
+    const startSec = createCams.CHUNK_SECONDS * 2592 + 3 * 3600;
+    const validTimes = Array.from({length: 48}, (_, i) => new Date((startSec + i * 3600) * 1000).toISOString());
+    let metaCall = 0;
+    let disposedCount = 0;
+    const releasePending = [];
+
+    const cams = createCams({
+        metaTtlMs: 1,
+        fetchMeta: async () => {
+            metaCall++;
+            return {
+                completed: true,
+                reference_time: validTimes[0],
+                last_modified_time: `2026-12-01T0${metaCall}:00:00Z`,
+                valid_times: validTimes
+            };
+        },
+        openReader: async (variable) => {
+            if (metaCall === 1) {
+                return {
+                    readCellSeries: (y, x, s, e) => {
+                        if (variable === 'alder_pollen') {
+                            return Promise.reject(new Error('immediate read failure'));
+                        }
+                        return new Promise(resolve => releasePending.push(() => resolve(new Float32Array(e - s).fill(0))));
+                    },
+                    dispose() { disposedCount++; }
+                };
+            }
+            return {
+                readCellSeries: async (y, x, s, e) => new Float32Array(e - s).fill(1.0),
+                dispose() {}
+            };
+        }
+    });
+
+    const p1 = new Promise(resolve =>
+        cams.fetch({lat: 51.5072, lon: -0.1276}, 'GB', new Date((startSec + 6 * 3600) * 1000), resolve)
+    );
+    // Let run-1 initiate all 6 species reads and fail alder_pollen immediately.
+    await new Promise(resolve => setTimeout(resolve, 25));
+    assert.equal(disposedCount, 0);
+
+    // Trigger run-2 while run-1's sibling 5 species reads are still pending.
+    const p2 = new Promise(resolve =>
+        cams.fetch({lat: 48.8566, lon: 2.3522}, 'FR', new Date((startSec + 6 * 3600 + 100) * 1000), resolve)
+    );
+    const r2 = await p2;
+    assert.equal(r2.outcome, 'ok');
+    assert.equal(disposedCount, 0, 'run-1 readers must not dispose while sibling species are pending');
+
+    while (releasePending.length) releasePending.shift()();
+    const r1 = await p1;
+    assert.equal(r1.outcome, 'failed');
+    await new Promise(resolve => setTimeout(resolve, 10));
+    assert.ok(disposedCount >= 6, 'all opened run-1 readers dispose once every read settles');
+    cams.dispose();
+});
+
+test('REV-3: slow CAMS falls back to Google cleanly before overall route deadline', async () => {
+    const reserveCalls = [];
+    let callbackCount = 0;
+    const camsSlow = {
+        supports: c => c === 'FR',
+        inBounds: () => true,
+        fetch(loc, country, now, cb) {
+            setTimeout(() => cb({
+                outcome: 'ok',
+                source: 'cams_europe',
+                attribution: createCams.ATTRIBUTION,
+                region: country,
+                timeZone: 'Europe/Paris',
+                unit: 'grains/m3',
+                aggregation: 'daily-max',
+                referenceTime: '2026-06-15T00:00:00.000Z',
+                days: [{dateLocal: '2026-06-15', hours: 24, plants: [{code: 'GRASS', concentration: 2.0}], types: []}]
+            }), 160);
+        }
+    };
+    const hybrid = createCoordinateForecast({
+        camsEurope: camsSlow,
+        keyString: {google_key: 'SYNTHETIC_KEY_VALUE'},
+        reserve(at, cb) { reserveCalls.push(at); cb(true); },
+        deadlineMs: 350,
+        camsDeadlineMs: 35,
+        timeoutMs: 100,
+        axios: {
+            get() {
+                return Promise.resolve({status: 200, data: {
+                    regionCode: 'FR',
+                    dailyInfo: [{date: {year: 2026, month: 6, day: 15}, pollenTypeInfo: [{code: 'GRASS', indexInfo: {value: 2}}]}]
+                }});
+            }
+        }
+    });
+    const res = await new Promise(resolve => {
+        hybrid.fetch({lat: 48.8566, lon: 2.3522}, 'FR', new Date('2026-06-15T12:00:00Z'), r => {
+            callbackCount++;
+            resolve(r);
+        });
+    });
+    await new Promise(resolve => setTimeout(resolve, 180));
+    assert.equal(callbackCount, 1);
+    assert.equal(res.source, 'google');
+    assert.equal(reserveCalls.length, 1);
+});
+
+test('REV-4: HTTP Range If-Match 412 mismatch evicts stale reader and retries with fresh ETag', async () => {
+    const omBuffer = zlib.gunzipSync(Buffer.from(OM_FIXTURE_GZ_B64, 'base64'));
+    const t0Ms = Date.parse('2026-12-03T00:00:00Z');
+    const validTimes = Array.from({length: 48}, (_, i) => new Date(t0Ms + i * 3600000).toISOString());
+    const metaPayload = JSON.stringify({
+        completed: true,
+        reference_time: '2026-12-03T00:00:00Z',
+        last_modified_time: '2026-12-03T11:34:52Z',
+        valid_times: validTimes
+    });
+
+    let etagVersion = '"v1"';
+    let injected412 = false;
+    const seenIfMatch = [];
+
+    const server = http.createServer((req, res) => {
+        if (req.url === '/data_spatial/cams_europe/latest.json') {
+            res.writeHead(200, {'Content-Type': 'application/json'});
+            res.end(metaPayload);
+            return;
+        }
+        if (req.url.endsWith('/chunk_2585.om')) {
+            const ifMatch = req.headers['if-match'];
+            if (ifMatch) seenIfMatch.push(ifMatch);
+            if (!injected412 && ifMatch === '"v1"') {
+                injected412 = true;
+                etagVersion = '"v2"';
+                res.writeHead(412);
+                res.end();
+                return;
+            }
+            if (ifMatch && ifMatch !== etagVersion) {
+                res.writeHead(412);
+                res.end();
+                return;
+            }
+            const range = req.headers.range;
+            let start = 0, end = omBuffer.length - 1;
+            const suffix = /^bytes=-(\d+)$/.exec(range || '');
+            const explicit = /^bytes=(\d+)-(\d+)$/.exec(range || '');
+            if (suffix) start = Math.max(0, omBuffer.length - Number(suffix[1]));
+            else if (explicit) {
+                start = Number(explicit[1]);
+                end = Math.min(omBuffer.length - 1, Number(explicit[2]));
+            }
+            const slice = omBuffer.subarray(start, end + 1);
+            res.writeHead(206, {
+                'ETag': etagVersion,
+                'Content-Range': `bytes ${start}-${end}/${omBuffer.length}`,
+                'Content-Length': String(slice.length)
+            });
+            res.end(slice);
+            return;
+        }
+        res.writeHead(404);
+        res.end();
+    });
+
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const port = server.address().port;
+    const cams = createCams({
+        transport: http,
+        s3Base: `http://127.0.0.1:${port}`,
+        timeoutMs: 4000
+    });
+    try {
+        const res = await new Promise(resolve =>
+            cams.fetch({lat: 40.4168, lon: -3.7038}, 'ES', new Date('2026-12-03T12:00:00Z'), resolve)
+        );
+        assert.equal(res.outcome, 'ok');
+        assert.equal(injected412, true);
+        assert.ok(seenIfMatch.includes('"v1"'));
+        assert.ok(seenIfMatch.includes('"v2"'));
+        assert.equal(res.days[0].plants[0].concentration, 5.1);
+    } finally {
+        cams.dispose();
+        await new Promise(resolve => server.close(resolve));
+    }
+});
+
+test('REV-5: maxInflightCells coalesces identical cells and rejects excess distinct cells cleanly', async () => {
+    const startSec = createCams.CHUNK_SECONDS * 2592 + 3 * 3600;
+    const validTimes = Array.from({length: 48}, (_, i) => new Date((startSec + i * 3600) * 1000).toISOString());
+    const now = new Date((startSec + 6 * 3600) * 1000);
+    let releaseCellReads;
+    const gate = new Promise(resolve => { releaseCellReads = resolve; });
+    let openCalls = 0;
+
+    const cams = createCams({
+        maxInflightCells: 1,
+        fetchMeta: async () => ({
+            completed: true,
+            reference_time: validTimes[0],
+            last_modified_time: validTimes[0],
+            valid_times: validTimes
+        }),
+        openReader: async () => {
+            openCalls++;
+            await gate;
+            return {
+                readCellSeries: async (y, x, s, e) => new Float32Array(e - s).fill(0),
+                dispose() {}
+            };
+        }
+    });
+
+    const pParis1 = new Promise(resolve => cams.fetch({lat: 48.8566, lon: 2.3522}, 'FR', now, resolve));
+    const pParis2 = new Promise(resolve => cams.fetch({lat: 48.8566, lon: 2.3522}, 'FR', now, resolve));
+    await new Promise(resolve => setTimeout(resolve, 20));
+    const madridBusy = await new Promise(resolve => cams.fetch({lat: 40.4168, lon: -3.7038}, 'ES', now, resolve));
+    assert.equal(madridBusy.outcome, 'failed');
+    assert.equal(madridBusy.reason, 'cams-busy');
+
+    releaseCellReads();
+    const [paris1, paris2] = await Promise.all([pParis1, pParis2]);
+    assert.equal(paris1.outcome, 'ok');
+    assert.equal(paris2.outcome, 'ok');
+    assert.equal(openCalls, 6);
+
+    const madridOk = await new Promise(resolve => cams.fetch({lat: 40.4168, lon: -3.7038}, 'ES', now, resolve));
+    assert.equal(madridOk.outcome, 'ok');
+    cams.dispose();
+});

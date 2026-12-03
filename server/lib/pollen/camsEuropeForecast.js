@@ -26,6 +26,7 @@ const DEFAULT_TIMEOUT_MS = 2500;
 const MAX_META_BYTES = 65536;
 const MAX_RANGE_BYTES = 1048576;
 const MAX_CELL_CACHE = 512;
+const DEFAULT_MAX_INFLIGHT_CELLS = 16;
 const TAIL_PREFETCH_BYTES = 4096;
 
 const COUNTRY_TIMEZONES = {
@@ -138,31 +139,36 @@ function aggregateLocalDays(timestampsSec, seriesByCode, timeZone, now) {
     const days = [];
     for (const dateLocal of Array.from(byDay.keys()).sort()) {
         const indices = byDay.get(dateLocal);
-        if (indices.length !== expectedLocalDayHours(dateLocal, timeZone)) {
+        const expectedHours = expectedLocalDayHours(dateLocal, timeZone);
+        if (indices.length !== expectedHours) {
             continue;
         }
         const plants = [];
+        let anyCompleteSpecies = false;
         for (const {code} of SPECIES) {
             const series = seriesByCode[code];
             let max = -1;
-            let hasValid = false;
+            let validCount = 0;
             if (series) {
                 for (const idx of indices) {
                     const v = series[idx];
                     if (typeof v === 'number' && Number.isFinite(v) && v >= 0) {
-                        if (!hasValid || v > max) max = v;
-                        hasValid = true;
+                        if (validCount === 0 || v > max) max = v;
+                        validCount++;
                     }
                 }
             }
-            if (hasValid) {
+            if (validCount === expectedHours) {
+                anyCompleteSpecies = true;
                 const rounded = Math.round(max * 10) / 10;
                 plants.push({code, concentration: rounded === 0 ? 0 : rounded});
             } else {
                 plants.push({code});
             }
         }
-        days.push({dateLocal, hours: indices.length, plants, types: []});
+        if (anyCompleteSpecies) {
+            days.push({dateLocal, hours: expectedHours, plants, types: []});
+        }
     }
     return days;
 }
@@ -213,7 +219,9 @@ function httpGetBuffer(agent, url, headers, maxBytes, timeoutMs, transport) {
         }
         const req = transport.get(url, {agent, headers}, res => {
             if (res.statusCode !== 200 && res.statusCode !== 206) {
-                fail(new Error(`HTTP ${res.statusCode}`));
+                const err = new Error(`HTTP ${res.statusCode}`);
+                err.statusCode = res.statusCode;
+                fail(err);
                 res.destroy();
                 return;
             }
@@ -259,6 +267,7 @@ function createOmHttpBackend(agent, url, timeoutMs, transport) {
     let totalSize;
     let tailStart = -1;
     let tailBuf = null;
+    let etag = null;
     let countPromise = null;
 
     async function ensureTailAndSize() {
@@ -268,6 +277,7 @@ function createOmHttpBackend(agent, url, timeoutMs, transport) {
                 const res = await httpGetBuffer(
                     agent, url, {Range: `bytes=-${TAIL_PREFETCH_BYTES}`}, TAIL_PREFETCH_BYTES + 1024, timeoutMs, transport
                 );
+                const hdrEtag = res.headers && typeof res.headers.etag === 'string' && res.headers.etag ? res.headers.etag : null;
                 if (res.status === 206 && res.headers['content-range']) {
                     const match = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(res.headers['content-range']);
                     if (!match) throw new Error('Invalid Content-Range');
@@ -277,12 +287,14 @@ function createOmHttpBackend(agent, url, timeoutMs, transport) {
                     if (res.body.length !== end - start + 1) {
                         throw new Error('Range length mismatch');
                     }
+                    etag = hdrEtag;
                     tailStart = start;
                     tailBuf = res.body;
                     totalSize = total;
                     return totalSize;
                 }
                 if (res.status === 200) {
+                    etag = hdrEtag;
                     tailStart = 0;
                     tailBuf = res.body;
                     totalSize = res.body.length;
@@ -309,9 +321,25 @@ function createOmHttpBackend(agent, url, timeoutMs, transport) {
                 const rel = offset - tailStart;
                 return new Uint8Array(tailBuf.buffer, tailBuf.byteOffset + rel, count);
             }
-            const res = await httpGetBuffer(
-                agent, url, {Range: `bytes=${offset}-${offset + count - 1}`}, count + 1024, timeoutMs, transport
-            );
+            const headers = {Range: `bytes=${offset}-${offset + count - 1}`};
+            if (etag) {
+                headers['If-Match'] = etag;
+            }
+            let res;
+            try {
+                res = await httpGetBuffer(agent, url, headers, count + 1024, timeoutMs, transport);
+            } catch (err) {
+                if (err && err.statusCode === 412) {
+                    err.code = 'EOM_ETAG_MISMATCH';
+                }
+                throw err;
+            }
+            const resEtag = res.headers && typeof res.headers.etag === 'string' && res.headers.etag ? res.headers.etag : null;
+            if (etag && resEtag && resEtag !== etag) {
+                const err = new Error('OM ETag changed during range read');
+                err.code = 'EOM_ETAG_MISMATCH';
+                throw err;
+            }
             if (res.body.length !== count) {
                 throw new Error(`Short OM range read: got ${res.body.length}, expected ${count}`);
             }
@@ -369,6 +397,7 @@ function createCamsEuropeForecast(deps) {
     const timeoutMs = deps.timeoutMs || DEFAULT_TIMEOUT_MS;
     const metaTtlMs = deps.metaTtlMs || DEFAULT_META_TTL_MS;
     const failCooldownMs = deps.failCooldownMs || DEFAULT_FAIL_COOLDOWN_MS;
+    const maxInflightCells = deps.maxInflightCells || DEFAULT_MAX_INFLIGHT_CELLS;
     const transport = deps.transport || https;
     const s3Base = deps.s3Base || S3_BASE;
     const latestUrl = s3Base + '/data_spatial/cams_europe/latest.json';
@@ -387,16 +416,25 @@ function createCamsEuropeForecast(deps) {
     let metaPromise = null;
     let metaRetryAt = 0;
 
-    let activeRun = null; // { runKey, readers: Map<string, Promise>, activeReads: number, retired: boolean }
+    let activeRun = null; // { runKey, readers: Map<string, Promise>, staleReaders: Promise[], activeReads: number, retired: boolean }
     const cellCache = new Map();
     const cellInflight = new Map();
 
+    function disposeReaderPromise(promise) {
+        promise.then(reader => {
+            try { reader.dispose(); } catch (_) {}
+        }).catch(() => {});
+    }
+
     function maybeDisposeRun(run) {
-        if (!run || !run.retired || run.activeReads > 0) return;
+        if (!run || run.activeReads > 0) return;
+        for (const promise of run.staleReaders) {
+            disposeReaderPromise(promise);
+        }
+        run.staleReaders.length = 0;
+        if (!run.retired) return;
         for (const promise of run.readers.values()) {
-            promise.then(reader => {
-                try { reader.dispose(); } catch (_) {}
-            }).catch(() => {});
+            disposeReaderPromise(promise);
         }
         run.readers.clear();
     }
@@ -411,8 +449,32 @@ function createCamsEuropeForecast(deps) {
         }
         cellCache.clear();
         cellInflight.clear();
-        activeRun = {runKey, readers: new Map(), activeReads: 0, retired: false};
+        activeRun = {runKey, readers: new Map(), staleReaders: [], activeReads: 0, retired: false};
         return activeRun;
+    }
+
+    function evictReader(run, variable, chunkId, expectedPromise) {
+        const key = `${variable}:${chunkId}`;
+        const current = run.readers.get(key);
+        if (current && (!expectedPromise || current === expectedPromise)) {
+            run.readers.delete(key);
+            run.staleReaders.push(current);
+        }
+    }
+
+    function camsError(code, message) {
+        const err = new Error(message);
+        err.code = code;
+        return err;
+    }
+
+    async function settleAll(promises) {
+        const settled = await Promise.allSettled(promises);
+        const firstRejected = settled.find(r => r.status === 'rejected');
+        if (firstRejected) {
+            throw firstRejected.reason;
+        }
+        return settled.map(r => r.value);
     }
 
     async function getMeta(nowMs) {
@@ -469,6 +531,9 @@ function createCamsEuropeForecast(deps) {
         let inflight = cellInflight.get(cacheKey);
         if (!inflight) {
             const run = ensureRun(meta.runKey);
+            if (cellInflight.size >= maxInflightCells) {
+                throw camsError('ECAMS_BUSY', 'Too many concurrent CAMS cell reads');
+            }
             const t0 = meta.timestampsSec[0];
             // Include the 2 hours prior to 00:00Z so UTC+1/UTC+2 local-midnight starts stay complete.
             const extendedTimestamps = [t0 - 2 * HOUR_SECONDS, t0 - HOUR_SECONDS, ...meta.timestampsSec];
@@ -477,13 +542,23 @@ function createCamsEuropeForecast(deps) {
                 run.activeReads++;
                 try {
                     const prefixOnlySeg = segments[0].chunkId !== Math.floor(t0 / CHUNK_SECONDS);
+                    const readSingleSegment = async (variable, seg) => {
+                        const segMinValid = seg.chunkId * CHUNK_SECONDS + (seg.endIdx - 1) * HOUR_SECONDS;
+                        for (let attempt = 0; attempt < 2; attempt++) {
+                            const readerPromise = getReader(run, variable, seg.chunkId, segMinValid);
+                            try {
+                                const reader = await readerPromise;
+                                return await reader.readCellSeries(cell.y, cell.x, seg.startIdx, seg.endIdx);
+                            } catch (err) {
+                                const isEtag = err && (err.code === 'EOM_ETAG_MISMATCH' || err.statusCode === 412);
+                                if (!isEtag || attempt > 0) throw err;
+                                evictReader(run, variable, seg.chunkId, readerPromise);
+                            }
+                        }
+                    };
                     const readSegments = async (segs, timestamps) => {
-                        const entries = await Promise.all(SPECIES.map(async ({variable, code}) => {
-                            const arrays = await Promise.all(segs.map(async seg => {
-                                const segMinValid = seg.chunkId * CHUNK_SECONDS + (seg.endIdx - 1) * HOUR_SECONDS;
-                                const reader = await getReader(run, variable, seg.chunkId, segMinValid);
-                                return reader.readCellSeries(cell.y, cell.x, seg.startIdx, seg.endIdx);
-                            }));
+                        const entries = await settleAll(SPECIES.map(async ({variable, code}) => {
+                            const arrays = await settleAll(segs.map(seg => readSingleSegment(variable, seg)));
                             const series = new Array(timestamps.length);
                             let pos = 0;
                             for (const arr of arrays) {
@@ -559,7 +634,9 @@ function createCamsEuropeForecast(deps) {
                 };
             })().then(
                 result => callback(result),
-                () => callback({outcome: 'failed', kind: 'transport', reason: 'cams-read-failed'})
+                err => callback(err && err.code === 'ECAMS_BUSY' ?
+                    {outcome: 'failed', kind: 'unavailable', reason: 'cams-busy'} :
+                    {outcome: 'failed', kind: 'transport', reason: 'cams-read-failed'})
             );
         },
         dispose() {

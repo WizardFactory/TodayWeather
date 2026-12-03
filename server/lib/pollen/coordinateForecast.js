@@ -25,17 +25,35 @@ function createCoordinateForecast(options) {
                 return callback();
             }
             var settled = false;
-            var timer = setTimeout(finish, options.deadlineMs || (useCams ? 4500 : 1800));
+            var googleStarted = false;
+            var totalDeadlineMs = options.deadlineMs || (useCams ? 4500 : 1800);
+            var googleReserveRoom = options.timeoutMs || 1400;
+            var camsDeadlineMs = (useCams && useGoogle) ?
+                (options.camsDeadlineMs || Math.min(2500, Math.max(1, totalDeadlineMs - googleReserveRoom))) : 0;
+            var timer = setTimeout(finish, totalDeadlineMs);
+            var camsTimer = camsDeadlineMs > 0 ? setTimeout(fetchGoogle, camsDeadlineMs) : null;
             function finish(result) {
                 if (!settled) {
                     settled = true;
                     clearTimeout(timer);
+                    if (camsTimer) {
+                        clearTimeout(camsTimer);
+                        camsTimer = null;
+                    }
                     callback(result);
                 }
             }
             function fetchGoogle() {
-                if (settled || !useGoogle) {
+                if (settled || googleStarted) {
+                    return;
+                }
+                if (!useGoogle) {
                     return finish();
+                }
+                googleStarted = true;
+                if (camsTimer) {
+                    clearTimeout(camsTimer);
+                    camsTimer = null;
                 }
                 options.reserve(now, function (admitted) {
                     if (settled || !admitted) {
@@ -57,8 +75,12 @@ function createCoordinateForecast(options) {
             }
             if (useCams) {
                 camsEurope.fetch(location, country, now, function (result) {
-                    if (settled) {
+                    if (settled || googleStarted) {
                         return;
+                    }
+                    if (camsTimer) {
+                        clearTimeout(camsTimer);
+                        camsTimer = null;
                     }
                     if (result && result.outcome === 'ok') {
                         return finish({
