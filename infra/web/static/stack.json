@@ -17,9 +17,53 @@
       "Type": "String",
       "Default": "",
       "Description": "Optional public Route53 zone containing AppDomainName; empty means external/manual DNS"
+    },
+    "HeaderState": {
+      "Type": "String",
+      "Default": "original",
+      "AllowedValues": ["original", "bridge", "reduced"],
+      "Description": "Content-Security-Policy response header state (README: Header states). original: script-src 'self'; bridge: adds BootstrapHashes; reduced: only the directives a document cannot set"
+    },
+    "BootstrapHashes": {
+      "Type": "String",
+      "Default": "",
+      "AllowedPattern": "^(sha256-[A-Za-z0-9+/]{43}=(,sha256-[A-Za-z0-9+/]{43}=)?)?$",
+      "Description": "Bridge state only: the bootstrap hash of the served artifact (sha256-<base64>), or two comma-separated hashes while a release changes the bootstrap"
+    }
+  },
+  "Rules": {
+    "BridgeNeedsHash": {
+      "RuleCondition": {
+        "Fn::Equals": [{ "Ref": "HeaderState" }, "bridge"]
+      },
+      "Assertions": [
+        {
+          "Assert": {
+            "Fn::Not": [{ "Fn::Equals": [{ "Ref": "BootstrapHashes" }, ""] }]
+          },
+          "AssertDescription": "The bridge header needs the bootstrap hash (BootstrapHashes)"
+        }
+      ]
+    },
+    "HashesOnlyForBridge": {
+      "RuleCondition": {
+        "Fn::Not": [{ "Fn::Equals": [{ "Ref": "HeaderState" }, "bridge"] }]
+      },
+      "Assertions": [
+        {
+          "Assert": { "Fn::Equals": [{ "Ref": "BootstrapHashes" }, ""] },
+          "AssertDescription": "BootstrapHashes applies to the bridge header only"
+        }
+      ]
     }
   },
   "Conditions": {
+    "BridgeHeader": {
+      "Fn::Equals": [{ "Ref": "HeaderState" }, "bridge"]
+    },
+    "ReducedHeader": {
+      "Fn::Equals": [{ "Ref": "HeaderState" }, "reduced"]
+    },
     "ManageDNS": {
       "Fn::Not": [
         {
@@ -129,7 +173,38 @@
           "SecurityHeadersConfig": {
             "ContentSecurityPolicy": {
               "Override": true,
-              "ContentSecurityPolicy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://todayweather.wizardfactory.net; worker-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+              "ContentSecurityPolicy": {
+                "Fn::If": [
+                  "ReducedHeader",
+                  "worker-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+                  {
+                    "Fn::If": [
+                      "BridgeHeader",
+                      {
+                        "Fn::Join": [
+                          "",
+                          [
+                            "default-src 'self'; script-src 'self' '",
+                            {
+                              "Fn::Join": [
+                                "' '",
+                                {
+                                  "Fn::Split": [
+                                    ",",
+                                    { "Ref": "BootstrapHashes" }
+                                  ]
+                                }
+                              ]
+                            },
+                            "'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://todayweather.wizardfactory.net; worker-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+                          ]
+                        ]
+                      },
+                      "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://todayweather.wizardfactory.net; worker-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+                    ]
+                  }
+                ]
+              }
             },
             "ContentTypeOptions": {
               "Override": true

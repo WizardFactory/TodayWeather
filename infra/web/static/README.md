@@ -16,7 +16,7 @@ npm run build
 npm start
 ```
 
-Open http://127.0.0.1:4174. The preview serves only `web/dist` with the same navigation function and CSP as the template; it has no API routes. Weather, geocode, nationwide data and warnings go directly to `https://todayweather.wizardfactory.net`. The browser's Network panel should show no `/api/web/v1` requests. Build output has hashed/compressed-on-delivery assets, an installable service worker and a `release.json` deployment descriptor. Never upload repository files, `.env` files or `node_modules`.
+Open http://127.0.0.1:4174. The preview serves only `web/dist` with the same navigation function and response headers as the template, in the Bridge [header state](#header-states-and-the-document-policy) with the bootstrap hash of the served `index.html`; it has no API routes. `--header original|bridge|reduced`, `--bootstrap-hash sha256-…[,sha256-…]` and `--root <dir>` choose another state, hash or artifact. Weather, geocode, nationwide data and warnings go directly to `https://todayweather.wizardfactory.net`. The browser's Network panel should show no `/api/web/v1` requests. Build output has hashed/compressed-on-delivery assets, an installable service worker and a `release.json` deployment descriptor. Never upload repository files, `.env` files or `node_modules`.
 
 | Build variable            | Default and purpose                                               |
 | ------------------------- | ----------------------------------------------------------------- |
@@ -80,7 +80,7 @@ Keep the complete previous release artifact if the site already hosts the app. T
    - **Custom error responses.** `CustomErrorResponses.Items` must not set a `ResponsePagePath` (or a 200 `ResponseCode`). A common SPA mapping of 403/404 to `/index.html` would serve HTML for missing assets and API paths, contradicting the "no distribution-wide error-to-200 fallback" rule. Remove such mappings in step 4; the known-route function replaces them. The uploader preflight rejects them.
 
 2. Create and publish the viewer-request function from `infra/web/static/route-request.js` (runtime `cloudfront-js-2.0`), for example with `aws cloudfront create-function --name <name> --function-config Comment=...,Runtime=cloudfront-js-2.0 --function-code fileb://infra/web/static/route-request.js`, `aws cloudfront test-function`, then `aws cloudfront publish-function`. Later route changes use `update-function` followed by `publish-function`.
-3. Create a new **app-specific** response headers policy equivalent to the template's `Headers` resource (security headers and its CSP, whose `connect-src` includes `https://todayweather.wizardfactory.net`).
+3. Create a new **app-specific** response headers policy equivalent to the template's `Headers` resource (security headers and its CSP, whose `connect-src` includes `https://todayweather.wizardfactory.net`) in the header state the artifact needs ([header states](#header-states-and-the-document-policy)).
 4. Copy `$WEB_BACKUP_DIR/app-distribution-before-config.json` to a separate `app-distribution-new-config.json` and edit the copy:
    - `DefaultCacheBehavior.FunctionAssociations`: `Quantity` 1 with one item whose `EventType` is `viewer-request` and whose `FunctionARN` is the published function from step 2;
    - `DefaultCacheBehavior.ResponseHeadersPolicyId`: the policy from step 3;
@@ -139,6 +139,65 @@ aws cloudformation describe-stacks --region ap-northeast-2 \
 
 The template's private S3 bucket blocks public access. CloudFront OAC and the bucket policy allow reads only from its distribution. Leave bucket website hosting disabled. The template enables HTTPS redirects, modern TLS, compression, security headers and a cache policy that honors object cache headers.
 
+## Header states and the document policy
+
+Since #3277 (WA-2) the build writes the document's Content-Security-Policy into `index.html`: a `<meta http-equiv="Content-Security-Policy">` as the first element after the character set, and one inline bootstrap script allowed by its SHA-256 with `'strict-dynamic'` for the modules it loads ([spec](../../../specs/issue-3277.md#content-security-policy)). The bootstrap is `web/public/theme.js` (the saved appearance, applied before first paint) followed by a loader for the entry module named in its `data-entry` attribute; it names no file, so its hash changes only when the theme script or the loader changes. `/theme.js` stays a served and precached file, because an artifact from before this change loads it and remains a rollback target. Artifacts from before this change have no document policy and rely on the response header.
+
+The template's `Headers` resource holds the response header in three states. `HeaderState` selects one; `BootstrapHashes` carries the bootstrap hash into the Bridge state:
+
+| `HeaderState` | `Content-Security-Policy` response header | Serves |
+| --- | --- | --- |
+| `original` (default) | Today's policy, `script-src 'self'` | Artifacts without a document policy |
+| `bridge` | Today's policy with `script-src 'self' 'sha256-<bootstrap>'`. `BootstrapHashes` is one hash, or two comma-separated hashes while a release changes the bootstrap | Artifacts without a document policy, and ad-free artifacts whose hash it lists. An ads artifact is refused. |
+| `reduced` | `worker-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'` | Artifacts with a document policy, ad-free or ads. An artifact without one is refused: it would run without a script policy. |
+
+The template's rules reject `bridge` without `BootstrapHashes` and a hash with another state. The other response headers do not change between states. For Option B, pass the state as stack parameters, for example `--parameter-overrides … HeaderState=bridge BootstrapHashes=sha256-…`. For Option A (the existing distribution), the operator replaces only the policy text of the app's response headers policy, with the tool below.
+
+`scripts/web-header-state.mjs` is read-only. `hash <dir>` prints an artifact's bootstrap hash. `plan` reads the live response of `https://app.todayweather.ai/`, checks that it carries the configured policy (the previous change is deployed) and that the change is allowed for the live `index.html` (spec CS-8), and prints the configuration with the new policy text:
+
+| Change | Checked before the change |
+| --- | --- |
+| Original to Bridge | Nothing beyond the hash format |
+| Bridge to Reduced | The live `index.html` carries a document policy |
+| Reduced to Bridge | The live `index.html` is ad-free with a document policy, and its bootstrap hash is in the new header |
+| Bridge to Original | The live `index.html` has no document policy |
+| Bridge to Bridge (other hashes) | The live `index.html` can be served under the new hashes |
+
+Original and Reduced never change into each other directly. Each header change is separately authorized; with that authorization:
+
+```sh
+POLICY_ID=$(aws cloudfront get-distribution-config --id "$WEB_DISTRIBUTION" --query DistributionConfig.DefaultCacheBehavior.ResponseHeadersPolicyId --output text)
+aws cloudfront get-response-headers-policy-config --id "$POLICY_ID" --output json > "$WEB_BACKUP_DIR/headers-before.json"
+node scripts/web-header-state.mjs hash candidate-dist        # the candidate's sha256-…
+node scripts/web-header-state.mjs plan --to bridge --hashes sha256-… \
+  --policy-config "$WEB_BACKUP_DIR/headers-before.json" > "$WEB_BACKUP_DIR/headers-new.json"
+aws cloudfront update-response-headers-policy --id "$POLICY_ID" \
+  --if-match "$(jq -r .ETag "$WEB_BACKUP_DIR/headers-before.json")" \
+  --response-headers-policy-config "file://$WEB_BACKUP_DIR/headers-new.json"
+aws cloudfront wait distribution-deployed --id "$WEB_DISTRIBUTION"
+node scripts/web-header-state.mjs verify --policy-config "$WEB_BACKUP_DIR/headers-new.json"
+node scripts/web-live-smoke.mjs --base https://app.todayweather.ai --json test-results/web-live-smoke.json
+```
+
+`--to reduced` and `--to original` take no `--hashes`. After every header change, `verify` must confirm that the live response header is byte-equal to the planned policy before the smoke and the next step; it fails while the change is still propagating or when another policy is attached. Wait for the distribution to report deployed and run the live smoke after every header change and every upload; each step below leaves an allowed pair, so the smoke passes after each.
+
+Every check is an exact byte comparison, not a parse. A live header counts as a state only when it is byte-equal to the template's text for that state; any other header (another order or spacing, an extra `script-src-elem`, a `frame-ancestors` that admits an origin, a non-ASCII space) is refused by the uploader, `plan`, `verify` and the smoke, with the expected and actual texts. The live Original header was checked equal to the template's text before this change; print the expected text with `node -e 'import("./scripts/web-csp.mjs").then(m => console.log(m.templateCsp("original")))'`. A document has a policy only when it starts with the head `scripts/web-csp.mjs` `documentHead()` builds (the build uses the same function) and its policy is byte-equal to the ad-free or ads text for its bootstrap's hash; a document that mentions a Content-Security-Policy in any other form is refused under every header. The bootstrap loads only a same-origin entry directly under `/assets/`. Keep `headers-before.json` (with its `ContentSecurityPolicy`) as the restore input of that step.
+
+**Rollout.**
+
+1. Original to Bridge, with the bootstrap hash of the candidate. Today's artifact keeps working with its script restriction.
+2. Upload the first artifact with a document policy (ad-free), with `--expect-commit` in the live smoke. A later release whose bootstrap hash differs first changes the header to Bridge with both hashes, then uploads, then may drop the old hash.
+3. Bridge to Reduced, only when the first ads release is prepared. From then on a rollback target must carry a document policy.
+
+**Rollback to an artifact from before this change**, from wherever the rollout stands:
+
+1. If the live artifact has ads: upload an ad-free artifact with a document policy (header still Reduced).
+2. If the header is Reduced: Reduced to Bridge, with the live bootstrap hash.
+3. Upload the old artifact. It still finds `/theme.js`.
+4. Bridge to Original.
+
+The uploader refuses an upload that would break this order, and `plan` refuses a header change that would. Offline, an installed service worker answers navigations with the `index.html` it cached and the header stored with it, a pair that was allowed when it was cached; online navigations get the current HTML and header first.
+
 ## Guarded GitHub release
 
 Use the [target naming, release-note template and activation guide](../../../docs/operations/github-releases.md) for Actions deployment. It accepts only the exact successful master-push `web-static-dist` artifact, snapshots the previous site privately before writes, waits for its exact invalidation and runs commit-pinned live smoke. It never deploys from a PR artifact or from Release publication alone. Manual operator procedures below remain available under their own production authorization.
@@ -165,9 +224,10 @@ Before any upload, `--execute` runs read-only preflight checks and stops with a 
 - that origin's `OriginPath` is empty;
 - no `CustomErrorResponses` entry sets a `ResponsePagePath` (an error-to-page mapping would return HTML for missing assets);
 - the default behavior has a `viewer-request` CloudFront Function association, and that function's **LIVE** code equals `infra/web/static/route-request.js` after whitespace normalization. The code is read with `aws cloudfront get-function --name <name> --stage LIVE --output json <outfile>`: the CLI streams the code to a temporary outfile (removed afterwards) and prints only metadata on stdout;
-- the default behavior has a response headers policy, and `aws cloudfront get-response-headers-policy` returns a CSP whose `connect-src` includes `https://todayweather.wizardfactory.net`.
+- the default behavior has a response headers policy;
+- the artifact and the live header are an allowed pair ([header states](#header-states-and-the-document-policy)): `aws cloudfront get-response-headers-policy` returns the live CSP, and the artifact's `index.html` either has no document policy and the header is Original or Bridge, or has an ad-free document policy and the header is Reduced or a Bridge that lists its bootstrap hash, or has an ads document policy and the header is Reduced. Where the header governs connections (Original, Bridge) its `connect-src` must include `https://todayweather.wizardfactory.net`. Any other pair stops with the reason.
 
-The dry run performs none of these calls.
+The hosting checks (every item but the last) are `preflightHosting` in `scripts/deploy-web-static.mjs`; the backup step of the guarded workflow (`scripts/web-release-snapshot.mjs`) runs only these, because it has no candidate and must back up a deployment in any header state. The dry run performs none of these calls.
 
 The upload sends hashed assets first with `public,max-age=31536000,immutable`, then unversioned shell files with `no-cache`, `index.html` and finally `sw.js`. The emitted font license `assets/Pretendard-OFL.txt` is the one unhashed file under `assets/`: it goes up in the assets phase as `text/plain; charset=utf-8` with `no-cache`, and any other text file is rejected. It preserves old hashed files and requests a CloudFront invalidation. `AWS_PROFILE` and AWS CLI configuration are honored; `AWS_CLI` can specify the CLI executable. Required operator permissions include `cloudfront:GetDistributionConfig`, `cloudfront:GetFunction`, `cloudfront:GetResponseHeadersPolicy`, `cloudfront:CreateInvalidation` and object writes to this bucket. No credential is embedded in the build.
 
@@ -242,7 +302,7 @@ Then perform every step below, using the corresponding snapshot fields for a gua
 
 ## Live smoke
 
-`scripts/web-live-smoke.mjs` is an unmocked, read-only Chromium smoke of the static app and the public API it calls. It sends GET requests only (to the site under test, plus the app's own weather, nationwide and warnings requests and one geocode request to the API), needs no credentials and changes nothing.
+`scripts/web-live-smoke.mjs` is an unmocked, read-only Chromium smoke of the static app and the public API it calls. It sends GET requests only (to the site under test, plus the app's own weather, nationwide and warnings requests and one geocode request to the API), needs no credentials and changes nothing. Before its first navigation it aborts every request to Google's ad and consent hosts (`*.googlesyndication.com`, `*.doubleclick.net`, `*.googleadservices.com`, `*.googletagservices.com`, `*.adtrafficquality.google`, `fundingchoicesmessages.google.com`, `adservice.google.com`), so no run makes an ad request; the JSON result counts them in `adRequestsBlocked`.
 
 ```sh
 # Pre-deploy: build, then serve web/dist on a free local port with the preview (stopped afterwards)
@@ -258,8 +318,9 @@ Install Chromium with `npx playwright install chromium`, or set `PLAYWRIGHT_EXEC
 
 - deep links (`/`, `/locations`, `/weather/seoul/hourly`, `/weather/seoul/daily`, `/air/seoul`, `/nation/weather`, `/nation/air`, `/warnings`, `/settings`, `/help`) return 200 HTML with the app shell over HTTP and render it in the browser;
 - `/definitely-missing` is a 404, either a hosting 404 from the route function or the app's 404 page (the result records which), and `/assets/missing.js` and `/api/web/v1/weather` never return HTML;
-- `release.json` is a live/direct release and reports `commit` and `builtAt` (a warning for older releases without them, and for a `-dirty` local build). With `--expect-commit <sha>` (at least 7 hex characters, matched as a prefix) a different, missing or `-dirty` commit fails. The HTML CSP `connect-src`, `sw.js` `no-cache` and hashed-asset `immutable` headers are present;
-- every same-origin `src`/`href` in `index.html` (theme script, hashed bundle, icons, manifest) and every entry of the deployed `/sw.js` precache list returns 200 with a matching content type (`hosting`). The worker installs with an all-or-nothing `cache.addAll`, so one missing entry, such as a 404 `/theme.js` after a partial upload, a manual `s3 sync` or an old viewer-request function, leaves the app without offline support or update detection. The list is read from the deployed worker, so an older release whose list lacks `/theme.js` is checked against its own entries;
+- `release.json` is a live/direct release and reports `commit` and `builtAt` (a warning for older releases without them, and for a `-dirty` local build). With `--expect-commit <sha>` (at least 7 hex characters, matched as a prefix) a different, missing or `-dirty` commit fails. The result records `ads` from `release.json` (`false` when the field is absent);
+- the `Content-Security-Policy` response header and the document policy of `index.html` are an allowed pair of the [header states](#header-states-and-the-document-policy); the header has `frame-ancestors 'none'`; a document policy's hash matches its bootstrap, and an ad-free policy's `connect-src` includes the API origin; without a document policy, the header's `connect-src` includes it. The entry module the document names returns 200 with `immutable`, and `sw.js` has `no-cache`. The result records the header state, the document policy kind and the bootstrap hash (`policy`);
+- every same-origin `src`/`href`/`data-entry` in `index.html` (entry module, stylesheet, icons, manifest; the theme script of artifacts from before the document policy) and every entry of the deployed `/sw.js` precache list returns 200 with a matching content type (`hosting`). The worker installs with an all-or-nothing `cache.addAll`, so one missing entry, such as a 404 `/theme.js` after a partial upload, a manual `s3 sync` or an old viewer-request function, leaves the app without offline support or update detection. The list is read from the deployed worker, so an older release whose list lacks `/theme.js` is checked against its own entries;
 - the service worker becomes ready within 15 seconds of the first visit and controls the page after a reload (`app`, or `hosting` when the precache check also failed). At the end of the run, with the browser context offline and every network request aborted (Playwright's offline emulation alone does not survive a navigation in headless Chromium), a reload of `/weather/seoul/hourly` must be answered by the worker's cached shell and, when Seoul weather rendered online, show the saved-data notice (`저장된 자료를 표시합니다`). Failures are recorded, never warnings;
 - Seoul weather is from KMA, shows a parsed observation stamp (no dotted KMA time), a numeric temperature, at least 8 hourly chart columns from the current one on (yesterday's columns do not count) and, on `/weather/seoul/daily`, at least 3 daily columns; it uses only the known precipitation labels and shows the air credit when air data exists (AirKorea, or the provider named by the API when AirKorea has no fresh observation). Nationwide weather and air render rows, or an empty state (an upstream warning) when the API returns none; warnings render bulletins or the empty state;
 - a non-KR place, `/weather/tokyo/hourly` (overseas `VC` path, live since 2026-09-27): a non-200 or unreadable response is a `warn` (category `upstream`) with the status, content type and `access-control-allow-origin` as Chromium received them plus the same GET repeated outside the browser; a 200 must pass the overseas forecast-shape check, render a numeric temperature and show the "Weather Data Provided by Visual Crossing" credit;

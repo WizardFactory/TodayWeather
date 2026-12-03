@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { preflight } from "./deploy-web-static.mjs";
+import { preflightHosting } from "./deploy-web-static.mjs";
 const check = (ok, message) => {
   if (!ok) throw Error(message);
 };
@@ -97,7 +97,9 @@ export async function snapshot(run, config) {
     json(["sts", "get-caller-identity"]).Account === account,
     "AWS account mismatch",
   );
-  preflight(run, { bucket, distribution });
+  // Hosting only (spec CS-7): the backup makes no claim about a candidate and
+  // accepts every header state.
+  preflightHosting(run, { bucket, distribution });
   checkHosting(run, distribution);
   check(
     json(["s3api", "get-bucket-versioning", "--bucket", backupBucket])
