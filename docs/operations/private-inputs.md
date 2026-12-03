@@ -36,10 +36,11 @@ AWS access keys are never part of a snapshot, including the GTM collector's `aws
 
 ### The gtm-access snapshot
 
-`verify` compares only the files the newest snapshot lists, so every `gtm-access` snapshot must name the whole set, not just the file that changed. Take it with this command; the App Store key's path comes from `gtm.env`, because its file name contains the private key ID:
+`verify` compares only the files the newest snapshot lists, so every `gtm-access` snapshot must name the whole set, not just the file that changed. Take it with this command. The App Store key's file name is read from `gtm.env` and used under `gtm/`, so the command needs no key ID and works whether `gtm.env` holds an absolute path or a `$HOME/...` form. When a file is added to the GTM access directory, add it to this command as well:
 
 ```sh
-KEY="$(sed -n 's/^TW_ASC_SALES_KEY_FILE=//p' ~/.config/todayweather/gtm/gtm.env)"
+F="$(sed -n 's/^TW_ASC_SALES_KEY_FILE=//p' ~/.config/todayweather/gtm/gtm.env | tr -d "\"'")"
+KEY="gtm/$(basename "${F:?}")"
 TW_RELEASE_ENV='<release workspace>/client/.env' python3 scripts/private-inputs.py snapshot --label gtm-access \
   gtm/gtm.env "${KEY:?}" gtm/admob-oauth-client.json gtm/admob-oauth.json gtm/README.md
 ```
