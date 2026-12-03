@@ -215,7 +215,7 @@ describe("web deep-link contract", () => {
     );
     // The web app's own store links carry its App Store and Google Play campaign.
     expect(APP_STORE_URL).toBe(
-      "https://apps.apple.com/app/apple-store/id1041700694?pt=117919046&ct=webapp&mt=8",
+      "https://apps.apple.com/kr/app/apple-store/id1041700694?pt=117919046&ct=webapp&mt=8",
     );
     expect(PLAY_STORE_URL).toBe(
       "https://play.google.com/store/apps/details?id=net.wizardfactory.todayweather&referrer=utm_source%3Dapp.todayweather.ai%26utm_medium%3Dweb%26utm_campaign%3Dwebapp",

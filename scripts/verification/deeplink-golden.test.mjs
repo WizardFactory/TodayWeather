@@ -353,7 +353,7 @@ test("golden vector IDs are unique and contain no legacy Branch URLs or secrets"
 
 test("store fallbacks carry the share-link campaign for App Store Connect and Google Play", () => {
   const apple = new URL(contract.appStoreUrl);
-  assert.equal(apple.origin + apple.pathname, "https://apps.apple.com/app/apple-store/id1041700694");
+  assert.equal(apple.origin + apple.pathname, "https://apps.apple.com/kr/app/apple-store/id1041700694");
   assert.match(apple.searchParams.get("pt") ?? "", /^\d+$/);
   assert.equal(apple.searchParams.get("ct"), "sharelink");
   // App Store Connect allows campaign names of up to 30 characters.

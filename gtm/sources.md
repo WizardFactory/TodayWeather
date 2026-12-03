@@ -84,7 +84,7 @@ The OAuth consent screen is in production, so the refresh token is not subject t
 
 | Store | Link format | Where it is reported |
 | --- | --- | --- |
-| App Store | `https://apps.apple.com/app/apple-store/id1041700694?pt=<provider token>&ct=<campaign>&mt=8`. The provider token is `TW_ASC_PROVIDER_TOKEN` in `gtm.env`; App Store Connect > Analytics > Campaigns generates the same link. | App Store Connect > Analytics > Campaigns, after at least five first-time downloads from different Apple accounts |
+| App Store | `https://apps.apple.com/kr/app/apple-store/id1041700694?pt=<provider token>&ct=<campaign>&mt=8`. The provider token is `TW_ASC_PROVIDER_TOKEN` in `gtm.env`; App Store Connect > Analytics > Campaigns generates the same link. | App Store Connect > Analytics > Campaigns, after at least five first-time downloads from different Apple accounts |
 | Google Play | `https://play.google.com/store/apps/details?id=net.wizardfactory.todayweather&referrer=utm_source%3D<source>%26utm_medium%3D<medium>%26utm_campaign%3D<campaign>` | Play Console statistics (UTM source and campaign) and GA4 (`firebase_campaign`) for users with analytics on |
 
 As of 2026-11-24 no link used campaign values, so both stores reported only organic sources.
