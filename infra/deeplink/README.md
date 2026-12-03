@@ -1,6 +1,6 @@
 # TodayWeather link host
 
-This stack serves only `link.todayweather.ai`. The viewer-request function serves the two OS association files from private S3 and redirects recognized deep links (`/`·`/open` and content routes) straight to `app.todayweather.ai` for browser fallback, or to the OS app store when `?fallback=store` is passed on mobile. The product landing and policy pages stay on `todayweather.ai`. See the [link contract](../../specs/deeplink.md) and [rollout order](../../plans/deeplink.md#critical-rollout-order-immediate-branch-replacement-safety).
+This stack serves only `link.todayweather.ai`. The viewer-request function serves the two OS association files from private S3 and redirects recognized deep links (`/`·`/open` and content routes) straight to `app.todayweather.ai` for browser fallback. With `?fallback=store`, iOS and Android user agents go to the Korean App Store and Google Play respectively. An explicit `store=ios` or `store=android` hint provides the same destinations for desktop-class user agents. The product landing and policy pages stay on `todayweather.ai`. See the [link contract](../../specs/deeplink.md) and [rollout order](../../plans/deeplink.md#critical-rollout-order-immediate-branch-replacement-safety).
 
 ## Verify locally
 

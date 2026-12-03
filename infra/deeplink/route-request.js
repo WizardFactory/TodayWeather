@@ -1,7 +1,7 @@
 // CloudFront Function (cloudfront-js-2.0) for link.todayweather.ai.
-// Serves .well-known verification files from S3; redirects recognized deep links
-// straight to https://app.todayweather.ai/... (or the OS app store when
-// fallback=store is requested on mobile).
+// Serves .well-known verification files from S3 and redirects recognized deep
+// links to the WebApp. With fallback=store, the user agent or an explicit store
+// hint can select the Korean App Store or Google Play.
 function handler(event) {
   var request = event.request;
   if (request.method !== "GET" && request.method !== "HEAD") {
