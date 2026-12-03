@@ -549,10 +549,13 @@ invalidation and commit-pinned live smoke, record the
 - Preserve the network log across document loads. From an eligible ad page,
   exercise transitions to the `/loc` preview, an unsaved `/weather/p_…` route
   and `/settings?x=1`, including returning to those documents with Back.
-  For each address the app or a link produces, verify that the browser makes
-  no ad-network request while an ineligible address is open. Inspect the
-  addresses attached to eligible ad requests for precise location coordinates.
-  Use synthetic locations for these checks.
+  Test addresses produced by the app, links and redirects. Verify that slot
+  ad requests occur only at allowed placement addresses and that the browser
+  makes zero ad-network requests while an address fails the clean-address
+  check. Inspect the addresses attached to allowed ad requests for precise
+  coordinates. On clean Settings, pressing Ad privacy choices can load Google's
+  script and must send zero slot ad requests. Use synthetic locations for these
+  checks.
 
 An unclassified request, a CSP error or location disclosure fails the
 release qualification.
