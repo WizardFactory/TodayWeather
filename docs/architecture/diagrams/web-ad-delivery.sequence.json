@@ -2,7 +2,7 @@
   "schema_version": 1,
   "diagram_type": "sequence",
   "meta": {
-    "title": "WebApp ad delivery (proposed, #3277)",
+    "title": "WebApp ad delivery (#3277)",
     "locale": "en",
     "quality_profile": "showcase",
     "output": "docs/architecture/diagrams/web-ad-delivery.html"
@@ -30,7 +30,7 @@
       "id": "loader",
       "type": "backend",
       "label": "Ad loader",
-      "sublabel": "One script per document"
+      "sublabel": "Script load and consent"
     },
     {
       "id": "google",
@@ -93,7 +93,8 @@
       "to": "google",
       "y": 280,
       "label": "load ad script once",
-      "variant": "emphasis"
+      "variant": "emphasis",
+      "note": "Ad requests start paused"
     },
     {
       "id": "consent",
@@ -102,7 +103,7 @@
       "y": 310,
       "label": "consent message where required",
       "variant": "security",
-      "note": "EEA, UK, Switzerland and US states: Google's own message"
+      "note": "Google's European prompt and US states link"
     },
     {
       "id": "settings-press",
@@ -117,9 +118,9 @@
       "from": "loader",
       "to": "google",
       "y": 400,
-      "label": "load if needed, open choices",
+      "label": "open European consent choices",
       "variant": "security",
-      "note": "No slot and no ad request"
+      "note": "Clean Settings only; no ad request"
     },
     {
       "id": "scroll-near",
@@ -136,7 +137,7 @@
       "y": 480,
       "label": "one request per visit",
       "variant": "emphasis",
-      "note": "Address checked again; light or dark unit"
+      "note": "Address rechecked; held until consent is known"
     },
     {
       "id": "status",

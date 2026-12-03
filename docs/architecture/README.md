@@ -70,7 +70,7 @@ Files ending in `.visual-check.html` are local screenshot contact sheets, not th
 | KMA warnings (architecture) | [Warning collection and town warnings](diagrams/kma-warnings.html) | [JSON](diagrams/kma-warnings.json) |
 | Server payment retirement (sequence) | [Existing fallback](diagrams/server-payment-retirement.html) | [JSON](diagrams/server-payment-retirement.json) |
 | Cordova advertising (sequence) | [After payment removal](diagrams/cordova-advertising.html) | [JSON](diagrams/cordova-advertising.sequence.json) |
-| WebApp ad delivery (sequence, proposed in #3277) | [Eligibility, single request and slot lifetime](diagrams/web-ad-delivery.html) | [JSON](diagrams/web-ad-delivery.sequence.json) |
+| WebApp ad delivery (sequence, #3277) | [Eligibility, single request and slot lifetime](diagrams/web-ad-delivery.html) | [JSON](diagrams/web-ad-delivery.sequence.json) |
 | Mobile request (sequence) | [Request lifecycle](diagrams/mobile-weather-request.html) | [JSON](diagrams/mobile-weather-request.json) |
 | KAQ image producer and consumer | [KAQ pipeline](diagrams/kaq-image-pipeline.html) | [JSON](diagrams/kaq-image-pipeline.json) |
 | Overseas air request (sequence) | [Shared provider chain](diagrams/world-air-request.html) | [JSON](diagrams/world-air-request.json) |

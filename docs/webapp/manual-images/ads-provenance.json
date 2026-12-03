@@ -1,0 +1,23 @@
+{
+  "revision": "fb550b1714454e9f9b91b9763391adcff02f9441",
+  "artifactCommit": "fb550b1714454e9f9b91b9763391adcff02f9441-dirty",
+  "browser": "Chromium with synthetic weather and advertising fixtures",
+  "images": [
+    {
+      "file": "ads-weather.png",
+      "sha256": "c1b224abe97205c037d9956f7759a27d037e92db58f099b9353eed7e2a75aa30"
+    },
+    {
+      "file": "ads-air.png",
+      "sha256": "17f32e04d700f5cde5b70be2964743f8c71b06c564d0b96600569c603f49d6df"
+    },
+    {
+      "file": "ads-places.png",
+      "sha256": "87296e6d4e7f56639bc79f231e55f7482285f04499397c192920fa3a10043fad"
+    },
+    {
+      "file": "ads-privacy.png",
+      "sha256": "939f736bdb787e5e54444b2f9fa465aae0cc76b1fbef24a1f912c52ffa9040c3"
+    }
+  ]
+}

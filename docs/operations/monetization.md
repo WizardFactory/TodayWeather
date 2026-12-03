@@ -516,3 +516,28 @@ failed grants, latest-choice behavior and settings grant/refusal/dismissal.
 Android source defaults remain the pinned plugin variables; repeating plugin
 manifest entries is unnecessary. Final merged manifest and signed-device/upgrade
 network checks remain required release evidence, independently of these JS tests.
+
+
+## WebApp advertising release
+
+The WebApp uses six AdSense in-feed units: light and dark variants for weather,
+air and saved places. The operator creates them after site approval, leaves
+Auto ads off and publishes the European and US state messages. See the
+[#3277 unit contract](../../specs/issue-3277.md) and
+[owner operations](../../plans/issue-3277.md#owner-operations-ak).
+
+Store the publisher in `VITE_ADSENSE_CLIENT` and the unit map in
+`VITE_ADSENSE_UNITS`. See the [build-value shape](../architecture/web-client.md#advertising).
+Record the private inputs using the [snapshot procedure](private-inputs.md).
+Get approval for the Korean, English and Japanese policy sections and verify
+their public URLs before enabling the ads build. Both variables are read by a
+master-push build only after a reviewed change to `web/ads-release.json`.
+
+Follow the [static ads release runbook](../../infra/web/static/README.md#ads-release)
+for header transitions, candidate identity and rollback. In a clean regional
+browser profile, inspect the consent flow and network log. Confirm no ad request
+before a required European answer and the expected limited or non-personalized
+requests after refusal or withdrawal. Check the US state opt-out through
+Google's link. Check light and dark fills on all placements without clicking
+ads, and record impressions by unit. An unclassified request or a CSP or
+location disclosure failure blocks the release qualification.
