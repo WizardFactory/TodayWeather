@@ -8,7 +8,7 @@
     "output": "docs/architecture/diagrams/deeplink-edge.html",
     "repository": {
       "url": "https://github.com/WizardFactory/TodayWeather",
-      "revision": "dad0800d26a637cadde1e56c2b00598562934159"
+      "revision": "b2acd6a0cbe38b6da1721e722c95a1fa3fb40757"
     }
   },
   "participants": [
@@ -66,8 +66,8 @@
     { "id": "web-request", "from": "client", "to": "edge", "y": 340, "label": "GET /open or content URL", "variant": "emphasis" },
     { "id": "web-redirect", "from": "edge", "to": "client", "y": 380, "label": "302 to matching PWA route", "variant": "return" },
     { "id": "pwa-open", "from": "client", "to": "pwa", "y": 420, "label": "Open WebApp (mobile CTA / desktop QR)", "variant": "emphasis" },
-    { "id": "store-request", "from": "client", "to": "edge", "y": 480, "label": "GET ?fallback=store (mobile)", "variant": "emphasis" },
-    { "id": "store-redirect", "from": "edge", "to": "client", "y": 520, "label": "302 to OS store (Vary: UA)", "variant": "return" },
+    { "id": "store-request", "from": "client", "to": "edge", "y": 480, "label": "GET ?fallback=store", "variant": "emphasis" },
+    { "id": "store-redirect", "from": "edge", "to": "client", "y": 520, "label": "302 to selected store (Vary: UA)", "variant": "return" },
     { "id": "store-open", "from": "client", "to": "store", "y": 560, "label": "Open App Store or Google Play", "variant": "emphasis" }
   ],
   "cards": [
@@ -84,7 +84,7 @@
       "dot": "cyan",
       "title": "Scope",
       "items": [
-        "Desktop ?fallback=store falls back to app.todayweather.ai.",
+        "On desktop, store=ios selects the Korean App Store and store=android selects Google Play. With no store hint, the link opens the WebApp.",
         "Android WebApp CTA uses intent:// with Play Store fallback."
       ]
     }
