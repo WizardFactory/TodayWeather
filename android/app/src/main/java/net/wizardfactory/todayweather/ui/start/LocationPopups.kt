@@ -41,6 +41,7 @@ import net.wizardfactory.todayweather.ui.shell.IonicPopup
 import net.wizardfactory.todayweather.ui.shell.LineText
 import net.wizardfactory.todayweather.ui.shell.PopupButton
 import net.wizardfactory.todayweather.ui.shell.line
+import net.wizardfactory.todayweather.ui.shell.modalFocusLayer
 
 object LocationPopupTags {
     const val START_CHOICE = "start-choice"
@@ -90,7 +91,7 @@ fun LocationRetryPopup(confirm: RetryConfirm, onBack: () -> Unit, onButton: (Ret
 @Composable
 fun StartChoicePopup(autoSearch: Boolean, onChoose: (Boolean) -> Unit, onOk: () -> Unit, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
-    BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars).background(Color(0x66000000)).pointerInput(Unit) {},
+    BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars).modalFocusLayer().background(Color(0x66000000)).pointerInput(Unit) {},
         contentAlignment = Alignment.Center) {
         Column(Modifier.width(min(maxWidth, 280.dp)).background(Color.White).testTag(LocationPopupTags.START_CHOICE)) {
             ChoiceRow(stringResource(R.string.LOC_USE_YOUR_CURRENT_LOCATION), checked = !autoSearch, Modifier.testTag(LocationPopupTags.startChoice(false))) {

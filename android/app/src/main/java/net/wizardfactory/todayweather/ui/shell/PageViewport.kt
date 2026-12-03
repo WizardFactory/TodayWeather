@@ -11,6 +11,8 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
@@ -40,8 +42,8 @@ import androidx.compose.ui.layout.positionInRoot
  */
 @Stable
 internal class PageViewport {
-    /** A registered page scroll: its state, its layer (0 the tab's page, 1 a page over the tabs) and its viewport. */
-    internal class Owner(val state: ScrollState, val layer: Int) {
+    /** A registered page scroll: its state, its layer (0 the tab's page, 1 a page over the tabs), its focus node and its viewport. */
+    internal class Owner(val state: ScrollState, val layer: Int, val focus: FocusRequester) {
         var top = 0f
         var bottom = 0f
 
@@ -49,7 +51,11 @@ internal class PageViewport {
         var rest = 0f
     }
 
+    /** Non-scroll focus container registered on a shell layer (#3276) so nested focus targets survive covering. */
+    internal class FocusContainer(val layer: Int, val focus: FocusRequester)
+
     private val owners = mutableListOf<Owner>()
+    private val focusContainers = mutableListOf<FocusContainer>()
 
     /** Shell surfaces over both layers that hold nodes of their own, composed now ([CoversPages]). */
     private var surfaces = 0
@@ -63,6 +69,23 @@ internal class PageViewport {
 
     fun remove(owner: Owner) {
         owners -= owner
+    }
+
+    fun addFocusContainer(container: FocusContainer) {
+        focusContainers += container
+    }
+
+    fun removeFocusContainer(container: FocusContainer) {
+        focusContainers -= container
+    }
+
+    /**
+     * Saves the focused child inside each registered scrollable or focus container on [layer] (#3276),
+     * so `restoreFocusedChild()` on the covering layer can recurse back to the exact focused descendant.
+     */
+    fun saveLayerFocus(layer: Int) {
+        owners.forEach { if (it.layer == layer) it.focus.saveFocusedChild() }
+        focusContainers.forEach { if (it.layer == layer) it.focus.saveFocusedChild() }
     }
 
     fun addSurface() {
@@ -165,12 +188,14 @@ internal fun ScrollLayer(viewport: PageViewport, layer: Int, content: @Composabl
 @Composable
 fun Modifier.scrollOwner(state: ScrollState): Modifier {
     val owners = LocalScrollOwners.current ?: return this
-    val owner = remember(owners, state) { PageViewport.Owner(state, owners.layer) }
+    val focus = remember { FocusRequester() }
+    val owner = remember(owners, state, focus) { PageViewport.Owner(state, owners.layer, focus) }
     DisposableEffect(owners, owner) {
         owners.viewport.add(owner)
         onDispose { owners.viewport.remove(owner) }
     }
     return this
+        .focusRequester(focus)
         .onPlaced {
             owner.top = it.positionInRoot().y
             owner.bottom = owner.top + it.size.height
@@ -187,4 +212,21 @@ fun Modifier.scrollOwner(state: ScrollState): Modifier {
                 placeable.place(0, 0)
             }
         }
+}
+
+/**
+ * Registers a container on its current [ScrollOwners.layer] so nested focus targets (such as horizontal
+ * scrollers on the tab layer or `AlarmsScreen`/`NationScreen` over the tabs) save and restore focus across
+ * overlays and modal popups (#3276).
+ */
+@Composable
+internal fun Modifier.layerFocusContainer(): Modifier {
+    val owners = LocalScrollOwners.current ?: return this
+    val focus = remember { FocusRequester() }
+    val container = remember(owners, focus) { PageViewport.FocusContainer(owners.layer, focus) }
+    DisposableEffect(owners, container) {
+        owners.viewport.addFocusContainer(container)
+        onDispose { owners.viewport.removeFocusContainer(container) }
+    }
+    return this.focusRequester(focus)
 }

@@ -61,6 +61,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import net.wizardfactory.todayweather.ui.shell.CoverBanner
+import net.wizardfactory.todayweather.ui.shell.LocalOverlayFocus
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewModelScope
@@ -490,14 +491,25 @@ fun AppContent(
     // top; a saved route this version does not have is dropped. About is a popup over the menu (O10).
     val known = { route: String -> SettingsRoutes.known(route) || NationRoutes.known(route) || (alarms != null && AlarmRoutes.known(route)) }
     var saved by rememberSaveable { mutableStateOf(listOf<String>()) }
+    var returnFocus by rememberSaveable { mutableStateOf<Map<String, String>>(emptyMap()) }
     val pages = saved.filter(known)
-    fun open(route: String) { saved = saved.filter(known) + route }
+    fun open(route: String, openerKey: String? = null) {
+        val current = saved.filter(known)
+        if (openerKey != null && current.isNotEmpty()) {
+            returnFocus = returnFocus + (current.last() to openerKey)
+        }
+        saved = current + route
+    }
     // Each return from the pages over the tabs starts the tabs' views anew (`cache: false`): S02 reads its bells again.
     var returns by rememberSaveable { mutableIntStateOf(0) }
     fun back() {
         pages.lastOrNull()?.takeIf(NationRoutes::known)?.let { nation?.close(it) }
-        saved = saved.filter(known).dropLast(1)
-        if (saved.none(known)) returns++
+        val remaining = saved.filter(known).dropLast(1)
+        saved = remaining
+        if (remaining.isEmpty()) {
+            returnFocus = emptyMap()
+            returns++
+        }
     }
     // A nationwide or warning page sends its request when it opens (`clickMenu`: close the menu, then the page).
     fun openNation(route: String) {
@@ -515,6 +527,7 @@ fun AppContent(
         if (over.isEmpty()) return
         over.filter(NationRoutes::known).forEach { nation?.close(it) }
         saved = emptyList()
+        returnFocus = emptyMap()
         returns++
     }
     // 이용 통계's popup and the privacy alerts (`showAlert('TodayWeather', …)`), by their message.
@@ -711,16 +724,23 @@ fun AppContent(
             },
             overlay = {
                 pages.lastOrNull()?.let { route ->
-                    if (AlarmRoutes.known(route)) {
-                        AlarmsScreen(route, returns, theme, alarms!!, onBack = ::back, openAppSettings = openAppSettings)
-                    } else if (NationRoutes.known(route)) {
-                        // A page restored after the process ended has not sent its request in this one.
-                        LaunchedEffect(route) { nation?.ensure(route) }
-                        NationScreen(route, nationPages[route], theme, AppLocale.region(), state.units, texts, onBack = ::back)
-                    } else {
-                        SettingsScreen(route, state, theme, texts, onBack = ::back,
-                            onUnit = { name -> open(SettingsRoutes.list(name)) },
-                            onChoose = { name, value -> settings?.choose(name, value) })
+                    key(route) {
+                        val focusOverlay = LocalOverlayFocus.current
+                        val restoreKey = returnFocus[route]
+                        LaunchedEffect(route) { if (restoreKey == null) focusOverlay() }
+                        if (AlarmRoutes.known(route)) {
+                            AlarmsScreen(route, returns, theme, alarms!!, onBack = ::back, openAppSettings = openAppSettings)
+                        } else if (NationRoutes.known(route)) {
+                            // A page restored after the process ended has not sent its request in this one.
+                            LaunchedEffect(route) { nation?.ensure(route) }
+                            NationScreen(route, nationPages[route], theme, AppLocale.region(), state.units, texts, onBack = ::back)
+                        } else {
+                            SettingsScreen(route, state, theme, texts, onBack = ::back,
+                                onUnit = { name -> open(SettingsRoutes.list(name), openerKey = name) },
+                                onChoose = { name, value -> settings?.choose(name, value) },
+                                restoreUnit = restoreKey,
+                                onRestoreUnitConsumed = { returnFocus = returnFocus - route })
+                        }
                     }
                 }
             },

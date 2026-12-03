@@ -1,6 +1,9 @@
 package net.wizardfactory.todayweather.ui.nation
 
 import net.wizardfactory.todayweather.ui.shell.scrollOwner
+import net.wizardfactory.todayweather.ui.shell.blockCoveredFocus
+import net.wizardfactory.todayweather.ui.shell.layerFocusContainer
+import net.wizardfactory.todayweather.ui.shell.modalFocusLayer
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -126,7 +129,7 @@ fun NationScreen(route: String, page: NationPageState?, theme: Theme, region: St
     val loading = route != NationRoutes.WARNINGS && (page == null || page == NationPageState.Loading)
     BackHandler { if (!loading) onBack() }
     Box(Modifier.fillMaxSize().background(PAGE).pointerInput(Unit) {}.testTag(NationTags.PAGE)) {
-        Column(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().layerFocusContainer().blockCoveredFocus { loading }) {
             val title = if (route == NationRoutes.WARNINGS) texts["LOC_TYPE_SPECIAL_WEATHER"] else NationPages.title(region)?.let { texts[it] } ?: ""
             // Ionic draws the header over the content, which starts on the header's last dp (S12's first card border is
             // under it).
@@ -475,7 +478,7 @@ private fun Paragraph(text: String, style: TextStyle, fixed: Dp? = null) {
 @Composable
 internal fun IonicLoading() {
     CoverBanner()
-    Box(Modifier.fillMaxSize().background(Color(0f, 0f, 0f, 0.4f)).pointerInput(Unit) {}.testTag(NationTags.LOADING), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().modalFocusLayer().background(Color(0f, 0f, 0f, 0.4f)).pointerInput(Unit) {}.testTag(NationTags.LOADING), contentAlignment = Alignment.Center) {
         Box(Modifier.size(68.dp, 72.dp).background(Color(0f, 0f, 0f, 0.7f), RoundedCornerShape(5.dp)).testTag(NationTags.LOADING_BOX).padding(20.dp)) {
             Bubbles(Modifier.size(28.dp), Color(0xFFF8F8F8))
         }
