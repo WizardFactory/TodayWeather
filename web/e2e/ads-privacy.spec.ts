@@ -68,22 +68,35 @@ for (const address of ["/settings?x=1", "/settings/p_0_0"]) {
   });
 }
 
-test("CODEX-3301-04 CP-3 retry starts a fresh document if the script itself hangs", async ({ page, stub }) => {
-  stub.hold();
-  await page.clock.install();
-  await page.goto("/settings");
-  await page.getByRole("button", { name: choices }).click();
-  await expect.poll(() => stub.scriptRequests.length).toBe(1);
-  await page.clock.fastForward(10_000);
-  const docId = () => page.evaluate(() => Reflect.get(window, "__docId"));
-  const original = await docId();
-  await page.getByRole("button", { name: "Retry" }).click();
-  await expect.poll(docId).not.toBe(original);
-  stub.release();
-  await page.getByRole("button", { name: choices }).click();
-  await expect(page.getByText(/No European ad consent choice to reopen/)).toBeVisible();
-  expect(stub.scriptRequests).toHaveLength(2);
-});
+for (const loadedLate of [false, true]) {
+  test(`CODEX-3301-04 CP-3 retry replaces the timed-out script document (late load: ${loadedLate})`, async ({ page, stub }) => {
+    stub.hold();
+    stub.options.privacy = "choice";
+    await page.clock.install();
+    await page.goto("/settings");
+    await page.getByRole("button", { name: choices }).click();
+    await expect.poll(() => stub.scriptRequests.length).toBe(1);
+    await page.clock.fastForward(10_000);
+    const retry = page.getByRole("button", { name: "Retry" });
+    await expect(retry).toBeVisible();
+    if (loadedLate) {
+      stub.release();
+      await expect.poll(() => stub.loads().length).toBe(1);
+    }
+    const docId = () => page.evaluate(() => Reflect.get(window, "__docId"));
+    const original = await docId();
+    await retry.click();
+    await expect.poll(docId).not.toBe(original);
+    const privacy = page.getByRole("button", { name: choices });
+    await expect(privacy).toBeVisible();
+    stub.release();
+    expect(stub.scriptRequests).toHaveLength(1);
+    expect(stub.events.filter((event) => event.type === "privacy-open")).toHaveLength(0);
+    await privacy.click();
+    await expect(page.getByText("Google's ad privacy message is open.")).toBeVisible();
+    expect(stub.scriptRequests).toHaveLength(2);
+  });
+}
 
 for (const leave of ["stay", "settings", "fragment"] as const) {
   test(`CODEX-3301-03 CP-1 pending consent never queues an old slot (${leave})`, async ({ page, stub }) => {
