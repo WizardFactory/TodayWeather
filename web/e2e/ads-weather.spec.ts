@@ -9,6 +9,7 @@ import { PLACES } from "@todayweather/core";
 import { test, expect, type Stub } from "./ads-stub";
 import fixture from "./ads-fixture.json" with { type: "json" };
 import { addressKey } from "../src/address-key";
+import kma from "../../docs/rewrite/examples/client-kma-response.json" with { type: "json" };
 
 const PREFS = "tw.web.v1.preferences";
 const DISPLAY = "tw.web.v1.display";
@@ -341,6 +342,144 @@ test.describe("weather slot", () => {
     await expect(page.locator(".temperature")).toBeVisible();
     await expect.poll(() => stub.pushes().length).toBe(1);
     expect(stub.scriptRequests).toHaveLength(1);
+  });
+});
+
+/** Changes the UI language as another tab stores it (a `storage` event for the preferences). */
+const changeLanguage = (page: Page, language: string) =>
+  page.evaluate(
+    ([prefs, language]) => {
+      const stored = JSON.parse(localStorage.getItem(prefs)!);
+      stored.settings = { ...stored.settings, language };
+      localStorage.setItem(prefs, JSON.stringify(stored));
+      dispatchEvent(new StorageEvent("storage", { key: prefs }));
+    },
+    [PREFS, language],
+  );
+const mark = (page: Page) => ins(page).evaluate((el) => el.setAttribute("data-test-mark", "first"));
+
+test.describe("review round 1 (PR #3296)", () => {
+  test.use({ viewport: { width: 1280, height: 400 } });
+
+  test("CODEX-3296-1 RQ-3 RQ-4: an encoded address and the plain address of the same place are one visit: the same ins, one request", async ({
+    page,
+    stub,
+  }) => {
+    await seed(page, [seoul], "seoul");
+    await openWeather(page, "/weather/s%65oul/hourly");
+    await filled(page, stub);
+    await mark(page);
+    await page.getByRole("button", { name: "일별", exact: true }).click();
+    await expect(page).toHaveURL(/\/weather\/seoul\/daily$/);
+    await scrollToSlot(page);
+    await settle(page);
+    await expect(ins(page)).toHaveAttribute("data-test-mark", "first");
+    expect(stub.pushes()).toHaveLength(1);
+    expect(stub.pushes()[0].address).toBe("/weather/s%65oul/hourly");
+  });
+
+  test("CODEX-3296-2 RQ-11: a script that arrives after the address moved to another place makes no request for the old slot", async ({
+    page,
+    stub,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 3000 });
+    stub.hold();
+    await seed(page, [seoul, busan], "seoul");
+    await openWeather(page);
+    await expect.poll(() => stub.scriptRequests.length).toBe(1);
+    // The router has moved the address to another place of the same placement; the route shell has not reported the
+    // new page yet (the gap between the address change and the commit).
+    await page.evaluate(() => history.pushState(null, "", "/weather/busan/hourly"));
+    stub.release();
+    await expect.poll(() => stub.loads().length).toBe(1);
+    await settle(page);
+    expect(stub.pushes()).toEqual([]);
+  });
+
+  test("CODEX-3296-3 RQ-4: an ad filled while a stored snapshot is shown stays when the language changes before the first answer", async ({
+    page,
+    stub,
+  }) => {
+    await seed(page, [seoul], "seoul");
+    await openWeather(page);
+    await openSettings(page);
+    // A new document whose first network answer never comes: the stored snapshot is shown.
+    let answer = () => {};
+    const gate = new Promise<void>((resolve) => (answer = resolve));
+    await page.route(API + "/weather/**", async (route) => {
+      await gate;
+      return route.abort();
+    });
+    await page.goto("/weather/seoul/hourly");
+    await expect(page.locator(".temperature")).toBeVisible();
+    const before = stub.pushes().length;
+    await filled(page, stub, before + 1);
+    await mark(page);
+    await changeLanguage(page, "en");
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await settle(page);
+    await expect(page.locator(".temperature")).toBeVisible();
+    await expect(ins(page)).toHaveAttribute("data-test-mark", "first");
+    await expect(slot(page)).toHaveClass(/filled/);
+    expect(stub.pushes()).toHaveLength(before + 1);
+    answer();
+  });
+
+  test("CODEX-3296-4 RQ-4: while the answer in the new language loads, the old language's day summary is gone and the weather and its ad stay", async ({
+    page,
+    stub,
+  }) => {
+    await page.clock.install({ time: new Date("2026-09-23T03:00:00Z") });
+    const korean = "오늘 최저 18℃, 최고 26℃, 추분";
+    const english = "Low 18℃, high 26℃, autumn equinox";
+    let answer = () => {};
+    const gate = new Promise<void>((resolve) => (answer = resolve));
+    await page.route(API + "/weather/**", async (route) => {
+      const en = (route.request().headers()["accept-language"] ?? "").startsWith("en");
+      if (en) await gate;
+      return route.fulfill({
+        json: {
+          ...kma.response,
+          current: { ...kma.response.current, summary: en ? english : korean, summaryForDate: "2026-09-23" },
+        },
+      });
+    });
+    await seed(page, [seoul], "seoul");
+    await openWeather(page);
+    const hero = page.locator('[data-weather-section="hero"]');
+    await expect(hero.getByText(korean, { exact: true })).toBeVisible();
+    await filled(page, stub);
+    await mark(page);
+    await changeLanguage(page, "en");
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await expect(hero).not.toContainText(korean);
+    await expect(page.locator(".temperature")).toBeVisible();
+    await expect(ins(page)).toHaveAttribute("data-test-mark", "first");
+    answer();
+    await expect(hero.getByText(english, { exact: true })).toBeVisible();
+    await expect(ins(page)).toHaveAttribute("data-test-mark", "first");
+    expect(stub.pushes()).toHaveLength(1);
+  });
+
+  test("CODEX-3296-6 RQ-10: a slot prepared online and reached offline keeps the visit's request until the connection returns", async ({
+    page,
+    context,
+    stub,
+  }) => {
+    await seed(page, [seoul], "seoul");
+    await openWeather(page);
+    await expect.poll(() => stub.loads().length).toBe(1);
+    expect(stub.pushes()).toEqual([]);
+    await context.setOffline(true);
+    await scrollToSlot(page);
+    await settle(page);
+    expect(stub.pushes()).toEqual([]);
+    await expect(slot(page)).not.toHaveClass(/filled/);
+    await context.setOffline(false);
+    await expect.poll(() => stub.pushes().length).toBe(1);
+    await expect(slot(page)).toHaveClass(/filled/);
+    await settle(page);
+    expect(stub.pushes()).toHaveLength(1);
   });
 });
 

@@ -1,4 +1,5 @@
 import { useLayoutEffect, useSyncExternalStore } from "react";
+import { pathSegments } from "../addresses";
 
 /**
  * Visits (#3277 spec "Requests"). A visit is the time the app stays on one page: the placement and its place
@@ -16,7 +17,10 @@ export type Visit = { readonly id: number; readonly page: string; state: VisitSt
  * every other path is its own page, so leaving for a page without a slot ends the visit (RQ-5).
  */
 export function pageOf(pathname: string): string {
-  const segments = pathname.replace(/\/+$/, "").split("/").slice(1);
+  // Each segment decoded once, as the router and the slot table read it (CODEX-3296-1); a malformed escape is its own
+  // page.
+  const segments = pathSegments(pathname);
+  if (!segments) return "raw:" + pathname;
   if (segments[0] === "weather" && segments.length === 3) return `weather/${segments[1]}`;
   if (segments[0] === "air" && segments.length === 2) return `air/${segments[1]}`;
   if (segments[0] === "locations" && segments.length === 1) return "places";

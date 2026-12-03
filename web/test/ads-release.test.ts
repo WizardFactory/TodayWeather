@@ -15,10 +15,10 @@ const MASTER_PUSH = { event: "push", ref: "refs/heads/master" };
 const SCRIPT = "scripts/web-ads-release.mjs";
 
 describe("release switch (BC-6)", () => {
-  it("BC-6 the tracked switch is off: no ad values reach any candidate", () => {
+  it("BC-6 CODEX-3296-5 the tracked switch is valid and decides a master push, whichever value a reviewed change gives it", () => {
     const tracked = readSwitch(readFileSync("web/ads-release.json", "utf8"));
-    expect(tracked).toBe(false);
-    expect(candidateAds({ switchAds: tracked, ...MASTER_PUSH })).toBe(false);
+    expect(typeof tracked).toBe("boolean");
+    expect(candidateAds({ switchAds: tracked, ...MASTER_PUSH })).toBe(tracked);
   });
 
   it("BC-6 the switch is exactly {\"ads\": false} or {\"ads\": true}", () => {
@@ -88,8 +88,18 @@ describe("release switch (BC-6)", () => {
       writeFileSync(join(dir, "release.json"), JSON.stringify({ ads: true }));
       expect(run(["check", dir, "--switch", switchFile], master).status).toBe(0);
       expect(run(["check", dir, "--switch", switchFile], pr).status).toBe(1);
-      // By default the tracked switch is read.
-      expect(run(["inputs"], master).stdout).toBe("ads=false\n");
+      // CODEX-3296-5: by default the tracked switch is read, whatever its value.
+      const tracked = readSwitch(readFileSync("web/ads-release.json", "utf8"));
+      expect(run(["inputs"], master).stdout).toBe(`ads=${tracked}\n`);
+      // Both values through temporary switch files.
+      for (const value of [true, false]) {
+        writeFileSync(switchFile, JSON.stringify({ ads: value }));
+        expect(run(["inputs", "--switch", switchFile], master).stdout).toBe(`ads=${value}\n`);
+        writeFileSync(join(dir, "release.json"), JSON.stringify({ ads: value }));
+        expect(run(["check", dir, "--switch", switchFile], master).status).toBe(0);
+        writeFileSync(join(dir, "release.json"), JSON.stringify({ ads: !value }));
+        expect(run(["check", dir, "--switch", switchFile], master).status).toBe(1);
+      }
       expect(run(["inputs", "--switch"], master).status).toBe(1);
     } finally {
       rmSync(dir, { recursive: true, force: true });

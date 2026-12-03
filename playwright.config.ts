@@ -15,9 +15,31 @@ try {
 } catch {
   /* No artifact yet: the global setup reports it. */
 }
+// CODEX-3296-7: a run that names the kind it expects (WEB_E2E_EXPECT=ads or
+// ad-free) fails before any test is selected when the artifact differs.
+const EXPECT = process.env.WEB_E2E_EXPECT;
+if (EXPECT !== undefined) {
+  if (EXPECT !== "ads" && EXPECT !== "ad-free")
+    throw Error(`WEB_E2E_EXPECT must be ads or ad-free, not "${EXPECT}"`);
+  if ((EXPECT === "ads") !== ADS)
+    throw Error(
+      `WEB_E2E_EXPECT=${EXPECT}, but ${DIST}/release.json says "ads": ${ADS}; rebuild that artifact`,
+    );
+}
 const ADS_SPECS = /ads-[^/]*\.spec\.ts$/;
+// Network isolation (CI-3296-1) is checked in every browser of either suite.
+const ISOLATION = /network-isolation\.spec\.ts$/;
 const POLICY = ADS ? /ads-policy\.spec\.ts$/ : /document-policy\.spec\.ts$/;
-const SUITE = ADS ? { testMatch: ADS_SPECS } : { testIgnore: ADS_SPECS };
+const SUITE = ADS
+  ? { testMatch: [ADS_SPECS, ISOLATION] }
+  : { testIgnore: ADS_SPECS };
+// CI-3296-1: every browser sends anything that no route answers to a closed
+// loopback port, so no test reaches an external host, also when a service
+// worker controls the page and a browser does not show its requests to the
+// routes (WebKit). Loopback (the previews) bypasses it.
+const ISOLATED = {
+  proxy: { server: "http://127.0.0.1:9", bypass: "127.0.0.1,localhost" },
+};
 // Each run of the workflow keeps its own results (WEB_E2E_OUTPUT), because a
 // run empties its output directory first.
 const OUTPUT = process.env.WEB_E2E_OUTPUT ?? "test-results";
@@ -55,14 +77,23 @@ export default defineConfig({
         browserName: "chromium",
         launchOptions: process.env.PLAYWRIGHT_EXECUTABLE_PATH
           ? {
+              ...ISOLATED,
               executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH,
               args: ["--no-sandbox"],
             }
-          : undefined,
+          : ISOLATED,
       },
     },
-    { name: "webkit", use: { browserName: "webkit" }, testMatch: POLICY },
-    { name: "firefox", use: { browserName: "firefox" }, testMatch: POLICY },
+    {
+      name: "webkit",
+      use: { browserName: "webkit", launchOptions: ISOLATED },
+      testMatch: [POLICY, ISOLATION],
+    },
+    {
+      name: "firefox",
+      use: { browserName: "firefox", launchOptions: ISOLATED },
+      testMatch: [POLICY, ISOLATION],
+    },
   ],
   webServer: {
     command: `node scripts/web-static-preview.mjs --root ${DIST} --header ${ADS ? "reduced" : "bridge"}`,

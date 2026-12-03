@@ -6,7 +6,7 @@ import { t, useLanguage } from "../i18n";
 import { readAdSettings, type AdSettings, type Placement, type Theme } from "./config";
 import { adPlacement, slotAddress } from "./eligibility";
 import { loader } from "./loader";
-import { useVisit, visits, type Visit } from "./visit";
+import { pageOf, useVisit, visits, type Visit } from "./visit";
 
 /*
  * An in-feed ad slot (#3277 spec "Requests" and "Layout"). Pages render `<AdSlot placement=… ready=… />` where their
@@ -17,8 +17,8 @@ import { useVisit, visits, type Visit } from "./visit";
  *   address hold, also offline (EL-8), and is bound to the current visit: another page gets a new element (RQ-5).
  * - It asks the loader for the script when it is created (RQ-1). Its one request (`adsbygoogle.push`) is made when it
  *   comes within one viewport height of the visible area, the script is ready and, checked synchronously right before
- *   the push, the visit is still current and idle, the document clean and the address allowed (RQ-2, RQ-3, RQ-8,
- *   RQ-11, AD-13).
+ *   the push, the visit is still current and idle, the browser online, the document clean and the address allowed
+ *   and still the slot's own page, placement and place (RQ-2, RQ-3, RQ-8, RQ-10, RQ-11, AD-13).
  * - When it goes away after its request while the visit continues (an error or empty state, search text), the visit
  *   closes and no new slot is created in it (RQ-9).
  * - The light or dark unit follows the theme when the slot is created (RQ-6). Until Google reports it filled, the
@@ -117,14 +117,20 @@ function SlotBody({
       near = false,
       scriptReady = false;
     const request = () => {
-      if (!live || !near || !scriptReady) return;
+      // Offline, the visit keeps its one request for the reconnection (RQ-10, CODEX-3296-6).
+      if (!live || !near || !scriptReady || !navigator.onLine) return;
       // Synchronously before the push (RQ-3, RQ-8, AD-13): a clean document at an allowed address of this
-      // placement, and the visit's one request still unclaimed (RQ-11).
+      // placement that is still this slot's own page (placement and place): the address can move to another place
+      // before the route shell reports it (CODEX-3296-2). Then the visit's one request must still be unclaimed
+      // (RQ-11).
       if (!documentClean() || slotAddress(addressOf(window.location)) !== placement) return;
+      if (pageOf(window.location.pathname) !== visit.page) return;
       if (!visits.request(visit)) return;
       observer.disconnect();
+      removeEventListener("online", request);
       (window.adsbygoogle = window.adsbygoogle ?? []).push({});
     };
+    addEventListener("online", request);
     // RQ-2: one viewport height of lead above and below the visible area.
     const observer = new IntersectionObserver(
       (entries) => {
@@ -152,6 +158,7 @@ function SlotBody({
       });
     return () => {
       live = false;
+      removeEventListener("online", request);
       observer.disconnect();
       fill.disconnect();
       // The slot went away; after its request, for the rest of the visit (RQ-9).

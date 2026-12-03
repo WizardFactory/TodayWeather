@@ -88,6 +88,7 @@ jobs:
         run: npm run test:e2e
         env:
           WEB_E2E_DIST: ${{ steps.ads.outputs.ads == 'true' && 'web/dist-adfree' || 'web/dist' }}
+          WEB_E2E_EXPECT: ad-free
       - name: Ads browser suite (fixture build, stub ad script)
         run: npm run test:e2e:ads
       # An ads candidate: the policy cases and one weather slot case also run
@@ -97,6 +98,7 @@ jobs:
         run: npx playwright test --grep @candidate
         env:
           WEB_E2E_DIST: web/dist
+          WEB_E2E_EXPECT: ads
           WEB_E2E_OUTPUT: test-results-candidate
       - uses: actions/upload-artifact@v4
         if: always()

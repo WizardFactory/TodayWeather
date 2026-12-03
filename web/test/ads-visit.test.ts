@@ -13,6 +13,21 @@ describe("visit registry", () => {
     expect(pageOf("/settings")).toBe(pageOf("/settings/"));
   });
 
+  it("CODEX-3296-1 the visit key reads each path segment decoded once, so encodings of one page are one visit", () => {
+    expect(pageOf("/weather/s%65oul/hourly")).toBe(pageOf("/weather/seoul/daily"));
+    expect(pageOf("/%77eather/seoul/daily")).toBe(pageOf("/weather/seoul/hourly"));
+    expect(pageOf("/%61ir/seoul")).toBe(pageOf("/air/seoul"));
+    expect(pageOf("/%6Cocations/")).toBe(pageOf("/locations"));
+    // Decoded once only, and a malformed escape stays its own page.
+    expect(pageOf("/weather/s%2565oul/hourly")).not.toBe(pageOf("/weather/seoul/hourly"));
+    expect(pageOf("/weather/%E0%A4%A/hourly")).not.toBe(pageOf("/weather/seoul/hourly"));
+    const visits = createVisits();
+    const visit = visits.report("/weather/s%65oul/hourly");
+    expect(visits.request(visit)).toBe(true);
+    expect(visits.report("/weather/seoul/daily")).toBe(visit);
+    expect(visits.request(visit)).toBe(false);
+  });
+
   it("RQ-3 at most one request per visit, also when the effect runs twice (StrictMode)", () => {
     const visits = createVisits();
     const visit = visits.report("/weather/seoul/hourly");

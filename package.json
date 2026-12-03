@@ -16,7 +16,7 @@
     "test": "vitest run",
     "build": "npm run build -w @todayweather/web",
     "test:e2e": "playwright test",
-    "test:e2e:ads": "WEB_E2E_DIST=web/dist-ads-fixture WEB_E2E_OUTPUT=test-results-ads playwright test",
+    "test:e2e:ads": "WEB_E2E_DIST=web/dist-ads-fixture WEB_E2E_EXPECT=ads WEB_E2E_OUTPUT=test-results-ads playwright test",
     "start": "node scripts/web-static-preview.mjs",
     "build:web": "npm run build -w @todayweather/web",
     "build:web:ads-fixture": "node scripts/web-build.mjs --out web/dist-ads-fixture --ads fixture",

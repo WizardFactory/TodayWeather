@@ -31,6 +31,20 @@ describe("allowed slot addresses", () => {
     for (const [address, placement] of allowed) expect(slotAddress(address), address).toBe(placement);
   });
 
+  it("CODEX-3296-1 the table reads the address decoded once, as cleanAddress and the router do", () => {
+    for (const [address, placement] of [
+      ["/%77eather/seoul/daily", "weather"],
+      ["/weather/s%65oul/hourly", "weather"],
+      ["/weather/seoul/%68ourly", "weather"],
+      ["/%61ir/seoul?pollutant=pm10", "air"],
+      ["/air/s%65oul?%70ollutant=pm10", "air"],
+      ["/%6Cocations", "places"],
+    ] as [string, string][])
+      expect(slotAddress(address), address).toBe(placement);
+    for (const address of ["/weather/p%5F37.5_127.1/hourly", "/%2577eather/seoul/daily", "/weather/seoul%2Fx/hourly"])
+      expect(slotAddress(address), address).toBeNull();
+  });
+
   it("EL-4 coordinates in the path or query, plain or percent-encoded, an unexpected parameter or fragment, a link arrival", () => {
     for (const address of [
       "/weather/p_37.5_127.1/hourly",

@@ -1,4 +1,4 @@
-import { cleanAddress } from "../addresses";
+import { readCleanAddress } from "../addresses";
 import type { AdSettings, Placement } from "./config";
 
 /** What the page shows now (#3277 spec "Placements and eligibility"). */
@@ -13,23 +13,17 @@ export type PageState = {
 
 /**
  * The placement an address allows, or null (the allowed-address table). The address (`pathname + search + hash`, as
- * `addressOf` gives it) must first be clean, decoded once (`cleanAddress`), which pins the place segment to a
+ * `addressOf` gives it) must first be clean, decoded once (`readCleanAddress`), which pins the place segment to a
  * catalog ID or `s_<key>` and every parameter value to its route's list; of the clean forms only these carry a slot:
  * a weather view without a query, the air page with no query or only `pollutant`, and `/locations` without a query.
  * A link arrival (`from=link`), a fragment, a `p_…` segment or anything else has none (EL-4 to EL-6).
  */
 export function slotAddress(address: string): Placement | null {
-  if (!cleanAddress(address)) return null;
-  const queryAt = address.indexOf("?");
-  const path = queryAt < 0 ? address : address.slice(0, queryAt);
-  const names =
-    queryAt < 0
-      ? []
-      : address
-          .slice(queryAt + 1)
-          .split("&")
-          .map((part) => decodeURIComponent(part.slice(0, part.indexOf("=")).replace(/\+/g, " ")));
-  const segments = path.replace(/\/$/, "").split("/").slice(1);
+  // The same decoded form as cleanAddress (and the visit key, `pageOf`): one encoding is like another (CODEX-3296-1).
+  const clean = readCleanAddress(address);
+  if (!clean) return null;
+  const { segments, query } = clean;
+  const names = Object.keys(query);
   const [first] = segments;
   if (first === "weather" && segments.length === 3 && names.length === 0) return "weather";
   if (first === "air" && segments.length === 2 && names.every((n) => n === "pollutant")) return "air";

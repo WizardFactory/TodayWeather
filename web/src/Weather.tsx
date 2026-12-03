@@ -41,7 +41,7 @@ import {
   type Place,
 } from "@todayweather/core";
 import { useApp } from "./context";
-import { fetchWeather, readStoredWeather } from "./api";
+import { fetchWeather, readStoredWeather, withoutDaySummary } from "./api";
 import { weatherKey, resolvePlace, sameWeatherExceptLanguage } from "./state";
 import {
   catalogOnlyRoute,
@@ -199,6 +199,11 @@ export default function WeatherPage({
   const stored = useQuery({
     queryKey: ["stored-weather", key],
     queryFn: () => readStoredWeather(key),
+    // A language change also keeps a shown snapshot while the new key is read (issue 3277, RQ-4, CODEX-3296-3).
+    placeholderData: (previous, previousQuery) =>
+      previous && previousQuery && sameWeatherExceptLanguage(previousQuery.queryKey[1], key)
+        ? withoutDaySummary(previous)
+        : undefined,
     enabled: !!place && !preview && !redirectTo,
     staleTime: Infinity,
   });
@@ -207,11 +212,12 @@ export default function WeatherPage({
       ? ["weather-preview", key, preview.name]
       : ["weather", key],
     queryFn: ({ signal }) => fetchWeather(place!, units, signal, !preview),
-    // A language change (the key's last part) keeps the shown weather, and with it the page's ad, until the answer
-    // in the new language arrives (issue 3277, RQ-4); any other change of place or units shows the loading state.
+    // A language change (the key's language part) keeps the shown weather, and with it the page's ad, until the
+    // answer in the new language arrives (issue 3277, RQ-4), without the old language's day summary, as for stored
+    // weather of another language (CODEX-3296-4). Any other change of place or units shows the loading state.
     placeholderData: (previous, previousQuery) =>
-      previousQuery && sameWeatherExceptLanguage(previousQuery.queryKey[1], key)
-        ? previous
+      previous && previousQuery && sameWeatherExceptLanguage(previousQuery.queryKey[1], key)
+        ? { ...previous, weather: withoutDaySummary(previous.weather) }
         : undefined,
     enabled: !!place && !redirectTo,
     staleTime: (q) => weatherStaleTime(q.state.data, q.state.dataUpdatedAt),
