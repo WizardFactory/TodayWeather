@@ -24,6 +24,7 @@
   <link rel="apple-touch-icon" href="https://todayweather.ai/apple-touch-icon.png">
   <link rel="stylesheet" href="../../packages/design-tokens/generated/tokens.css">
   <link rel="stylesheet" href="../landing.css">
+  <!-- landing-analytics -->
 </head>
 <body>
   <a class="skip" href="#main">본문 바로가기</a>
@@ -37,14 +38,14 @@
         <h1 id="intro">어제보다 오늘,<br>뭘 입을까요?</h1>
         <p>어제 입었던 옷을 떠올려 보세요. 같은 시간의 기온을 나란히 보면 오늘 겉옷을 챙길지 고르기 쉬워요.</p>
         <div class="actions" aria-label="오늘날씨 시작하기">
-          <a class="primary" href="https://link.todayweather.ai/open">오늘날씨 열기 <span aria-hidden="true">↗</span></a>
+          <a class="primary" href="https://link.todayweather.ai/open" data-cta="open" data-placement="hero">오늘날씨 열기 <span aria-hidden="true">↗</span></a>
         </div>
       </div>
       <figure class="forecast">
         <div class="reading"><div><span class="place">서울 명동 · 예시 화면</span><strong>11.5<span>°</span></strong></div>
           <div class="comparison">구름많음<br><b>어제보다 +3°</b></div></div>
         <div class="capture"><img class="chart" width="720" height="492" src="../assets/ios-hourly.webp" alt="오늘 11월 17일 자정을 지나는 시간별 차트. 오전 6시는 오늘 11도, 어제 9도입니다. 파란색은 당일, 회색은 전일 기온입니다."></div>
-        <figcaption><a class="forecast-link" href="https://link.todayweather.ai/place/seoul">서울 시간별 예보 보기 ↗</a><span>iOS 앱 화면 예시</span></figcaption>
+        <figcaption><a class="forecast-link" href="https://link.todayweather.ai/place/seoul" data-cta="place" data-placement="chart">서울 시간별 예보 보기 ↗</a><span>iOS 앱 화면 예시</span></figcaption>
       </figure>
     </section>
     <section id="features" class="feature-band">
@@ -73,7 +74,7 @@
               <li>전국 날씨 · 전국 미세먼지 · 기상 특보</li>
               <li>홈 화면에 추가하면 앱처럼</li>
             </ul>
-            <a class="text-link" href="https://app.todayweather.ai">웹앱 열기 ↗</a></div>
+            <a class="text-link" href="https://app.todayweather.ai" data-cta="webapp" data-placement="platforms">웹앱 열기 ↗</a></div>
         </div>
         <figure class="browser">
           <picture>
@@ -86,8 +87,8 @@
         </figure>
         <ul class="platforms">
           <li><h3>웹앱</h3><p>설치 없이 브라우저에서 열어요. 연결이 끊겨도 마지막으로 받은 날씨를 볼 수 있어요.</p></li>
-          <li><h3><a href="https://apps.apple.com/kr/app/apple-store/id1041700694?pt=117919046&amp;ct=landing&amp;mt=8">iPhone 앱 <span aria-hidden="true">↗</span></a></h3><p>어제와 비교하는 홈 화면 위젯, 요일과 시각을 정해 받는 날씨 알림과 악천후 알림.</p></li>
-          <li><h3><a href="https://play.google.com/store/apps/details?id=net.wizardfactory.todayweather&amp;referrer=utm_source%3Dtodayweather.ai%26utm_medium%3Dweb%26utm_campaign%3Dlanding">Android 앱 <span aria-hidden="true">↗</span></a></h3><p>도시 시계 홈 화면 위젯, 요일과 시각을 정해 받는 날씨 알림과 악천후 알림.</p></li>
+          <li><h3><a href="https://apps.apple.com/kr/app/apple-store/id1041700694?pt=117919046&amp;ct=landing&amp;mt=8" data-cta="app_store" data-placement="platforms">iPhone 앱 <span aria-hidden="true">↗</span></a></h3><p>어제와 비교하는 홈 화면 위젯, 요일과 시각을 정해 받는 날씨 알림과 악천후 알림.</p></li>
+          <li><h3><a href="https://play.google.com/store/apps/details?id=net.wizardfactory.todayweather&amp;referrer=utm_source%3Dtodayweather.ai%26utm_medium%3Dweb%26utm_campaign%3Dlanding" data-cta="google_play" data-placement="platforms">Android 앱 <span aria-hidden="true">↗</span></a></h3><p>도시 시계 홈 화면 위젯, 요일과 시각을 정해 받는 날씨 알림과 악천후 알림.</p></li>
           <li class="scan"><h3>휴대폰으로 받기</h3><div class="scan-row"><img src="../assets/store-qr.svg" width="96" height="96" alt="오늘날씨 앱을 열거나 스토어에서 받는 QR 코드"><p>휴대폰 카메라로 찍으면 오늘날씨 앱을 열거나 스토어에서 받을 수 있어요.</p></div></li>
         </ul>
       </div>
@@ -113,12 +114,13 @@
     <section class="feature-band">
       <div class="wrap closing">
         <div><h2>내일 아침, 어제와 비교해 보세요.</h2><p>iPhone · Android · 웹에서 쓸 수 있어요.</p></div>
-        <div class="actions"><a class="primary" href="https://link.todayweather.ai/open">오늘날씨 열기 <span aria-hidden="true">↗</span></a></div>
+        <div class="actions"><a class="primary" href="https://link.todayweather.ai/open" data-cta="open" data-placement="closing">오늘날씨 열기 <span aria-hidden="true">↗</span></a></div>
       </div>
     </section>
   </main>
   <footer class="wrap"><div id="sources"><h2>날씨 자료 출처</h2><p><a href="https://www.kma.go.kr">기상청</a> · <a href="https://www.airkorea.or.kr">에어코리아</a> · <a href="https://www.visualcrossing.com/">Visual Crossing</a> · Google Air Quality / Pollen · OpenWeather<br>제공 항목은 지역에 따라 달라요. 실시간 측정 자료는 확정 전 자료여서 오차나 지연이 있을 수 있어요. 오늘날씨는 정부기관의 공식 앱이 아니에요. 기상특보는 기상청의 최신 발표를 확인하세요.</p></div>
     <div class="foot"><span>주식회사 플라잉 · 오늘날씨 제품팀 · <a href="mailto:todayweather@wizardfactory.net">todayweather@wizardfactory.net</a></span><nav aria-label="정책 및 문의"><a href="https://todayweather.ai/mobile/privacy.html">개인정보처리방침</a><a href="https://todayweather.ai/mobile/terms.html">이용약관</a><a href="https://todayweather.ai/mobile/support.html">고객지원</a></nav></div>
+    <!-- landing-preferences -->
   </footer>
 </body>
 </html>
