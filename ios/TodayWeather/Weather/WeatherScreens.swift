@@ -331,7 +331,7 @@ final class WeatherScreens {
                     } catch { return }
                     self?.applySelected()
                 }
-                .background(WindowSizeReader { [weak self] size in self?.windowChanged(size) })
+                .background(ContentSizeReader { [weak self] size in self?.windowChanged(size) })
                 .accessibilityIdentifier("forecast-page-\(tab.rawValue)")))
     }
 
@@ -357,7 +357,7 @@ final class WeatherScreens {
             actions: barActions(content.page.hasPush, state: state, colors: colors),
             page: AnyView(AirPageView(content: content, theme: theme, actions: actions,
                                       trackingNotice: trackingNotice(colors: AirColors.of(theme).page))
-                .background(WindowSizeReader { [weak self] size in self?.windowChanged(size) })
+                .background(ContentSizeReader { [weak self] size in self?.windowChanged(size) })
                 .accessibilityIdentifier("air-page")))
     }
 

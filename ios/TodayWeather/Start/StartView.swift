@@ -66,9 +66,12 @@ enum StartMetrics {
 struct StartView: View {
     let page: StartPage
 
+    @State private var scene: UIWindowScene?
+
     var body: some View {
         GeometryReader { geometry in
-            StartFrame(page: page, insets: .live(geometry.safeAreaInsets), screenHeight: AppLaunch.screenSize().height)
+            StartFrame(page: page, insets: .live(geometry.safeAreaInsets, scene: scene), screenHeight: AppLaunch.screenSize().height)
+                .background(WindowSceneReader { scene = $0 })
                 .ignoresSafeArea()
         }
         // `KeyboardResize` false (config.xml): the keyboard covers the page.
@@ -104,10 +107,10 @@ struct StartFrame: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
             if page.loading {
-                IonicLoadingView().padding(.top, insets.statusBar)
+                IonicLoadingView().padding(.top, insets.statusBar).environment(\.shellInsets, insets)
             }
             if let popup = page.shell.popups.first {
-                IonicPopupView(popup: popup, onTap: page.shell.tapPopupButton, scrolls: scrolls).padding(.top, insets.statusBar)
+                IonicPopupView(popup: popup, onTap: page.shell.tapPopupButton, scrolls: scrolls, insets: insets).padding(.top, insets.statusBar)
             }
         }
         .background(Color.white)
@@ -493,6 +496,8 @@ private struct FlowLayout: Layout {
 /// `$ionicLoading` with the app's template (`<ion-spinner icon="bubbles" class="spinner-stable">`): the backdrop (40 %
 /// black) and, in the middle, a box of 70 % black with 5 pt corners and 20 pt around the #f8f8f8 spinner.
 struct IonicLoadingView: View {
+    @Environment(\.shellInsets) private var insets
+
     var body: some View {
         ZStack {
             Color.black.opacity(0.4).contentShape(Rectangle()).onTapGesture {}
@@ -500,6 +505,9 @@ struct IonicLoadingView: View {
                 .padding(20)
                 .background(Color.black.opacity(0.7))
                 .clipShape(RoundedRectangle(cornerRadius: 5))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.leading, insets.leading)
+                .padding(.trailing, insets.trailing)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("start-loading")

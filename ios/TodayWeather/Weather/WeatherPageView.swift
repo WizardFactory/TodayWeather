@@ -131,6 +131,7 @@ struct WeatherBlockView: View {
     var actions = WeatherPageActions()
     /// The chart's horizontal offset when rendered without a scroll view (nil: the live scroll view).
     var chartOffset: Double? = nil
+    @Environment(\.shellInsets) private var insets
     @Environment(\.sizeCategory) private var sizeCategory
 
     var body: some View {
@@ -144,6 +145,8 @@ struct WeatherBlockView: View {
                 .modifier(CordovaChromeTextSize())
         case .chart:
             chart(colors)
+                .padding(.leading, insets.leading)
+                .padding(.trailing, insets.trailing)
         case .hourlyAqi:
             Card(title: page.hourlyAqiTitle, colors: colors, s: s, action: { actions.perform(.airInfo("aqi")) }) {
                 AqiTable(cells: page.hourlyAqi ?? [], colors: colors, s: s, perform: nil)
@@ -179,6 +182,8 @@ struct WeatherBlockView: View {
         case .attribution:
             if let attribution = page.attribution {
                 AttributionView(attribution: attribution, colors: colors, s: s) { actions.perform(.url(attribution.url)) }
+                    .padding(.leading, insets.leading)
+                    .padding(.trailing, insets.trailing)
             }
         }
     }
@@ -227,7 +232,7 @@ private struct HeaderBlock: View {
 
     var body: some View {
         GeometryReader { g in
-            let width = g.size.width
+            let width = max(0, g.size.width - insets.leading - insets.trailing)
             ZStack {
                 if let photo { PhotoBox(url: photo) }
                 HStack(spacing: 0) {
@@ -240,6 +245,8 @@ private struct HeaderBlock: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .padding(.top, WeatherMetrics.headerPadding(insets: insets))
                 .padding(.bottom, colors.headerBottom)
+                .padding(.leading, insets.leading)
+                .padding(.trailing, insets.trailing)
             }
         }
         .frame(height: height)
@@ -275,43 +282,61 @@ private struct HeaderBlock: View {
     }
 }
 
-/// Reports the size of the window the view is in, at once and whenever the window is resized (rotation, Split View,
-/// Stage Manager): the WebView's area that Cordova's `initSize` measured, which the native page fills.
-struct WindowSizeReader: UIViewRepresentable {
+/// Reports the page's content-column size (the window minus horizontal shell insets), at once and whenever the window
+/// or its horizontal insets change (rotation, Split View, Stage Manager, fold posture).
+struct ContentSizeReader: View {
     let onChange: (CGSize) -> Void
+    @Environment(\.shellInsets) private var insets
 
-    final class Probe: UIView {
-        var onChange: (CGSize) -> Void = { _ in }
-        private var last: CGSize?
-
-        override func didMoveToWindow() {
-            super.didMoveToWindow()
-            report()
-        }
-
-        override func layoutSubviews() {
-            super.layoutSubviews()
-            report()
-        }
-
-        private func report() {
-            guard let size = window?.bounds.size, size.width > 0, size.height > 0, size != last else { return }
-            last = size
-            let onChange = self.onChange
-            // After the layout pass: the change updates the page's model.
-            Task { @MainActor in onChange(size) }
-        }
+    var body: some View {
+        ProbeView(sideInsets: insets.leading + insets.trailing, onChange: onChange)
     }
 
-    func makeUIView(context: Context) -> Probe {
-        let probe = Probe()
-        probe.isUserInteractionEnabled = false
-        probe.onChange = onChange
-        return probe
-    }
+    private struct ProbeView: UIViewRepresentable {
+        let sideInsets: CGFloat
+        let onChange: (CGSize) -> Void
 
-    func updateUIView(_ probe: Probe, context: Context) {
-        probe.onChange = onChange
+        final class Probe: UIView {
+            var sideInsets: CGFloat = 0
+            var onChange: (CGSize) -> Void = { _ in }
+            private var last: CGSize?
+
+            override func didMoveToWindow() {
+                super.didMoveToWindow()
+                report()
+            }
+
+            override func layoutSubviews() {
+                super.layoutSubviews()
+                report()
+            }
+
+            func report() {
+                guard let bounds = window?.bounds.size, bounds.width > 0, bounds.height > 0 else { return }
+                let size = CGSize(width: max(0, bounds.width - sideInsets), height: bounds.height)
+                guard size.width > 0, size != last else { return }
+                last = size
+                let onChange = self.onChange
+                // After the layout pass: the change updates the page's model.
+                Task { @MainActor in onChange(size) }
+            }
+        }
+
+        func makeUIView(context: Context) -> Probe {
+            let probe = Probe()
+            probe.isUserInteractionEnabled = false
+            probe.sideInsets = sideInsets
+            probe.onChange = onChange
+            return probe
+        }
+
+        func updateUIView(_ probe: Probe, context: Context) {
+            probe.onChange = onChange
+            if probe.sideInsets != sideInsets {
+                probe.sideInsets = sideInsets
+                probe.report()
+            }
+        }
     }
 }
 
@@ -473,6 +498,7 @@ struct Card<Body: View>: View {
     let s: TextScale
     var action: (() -> Void)? = nil
     @ViewBuilder let body_: () -> Body
+    @Environment(\.shellInsets) private var insets
 
     init(title: String?, colors: WeatherColors, s: TextScale, action: (() -> Void)? = nil, @ViewBuilder _ body: @escaping () -> Body) {
         self.title = title
@@ -500,6 +526,8 @@ struct Card<Body: View>: View {
         }
         .padding(.vertical, WeatherMetrics.cardPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.leading, insets.leading)
+        .padding(.trailing, insets.trailing)
         .background(colors.card.color)
         .cardShadow()
     }

@@ -114,6 +114,7 @@ struct AirBlockView: View {
     var actions = AirPageActions()
     /// The cards' sideways scroll views; false renders them at their start without a scroll view.
     var scrolls = true
+    @Environment(\.shellInsets) private var insets
     @Environment(\.sizeCategory) private var sizeCategory
 
     var body: some View {
@@ -128,6 +129,8 @@ struct AirBlockView: View {
             AirGaugeView(gauge: page.gauge, colors: colors, s: s)
                 .padding(.horizontal, 4)
                 .accessibilityIdentifier("air-gauge")
+                .padding(.leading, insets.leading)
+                .padding(.trailing, insets.trailing)
         case .chart:
             Card(title: page.chartTitle, colors: colors.page, s: s) {
                 if let series = content.series {
@@ -177,7 +180,7 @@ private struct AirHeader: View {
 
     var body: some View {
         GeometryReader { g in
-            let width = g.size.width
+            let width = max(0, g.size.width - insets.leading - insets.trailing)
             HStack(spacing: 0) {
                 if let main = page.main {
                     if page.arrows { arrow(Glyphs.chevronLeft, width: width, label: "previous", action: actions.previous) }
@@ -198,6 +201,8 @@ private struct AirHeader: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(.top, WeatherMetrics.headerPadding(insets: insets))
             .padding(.bottom, 5)
+            .padding(.leading, insets.leading)
+            .padding(.trailing, insets.trailing)
         }
         .frame(height: height)
         .background(colors.page.header.color)

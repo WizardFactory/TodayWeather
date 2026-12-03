@@ -59,7 +59,7 @@ struct NationPageFrame: View {
                 }
             }
             if loading {
-                IonicLoading().padding(.top, insets.statusBar)
+                IonicLoading().padding(.top, insets.statusBar).environment(\.shellInsets, insets)
             }
         }
         .background(NationMetrics.page.color)
@@ -589,6 +589,8 @@ struct CssParagraph: View {
 /// at 0.4) over the page, header included, and in the middle a 68×72 pt box (#000 at 0.7, 5 pt corners, 20 pt padding)
 /// with the 28 pt spinner in #f8f8f8 at its top left. It takes every touch.
 struct IonicLoading: View {
+    @Environment(\.shellInsets) private var insets
+
     var body: some View {
         ZStack {
             Color.black.opacity(0.4).contentShape(Rectangle()).onTapGesture {}
@@ -598,6 +600,9 @@ struct IonicLoading: View {
             }
             .frame(width: NationMetrics.loadingWidth, height: NationMetrics.loadingHeight)
             .accessibilityIdentifier("nation-loading-box")
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.leading, insets.leading)
+            .padding(.trailing, insets.trailing)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("nation-loading")
