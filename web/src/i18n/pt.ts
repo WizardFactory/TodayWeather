@@ -154,6 +154,19 @@ const pt: Catalog = {
   "common.viewWeather": "Ver o tempo",
   "country.KR": "Coreia do Sul",
   "ads.label": "Publicidade",
+  "ads.privacy.choices": "Opções de privacidade de anúncios",
+  "ads.privacy.loading": "Carregando as opções de privacidade de anúncios do Google…",
+  "ads.privacy.opened": "A mensagem de privacidade de anúncios do Google está aberta.",
+  "ads.privacy.none":
+    "Nenhuma opção europeia de consentimento para anúncios se aplica à sua região. Se o Google mostrar nesta página um link de recusa para um estado dos EUA, você pode usá-lo.",
+  "ads.privacy.failed":
+    "Não foi possível carregar as opções de privacidade de anúncios. Verifique a conexão e tente novamente.",
+  "privacy.ads.body":
+    "As páginas que podem mostrar anúncios carregam o script de anúncios do Google, mesmo quando nenhum anúncio aparece. O Google e os seus parceiros usam cookies e tecnologias semelhantes para mostrar e medir anúncios. Você pode desativar os anúncios personalizados nas Configurações de anúncios do Google.",
+  "privacy.ads.row":
+    "Ao selecionar “Opções de privacidade de anúncios” nas Configurações, o script de anúncios do Google é carregado e reabre a mensagem de consentimento europeu onde ela se aplica.",
+  "privacy.ads.settings": "Configurações de anúncios do Google",
+  "privacy.policy": "Política de privacidade",
   "shell.skipToContent": "Pular para o conteúdo",
   "shell.mainMenu": "Menu principal",
   "shell.openMenu": "Abrir menu",

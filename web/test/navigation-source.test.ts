@@ -32,6 +32,16 @@ const ALLOWED_ROUTER_IMPORTS = new Set([
 const EXCEPTIONS: { file: string; text: string; why: string }[] = [
   {
     file: "App.tsx",
+    text: "href={GOOGLE_ADS_SETTINGS}",
+    why: "The Google Ads Settings link has a fixed external target.",
+  },
+  {
+    file: "App.tsx",
+    text: "href={policyUrl(locale)}",
+    why: "The privacy policy link targets a fixed list of paths on the separate landing origin.",
+  },
+  {
+    file: "App.tsx",
     text: 'href="#main-content"',
     why: "Skip link: its click handler moves focus and prevents the fragment change, so the address never changes.",
   },

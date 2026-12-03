@@ -3,7 +3,8 @@ import { useLocation } from "react-router-dom";
 import { addressOf } from "../addresses";
 import { documentClean } from "../navigation";
 import { t, useLanguage } from "../i18n";
-import { readAdSettings, type AdSettings, type Placement, type Theme } from "./config";
+import type { AdSettings, Placement, Theme } from "./config";
+import { SETTINGS } from "./settings";
 import { adPlacement, slotAddress } from "./eligibility";
 import { loader } from "./loader";
 import { pageOf, useVisit, visits, type Visit } from "./visit";
@@ -26,7 +27,6 @@ import { pageOf, useVisit, visits, type Visit } from "./visit";
  */
 
 /** The build's ad values (BC-1 to BC-4); null in ad-free and demo builds. */
-const SETTINGS: AdSettings | null = readAdSettings(import.meta.env);
 
 declare global {
   interface Window {
@@ -118,7 +118,7 @@ function SlotBody({
       scriptReady = false;
     const request = () => {
       // Offline, the visit keeps its one request for the reconnection (RQ-10, CODEX-3296-6).
-      if (!live || !near || !scriptReady || !navigator.onLine) return;
+      if (!live || !near || !scriptReady || !navigator.onLine || !loader.requestsAllowed()) return;
       // Synchronously before the push (RQ-3, RQ-8, AD-13): a clean document at an allowed address of this
       // placement that is still this slot's own page (placement and place): the address can move to another place
       // before the route shell reports it (CODEX-3296-2). Then the visit's one request must still be unclaimed
@@ -145,6 +145,7 @@ function SlotBody({
       if (value === "filled" || value === "unfilled") setStatus(value);
     });
     fill.observe(ins.current!, { attributes: true, attributeFilter: ["data-ad-status"] });
+    const unsubscribe = loader.subscribeToConsent(request);
     void loader
       .load({
         placement,
@@ -158,6 +159,7 @@ function SlotBody({
       });
     return () => {
       live = false;
+      unsubscribe();
       removeEventListener("online", request);
       observer.disconnect();
       fill.disconnect();

@@ -20,6 +20,9 @@ import {
 import { placePath, placeSegment, type Salt } from "./addresses";
 import { AdSlot } from "./ads/AdSlot";
 import { useReportVisit } from "./ads/visit";
+import { AdPrivacyChoices } from "./ads/AdPrivacyChoices";
+import { SETTINGS as AD_SETTINGS } from "./ads/settings";
+import { GOOGLE_ADS_SETTINGS, policyUrl } from "./privacy-policy";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Sun,
@@ -2047,6 +2050,8 @@ function SettingsPage() {
       </div>
       <section className="panel">
         <SectionHead title={t("settings.service.title")} />
+        <AdPrivacyChoices />
+        <AdvertisingPrivacy />
         <div className="button-row">
           <AppLink className="text-link" to="/help">
             {t("settings.service.privacy")} <ChevronRight size={15} />
@@ -2067,6 +2072,24 @@ function SettingsPage() {
     </>
   );
 }
+function AdvertisingPrivacy() {
+  const locale = useLanguage();
+  return (
+    <>
+      <p>{t("privacy.ads.body")}</p>
+      {AD_SETTINGS && <p>{t("privacy.ads.row")}</p>}
+      <div className="button-row">
+        <a className="text-link" href={GOOGLE_ADS_SETTINGS} rel="noreferrer">
+          {t("privacy.ads.settings")}
+        </a>
+        <a className="text-link" href={policyUrl(locale)} rel="noreferrer">
+          {t("privacy.policy")}
+        </a>
+      </div>
+    </>
+  );
+}
+
 function Help() {
   return (
     <>
@@ -2080,6 +2103,7 @@ function Help() {
         <p>{t("help.install.body")}</p>
         <h2>{t("help.privacy.title")}</h2>
         <p>{t("help.privacy.body")}</p>
+        <AdvertisingPrivacy />
         <h2>{t("help.offline.title")}</h2>
         <p>{t("help.offline.body")}</p>
         <h2>{t("help.notifications.title")}</h2>
