@@ -11,6 +11,7 @@ Last verified: 2026-11-24 (KST) with one read-only request per source. This page
 | Local cache of those records | `gtm/data/` in a checkout (ignored by Git), or the directory in `TW_GTM_DATA_DIR`. A cache only; the bucket is the record. |
 | GTM access files | `$HOME/.config/todayweather/gtm/` on the release Mac, directory mode 700, files mode 600 |
 | Index of those files, with the exact identifiers | `$HOME/.config/todayweather/gtm/README.md` (private) |
+| Backup of those files | Snapshots labelled `gtm-access` in the private release backup, without `aws-credentials` ([private inputs](../docs/operations/private-inputs.md#the-backup)) |
 | Existing store keys from releases | `$HOME/.config/todayweather/release/`, referenced by `client/fastlane/.env` in the release workspace. See the [release runbook](../docs/operations/cordova-store-release.md#api-authentication-and-local-setup). |
 | Listing texts and screenshots | [`client/fastlane/metadata/`](../client/fastlane/metadata) |
 | Variable names for tools | [`.env.example`](.env.example) |
@@ -25,7 +26,9 @@ Last verified: 2026-11-24 (KST) with one read-only request per source. This page
 | `admob-oauth-client.json` | OAuth desktop client "TodayWeather GTM AdMob reports" | Refreshing the AdMob token |
 | `admob-oauth.json` | Refresh token with scope `admob.readonly` | AdMob network reports |
 
-The Google Play service account key is the release key file named by `TW_PLAY_JSON_KEY`; it is not copied into the GTM directory.
+The Google Play service account key is the release key file named by `TW_PLAY_JSON_KEY`; it is not copied into the GTM directory. The store-build release backup holds it.
+
+When a file in this directory is added or changed, take a new `gtm-access` snapshot in the same task ([private inputs](../docs/operations/private-inputs.md#rule-back-up-every-change-in-the-same-task)).
 
 ## Private bucket
 
@@ -93,8 +96,12 @@ As of 2026-11-24 no link used campaign values, so both stores reported only orga
 
 The scheduled collection is built and run on the Hermes host from another workspace (AK, 2026-11-24). This repository supplies the access, the locations and these documents; it contains no collector or check tool.
 
-1. Copy to a mode-700 directory on the host: `gtm.env`, `aws-credentials`, the App Store `.p8` file, `admob-oauth-client.json`, `admob-oauth.json` and the Google Play service account key. Rewrite the paths in `gtm.env` for that host.
-2. Install what the collectors need (the AWS CLI for the bucket).
-3. Confirm each source once with the read its collector performs, using the permissions in [Access per source](#access-per-source). Print only status codes, never a configured value or a response body.
+1. Get the files on the release Mac. The collector's IAM user can read only the `todayweather-gtm` bucket. It cannot read the release backup, so the host cannot fetch the files itself, and its key must not be given that access.
+   - From `$HOME/.config/todayweather/gtm/`, or from the newest `gtm-access` snapshot restored with the release administrator profile: `gtm.env`, the App Store `.p8` file, `admob-oauth-client.json` and `admob-oauth.json`.
+   - The Google Play service account key, from the path in `TW_PLAY_JSON_KEY` or the store-build release backup.
+   - `aws-credentials` from `$HOME/.config/todayweather/gtm/`. No snapshot holds it. If it is lost, issue a new access key for `tw-gtm-collector` and delete the old one.
+2. Copy them to a mode-700 directory on the host over an encrypted channel (for example `scp`), files mode 600. Rewrite the paths in `gtm.env` for that host. Do not put them in the `todayweather-gtm` bucket, a repository, an issue or a chat.
+3. Install what the collectors need (the AWS CLI for the bucket).
+4. Confirm each source once with the read its collector performs, using the permissions in [Access per source](#access-per-source). Print only status codes, never a configured value or a response body.
 
 The host does not need the release signing material or the administrator AWS profile.

@@ -28,8 +28,18 @@ Every object is written with server-side encryption and a conditional create, so
 | Label | Contents | Made by |
 | --- | --- | --- |
 | `native-inputs` | Android `android/private.properties` and `release/tw-google-services.json` (the Android build's `google-services.json`), iOS `ios/Private.xcconfig` and `ios/GoogleService-Info.plist` | `scripts/private-inputs.py` |
+| `gtm-access` | The GTM access files except `aws-credentials`: `gtm/gtm.env`, the App Store sales report key (`gtm/AuthKey_<key-id>.p8`), `gtm/admob-oauth-client.json`, `gtm/admob-oauth.json` and `gtm/README.md` | `scripts/private-inputs.py`, files named on the command line |
 | none (time only) | Store-build release files | Manual capture on 2026-10-01 |
 | `ios-signing` | iOS distribution certificate, key and provisioning profile | Manual capture on 2026-10-02 |
+
+AWS access keys are never part of a snapshot, including the GTM collector's `aws-credentials`. Only `native-inputs` has a built-in file list. For `gtm-access`, name the files, because the App Store key's file name contains its private key ID:
+
+```sh
+TW_RELEASE_ENV='<release workspace>/client/.env' python3 scripts/private-inputs.py snapshot --label gtm-access \
+  gtm/gtm.env gtm/AuthKey_<key-id>.p8 gtm/admob-oauth-client.json gtm/admob-oauth.json gtm/README.md
+```
+
+`verify --label gtm-access` compares the files the newest snapshot lists.
 
 The native Android build's `google-services.json` is the store build's Firebase file, `release/tw-google-services.json` under `~/.config/todayweather/` (the directory `TW_RELEASE_LOCAL_DIR` names). The tool always includes a label's files, even when you name others.
 
