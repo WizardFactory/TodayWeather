@@ -154,6 +154,7 @@ const de: Catalog = {
   "common.retry": "Erneut versuchen",
   "common.viewWeather": "Wetter ansehen",
   "country.KR": "Südkorea",
+  "ads.label": "Werbung",
   "shell.skipToContent": "Zum Inhalt springen",
   "shell.mainMenu": "Hauptmenü",
   "shell.openMenu": "Menü öffnen",

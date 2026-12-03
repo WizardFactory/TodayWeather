@@ -19,6 +19,12 @@ const ROUTE_FUNCTION = resolve(
   "../infra/web/static/route-request.js",
 );
 const FONT_LICENSE = "assets/Pretendard-OFL.txt";
+/**
+ * The publisher ID the browser tests build with (#3277 BC-5,
+ * web/src/ads/config.ts FIXTURE_CLIENT). An artifact that carries it is a test
+ * build and never a deployment candidate.
+ */
+export const FIXTURE_CLIENT = "ca-pub-0000000000000000";
 const types = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -93,6 +99,11 @@ export async function planUpload({ dir = "web/dist", bucket, distribution }) {
         ].includes(file))
     )
       throw new Error("Unexpected artifact: " + file);
+  for (const file of files)
+    if ((await readFile(join(dir, file))).includes(FIXTURE_CLIENT))
+      throw new Error(
+        `Refusing the test build: ${file} carries the fixture publisher ID ${FIXTURE_CLIENT} (BC-5); upload the Web app workflow's master push artifact`,
+      );
   const priority = (f) =>
     f === "sw.js"
       ? 3

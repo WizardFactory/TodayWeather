@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { extname, join } from "node:path";
 import weather from "../src/demo/weather.json" with { type: "json" };
 import { readDocument, templateCsp } from "../../scripts/web-csp.mjs";
+import { DIST } from "./artifact";
 
 test("placeholder rollback recovers enrolled tabs without deleting user data", async ({
   browser,
@@ -24,7 +25,7 @@ test("placeholder rollback recovers enrolled tabs without deleting user data", a
   // The production header until the ads release: the template's Bridge
   // state with the bootstrap hash of the built index.html (#3277).
   const csp: string = templateCsp("bridge", [
-    readDocument(await readFile("web/dist/index.html", "utf8")).bootstrapHash,
+    readDocument(await readFile(DIST + "/index.html", "utf8")).bootstrapHash,
   ]);
   const server = createServer(async (req, res) => {
     const path = new URL(req.url!, "http://local").pathname;
@@ -46,7 +47,7 @@ test("placeholder rollback recovers enrolled tabs without deleting user data", a
         "Content-Type",
         types[extname(file)] ?? "application/octet-stream",
       );
-      res.end(await readFile(join("web/dist", file)));
+      res.end(await readFile(join(DIST, file)));
     } catch {
       res.statusCode = 404;
       res.end();

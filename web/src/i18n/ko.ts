@@ -150,6 +150,7 @@ const ko = {
   "common.retry": "다시 시도",
   "common.viewWeather": "날씨 보기",
   "country.KR": "대한민국",
+  "ads.label": "광고",
   "shell.skipToContent": "본문으로 건너뛰기",
   "shell.mainMenu": "주 메뉴",
   "shell.openMenu": "메뉴 열기",

@@ -8,6 +8,7 @@ import type { Page } from "@playwright/test";
 import weather from "../src/demo/weather.json" with { type: "json" };
 import { addressKey } from "../src/address-key";
 import { readDocument, templateCsp } from "../../scripts/web-csp.mjs";
+import { DIST } from "./artifact";
 
 // #3277 WA-3: coordinate-free addresses for saved coordinate places and the clean-document rule (spec AD-1 to AD-14).
 // Every document records its own load (CODEX-3285-11): an init script appends the address it was loaded at to a
@@ -724,7 +725,7 @@ async function withOlderWorker(
   run: (origin: string, context: import("@playwright/test").BrowserContext) => Promise<void>,
 ) {
   const root = await mkdtemp(join(tmpdir(), "tw-old-worker-"));
-  await cp("web/dist", root, { recursive: true });
+  await cp(DIST, root, { recursive: true });
   const sw = await readFile(join(root, "sw.js"), "utf8");
   const old = sw.replace(/\n\s*\/\/ This worker's shell resolves[^\n]*\n[^\n]*PLACE_KEYS[^\n]*/, "");
   expect(old).not.toContain("PLACE_KEYS");

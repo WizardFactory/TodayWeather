@@ -3,6 +3,7 @@ import weather from "../src/demo/weather.json" with { type: "json" };
 import nation from "../src/demo/nation.json" with { type: "json" };
 import warnings from "../src/demo/warnings.json" with { type: "json" };
 import { PLACES } from "@todayweather/core";
+import { isAdHost } from "../../scripts/web-live-smoke.mjs";
 export const test = base.extend({
   page: async ({ page }, use) => {
     const forbidden: string[] = [],
@@ -25,6 +26,16 @@ export const test = base.extend({
     // Guard every page of this context, including ones a test opens itself.
     guard(page);
     page.context().on("page", guard);
+    // #3277 BC-1, EL-9: the ad-free build requests no ad script or other ad
+    // host on any page. Recorded and aborted, so nothing leaves the machine.
+    const adRequests: string[] = [];
+    await page.context().route(
+      (url) => isAdHost(url.hostname),
+      (route) => {
+        adRequests.push(route.request().url());
+        return route.abort();
+      },
+    );
     // Fallback below page routes: a test that unroutes the page never reaches
     // the real public API.
     await page
@@ -83,6 +94,9 @@ export const test = base.extend({
       "Static build must not call same-origin API routes",
     ).toEqual([]);
     expect(cspViolations, "Content Security Policy violations").toEqual([]);
+    expect(adRequests, "Ad-free build must not request ad hosts (EL-9)").toEqual(
+      [],
+    );
   },
 });
 export { expect };

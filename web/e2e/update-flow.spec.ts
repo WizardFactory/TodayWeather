@@ -5,6 +5,7 @@ import { extname, join } from "node:path";
 import { tmpdir } from "node:os";
 import weather from "../src/demo/weather.json" with { type: "json" };
 import { readDocument, templateCsp } from "../../scripts/web-csp.mjs";
+import { DIST } from "./artifact";
 
 const types: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -26,9 +27,9 @@ test("an open app detects a new release, offers it and reloads into it", async (
   // The production header until the ads release: the template's Bridge
   // state with the bootstrap hash of the built index.html (#3277).
   const csp: string = templateCsp("bridge", [
-    readDocument(await readFile("web/dist/index.html", "utf8")).bootstrapHash,
+    readDocument(await readFile(DIST + "/index.html", "utf8")).bootstrapHash,
   ]);
-  await cp("web/dist", root, { recursive: true });
+  await cp(DIST, root, { recursive: true });
   const server = createServer(async (req, res) => {
     const path = new URL(req.url!, "http://local").pathname;
     const file =

@@ -23,8 +23,10 @@ Open http://127.0.0.1:4174. The preview serves only `web/dist` with the same nav
 | `VITE_WEB_TRANSPORT`      | `direct` only; omit or set to `direct`, other values are rejected |
 | `VITE_WEB_MODE`           | `live`; `demo` explicitly enables labelled synthetic fixtures     |
 | `VITE_WEATHER_API_ORIGIN` | `https://todayweather.wizardfactory.net`; HTTPS origin only       |
+| `VITE_ADSENSE_CLIENT`     | Unset: an ad-free build. The AdSense publisher ID (`ca-pub-` and 16 digits) |
+| `VITE_ADSENSE_UNITS`      | Unset: an ad-free build. The ad units as JSON (#3277 spec BC-1 to BC-4)     |
 
-Vite reads these at **build time**. The uploader accepts only live/direct artifacts for the existing API and `app.todayweather.ai`. Custom API origins require corresponding CORS/CSP and deployment-policy changes. No secret belongs in a `VITE_*` variable. Demo example: `VITE_WEB_MODE=demo npm run dev`. A live failure shows an error or an explicitly labelled previous snapshot; it never selects demo data automatically.
+Vite reads these at **build time**. The two ad values are set together or not at all; one alone, a malformed value or ad values in a demo build fail the build. The Web app workflow passes them, from the repository variables of the same names, only to a `master` push build while `web/ads-release.json` is `{"ads": true}`; it is `{"ads": false}` today, so every candidate is ad-free ([advertising](../../../docs/architecture/web-client.md#advertising)). The uploader accepts only live/direct artifacts for the existing API and `app.todayweather.ai`. Custom API origins require corresponding CORS/CSP and deployment-policy changes. No secret belongs in a `VITE_*` variable. Demo example: `VITE_WEB_MODE=demo npm run dev`. A live failure shows an error or an explicitly labelled previous snapshot; it never selects demo data automatically.
 
 ## Deployment decision
 
@@ -218,6 +220,8 @@ npm run deploy:static -- --bucket "$WEB_BUCKET" --distribution "$WEB_DISTRIBUTIO
 
 The dry run also prints the `release` block (`commit`, `builtAt`) from the artifact's `release.json`, so the reviewer can confirm which source revision is about to be uploaded; `--execute` repeats the commit in its final message.
 
+The plan, and therefore both the dry run and `--execute`, refuses an artifact in which any file carries the fixture publisher ID `ca-pub-0000000000000000`: that is the browser tests' ads build (`web/dist-ads-fixture`), never a deployment candidate (#3277 BC-5).
+
 Before any upload, `--execute` runs read-only preflight checks and stops with a specific error if one fails:
 
 - the distribution has the `app.todayweather.ai` alias; its default behavior targets the bucket's S3 origin; that origin has Origin Access Control; the behavior's viewer protocol policy is `redirect-to-https`. Each condition has its own error message;
@@ -254,7 +258,7 @@ It automates the route, header, `release.json`, API contract, CSP, service worke
 
 ## Release identity and rollback
 
-Each build writes `release.json` with `commit` and `builtAt` next to the existing `schemaVersion`, `siteOrigin`, `transport`, `mode` and `apiOrigin` fields. `commit` is `GITHUB_SHA` in GitHub Actions, otherwise the local `git rev-parse HEAD`, otherwise `unknown`. A local build from a working tree with uncommitted changes reports `<HEAD>-dirty`: the uploader refuses to `--execute` such a build, and the live smoke warns about it (and fails when `--expect-commit` is given). Deploy only CI-built or clean-tree artifacts. `builtAt` is the build time in ISO 8601 and honors `SOURCE_DATE_EPOCH` for reproducible builds. The deployed release is identified by `https://app.todayweather.ai/release.json`; the live smoke records it.
+Each build writes `release.json` with `commit` and `builtAt` next to the existing `schemaVersion`, `siteOrigin`, `transport`, `mode` and `apiOrigin` fields, and `ads` (`true` only for a build with ad values; a `release.json` from before #3277 has no `ads` and counts as `false`). On a `master` push the Web app workflow fails when `ads` differs from `web/ads-release.json`. `commit` is `GITHUB_SHA` in GitHub Actions, otherwise the local `git rev-parse HEAD`, otherwise `unknown`. A local build from a working tree with uncommitted changes reports `<HEAD>-dirty`: the uploader refuses to `--execute` such a build, and the live smoke warns about it (and fails when `--expect-commit` is given). Deploy only CI-built or clean-tree artifacts. `builtAt` is the build time in ISO 8601 and honors `SOURCE_DATE_EPOCH` for reproducible builds. The deployed release is identified by `https://app.todayweather.ai/release.json`; the live smoke records it.
 
 The **Web app** workflow uploads `web/dist` as `web-static-dist` with **90-day retention**. The guarded Release workflow accepts only the successful `push` run on `master` for the exact source commit. PR merge artifacts, `workflow_dispatch` builds and local builds are not candidates for that workflow. Local clean builds remain available only for a separately approved operator procedure; they do not satisfy Release artifact provenance. Always pin live smoke to the uploaded artifact's full source SHA.
 
