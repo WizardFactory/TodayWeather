@@ -26,6 +26,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
 import net.wizardfactory.todayweather.core.domain.WeatherConverter
 import net.wizardfactory.todayweather.core.storage.Location
 import net.wizardfactory.todayweather.core.storage.Place
@@ -51,15 +52,18 @@ data class CoordinateAirForecast(
     val rows: JsonArray,
 )
 
-/** Google day rows keep the reported UTC dates for the viewed coordinate. */
+/** Daily pollen forecast rows (`google` UTC dates or `cams_europe` local civil dates). */
 data class CoordinatePollenForecast(
     val attribution: String,
     val region: String,
     val days: JsonArray,
     val validUntilMillis: Long,
-) {
-    val source: String get() = "google"
-}
+    val source: String = "google",
+    val timeZone: String? = null,
+    val unit: String? = null,
+    val aggregation: String? = null,
+    val referenceTime: String? = null,
+)
 
 sealed interface LoadResult {
     /** The response applied to the place that requested it; [place] carries what the response changed in it. */
@@ -286,13 +290,48 @@ class WeatherRepository(
     suspend fun coordinatePollenForecast(loaded: LoadResult.Loaded, languages: List<String>): CoordinatePollenForecast? {
         if (!loaded.entry.coordinatePollenForecastAvailable) return null
         val json = readCoordinateForecast(loaded.place, "pollen-forecast", languages) ?: return null
-        if (json.text("source") != "google") return null
+        val source = json.text("source") ?: return null
         val attribution = json.text("attribution")?.takeIf(String::isNotBlank) ?: return null
         val region = json.text("region")?.takeIf { it.matches(Regex("[A-Z]{2}")) } ?: return null
         val days = (json["days"] as? JsonArray)?.takeIf { it.isNotEmpty() } ?: return null
-        val retrievedAt = forecastTimeParser().forecastTime(json.text("retrievedAt")) ?: return null
+        val parser = forecastTimeParser()
+        val retrievedAt = parser.forecastTime(json.text("retrievedAt")) ?: return null
         if (clock() - retrievedAt !in -60_000L until 86_400_000L) return null
-        return CoordinatePollenForecast(attribution, region, days, retrievedAt + 86_400_000L)
+        val isoDate = Regex("^\\d{4}-\\d{2}-\\d{2}$")
+        return when (source) {
+            "google" -> {
+                val ok = days.all { elem ->
+                    (elem as? JsonObject)?.text("dateUtc")?.matches(isoDate) == true
+                }
+                if (!ok) return null
+                CoordinatePollenForecast(attribution, region, days, retrievedAt + 86_400_000L, source = source)
+            }
+            "cams_europe" -> {
+                val responseTimeZone = json.text("timeZone")?.takeIf(String::isNotBlank) ?: return null
+                val unit = json.text("unit")?.takeIf { it == "grains/m3" } ?: return null
+                val aggregation = json.text("aggregation")?.takeIf { it == "daily-max" } ?: return null
+                val referenceTime = json.text("referenceTime") ?: return null
+                val basicParser = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.ROOT).apply {
+                    this.timeZone = TimeZone.getTimeZone("UTC")
+                    isLenient = false
+                }
+                if ((parser.forecastTime(referenceTime) ?: basicParser.forecastTime(referenceTime)) == null) return null
+                val ok = days.all { elem ->
+                    val obj = elem as? JsonObject ?: return@all false
+                    val dateOk = obj.text("dateLocal")?.matches(isoDate) == true
+                    val hoursPrim = obj["hours"] as? JsonPrimitive
+                    val hours = hoursPrim?.takeIf { !it.isString }?.intOrNull
+                    val hoursOk = hours != null && hours in 23..25 && hoursPrim.doubleOrNull == hours.toDouble()
+                    dateOk && hoursOk
+                }
+                if (!ok) return null
+                CoordinatePollenForecast(
+                    attribution, region, days, retrievedAt + 86_400_000L,
+                    source = source, timeZone = responseTimeZone, unit = unit, aggregation = aggregation, referenceTime = referenceTime,
+                )
+            }
+            else -> null
+        }
     }
 
     /** Official warning status belongs to the viewed location and is never stored in the weather cache. */

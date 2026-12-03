@@ -121,6 +121,62 @@ describe("static browser API transport", () => {
     await expect(fetchCoordinatePollenForecast({ ...weather, coordinatePollenForecastAvailable: undefined }, signal)).resolves.toBeUndefined();
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
+  it("reads CAMS Europe local-civil-day pollen forecast and rejects invalid hours or negative concentrations", async () => {
+    const { api, fetchCoordinatePollenForecast } = await import("../src/api");
+    const retrievedAt = new Date().toISOString();
+    const referenceTime = new Date(Date.now() - 3_600_000).toISOString();
+    fetcher
+      .mockResolvedValueOnce(json({
+        ...world.response, pollenForecastAvailable: true,
+        location: { lat: 48.8566, long: 2.3522 }, country: "FR",
+      }))
+      .mockResolvedValueOnce(json({
+        source: "cams_europe",
+        attribution: "Copernicus Atmosphere Monitoring Service (CAMS) via Open-Meteo (CC BY 4.0)",
+        region: "FR",
+        timeZone: "Europe/Paris",
+        unit: "grains/m3",
+        aggregation: "daily-max",
+        referenceTime,
+        retrievedAt,
+        days: [{
+          dateLocal: "2026-10-25",
+          hours: 25,
+          plants: [{ code: "GRASS", concentration: 0 }, { code: "BIRCH", concentration: -1 }, { code: "ALDER" }],
+          types: [],
+        }],
+      }))
+      .mockResolvedValueOnce(json({
+        source: "cams_europe",
+        attribution: "Copernicus Atmosphere Monitoring Service (CAMS) via Open-Meteo (CC BY 4.0)",
+        region: "FR",
+        timeZone: "Europe/Paris",
+        unit: "grains/m3",
+        aggregation: "daily-max",
+        referenceTime,
+        retrievedAt,
+        days: [{ dateLocal: "2026-10-25", hours: 22, plants: [{ code: "GRASS", concentration: 1 }], types: [] }],
+      }));
+    const weather = await api<Weather>("/weather?lat=48.8566&lon=2.3522&airUnit=airnow");
+    const signal = new AbortController().signal;
+    expect(await fetchCoordinatePollenForecast(weather, signal)).toEqual({
+      source: "cams_europe",
+      attribution: "Copernicus Atmosphere Monitoring Service (CAMS) via Open-Meteo (CC BY 4.0)",
+      region: "FR",
+      timeZone: "Europe/Paris",
+      unit: "grains/m3",
+      aggregation: "daily-max",
+      referenceTime,
+      retrievedAt,
+      days: [{
+        dateLocal: "2026-10-25",
+        hours: 25,
+        plants: [{ code: "GRASS", concentration: 0 }, { code: "BIRCH" }, { code: "ALDER" }],
+        types: [],
+      }],
+    });
+    await expect(fetchCoordinatePollenForecast(weather, signal)).resolves.toBeUndefined();
+  });
   it("rejects invalid input and notification writes locally", async () => {
     fetcher.mockResolvedValue(json({}));
     const { api } = await import("../src/api");

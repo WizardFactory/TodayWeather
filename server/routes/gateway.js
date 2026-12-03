@@ -175,8 +175,11 @@ function createGatewayRouter(deps) {
     var loopback = deps.loopback || null;
     var airForecast = deps.airForecast || (airConfig.coordinateForecastEnabled ?
         require('../lib/air/coordinateForecast').defaultService() : undefined);
-    var pollenForecast = deps.pollenForecast || (airConfig.pollenMonthlyRequestCap ?
-        require('../lib/pollen/coordinateForecast').defaultService(airConfig.pollenMonthlyRequestCap) : undefined);
+    var pollenForecast = deps.pollenForecast || ((airConfig.pollenMonthlyRequestCap || airConfig.camsEuropePollenEnabled) ?
+        require('../lib/pollen/coordinateForecast').defaultService({
+            googleMonthlyCap: airConfig.pollenMonthlyRequestCap,
+            camsEuropeEnabled: airConfig.camsEuropePollenEnabled
+        }) : undefined);
     var vigilance = deps.vigilance || (process.env.METEOFRANCE_VIGILANCE_ENABLED === 'true' ?
         require('../lib/warnings/franceVigilance').createVigilanceService({
             apiKey: process.env.METEOFRANCE_VIGILANCE_API_KEY
@@ -343,7 +346,8 @@ function createGatewayRouter(deps) {
                     if (airForecast && version === 'v000903' && geo.country !== 'KR') {
                         merged.airForecastAvailable = true;
                     }
-                    if (pollenForecast && version === 'v000903' && pollenForecast.supports(geo.country)) {
+                    if (pollenForecast && version === 'v000903' &&
+                        pollenForecast.supports(geo.country, {lat: loc[0], lon: loc[1]})) {
                         merged.pollenForecastAvailable = true;
                     }
                     return {body: merged, maxAge: WEATHER_MAX_AGE};
@@ -359,7 +363,7 @@ function createGatewayRouter(deps) {
             var lang = format.languageFromHeader(req.headers['accept-language']);
             return getGeocoder().coord(loc, lang, {signal: ctx.signal}).then(function (geo) {
                 noteGeo(ctx, geo);
-                if (ctx.expired || !supports(geo.country)) {
+                if (ctx.expired || !supports(geo.country, {lat: loc[0], lon: loc[1]})) {
                     return {body: {available: false}};
                 }
                 return new Promise(function (resolve) {
