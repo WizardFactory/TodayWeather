@@ -19,9 +19,23 @@ npm run test:e2e         # Playwright on the static preview with the production 
 ```
 
 - The suite runs Chromium with the browser language pinned to `ko-KR` (`playwright.config.ts`). The document policy cases (`web/e2e/document-policy.spec.ts`, #3277) also run in WebKit and Firefox: `npx playwright install chromium webkit firefox` once. The preview serves the Bridge header state; those cases start their own previews in the state they test. Specs that test another language set their own `locale` (`web/e2e/i18n.spec.ts`).
-- `web/e2e/global-setup.ts` stops the run when `web/dist` is older than its sources; rebuild first.
-- Fixtures (`web/e2e/fixtures.ts`) answer the public API and abort anything unrouted; the response echoes the requested air standard.
+- `web/e2e/global-setup.ts` stops the run when the artifact under test (`web/dist` unless `WEB_E2E_DIST` names another) is older than its sources; rebuild first.
+- Fixtures (`web/e2e/fixtures.ts`) answer the public API and abort anything unrouted; the response echoes the requested air standard. They also route every Google ad host to a catch-all that records and aborts the request, and fail the test when anything reached it: the ad-free build requests no ad host on any page (#3277 BC-1, EL-9).
 - Phone-layout regressions live in `web/e2e/mobile.spec.ts` (320 px); long translations in `web/e2e/i18n.spec.ts`.
+
+### Ads test project
+
+The ad code (#3277, `web/src/ads/`) is tested against a separate fixture ads build, never against the network:
+
+```bash
+npm run build:web:ads-fixture   # web/dist-ads-fixture: publisher ca-pub-0000000000000000, units of web/e2e/ads-fixture.json
+npm run test:e2e:ads            # the ads suite on that build, results in test-results-ads/
+```
+
+- `playwright.config.ts` chooses the suite from the artifact's `release.json` `ads`: an ads artifact runs only `web/e2e/ads-*.spec.ts`, served under the Reduced header (the header state of the ads release); an ad-free one runs everything else under the Bridge header. `ads-policy.spec.ts` (CS-4) also runs in WebKit and Firefox.
+- The stub ad script (`web/e2e/ads-stub.ts`) answers `https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js*`. It records the page address at its load and at each `push`, with the `ins` attributes; it fills (a 250 px creative) or reports unfilled, can be delayed, held or failed, and can add a second-origin script, a frame, an inline style, an image and a connection (CS-4). The shipped client has no test mode.
+- `scripts/web-build.mjs --out <dir> --ads fixture|none` builds into another directory (`npm run build:web:adfree` makes `web/dist-adfree`); `scripts/web-precache.mjs <dir>` and `scripts/web-static-preview.mjs --root <dir>` take the directory too. `web/dist` stays the deployment candidate's directory.
+- The Web app workflow runs both suites. When a `master` push builds an ads candidate (release switch on), the ad-free suite runs on `web/dist-adfree` and the cases tagged `@candidate` also run on `web/dist` (`WEB_E2E_DIST=web/dist npx playwright test --grep @candidate`).
 
 ## 3. Layout check
 

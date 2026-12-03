@@ -1,6 +1,6 @@
 # WebApp native ads: AdSense in-feed slots (#3277)
 
-Behaviour and design contract for native ads in the WebApp (`web/`, PWA and desktop modes). Requirements: [#3277](https://github.com/WizardFactory/TodayWeather/issues/3277). Intent: [intent](../intent/issue-3277.md). Delivery: [plan](../plans/issue-3277.md). Flow: [ad delivery diagram](../docs/architecture/diagrams/web-ad-delivery.html) ([source](../docs/architecture/diagrams/web-ad-delivery.sequence.json)). Written against `master` at `b27b44dd4` on 2026-12-02. Nothing here is implemented yet.
+Behaviour and design contract for native ads in the WebApp (`web/`, PWA and desktop modes). Requirements: [#3277](https://github.com/WizardFactory/TodayWeather/issues/3277). Intent: [intent](../intent/issue-3277.md). Delivery: [plan](../plans/issue-3277.md). Flow: [ad delivery diagram](../docs/architecture/diagrams/web-ad-delivery.html) ([source](../docs/architecture/diagrams/web-ad-delivery.sequence.json)). Written against `master` at `b27b44dd4` on 2026-12-02. Implemented in part: WA-1 to WA-4 (see the [plan](../plans/issue-3277.md)).
 
 Every numbered case below is implemented by a unit or browser test that names the case ID, except the cases that can only be observed in production or in the runbook: CP-1, CP-2, CP-7, the publication part of CP-8 and the operator's steps of CS-8, which the release record covers. Browser tests use a stub ad script supplied by the test ([verification](#verification)); no test contacts the ad network.
 
@@ -9,7 +9,7 @@ Every numbered case below is implemented by a unit or browser test that names th
 | Today | With this change |
 | --- | --- |
 | No ads, no ad script, no cookies, no analytics | In-feed ads on three pages in builds that carry ad values. Google's ad script sets cookies and uses browser storage. Still no analytics SDK. |
-| [Web ad contract](../docs/architecture/web-client.md#advertising-not-yet-integrated) of #3122, not yet used | Implemented as written: one owning module, build-time values only, no runtime off switch. Its last rule changes: AdSense documents no test configuration, so captures that document ads use the capture tooling's stub ad ([verification](#verification)). |
+| [Web ad contract](../docs/architecture/web-client.md#advertising) of #3122, not yet used | Implemented as written: one owning module, build-time values only, no runtime off switch. Its last rule changes: AdSense documents no test configuration, so captures that document ads use the capture tooling's stub ad ([verification](#verification)). |
 | CSP in one response header, `script-src 'self'` | The document's policy moves into the built `index.html`. The header passes through a bridge state and ends with the directives a document cannot set ([CSP](#content-security-policy)). |
 | Saved coordinate places open at `/weather/p_<lat>_<lon>/…`; every in-app navigation stays in one document | Saved coordinate places open at a coordinate-free address. Unsaved coordinate places and `/loc` previews keep their addresses. The app knows the exact list of clean addresses it produces; a document loaded at any other address never gets the ad script, and moving between the two kinds loads a new document ([addresses](#coordinate-free-addresses)). |
 | `/membership` says the web version is free | Unchanged. No ad-removal purchase is added (specification S13: ads shown, no purchase). |
@@ -33,7 +33,7 @@ Each placement has two ad units, one styled for the light theme and one for the 
 | --- | --- | --- |
 | BC-1 | Both values absent or empty | Ad-free build: no ad script, no consent request, no slot element, the ad-free document policy |
 | BC-2 | Both values valid | Ads build: `release.json` has `"ads": true` (otherwise `false`; a `release.json` from before this change has no `ads` field and counts as `false`) |
-| BC-3 | Only one value, a malformed publisher ID, invalid JSON, an unknown placement key, a placement without both themes, an empty `slot` | The build fails with a message naming the value |
+| BC-3 | Only one value, a malformed publisher ID, invalid JSON, an object that names no placement, an unknown placement key, a placement without both themes, a unit with another field, an empty or non-digit `slot`, an empty `layoutKey` | The build fails with a message naming the value |
 | BC-4 | Valid values with `VITE_WEB_MODE=demo` | The build fails: demo builds never carry ads |
 | BC-5 | The fixture publisher ID the tests build with (`ca-pub-0000000000000000`) | The upload tool refuses the artifact; it is never a deployment candidate |
 | BC-6 | The tracked release switch `web/ads-release.json` (`{"ads": false}` or `{"ads": true}`) | `false`: the workflow passes no ad values to the candidate build, so it is ad-free. `true`: the workflow passes the repository variables, and the run fails when they are missing or invalid (BC-3 and the comparison with `release.json` below). The switch is read by the workflow, not by the client. Turning ads on or off is a reviewed change of this file. |
