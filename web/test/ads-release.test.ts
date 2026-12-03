@@ -94,15 +94,15 @@ describe("release switch (BC-6)", () => {
       // A stand-in curl that exits with the code the test chooses and records its arguments.
       writeFileSync(
         join(dir, "curl"),
-        '#!/bin/sh\necho "$@" >> "$CURL_LOG"\nexit "$CURL_EXIT"\n',
+        '#!/bin/sh\necho "$@" >> "$CURL_LOG"\nprintf "%s" "$CURL_REMOTE_IP"\nexit "$CURL_EXIT"\n',
         { mode: 0o755 },
       );
       const log = join(dir, "calls.txt");
-      const proof = (code: number) => {
+      const proof = (code: number, remoteIp = "") => {
         writeFileSync(log, "");
-        return spawnSync("sh", ["scripts/web-e2e-offline-proof.sh"], {
+        return spawnSync("/bin/sh", ["scripts/web-e2e-offline-proof.sh"], {
           encoding: "utf8",
-          env: { PATH: `${dir}:${process.env.PATH}`, CURL_EXIT: String(code), CURL_LOG: log },
+          env: { PATH: dir, CURL_EXIT: String(code), CURL_LOG: log, CURL_REMOTE_IP: remoteIp },
         });
       };
       for (const code of [6, 7, 28]) {
@@ -111,11 +111,16 @@ describe("release switch (BC-6)", () => {
         expect(readFileSync(log, "utf8").trim().split("\n")).toHaveLength(3);
       }
       for (const code of [0, 1, 2, 35, 127]) expect(proof(code).status, `curl exit ${code}`).not.toBe(0);
-      const calls = (proof(7), readFileSync(log, "utf8"));
+      expect(proof(28, "192.0.2.1").status).not.toBe(0);
+      proof(7);
+      const calls = readFileSync(log, "utf8");
       expect(calls).toContain("https://pagead2.googlesyndication.com/");
       expect(calls).toMatch(/https:\/\/\d+\.\d+\.\d+\.\d+\//);
       expect(calls).toMatch(/https:\/\/\[[0-9a-f:]+\]\//);
       expect(calls).toMatch(/--max-time 5/);
+      rmSync(join(dir, "curl"));
+      expect(proof(7).status).not.toBe(0);
+      expect(readFileSync(log, "utf8")).toBe("");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
