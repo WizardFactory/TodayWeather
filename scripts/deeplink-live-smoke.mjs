@@ -58,6 +58,7 @@ export async function smoke(identity, fetcher = fetch) {
     ["/open?fallback=store", androidUa, playStore],
     ["/place/seoul?fallback=store", iosUa, appStore],
     ["/open?fallback=store", desktopUa, pwa + "/"],
+    ["/open?fallback=store&store=ios", desktopUa, appStore],
   ];
   for (const [path, ua, location] of storeChecks) {
     const result = await request(path, 302, "GET", { "user-agent": ua });

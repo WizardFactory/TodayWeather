@@ -1,7 +1,7 @@
 // CloudFront Function (cloudfront-js-2.0) for link.todayweather.ai.
-// Serves .well-known verification files from S3; redirects recognized deep links
-// straight to https://app.todayweather.ai/... (or the OS app store when
-// fallback=store is requested on mobile).
+// Serves .well-known verification files from S3 and redirects recognized deep
+// links to the WebApp. With fallback=store, the user agent or an explicit store
+// hint can select the Korean App Store or Google Play.
 function handler(event) {
   var request = event.request;
   if (request.method !== "GET" && request.method !== "HEAD") {
@@ -38,7 +38,7 @@ function handler(event) {
   var PWA_ORIGIN = "https://app.todayweather.ai";
   // Store fallbacks carry the share-link campaign (App Store Connect `ct`, Google Play `referrer`).
   var APP_STORE_URL =
-    "https://apps.apple.com/app/apple-store/id1041700694?pt=117919046&ct=sharelink&mt=8";
+    "https://apps.apple.com/kr/app/apple-store/id1041700694?pt=117919046&ct=sharelink&mt=8";
   var PLAY_STORE_URL =
     "https://play.google.com/store/apps/details?id=net.wizardfactory.todayweather&referrer=utm_source%3Dlink.todayweather.ai%26utm_medium%3Dshare%26utm_campaign%3Dsharelink";
   var qs = request.querystring || {};

@@ -4,10 +4,10 @@
  "files": [
   {
    "source": "specs/deeplink.golden.json",
-   "commit": "085c607cd18791a7c25dd6f9c3604007e32c66e6",
-   "source_sha256": "b5fda80bd3252511f731e4fbec6227a3a22e6b6383182dc870d76738a0068c02",
+   "commit": "b2acd6a0cbe38b6da1721e722c95a1fa3fb40757",
+   "source_sha256": "7f42969e4ed1ccdf46e0542c5c7ebdec118d653fdab34e7b214ae5a6e4228204",
    "output": "Core/Tests/TWDomainTests/DeepLink/deeplink.golden.json",
-   "output_sha256": "b5fda80bd3252511f731e4fbec6227a3a22e6b6383182dc870d76738a0068c02"
+   "output_sha256": "7f42969e4ed1ccdf46e0542c5c7ebdec118d653fdab34e7b214ae5a6e4228204"
   },
   {
    "source": "packages/weather-core/src/index.ts",
