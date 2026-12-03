@@ -33,12 +33,18 @@ const POLICY = ADS ? /ads-policy\.spec\.ts$/ : /document-policy\.spec\.ts$/;
 const SUITE = ADS
   ? { testMatch: [ADS_SPECS, ISOLATION] }
   : { testIgnore: ADS_SPECS };
-// CI-3296-1: every browser sends anything that no route answers to a closed
-// loopback port, so no test reaches an external host, also when a service
-// worker controls the page and a browser does not show its requests to the
-// routes (WebKit). Loopback (the previews) bypasses it.
+// CI-3296-1, CODEX-3296-8: every browser sends anything that no route
+// answers to the isolation proxy the global setup starts
+// (web/e2e/isolation-proxy.ts, same default port), which refuses and records
+// it, so no test reaches an external host, also when a service worker
+// controls the page and a browser does not show its requests to the routes
+// (WebKit). Only loopback (the previews) bypasses it.
+const PROXY_PORT = Number(process.env.WEB_E2E_PROXY_PORT ?? 4176);
 const ISOLATED = {
-  proxy: { server: "http://127.0.0.1:9", bypass: "127.0.0.1,localhost" },
+  proxy: {
+    server: `http://127.0.0.1:${PROXY_PORT}`,
+    bypass: "127.0.0.1,localhost",
+  },
 };
 // Each run of the workflow keeps its own results (WEB_E2E_OUTPUT), because a
 // run empties its output directory first.
@@ -91,7 +97,15 @@ export default defineConfig({
     },
     {
       name: "firefox",
-      use: { browserName: "firefox", launchOptions: ISOLATED },
+      use: {
+        browserName: "firefox",
+        launchOptions: {
+          ...ISOLATED,
+          // Firefox sends loopback through a configured proxy unless told
+          // not to, which would ignore the bypass list and refuse the previews.
+          firefoxUserPrefs: { "network.proxy.allow_hijacking_localhost": false },
+        },
+      },
       testMatch: [POLICY, ISOLATION],
     },
   ],

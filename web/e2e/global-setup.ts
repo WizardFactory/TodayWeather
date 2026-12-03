@@ -1,9 +1,24 @@
 import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { DIST } from "./artifact";
+import { startIsolationProxy } from "./isolation-proxy";
 
-/** Fails fast when the artifact under test (web/dist by default) is older than its sources (G22). */
-export default function globalSetup() {
+/**
+ * Starts the browsers' isolation proxy for the run (CI-3296-1; its teardown is returned) and fails fast when the
+ * artifact under test (web/dist by default) is older than its sources (G22).
+ */
+export default async function globalSetup() {
+  const proxy = await startIsolationProxy();
+  try {
+    checkArtifact();
+  } catch (error) {
+    await proxy.close();
+    throw error;
+  }
+  return proxy.close;
+}
+
+function checkArtifact() {
   // Explicit opt-out for recording Red runs against a deliberately older build.
   if (process.env.WEB_E2E_ALLOW_STALE_DIST === "1") return;
   const built = statSync(join(DIST, "index.html"), { throwIfNoEntry: false });
