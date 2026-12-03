@@ -5,7 +5,7 @@
  *
  *   node scripts/web-layout-check.mjs [--base URL] [--classes phone,tablet,desktop]
  *     [--langs ko,en,es,ja,de,pt,fr] [--sizes 320x694,...] [--json out.json]
- *     [--shots dir] [--workers 4]
+ *     [--shots dir] [--workers 4] [--ads] [--release]
  *
  * Phone and tablet sizes run in Chromium (Chrome) and WebKit (Safari);
  * desktop sizes also run in Microsoft Edge (Playwright channel "msedge",
@@ -125,6 +125,10 @@ function options(argv) {
   };
   for (let i = 0; i < argv.length; i++) {
     const [key, value] = [argv[i], argv[i + 1]];
+    if (key === "--ads" || key === "--release") {
+      o[key.slice(2)] = true;
+      continue;
+    }
     if (key === "--base") o.base = value;
     else if (key === "--classes") o.classes = value.split(",");
     else if (key === "--langs") o.langs = value.split(",");
@@ -137,16 +141,17 @@ function options(argv) {
   }
   return o;
 }
-async function startPreview() {
-  if (!existsSync(join(ROOT, "web/dist/index.html")))
+async function startPreview(ads) {
+  const root = ads ? "web/dist-ads-fixture" : "web/dist";
+  if (!existsSync(join(ROOT, root, "index.html")))
     throw Error(
-      "web/dist is missing; run `npm run build:web` first or pass --base",
+      `${root} is missing; run npm run ${ads ? "build:web:ads-fixture" : "build:web"} first`,
     );
   const server = createServer();
   await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
   const { port } = server.address();
   await new Promise((ok) => server.close(ok));
-  const child = spawn(process.execPath, ["scripts/web-static-preview.mjs"], {
+  const child = spawn(process.execPath, ["scripts/web-static-preview.mjs", "--root", root, "--header", ads ? "reduced" : "bridge"], {
     cwd: ROOT,
     env: { ...process.env, PORT: String(port) },
     stdio: "ignore",
@@ -224,6 +229,73 @@ export function measure({ touch, placeName }) {
   return out;
 }
 
+const AD_PATHS = {
+  "/weather/seoul/hourly": "weather",
+  "/air/seoul": "air",
+  "/locations": "places",
+};
+const AD_SCRIPT = "https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js";
+const LAYOUT_STUB = `window.adsbygoogle = {
+  push() {
+    window.layoutAdRequested = true;
+  }
+};`;
+
+async function measureAd(page, placement) {
+  const slot = page.locator(`.ad-slot[data-ad-placement="${placement}"]`);
+  await slot.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await page.waitForFunction(() => window.layoutAdRequested === true);
+  const pending = await slot.evaluate((el) => {
+    const style = getComputedStyle(el);
+    return [el.getBoundingClientRect().height, style.marginTop, style.marginBottom];
+  });
+  const above = () => slot.evaluate((el) => {
+    const rect = el.previousElementSibling.getBoundingClientRect();
+    return [rect.top + scrollY, rect.height];
+  });
+  const before = await above();
+  await slot.locator("ins").evaluate((el) => {
+    el.dataset.adStatus = "unfilled";
+  });
+  const unfilled = await slot.evaluate((el) => {
+    const style = getComputedStyle(el);
+    return [el.getBoundingClientRect().height, style.marginTop, style.marginBottom];
+  });
+  await slot.locator("ins").evaluate((el) => {
+    const creative = document.createElement("div");
+    creative.style.height = "96px";
+    creative.textContent = "Sample ad";
+    el.append(creative);
+    el.dataset.adStatus = "filled";
+  });
+  await slot.and(page.locator(".filled")).waitFor({ state: "visible" });
+  const result = [];
+  for (const [status, dimensions] of [["pending", pending], ["unfilled", unfilled]])
+    if (dimensions.some((value, i) => value !== [0, "0px", "0px"][i]))
+      result.push(`the ${status} ad reserves space`);
+  if ((await above()).some((value, i) => Math.abs(value - before[i]) > 1))
+    result.push("ad fill moved the preceding section");
+  const creative = slot.locator("ins > div");
+  const snapshot = () => creative.evaluate((el) => {
+    const style = getComputedStyle(el);
+    return [el.offsetHeight, el.offsetWidth, style.fontSize, style.colorScheme];
+  });
+  const initial = await snapshot();
+  const nextTheme = await page.evaluate(() => {
+    const appearance = document.documentElement.dataset.resolvedAppearance === "dark" ? "light" : "dark";
+    const key = "tw.web.v1.display";
+    localStorage.setItem(key, JSON.stringify({ version: 1, appearance, textScale: 1.3, heroStyle: "sky", motion: true }));
+    window.dispatchEvent(new StorageEvent("storage", { key }));
+    return appearance;
+  });
+  await page.waitForFunction((theme) => document.documentElement.dataset.resolvedAppearance === theme, nextTheme);
+  const updated = await snapshot();
+  // The main column can grow or shrink with the page, but the creative still fills it.
+  if (updated[0] !== initial[0] || updated[2] !== initial[2] || updated[3] !== initial[3])
+    result.push("display settings changed the creative's height, text size or color scheme");
+  return result;
+}
+
 async function main() {
   // D1/D2 production adoption matrix: same static bundle, strict application CSP.
   if (process.argv.includes("--text-scale")) {
@@ -231,7 +303,12 @@ async function main() {
     return;
   }
   const o = options(process.argv.slice(2));
-  const preview = o.base ? null : await startPreview();
+  if (o.ads) {
+    if (o.base) throw Error("--ads requires the local fixture build");
+    if (read("web/dist-ads-fixture/release.json").ads !== true)
+      throw Error("Run npm run build:web:ads-fixture before the ads layout check");
+  }
+  const preview = o.base ? null : await startPreview(o.ads);
   const base = o.base ?? preview.base;
   const engines = {};
   for (const name of new Set(o.classes.flatMap((c) => ENGINES[c]))) {
@@ -243,6 +320,11 @@ async function main() {
             ? await chromium.launch({ channel: "msedge" })
             : await chromium.launch();
     } catch (error) {
+      if (o.release) {
+        for (const browser of Object.values(engines)) await browser.close();
+        preview?.child.kill();
+        throw Error(`Required browser ${name} could not start: ${error.message}`);
+      }
       console.warn(
         `WARN ${name} unavailable (${String(error.message).split("\n")[0]}); skipped`,
       );
@@ -276,7 +358,27 @@ async function main() {
           hasTouch: touch,
           isMobile: touch && job.engine !== "msedge" && job.cls === "phone",
           serviceWorkers: "block",
+          ...(o.ads ? { colorScheme: theme } : {}),
         });
+        if (o.ads) {
+          await context.addInitScript(() => {
+            const key = "tw.web.v1.preferences";
+            if (localStorage.getItem(key) === null) {
+              localStorage.setItem(key, JSON.stringify({
+                version: 1, selectedId: "seoul",
+                places: [{ id: "seoul", name: "서울", country: "KR", lat: 37.567, lon: 126.978 }],
+              }));
+            }
+            localStorage.removeItem("tw.web.v1.display");
+          });
+          await context.route("**/*", (route) => {
+            const url = new URL(route.request().url());
+            if (url.origin === base) return route.continue();
+            if (url.origin + url.pathname === AD_SCRIPT)
+              return route.fulfill({ contentType: "application/javascript", body: LAYOUT_STUB });
+            return route.abort();
+          });
+        }
         await context.addInitScript((t) => {
           if (t === "dark" && !localStorage.getItem("tw.web.v1.preferences"))
             localStorage.setItem(
@@ -316,7 +418,8 @@ async function main() {
         );
         const page = await context.newPage();
         await page.clock.setFixedTime(new Date("2026-09-23T10:30:00+09:00"));
-        for (const view of theme === "dark" ? DARK_VIEWS : VIEWS) {
+        const paths = o.ads ? Object.keys(AD_PATHS) : theme === "dark" ? DARK_VIEWS : VIEWS;
+        for (const view of paths) {
           const where = `${job.cls} ${job.w}x${job.h} ${job.engine} ${job.lang} ${theme} ${view}`;
           try {
             await page.goto(base + view);
@@ -340,6 +443,10 @@ async function main() {
               placeName: PLACE_NAME,
             }))
               findings.push(`${where}: ${problem}`);
+            if (o.ads) {
+              for (const problem of await measureAd(page, AD_PATHS[view]))
+                findings.push(`${where}: ${problem}`);
+            }
             if (
               o.shots &&
               theme === "light" &&
@@ -373,6 +480,7 @@ async function main() {
     views,
     findings: findings.length,
     engines: Object.keys(engines),
+    ads: Boolean(o.ads),
     classes: o.classes,
     langs: o.langs,
   };
