@@ -423,7 +423,8 @@ struct FoldableContentColumnTests {
             }
             return abs(b.bounds.width - 811) <= 1 && abs(b.contentSize.width - h811.width) <= 2 && abs(a.bounds.width - 386) <= 1
         }, "resizing Window B updates only Window B")
-        #expect(abs(scrollA.contentOffset.x - endA) <= 1, "Window A keeps scroll \(scrollA.contentOffset.x) vs \(endA)")
+        let currentScrollA = try #require(Self.chartScroll(in: hostedA.host.view))
+        #expect(abs(currentScrollA.contentOffset.x - endA) <= 1, "Window A keeps scroll \(currentScrollA.contentOffset.x) vs \(endA)")
         #expect(f.server.requests.count == requestsBefore, "no network reload on multi-window resize")
 
         // Switch both windows to Air (S05): Window A stays inside [0, 386] while Window B spans [60, 871].
@@ -437,6 +438,152 @@ struct FoldableContentColumnTests {
                                     in: .duoClosed, context: "Two-window A S05")
         let airGaugeB = try #require(hostedB.element("air-gauge")?.accessibilityFrame)
         #expect(airGaugeB.width > 500, "Window B air gauge expands beyond Window A (\(airGaugeB.width))")
+    }
+
+    @Test func simultaneousWindowsKeepVisitHistoryConsistentAcrossSizes() async throws {
+        let londonRaw = try References.data("places-vc-london.input.json")
+        var londonNoSourceObj = try JSONSerialization.jsonObject(with: londonRaw) as? [String: Any] ?? [:]
+        londonNoSourceObj.removeValue(forKey: "pubDate")
+        londonNoSourceObj["name"] = "런던2"
+        londonNoSourceObj["address"] = "영국 런던 2"
+        let londonNoSourceData = try JSONSerialization.data(withJSONObject: londonNoSourceObj)
+
+        let seoulRaw = try References.data("places-kma-seoul.input.json")
+        var seoulNoAirObj = try JSONSerialization.jsonObject(with: seoulRaw) as? [String: Any] ?? [:]
+        seoulNoAirObj.removeValue(forKey: "airInfoList")
+        if var current = seoulNoAirObj["current"] as? [String: Any] {
+            current.removeValue(forKey: "arpltn")
+            seoulNoAirObj["current"] = current
+        }
+        seoulNoAirObj["name"] = "연동"
+        seoulNoAirObj["address"] = "대한민국 제주특별자치도 제주시 연동"
+        let seoulNoAirData = try JSONSerialization.data(withJSONObject: seoulNoAirObj)
+        let geocodeData = try References.data("places-geocode-seoul.input.json")
+
+        let londonA = Place(currentPosition: false, disable: false, name: "런던", address: "영국 런던", country: "GB",
+                            location: Location(lat: 51.51, long: -0.13))
+        let londonB = Place(currentPosition: false, disable: false, name: "런던2", address: "영국 런던 2", country: "GB",
+                            location: Location(lat: 51.52, long: -0.12))
+        let seoulA = Place(currentPosition: false, disable: false, name: "회현동", address: "대한민국 서울특별시 중구 회현동", country: "KR",
+                           location: Location(lat: 37.56, long: 126.98))
+        let jejuNoAir = Place(currentPosition: false, disable: false, name: "연동", address: "대한민국 제주특별자치도 제주시 연동", country: "KR",
+                              location: Location(lat: 33.5, long: 126.53))
+
+        let holder = AppStateHolder(store: MemoryStore())
+        holder.load(AppState(places: [.currentPositionPlaceholder, londonA, londonB, seoulA, jejuNoAir], placeIndex: 1,
+                             units: .defaults(region: "KR"),
+                             settings: Settings(startupPage: "0", refreshInterval: "0", theme: "light"),
+                             push: PushState(type: "ios", fcmToken: "token-a", records: []),
+                             cordovaExtras: JSONObject([("startVersion", 1)])))
+        let shell = ShellModel(holder: holder, locale: ShellLocale(preferredLanguages: ["ko-KR"]), version: "test")
+        let server = WeatherTabTests.Server { url in
+            let path = url.path
+            if path.hasPrefix("/geocode/v000903/coord/") { return .answer(0, geocodeData) }
+            if path.contains("/51.51,") { return .answer(0, londonRaw) }
+            if path.contains("/51.52,") { return .answer(0, londonNoSourceData) }
+            if path.contains("/33.5,") { return .answer(0, seoulNoAirData) }
+            return .answer(0, seoulRaw)
+        }
+        let repo = WeatherRepository(baseURL: "https://server.test.invalid", cacheDirectory: nil, http: server)
+        let unsaved = UnsavedPlaces(holder: holder)
+        let session = WeatherSession(repository: repo, holder: unsaved, acceptLanguage: { "ko-KR,ko;q=0.9" },
+                                     location: TestLocation(system: .authorizedWhenInUse))
+        let weather = WeatherScreens(session: session, shell: shell, screenSize: CGSize(width: 393, height: 852))
+        weather.isUnsaved = { [unsaved] in unsaved.isSelected($0) }
+
+        let holderA = DynamicHost(model: shell, content: { weather.content($0) }, insets: InsetCase.duoClosed.insets)
+        let holderB = DynamicHost(model: shell, content: { weather.content($0) }, insets: InsetCase.duoOpen.insets)
+        let hostedA = try HostedView(DynamicHostView(state: holderA), size: InsetCase.duoClosed.size)
+        defer { hostedA.close() }
+        let hostedB = try HostedView(DynamicHostView(state: holderB), size: InsetCase.duoOpen.size)
+        defer { hostedB.close() }
+
+        // 1. London with source ("VC"), then London without pubDate ("london-then-no-source" sequence).
+        weather.handle(.launch)
+        try #require(await HostedShellTests.AirLiveTests.wait(10) { weather.scope?.source == .string("VC") },
+                     "initial VC source")
+        #expect(await HostedShellTests.AirLiveTests.wait(5) {
+            guard let a = Self.chartScroll(in: hostedA.host.view), let b = Self.chartScroll(in: hostedB.host.view) else {
+                return false
+            }
+            return abs(a.bounds.width - 386) <= 1 && abs(b.bounds.width - 871) <= 1
+        })
+
+        session.next()
+        try #require(await HostedShellTests.AirLiveTests.wait(10) {
+            weather.scope?.address == .string("런던2")
+                && hostedA.element("forecast-attribution") != nil
+                && hostedB.element("forecast-attribution") != nil
+        }, "both windows preserve Visual Crossing attribution after londonNoSource")
+        try await hostedA.settle()
+        try await hostedB.settle()
+
+        let content386 = try #require(weather.pageContent(for: .forecast, size: CGSize(width: 386, height: 678)))
+        let content871 = try #require(weather.pageContent(for: .forecast, size: CGSize(width: 871, height: 669)))
+        #expect(content386.page.attribution == .visualCrossing)
+        #expect(content871.page.attribution == .visualCrossing)
+        #expect(content386.metrics.bodyWidth == 386)
+        #expect(content871.metrics.bodyWidth == 871)
+
+        // Resize Window B while on the second record: replayed scope must keep VC attribution and independent scroll/width.
+        let scrollAInitial = try #require(Self.chartScroll(in: hostedA.host.view))
+        try await Task.sleep(for: .milliseconds(300))
+        let endA = scrollAInitial.contentSize.width - scrollAInitial.bounds.width
+        scrollAInitial.setContentOffset(CGPoint(x: endA, y: 0), animated: false)
+        try await Task.sleep(for: .milliseconds(200))
+
+        holderB.insets = ShellInsets(statusBar: 0, top: 0, bottom: 21, leading: 60, trailing: 80)
+        #expect(await HostedShellTests.AirLiveTests.wait(5) {
+            guard let a = Self.chartScroll(in: hostedA.host.view), let b = Self.chartScroll(in: hostedB.host.view) else {
+                return false
+            }
+            return abs(b.bounds.width - 811) <= 1 && abs(a.bounds.width - 386) <= 1
+                && hostedA.element("forecast-attribution") != nil
+                && hostedB.element("forecast-attribution") != nil
+        }, "Window B keeps attribution and width 811 after resize")
+        let scrollAAfterResize = try #require(Self.chartScroll(in: hostedA.host.view))
+        #expect(abs(scrollAAfterResize.contentOffset.x - endA) <= 1, "Window A preserves scroll offset")
+        let content811 = try #require(weather.pageContent(for: .forecast, size: CGSize(width: 811, height: 669)))
+        #expect(content811.page.attribution == .visualCrossing)
+        #expect(content811.metrics.bodyWidth == 811)
+
+        // 2. Seoul with air, then Jeju without air ("seoul-then-no-air" sequence) across both simultaneous windows.
+        session.next()
+        try #require(await HostedShellTests.AirLiveTests.wait(10) { weather.scope?.address == .string("회현동") },
+                     "advance to Seoul before opening Air tab")
+        shell.select(.air)
+        try #require(await HostedShellTests.AirLiveTests.wait(10) {
+            weather.airScope?.forecastSource == .string("airkorea")
+                && hostedA.element("air-header") != nil
+                && hostedB.element("air-header") != nil
+        }, "both windows open Seoul Air")
+        let expectedGauge = try #require(weather.airContent(size: CGSize(width: 386, height: 678))?.page.gauge)
+        let expectedMain = try #require(weather.airScope?.mainInfo)
+        #expect(!expectedGauge.label.isEmpty && expectedGauge.color != "white")
+
+        session.next()
+        try #require(await HostedShellTests.AirLiveTests.wait(10) { weather.airScope?.address == .string("연동") },
+                     "apply Jeju without airInfo onto Air visit")
+        try await hostedA.settle()
+        try await hostedB.settle()
+
+        let air386 = try #require(weather.airContent(size: CGSize(width: 386, height: 678)))
+        let air811 = try #require(weather.airContent(size: CGSize(width: 811, height: 669)))
+        #expect(air386.page.title == "연동")
+        #expect(air811.page.title == "연동")
+        #expect(air386.page.gauge.label == expectedGauge.label)
+        #expect(air811.page.gauge.label == expectedGauge.label)
+        #expect(air386.page.gauge.color == expectedGauge.color)
+        #expect(air811.page.gauge.color == expectedGauge.color)
+        #expect(air386.page.main?.value == ForecastPage.collapse(Js.display(expectedMain)))
+        #expect(air811.page.main?.value == ForecastPage.collapse(Js.display(expectedMain)))
+        #expect(air386.page.info?.contains(where: { $0.action == .airForecastInfo("airkorea") }) == true)
+        #expect(air811.page.info?.contains(where: { $0.action == .airForecastInfo("airkorea") }) == true)
+
+        try Self.assertInsideColumn(hostedA, ids: ["air-header", "air-gauge"], in: .duoClosed, context: "Multi-window Air 386")
+        let airGaugeB = try #require(hostedB.element("air-gauge")?.accessibilityFrame)
+        #expect(airGaugeB.width > 500, "Window B air gauge expands beyond Window A (\(airGaugeB.width))")
+        #expect(hostedA.element("air-info") != nil && hostedB.element("air-info") != nil, "both windows render preserved air-info")
     }
 
     @Test func headerSwipeIgnoresSystemInsets() {
@@ -495,8 +642,35 @@ struct FoldableContentColumnTests {
         try #require(await HostedShellTests.AirLiveTests.wait(10) { weather.scope?.currentWeather != nil })
 
         func checkAllVisibleLeaves(_ context: String) {
-            // Assert horizontal scroll viewports stay inside the content column, and inspect leaf non-scroll elements.
-            var horizontalScrollBounds: [CGRect] = []
+            // Assert horizontal scroll viewports stay inside the content column, and skip only their descendants.
+            var horizontalScrollViews = Set<ObjectIdentifier>()
+            var horizontalScrollElements = Set<ObjectIdentifier>()
+            func collectScrollDescendants(_ element: NSObject) {
+                if let view = element as? UIView {
+                    for sub in view.subviews {
+                        if horizontalScrollElements.insert(ObjectIdentifier(sub)).inserted {
+                            collectScrollDescendants(sub)
+                        }
+                    }
+                }
+                if let children = element.accessibilityElements as? [NSObject] {
+                    for child in children {
+                        if horizontalScrollElements.insert(ObjectIdentifier(child)).inserted {
+                            collectScrollDescendants(child)
+                        }
+                    }
+                } else {
+                    let count = element.accessibilityElementCount()
+                    if count != NSNotFound, count > 0 {
+                        for i in 0..<count {
+                            if let child = element.accessibilityElement(at: i) as? NSObject,
+                               horizontalScrollElements.insert(ObjectIdentifier(child)).inserted {
+                                collectScrollDescendants(child)
+                            }
+                        }
+                    }
+                }
+            }
             func collectScrolls(_ view: UIView) {
                 if let s = view as? UIScrollView, s.contentSize.width > s.bounds.width + 1 {
                     let frame = s.convert(s.bounds, to: hosted.window)
@@ -504,12 +678,43 @@ struct FoldableContentColumnTests {
                             "\(context) horizontal scroll minX \(frame.minX) < \(testCase.contentMinX)")
                     #expect(frame.maxX <= testCase.contentMaxX + 1,
                             "\(context) horizontal scroll maxX \(frame.maxX) > \(testCase.contentMaxX)")
-                    horizontalScrollBounds.append(frame.insetBy(dx: -1, dy: -1))
+                    horizontalScrollViews.insert(ObjectIdentifier(s))
+                    collectScrollDescendants(s)
                     return
                 }
                 for sub in view.subviews { collectScrolls(sub) }
             }
             collectScrolls(hosted.host.view)
+
+            let containerSelector = NSSelectorFromString("accessibilityContainer")
+            func nextContainer(_ obj: NSObject) -> NSObject? {
+                if let acc = obj as? UIAccessibilityElement {
+                    return acc.accessibilityContainer as? NSObject
+                }
+                if obj.responds(to: containerSelector) {
+                    return obj.perform(containerSelector)?.takeUnretainedValue() as? NSObject
+                }
+                return nil
+            }
+            func isInsideHorizontalScroll(_ element: NSObject) -> Bool {
+                if horizontalScrollElements.contains(ObjectIdentifier(element)) { return true }
+                if var view = (element as? UIView)?.superview {
+                    for _ in 0..<32 {
+                        if horizontalScrollViews.contains(ObjectIdentifier(view)) { return true }
+                        guard let next = view.superview else { break }
+                        view = next
+                    }
+                }
+                var current = nextContainer(element)
+                for _ in 0..<32 {
+                    guard let obj = current else { break }
+                    if horizontalScrollViews.contains(ObjectIdentifier(obj)) || horizontalScrollElements.contains(ObjectIdentifier(obj)) {
+                        return true
+                    }
+                    current = nextContainer(obj)
+                }
+                return false
+            }
 
             let ignoredContainers: Set<String> = [
                 "shell-page-forecast", "shell-page-dailyforecast", "shell-page-air",
@@ -528,10 +733,7 @@ struct FoldableContentColumnTests {
                 // Closed SideMenu sits offscreen at -width with accessibilityHidden(true).
                 if frame.minX <= -100 { continue }
                 // Exclude items laid out horizontally inside a verified clipped horizontal UIScrollView viewport.
-                if let prefix = id, prefix.hasPrefix("air-code-") || prefix.hasPrefix("air-station-") { continue }
-                if horizontalScrollBounds.contains(where: { $0.minY <= frame.midY && frame.midY <= $0.maxY && frame.width < testCase.size.width }) {
-                    continue
-                }
+                if isInsideHorizontalScroll(el) { continue }
                 checked += 1
                 let name = id ?? (label.isEmpty ? String(describing: type(of: el)) : label)
                 #expect(frame.minX >= testCase.contentMinX - 1,

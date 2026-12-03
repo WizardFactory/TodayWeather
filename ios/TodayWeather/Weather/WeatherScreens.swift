@@ -40,6 +40,25 @@ final class WeatherScreens {
     /// the screen until the page reports its window, then the window as it is resized.
     @ObservationIgnored private(set) var screenSize: CGSize
     @ObservationIgnored private var attachedWindows: [UUID: CGSize] = [:]
+    @ObservationIgnored private var forecastHistory: [ForecastStep] = []
+    @ObservationIgnored private var airHistory: [AirStep] = []
+    @ObservationIgnored private var windowScopes: [UUID: ForecastScope] = [:]
+    @ObservationIgnored private var windowAirScopes: [UUID: AirScope] = [:]
+
+    private enum ForecastStep {
+        case open(record: JSONObject?, enabledCount: Int, hasPush: Bool, fahrenheit: Bool, photoTheme: Bool, expand: Bool)
+        case apply(record: JSONObject?, hasPush: Bool, fahrenheit: Bool, photoTheme: Bool, now: Date)
+        case photoLoaded(record: JSONObject?, photoTheme: Bool)
+        case setExpand(Bool)
+    }
+
+    private enum AirStep {
+        case open(record: JSONObject?, code: String?, enabledCount: Int, hasPush: Bool, airUnit: String?)
+        case setAirUnit(String?)
+        case applyEvent(record: JSONObject?, enabledCount: Int, hasPush: Bool)
+        case setCode(String)
+        case setStation(Int)
+    }
 
     init(session: WeatherSession, shell: ShellModel, screenSize: CGSize) {
         self.session = session
@@ -105,15 +124,114 @@ final class WeatherScreens {
         update()
     }
 
+    private func clearForecastVisit() {
+        scope = nil
+        forecastHistory = []
+        windowScopes = [:]
+    }
+
+    private func clearAirVisit() {
+        airScope = nil
+        airHistory = []
+        windowAirScopes = [:]
+    }
+
+    private func applyForecastStep(_ step: ForecastStep, to visit: inout ForecastScope) {
+        switch step {
+        case .open:
+            break
+        case .apply(let record, let hasPush, let fahrenheit, let photoTheme, let now):
+            visit.fahrenheit = fahrenheit
+            visit.photoTheme = photoTheme
+            visit.apply(record, hasPush: hasPush, now: now)
+        case .photoLoaded(let record, let photoTheme):
+            visit.photoTheme = photoTheme
+            visit.photoLoaded(record)
+        case .setExpand(let expand):
+            visit.expand = expand
+        }
+    }
+
+    private func recordForecastStep(_ step: ForecastStep) {
+        if case .setExpand = step, case .setExpand = forecastHistory.last {
+            forecastHistory[forecastHistory.count - 1] = step
+        } else {
+            forecastHistory.append(step)
+        }
+        for id in Array(windowScopes.keys) {
+            if var w = windowScopes[id] {
+                applyForecastStep(step, to: &w)
+                windowScopes[id] = w
+            }
+        }
+    }
+
+    private func replayForecast(tab: ShellTab, size: CGSize) -> ForecastScope? {
+        guard let first = forecastHistory.first,
+              case .open(let record, let enabled, let hasPush, let fahrenheit, let photoTheme, let expand) = first else {
+            return nil
+        }
+        var visit = ForecastScope(
+            type: tab == .forecast ? .short : .mid,
+            metrics: ChartMetrics(bodyWidth: size.width, bodyHeight: size.height),
+            fahrenheit: fahrenheit, photoTheme: photoTheme,
+            yesterday: YesterdayText(same: texts["LOC_SAME_AS_YESTERDAY"], than: texts["LOC_THAN_YESTERDAY"]),
+            expandShortChart: expand)
+        _ = visit.open(record, enabledCount: enabled, hasPush: hasPush)
+        for step in forecastHistory.dropFirst() {
+            applyForecastStep(step, to: &visit)
+        }
+        return visit
+    }
+
+    private func applyAirStep(_ step: AirStep, to visit: inout AirScope) {
+        switch step {
+        case .open:
+            break
+        case .setAirUnit(let unit):
+            visit.airUnit = unit
+        case .applyEvent(let record, let enabled, let hasPush):
+            visit.applyEvent(record, enabledCount: enabled, hasPush: hasPush)
+        case .setCode(let code):
+            visit.setCode(code)
+        case .setStation(let index):
+            visit.setStation(index)
+        }
+    }
+
+    private func recordAirStep(_ step: AirStep) {
+        airHistory.append(step)
+        for id in Array(windowAirScopes.keys) {
+            if var w = windowAirScopes[id] {
+                applyAirStep(step, to: &w)
+                windowAirScopes[id] = w
+            }
+        }
+    }
+
+    private func replayAir(size: CGSize) -> AirScope? {
+        guard let first = airHistory.first,
+              case .open(let record, let code, let enabled, let hasPush, let airUnit) = first else {
+            return nil
+        }
+        var visit = AirScope(metrics: ChartMetrics(bodyWidth: size.width, bodyHeight: size.height),
+                             airUnit: airUnit, zone: airScope?.zone ?? .current)
+        _ = visit.open(record, code: code, enabledCount: enabled, hasPush: hasPush)
+        for step in airHistory.dropFirst() {
+            applyAirStep(step, to: &visit)
+        }
+        return visit
+    }
+
     private func update() {
         let tab = shell.selected
         if tab == .search { airLink = nil }
         if case .start = shell.screen {
-            scope = nil
-            airScope = nil
+            clearForecastVisit()
+            clearAirVisit()
             visitTab = nil
         } else if tab == .forecast || tab == .dailyforecast {
-            airScope = nil
+            clearAirVisit()
             if visitTab != tab || scope == nil {
                 openVisit(tab)
             } else if session.applies != appliedEvents {
@@ -125,11 +243,11 @@ final class WeatherScreens {
                 photoLoaded()
             }
         } else if tab == .air {
-            scope = nil
+            clearForecastVisit()
             if visitTab != tab || airScope == nil { openAirVisit() } else { applyAir() }
         } else {
-            scope = nil
-            airScope = nil
+            clearForecastVisit()
+            clearAirVisit()
             visitTab = nil
         }
         if session.retry && !retryShown { showRetry() }
@@ -146,11 +264,16 @@ final class WeatherScreens {
     private func openAirVisit() {
         guard let state = session.state else { return }
         visitTab = .air
+        let unit = state.units.airUnit
         var visit = AirScope(metrics: ChartMetrics(bodyWidth: screenSize.width, bodyHeight: screenSize.height),
-                             airUnit: state.units.airUnit)
+                             airUnit: unit)
         let enabled = PlaceIndex.enabledCount(state.places.map(\.disable))
+        let record = selectedRecord()
+        let pushed = hasPush(state)
         // No enabled place: AirCtrl only stops (the Air tab's tap opened O02 before, IN-10).
-        visit.open(selectedRecord(), code: airLink, enabledCount: enabled, hasPush: hasPush(state))
+        visit.open(record, code: airLink, enabledCount: enabled, hasPush: pushed)
+        airHistory = [.open(record: record, code: airLink, enabledCount: enabled, hasPush: pushed, airUnit: unit)]
+        windowAirScopes = [:]
         airApplies = session.applies
         airScope = visit
     }
@@ -159,11 +282,18 @@ final class WeatherScreens {
     /// a new standard from the units page goes to the visit as it is (`changeAirUnitEvent`).
     private func applyAir() {
         guard var visit = airScope, let state = session.state else { return }
-        if visit.airUnit != state.units.airUnit { visit.airUnit = state.units.airUnit }
+        let unit = state.units.airUnit
+        if visit.airUnit != unit {
+            visit.airUnit = unit
+            recordAirStep(.setAirUnit(unit))
+        }
         if airApplies != session.applies {
             airApplies = session.applies
             let enabled = PlaceIndex.enabledCount(state.places.map(\.disable))
-            visit.applyEvent(selectedRecord(), enabledCount: enabled, hasPush: hasPush(state))
+            let record = selectedRecord()
+            let pushed = hasPush(state)
+            visit.applyEvent(record, enabledCount: enabled, hasPush: pushed)
+            recordAirStep(.applyEvent(record: record, enabledCount: enabled, hasPush: pushed))
         }
         airScope = visit
     }
@@ -172,6 +302,7 @@ final class WeatherScreens {
     func selectAirCode(_ code: String) {
         guard var visit = airScope else { return }
         visit.setCode(code)
+        recordAirStep(.setCode(code))
         airScope = visit
     }
 
@@ -195,6 +326,7 @@ final class WeatherScreens {
     func selectAirStation(_ index: Int) {
         guard var visit = airScope else { return }
         visit.setStation(index)
+        recordAirStep(.setStation(index))
         airScope = visit
     }
 
@@ -202,15 +334,23 @@ final class WeatherScreens {
     private func openVisit(_ tab: ShellTab) {
         guard let state = session.state else { return }
         visitTab = tab
+        let fahrenheit = state.units.temperatureUnit == "F"
+        let photoTheme = state.settings.theme == "photo"
+        let expand = state.expandShortChart
         var visit = ForecastScope(
             type: tab == .forecast ? .short : .mid,
             metrics: ChartMetrics(bodyWidth: screenSize.width, bodyHeight: screenSize.height),
-            fahrenheit: state.units.temperatureUnit == "F", photoTheme: state.settings.theme == "photo",
+            fahrenheit: fahrenheit, photoTheme: photoTheme,
             yesterday: YesterdayText(same: texts["LOC_SAME_AS_YESTERDAY"], than: texts["LOC_THAN_YESTERDAY"]),
-            expandShortChart: state.expandShortChart)
+            expandShortChart: expand)
         let enabled = PlaceIndex.enabledCount(state.places.map(\.disable))
+        let record = selectedRecord()
+        let pushed = hasPush(state)
         // No enabled place: the start choice O02 instead (IN-10, `CurrentPositionPopups`).
-        if !visit.open(selectedRecord(), enabledCount: enabled, hasPush: hasPush(state)) { session.openStartPopup() }
+        if !visit.open(record, enabledCount: enabled, hasPush: pushed) { session.openStartPopup() }
+        forecastHistory = [.open(record: record, enabledCount: enabled, hasPush: pushed,
+                                 fahrenheit: fahrenheit, photoTheme: photoTheme, expand: expand)]
+        windowScopes = [:]
         appliedEvents = session.applies
         visits += 1
         scope = visit
@@ -219,9 +359,15 @@ final class WeatherScreens {
     /// `applyEvent`: the selected place again, with the units and theme as they are now.
     fileprivate func applySelected() {
         guard var visit = scope, let state = session.state else { return }
-        visit.fahrenheit = state.units.temperatureUnit == "F"
-        visit.photoTheme = state.settings.theme == "photo"
-        visit.apply(selectedRecord(), hasPush: hasPush(state))
+        let fahrenheit = state.units.temperatureUnit == "F"
+        let photoTheme = state.settings.theme == "photo"
+        let record = selectedRecord()
+        let pushed = hasPush(state)
+        let now = Date()
+        visit.fahrenheit = fahrenheit
+        visit.photoTheme = photoTheme
+        visit.apply(record, hasPush: pushed, now: now)
+        recordForecastStep(.apply(record: record, hasPush: pushed, fahrenheit: fahrenheit, photoTheme: photoTheme, now: now))
         appliedEvents = session.applies
         scope = visit
     }
@@ -236,15 +382,24 @@ final class WeatherScreens {
         guard let tab = visitTab else { return }
         // The air page measures the same way (AirCtrl's `initSize`), so its visit starts again too.
         if tab == .air {
-            if airScope != nil { openAirVisit() }
+            if airScope != nil {
+                if let replayed = replayAir(size: size) { airScope = replayed } else { openAirVisit() }
+            }
         } else if scope != nil {
-            openVisit(tab)
+            if let replayed = replayForecast(tab: tab, size: size) {
+                visits += 1
+                scope = replayed
+            } else {
+                openVisit(tab)
+            }
         }
     }
 
     func windowChanged(_ size: CGSize, for id: UUID) {
         guard size.width > 0, size.height > 0 else { return }
         attachedWindows[id] = size
+        windowScopes.removeValue(forKey: id)
+        windowAirScopes.removeValue(forKey: id)
         if attachedWindows.count <= 1 {
             windowChanged(size)
         }
@@ -252,16 +407,23 @@ final class WeatherScreens {
 
     func windowClosed(_ id: UUID) {
         attachedWindows.removeValue(forKey: id)
+        windowScopes.removeValue(forKey: id)
+        windowAirScopes.removeValue(forKey: id)
     }
 
     /// `loadWeatherPhotosEvent`: in the photo theme the page takes the selected place's new photo, without an apply (the
     /// charts stay where they are).
     private func photoLoaded() {
         guard var visit = scope, let state = session.state else { return }
-        visit.photoTheme = state.settings.theme == "photo"
+        let photoTheme = state.settings.theme == "photo"
+        visit.photoTheme = photoTheme
         let before = visit.photo
-        visit.photoLoaded(selectedRecord())
-        if visit.photo != before { scope = visit }
+        let record = selectedRecord()
+        visit.photoLoaded(record)
+        if visit.photo != before {
+            recordForecastStep(.photoLoaded(record: record, photoTheme: photoTheme))
+            scope = visit
+        }
     }
 
     private func selectedRecord() -> JSONObject? {
@@ -309,30 +471,30 @@ final class WeatherScreens {
         return content
     }
 
-    /// Window-scoped page model so simultaneous windows keep independent chart widths, headers and detail wrapping.
-    func pageContent(for tab: ShellTab, size: CGSize?, windowResize: Int = 0) -> WeatherPageContent? {
+    /// Window-scoped page model so simultaneous windows keep independent chart widths, headers, detail wrapping and visit history.
+    func pageContent(for tab: ShellTab, windowID: UUID? = nil, size: CGSize?, windowResize: Int = 0) -> WeatherPageContent? {
         guard let scope, tab == visitTab, let state = session.state else { return nil }
         let units = Self.units(state.units)
         if let size,
            abs(size.width - Double(scope.metrics.bodyWidth)) >= 0.5 || abs(size.height - Double(scope.metrics.bodyHeight)) >= 0.5 {
-            var sized = ForecastScope(
-                type: tab == .forecast ? .short : .mid,
-                metrics: ChartMetrics(bodyWidth: size.width, bodyHeight: size.height),
-                fahrenheit: state.units.temperatureUnit == "F",
-                photoTheme: state.settings.theme == "photo",
-                yesterday: YesterdayText(same: texts["LOC_SAME_AS_YESTERDAY"], than: texts["LOC_THAN_YESTERDAY"]),
-                expandShortChart: scope.expand
-            )
-            let enabled = scope.cityCount ?? PlaceIndex.enabledCount(state.places.map(\.disable))
-            let pushed = scope.hasPush ?? hasPush(state)
-            _ = sized.open(selectedRecord(), enabledCount: enabled, hasPush: pushed)
-            let photo = (scope.photo ?? sized.photo)?.stringValue.flatMap { URL(string: $0) }
-            var content = WeatherPageContent(scope: sized, units: units, texts: texts, photo: photo)
+            let target: ForecastScope
+            if let windowID, let cached = windowScopes[windowID], cached.type == scope.type,
+               abs(size.width - Double(cached.metrics.bodyWidth)) < 0.5,
+               abs(size.height - Double(cached.metrics.bodyHeight)) < 0.5 {
+                target = cached
+            } else {
+                let built = replayForecast(tab: tab, size: size) ?? scope
+                if let windowID { windowScopes[windowID] = built }
+                target = built
+            }
+            let photo = target.photo?.stringValue.flatMap { URL(string: $0) }
+            var content = WeatherPageContent(scope: target, units: units, texts: texts, photo: photo)
             content.scrolls = scope.scrolls
             content.visit = visits
             content.windowResize = windowResize
             return content
         }
+        if let windowID { windowScopes.removeValue(forKey: windowID) }
         let photo = scope.photo?.stringValue.flatMap { URL(string: $0) }
         var content = WeatherPageContent(scope: scope, units: units, texts: texts, photo: photo)
         content.visit = visits
@@ -345,21 +507,26 @@ final class WeatherScreens {
         airScope.map { AirPageContent(scope: $0, texts: texts) }
     }
 
-    /// Window-scoped air page model so simultaneous windows keep independent header and detail wrapping widths.
-    func airContent(size: CGSize?) -> AirPageContent? {
-        guard let airScope, visitTab == .air, let state = session.state else { return nil }
+    /// Window-scoped air page model so simultaneous windows keep independent header/detail wrapping widths and visit history.
+    func airContent(windowID: UUID? = nil, size: CGSize?) -> AirPageContent? {
+        guard let airScope, visitTab == .air, let _ = session.state else { return nil }
         if let size,
            abs(size.width - Double(airScope.metrics.bodyWidth)) >= 0.5 || abs(size.height - Double(airScope.metrics.bodyHeight)) >= 0.5 {
-            var sized = AirScope(metrics: ChartMetrics(bodyWidth: size.width, bodyHeight: size.height),
-                                 airUnit: airScope.airUnit, zone: airScope.zone)
-            let enabled = airScope.cityCount ?? PlaceIndex.enabledCount(state.places.map(\.disable))
-            let pushed = airScope.hasPush ?? hasPush(state)
-            _ = sized.open(selectedRecord(), code: airScope.aqiCode, enabledCount: enabled, hasPush: pushed)
-            if airScope.stnIndex > 0 { sized.setStation(airScope.stnIndex) }
-            var content = AirPageContent(scope: sized, texts: texts)
+            let target: AirScope
+            if let windowID, let cached = windowAirScopes[windowID],
+               abs(size.width - Double(cached.metrics.bodyWidth)) < 0.5,
+               abs(size.height - Double(cached.metrics.bodyHeight)) < 0.5 {
+                target = cached
+            } else {
+                let built = replayAir(size: size) ?? airScope
+                if let windowID { windowAirScopes[windowID] = built }
+                target = built
+            }
+            var content = AirPageContent(scope: target, texts: texts)
             content.scrolls = airScope.scrolls
             return content
         }
+        if let windowID { windowAirScopes.removeValue(forKey: windowID) }
         return airContent
     }
 
@@ -466,8 +633,9 @@ final class WeatherScreens {
     func toggleExpanded() {
         guard var visit = scope else { return }
         visit.expand.toggle()
-        scope = visit
         let expand = visit.expand
+        recordForecastStep(.setExpand(expand))
+        scope = visit
         shell.holder.change { $0.expandShortChart = expand }
     }
 
@@ -556,7 +724,7 @@ private struct WeatherTabHostView: View {
         let screens = self.screens
         let theme = Theme.of(screens.session.state?.settings.theme ?? "light")
         Group {
-            if let content = screens.pageContent(for: tab, size: contentSize, windowResize: localResize) {
+            if let content = screens.pageContent(for: tab, windowID: windowID, size: contentSize, windowResize: localResize) {
                 WeatherPageView(content: content, theme: theme, actions: actions,
                                 trackingNotice: screens.trackingNotice(colors: WeatherColors.of(theme, daily: tab == .dailyforecast)))
                     .task(id: screens.scope?.summaryExpiresAt) { [weak screens] in
@@ -592,7 +760,7 @@ private struct AirTabHostView: View {
         let screens = self.screens
         let theme = Theme.of(screens.session.state?.settings.theme ?? "light")
         Group {
-            if let content = screens.airContent(size: contentSize) {
+            if let content = screens.airContent(windowID: windowID, size: contentSize) {
                 AirPageView(content: content, theme: theme, actions: actions,
                             trackingNotice: screens.trackingNotice(colors: AirColors.of(theme).page))
                     .background(ContentSizeReader { size in
