@@ -28,6 +28,8 @@ class TestBanner(wanted: Boolean = true, loaded: Boolean = true, heightDp: Int =
     var wanted by mutableStateOf(wanted)
     var loaded by mutableStateOf(loaded)
     var heightDp by mutableIntStateOf(heightDp)
+    /** TwAds's hold for a full-screen App Open ad (PR-4), from its presentation to the next interaction. */
+    var held by mutableStateOf(false)
     var slotStrip by mutableStateOf<Strip?>(null)
         private set
     var reservedStrip by mutableStateOf<Strip?>(null)
@@ -55,7 +57,7 @@ class TestBanner(wanted: Boolean = true, loaded: Boolean = true, heightDp: Int =
             reservedStrip = r
             covered = c
             if (r != null && r != before) onReserved(r)
-        }, content = content)
+        }, held = held, content = content)
 
     @Composable
     private fun defaultContent() {

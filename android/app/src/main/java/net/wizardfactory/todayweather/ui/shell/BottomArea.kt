@@ -40,13 +40,15 @@ import net.wizardfactory.todayweather.core.domain.shell.Strip
  * app's [net.wizardfactory.todayweather.ads.TwAds] reports it: whether it [wanted]s a strip, whether it is [shown] in
  * the reserved one (then [content] is drawn), the adaptive banner's height for a strip width ([heightDp], both dp), and
  * [place], which hears the layout's strip: the width that fits (null: omitted, BA-7), the reserved width (null: none)
- * and whether something covers it (BA-6).
+ * and whether something covers it (BA-6). [held]: a full-screen ad holds the banner, from its presentation to the next
+ * interaction (PR-4); the shell keeps its bottom geometry meanwhile (#3297).
  */
 class ShellBanner(
     val wanted: Boolean,
     val shown: Boolean,
     val heightDp: (Int) -> Int,
     val place: (slot: Strip?, reserved: Strip?, covered: Boolean) -> Unit,
+    val held: Boolean = false,
     val content: @Composable () -> Unit,
 )
 
