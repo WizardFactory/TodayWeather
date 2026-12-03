@@ -200,6 +200,24 @@ Every check is an exact byte comparison, not a parse. A live header counts as a 
 
 The uploader refuses an upload that would break this order, and `plan` refuses a header change that would. Offline, an installed service worker answers navigations with the `index.html` it cached and the header stored with it, a pair that was allowed when it was cached; online navigations get the current HTML and header first.
 
+## Ads release
+
+Before switching on ads, complete the [owner operations](../../../plans/issue-3277.md#owner-operations-ak) for AdSense approval, unit setup, message configuration and publication, build inputs and approval of the policy wording. Pass the [fixture layout check](../../../docs/webapp/testing.md#3-layout-check) with required browsers. The existing [header transition](#header-states-and-the-document-policy) must reach Reduced before an ads artifact can be uploaded.
+
+1. Publish the approved policy pages and check their app links.
+2. Verify the current document-policy build in Reduced and record live smoke.
+3. Merge the authorized switch to `{"ads": true}` and take the exact successful
+   master-push artifact. Confirm `release.json` identifies the expected commit
+   and contains `"ads": true`. Browser fixture artifacts never qualify.
+4. Upload using the guarded release procedure. Wait for the returned
+   invalidation, then run live smoke with `--expect-commit` and record its
+   header and ads state. Complete the regional and placement checks from the
+   monetization runbook.
+5. To disable ads, deploy a verified ad-free document-policy artifact with
+   `"ads": false`. Reduced can stay in place. A rollback to the original shell
+   follows the four-step sequence in [header states](#header-states-and-the-document-policy).
+   Cached documents can retain their prior settings until they update.
+
 ## Guarded GitHub release
 
 Use the [target naming, release-note template and activation guide](../../../docs/operations/github-releases.md) for Actions deployment. It accepts only the exact successful master-push `web-static-dist` artifact, snapshots the previous site privately before writes, waits for its exact invalidation and runs commit-pinned live smoke. It never deploys from a PR artifact or from Release publication alone. Manual operator procedures below remain available under their own production authorization.

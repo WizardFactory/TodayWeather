@@ -516,3 +516,46 @@ failed grants, latest-choice behavior and settings grant/refusal/dismissal.
 Android source defaults remain the pinned plugin variables; repeating plugin
 manifest entries is unnecessary. Final merged manifest and signed-device/upgrade
 network checks remain required release evidence, independently of these JS tests.
+
+
+## WebApp advertising release
+
+The WebApp uses six AdSense in-feed units: light and dark variants for weather,
+air and saved places. The operator creates them after site approval, leaves
+Auto ads off and publishes the European and US state messages. See the
+[#3277 unit contract](../../specs/issue-3277.md) and
+[owner operations](../../plans/issue-3277.md#owner-operations-ak).
+
+Store the publisher in `VITE_ADSENSE_CLIENT` and the unit map in
+`VITE_ADSENSE_UNITS`. See the [build-value shape](../architecture/web-client.md#advertising).
+Record the private inputs using the [snapshot procedure](private-inputs.md).
+Get approval for the Korean, English and Japanese policy sections and verify
+their public URLs before enabling the ads build. Both variables are read by a
+master-push build only after a reviewed change to `web/ads-release.json`.
+
+Follow the [static ads release runbook](../../infra/web/static/README.md#ads-release)
+for header transitions, candidate identity and rollback. After upload,
+invalidation and commit-pinned live smoke, record the
+[C7 and CP-7 production results](../../specs/issue-3277.md#verification):
+
+- In a clean browser profile for each applicable region, observe the required
+  European message. Check the network log for zero ad requests before answering.
+  After refusal, verify limited or non-personalized requests. After consent,
+  verify an ad can fill. Withdraw via the Settings choice and verify the next
+  page's request mode is limited or non-personalized. Use Google's US state
+  link in a separate applicable region and verify the resulting request mode.
+- Check all three placements in light and dark themes without clicking ads.
+  Record any CSP error and the impressions by unit.
+- Preserve the network log across document loads. From an eligible ad page,
+  exercise transitions to the `/loc` preview, an unsaved `/weather/p_…` route
+  and `/settings?x=1`, including returning to those documents with Back.
+  Test addresses produced by the app, links and redirects. Verify that slot
+  ad requests occur only at allowed placement addresses and that the browser
+  makes zero ad-network requests while an address fails the clean-address
+  check. Inspect the addresses attached to allowed ad requests for precise
+  coordinates. On clean Settings, pressing Ad privacy choices can load Google's
+  script and must send zero slot ad requests. Use synthetic locations for these
+  checks.
+
+An unclassified request, a CSP error or location disclosure fails the
+release qualification.

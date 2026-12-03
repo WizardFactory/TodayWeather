@@ -118,6 +118,61 @@
       ],
       "expected": "The screenshot shows 5.5 mm rain and about 10 mm snow over 24 hours.",
       "failure": "Older responses without period fields keep the unqualified forecast label. A missing amount shows probability when supplied."
+    },
+    {
+      "scenario": "WA-4",
+      "title": "Ads on the weather page",
+      "image": "ads-weather.png",
+      "intro": "These examples apply when the WebApp release has ads enabled. The image shows a sample ad and synthetic weather data.",
+      "steps": [
+        "Open a saved city’s forecast.",
+        "Scroll past the air summary panel. A filled ad can appear before the weather details.",
+        "Switch between Hourly, Daily and Overview. They share the weather ad for your visit."
+      ],
+      "expected": "A filled ad sits between weather panels.",
+      "failure": "The page reserves no space when the ad does not fill.",
+      "date": "2026-12-03"
+    },
+    {
+      "scenario": "WA-5A",
+      "title": "Ads on the air page",
+      "image": "ads-air.png",
+      "intro": "An ads-enabled build can show an ad after the hourly pollutant panel.",
+      "steps": [
+        "Open Air quality for a city that has observations.",
+        "Scroll down past the pollutant panel."
+      ],
+      "expected": "The ad appears below the pollutant panel if it fills. Changing pollutant or station keeps the current ad.",
+      "failure": "The air page shows its usual empty state if air observations are unavailable.",
+      "date": "2026-12-03"
+    },
+    {
+      "scenario": "WA-5B",
+      "title": "Ads on the saved-places page",
+      "image": "ads-places.png",
+      "intro": "The saved-places page can show an ad below your places in an ads-enabled build.",
+      "steps": [
+        "Open Locations with at least one saved city.",
+        "Scroll below your final saved place.",
+        "Type in the search field to find a place. Searching hides the ad."
+      ],
+      "expected": "If an ad was already requested, clearing the search keeps it hidden until your next visit.",
+      "failure": "An empty list has no ad.",
+      "date": "2026-12-03"
+    },
+    {
+      "scenario": "WA-6",
+      "title": "Manage ad privacy choices",
+      "image": "ads-privacy.png",
+      "intro": "The example shows the result outside the European consent region. An ads-enabled build offers this control in Settings.",
+      "steps": [
+        "Open Settings and find Ad privacy choices under About the service.",
+        "Press Ad privacy choices. If European regulations apply, Google reopens its message so you can change your choice.",
+        "If Google shows a US state opt-out link, use that link. Follow the Privacy policy link for more details."
+      ],
+      "expected": "The setting opens the available European choice or explains when it does not apply.",
+      "failure": "If choices could not load, press Retry. If the page first reloads, press Ad privacy choices again.",
+      "date": "2026-12-03"
     }
   ]
 }

@@ -28,7 +28,7 @@ Default product proposal: one TodayWeather web product with weather-first and ai
 | S10 Nationwide weather | `/nation/weather`: fixed KR map with temperature/weather, precipitation and wind modes; accessible list alongside | Required: all existing modes, missing city and unit handling |
 | S11 Nationwide air | `/nation/air`: KR map/list, PM2.5/PM10/O3/NO2/SO2/CO selector | Required: field/grade mapping, real zero, partial regions |
 | S12 Warnings | `/warnings`: announcement time, bulletin sections, image/text and explicit empty/error states | Required: safe text rendering, missing image and stale/offline distinction |
-| S13 Purchase/ad removal | `/membership`: clear availability and benefit policy; hosted checkout/account entitlements if paid model chosen | Decision: no claim that local mobile receipts unlock web automatically |
+| S13 Web monetization | The WebApp remains free. The repository includes the optional, release-controlled [in-feed ads contract](../../specs/issue-3277.md) for weather, air and saved places. | The implementation ships ad-free until an ads release is authorized. Native receipts do not unlock any WebApp entitlement. |
 | S14 Legacy guide | `/help`: browser location, notifications, installation, units and data freshness instructions | Adapted: replace obsolete native directions; the old guide is hidden in the legacy menu |
 | S15 TodayAir weather | `/weather/:locationId/overview`: combined hourly/daily conditions, reachable from air mode | Required: retain combined information, no forced switch to a different product |
 | S16 TodayAir primary air | Air-first home/startup option using S05 with TodayAir information priority | Required: restored startup preference and accessible weather switch |
@@ -48,7 +48,7 @@ All rows derive from [S01–S16 definitions](../rewrite/screen-specifications.md
 | Locale, feedback, reviews | Decision (AK, 2026-09-27): seven UI languages — Korean, English, Spanish, Japanese, German, Portuguese, French — from the browser language with a settings override ([supported languages](#supported-languages-and-screen-sizes)). Feedback link and optional store links | No native review prompt; the selected language is sent as `Accept-Language`, so server prose follows it where the backend supports that language (backend language support is a separate issue) |
 | External maps/links | Open a clearly labeled external destination with safe navigation | External service availability is distinct from core weather availability |
 
-The recommended beta is ad-free, without account sign-in. This is a proposal for AK, not approval to omit S13 from a paid parity launch. At release, the ledger must contain no unexplained omission: each Decision needs a resolved policy, owner and user-visible behavior.
+The WebApp is free without account sign-in. The ad-free build remains the default; the [separately approved ads release](../../plans/issue-3277.md#owner-operations-ak) can enable AdSense without adding a paid entitlement. At release, the ledger must contain no unexplained omission: each Decision needs a resolved policy, owner and user-visible behavior.
 
 ## Information architecture and responsive layout
 
