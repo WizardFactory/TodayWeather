@@ -1,7 +1,32 @@
 {
-  "revision": "fb550b1714454e9f9b91b9763391adcff02f9441",
-  "artifactCommit": "fb550b1714454e9f9b91b9763391adcff02f9441-dirty",
-  "browser": "Chromium with synthetic weather and advertising fixtures",
+  "revision": "5eafafee1bf6233d02985e7b50d972cc9dd837d5",
+  "artifactCommit": "5eafafee1bf6233d02985e7b50d972cc9dd837d5",
+  "browser": "Chromium 153.0.8010.12",
+  "fixtureFiles": {
+    "web/dist-ads-fixture/assets/Pretendard-OFL.txt": "d31ddd9f2bed32fd7e302a205cf2380ba0de6529152d239ef99cfb6f261bfc04",
+    "web/dist-ads-fixture/assets/PretendardVariable-CJuje-Rk.woff2": "9599f12fd42fc0bce1cd50b47a0c022e108d7aa64dd0d1bb0ed44f3282d900b4",
+    "web/dist-ads-fixture/assets/de-CSutAz_Q.js": "5f6e528b413a13dca64045b4cb0228c7088c827f87efa2c440dd6adb48f95fd9",
+    "web/dist-ads-fixture/assets/en-CP00B3GW.js": "2152da327cc94ab9046fd727cef9f41e270bf9af072142b5ff0ccbe8b2c2ee91",
+    "web/dist-ads-fixture/assets/es-D87Mh6RH.js": "5656d4e883e11556d82709fca0e2b8a14c2382aa50c113b3db04b5f4431613c8",
+    "web/dist-ads-fixture/assets/fr-By4Py65t.js": "e24d5552093028f952e9a0c8183b1894f05cd63bbfb19597d023ddcc92473bdf",
+    "web/dist-ads-fixture/assets/index-CaCC0tRq.css": "5c773cdd9e1489b9a859d4645d1bf7613372a8cd1e571241ebee01f3f846c5c8",
+    "web/dist-ads-fixture/assets/index-LfIFcy6Y.js": "0938fb41b3282a3babf752d2eb320b52a8d541b9ac278ee82d09d6b9dbd80f87",
+    "web/dist-ads-fixture/assets/ja-CP207OqZ.js": "9654937dbe639954b7dd1dacc34ad3f956e5c962470d9a482780a3d9020181ee",
+    "web/dist-ads-fixture/assets/pt-Ctbjovnb.js": "d12ba1c9f09d9b347373aba80c2cb4075d6ed24fa042a46b604cef9cc4c38305",
+    "web/dist-ads-fixture/icons/apple-touch-icon.png": "d6b727fb7d363a627d8e96a13acc1925e93d3c1ce02f30ac4feab8e48d244163",
+    "web/dist-ads-fixture/icons/favicon.png": "59e5be33fb3527bb369fca2f7baff201effa00214a01925344ba8dfa9ab25540",
+    "web/dist-ads-fixture/icons/icon-192.png": "22cb1d7bda43816f1ee39a668b89ed67931bb4e5c7b74461bc11e638cf05d9ba",
+    "web/dist-ads-fixture/icons/icon-512.png": "a456a38f646a8dca98c28acb71c0f5eaf651fcb9d1f02cd28751391d87e1cf72",
+    "web/dist-ads-fixture/icons/icon-maskable-512.png": "1d39b79aacefe36f240a76dbf59326004727fe0f756f95a74ea75ce57d92faac",
+    "web/dist-ads-fixture/icons/share-ko-d785e0ab.png": "d785e0ab7a9ac672c4eea94d2e9616f61d7092e8c30e9c1d4d363443559495e8",
+    "web/dist-ads-fixture/index.html": "c80f284854544a71db47eed54ff483c7b035d83873975709ba0b9733267a59e1",
+    "web/dist-ads-fixture/manifest.webmanifest": "163a4f7f270f8e8e3ebc7175aeac134293c01bcb2effce19767c9bd0b9e176fd",
+    "web/dist-ads-fixture/release.json": "ebbdfc8252aa35200bc57b2b7d4636e861d158a1bb85822273b53633fdf341b7",
+    "web/dist-ads-fixture/sw.js": "45570d9e38688d784ffe8cec874646e0569525822bba2090fed3f0844e8a2208",
+    "web/dist-ads-fixture/theme.js": "64afa22179acf87d51bd12483cc92d0aad8400d12276236a116a0a58b60591cf"
+  },
+  "captureScriptSha256": "38bb3493627578eec66f295377a022e231ed818f455fa30fea27d2e388962351",
+  "weatherFixtureSha256": "0ebd91d3e2b6d8c159c24276e0a80c59c7050497b07ea9aa94a059807ca89bdf",
   "images": [
     {
       "file": "ads-weather.png",
@@ -17,7 +42,7 @@
     },
     {
       "file": "ads-privacy.png",
-      "sha256": "939f736bdb787e5e54444b2f9fa465aae0cc76b1fbef24a1f912c52ffa9040c3"
+      "sha256": "040f064a775eb496b5cd84f4643fc35fb792716982bf66cb1952bc5c74f04b19"
     }
   ]
 }
