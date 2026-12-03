@@ -497,14 +497,18 @@ test.describe("addresses and documents", () => {
   }) => {
     await seed(page, [home], home.id);
     await page.goto("/locations");
+    const placesSlot = page.locator('.ad-slot[data-ad-placement="places"]');
+    await placesSlot.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await expect.poll(() => stub.pushes().length).toBe(1);
+    await expect(placesSlot).toHaveClass(/filled/);
     await page.locator(".location-card-main").filter({ hasText: home.name }).click();
     const salt = await page.evaluate((k) => localStorage.getItem(k), SALT);
     const address = `/weather/s_${addressKey(salt!, home)}/hourly`;
     await expect(page).toHaveURL(new RegExp(address + "$"));
     await expect(page.locator(".temperature")).toBeVisible();
-    await filled(page, stub);
-    expect(stub.scriptRequests.map((r) => r.address)).toEqual([address]);
-    expect(stub.pushes().map((p) => p.address)).toEqual([address]);
+    await filled(page, stub, 2);
+    expect(stub.scriptRequests.map((r) => r.address)).toEqual(["/locations"]);
+    expect(stub.pushes().map((p) => p.address)).toEqual(["/locations", address]);
     expect(JSON.stringify(stub.events)).not.toMatch(/37\.5|127\.1|p_/);
   });
 

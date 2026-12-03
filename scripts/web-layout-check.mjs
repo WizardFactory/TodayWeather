@@ -278,7 +278,19 @@ async function measureAd(page, placement) {
   const creative = slot.locator("ins > div");
   const snapshot = () => creative.evaluate((el) => {
     const style = getComputedStyle(el);
-    return [el.offsetHeight, el.offsetWidth, style.fontSize, style.colorScheme];
+    const wrapper = el.closest(".ad-slot");
+    const column = wrapper.previousElementSibling.getBoundingClientRect();
+    const matchesColumn = [wrapper, el.parentElement, el].every((element) => {
+      const box = element.getBoundingClientRect();
+      return Math.abs(box.left - column.left) <= 1 && Math.abs(box.width - column.width) <= 1;
+    });
+    return {
+      height: el.offsetHeight,
+      fontSize: style.fontSize,
+      colorScheme: style.colorScheme,
+      matchesColumn,
+      overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth > 1,
+    };
   });
   const initial = await snapshot();
   const nextTheme = await page.evaluate(() => {
@@ -291,7 +303,11 @@ async function measureAd(page, placement) {
   await page.waitForFunction((theme) => document.documentElement.dataset.resolvedAppearance === theme, nextTheme);
   const updated = await snapshot();
   // The main column can grow or shrink with the page, but the creative still fills it.
-  if (updated[0] !== initial[0] || updated[2] !== initial[2] || updated[3] !== initial[3])
+  for (const [state, { matchesColumn, overflow }] of [["filled", initial], ["after display change", updated]]) {
+    if (!matchesColumn) result.push(`the ad does not align with the main column (${state})`);
+    if (overflow) result.push(`horizontal page overflow (${state})`);
+  }
+  if (updated.height !== initial.height || updated.fontSize !== initial.fontSize || updated.colorScheme !== initial.colorScheme)
     result.push("display settings changed the creative's height, text size or color scheme");
   return result;
 }
@@ -299,6 +315,8 @@ async function measureAd(page, placement) {
 async function main() {
   // D1/D2 production adoption matrix: same static bundle, strict application CSP.
   if (process.argv.includes("--text-scale")) {
+    if (process.argv.includes("--ads") || process.argv.includes("--release"))
+      throw Error("--text-scale cannot be combined with --ads or --release");
     await import("./verification/pwa-design-check.mjs");
     return;
   }
@@ -308,6 +326,13 @@ async function main() {
     if (read("web/dist-ads-fixture/release.json").ads !== true)
       throw Error("Run npm run build:web:ads-fixture before the ads layout check");
   }
+  const selectedSizes = o.classes.flatMap((cls) =>
+    (SIZES[cls] ?? []).filter(([w, h]) => !o.sizes || o.sizes.includes(`${w}x${h}`))
+      .map(([w, h]) => ({ cls, w, h })),
+  );
+  const emptyMessage = `No views match classes ${o.classes.join(",")} and sizes ${o.sizes?.join(",") ?? "all"}`;
+  if (!selectedSizes.length) throw Error(emptyMessage);
+  if (!Number.isInteger(o.workers) || o.workers < 1) throw Error("--workers requires a positive integer");
   const preview = o.base ? null : await startPreview(o.ads);
   const base = o.base ?? preview.base;
   const engines = {};
@@ -331,10 +356,7 @@ async function main() {
     }
   }
   const jobs = [];
-  for (const cls of o.classes)
-    for (const [w, h] of SIZES[cls].filter(
-      ([w, h]) => !o.sizes || o.sizes.includes(`${w}x${h}`),
-    ))
+  for (const { cls, w, h } of selectedSizes)
       for (const engine of ENGINES[cls].filter((e) => engines[e]))
         for (const lang of o.langs)
           jobs.push({
@@ -379,7 +401,7 @@ async function main() {
             return route.abort();
           });
         }
-        await context.addInitScript((t) => {
+        if (!o.ads) await context.addInitScript((t) => {
           if (t === "dark" && !localStorage.getItem("tw.web.v1.preferences"))
             localStorage.setItem(
               "tw.web.v1.preferences",
@@ -437,7 +459,6 @@ async function main() {
             await page.waitForTimeout(300);
             if (await page.locator("main .spin").count())
               findings.push(`${where}: still loading after 15 s`);
-            views++;
             for (const problem of await page.evaluate(measure, {
               touch,
               placeName: PLACE_NAME,
@@ -447,6 +468,7 @@ async function main() {
               for (const problem of await measureAd(page, AD_PATHS[view]))
                 findings.push(`${where}: ${problem}`);
             }
+            views++;
             if (
               o.shots &&
               theme === "light" &&
@@ -476,6 +498,7 @@ async function main() {
     for (const browser of Object.values(engines)) await browser.close();
     preview?.child.kill();
   }
+  if (!views) findings.push(emptyMessage);
   const summary = {
     views,
     findings: findings.length,
