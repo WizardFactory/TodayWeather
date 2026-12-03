@@ -330,7 +330,7 @@ final class ManualUITests: XCTestCase {
 
         // Saved places: search 부산 and save it with the star (#3180), switch, the same for London, edit and delete.
         tap("shell-tab-search")
-        wait("places-row-1")
+        wait("places-row-0")  // only the current position is saved on a fresh install
         shot("15-places")
         search("부산")
         shot("16-place-search")
