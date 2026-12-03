@@ -28,8 +28,24 @@ Every object is written with server-side encryption and a conditional create, so
 | Label | Contents | Made by |
 | --- | --- | --- |
 | `native-inputs` | Android `android/private.properties` and `release/tw-google-services.json` (the Android build's `google-services.json`), iOS `ios/Private.xcconfig` and `ios/GoogleService-Info.plist` | `scripts/private-inputs.py` |
+| `gtm-access` | The GTM access files except `aws-credentials`: `gtm/gtm.env`, the App Store sales report key (`gtm/AuthKey_<key-id>.p8`), `gtm/admob-oauth-client.json`, `gtm/admob-oauth.json` and `gtm/README.md` | `scripts/private-inputs.py`, files named on the command line |
 | none (time only) | Store-build release files | Manual capture on 2026-10-01 |
 | `ios-signing` | iOS distribution certificate, key and provisioning profile | Manual capture on 2026-10-02 |
+
+AWS access keys are never part of a snapshot, including the GTM collector's `aws-credentials`. Only `native-inputs` has a built-in file list; the other labels take the files named on the command line.
+
+### The gtm-access snapshot
+
+`verify` compares only the files the newest snapshot lists, so every `gtm-access` snapshot must name the whole set, not just the file that changed. Take it with this command. The App Store key's file name is read from `gtm.env` and used under `gtm/`, so the command needs no key ID and works whether `gtm.env` holds an absolute path or a `$HOME/...` form. When a file is added to the GTM access directory, add it to this command as well:
+
+```sh
+F="$(sed -n 's/^TW_ASC_SALES_KEY_FILE=//p' ~/.config/todayweather/gtm/gtm.env | tr -d "\"'")"
+KEY="gtm/$(basename "${F:?}")"
+TW_RELEASE_ENV='<release workspace>/client/.env' python3 scripts/private-inputs.py snapshot --label gtm-access \
+  gtm/gtm.env "${KEY:?}" gtm/admob-oauth-client.json gtm/admob-oauth.json gtm/README.md
+```
+
+Never add `gtm/aws-credentials`. When that key is replaced or lost, follow [running on another host](../../gtm/sources.md#running-on-another-host) instead.
 
 The native Android build's `google-services.json` is the store build's Firebase file, `release/tw-google-services.json` under `~/.config/todayweather/` (the directory `TW_RELEASE_LOCAL_DIR` names). The tool always includes a label's files, even when you name others.
 
