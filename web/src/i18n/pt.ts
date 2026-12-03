@@ -153,6 +153,7 @@ const pt: Catalog = {
   "common.retry": "Tentar novamente",
   "common.viewWeather": "Ver o tempo",
   "country.KR": "Coreia do Sul",
+  "ads.label": "Publicidade",
   "shell.skipToContent": "Pular para o conteúdo",
   "shell.mainMenu": "Menu principal",
   "shell.openMenu": "Abrir menu",

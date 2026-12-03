@@ -3,6 +3,7 @@ import react from "@vitejs/plugin-react";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { readTransportSettings } from "./src/transport-config";
+import { readAdSettings } from "./src/ads/config";
 import {
   documentHead,
   documentPolicyText,
@@ -58,7 +59,7 @@ export function bootstrapSource(
 }
 /**
  * Rewrites the built shell into the exact head of scripts/web-csp.mjs
- * (documentHead: charset, ad-free document policy, theme colour, hashed
+ * (documentHead: charset, the ad-free or ads document policy, theme colour, hashed
  * bootstrap naming the entry), followed by the rest of the head without the
  * parser-inserted /theme.js and entry scripts (CS-1, CS-2). The release
  * checks compare documents byte for byte with the same functions.
@@ -67,6 +68,7 @@ export function applyDocumentPolicy(
   html: string,
   apiOrigin: string,
   bootstrap: string = bootstrapSource(),
+  kind: "ad-free" | "ads" = "ad-free",
 ): string {
   const start = html.match(
     /^<!doctype html><html lang="([A-Za-z-]{2,12})"><head><meta charset="UTF-8"\/>/,
@@ -109,7 +111,7 @@ export function applyDocumentPolicy(
   return (
     documentHead({
       lang: start[1],
-      policy: documentPolicyText("ad-free", scriptHash(bootstrap), apiOrigin),
+      policy: documentPolicyText(kind, scriptHash(bootstrap), apiOrigin),
       themeColor: themeColor[0].match(/#[0-9A-Fa-f]{6}/)![0],
       entry: entries[0].src,
     }) +
@@ -119,10 +121,12 @@ export function applyDocumentPolicy(
   );
 }
 export default defineConfig(({ mode }) => {
-  const settings = readTransportSettings({
-    ...loadEnv(mode, process.cwd(), "VITE_"),
-    ...process.env,
-  });
+  const env = { ...loadEnv(mode, process.cwd(), "VITE_"), ...process.env };
+  const settings = readTransportSettings(env);
+  // #3277 BC-1 to BC-4: the ad values decide the document policy and
+  // release.json `ads`; invalid values fail here. The release switch
+  // (web/ads-release.json) is read by the workflow, never by the build.
+  const ads = readAdSettings(env) !== null;
   return {
     plugins: [
       react(),
@@ -132,7 +136,12 @@ export default defineConfig(({ mode }) => {
         transformIndexHtml: {
           order: "post",
           handler: (html: string) =>
-            applyDocumentPolicy(html, settings.apiOrigin),
+            applyDocumentPolicy(
+              html,
+              settings.apiOrigin,
+              bootstrapSource(),
+              ads ? "ads" : "ad-free",
+            ),
         },
       },
       {
@@ -154,6 +163,7 @@ export default defineConfig(({ mode }) => {
                 schemaVersion: 1,
                 siteOrigin: "https://app.todayweather.ai",
                 ...settings,
+                ads,
                 commit: releaseCommit(process.env),
                 builtAt: releaseBuiltAt(process.env),
               },

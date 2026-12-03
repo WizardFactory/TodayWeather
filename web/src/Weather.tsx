@@ -42,7 +42,7 @@ import {
 } from "@todayweather/core";
 import { useApp } from "./context";
 import { fetchWeather, readStoredWeather } from "./api";
-import { weatherKey, resolvePlace } from "./state";
+import { weatherKey, resolvePlace, sameWeatherExceptLanguage } from "./state";
 import {
   catalogOnlyRoute,
   linkArrivalPlace,
@@ -82,6 +82,7 @@ import { coreText, t, useLanguage } from "./i18n";
 import { placeArea, placeName } from "./places";
 import { HourlyChart, DailyChart } from "./Charts";
 import { iconKind } from "./format";
+import { AdSlot } from "./ads/AdSlot";
 const pollutantLabel = (code: Pollutant) => t(`pollutant.${code}`);
 /** Rain text that labels observed, approximate and server-forecast amounts. */
 function rainText(p: Point, unit: string): string {
@@ -206,6 +207,12 @@ export default function WeatherPage({
       ? ["weather-preview", key, preview.name]
       : ["weather", key],
     queryFn: ({ signal }) => fetchWeather(place!, units, signal, !preview),
+    // A language change (the key's last part) keeps the shown weather, and with it the page's ad, until the answer
+    // in the new language arrives (issue 3277, RQ-4); any other change of place or units shows the loading state.
+    placeholderData: (previous, previousQuery) =>
+      previousQuery && sameWeatherExceptLanguage(previousQuery.queryKey[1], key)
+        ? previous
+        : undefined,
     enabled: !!place && !redirectTo,
     staleTime: (q) => weatherStaleTime(q.state.data, q.state.dataUpdatedAt),
     refetchOnWindowFocus: true,
@@ -786,6 +793,7 @@ function WeatherDetails({
           </div>
         )}
       </section>
+      <AdSlot placement="weather" ready />
       <div className="metrics-grid">
         {[
           [Droplets, t("metric.humidity"), `${formatValue(now.humidity)}%`, ""],

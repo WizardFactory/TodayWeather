@@ -150,6 +150,7 @@ const ja: Catalog = {
   "common.retry": "再試行",
   "common.viewWeather": "天気を見る",
   "country.KR": "韓国",
+  "ads.label": "広告",
   "shell.skipToContent": "本文へスキップ",
   "shell.mainMenu": "メインメニュー",
   "shell.openMenu": "メニューを開く",

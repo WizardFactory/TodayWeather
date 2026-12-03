@@ -242,6 +242,38 @@ it("rejects an artifact built for the previous production origin", async () => {
   }
 });
 
+it("BC-5 refuses an artifact that carries the fixture publisher ID, before any AWS call", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "tw-ads-fixture-"));
+  try {
+    makeDist(dir, INDEX.ads);
+    const options = { dir, bucket: "test-static-bucket", distribution: "D123" };
+    // An ads artifact with a real publisher ID is a candidate.
+    writeFileSync(
+      join(dir, "assets/app-abc.js"),
+      'const c="ca-pub-1234567890123456";',
+    );
+    writeFileSync(join(dir, "release.json"), JSON.stringify({ ...release, ads: true }));
+    await expect(planUpload(options)).resolves.toBeInstanceOf(Array);
+    // The test build's publisher ID in any file refuses the artifact.
+    writeFileSync(
+      join(dir, "assets/app-abc.js"),
+      'const c="ca-pub-0000000000000000";',
+    );
+    await expect(planUpload(options)).rejects.toThrow(
+      /assets\/app-abc\.js carries the fixture publisher ID ca-pub-0000000000000000/,
+    );
+    const run = spawnSync(
+      process.execPath,
+      ["scripts/deploy-web-static.mjs", "--execute", "--dir", dir, "--bucket", "test-static-bucket", "--distribution", "D123"],
+      { encoding: "utf8", env: { ...process.env, AWS_CLI: "/does-not-exist" } },
+    );
+    expect(run.status).toBe(1);
+    expect(run.stderr).toMatch(/fixture publisher ID/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 it("runs CI for root TypeScript configuration changes", () => {
   // Minimal reader for `on.<event>.paths` in flow or block list form.
   const paths: Record<string, string[]> = {};

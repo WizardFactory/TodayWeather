@@ -155,6 +155,7 @@ const es: Catalog = {
   "common.retry": "Reintentar",
   "common.viewWeather": "Ver el tiempo",
   "country.KR": "Corea del Sur",
+  "ads.label": "Publicidad",
   "shell.skipToContent": "Ir al contenido",
   "shell.mainMenu": "Menú principal",
   "shell.openMenu": "Abrir menú",

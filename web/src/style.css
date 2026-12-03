@@ -2861,3 +2861,31 @@ textarea {
   overflow: hidden;
   margin: 0;
 }
+/* #3277 in-feed ad slot (LY-1 to LY-6). Until Google reports it filled, the
+   slot has no height, margin, border or placeholder and the page looks like an
+   ad-free build (LY-2, LY-4). It is never display: none, so the ad script can
+   measure the ins. Filled, it takes the panel gap above (collapsing with the
+   panel's own margin) and below; content above it never moves (LY-5). */
+.ad-slot {
+  display: block;
+  width: 100%;
+  height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+}
+.ad-slot.filled {
+  height: auto;
+  overflow: visible;
+  margin: 20px 0;
+}
+.ad-slot > ins.adsbygoogle {
+  display: block;
+  width: 100%;
+}
+@media (max-width: 767px) {
+  .ad-slot.filled {
+    margin: 15px 0;
+  }
+}

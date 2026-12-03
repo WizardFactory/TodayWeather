@@ -18,6 +18,7 @@ import {
   type ControllerAtStart,
 } from "./navigation";
 import { placePath, placeSegment, type Salt } from "./addresses";
+import { useReportVisit } from "./ads/visit";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Sun,
@@ -277,6 +278,8 @@ export default function App({
   const go = useGo(),
     location = useLocation(),
     navigationType = useNavigationType();
+  /* The route shell reports every route change: the ad visits (#3277 RQ-5). */
+  useReportVisit(location.pathname);
   const caps = useQuery({
     queryKey: ["capabilities"],
     queryFn: ({ signal }) => api<Capabilities>("/capabilities", signal),
