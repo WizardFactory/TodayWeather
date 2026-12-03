@@ -62,16 +62,23 @@ describe("release switch (BC-6)", () => {
     expect(workflow).toContain("run: scripts/web-e2e-offline.sh npm run test:e2e:ads");
   });
 
-  it("CI-3296-1 every browser-test step of the workflow runs in the network that leads nowhere, after a step that proves it", () => {
+  it("CI-3296-1 CODEX-3296-11 every browser-test step of the workflow runs in the network that leads nowhere, after a step that proves it", () => {
     const workflow = readFileSync(".github/workflows/web.yml", "utf8");
     const runs = workflow.match(/^\s+run: .*$/gm) ?? [];
     const browser = runs.filter((line) => /playwright test|test:e2e/.test(line));
     expect(browser).toHaveLength(3);
     for (const line of browser) expect(line.trim()).toMatch(/^run: scripts\/web-e2e-offline\.sh /);
+    // CODEX-3296-11: both steps exist, in order, and every browser-test step comes after the proof.
+    const sysctl = workflow.indexOf("kernel.apparmor_restrict_unprivileged_userns=0");
     const proof = workflow.indexOf("name: Prove the browser-test network leads nowhere");
-    expect(proof).toBeGreaterThan(workflow.indexOf("kernel.apparmor_restrict_unprivileged_userns=0"));
-    expect(proof).toBeLessThan(workflow.indexOf("name: Ad-free browser suite"));
-    expect(workflow.slice(proof)).toMatch(/scripts\/web-e2e-offline\.sh curl -sS --max-time 5/);
+    expect(sysctl).toBeGreaterThanOrEqual(0);
+    expect(proof).toBeGreaterThanOrEqual(0);
+    expect(proof).toBeGreaterThan(sysctl);
+    for (const line of browser) expect(workflow.indexOf(line), line).toBeGreaterThan(proof);
+    // CODEX-3296-10: the curl checks run inside the wrapper, in the proof script.
+    const proofStep = workflow.slice(proof, workflow.indexOf("- name:", proof + 1));
+    expect(proofStep).toContain("scripts/web-e2e-offline.sh scripts/web-e2e-offline-proof.sh");
+    expect(proofStep).not.toMatch(/if scripts\/web-e2e-offline\.sh/);
     const wrapper = readFileSync("scripts/web-e2e-offline.sh", "utf8");
     expect(wrapper).toContain("unshare --user --map-root-user --net");
     expect(wrapper).toContain("ip link set lo up");
@@ -79,6 +86,39 @@ describe("release switch (BC-6)", () => {
     const upload = workflow.slice(workflow.indexOf("name: web-static-dist"));
     expect(upload.match(/path: (\S+)/)?.[1]).toBe("web/dist");
     expect(workflow.match(/name: web-static-dist/g)).toHaveLength(1);
+  });
+
+  it("CODEX-3296-10 the proof counts only curl's connection failures as unreachable; a success or any other error fails", () => {
+    const dir = mkdtempSync(join(tmpdir(), "tw-offline-proof-"));
+    try {
+      // A stand-in curl that exits with the code the test chooses and records its arguments.
+      writeFileSync(
+        join(dir, "curl"),
+        '#!/bin/sh\necho "$@" >> "$CURL_LOG"\nexit "$CURL_EXIT"\n',
+        { mode: 0o755 },
+      );
+      const log = join(dir, "calls.txt");
+      const proof = (code: number) => {
+        writeFileSync(log, "");
+        return spawnSync("sh", ["scripts/web-e2e-offline-proof.sh"], {
+          encoding: "utf8",
+          env: { PATH: `${dir}:${process.env.PATH}`, CURL_EXIT: String(code), CURL_LOG: log },
+        });
+      };
+      for (const code of [6, 7, 28]) {
+        const run = proof(code);
+        expect(run.status, `curl exit ${code}: ${run.stderr}`).toBe(0);
+        expect(readFileSync(log, "utf8").trim().split("\n")).toHaveLength(3);
+      }
+      for (const code of [0, 1, 2, 35, 127]) expect(proof(code).status, `curl exit ${code}`).not.toBe(0);
+      const calls = (proof(7), readFileSync(log, "utf8"));
+      expect(calls).toContain("https://pagead2.googlesyndication.com/");
+      expect(calls).toMatch(/https:\/\/\d+\.\d+\.\d+\.\d+\//);
+      expect(calls).toMatch(/https:\/\/\[[0-9a-f:]+\]\//);
+      expect(calls).toMatch(/--max-time 5/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("BC-6 the workflow commands: inputs prints the choice, check fails a mismatch", () => {

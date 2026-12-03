@@ -99,13 +99,7 @@ jobs:
         run: |
           scripts/web-e2e-offline.sh sh -c 'ip -brief address; ip route; ip -6 route'
           scripts/web-e2e-offline.sh node scripts/web-e2e-online-check.mjs
-          for url in https://pagead2.googlesyndication.com/ https://1.1.1.1/ "https://[2606:4700:4700::1111]/"; do
-            if scripts/web-e2e-offline.sh curl -sS --max-time 5 -o /dev/null "$url"; then
-              echo "::error::$url was reachable inside the browser-test network"
-              exit 1
-            fi
-            echo "unreachable as required: $url"
-          done
+          scripts/web-e2e-offline.sh scripts/web-e2e-offline-proof.sh
       - name: Ad-free browser suite
         run: scripts/web-e2e-offline.sh npm run test:e2e
         env:

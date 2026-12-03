@@ -4,10 +4,9 @@
  * artifact). Violations are read from the `securitypolicyviolation` event, which all three browsers fire.
  *
  * CI-3296-1: WebKit does not show Playwright's routes the requests of a page that a service worker controls, so a
- * page under the worker would fetch the ad script past the stub (the browsers' loopback-only proxy now makes such a
- * request fail). The cases are therefore split: the stub's CS-4 resources run with service workers blocked, so every
- * ad request goes through the stub's routes in every browser; the worker part of CS-5 runs on a page without a slot,
- * where nothing asks for the ad script.
+ * page under the worker would fetch the ad script past the stub. The cases are therefore split: the stub's CS-4
+ * resources run with service workers blocked, so every ad request goes through the stub's routes in every browser;
+ * the worker part of CS-5 runs on a page without a slot, where nothing asks for the ad script.
  */
 import type { Page } from "@playwright/test";
 import { test, expect } from "./ads-stub";
