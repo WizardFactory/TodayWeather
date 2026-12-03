@@ -15,6 +15,46 @@ import { runInNewContext } from "node:vm";
 import { readTransportSettings } from "../src/transport-config";
 // @ts-expect-error standalone JavaScript deployment command
 import { planUpload } from "../../scripts/deploy-web-static.mjs";
+// @ts-expect-error standalone policy module shared by the release tools
+import { templateCsp, scriptHash } from "../../scripts/web-csp.mjs";
+const BOOTSTRAP = "/* bootstrap */";
+const BOOTSTRAP_HASH: string = scriptHash(BOOTSTRAP);
+/** index.html forms of an artifact (spec CS-6). */
+const INDEX = {
+  none: '<!doctype html><html><head><meta charset="UTF-8"/><script src="/theme.js"></script><script type="module" crossorigin src="/assets/app-abc.js"></script></head><body><div id="root"></div></body></html>',
+  adFree: `<!doctype html><html lang="ko"><head><meta charset="UTF-8"/><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src '${BOOTSTRAP_HASH}' 'strict-dynamic' 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://todayweather.wizardfactory.net"/><meta name="theme-color" content="#f5f7fb"/><script data-entry="/assets/app-abc.js">${BOOTSTRAP}</script></head><body><div id="root"></div></body></html>`,
+  ads: `<!doctype html><html lang="ko"><head><meta charset="UTF-8"/><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src '${BOOTSTRAP_HASH}' 'strict-dynamic' 'unsafe-inline' 'unsafe-eval' https:; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data: https:; connect-src 'self' https:; frame-src https:"/><meta name="theme-color" content="#f5f7fb"/><script data-entry="/assets/app-abc.js">${BOOTSTRAP}</script></head><body><div id="root"></div></body></html>`,
+  templateWrapped: "",
+  noscriptWrapped: "",
+  extraDirective: "",
+  reencodedPolicy: "",
+  secondPolicy: "",
+};
+// CODEX-3283-3 and CODEX-3283-8: the reviewer's documents.
+const POLICY_META = INDEX.adFree.match(/<meta http-equiv=[^>]*\/>/)![0];
+INDEX.templateWrapped = INDEX.adFree.replace(
+  POLICY_META,
+  `<template>${POLICY_META}</template>`,
+);
+INDEX.noscriptWrapped = INDEX.adFree.replace(
+  POLICY_META,
+  `<noscript>${POLICY_META}</noscript>`,
+);
+INDEX.extraDirective = INDEX.adFree.replace(
+  'wizardfactory.net"/>',
+  `wizardfactory.net; script-src-elem 'none'"/>`,
+);
+// CODEX-3283-11: an http-equiv value written with a character reference.
+const DISGUISED = POLICY_META.replace(
+  "Content-Security-Policy",
+  "Content&#45;Security-Policy",
+);
+INDEX.reencodedPolicy = INDEX.adFree.replace(POLICY_META, DISGUISED);
+INDEX.secondPolicy = INDEX.adFree.replace(
+  "</head>",
+  DISGUISED.replace(/content="[^"]*"/, `content="script-src 'none'"`) +
+    "</head>",
+);
 const code = readFileSync("infra/web/static/route-request.js", "utf8");
 const handler = runInNewContext(code + "\nhandler;");
 it("rewrites known deep links while preserving API, asset, malformed and unknown errors", () => {
@@ -69,10 +109,14 @@ it("provisions an isolated private static origin and deployable function with no
       (x: any) => !x.ResponsePagePath,
     ),
   ).toBe(true);
-  expect(
-    r.Headers.Properties.ResponseHeadersPolicyConfig.SecurityHeadersConfig
-      .ContentSecurityPolicy.ContentSecurityPolicy,
-  ).toContain("connect-src 'self' https://todayweather.wizardfactory.net");
+  // Every header state that governs connections keeps the API origin.
+  for (const [state, hashes] of [
+    ["original", []],
+    ["bridge", [BOOTSTRAP_HASH]],
+  ] as const)
+    expect(templateCsp(state, hashes)).toContain(
+      "connect-src 'self' https://todayweather.wizardfactory.net",
+    );
 });
 it("rejects ambiguous or unsafe transport build settings", () => {
   expect(readTransportSettings({}).transport).toBe("direct");
@@ -95,11 +139,11 @@ const release = {
   mode: "live",
   transport: "direct",
 };
-function makeDist(dir: string) {
+function makeDist(dir: string, index = INDEX.none) {
   mkdirSync(join(dir, "assets"));
   mkdirSync(join(dir, "icons"));
+  writeFileSync(join(dir, "index.html"), index);
   for (const f of [
-    "index.html",
     "manifest.webmanifest",
     "icons/icon-192.png",
     "icons/icon-512.png",
@@ -301,18 +345,21 @@ const matching = () => ({
     SecurityHeadersConfig: {
       ContentSecurityPolicy: {
         Override: true,
-        ContentSecurityPolicy:
-          "default-src 'self'; connect-src 'self' https://todayweather.wizardfactory.net; object-src 'none'",
+        ContentSecurityPolicy: templateCsp("original", []) as string,
       },
     },
   },
 });
-function runExecute(fixture: ReturnType<typeof matching>, receipt = false) {
+function runExecute(
+  fixture: ReturnType<typeof matching>,
+  receipt = false,
+  index = INDEX.none,
+) {
   const dir = mkdtempSync(join(tmpdir(), "tw-static-preflight-"));
   try {
     const dist = join(dir, "dist");
     mkdirSync(dist);
-    makeDist(dist);
+    makeDist(dist, index);
     const cli = join(dir, "aws.cjs");
     writeFileSync(cli, fakeAws, { mode: 0o755 });
     writeFileSync(join(dir, "fixture.json"), JSON.stringify(fixture));
@@ -415,9 +462,39 @@ it.each([
     "a CSP whose connect-src omits the API origin",
     (f: ReturnType<typeof matching>) => {
       f.headersConfig.SecurityHeadersConfig.ContentSecurityPolicy.ContentSecurityPolicy =
-        "default-src 'self' https://todayweather.wizardfactory.net; connect-src 'self'";
+        templateCsp("original", []).replace(
+          "connect-src 'self' https://todayweather.wizardfactory.net",
+          "connect-src 'self'",
+        );
     },
-    /connect-src does not include https:\/\/todayweather\.wizardfactory\.net/,
+    /not a recognized state.*got .*connect-src 'self'; worker-src/,
+  ],
+  [
+    "CODEX-3283-2: a Bridge header with an extra script-src-elem 'none'",
+    (f: ReturnType<typeof matching>) => {
+      f.headersConfig.SecurityHeadersConfig.ContentSecurityPolicy.ContentSecurityPolicy =
+        templateCsp("bridge", [BOOTSTRAP_HASH]) + "; script-src-elem 'none'";
+    },
+    /not a recognized state.*script-src-elem/,
+  ],
+  [
+    "CODEX-3283-2: an Original header whose frame-ancestors also admits another origin",
+    (f: ReturnType<typeof matching>) => {
+      f.headersConfig.SecurityHeadersConfig.ContentSecurityPolicy.ContentSecurityPolicy =
+        templateCsp("original", []).replace(
+          "frame-ancestors 'none'",
+          "frame-ancestors 'none' https://x.example",
+        );
+    },
+    /not a recognized state.*frame-ancestors/,
+  ],
+  [
+    "a CSP that is none of the three header states",
+    (f: ReturnType<typeof matching>) => {
+      f.headersConfig.SecurityHeadersConfig.ContentSecurityPolicy.ContentSecurityPolicy =
+        "default-src 'self'; script-src 'self' 'unsafe-inline'; connect-src 'self' https://todayweather.wizardfactory.net; frame-ancestors 'none'";
+    },
+    /not a recognized state/,
   ],
   [
     "a non-empty OriginPath",
@@ -484,6 +561,60 @@ it.each([
   expect(run.stderr).toMatch(message);
   expect(uploads(run.calls)).toEqual([]);
 });
+const HEADERS: Record<string, () => string> = {
+  original: () => templateCsp("original", []),
+  bridge: () => templateCsp("bridge", [BOOTSTRAP_HASH]),
+  "bridge without its hash": () =>
+    templateCsp("bridge", [scriptHash("/* another bootstrap */")]),
+  reduced: () => templateCsp("reduced", []),
+  // CODEX-3283-10: browsers split policies on ASCII whitespace only.
+  "reduced with a non-ASCII space": () =>
+    templateCsp("reduced", []).replace(
+      "frame-ancestors 'none'",
+      "frame-ancestors 'none'",
+    ),
+};
+it.each([
+  ["none", "original", null],
+  ["none", "bridge", null],
+  ["none", "reduced", /without a script policy under the Reduced header/],
+  ["adFree", "original", /Original header blocks the bootstrap/],
+  ["adFree", "bridge", null],
+  ["adFree", "bridge without its hash", /lacks the artifact's bootstrap hash/],
+  ["adFree", "reduced", null],
+  ["ads", "original", /needs the Reduced header/],
+  ["ads", "bridge", /needs the Reduced header/],
+  ["ads", "reduced", null],
+  // Review round 2: forms a browser reads differently are refused.
+  ["templateWrapped", "bridge", /form the build writes/],
+  ["templateWrapped", "reduced", /form the build writes/],
+  ["noscriptWrapped", "bridge", /form the build writes/],
+  ["noscriptWrapped", "reduced", /form the build writes/],
+  ["extraDirective", "bridge", /not an allowed text/],
+  ["extraDirective", "reduced", /not an allowed text/],
+  ["reencodedPolicy", "original", /form the build writes/],
+  ["reencodedPolicy", "bridge", /form the build writes/],
+  ["secondPolicy", "bridge", /2 http-equiv attributes/],
+  ["secondPolicy", "reduced", /2 http-equiv attributes/],
+  ["adFree", "reduced with a non-ASCII space", /not a recognized state/],
+] as const)(
+  "CS-6, CODEX-3283-3, -8, -10, -11: the uploader with an artifact of document policy %s under the %s header",
+  (index, header, refusal) => {
+    const fixture = matching();
+    fixture.headersConfig.SecurityHeadersConfig.ContentSecurityPolicy.ContentSecurityPolicy =
+      HEADERS[header]();
+    const run = runExecute(fixture, false, INDEX[index]);
+    if (refusal === null) {
+      expect(run.status, run.stderr).toBe(0);
+      expect(uploads(run.calls)).toHaveLength(8);
+    } else {
+      expect(run.status).toBe(1);
+      expect(run.stderr).toMatch(/are not an allowed pair/);
+      expect(run.stderr).toMatch(refusal);
+      expect(uploads(run.calls)).toEqual([]);
+    }
+  },
+);
 
 it("reports the release commit in dry-run and execute output", () => {
   const dir = mkdtempSync(join(tmpdir(), "tw-static-release-id-"));

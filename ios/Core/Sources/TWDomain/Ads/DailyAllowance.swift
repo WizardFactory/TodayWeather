@@ -22,11 +22,12 @@ public final class AllowanceCharge {
     fileprivate init(date: Int) { self.date = date }
 }
 
-/// The daily allowance of App Open (#3260, specs/issue-3246.md "Allowance"): the forecast interstitial's cap store
-/// (`ForecastAdVisits`: durable charge at reservation, refund on a failure before display, charge of a later display
-/// date, earlier dates skipped) generalized from one display to a cap of N charges, as the Android `DailyAllowance`
-/// (#3258). It keeps its own record (`AppOpenAllowanceFile`), so it never shares the interstitial's allowance (AL-13);
-/// `ForecastAdVisits` and `forecast-ad-day.json` are unchanged.
+/// The daily allowance of App Open (#3260, specs/issue-3246.md "Allowance"): the retired forecast interstitial's cap
+/// store rules (durable charge at reservation, refund on a failure before display, charge of a later display date,
+/// earlier dates skipped; plan D8) generalized from one display to a cap of N charges, as the Android `DailyAllowance`
+/// (#3258). It keeps its own record (`AppOpenAllowanceFile`). #3263 removed the interstitial and its
+/// `ForecastAdVisits` whole; the `forecast-ad-day.json` an older build may have left is never read or written, so the
+/// formats never share an allowance (AL-13).
 ///
 /// `load` reads the record (nil: none, a fresh install; a throw: unreadable); `save` writes it (nil removes it) and
 /// answers whether it reached the disk. A reservation whose write fails puts the previous record back, and every write
@@ -162,9 +163,10 @@ public final class DailyAllowance {
     }
 }
 
-/// App Open's allowance record (spec "Allowance"): a (date, count) pair in its own file, `app-open-day.json`, beside
-/// the forecast interstitial's `forecast-ad-day.json`, so neither consumes the other's allowance (AL-13). Each write is
-/// atomic; the folder is excluded from backup, so a backup restore never imports another installation's count.
+/// App Open's allowance record (spec "Allowance"): a (date, count) pair in its own file, `app-open-day.json`. The
+/// retired forecast interstitial's `forecast-ad-day.json`, which an older build may have left (#3263), is a different
+/// file this one never touches (AL-13). Each write is atomic; the folder is excluded from backup, so a backup restore
+/// never imports another installation's count.
 public struct AppOpenAllowanceFile: Sendable {
     public static let name = "app-open-day.json"
     public let directory: URL

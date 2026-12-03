@@ -31,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -281,10 +282,13 @@ fun rememberPlacesTab(state: AppState, entries: Map<String, WeatherEntry>, theme
                         Column(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 9.dp, bottom = 10.dp)) {
                             var first = true
                             shownTowns.forEachIndexed { i, town ->
-                                ResultRow(listOf(town.first, town.second, town.third).joinToString(" "), colors, first, Modifier.testTag(PlacesTags.town(i))) {
-                                    if (!keyboardOnly()) page.openTown(town)
-                                }
+                                val isFirst = first
                                 first = false
+                                key(i) {
+                                    ResultRow(listOf(town.first, town.second, town.third).joinToString(" "), colors, isFirst, Modifier.testTag(PlacesTags.town(i))) {
+                                        if (!keyboardOnly()) page.openTown(town)
+                                    }
+                                }
                             }
                             if (shownTowns.isNotEmpty()) {
                                 DividerRow(colors, first, Modifier.testTag(PlacesTags.TOWN_DIVIDER)) {
@@ -293,12 +297,15 @@ fun rememberPlacesTab(state: AppState, entries: Map<String, WeatherEntry>, theme
                                 first = false
                             }
                             places.forEachIndexed { i, text ->
-                                val tag = if (found != null) PlacesTags.FOUND else PlacesTags.prediction(i)
-                                ResultRow(text, colors, first, Modifier.testTag(tag)) {
-                                    if (keyboardOnly()) return@ResultRow
-                                    if (found != null) page.openFound() else predictions.getOrNull(i)?.let { page.openPrediction(it.fullText, it.firstMatch, word) }
-                                }
+                                val isFirst = first
                                 first = false
+                                val tag = if (found != null) PlacesTags.FOUND else PlacesTags.prediction(i)
+                                key(i) {
+                                    ResultRow(text, colors, isFirst, Modifier.testTag(tag)) {
+                                        if (keyboardOnly()) return@ResultRow
+                                        if (found != null) page.openFound() else predictions.getOrNull(i)?.let { page.openPrediction(it.fullText, it.firstMatch, word) }
+                                    }
+                                }
                             }
                             if (places.isNotEmpty()) DividerRow(colors, first, Modifier.testTag(PlacesTags.GOOGLE_DIVIDER), Color(0xFF222222)) { GoogleLogo() }
                         }
@@ -308,12 +315,15 @@ fun rememberPlacesTab(state: AppState, entries: Map<String, WeatherEntry>, theme
                         var first = true
                         rows.forEachIndexed { i, row ->
                             if (row.disabled && !editing) return@forEachIndexed
-                            PlaceRowItem(row, theme, images, colors, first, editing, Modifier.testTag(PlacesTags.row(i)),
-                                onSelect = { if (!editing && !keyboardOnly()) onSelect(i) },
-                                onBell = { onAlarm(i) },
-                                onSwitch = { on -> page.setCurrentPosition(on) },
-                                onDelete = { page.delete(i) }, index = i)
+                            val isFirst = first
                             first = false
+                            key(i) {
+                                PlaceRowItem(row, theme, images, colors, isFirst, editing, Modifier.testTag(PlacesTags.row(i)),
+                                    onSelect = { if (!editing && !keyboardOnly()) onSelect(i) },
+                                    onBell = { onAlarm(i) },
+                                    onSwitch = { on -> page.setCurrentPosition(on) },
+                                    onDelete = { page.delete(i) }, index = i)
+                            }
                         }
                     }
                 }

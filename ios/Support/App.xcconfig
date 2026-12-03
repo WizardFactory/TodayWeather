@@ -18,14 +18,14 @@ TW_MAIL_TO =
 TW_PLACES_API_KEY_IOS =
 
 // The placeholder lets an unconfigured build launch the SDK-linked app without sending requests.
-// Private.xcconfig supplies the registered iOS app and its native, interstitial and anchored banner (#3211) units for
-// Release. Without the banner unit only the banner is off.
+// Private.xcconfig supplies the registered iOS app, its anchored banner unit (#3211) and its App Open unit (#3260) for
+// Release; tools/ads/check_release.py refuses a release archive without any of the three. At runtime a build without a
+// valid app ID and banner unit requests no ads. #3263 (2.2.0) retired the native and interstitial units:
+// TW_ADMOB_NATIVE_IOS and TW_ADMOB_INTERSTITIAL_IOS are no longer read (a private configuration may still set them).
 TW_ADMOB_APP_ID_IOS = ca-app-pub-0000000000000000~0000000000
-TW_ADMOB_NATIVE_IOS =
-TW_ADMOB_INTERSTITIAL_IOS =
 TW_ADMOB_BANNER_IOS =
-// TW_ADMOB_APP_OPEN_IOS: the App Open unit (#3260), written into Info.plist as TWAdMobAppOpenUnit. Optional: without
-// it, or with a malformed value, App Open stays off whatever Remote Config says; the release check validates it when set.
+// TW_ADMOB_APP_OPEN_IOS: the App Open unit (#3260), written into Info.plist as TWAdMobAppOpenUnit. At runtime a missing
+// or malformed value turns only App Open off, whatever Remote Config says (plan D4 of #3246).
 TW_ADMOB_APP_OPEN_IOS =
 
 // Release signing is scoped to the app target so Swift package resource bundles get no provisioning profile.
@@ -35,7 +35,5 @@ CODE_SIGN_STYLE = Automatic
 
 // Use Google's iOS demo units in Debug, including when a private Release configuration is present.
 TW_ADMOB_APP_ID_IOS[config=Debug] = ca-app-pub-3940256099942544~1458002511
-TW_ADMOB_NATIVE_IOS[config=Debug] = ca-app-pub-3940256099942544/3986624511
-TW_ADMOB_INTERSTITIAL_IOS[config=Debug] = ca-app-pub-3940256099942544/4411468910
 TW_ADMOB_BANNER_IOS[config=Debug] = ca-app-pub-3940256099942544/2435281174
 TW_ADMOB_APP_OPEN_IOS[config=Debug] = ca-app-pub-3940256099942544/5575463023

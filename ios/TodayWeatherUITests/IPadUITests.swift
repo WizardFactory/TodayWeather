@@ -210,7 +210,7 @@ final class IPadUITests: XCTestCase {
         wait("air-header")
         try check("S05")
         tap("shell-tab-search")
-        wait("places-list")
+        wait("places-row-1")
         try check("S02")
         tap("places-mode")
         try check("S02-edit")

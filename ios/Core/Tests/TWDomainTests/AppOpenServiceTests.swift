@@ -222,7 +222,7 @@ struct AppOpenServiceTests {
         f.background(s)
         f.service.activated(s)
         f.turn()
-        #expect(s.shown.isEmpty, "the forecast interstitial is presented")
+        #expect(s.shown.isEmpty, "another full-screen ad is presented")
     }
 
     @Test("E-7: first-use setup still showing is no opportunity") func e7() {

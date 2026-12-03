@@ -67,3 +67,17 @@ adding a shared marketing typography role. Country, unit and formatting rules
 belong to the product locale contract in the [landing spec](../specs/landing.md).
 
 The hero and Seoul forecast links use the [public link contract](../specs/deeplink.md). Native handoff and rollout verification are tracked in [#3098](https://github.com/WizardFactory/TodayWeather/issues/3098).
+
+## Landing measurement
+
+For the consented Korean release, rewrite the static asset URLs for the release
+first, then render the document with
+`node landing/src/analytics/render.mjs < packaged.html > index.html`.
+Set `LANDING_GA_ID` in the build environment to select the landing web stream.
+Publish the script beside the app icon. With an empty ID the render omits the
+preferences and script. The Korean, English and Japanese notice accompanies the
+controls on the Korean page. Every region requires an explicit grant.
+
+Only the root and index document need the landing-specific response headers.
+Use a separate header policy for them and preserve the default on other paths.
+The first rollout and its verification are tracked in [#3288](https://github.com/WizardFactory/TodayWeather/issues/3288).

@@ -274,20 +274,21 @@ struct BannerPolicyTests {
         source.failing = ["fetch"]
         let config = RemoteBannerConfig(source: source, clock: VirtualClock())
         config.load()
-        #expect(config.ready && !config.appBannerEnabled && config.nativeEnabled && config.policy == .default)
+        #expect(config.ready && !config.appBannerEnabled && config.policy == .default)
     }
 
+    /// Only exactly "true" turns the banner on; the retired `tw_native_enabled` (#3263) has no effect on it.
     @Test(arguments: [
-        ("true", "true", true, true), ("true", "false", true, false), ("false", "true", false, true),
-        ("false", "false", false, false), ("TRUE", "true", false, true), ("1", "true", false, true),
-    ] as [(String, String, Bool, Bool)])
-    func theBannerAndNativeSwitchesCombineIndependently(_ banner: String, _ native: String, _ bannerOn: Bool, _ nativeOn: Bool) {
+        ("true", "true", true), ("true", "false", true), ("false", "true", false),
+        ("false", "false", false), ("TRUE", "true", false), ("1", "true", false),
+    ] as [(String, String, Bool)])
+    func onlyTrueTurnsTheBannerOn(_ banner: String, _ native: String, _ bannerOn: Bool) {
         let source = FakeRemoteConfig()
         source.fetched = ["tw_app_banner_enabled": banner, "tw_native_enabled": native,
                           "tw_banner_enabled": "true", "tw_banner_delay_seconds": "0"]
         let config = RemoteBannerConfig(source: source, clock: VirtualClock())
         config.load()
-        #expect(config.appBannerEnabled == bannerOn && config.nativeEnabled == nativeOn && config.policy.enabled)
+        #expect(config.appBannerEnabled == bannerOn && config.policy.enabled)
     }
 
     @Test func aPublishedSwitchRequestsTheBannerAndTurningItOffDestroysIt() {

@@ -105,21 +105,24 @@ struct AppOpenRemoteConfigTests {
         w.source.publish(["tw_banner_delay_seconds": "0"])
         #expect(!w.reader.current.allAds, "App Open's all-ads gate follows the fixed pair")
         #expect(w.changes == changes + 1)
-        // CODEX-3267-20: the banner, native card and interstitial keep their running state, as before #3260.
+        // CODEX-3267-20: the banner keeps its running state, as before #3260.
         #expect(w.config.policy.enabled, "the other formats' gate is not re-read for a delay-only update")
         #expect(formatChanges == 0, "no format eligibility re-runs")
         #expect(w.config.policy.delaySeconds == 10, "the banner's delay stays as it was at the deadline")
         // A later format update re-reads the activated values, as the base build did after any activation.
-        w.source.publish(["tw_native_enabled": "false"])
-        #expect(!w.config.policy.enabled && !w.config.nativeEnabled && formatChanges == 1)
+        w.source.publish(["tw_app_banner_enabled": "true"])
+        #expect(!w.config.policy.enabled && w.config.appBannerEnabled && formatChanges == 1)
     }
 
-    @Test("CODEX-3267-10: the Realtime filter covers both keys of the pair and App Open's keys, and nothing else")
+    /// #3263: this build no longer reads the retired native and interstitial keys, so their updates are not activated.
+    @Test("CODEX-3267-10: the Realtime filter covers both keys of the pair, the banner's and App Open's keys, and nothing else")
     func realtimeFilter() {
-        for key in ["tw_banner_enabled", "tw_banner_delay_seconds", "tw_native_enabled", "tw_interstitial_enabled",
-                    "tw_app_banner_enabled", "tw_interstitial_chance", "tw_app_open_enabled", "tw_app_open_chance",
-                    "tw_app_open_daily_cap"] {
+        for key in ["tw_banner_enabled", "tw_banner_delay_seconds", "tw_app_banner_enabled", "tw_app_open_enabled",
+                    "tw_app_open_chance", "tw_app_open_daily_cap"] {
             #expect(RemoteBannerConfig.activatesUpdate([key]), "\(key)")
+        }
+        for retired in ["tw_native_enabled", "tw_interstitial_enabled", "tw_interstitial_chance"] {
+            #expect(!RemoteBannerConfig.activatesUpdate([retired]), "\(retired)")
         }
         #expect(!RemoteBannerConfig.activatesUpdate(["unrelated_key"]))
         #expect(!RemoteBannerConfig.activatesUpdate([]))
@@ -128,10 +131,10 @@ struct AppOpenRemoteConfigTests {
     @Test("RC-7: invalid App Open values fall back per key and leave the other formats alone") func rc7() {
         let w = Wired()
         w.source.activated = ["tw_app_open_enabled": "true", "tw_app_open_chance": "3.5", "tw_app_open_daily_cap": "7",
-                              "tw_interstitial_chance": "40"]
+                              "tw_app_banner_enabled": "true"]
         w.config.load()
         #expect(w.reader.current.settings == AppOpenSettings(enabled: true, chance: 30, dailyCap: 7))
-        #expect(w.config.interstitialChance == 40)
+        #expect(w.config.appBannerEnabled)
     }
 
     @Test("Decisions read the reader's values: Firebase is read only in the activation callbacks") func noCacheReads() {
@@ -143,47 +146,48 @@ struct AppOpenRemoteConfigTests {
         #expect(w.reader.current.settings.enabled)
     }
 
-    /// The legacy keys of a template that also carries the App Open keys and a redesigned-version condition.
-    struct Legacy: Equatable {
-        var native: Bool, interstitial: Bool, appBanner: Bool, chance: Int, policy: BannerPolicy
+    /// The banner's decisions of a template that also carries the App Open keys and the keys older builds read.
+    struct Banner: Equatable {
+        var appBanner: Bool, policy: BannerPolicy
     }
 
-    private func legacy(_ fetched: [String: String]) -> Legacy {
+    private func banner(_ fetched: [String: String]) -> Banner {
         let source = FakeRemoteConfig()
         source.fetched = fetched
         let config = RemoteBannerConfig(source: source, clock: VirtualClock())
         config.load()
-        return Legacy(native: config.nativeEnabled, interstitial: config.interstitialEnabled, appBanner: config.appBannerEnabled,
-                      chance: config.interstitialChance, policy: config.policy)
+        return Banner(appBanner: config.appBannerEnabled, policy: config.policy)
     }
 
-    @Test("Older builds: the legacy keys resolve as before with the App Open keys present") func olderBuilds() {
+    /// #3263: the template keeps `tw_native_enabled`, `tw_interstitial_enabled` and `tw_interstitial_chance` for
+    /// builds before 2.2.0; this build resolves the banner the same with or without them and with the App Open keys.
+    @Test("The App Open keys and the keys of older builds change no banner decision") func otherKeys() {
         let templates: [[String: String]] = [
             [:],
-            ["tw_native_enabled": "false", "tw_interstitial_enabled": "true", "tw_interstitial_chance": "55",
-             "tw_banner_enabled": "true", "tw_banner_delay_seconds": "20"],
+            ["tw_banner_enabled": "true", "tw_banner_delay_seconds": "20"],
             ["tw_app_banner_enabled": "true", "tw_banner_enabled": "false", "tw_banner_delay_seconds": "0"],
-            ["tw_interstitial_enabled": "false", "tw_app_banner_enabled": "false", "tw_interstitial_chance": "x"],
+            ["tw_app_banner_enabled": "true", "tw_banner_enabled": "true", "tw_banner_delay_seconds": "0"],
         ]
         let appOpen = ["tw_app_open_enabled": "true", "tw_app_open_chance": "100", "tw_app_open_daily_cap": "99999999999999999999"]
+        let retired = ["tw_native_enabled": "false", "tw_interstitial_enabled": "false", "tw_interstitial_chance": "100"]
         for template in templates {
-            // The redesigned-version condition serves tw_app_banner_enabled=true to other builds only; an older build
-            // receives the default value and the App Open keys, which it ignores.
-            #expect(legacy(template.merging(appOpen) { $1 }) == legacy(template), "\(template)")
+            #expect(banner(template.merging(appOpen) { $1 }) == banner(template), "\(template)")
+            #expect(banner(template.merging(retired) { $1 }) == banner(template), "\(template)")
         }
     }
 
-    @Test("Older builds: an App Open-only Realtime update changes no legacy format") func olderBuildsRealtime() {
+    @Test("An App Open-only or retired-key Realtime update changes no banner decision") func otherKeysRealtime() {
         let source = FakeRemoteConfig()
-        source.fetched = ["tw_native_enabled": "false", "tw_interstitial_chance": "10"]
+        source.fetched = ["tw_app_banner_enabled": "true"]
         let config = RemoteBannerConfig(source: source, clock: VirtualClock())
         var changes = 0
         config.onChange = { changes += 1 }
         config.load()
         let before = changes
         source.publish(["tw_app_open_enabled": "true", "tw_app_open_chance": "0"])
+        source.publish(["tw_native_enabled": "false", "tw_interstitial_enabled": "false"])
         #expect(changes == before, "no format eligibility re-runs")
-        #expect(!config.nativeEnabled && config.interstitialEnabled && config.interstitialChance == 10)
+        #expect(config.appBannerEnabled && config.policy.enabled)
     }
 
     // MARK: PR-4

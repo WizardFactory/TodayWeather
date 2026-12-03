@@ -35,8 +35,9 @@ final class ManualUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 0.8)
         // Not over the system share sheet (querying the app's tree under it stalls the run) or on the Home Screen.
         if adsOff && !name.contains("share") && !name.contains("widgets") {
-            let ad = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'native-ad-'"))
-            XCTAssertFalse(ad.firstMatch.exists, "\(name): an ad-free capture shows no native ad")
+            // The anchored banner: the only in-app ad view since #3263 retired the native cards.
+            let ad = app.descendants(matching: .any).matching(NSPredicate(format: "identifier IN {'admob-banner', 'shell-banner'}"))
+            XCTAssertFalse(ad.firstMatch.exists, "\(name): an ad-free capture shows no banner")
         }
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = name
@@ -329,7 +330,7 @@ final class ManualUITests: XCTestCase {
 
         // Saved places: search 부산 and save it with the star (#3180), switch, the same for London, edit and delete.
         tap("shell-tab-search")
-        wait("places-list")
+        wait("places-row-0")  // only the current position is saved on a fresh install
         shot("15-places")
         search("부산")
         shot("16-place-search")
@@ -352,7 +353,7 @@ final class ManualUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 3)
         shot("19-london")
         tap("shell-tab-search")
-        wait("places-list")
+        wait("places-row-1")
         tap("places-mode")
         shot("20-edit-places")
         tap("places-delete-2")

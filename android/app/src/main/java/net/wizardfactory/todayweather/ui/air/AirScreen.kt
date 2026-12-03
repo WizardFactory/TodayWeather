@@ -1,5 +1,6 @@
 package net.wizardfactory.todayweather.ui.air
 
+import net.wizardfactory.todayweather.ui.shell.layerFocusContainer
 import net.wizardfactory.todayweather.ui.shell.scrollOwner
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -28,6 +29,7 @@ import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -350,13 +352,15 @@ private fun Label(text: String, color: Color, modifier: Modifier) {
 private fun Cells(cells: List<AirCell>, colors: AirColors, minWidth: Dp, preferredWidth: Dp? = null, tag: (Int) -> String, onTap: (Int) -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val available = constraints.maxWidth
-        Box(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+        Box(Modifier.fillMaxWidth().layerFocusContainer().horizontalScroll(rememberScrollState())) {
             Layout(content = {
                 cells.forEachIndexed { i, cell ->
-                    Box(Modifier.background(if (cell.selected) colors.selected else Color.Transparent, RoundedCornerShape(4.dp))
-                        .border(1.dp, colors.cellBorder, RoundedCornerShape(4.dp)).selectable(cell.selected) { onTap(i) }.testTag(tag(i)),
-                        contentAlignment = Alignment.Center) {
-                        CellContent(cell, colors)
+                    key(i) {
+                        Box(Modifier.background(if (cell.selected) colors.selected else Color.Transparent, RoundedCornerShape(4.dp))
+                            .border(1.dp, colors.cellBorder, RoundedCornerShape(4.dp)).selectable(cell.selected) { onTap(i) }.testTag(tag(i)),
+                            contentAlignment = Alignment.Center) {
+                            CellContent(cell, colors)
+                        }
                     }
                 }
             }) { measurables, _ ->

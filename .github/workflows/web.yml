@@ -58,7 +58,9 @@ jobs:
       - name: Check deep-link contract and edge offline
         run: node --test scripts/verification/deeplink-golden.test.mjs scripts/verification/deeplink-edge.test.mjs scripts/verification/deeplink-deploy.test.mjs
       - run: npm run build
-      - run: npx playwright install --with-deps chromium
+      # The document policy cases (#3277 CS-3) run in all three browsers;
+      # playwright.config.ts limits WebKit and Firefox to them.
+      - run: npx playwright install --with-deps chromium webkit firefox
       - run: npm run test:e2e
       - uses: actions/upload-artifact@v4
         if: always()

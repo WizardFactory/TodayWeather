@@ -2,6 +2,8 @@ import { it, expect } from "vitest";
 import { readFileSync, writeFileSync } from "node:fs";
 // @ts-expect-error standalone snapshot tool
 import { snapshot } from "../../scripts/web-release-snapshot.mjs";
+// @ts-expect-error standalone policy module shared by the release tools
+import { templateCsp, scriptHash } from "../../scripts/web-csp.mjs";
 const config = {
   bucket: "test-live-bucket",
   distribution: "D123",
@@ -164,6 +166,42 @@ it("backs up complete original bytes/metadata under safe numbered keys, writing 
         /delete|update-distribution|create-invalidation/.test(a[1]),
     ),
   ).toBe(false);
+});
+it("CS-7: backs up the deployment in each header state, checking the hosting only", async () => {
+  for (const csp of [
+    templateCsp("original", []),
+    templateCsp("bridge", [scriptHash("/* bootstrap */")]),
+    templateCsp("reduced", []),
+  ]) {
+    const f = fake();
+    const run = (args: string[]) =>
+      args[1] === "get-response-headers-policy"
+        ? JSON.stringify({
+            ResponseHeadersPolicy: {
+              ResponseHeadersPolicyConfig: {
+                SecurityHeadersConfig: {
+                  ContentSecurityPolicy: { ContentSecurityPolicy: csp },
+                },
+              },
+            },
+          })
+        : f.run(args);
+    const receipt = await snapshot(run, config);
+    expect(receipt.checksums[object.Key].object).toBe("objects/0");
+    expect(f.saved["webapp-rollbacks/123-1/snapshot.json"]).toBeDefined();
+    // No claim about a candidate: the header policy is not judged.
+    expect(f.calls.some((a) => a[1] === "get-response-headers-policy")).toBe(
+      false,
+    );
+  }
+  // The hosting checks still stop a backup.
+  const f = fake();
+  const run = (args: string[]) =>
+    args[1] === "get-function"
+      ? (writeFileSync(args.at(-1)!, "function handler() {}"), "{}")
+      : f.run(args);
+  await expect(snapshot(run, config)).rejects.toThrow(/LIVE code/);
+  expect(f.saved["webapp-rollbacks/123-1/snapshot.json"]).toBeUndefined();
 });
 it("does not complete a snapshot on read/write failure or concurrent live drift", async () => {
   for (const failure of ["s3api get-object", "s3api put-object", "drift"]) {

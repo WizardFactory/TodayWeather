@@ -1,8 +1,9 @@
 #!/bin/sh
 # IN-18 part 3 (#2967): the screenshots of the native user manual (docs/user/ios-app) from the running app.
 #   run-manual-capture.sh [--no-ads [--store]] <out-dir> <tw* iPhone or iPad simulator udid>
-# --no-ads (#3122): the app is built with empty TW_ADMOB_NATIVE_IOS and TW_ADMOB_INTERSTITIAL_IOS, so AdsSettings is nil:
-# no UMP, no Ads SDK start and no ad request; the test then fails any screenshot with a native ad. No app code changes.
+# --no-ads (#3122): the app is built with empty TW_ADMOB_BANNER_IOS and TW_ADMOB_APP_OPEN_IOS, so AdsSettings is nil
+# (#3263: a build serves ads only with the banner unit): no UMP, no Ads SDK start and no ad request; the test then fails
+# any screenshot with a banner. No app code changes.
 # --store (with --no-ads): testCaptureTheStoreScreens instead, the App Store images (store-0N-*) with Seoul saved, the
 # last on the Home Screen with the app's widgets, on a simulator the run creates and deletes.
 # Builds the app and the UI tests ad hoc signed (the app needs its App Group entitlement to finish its start) into
@@ -111,8 +112,8 @@ fi
 TCC="$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data/Library/TCC/TCC.db"
 
 NO_ADS=
-[ "$ADS" = on ] || NO_ADS="TW_ADMOB_NATIVE_IOS= TW_ADMOB_INTERSTITIAL_IOS= TW_ADMOB_BANNER_IOS= TW_ADMOB_APP_OPEN_IOS="
-# shellcheck disable=SC2086 # NO_ADS is four build settings or nothing.
+[ "$ADS" = on ] || NO_ADS="TW_ADMOB_BANNER_IOS= TW_ADMOB_APP_OPEN_IOS="
+# shellcheck disable=SC2086 # NO_ADS is two build settings or nothing.
 xcodebuild -project "$IOS/TodayWeather.xcodeproj" -scheme TodayWeatherUITests -destination "platform=iOS Simulator,id=$UDID" \
   -derivedDataPath "$IOS/build/DerivedData" CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual CODE_SIGNING_REQUIRED=YES \
   DEVELOPMENT_TEAM= COMPILER_INDEX_STORE_ENABLE=NO TW_WEATHER_PHOTOS_URL= TW_MAIL_TO= $NO_ADS build-for-testing \
@@ -122,22 +123,26 @@ rm -f "$OUT/build.raw.log"
 APP="$IOS/build/DerivedData/Build/Products/Debug-iphonesimulator/TodayWeather.app"
 [ ! -e "$APP/GoogleService-Info.plist" ] || { echo "the build holds a Firebase configuration: no push may be possible here" >&2; exit 1; }
 # The ad settings the build carries, each key present: --no-ads keeps the app ID with both units empty; otherwise
-# Google's test app ID and test units (the Debug values of Support/App.xcconfig).
+# Google's test app ID and demo units (the Debug values of Support/App.xcconfig). Since #3263 the build has no native or
+# interstitial unit.
 python3 - "$APP/Info.plist" "$ADS" <<'PY' || exit 1
 import plistlib, sys
 info, ads = plistlib.load(open(sys.argv[1], "rb")), sys.argv[2]
-keys = ("GADApplicationIdentifier", "TWAdMobNativeUnit", "TWAdMobInterstitialUnit")
+keys = ("GADApplicationIdentifier", "TWAdMobBannerUnit", "TWAdMobAppOpenUnit")
 missing = [k for k in keys if not isinstance(info.get(k), str)]
 if missing:
     sys.exit(f"the built Info.plist lacks {missing}")
-app, native, interstitial = (info[k] for k in keys)
+retired = [k for k in ("TWAdMobNativeUnit", "TWAdMobInterstitialUnit") if k in info]
+if retired:
+    sys.exit(f"the built Info.plist still has the retired {retired}: build this checkout again")
+app, banner, app_open = (info[k] for k in keys)
 if app != "ca-app-pub-3940256099942544~1458002511":
     sys.exit("the built app does not carry Google's test app ID (the Debug value)")
 if ads == "off":
-    if native or interstitial:
+    if banner or app_open:
         sys.exit("--no-ads: the built app still has ad units")
-elif (native, interstitial) != ("ca-app-pub-3940256099942544/3986624511", "ca-app-pub-3940256099942544/4411468910"):
-    sys.exit("the built app does not carry Google's test ad units: build again without --no-ads")
+elif (banner, app_open) != ("ca-app-pub-3940256099942544/2435281174", "ca-app-pub-3940256099942544/5575463023"):
+    sys.exit("the built app does not carry Google's demo ad units: build again without --no-ads")
 PY
 echo "ads: $ADS" > "$OUT/ads.txt"
 

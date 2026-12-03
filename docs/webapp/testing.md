@@ -18,7 +18,7 @@ npm run build:web        # web/dist, including the service-worker precache list
 npm run test:e2e         # Playwright on the static preview with the production CSP
 ```
 
-- The suite runs Chromium with the browser language pinned to `ko-KR` (`playwright.config.ts`). Specs that test another language set their own `locale` (`web/e2e/i18n.spec.ts`).
+- The suite runs Chromium with the browser language pinned to `ko-KR` (`playwright.config.ts`). The document policy cases (`web/e2e/document-policy.spec.ts`, #3277) also run in WebKit and Firefox: `npx playwright install chromium webkit firefox` once. The preview serves the Bridge header state; those cases start their own previews in the state they test. Specs that test another language set their own `locale` (`web/e2e/i18n.spec.ts`).
 - `web/e2e/global-setup.ts` stops the run when `web/dist` is older than its sources; rebuild first.
 - Fixtures (`web/e2e/fixtures.ts`) answer the public API and abort anything unrouted; the response echoes the requested air standard.
 - Phone-layout regressions live in `web/e2e/mobile.spec.ts` (320 px); long translations in `web/e2e/i18n.spec.ts`.

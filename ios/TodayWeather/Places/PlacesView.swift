@@ -215,14 +215,12 @@ struct PlacesPageView: View {
                 PlaceRowView(row: rows[i], index: i, theme: theme, colors: colors, editing: screens.editing,
                              first: n == 0, last: n == shown.count - 1, screens: screens)
             }
-            if !shown.isEmpty && !screens.editing {
-                ForecastNativeSlot(tab: .search, theme: theme)
-            }
         }
         .padding(.top, PlacesMetrics.listTop)
         .padding(.bottom, PlacesMetrics.listInset)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("places-list")
+        // No accessibility container or identifier of its own (#3263): SwiftUI gives a wrapper around a single row that
+        // row's node, so the wrapper's identifier replaced `places-row-<n>` whenever one place was shown. Until #3263 the
+        // native card's slot was the list's second child and hid this. Each row is its own container.
     }
 
     // MARK: Search mode

@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
@@ -354,18 +355,20 @@ internal fun Card(colors: ForecastColors, title: String?, modifier: Modifier, on
 @Composable
 internal fun AqiTable(cells: List<AqiCell>, colors: ForecastColors, onAction: ((PageAction) -> Unit)?, modifier: Modifier = Modifier) {
     Row(modifier.fillMaxWidth()) {
-        for (cell in cells) {
-            val action = cell.action
-            Column(
-                Modifier.weight(1f).then(if (onAction != null && action != null) Modifier.clickable { onAction(action) } else Modifier),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                CssText(AnnotatedString(cell.heading), plain(15.sp, colors.text), align = TextAlign.Center)
-                Spacer(Modifier.height(5.dp))
-                GlyphLine(cell.glyph, colors.forced ?: gradeColor(cell.color) ?: colors.text)
-                CssText(AnnotatedString(cell.grade), plain(17.sp, colors.forced ?: gradeColor(cell.color) ?: colors.text), align = TextAlign.Center)
-                if (cell.value.isNotEmpty()) {
-                    CssText(runs(cell.value, 17.sp, colors, prefix = ""), plain(17.sp, colors.text), align = TextAlign.Center)
+        cells.forEachIndexed { i, cell ->
+            key(i) {
+                val action = cell.action
+                Column(
+                    Modifier.weight(1f).then(if (onAction != null && action != null) Modifier.clickable { onAction(action) } else Modifier),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    CssText(AnnotatedString(cell.heading), plain(15.sp, colors.text), align = TextAlign.Center)
+                    Spacer(Modifier.height(5.dp))
+                    GlyphLine(cell.glyph, colors.forced ?: gradeColor(cell.color) ?: colors.text)
+                    CssText(AnnotatedString(cell.grade), plain(17.sp, colors.forced ?: gradeColor(cell.color) ?: colors.text), align = TextAlign.Center)
+                    if (cell.value.isNotEmpty()) {
+                        CssText(runs(cell.value, 17.sp, colors, prefix = ""), plain(17.sp, colors.text), align = TextAlign.Center)
+                    }
                 }
             }
         }
@@ -391,15 +394,17 @@ internal fun GlyphLine(glyph: String, color: Color) {
 private fun WeatherRows(rows: List<WeatherRow>, theme: Theme, colors: ForecastColors, onAction: (PageAction) -> Unit) {
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.width(IntrinsicSize.Max)) {
-            for (row in rows) {
-                val pollen = row.pollen
-                if (pollen != null) {
-                    PollenButton(row, theme, colors) { onAction(pollen) }
-                    continue
-                }
-                Row(Modifier.heightIn(min = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-                    ThemeImage(row.image, theme, 24.dp, Modifier.padding(horizontal = 8.dp))
-                    CssText(runs(row.text, 17.sp, colors), plain(17.sp, colors.forced ?: colors.text))
+            rows.forEachIndexed { i, row ->
+                key(i) {
+                    val pollen = row.pollen
+                    if (pollen != null) {
+                        PollenButton(row, theme, colors) { onAction(pollen) }
+                    } else {
+                        Row(Modifier.heightIn(min = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+                            ThemeImage(row.image, theme, 24.dp, Modifier.padding(horizontal = 8.dp))
+                            CssText(runs(row.text, 17.sp, colors), plain(17.sp, colors.forced ?: colors.text))
+                        }
+                    }
                 }
             }
         }
@@ -430,15 +435,19 @@ internal fun AirRows(rows: List<AirRow>, colors: ForecastColors, onAction: (Page
     val text = colors.forced ?: colors.text
     Layout(
         content = {
-            for (row in rows) {
-                CssText(AnnotatedString(row.label), plain(17.sp, text), modifier = row.click(onAction))
+            rows.forEachIndexed { i, row ->
+                key("label", i) {
+                    CssText(AnnotatedString(row.label), plain(17.sp, text), modifier = row.click(onAction))
+                }
             }
-            for (row in rows) {
-                Row(row.click(onAction).heightIn(min = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Spacer(Modifier.width(8.dp))
-                    Icon { Text(row.glyph, style = glyphStyle(24.sp, colors.forced ?: gradeColor(row.color) ?: text, Glyphs.materialIcons)) }
-                    Spacer(Modifier.width(8.dp))
-                    CssText(runs(row.text, 17.sp, colors), plain(17.sp, text))
+            rows.forEachIndexed { i, row ->
+                key("value", i) {
+                    Row(row.click(onAction).heightIn(min = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Spacer(Modifier.width(8.dp))
+                        Icon { Text(row.glyph, style = glyphStyle(24.sp, colors.forced ?: gradeColor(row.color) ?: text, Glyphs.materialIcons)) }
+                        Spacer(Modifier.width(8.dp))
+                        CssText(runs(row.text, 17.sp, colors), plain(17.sp, text))
+                    }
                 }
             }
         },
@@ -476,25 +485,29 @@ private fun AirRow.click(onAction: (PageAction) -> Unit): Modifier = action?.let
 private fun DustRows(rows: List<DustRow>, colors: ForecastColors, onAction: (PageAction) -> Unit) {
     Column(Modifier.fillMaxWidth()) {
         rows.forEachIndexed { i, row ->
-            Row(Modifier.fillMaxWidth().padding(bottom = if (i < rows.lastIndex) 10.dp else 0.dp)) {
-                Column(Modifier.weight(2f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    CssText(AnnotatedString(row.weekday), plain(15.sp, colors.text), align = TextAlign.Center)
-                    Spacer(Modifier.height(5.dp))
-                    Column(Modifier.fillMaxWidth().drawBehind {
-                        drawRect(colors.divider, Offset(size.width - 1.dp.toPx(), 0f), Size(1.dp.toPx(), size.height))
-                    }, horizontalAlignment = Alignment.CenterHorizontally) {
-                        CssText(AnnotatedString(row.date), plain(32.sp, colors.forced ?: colors.text), align = TextAlign.Center)
-                        CssText(AnnotatedString(row.dayString), plain(17.sp, colors.forced ?: colors.text, FontWeight.Bold), align = TextAlign.Center)
-                    }
-                }
-                for (cell in row.cells) {
-                    val action = cell.action
-                    Column(Modifier.weight(1f).then(if (action != null) Modifier.clickable { onAction(action) } else Modifier),
-                        horizontalAlignment = Alignment.CenterHorizontally) {
-                        CssText(AnnotatedString(cell.heading), plain(15.sp, colors.text), align = TextAlign.Center)
+            key(i) {
+                Row(Modifier.fillMaxWidth().padding(bottom = if (i < rows.lastIndex) 10.dp else 0.dp)) {
+                    Column(Modifier.weight(2f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        CssText(AnnotatedString(row.weekday), plain(15.sp, colors.text), align = TextAlign.Center)
                         Spacer(Modifier.height(5.dp))
-                        GlyphLine(cell.glyph, colors.forced ?: gradeColor(cell.color) ?: colors.text)
-                        CssText(AnnotatedString(cell.grade), plain(17.sp, colors.forced ?: gradeColor(cell.color) ?: colors.text), align = TextAlign.Center)
+                        Column(Modifier.fillMaxWidth().drawBehind {
+                            drawRect(colors.divider, Offset(size.width - 1.dp.toPx(), 0f), Size(1.dp.toPx(), size.height))
+                        }, horizontalAlignment = Alignment.CenterHorizontally) {
+                            CssText(AnnotatedString(row.date), plain(32.sp, colors.forced ?: colors.text), align = TextAlign.Center)
+                            CssText(AnnotatedString(row.dayString), plain(17.sp, colors.forced ?: colors.text, FontWeight.Bold), align = TextAlign.Center)
+                        }
+                    }
+                    row.cells.forEachIndexed { j, cell ->
+                        key(j) {
+                            val action = cell.action
+                            Column(Modifier.weight(1f).then(if (action != null) Modifier.clickable { onAction(action) } else Modifier),
+                                horizontalAlignment = Alignment.CenterHorizontally) {
+                                CssText(AnnotatedString(cell.heading), plain(15.sp, colors.text), align = TextAlign.Center)
+                                Spacer(Modifier.height(5.dp))
+                                GlyphLine(cell.glyph, colors.forced ?: gradeColor(cell.color) ?: colors.text)
+                                CssText(AnnotatedString(cell.grade), plain(17.sp, colors.forced ?: gradeColor(cell.color) ?: colors.text), align = TextAlign.Center)
+                            }
+                        }
                     }
                 }
             }

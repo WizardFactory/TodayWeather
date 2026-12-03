@@ -5,10 +5,13 @@ import TWDomain
 import UIKit
 @testable import TodayWeather
 
-/// The anchored banner and the native card switched through Remote Config (#3211), with the app's own `Monetization`:
-/// real UMP, the Google Mobile Ads SDK and Google's iOS demo units, and fixed Remote Config values in place of Firebase.
+/// The anchored banner switched through Remote Config (#3211), with the app's own `Monetization`: real UMP, the Google
+/// Mobile Ads SDK and Google's iOS demo banner, and fixed Remote Config values in place of Firebase. Since #3263 (iOS
+/// 2.2.0) the banner and App Open are the only formats: the retired `tw_native_enabled`, `tw_interstitial_enabled` and
+/// `tw_interstitial_chance` are served "true", "true" and "100" here and must change nothing.
 /// Run with `TEST_RUNNER_TW_BANNER_CAPTURE=1` on a simulator with network and the tracking answer already stored (the
-/// IDFA explainer would wait for an answer). Screenshots go to the test host's temporary directory (`banner-switches`).
+/// IDFA explainer would wait for an answer); `tools/ads/run-tab-switch-check.sh` runs it with the SDK's log.
+/// Screenshots go to the test host's temporary directory (`banner-switches`) and to the test's attachments.
 extension HostedShellTests {
     @MainActor struct BannerSwitchSmokeTests {
         /// Remote Config answering with fixed values at once.
@@ -25,23 +28,39 @@ extension HostedShellTests {
             func values() -> [String: String] { fixed }
         }
 
-        static let settings = AdsSettings(nativeUnit: AdsSettings.testNativeUnit, interstitialUnit: AdsSettings.testInterstitialUnit,
-                                          bannerUnit: AdsSettings.testBannerUnit, releaseAds: false)
+        static let settings = AdsSettings(bannerUnit: AdsSettings.testBannerUnit, releaseAds: false)
 
-        @Test(.enabled(if: ProcessInfo.processInfo.environment["TW_BANNER_CAPTURE"] == "1"),
-              arguments: ["banner", "native", "off"])
+        /// The keys builds before 2.2.0 read, at values that would show both retired formats there.
+        static let retiredKeys = ["tw_native_enabled": "true", "tw_interstitial_enabled": "true", "tw_interstitial_chance": "100"]
+
+        nonisolated static let enabled = ProcessInfo.processInfo.environment["TW_BANNER_CAPTURE"] == "1"
+
+        static func output() throws -> URL {
+            let url = URL.temporaryDirectory.appending(path: "banner-switches")
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+            return url
+        }
+
+        static func capture(_ hosted: HostedView, _ name: String) throws {
+            let image = UIGraphicsImageRenderer(bounds: hosted.window.bounds).image { _ in
+                hosted.window.drawHierarchy(in: hosted.window.bounds, afterScreenUpdates: true)
+            }
+            let data = try #require(image.pngData())
+            try data.write(to: try output().appending(path: "\(name).png"))
+            Attachment.record(data, named: "\(name).png")
+            print("BANNER-CAPTURE \(name)")
+        }
+
+        /// `banner`: the banner shows above the menu. `banner-off`: `tw_app_banner_enabled` false, no request and no strip.
+        /// `off`: `tw_banner_enabled` false stops every format although the banner's switch is on.
+        @Test(.enabled(if: enabled), arguments: ["banner", "banner-off", "off"])
         func theSwitchesSelectTheFormat(_ mode: String) async throws {
-            let output = URL.temporaryDirectory.appending(path: "banner-switches")
-            try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
             let analytics = UsageAnalytics(sdk: PrivacyRowsTests.Sdk(), records: PrivacyRowsTests.Records(), trafficType: "development",
                                            region: "KR")
             let monetization = Monetization(analytics: analytics, settings: Self.settings, openURL: { _ in })
             monetization.configSource = {
                 FixedConfig(["tw_banner_enabled": mode == "off" ? "false" : "true", "tw_banner_delay_seconds": "0",
-                             "tw_app_banner_enabled": mode == "native" ? "false" : "true",
-                             "tw_native_enabled": mode == "banner" ? "false" : "true",
-                             // All off: every format switch stays on, so only tw_banner_enabled can stop them.
-                             "tw_interstitial_enabled": mode == "banner" ? "false" : "true"])
+                             "tw_app_banner_enabled": mode == "banner-off" ? "false" : "true"].merging(Self.retiredKeys) { $1 })
             }
             let shell = ShellFixture.shell()
             shell.select(.forecast)
@@ -54,70 +73,31 @@ extension HostedShellTests {
             let tab = TabContent(title: content.page.title, page: AnyView(WeatherPageView(content: content, theme: .light)))
             let size = CGSize(width: 393, height: 852)
             // #3261: the banner is requested only for the strip a window's shell reserved (BA-3).
-            let early = mode == "banner"
-                ? try HostedView(BannerHostView(monetization: monetization, window: window, shell: shell, tab: tab, inventory: nil),
-                                 size: size)
-                : nil
-            // UMP's update, the SDK start and a test banner's load.
-            for _ in 0..<300 where !(mode == "banner" ? monetization.bannerShown : monetization.nativeAds?.enabled == true) {
-                try await Task.sleep(for: .milliseconds(200))
-            }
-            if mode == "off" { try await Task.sleep(for: .seconds(10)) }
-            // The native card: Google's iOS native demo unit, else (no fill, as seen for #3059) the layout fixture.
-            var inventory: (any ForecastNativeInventory)? = monetization.nativeAds
-            if mode == "native" {
-                for _ in 0..<100 where monetization.nativeAds?.hasFreshCreative != true {
-                    try await Task.sleep(for: .milliseconds(200))
-                }
-                if monetization.nativeAds?.hasFreshCreative != true { inventory = NativeAdScreenTests.LayoutInventory() }
-                print("BANNER-CAPTURE native creative \(monetization.nativeAds?.hasFreshCreative == true ? "sdk" : "fixture")")
-            }
-            let hosted = try early ?? HostedView(BannerHostView(monetization: monetization, window: window, shell: shell, tab: tab,
-                                                                inventory: inventory), size: size)
+            let hosted = try HostedView(BannerHostView(monetization: monetization, window: window, shell: shell, tab: tab), size: size)
             defer { hosted.close() }
-            try await hosted.settle(500)
-            if mode == "native" {
-                let scroll = try #require(hosted.elements().compactMap { $0 as? UIScrollView }.first { candidate in
-                    let frame = candidate.convert(candidate.bounds, to: hosted.window)
-                    return frame.height > 300 && frame.contains(CGPoint(x: size.width / 2, y: size.height / 2))
-                })
-                func card() -> ForecastCreativeView? { hosted.elements().compactMap { $0 as? ForecastCreativeView }.first }
-                for _ in 0..<35 where card() == nil {
-                    let end: CGFloat = max(.zero, scroll.contentSize.height - scroll.bounds.height)
-                    scroll.setContentOffset(CGPoint(x: 0, y: min(end, scroll.contentOffset.y + 140)), animated: false)
-                    try await hosted.settle(100)
-                }
-                let creative = try #require(card(), "a native card in the hourly page")
-                let rect = creative.convert(creative.bounds, to: hosted.window)
-                let end: CGFloat = max(.zero, scroll.contentSize.height - scroll.bounds.height)
-                scroll.setContentOffset(CGPoint(x: 0, y: max(0, min(end, scroll.contentOffset.y + rect.midY - size.height / 2))),
-                                        animated: false)
-                try await hosted.settle(300)
+            // UMP's update, the SDK start and a test banner's load.
+            if mode == "banner" {
+                for _ in 0..<300 where !monetization.bannerShown { try await Task.sleep(for: .milliseconds(200)) }
+            } else {
+                try await Task.sleep(for: .seconds(10))
             }
+            try await hosted.settle(500)
             let slot = hosted.element("admob-banner")
             switch mode {
             case "banner":
                 #expect(monetization.bannerShown && monetization.banner?.view != nil, "a Google test banner loaded and shows")
-                #expect(monetization.nativeAds?.enabled == false, "tw_native_enabled false keeps native cards off")
                 let frame = try #require(slot).accessibilityFrame
                 let menu = try BannerLayoutTests.menuSurface(hosted)
                 #expect(frame.maxY <= menu.minY - BottomArea.gap + 0.5, "directly above the menu, past the 8 pt gap: \(frame) \(menu)")
                 #expect(abs(frame.midX - menu.midX) < 1, "centered on the menu: \(frame) \(menu)")
-            case "native":
-                #expect(monetization.nativeAds?.enabled == true)
-                #expect(monetization.interstitialEnabled, "the interstitial switch alone decides here")
+            case "banner-off":
                 #expect(!monetization.bannerShown && monetization.banner?.view == nil, "no banner request")
                 #expect(slot == nil, "no reserved strip")
             default:
-                #expect(monetization.nativeAds?.enabled == false && !monetization.bannerShown && monetization.banner?.view == nil,
-                        "tw_banner_enabled false: no format loads")
-                #expect(!monetization.interstitialEnabled, "the interstitial switch is on, the all-ads gate keeps it off")
+                #expect(!monetization.bannerShown && monetization.banner?.view == nil, "tw_banner_enabled false: no format loads")
                 #expect(slot == nil)
             }
-            let image = UIGraphicsImageRenderer(bounds: hosted.window.bounds).image { _ in
-                hosted.window.drawHierarchy(in: hosted.window.bounds, afterScreenUpdates: true)
-            }
-            try image.pngData()?.write(to: output.appending(path: "\(mode).png"))
+            try Self.capture(hosted, mode)
             if mode == "banner" {
                 // CODEX-3211-7: without a window the banner is destroyed and not requested; a window brings it back.
                 monetization.bannerWindowDisappeared(window)
@@ -126,7 +106,63 @@ extension HostedShellTests {
                 for _ in 0..<300 where !monetization.bannerShown { try await Task.sleep(for: .milliseconds(200)) }
                 #expect(monetization.bannerShown, "a returning window loads a new banner")
             }
-            print("BANNER-CAPTURE \(mode) shown=\(monetization.bannerShown) native=\(monetization.nativeAds?.enabled == true) \(output.path)")
+            print("BANNER-CAPTURE \(mode) shown=\(monetization.bannerShown) \(try Self.output().path)")
+        }
+
+        /// #3263 completion criterion 1: the app's pages with Google's demo banner, Hourly and Daily switched by the tab
+        /// bar twelve times, each time after scrolling past the chart to the page's end. Every tap opens its tab at once
+        /// (no full-screen ad, nothing presented over the shell) and the pages hold no ad slot; the only format the app
+        /// requests is the banner. `tools/ads/run-tab-switch-check.sh` streams the app's and the SDK's log meanwhile and
+        /// counts the requests by format. Captures `hourly-banner` and `daily-direct` for the forecast-ads manual.
+        @Test(.enabled(if: enabled)) func hourlyDailySwitchesRequestOnlyTheBanner() async throws {
+            let f = try BottomAreaCaptureTests.fixture(theme: "light")
+            let window = UUID()
+            let analytics = UsageAnalytics(sdk: PrivacyRowsTests.Sdk(), records: PrivacyRowsTests.Records(), trafficType: "development",
+                                           region: "KR")
+            let monetization = Monetization(analytics: analytics, settings: Self.settings, openURL: { _ in })
+            monetization.configSource = {
+                FixedConfig(["tw_banner_enabled": "true", "tw_banner_delay_seconds": "0", "tw_app_banner_enabled": "true"]
+                    .merging(Self.retiredKeys) { $1 })
+            }
+            monetization.attach(f.shell)
+            monetization.bannerWindowAppeared(window)
+            monetization.uiStarted()
+            let places = f.places, weather = f.weather
+            let content: (ShellTab) -> TodayWeather.TabContent? = { tab in tab == .search ? places.content(tab) : weather.content(tab) }
+            let hosted = try HostedView(BottomAreaCaptureTests.Root(monetization: monetization, window: window, shell: f.shell,
+                                                                    content: content),
+                                        size: BottomAreaCaptureTests.screen)
+            defer { hosted.close() }
+            hosted.window.makeKey()
+            print("TAB-SWITCH start")
+            // Saved Places first, as the bottom-area captures do: its visit loads the places' weather.
+            try await BottomAreaCaptureTests.show(.search, f, hosted)
+            try await BottomAreaCaptureTests.show(.forecast, f, hosted)
+            for _ in 0..<900 where !monetization.bannerShown { try await Task.sleep(for: .milliseconds(200)) }
+            #expect(monetization.bannerShown && monetization.banner?.view != nil, "a Google test banner loaded and shows")
+            try await hosted.settle(800)
+            try Self.capture(hosted, "hourly-banner")
+            var tab = ShellTab.forecast
+            for n in 1...12 {
+                BottomAreaCaptureTests.scrollToEnd(hosted, page: try BannerLayoutTests.frame(hosted, "shell-page-\(tab.rawValue)"))
+                try await hosted.settle(600)
+                let next: ShellTab = tab == .forecast ? .dailyforecast : .forecast
+                let revision = f.shell.selectionRevision
+                try hosted.tap("shell-tab-\(next.rawValue)")
+                #expect(f.shell.selected == next && f.shell.selectionRevision == revision + 1, "switch \(n): the tap opened \(next) at once")
+                try await hosted.settle(1500)
+                #expect(hosted.window.rootViewController?.presentedViewController == nil, "switch \(n): nothing covers the shell")
+                #expect(f.shell.selected == next, "switch \(n): still on \(next)")
+                print("TAB-SWITCH \(n) \(tab.rawValue) -> \(next.rawValue) banner=\(monetization.bannerShown)")
+                tab = next
+                if n == 1 {
+                    await f.settle()
+                    try await hosted.settle(800)
+                    try Self.capture(hosted, "daily-direct")
+                }
+            }
+            #expect(monetization.bannerShown, "the banner stays above the menu")
+            print("TAB-SWITCH end banner=\(monetization.bannerShown)")
         }
     }
 
@@ -216,18 +252,16 @@ extension HostedShellTests {
         }
     }
 
-    /// The production shell frame with the app's banner and native inventory, as `RootView` gives them.
-    private struct BannerHostView: View {
+    /// The production shell frame with the app's banner, as `RootView` gives it.
+    struct BannerHostView: View {
         let monetization: Monetization
         let window: UUID
         let shell: ShellModel
         let tab: TodayWeather.TabContent
-        let inventory: (any ForecastNativeInventory)?
 
         var body: some View {
             ShellFrame(model: shell, insets: BannerLayoutTests.insets, content: { _ in tab },
                        banner: monetization.shellBanner(for: window))
-                .environment(\.forecastNativeAds, inventory)
                 .environment(\.locale, Locale(identifier: "ko_KR"))
                 .ignoresSafeArea()
         }

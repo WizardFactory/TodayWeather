@@ -70,18 +70,13 @@ struct RootView: View {
                 case .tab: ShellView(model: shell, content: { launch.tabContent($0) },
                                      banner: Monetization.shared.shellBanner(for: window),
                                      page: launch.pageView)
-                        .environment(\.forecastNativeAds, launch.pageScreen == nil ? Monetization.shared.nativeAds : nil)
-                        .environment(\.forecastChartRead, { tab in Monetization.shared.chartRead(tab) })
                 }
             } else {
                 SplashView()
             }
         }
         .onChange(of: phase, initial: true) { _, phase in
-            if phase == .active {
-                Monetization.shared.refreshEligibility()
-                Monetization.shared.nativeAds?.prepareSpare()
-            }
+            if phase == .active { Monetization.shared.refreshEligibility() }
         }
         .onAppear { Monetization.shared.bannerWindowAppeared(window) }
         .onDisappear { Monetization.shared.bannerWindowDisappeared(window) }
@@ -217,7 +212,7 @@ struct ShellFrame: View {
             VStack(spacing: 0) {
                 colors.statusBar.color.frame(height: insets.statusBar)
                 ZStack(alignment: .top) {
-                    tab.page.modifier(ForecastNativeVisitHost()).id(model.adVisit).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    tab.page.id(model.pageVisit).frame(maxWidth: .infinity, maxHeight: .infinity)
                         .environment(\.shellInsets, insets)
                         // Content scrolls under the floating stack and ends above it (BA-12).
                         .contentMargins(.bottom, contentInset, for: .scrollContent)
