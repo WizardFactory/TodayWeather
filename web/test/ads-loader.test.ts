@@ -313,7 +313,7 @@ describe("CP-3 Ad privacy choices", () => {
     await vi.advanceTimersByTimeAsync(PRIVACY_TIMEOUT - 1);
     expect(settled).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
-    expect(await loading).toBe("failed");
+    expect(await loading).toBe("reload");
 
     const silent = fake("/settings");
     const quiet = silent.loader.choosePrivacy(SETTINGS);

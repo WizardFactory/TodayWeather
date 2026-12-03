@@ -42,7 +42,7 @@ export type LoadRequest = {
   visit: number;
 };
 /** The three outcomes of the "Ad privacy choices" press (CP-3). */
-export type PrivacyOutcome = "opened" | "none" | "failed";
+export type PrivacyOutcome = "opened" | "none" | "failed" | "reload";
 
 /** The clean Settings address, `/settings` or `/settings/` with nothing else: the only one the press may load from. */
 export function privacyAddress(address: string): boolean {
@@ -149,7 +149,6 @@ export function createLoader(env: () => LoaderEnv) {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    scriptPending: () => scriptPending,
     load(request: LoadRequest): Promise<boolean> {
       if (loading) return loading;
       if (request.visit === failedVisit) return Promise.resolve(false);
@@ -173,7 +172,7 @@ export function createLoader(env: () => LoaderEnv) {
      * CP-3, after the reader's press: loads the script if this document has not, then asks Google's TCF API whether
      * the European consent framework applies. When it does, Google's message opens again
      * (`googlefc.showRevocationMessage`) and the result is "opened"; when it does not, "none" (no choice to reopen in
-     * this region); when the script fails, is refused or Google does not answer within ten seconds, "failed".
+     * this region); when the script fails, is refused or Google does not answer within ten seconds, "failed". A script still pending at the deadline returns "reload".
      */
     choosePrivacy(settings: AdSettings | null, signal?: AbortSignal): Promise<PrivacyOutcome> {
       if (signal?.aborted) return Promise.resolve("failed");
@@ -189,7 +188,7 @@ export function createLoader(env: () => LoaderEnv) {
           resolve(outcome);
         };
         const abort = () => finish("failed");
-        const timer = setTimeout(abort, PRIVACY_TIMEOUT);
+        const timer = setTimeout(() => finish(scriptPending ? "reload" : "failed"), PRIVACY_TIMEOUT);
         const stillOnSettings = () => env().clean() && privacyAddress(env().address());
         signal?.addEventListener("abort", abort, { once: true });
         void loader.loadForPrivacy(settings).then((ok) => {

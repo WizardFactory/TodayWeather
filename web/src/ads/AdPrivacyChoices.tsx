@@ -21,6 +21,7 @@ export function AdPrivacyChoices() {
   }, [route.key]);
 
   if (!SETTINGS) return null;
+  const failed = status === "failed" || status === "reload";
 
   async function openChoices() {
     if (request.current) return;
@@ -30,7 +31,7 @@ export function AdPrivacyChoices() {
     }
     // A browser may still execute a removed script. Retry a hanging load in
     // a fresh document so there is only one copy of Google's script.
-    if (status === "failed" && loader.scriptPending()) {
+    if (status === "reload") {
       go("/settings", { reload: true, replace: true });
       return;
     }
@@ -55,9 +56,9 @@ export function AdPrivacyChoices() {
         {t("ads.privacy.choices")}
       </button>
       <div role="status">
-        {status && <p>{t(`ads.privacy.${status}`)}</p>}
+        {status && <p>{t(`ads.privacy.${failed ? "failed" : status}`)}</p>}
       </div>
-      {status === "failed" && (
+      {failed && (
         <button type="button" className="button" onClick={() => void openChoices()}>
           {t("common.retry")}
         </button>
