@@ -88,6 +88,7 @@ struct ImportedClientAssetsTests {
     }
 
     @Test func everyCatalogLoadsWithTheAppName() throws {
+        #expect(Set(TWResources.catalogs.map(\.code)) == Set(["de", "en", "es", "fr", "ja", "ko", "pt"]))
         for (code, _) in TWResources.catalogs {
             let strings = try #require(TWResources.strings(catalog: code), "\(code)")
             let name = strings.localizedString(forKey: "LOC_TODAYWEATHER", value: "<missing>", table: nil)
@@ -135,8 +136,8 @@ struct ImportedClientAssetsTests {
             }
             let record = try #require(records.first { $0.output == "\(Self.resourcesPrefix)\(lproj).lproj/Localizable.strings" })
             #expect(record.native_source == "ios/Support/native-strings.json" && record.native_sha256 == nativeHash, "\(code)")
-            // The client catalogs of de, zh-CN and zh-TW carry the consent popup in English; the native texts translate it.
-            let consent = ["de", "zh-CN", "zh-TW"].contains(code) ? ["LOC_ANALYTICS_ALLOW", "LOC_ANALYTICS_DENY", "LOC_ANALYTICS_DETAIL"] : []
+            // The German client catalog carries the consent popup in English; the native texts translate it.
+            let consent = code == "de" ? ["LOC_ANALYTICS_ALLOW", "LOC_ANALYTICS_DENY", "LOC_ANALYTICS_DETAIL"] : []
             #expect(record.native_overrides == (consent + ["LOC_ANALYTICS_ALLOWED", "LOC_ANALYTICS_CHOICE", "LOC_ANALYTICS_DISABLED"]).sorted(),
                     "\(code): the client keys the native texts replace")
         }
@@ -147,7 +148,7 @@ struct ImportedClientAssetsTests {
     }
 
     /// Both analytics popups and the row are in every app language (AK, 2026-11-24): no catalog but English shows the
-    /// English text of a key, as the client's de, zh-CN and zh-TW catalogs did for the consent popup.
+    /// English text of a key, as the client's German catalog does for the consent popup.
     @Test func theAnalyticsTextsAreTranslatedInEveryLanguage() throws {
         let keys = ["LOC_ANALYTICS_CHOICE", "LOC_ANALYTICS_ALLOWED", "LOC_ANALYTICS_DISABLED", "LOC_ANALYTICS_DETAIL",
                     "LOC_ANALYTICS_DENY", "LOC_ANALYTICS_ALLOW", "LOC_ANALYTICS_DETAIL_ON_BY_DEFAULT", "LOC_ANALYTICS_TURN_OFF",

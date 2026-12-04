@@ -79,9 +79,13 @@ test('all V3 operations map current spec day fields, grades 0–3 and omit missi
     }
 });
 
-test('all six client and server locales contain pollen risk and official type labels', () => {
-    for (const folder of ['client/www/locales', 'server/locales']) {
-        for (const locale of ['de', 'en', 'ja', 'ko', 'zh-CN', 'zh-TW']) {
+test('all client and server locales contain pollen risk and official type labels', () => {
+    const catalogs = {
+        'client/www/locales': ['de', 'en', 'es', 'fr', 'ja', 'ko', 'pt'],
+        'server/locales': ['de', 'en', 'ja', 'ko', 'zh-CN', 'zh-TW']
+    };
+    for (const [folder, locales] of Object.entries(catalogs)) {
+        for (const locale of locales) {
             const data = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../..', folder, locale + '.json')));
             for (const key of ['LOC_POLLEN_RISK', 'LOC_POLLEN_OAK', 'LOC_POLLEN_PINE', 'LOC_POLLEN_WEEDS']) {
                 assert.ok(data[key], folder + '/' + locale + ' missing ' + key);

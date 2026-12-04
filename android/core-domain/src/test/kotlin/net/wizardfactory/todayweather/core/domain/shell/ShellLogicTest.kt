@@ -30,11 +30,11 @@ class ShellLogicTest {
 
     @Test
     fun regionIsTheLastPartOfTheFirstTagWithARegion() {
-        assertEquals("KR", AppLanguage.region(listOf("ko-KR", "en-US")))
-        assertEquals("US", AppLanguage.region(listOf("en", "en-US")))
-        assertEquals("TW", AppLanguage.region(listOf("zh-Hant-TW")))
-        assertEquals("KR", AppLanguage.region(listOf("en")))
-        assertEquals("KR", AppLanguage.region(emptyList()))
+        assertEquals("KR", AppLanguage.detectRegion(listOf("ko-KR", "en-US")))
+        assertEquals("US", AppLanguage.detectRegion(listOf("en", "en-US")))
+        assertEquals(null, AppLanguage.detectRegion(listOf("zh-Hant-TW")))
+        assertEquals(null, AppLanguage.detectRegion(listOf("en")))
+        assertEquals(null, AppLanguage.detectRegion(emptyList()))
         assertEquals("ko-KR", AppLanguage.webTag("ko", "KR"))
         assertEquals("en", AppLanguage.webTag("en", ""))
     }

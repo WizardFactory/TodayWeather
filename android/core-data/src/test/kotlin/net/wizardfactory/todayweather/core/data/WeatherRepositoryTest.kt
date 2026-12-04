@@ -424,7 +424,7 @@ class WeatherRepositoryTest {
             val initial = repository({ _, _ -> seoulBody }, dir)
             val seoulEntry = assertIs<LoadResult.Loaded>(initial.load(current, units, emptyList(), true)).entry
             val reopened = repository({ _, _ -> londonBody }, dir)
-            assertEquals(seoulEntry, reopened.cachedForWidget(seoul))
+            assertEquals(seoulEntry.copy(liveWeather = null), reopened.cachedForWidget(seoul))
             assertNull(reopened.cachedForWidget(london))
             assertNull(reopened.cachedForWidget(moved))
             val currentFile = dir.listFiles()!!.single()

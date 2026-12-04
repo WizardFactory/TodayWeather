@@ -88,7 +88,7 @@ class WindowFitDeviceTest {
                         File(dir, "$name-$page-display.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
                     }
                 }.map { "$name: $it" }
-                problems += ShellFit.check(rule) { state, image ->
+                problems += ShellFit.check(rule, AppLocale.deviceRegion()) { state, image ->
                     val insets = androidx.core.view.ViewCompat.getRootWindowInsets(rule.activity.window.decorView)
                     sizes.appendLine("$name/$state insets=" + insets?.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars()))
                     automation.takeScreenshot()?.let { bitmap ->

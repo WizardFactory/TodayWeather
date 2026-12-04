@@ -362,3 +362,40 @@ test.describe("layout (LY-7, LY-8)", () => {
     expect(stub.pushes()).toHaveLength(1);
   });
 });
+
+test.describe("RX-2 TB-4 international address eligibility", () => {
+  test.use({ locale: "en-US" });
+  test("AD-3 AD-9 EL-4 EL-6 RQ-8 shared Air redirects and nationwide routes load no ads @candidate", async ({ page, stub }) => {
+    test.setTimeout(90_000);
+    for (const [source, destination] of [
+      ["/air/tokyo?from=link&pollutant=o3", "/weather/tokyo/hourly?from=link"],
+      ["/loc?lat=35.69&lon=139.692&view=air&from=link", "/weather/tokyo/hourly?from=link"],
+      ["/place/tokyo?view=air", "/weather/tokyo/hourly?from=link"],
+      ["/nation/weather", "/nation/weather"],
+      ["/nation/air", "/nation/air"],
+      ["/warnings", "/warnings"],
+    ]) {
+      await page.goto(source, { waitUntil: "commit" });
+      await expect(page).toHaveURL(destination);
+      await expect(page.locator("main h1").first()).toBeVisible();
+      await expect(page.locator("ins.adsbygoogle")).toHaveCount(0);
+    }
+    expect(stub.scriptRequests).toEqual([]);
+    expect(stub.pushes()).toEqual([]);
+  });
+
+  test("clean Air redirect never mounts an air slot and the weather slot still awaits consent @candidate", async ({ page, stub }) => {
+    stub.options.privacy = "pending";
+    await page.goto("/air/tokyo");
+    await expect(page).toHaveURL("/weather/tokyo/hourly");
+    const weather = page.locator("[data-ad-placement='weather']");
+    await expect(weather).toHaveCount(1);
+    await weather.evaluate((element) => element.scrollIntoView());
+    await expect.poll(() => stub.loads().length).toBe(1);
+    await expect(slot(page, "air")).toHaveCount(0);
+    expect(stub.pushes()).toEqual([]);
+    expect(stub.scriptRequests.map((request) => request.address)).toEqual(["/weather/tokyo/hourly"]);
+    await page.evaluate(() => (window as Window & { __answerAdConsent: () => void }).__answerAdConsent());
+    await expect.poll(() => stub.pushes().map((push) => push.address)).toEqual(["/weather/tokyo/hourly"]);
+  });
+});

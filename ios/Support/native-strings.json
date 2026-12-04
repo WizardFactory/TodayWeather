@@ -106,26 +106,28 @@
         "LOC_ANALYTICS_DENY": "Ablehnen / Widerrufen",
         "LOC_ANALYTICS_ALLOW": "Zustimmen"
     },
-    "zh-CN": {
-        "LOC_ANALYTICS_CHOICE": "使用情况分析",
-        "LOC_ANALYTICS_ALLOWED": "已开启",
-        "LOC_ANALYTICS_DISABLED": "已关闭",
-        "LOC_ANALYTICS_DETAIL_ON_BY_DEFAULT": "为改进应用，Google Firebase Analytics 会收集页面使用情况、天气查询结果以及应用、设备和安装信息。自定义事件不包含实际位置、地址、推送令牌和设备 UUID。除非您在此菜单中关闭，否则使用情况分析保持开启；关闭后仍可查询天气。分析数据不得用于广告。广告、崩溃诊断和通知另行处理。",
-        "LOC_ANALYTICS_TURN_OFF": "关闭",
-        "LOC_ANALYTICS_TURN_ON": "开启",
-        "LOC_ANALYTICS_DETAIL": "为改进应用，是否允许 Google Firebase Analytics 收集页面使用情况、天气查询结果以及应用、设备和安装信息？自定义事件不包含实际位置、地址、推送令牌和设备 UUID。拒绝后仍可查询天气。您可以随时在此菜单中撤回。分析数据不得用于广告。广告、崩溃诊断和通知另行处理。",
-        "LOC_ANALYTICS_DENY": "拒绝 / 撤回",
-        "LOC_ANALYTICS_ALLOW": "同意"
+    "es": {
+        "LOC_ANALYTICS_CHOICE": "Estadísticas de uso",
+        "LOC_ANALYTICS_ALLOWED": "Activadas",
+        "LOC_ANALYTICS_DISABLED": "Desactivadas",
+        "LOC_ANALYTICS_DETAIL_ON_BY_DEFAULT": "Para mejorar la app, Google Firebase Analytics recopila datos sobre el uso de las pantallas, los resultados de las consultas meteorológicas y la aplicación, el dispositivo y la instalación. Los eventos personalizados excluyen la ubicación real, la dirección, los tokens de notificaciones push y los UUID de dispositivos. Las estadísticas de uso están activadas a menos que las desactives en este menú. Puedes consultar el tiempo en ambos casos. Los datos de análisis no se pueden usar con fines publicitarios. La publicidad, el diagnóstico de fallos y las notificaciones se gestionan por separado.",
+        "LOC_ANALYTICS_TURN_OFF": "Desactivar",
+        "LOC_ANALYTICS_TURN_ON": "Activar"
     },
-    "zh-TW": {
-        "LOC_ANALYTICS_CHOICE": "使用情況分析",
-        "LOC_ANALYTICS_ALLOWED": "已開啟",
-        "LOC_ANALYTICS_DISABLED": "已關閉",
-        "LOC_ANALYTICS_DETAIL_ON_BY_DEFAULT": "為改進應用程式，Google Firebase Analytics 會收集頁面使用情況、天氣查詢結果以及應用程式、裝置和安裝資訊。自訂事件不包含實際位置、地址、推播權杖和裝置 UUID。除非您在此選單中關閉，否則使用情況分析會保持開啟；關閉後仍可查詢天氣。分析資料不得用於廣告。廣告、當機診斷和通知另行處理。",
-        "LOC_ANALYTICS_TURN_OFF": "關閉",
-        "LOC_ANALYTICS_TURN_ON": "開啟",
-        "LOC_ANALYTICS_DETAIL": "為改進應用程式，是否允許 Google Firebase Analytics 收集頁面使用情況、天氣查詢結果以及應用程式、裝置和安裝資訊？自訂事件不包含實際位置、地址、推播權杖和裝置 UUID。拒絕後仍可查詢天氣。您可以隨時在此選單中撤回。分析資料不得用於廣告。廣告、當機診斷和通知另行處理。",
-        "LOC_ANALYTICS_DENY": "拒絕 / 撤回",
-        "LOC_ANALYTICS_ALLOW": "同意"
+    "fr": {
+        "LOC_ANALYTICS_CHOICE": "Statistiques d’utilisation",
+        "LOC_ANALYTICS_ALLOWED": "Activées",
+        "LOC_ANALYTICS_DISABLED": "Désactivées",
+        "LOC_ANALYTICS_DETAIL_ON_BY_DEFAULT": "Pour améliorer l’app, Google Firebase Analytics recueille des données sur l’utilisation des écrans, les résultats des requêtes météo et des informations sur l’app, l’appareil et l’installation. Les événements personnalisés excluent la position réelle, l’adresse, les jetons de notification push et les UUID des appareils. Les statistiques d’utilisation restent activées sauf si vous les désactivez dans ce menu. La météo reste accessible dans les deux cas. L’utilisation des données d’analyse à des fins publicitaires est interdite. La publicité, le diagnostic des plantages et les notifications sont gérés séparément.",
+        "LOC_ANALYTICS_TURN_OFF": "Désactiver",
+        "LOC_ANALYTICS_TURN_ON": "Activer"
+    },
+    "pt": {
+        "LOC_ANALYTICS_CHOICE": "Estatísticas de uso",
+        "LOC_ANALYTICS_ALLOWED": "Ativadas",
+        "LOC_ANALYTICS_DISABLED": "Desativadas",
+        "LOC_ANALYTICS_DETAIL_ON_BY_DEFAULT": "Para melhorar o app, o Google Firebase Analytics coleta dados sobre o uso das telas, os resultados das consultas de previsão e informações do app, do dispositivo e da instalação. Os eventos personalizados não incluem localização real, endereço, tokens de notificações push nem UUIDs dos dispositivos. As estatísticas de uso ficam ativadas a menos que você as desative neste menu. A previsão continua disponível em qualquer caso. Os dados de análise não podem ser usados para publicidade. A publicidade, o diagnóstico de falhas e as notificações são tratados separadamente.",
+        "LOC_ANALYTICS_TURN_OFF": "Desativar",
+        "LOC_ANALYTICS_TURN_ON": "Ativar"
     }
 }

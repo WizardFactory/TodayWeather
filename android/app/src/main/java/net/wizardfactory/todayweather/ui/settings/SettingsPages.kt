@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import net.wizardfactory.todayweather.core.domain.chart.ChartTexts
+import net.wizardfactory.todayweather.core.domain.shell.ShellCapabilities
 import net.wizardfactory.todayweather.core.domain.settings.SettingLists
 import net.wizardfactory.todayweather.core.domain.shell.Theme
 import net.wizardfactory.todayweather.core.storage.AppState
@@ -173,6 +174,7 @@ fun SettingsScreen(
     onChoose: (String, String) -> Unit,
     restoreUnit: String? = null,
     onRestoreUnitConsumed: () -> Unit = {},
+    capabilities: ShellCapabilities = ShellCapabilities("KR"),
 ) {
     val colors = ShellColors.menu(theme)
     if (route == SettingsRoutes.UNITS) {
@@ -193,7 +195,9 @@ fun SettingsScreen(
     } else {
         val list = SettingLists.list(route.removePrefix("list:"))
         val current = if (list.unit) state.units.value(list.name) else state.settings.value(list.name)
-        SettingsPage(texts[list.title], list.choices.map { SettingsRow(texts[it.label], checked = it.value == current) }, radio = true, colors, onBack,
-            onRow = { i -> list.choices[i].value.let { if (it != current) onChoose(list.name, it) } })
+        val choices = if (list.name == "startupPage") list.choices.filter { it.value in capabilities.startupOptions } else list.choices
+        val effective = if (list.name == "startupPage" && current == "3" && !capabilities.hasAirTab) "0" else current
+        SettingsPage(texts[list.title], choices.map { SettingsRow(texts[it.label], checked = it.value == effective) }, radio = true, colors, onBack,
+            onRow = { i -> choices[i].value.let { if (it != current) onChoose(list.name, it) } })
     }
 }

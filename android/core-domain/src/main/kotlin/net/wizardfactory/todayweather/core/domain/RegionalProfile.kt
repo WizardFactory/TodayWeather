@@ -43,7 +43,7 @@ object RegionalPolicy {
         "PT" to "https://www.ipma.pt/en/otempo/prev-sam/",
         "AR" to "https://www.smn.gob.ar/alertas",
         "CL" to "https://www.meteochile.gob.cl/PortalDMC-web/index.xhtml",
-        "CO" to "https://www.ideam.gov.co/web/pronosticos-y-alertas",
+        "CO" to "https://www.ideam.gov.co/pronosticos-y-alertas",
         "UY" to "https://www.inumet.gub.uy/alerta",
     )
 

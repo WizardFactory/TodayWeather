@@ -123,14 +123,14 @@ private val PAGE = Color(0xFFF5F5F5)
  * The page covers what is under it and takes its touches.
  */
 @Composable
-fun NationScreen(route: String, page: NationPageState?, theme: Theme, region: String, units: UnitSettings, texts: ChartTexts,
+fun NationScreen(route: String, page: NationPageState?, theme: Theme, region: String?, units: UnitSettings, texts: ChartTexts,
                  onBack: () -> Unit) {
     val colors = ShellColors.menu(theme)
     val loading = route != NationRoutes.WARNINGS && (page == null || page == NationPageState.Loading)
     BackHandler { if (!loading) onBack() }
     Box(Modifier.fillMaxSize().background(PAGE).pointerInput(Unit) {}.testTag(NationTags.PAGE)) {
         Column(Modifier.fillMaxSize().layerFocusContainer().blockCoveredFocus { loading }) {
-            val title = if (route == NationRoutes.WARNINGS) texts["LOC_TYPE_SPECIAL_WEATHER"] else NationPages.title(region)?.let { texts[it] } ?: ""
+            val title = if (route == NationRoutes.WARNINGS) texts["LOC_TYPE_SPECIAL_WEATHER"] else texts[NationPages.title(region) ?: "LOC_KOREA"]
             // Ionic draws the header over the content, which starts on the header's last dp (S12's first card border is
             // under it).
             PlainHeader(title, colors, onBack, Modifier.zIndex(1f), backTag = NationTags.BACK)

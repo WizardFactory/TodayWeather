@@ -31,7 +31,9 @@ class ImportedClientAssetsTest {
         val res = File(appDir, "src/main/res")
         val default = stringNames(File(res, "values/client_strings.xml"))
         assertTrue("default catalog is empty", default.size > 300)
-        for (dir in listOf("values-ko", "values-ja", "values-de", "values-zh-rCN", "values-zh-rTW")) {
+        val dirs = setOf("values", "values-ko", "values-ja", "values-de", "values-es", "values-fr", "values-pt")
+        assertEquals(dirs, res.listFiles()!!.filter { File(it, "client_strings.xml").isFile }.map { it.name }.toSet())
+        for (dir in dirs) {
             assertEquals(dir, default, stringNames(File(res, "$dir/client_strings.xml")))
         }
     }
@@ -54,7 +56,7 @@ class ImportedClientAssetsTest {
             File(appDir, "src/main/res/font/material_icons.ttf") +
             File(appDir, "src/main/res").listFiles()!!.map { File(it, "ic_launcher.png") }.filter { it.isFile } +
             File(appDir, "src/main/res/drawable-nodpi/splash_icon.png")
-        assertEquals(342 + 1 + 6 + 1 + 6 + 1, imported.size)
+        assertEquals(342 + 1 + 7 + 1 + 6 + 1, imported.size)
         for (file in imported) {
             val rel = file.relativeTo(appDir).invariantSeparatorsPath
             assertEquals("hash of $rel", recorded[rel], sha256(file))
@@ -85,7 +87,7 @@ class ImportedClientAssetsTest {
 
     /**
      * The opt-in regions' consent popup (AK 2026-11-24): en, ko and ja keep the imported Cordova texts word for word; de,
-     * zh-CN and zh-TW, whose imported catalogs show English, have their own translations.
+     * zh-CN and zh-TW retain their independently maintained translations.
      */
     @Test
     fun theConsentTextsKeepTheCordovaWordingOrTranslateIt() {
@@ -95,10 +97,14 @@ class ImportedClientAssetsTest {
         val english = stringValues(File(res, "values/client_strings.xml"))
         for (dir in listOf("values", "values-ko", "values-ja", "values-de", "values-zh-rCN", "values-zh-rTW")) {
             val native = stringValues(File(res, "$dir/analytics_strings.xml"))
-            val imported = stringValues(File(res, "$dir/client_strings.xml"))
+            val imported = if (dir in listOf("values", "values-ko", "values-ja"))
+                stringValues(File(res, "$dir/client_strings.xml")) else null
             for ((name, key) in pairs) {
-                if (dir in listOf("values", "values-ko", "values-ja")) assertEquals("$dir $name", imported[key], native[name])
-                else assertTrue("$dir $name is translated", native[name] != english[key] && !native[name].isNullOrBlank())
+                if (imported != null) {
+                    assertEquals("$dir $name", imported[key], native[name])
+                } else {
+                    assertTrue("$dir $name is translated", native[name] != english[key] && !native[name].isNullOrBlank())
+                }
             }
         }
     }

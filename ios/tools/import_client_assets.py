@@ -45,9 +45,8 @@ ANDROID_IONICONS = ROOT / "android" / "app" / "src" / "main" / "res" / "font" / 
 ANDROID_FONT_PROVENANCE = ROOT / "android" / "app" / "provenance" / "cordova-fonts.json"
 NATIVE_STRINGS = IOS / "Support" / "native-strings.json"
 
-# Cordova registers these catalogs and falls back to English (client/www/js/app.js); must match
-# TWResources.catalogs.
-LOCALES = {"en": "en", "ko": "ko", "ja": "ja", "de": "de", "zh-CN": "zh-Hans", "zh-TW": "zh-Hant"}
+# Canonical catalog codes and their bundle directories (also listed in TWResources).
+LOCALES = {code: code for code in ("en", "ko", "ja", "de", "es", "fr", "pt")}
 
 
 def sha256(data: bytes) -> str:

@@ -72,7 +72,7 @@ class ShellFitDeviceTest {
                 awaitShell()
                 val config = rule.activity.resources.configuration
                 sizes.appendLine("$name: ${config.screenWidthDp}x${config.screenHeightDp} dp")
-                problems += ShellFit.check(rule) { state, image ->
+                problems += ShellFit.check(rule, AppLocale.deviceRegion()) { state, image ->
                     File(dir, "$name-$state.png").outputStream().use { image.asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
                 }.map { "$name: $it" }
             }

@@ -22,8 +22,6 @@ object AppLocale {
         else -> Locale.ENGLISH
     }
 
-    fun region(tags: List<String> = systemTags()): String = AppLanguage.region(tags)
-
     fun deviceRegion(): String? {
         val locales = LocaleList.getDefault()
         return AppLanguage.detectRegion((0 until locales.size()).map { locales[it].toLanguageTag() })

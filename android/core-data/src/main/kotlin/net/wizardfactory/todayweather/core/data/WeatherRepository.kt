@@ -41,6 +41,13 @@ data class WeatherEntry(
     val coordinateAirForecastAvailable: Boolean = false,
     val coordinatePollenForecastAvailable: Boolean = false,
     val summaryRequest: String? = null,
+    val responseCountry: String? = null,
+    val responseLocation: Location? = null,
+    val warningLocation: Location? = null,
+    val windSpeedUnit: String? = null,
+    val precipitationUnit: String? = null,
+    /** Exact response fields for regional UI. Legacy rendering still uses the merged weather. */
+    val liveWeather: JsonObject? = null,
 )
 
 /** An optional short-lived server1 response. Keep it out of the place weather cache. */
@@ -254,6 +261,17 @@ class WeatherRepository(
                 summaryRequest = if (marked) summaryRequest(updated, units, languages) else null,
                 coordinateAirForecastAvailable = (response?.get("airForecastAvailable") as? JsonPrimitive)?.booleanOrNull == true,
                 coordinatePollenForecastAvailable = (response?.get("pollenForecastAvailable") as? JsonPrimitive)?.booleanOrNull == true,
+                responseCountry = "KR".takeIf { response?.text("source") == "KMA" }
+                    ?: city.text("country") ?: place.country.takeUnless { place.currentPosition },
+                responseLocation = updated.location,
+                warningLocation = (response?.get("warningLocation") as? JsonObject)?.let { point ->
+                    val lat = (point["lat"] as? JsonPrimitive)?.doubleOrNull
+                    val lon = ((point["lon"] ?: point["long"]) as? JsonPrimitive)?.doubleOrNull
+                    if (lat != null && lat in -90.0..90.0 && lon != null && lon in -180.0..180.0) Location(lat, lon) else null
+                },
+                windSpeedUnit = responseUnits?.text("windSpeedUnit") ?: units.windSpeedUnit,
+                precipitationUnit = responseUnits?.text("precipitationUnit") ?: units.precipitationUnit,
+                liveWeather = city,
             )
             val newKey = key(updated)
             synchronized(this) {
@@ -339,7 +357,7 @@ class WeatherRepository(
         val point = place.location ?: return null
         val json = readCoordinateForecast(place, "warnings", languages, timeoutMillis = 8000) ?: return null
         val parser = forecastTimeParser()
-        return CoordinateWarnings.decode(json, point.lat, point.long) { parser.forecastTime(it) }?.current(clock())
+        return CoordinateWarnings.decode(json, point.lat, point.long) { parser.forecastTime(it) }
     }
 
     private suspend fun readCoordinateForecast(
@@ -377,7 +395,11 @@ class WeatherRepository(
                 (o["temperatureUnit"] as? JsonPrimitive)?.contentOrNull, (o["currentLocationKey"] as? JsonPrimitive)?.contentOrNull,
                 if ("timeZoneId" in o) knownZone(o.text("timeZoneId"))
                 else "Asia/Seoul".takeIf { (o["weather"] as? JsonObject)?.text("source") == "KMA" },
-                summaryRequest = o.text("summaryRequest"))
+                summaryRequest = o.text("summaryRequest"),
+                responseCountry = o.text("responseCountry"),
+                responseLocation = o["responseLocation"]?.let(::location),
+                windSpeedUnit = o.text("windSpeedUnit"),
+                precipitationUnit = o.text("precipitationUnit"))
         }.getOrNull()
     }
 
@@ -395,6 +417,13 @@ class WeatherRepository(
                     put("timeZoneId", JsonPrimitive(entry.timeZoneId))
                     entry.currentLocationKey?.let { put("currentLocationKey", JsonPrimitive(it)) }
                     entry.temperatureUnit?.let { put("temperatureUnit", JsonPrimitive(it)) }
+                    entry.responseCountry?.let { put("responseCountry", JsonPrimitive(it)) }
+                    entry.responseLocation?.let { point -> put("responseLocation", buildJsonObject {
+                        put("lat", JsonPrimitive(point.lat))
+                        put("long", JsonPrimitive(point.long))
+                    }) }
+                    entry.windSpeedUnit?.let { put("windSpeedUnit", JsonPrimitive(it)) }
+                    entry.precipitationUnit?.let { put("precipitationUnit", JsonPrimitive(it)) }
                 }.toString())
                 if (!temp.renameTo(file)) temp.delete()
             } finally {
@@ -439,6 +468,8 @@ class WeatherRepository(
             val fields = LinkedHashMap<String, JsonElement>()
             previous?.forEach { (k, v) -> if (k in WEATHER_FIELDS) fields[k] = v }
             for (field in WEATHER_FIELDS) converted[field]?.takeIf(::truthy)?.let { fields[field] = it }
+            // This optional dimension belongs to each response. A provider can remove it.
+            (converted["hourlyDetails"] as? JsonArray)?.let { fields["hourlyDetails"] = it }
             return JsonObject(fields)
         }
 

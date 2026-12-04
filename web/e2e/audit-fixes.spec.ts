@@ -243,22 +243,30 @@ test("the live build does not ship demo fixtures (F12)", async () => {
 test("an overseas 501 text response shows Korean guidance without retrying (G2)", async ({
   page,
 }) => {
-  let calls = 0;
-  await page.route(API + "/weather/**", (r) => {
-    calls++;
-    return r.fulfill({
-      status: 501,
-      contentType: "text/plain",
-      headers: { "Access-Control-Allow-Origin": "*" },
-      body: "Not Implemented",
-    });
-  });
+  let weatherCalls = 0;
+  const weatherPath = "/weather/v000903/coord/35.69,139.692";
+  // A warning lookup is independent of the forecast's retry policy.
+  await page.route(API + weatherPath + "/warnings", (route) =>
+    route.fulfill({ status: 404, json: {} }),
+  );
+  await page.route(
+    (url) => url.origin === API && url.pathname === weatherPath,
+    (r) => {
+      weatherCalls++;
+      return r.fulfill({
+        status: 501,
+        contentType: "text/plain",
+        headers: { "Access-Control-Allow-Origin": "*" },
+        body: "Not Implemented",
+      });
+    },
+  );
   await page.goto("/weather/tokyo/hourly");
   await expect(page.getByRole("alert")).toContainText(
     "서버 응답을 확인할 수 없습니다",
   );
   await expect(page.getByRole("alert")).not.toContainText("Not Implemented");
-  expect(calls).toBe(1);
+  expect(weatherCalls).toBe(1);
 });
 
 test("sharing uses canonical city and coordinate links (G7)", async ({

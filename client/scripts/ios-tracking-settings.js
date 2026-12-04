@@ -8,7 +8,7 @@ const path = require('node:path');
 
 const SOURCE = 'resources/ios/tracking-settings';
 const COPIES = ['tracking-settings.js', 'tracking-settings.css'];
-const LOCALES = ['ko', 'en', 'ja', 'zh-CN', 'zh-TW', 'de'];
+const LOCALES = ['ko', 'en', 'ja', 'de', 'es', 'fr', 'pt'];
 const KEYS = ['LOC_TRACKING_PERMISSION', 'LOC_TRACKING_ALLOWED', 'LOC_TRACKING_NOT_ALLOWED', 'LOC_TRACKING_NOTICE',
     'LOC_TRACKING_OPEN_SETTINGS'];
 const BEGIN = '<!-- TodayWeather tracking settings (#2990) begin -->';
