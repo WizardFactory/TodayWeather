@@ -1,4 +1,5 @@
 import XCTest
+import Vision
 
 /// The screenshots of the native user manual (IN-18 part 3, #2967; `docs/user/ios-app/`): the app launched as a user
 /// opens it on a fresh install, in Korean, and walked through the journeys of the Cordova manual with real taps,
@@ -32,15 +33,15 @@ final class ManualUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 1.5)
     }
 
-    func shot(_ name: String) {
-        Thread.sleep(forTimeInterval: 0.8)
+    func shot(_ name: String, screenshot: XCUIScreenshot? = nil) {
+        if screenshot == nil { Thread.sleep(forTimeInterval: 0.8) }
         // Not over the system share sheet (querying the app's tree under it stalls the run) or on the Home Screen.
         if adsOff && !name.contains("share") && !name.contains("widgets") {
             // The anchored banner: the only in-app ad view since #3263 retired the native cards.
             let ad = app.descendants(matching: .any).matching(NSPredicate(format: "identifier IN {'admob-banner', 'shell-banner'}"))
             XCTAssertFalse(ad.firstMatch.exists, "\(name): an ad-free capture shows no banner")
         }
-        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        let attachment = XCTAttachment(screenshot: screenshot ?? XCUIScreen.main.screenshot())
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
@@ -166,8 +167,13 @@ final class ManualUITests: XCTestCase {
         let locale = env["TW_STORE_LOCALE"] ?? "ko-KR"
         storeLanguage = String(locale.prefix(2))
         let city = env["TW_STORE_CITY"].flatMap { $0.isEmpty ? nil : $0 }
-        app.launchArguments += ["-AppleLanguages", "(\(locale))", "-AppleLocale", locale.replacingOccurrences(of: "-", with: "_")]
-        app.launch()
+        if city == nil {
+            app.launchArguments += ["-AppleLanguages", "(\(locale))", "-AppleLocale", locale.replacingOccurrences(of: "-", with: "_")]
+            app.launch()
+        } else {
+            // The disposable simulator already launched the app with its locale via simctl.
+            app.activate()
+        }
         wait("popup-button-0", 120)
         closePopup(0)
         let seoul = element("start-shortcut-0")
@@ -185,7 +191,10 @@ final class ManualUITests: XCTestCase {
                 let tab = element("shell-tab-\(id)")
                 XCTAssertTrue(tab.exists && (tab.label.contains(label) || tab.staticTexts[label].exists), "\(id): \(label)")
             }
-            XCTAssertEqual(element("shell-tab-air").exists, storeLanguage == "ko")
+            let showsAir = element("shell-tab-air").exists
+            XCTAssertEqual(showsAir, storeLanguage == "ko")
+            let observed = (ids + ["air"]).filter { element("shell-tab-\($0)").exists }
+            addStoreObservation("store-shell-observation", ["tabs": observed, "city": title])
         }
         Thread.sleep(forTimeInterval: 3)
         shot("store-01-compare")
@@ -223,8 +232,77 @@ final class ManualUITests: XCTestCase {
         let done = widgetButton(springboard, .done)
         XCTAssertTrue(done.waitForExistence(timeout: 10), "Home Screen editing")
         done.tap()
-        Thread.sleep(forTimeInterval: 5)
-        shot("store-05-widgets")
+        if let city {
+            let temperature = try XCTUnwrap(env["TW_STORE_WIDGET_TEMPERATURE"])
+            let (screenshot, observed) = try waitForStoreWidgets(springboard, locale: locale, city: city, temperature: temperature)
+            addStoreObservation("store-widget-observation", ["05-widgets": observed])
+            shot("store-05-widgets", screenshot: screenshot)
+        } else {
+            Thread.sleep(forTimeInterval: 5)
+            shot("store-05-widgets")
+        }
+    }
+
+    private func addStoreObservation(_ name: String, _ observation: [String: Any]) {
+        do {
+            let data = try JSONSerialization.data(withJSONObject: observation, options: [.sortedKeys, .prettyPrinted])
+            let attachment = XCTAttachment(data: data, uniformTypeIdentifier: "public.json")
+            attachment.name = name
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        } catch {
+            XCTFail("Could not encode \(name): \(error)")
+        }
+    }
+
+    private enum StoreWidgetObservationError: Error { case missingRecognitionLanguage, missingWidgets }
+
+    /// WidgetKit paints into SpringBoard. Check the exact pixels that will become the attachment so
+    /// a delayed timeline, a gallery preview or the wrong Home Screen page cannot pass.
+    private func waitForStoreWidgets(_ springboard: XCUIApplication, locale: String, city: String, temperature: String)
+        throws -> (XCUIScreenshot, [[String: String]]) {
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.usesLanguageCorrection = false
+        let supported = try request.supportedRecognitionLanguages()
+        let language = String(locale.prefix(2))
+        guard let recognitionLanguage = supported.first(where: { $0 == locale || $0 == language || $0.hasPrefix(language + "-") }) else {
+            XCTFail("No Vision text recognition language for \(locale)")
+            throw StoreWidgetObservationError.missingRecognitionLanguage
+        }
+        request.recognitionLanguages = [recognitionLanguage]
+        let deadline = Date().addingTimeInterval(60)
+        let current = "(?<![\\p{N}.,])" + NSRegularExpression.escapedPattern(for: temperature) + "(?![\\p{N}])"
+        var lastText: [String] = []
+        while Date() < deadline {
+            if springboard.state == .runningForeground && !widgetButton(springboard, .done).exists {
+                let screenshot = XCUIScreen.main.screenshot()
+                try VNImageRequestHandler(data: screenshot.pngRepresentation).perform([request])
+                let words = (request.results ?? []).compactMap { observation -> (text: String, box: CGRect)? in
+                    guard let text = observation.topCandidates(1).first?.string else { return nil }
+                    return (text, observation.boundingBox)
+                }
+                lastText = words.map { $0.text }
+                let cities = words.filter { $0.text.trimmingCharacters(in: .whitespaces) == city }
+                let readings = words.enumerated().filter { $0.element.text.range(of: current, options: .regularExpression) != nil }
+                if cities.count == 2 {
+                    let matches = cities.map { cityWord in
+                        readings.filter { reading in
+                            let dx = abs(reading.element.box.midX - cityWord.box.midX)
+                            let dy = cityWord.box.midY - reading.element.box.midY
+                            return dx < 0.18 && dy > 0.008 && dy < 0.10
+                        }.map { $0.offset }
+                    }
+                    if matches.allSatisfy({ !$0.isEmpty }), Set(matches.joined()).count >= 2 {
+                        return (screenshot, cities.map { ["widget": "weather", "city": $0.text.trimmingCharacters(in: .whitespaces),
+                                                          "reading": temperature] })
+                    }
+                }
+            }
+            Thread.sleep(forTimeInterval: 2)
+        }
+        XCTFail("Expected both \(city) Home Screen widgets with \(temperature). Visible text: \(lastText)")
+        throw StoreWidgetObservationError.missingWidgets
     }
 
     private enum WidgetAction: Int { case edit, add, continueTip, done, widget, removeWidget, removeStack, remove }

@@ -33,8 +33,6 @@ import sys
 import tempfile
 from pathlib import Path
 
-from PIL import Image
-
 FASTLANE = Path(__file__).resolve().parent
 sys.path.insert(0, str(FASTLANE.parents[1] / "scripts/verification/store-captures"))
 from capture import LOCALES, verify_receipt
@@ -58,7 +56,7 @@ LOCALIZED_TEXT = TEXT | {
     "es-ES": ("es", "TodayWeather", ["Compara ayer y hoy", "El tiempo hora a hora", "Previsión diaria",
                                      "Calidad del aire", "Widgets de previsión y reloj", "Widgets del tiempo y del aire"],
               "La información varía según la región y la disponibilidad de los datos."),
-    "de-DE": ("de", "TodayWeather", ["Gestern und heute im Vergleich", "Wetter im Stundentakt", "Vorhersage für jeden Tag",
+    "de-DE": ("de", "HeuteWetter", ["Gestern und heute im Vergleich", "Wetter im Stundentakt", "Vorhersage für jeden Tag",
                                      "Luftqualität im Blick", "Wetter- und Uhr-Widgets", "Widgets für Wetter und Luft"],
               "Die Informationen hängen von der Region und den verfügbaren Daten ab."),
     "pt-BR": ("pt", "TodayWeather", ["Compare ontem e hoje", "O tempo hora a hora", "Previsão para cada dia",
@@ -70,7 +68,7 @@ LOCALIZED_TEXT = TEXT | {
 }
 IOS_WIDGET_HEADING = {
     "en-US": "Home Screen weather widgets", "es-ES": "Widgets del tiempo en tu pantalla",
-    "ja-JP": "ホーム画面に天気ウィジェット", "de-DE": "Wetter-Widgets auf dem Home-Bildschirm",
+    "ja-JP": "天気ウィジェット", "de-DE": "Wetter-Widgets auf dem Home-Bildschirm",
     "pt-BR": "Widgets do tempo na tela inicial", "fr-FR": "Widgets météo sur l’écran d’accueil",
     "ko-KR": "홈 화면 날씨 위젯",
 }
@@ -102,6 +100,8 @@ def android_display(path):
 
 def opaque(shot, size):
     """The rendered page as an RGB image without transparency data; a render of another size stops the run."""
+    from PIL import Image
+
     with Image.open(shot) as rendered:
         if rendered.size != size:
             raise SystemExit(f"{shot}: rendered {rendered.size}, expected {size}")
@@ -152,6 +152,8 @@ def renderer(args):
 
 
 def play(args, stage, work, files, display, render):
+    from PIL import Image
+
     template = (FASTLANE / "screenshot-frame.html").read_text()
     for locale, (lang, brand, headings, note) in (LOCALIZED_TEXT if args.localized else TEXT).items():
         out_dir = stage / "metadata/android" / locale / "images/phoneScreenshots"
@@ -160,6 +162,8 @@ def play(args, stage, work, files, display, render):
         for screen, heading in zip(PLAY_SCREENS, headings):
             raw = Path(args.android) / locale / f"store-{screen}.png"
             with Image.open(raw) as image:
+                if args.localized and image.format != "PNG":
+                    raise ValueError(f"{raw}: expected a PNG")
                 if image.size != display:
                     raise SystemExit(f"{raw}: {image.size} is not the run's display {display}")
                 rgb = image.convert("RGB")
@@ -192,6 +196,8 @@ def ios(args, stage, work, files, render):
 
 
 def ios_set(args, stage, work, files, locale, sources, text, render):
+    from PIL import Image
+
     template = (FASTLANE / "screenshot-frame-ios.html").read_text()
     lang, brand, headings, note = text
     assert len(headings) == len(IOS_SCREENS)
@@ -203,6 +209,8 @@ def ios_set(args, stage, work, files, locale, sources, text, render):
             raw = Path(source) / f"store-{screen}.png"
             out = out_dir / f"{prefix}-{screen}.png"
             with Image.open(raw) as image:
+                if args.localized and image.format != "PNG":
+                    raise ValueError(f"{raw}: expected a PNG")
                 if image.size != size:
                     raise SystemExit(f"{raw}: {image.size}, expected {size}")
                 view = image.convert("RGB")
@@ -231,8 +239,11 @@ def main():
         parser.add_argument(name, required=name != "--version")
     parser.add_argument("--crop-top", type=int, required=True)
     parser.add_argument("--crop-bottom", type=int, required=True)
-    parser.add_argument("--localized", action="store_true", help="Require all seven offline native capture receipts")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--localized", action="store_true", help="Require all seven offline native capture receipts")
+    modes.add_argument("--synthetic-fixture", action="store_true", help="Exercise the full matrix with synthetic inputs")
     args = parser.parse_args()
+    args.localized = args.localized or args.synthetic_fixture
     args.receipts = []
     if args.localized:
         if not re.fullmatch(r"[a-f0-9]{40}", args.commit) or args.capture_commit != args.commit:
@@ -243,7 +254,7 @@ def main():
                 raw = Path(source) / locale
                 if device != "android":
                     raw /= "raw"
-                args.receipts.append(verify_receipt(device, locale, raw, args.commit, seen))
+                args.receipts.append(verify_receipt(device, locale, raw, args.commit, seen, synthetic=args.synthetic_fixture))
     display, density, release = android_display(Path(args.android) / "device.txt")
     if args.localized and (display != (1080, 1920) or density != 420 or release != "16"):
         parser.error("--localized requires the Play capture profile (Android 16, 1080×1920, 420 dpi)")
@@ -299,10 +310,11 @@ def write_manifest(args, stage, files, display, density, release):
     }
     if args.localized:
         manifest.update({
+            "artifact_kind": "synthetic-fixture-composition" if args.synthetic_fixture else "native-localized-capture-package",
             "version": args.version or "Localized native capture candidate (#2613)",
             "source_state": "One integrated checkout for native app, fixture and capture tooling.",
             "selected_city": "Seoul weather example with localized place labels and comparison prose.",
-            "devices": {key: sorted({r["deviceEvidence"] for r in args.receipts if r["device"] == key})
+            "devices": {key: sorted({r.get("deviceEvidence", "synthetic") for r in args.receipts if r["device"] == key})
                         for key in ("android", "iphone69", "ipad13")},
             "locale_fallbacks": {},
             "review_limit": "Offline recorded Seoul weather with localized example prose. Review native UI and launcher "
@@ -310,6 +322,17 @@ def write_manifest(args, stage, files, display, density, release):
             "locale_captures": args.receipts,
         })
         manifest["composition"]["ios"] = manifest["composition"]["ios"].replace("the Korean heading", "a localized heading")
+        if args.synthetic_fixture:
+            manifest.update({
+                "version": "Synthetic composition fixture",
+                "source_base_commit": None,
+                "source_state": "Generated test images used to exercise framing and output geometry.",
+                "selected_city": None,
+                "advertising": None,
+                "composition": {"android": "Synthetic test images in Play frames.",
+                                "ios": "Synthetic test images in App Store frames."},
+                "review_limit": "Layout and composition verification only.",
+            })
     (stage / "screenshots").mkdir(parents=True, exist_ok=True)
     (stage / "screenshots/manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
 

@@ -193,7 +193,8 @@ for pair in $LOCALES; do
         python3 "$CAPTURE" fixture "$locale" > "$PULL/fixture.json"
         A shell run-as "$PKG" mkdir -p files
         A shell -T "run-as $PKG sh -c 'cat > files/store-fixture.json'" < "$PULL/fixture.json"
-        set -- -e weather store-fixture -e storeLocale "$locale"
+        city=$(python3 "$CAPTURE" city "$locale")
+        set -- -e weather store-fixture -e storeLocale "$locale" -e storeCity "$city"
     else
         set -- -e weather production
     fi
@@ -220,10 +221,8 @@ for n in ("01-compare", "02-hourly", "03-daily", "04-air", "05-widgets", "06-wid
         sys.exit(f"{locale}: store-{n}.json does not record an ad-free {locale.split('-')[0]} {w}x{h} capture: {r}")
 PY
     if [ "$LOCALIZED" = 1 ]; then
-        tabs=3
-        [ "$region" != KR ] || tabs=4
         evidence=$(tr -d '\r' < "$OUT/device.txt" | head -1)
-        python3 "$CAPTURE" receipt "$locale" android "$PULL" "$IMAGE / Pixel 8 / $evidence" "$tabs" "$source"
+        python3 "$CAPTURE" receipt "$locale" android "$PULL" "$source" "$IMAGE / Pixel 8 / $evidence"
     fi
     mv "$PULL" "$OUT/$locale"
     stop_emulator

@@ -30,9 +30,12 @@ its own in-app text and widget layouts.
   and builds the Debug app and instrumentation APK at the current checkout.
   The optional `ko-KR:KR` argument selects a single-language smoke.
 - Preserve the raw folders, capture JSON, device records, fixture and logs.
-  Inspect every screen in the native set for correct UI language, chart data,
-  widget content and layout. The runners check app locale and expected tabs.
-  The screenshots still need visual review, particularly the system widget pages.
+  Inspect every screen for correct UI language, chart data and layout. The runners
+  verify the visible widget city and reading before capture. The Android emulator
+  checks the launcher accessibility tree on each intended page. The iOS simulator
+  checks the exact Home Screen screenshot through Vision text recognition. Native
+  receipts record the observed tab IDs and widget evidence. Final artwork still
+  needs visual review.
 
 ```sh
 ios/tools/manual/run-manual-capture.sh --no-ads --store --locale "$LOCALE" "$RUN/iphone69/$LOCALE" "$IPHONE_UDID"
@@ -42,10 +45,12 @@ android/tools/store/capture.sh --localized "$RUN/android"
 
 With Pillow, Python Playwright and its matching headless Chromium, compose the exact integrated candidate.
 The Android crop is measured from the captured viewport on the chosen profile.
-Keep each iOS frame whole. The command accepts only 21 complete capture receipts
-bound to the candidate, with different raw image hashes, and emits 70 App Store
-PNGs plus 42 Play JPEGs and a manifest. Keep the composed package outside Git
-with the raw evidence.
+Keep each iOS frame whole. The command accepts 21 native capture receipts bound
+to the candidate, rejects synthetic receipts and duplicate raw images, and emits
+70 App Store PNGs plus 42 Play JPEGs and a manifest. Keep the composed package
+outside Git with the raw evidence. Use `capture.py synthetic-receipt` and the
+composer's `--synthetic-fixture` mode for generated images. That mode writes a
+manifest marked `synthetic-fixture-composition` and carries no device observations.
 
 ```sh
 python3 client/fastlane/compose_store_screenshots.py --localized \
@@ -59,7 +64,7 @@ GitHub Actions smoke artifacts include their exact
 workflow SHA and attempt in the artifact name. A Korean smoke checks the capture
 route while native localization is in development.
 
-Run the fixture and receipt checks with
+The normal Repository artifacts PR job runs the device-free checks with
 `python3 -m unittest discover -s scripts/verification/store-captures`.
 
 ## Hosted production

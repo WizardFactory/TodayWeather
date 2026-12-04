@@ -148,6 +148,7 @@ TCC="$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data/Library/TCC/TCC.db
 DERIVED="$IOS/build/DerivedData"
 STORE_LABELS=
 STORE_CITY=
+STORE_TEMPERATURE=
 if [ "$LOCALIZED" = 1 ]; then
   DERIVED="$OUT/DerivedData"
   python3 "$CAPTURE" serve "$LOCALE" "$OUT/fixture-requests.jsonl" "$OUT/fixture-port" &
@@ -161,6 +162,7 @@ if [ "$LOCALIZED" = 1 ]; then
   FIXTURE_URL=http://127.0.0.1:$(cat "$OUT/fixture-port")
   STORE_LABELS=$(python3 "$CAPTURE" labels "$LOCALE")
   STORE_CITY=$(python3 "$CAPTURE" city "$LOCALE")
+  STORE_TEMPERATURE=$(python3 "$CAPTURE" temperature "$LOCALE")
   set -- "TW_SERVER_URL=$FIXTURE_URL" TW_PLACES_API_KEY_IOS=
 else
   set --
@@ -225,11 +227,12 @@ if [ "$LOCALIZED" = 1 ]; then
   # The capture already owns the booted device. Test on it directly so that
   # XCTest sees its language, grants and Home Screen instead of a clone.
   set -- -parallel-testing-enabled NO
+  xcrun simctl launch "$UDID" "$BUNDLE" -AppleLanguages "($LOCALE)" -AppleLocale "${LOCALE%-*}_${LOCALE#*-}"
   echo "Running $LOCALE store UI tests on $DEVICE ($UDID)"
 fi
 rm -rf "$OUT/manual.xcresult"
 TEST_RUNNER_TW_STORE_LOCALE="$LOCALE" TEST_RUNNER_TW_STORE_LABELS="$STORE_LABELS" TEST_RUNNER_TW_STORE_CITY="$STORE_CITY" \
-  TEST_RUNNER_TW_MANUAL_UI=1 TEST_RUNNER_TW_MANUAL_ADS=$ADS TEST_RUNNER_TW_STORE_UI=$STORE xcodebuild -project "$IOS/TodayWeather.xcodeproj" -scheme TodayWeatherUITests \
+  TEST_RUNNER_TW_STORE_WIDGET_TEMPERATURE="$STORE_TEMPERATURE" TEST_RUNNER_TW_MANUAL_UI=1 TEST_RUNNER_TW_MANUAL_ADS=$ADS TEST_RUNNER_TW_STORE_UI=$STORE xcodebuild -project "$IOS/TodayWeather.xcodeproj" -scheme TodayWeatherUITests \
   -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath "$DERIVED" -resultBundlePath "$OUT/manual.xcresult" \
   "$@" test-without-building -only-testing:"TodayWeatherUITests/ManualUITests/$TEST" > "$OUT/xcodebuild.raw.log" 2>&1 || STATUS=$?
 redact < "$OUT/xcodebuild.raw.log" > "$OUT/xcodebuild.log"
@@ -251,7 +254,7 @@ python3 - "$OUT/raw" "$IOS/TodayWeatherUITests/ManualUITests.swift" "$STORE" <<'
 import json, os, re, sys
 d, test_source, store = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
 # The manual's shots are NN-name, the store's store-NN-name (testCaptureTheStoreScreens).
-pattern = r'shot\("(store-\d\d-[^"]+)"\)' if store else r'shot\("(\d\d-[^"]+)"\)'
+pattern = r'shot\("(store-\d\d-[^"]+)"(?:,|\))' if store else r'shot\("(\d\d-[^"]+)"\)'
 ours = (lambda n: n.startswith("store-")) if store else (lambda n: n[:2].isdigit())
 try:
     manifest = json.load(open(os.path.join(d, "manifest.json")))
@@ -265,8 +268,13 @@ for test in manifest:
             target = name.split("_")[0] + ".png"
             os.replace(os.path.join(d, file), os.path.join(d, target))
             keep.add(target)
+        elif store and file:
+            for proof in ("store-shell-observation", "store-widget-observation"):
+                if name.startswith(proof):
+                    os.replace(os.path.join(d, file), os.path.join(d, proof + ".json"))
+                    break
 for f in os.listdir(d):
-    if f not in keep:
+    if f not in keep and f not in ("store-shell-observation.json", "store-widget-observation.json"):
         os.remove(os.path.join(d, f))
 expected = {name + ".png" for name in re.findall(pattern, open(test_source).read())}
 if not expected or keep != expected:
@@ -287,8 +295,6 @@ if ! grep -q "Test Case .*$TEST.* passed" "$OUT/xcodebuild.log"; then
 fi
 if [ "$LOCALIZED" = 1 ] && [ "$STATUS" = 0 ]; then
   python3 "$CAPTURE" check-requests "$LOCALE" "$OUT/fixture-requests.jsonl"
-  TABS=3
-  [ "$LOCALE" != ko-KR ] || TABS=4
-  python3 "$CAPTURE" receipt "$LOCALE" "$DEVICE" "$OUT/raw" "$TYPE / $RUNTIME / $(xcodebuild -version | tr '\n' ' ')" "$TABS" "$SOURCE"
+  python3 "$CAPTURE" receipt "$LOCALE" "$DEVICE" "$OUT/raw" "$SOURCE" "$TYPE / $RUNTIME / $(xcodebuild -version | tr '\n' ' ')"
 fi
 exit "$STATUS"

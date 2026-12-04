@@ -47,10 +47,6 @@ def expected(device):
     return APP_SCREENS + widgets
 
 
-def sha(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
 def fixture(locale):
     _, city, summary, air = LOCALES[locale]
     terms = dict(zip(SAMPLE_TERMS, SAMPLE_PROSE[locale], strict=True))
@@ -112,41 +108,96 @@ def serve(locale, receipt, ready):
         server.serve_forever()
 
 
-def write_receipt(device, locale, raw, evidence, tabs, source):
+SHELL_OBSERVATION = "store-shell-observation.json"
+WIDGET_OBSERVATION = "store-widget-observation.json"
+
+
+def temperature(locale):
+    # WidgetKit presents the integer observation (WidgetWeatherProjection.degrees).
+    value = fixture(locale)["current"]["t1h"]
+    return f"{int(value + (0.5 if value >= 0 else -0.5))}°"
+
+
+def observations(device, locale, raw):
+    shell = json.loads((raw / SHELL_OBSERVATION).read_text())
+    pages = json.loads((raw / WIDGET_OBSERVATION).read_text())
+    city = LOCALES[locale][1]
+    expected_tabs = {"search", "forecast", "dailyforecast"}
+    if locale.endswith("-KR"):
+        expected_tabs.add("air")
+    tabs = shell["tabs"]
+    if len(tabs) != len(expected_tabs) or set(tabs) != expected_tabs or shell.get("city") != city:
+        raise ValueError(f"{raw}: wrong observed tabs or city")
+    expected_widgets = ({"05-widgets": ["clock", "forecast"], "06-widgets": ["air", "current"]}
+                        if device == "android" else {"05-widgets": ["weather", "weather"]})
+    if set(pages) != set(expected_widgets):
+        raise ValueError(f"{raw}: wrong observed widget pages")
+    for page, kinds in expected_widgets.items():
+        widgets = pages[page]
+        if sorted(item["widget"] for item in widgets) != kinds:
+            raise ValueError(f"{raw}: wrong observed widgets on {page}")
+        for item in widgets:
+            reading = item["reading"]
+            valid_weather = (
+                re.search(r"\d", reading) and ("°" in reading or item["widget"] == "air")
+                if device == "android" else reading == temperature(locale)
+            )
+            if item.get("city") != city or not valid_weather:
+                raise ValueError(f"{raw}: wrong city or missing weather on {page}")
+    return {"tabs": tabs, "widgetPages": pages}
+
+
+def image_hashes(device, raw):
     size = dimensions(device)
     images = {}
     for screen in expected(device):
         path = raw / f"store-{screen}.png"
-        with path.open("rb") as image:
-            header = image.read(24)
-        if len(header) != 24 or header[:8] != b"\x89PNG\r\n\x1a\n" or struct.unpack(">II", header[16:]) != size:
-            raise ValueError(f"{path}: expected {size[0]}×{size[1]} native PNG")
-        images[path.name] = sha(path)
-    (raw / "capture.json").write_text(json.dumps({
-        "schema": 1, "source": source, "device": device, "deviceEvidence": evidence,
-        "locale": locale, "region": locale.split("-")[1], "tabs": tabs,
-        "mode": "native-offline-fixture", "size": list(size),
-        "fixtureSha256": hashlib.sha256(fixture_bytes(locale)).hexdigest(), "images": images,
-    }, ensure_ascii=False, indent=2) + "\n")
+        image = path.read_bytes()
+        if (len(image) < 57 or image[:16] != b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR"
+                or struct.unpack(">II", image[16:24]) != size
+                or not image.endswith(b"\x00\x00\x00\x00IEND\xaeB\x60\x82")):
+            raise ValueError(f"{path}: expected complete {size[0]}×{size[1]} PNG")
+        images[path.name] = hashlib.sha256(image).hexdigest()
+    return images
 
 
-def verify_receipt(device, locale, raw, source, seen):
+def write_receipt(device, locale, raw, source, *, evidence=None):
+    if evidence is None:
+        record = {"mode": "synthetic-fixture"}
+    else:
+        observed = observations(device, locale, raw)
+        record = {
+            "mode": "native-offline-fixture", "deviceEvidence": evidence,
+            "tabs": len(observed["tabs"]), "observed": observed,
+            "fixtureSha256": hashlib.sha256(fixture_bytes(locale)).hexdigest(),
+        }
+    record.update({
+        "schema": 2, "source": source, "device": device, "locale": locale,
+        "region": locale.split("-")[1], "size": list(dimensions(device)), "images": image_hashes(device, raw),
+    })
+    (raw / "capture.json").write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n")
+
+
+def verify_receipt(device, locale, raw, source, seen, *, synthetic=False):
     receipt = json.loads((raw / "capture.json").read_text())
     required = {
-        "schema": 1, "source": source, "device": device, "locale": locale, "region": locale.split("-")[1],
-        "tabs": 4 if locale == "ko-KR" else 3, "mode": "native-offline-fixture", "size": list(dimensions(device)),
-        "fixtureSha256": hashlib.sha256(fixture_bytes(locale)).hexdigest(),
+        "schema": 2, "source": source, "device": device, "locale": locale,
+        "region": locale.split("-")[1], "size": list(dimensions(device)),
+        "mode": "synthetic-fixture" if synthetic else "native-offline-fixture",
     }
     for key, value in required.items():
         if receipt.get(key) != value:
             raise ValueError(f"{raw}/capture.json: {key} must be {value!r}")
-    images = receipt.get("images", {})
-    if not receipt.get("deviceEvidence") or set(images) != {f"store-{n}.png" for n in expected(device)}:
-        raise ValueError(f"{raw}: incomplete capture evidence")
-    for name, digest in images.items():
-        if sha(raw / name) != digest or digest in seen:
-            raise ValueError(f"{raw / name}: changed or repeated native image")
-        seen.add(digest)
+    if not synthetic:
+        observed = observations(device, locale, raw)
+        if receipt.get("observed") != observed or receipt.get("tabs") != len(observed["tabs"]):
+            raise ValueError(f"{raw}: receipt differs from observed tabs or widgets")
+        if not receipt.get("deviceEvidence") or receipt.get("fixtureSha256") != hashlib.sha256(fixture_bytes(locale)).hexdigest():
+            raise ValueError(f"{raw}: missing device evidence or different weather fixture")
+    images = image_hashes(device, raw)
+    if receipt.get("images") != images or set(images.values()) & seen or len(set(images.values())) != len(images):
+        raise ValueError(f"{raw}: changed or repeated image")
+    seen.update(images.values())
     return receipt
 
 
@@ -178,7 +229,7 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("locales")
     commands.add_parser("source")
-    for command in ("fixture", "serve", "receipt", "labels", "city", "check-requests"):
+    for command in ("fixture", "serve", "receipt", "synthetic-receipt", "labels", "city", "temperature", "check-requests"):
         sub = commands.add_parser(command)
         sub.add_argument("locale", choices=LOCALES)
         if command == "check-requests":
@@ -186,12 +237,12 @@ def main():
         elif command == "serve":
             sub.add_argument("requests", type=Path)
             sub.add_argument("ready", type=Path)
-        elif command == "receipt":
+        elif command in ("receipt", "synthetic-receipt"):
             sub.add_argument("device", choices=SIZES)
             sub.add_argument("raw", type=Path)
-            sub.add_argument("evidence")
-            sub.add_argument("tabs", type=int)
             sub.add_argument("source")
+            if command == "receipt":
+                sub.add_argument("evidence")
     args = parser.parse_args()
     if args.command == "locales":
         print(" ".join(LOCALES))
@@ -205,12 +256,14 @@ def main():
         print(json.dumps(labels(args.locale), ensure_ascii=False))
     elif args.command == "city":
         print(LOCALES[args.locale][1])
+    elif args.command == "temperature":
+        print(temperature(args.locale))
     elif args.command == "check-requests":
         check_requests(args.locale, args.requests)
     elif args.command == "serve":
         serve(args.locale, args.requests, args.ready)
     else:
-        write_receipt(args.device, args.locale, args.raw, args.evidence, args.tabs, args.source)
+        write_receipt(args.device, args.locale, args.raw, args.source, evidence=getattr(args, "evidence", None))
 
 
 if __name__ == "__main__":

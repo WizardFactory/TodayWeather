@@ -1,17 +1,26 @@
 package net.wizardfactory.todayweather
 
+import android.graphics.Rect
+import android.os.SystemClock
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import net.wizardfactory.todayweather.core.data.WeatherRepository
+import net.wizardfactory.todayweather.core.domain.YesterdayText
 import net.wizardfactory.todayweather.core.domain.shell.Tab
 import net.wizardfactory.todayweather.core.storage.Location
 import net.wizardfactory.todayweather.core.storage.Place
 import net.wizardfactory.todayweather.core.storage.UnitSettings
 import net.wizardfactory.todayweather.ui.chart.EXPANDER_TAG
 import net.wizardfactory.todayweather.ui.shell.ShellTags
+import net.wizardfactory.todayweather.widget.WidgetReadings
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -19,6 +28,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
+import java.io.File
 
 /**
  * The Play Store screens (#3122) from the actual app and live read-only data, with Seoul saved: hourly weather with
@@ -33,9 +43,10 @@ class StoreCaptureTest {
     private val locale get() = TestRunner.args.getString("storeLocale")
     private val fixture get() = TestRunner.args.getString("weather") == "store-fixture"
     private val region get() = TestRunner.args.getString("region") ?: "KR"
-    private val seoul = Place(false, false, "서울", "대한민국 서울특별시 중구", "KR", Location(37.56, 126.98))
+    private val city get() = if (fixture) checkNotNull(TestRunner.args.getString("storeCity")) else "서울"
     @get:Rule val chain: RuleChain = RuleChain.outerRule(StateRule {
-        it.copy(places = listOf(Place.currentPositionPlaceholder(), seoul), placeIndex = 1,
+        val place = Place(false, false, city, if (fixture) city else "대한민국 서울특별시 중구", "KR", Location(37.56, 126.98))
+        it.copy(places = listOf(Place.currentPositionPlaceholder(), place), placeIndex = 1,
             units = UnitSettings.defaults(region))
     }).around(rule)
     private val walk get() = ManualWalk(rule)
@@ -46,6 +57,11 @@ class StoreCaptureTest {
         rule.waitUntil(30_000) { walk.app.appState.current() != null }
         walk.tab(Tab.DAILY); walk.tab(Tab.HOURLY); walk.tap(ShellTags.tab(Tab.HOURLY)); walk.weather()
         if (fixture) assertLocalizedTabs()
+    }
+
+    private fun saveObservation(file: String, data: JSONObject) {
+        val dir = File(rule.activity.getExternalFilesDir(null), "manual").apply { mkdirs() }
+        File(dir, file).writeText(data.toString(2))
     }
 
     private fun assertLocalizedTabs() {
@@ -64,6 +80,12 @@ class StoreCaptureTest {
         }
         val air = rule.onNodeWithTag(ShellTags.tab(Tab.AIR))
         if (region == "KR") air.assertExists() else air.assertDoesNotExist()
+        val visible = Tab.entries.filter { rule.onNodeWithTag(ShellTags.tab(it)).isDisplayed() }
+        val state = checkNotNull(walk.app.appState.current())
+        val savedCity = state.places[state.placeIndex].name
+        assertEquals(city, savedCity)
+        saveObservation("store-shell-observation.json",
+            JSONObject().put("tabs", JSONArray(visible.map { it.state })).put("city", savedCity))
     }
 
     /**
@@ -103,10 +125,71 @@ class StoreCaptureTest {
             ).use { it.readBytes() }
             Thread.sleep(3000)
         }
+        val pages = JSONObject()
         nextPage()
+        if (fixture) pages.put("05-widgets", waitForWidgetPage(widePage = true))
         walk.capture("store-05-widgets", system = true)
         nextPage()
+        if (fixture) pages.put("06-widgets", waitForWidgetPage(widePage = false))
         walk.capture("store-06-widgets", system = true)
+        if (fixture) saveObservation("store-widget-observation.json", pages)
+    }
+
+    private data class VisibleNode(val text: String, val bounds: Rect, val clock: Boolean)
+
+    private fun visibleLauncherNodes(): List<VisibleNode> {
+        val root = walk.automation.rootInActiveWindow ?: return emptyList()
+        if (root.packageName?.toString()?.contains("launcher") != true) return emptyList()
+        val screen = Rect().also(root::getBoundsInScreen)
+        return buildList {
+            fun visit(node: AccessibilityNodeInfo) {
+                val bounds = Rect().also(node::getBoundsInScreen)
+                if (node.isVisibleToUser && Rect.intersects(bounds, screen)) {
+                    val text = node.text?.toString()?.trim().orEmpty()
+                    val clock = node.className?.toString() == "android.widget.TextClock" ||
+                        node.viewIdResourceName?.endsWith(":id/widget_clock_time") == true
+                    if (text.isNotEmpty() || clock) add(VisibleNode(text, bounds, clock))
+                }
+                for (i in 0 until node.childCount) node.getChild(i)?.let(::visit)
+            }
+            visit(root)
+        }
+    }
+
+    private fun waitForWidgetPage(widePage: Boolean): JSONArray {
+        walk.automation.serviceInfo = walk.automation.serviceInfo.apply {
+            flags = flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
+        }
+        val state = checkNotNull(walk.app.appState.current())
+        val place = state.places[state.placeIndex]
+        val entry = walk.app.weather.weather.value.getValue(WeatherRepository.key(place))
+        val readings = WidgetReadings(entry.weather, entry.temperatureUnit, YesterdayText("", ""))
+        val deadline = SystemClock.elapsedRealtime() + 45_000
+        var texts = emptyList<String>()
+        while (SystemClock.elapsedRealtime() < deadline) {
+            val nodes = visibleLauncherNodes()
+            texts = nodes.map { it.text }
+            val axis: (Rect) -> Int = if (widePage) { b -> b.top } else { b -> b.left }
+            val cityNodes = nodes.filter { it.text == city }.distinctBy { it.bounds }.sortedBy { axis(it.bounds) }
+            if (cityNodes.size == 2 && axis(cityNodes[1].bounds) - axis(cityNodes[0].bounds) > 100) {
+                val boundary = axis(cityNodes[1].bounds) - 12
+                val (first, second) = nodes.partition { axis(it.bounds) < boundary }
+                val firstReading = first.firstOrNull { it.text == readings.degrees }
+                val secondReading = if (widePage) second.firstOrNull { it.text == readings.degrees }
+                    else second.firstOrNull { it.text == readings.airIndex }
+                val expectedPage = if (widePage) second.any { it.clock } && first.none { it.clock }
+                    else second.any { it.text == "PM2.5" } && second.any { it.text == "PM10" } && first.none { it.clock }
+                if (firstReading != null && secondReading != null && readings.degrees.isNotEmpty() && expectedPage) {
+                    fun observed(role: String, name: VisibleNode, reading: VisibleNode) =
+                        JSONObject().put("widget", role).put("city", name.text).put("reading", reading.text)
+                    return JSONArray()
+                        .put(observed(if (widePage) "forecast" else "current", cityNodes[0], firstReading))
+                        .put(observed(if (widePage) "clock" else "air", cityNodes[1], secondReading))
+                }
+            }
+            Thread.sleep(500)
+        }
+        error("Expected both $city widgets with weather on the ${if (widePage) "forecast/clock" else "current/air"} page; visible: $texts")
     }
 
     @Test fun store() {
