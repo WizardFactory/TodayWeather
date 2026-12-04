@@ -114,10 +114,11 @@ class WeatherRepository(
     private val entries = MutableStateFlow<Map<String, WeatherEntry>>(emptyMap())
     private val running = MutableStateFlow<Set<String>>(emptySet())
     private data class RequestSettings(val units: UnitSettings, val language: String)
+    private data class RequestAttempt(val id: Long, val settings: RequestSettings)
     private data class LoadStamp(val time: Long, val settings: RequestSettings)
 
     private val loadStamps = HashMap<String, LoadStamp>()
-    private val latestRequest = HashMap<String, Long>()
+    private val latestRequest = HashMap<String, RequestAttempt>()
     private val locationStartGeneration = HashMap<String, Long>()
     private val inFlightLocations = HashMap<String, String>()
     private var requests = 0L
@@ -129,14 +130,24 @@ class WeatherRepository(
     /** Keys of the places with a request in flight (the title's spinner). */
     val loading: StateFlow<Set<String>> = running.asStateFlow()
 
-    /** The ten-minute gate applies to the place's most recent load in the same language and units. */
+    /**
+     * The ten-minute gate applies to the place's most recent load in the same language and units.
+     * Returning to a fresh cached result also retires a request for the previous settings.
+     */
     fun canLoad(place: Place, units: UnitSettings, languages: List<String>): Boolean =
         canLoad(place, RequestSettings(units, WeatherRequests.acceptLanguage(languages)))
 
     private fun canLoad(place: Place, settings: RequestSettings): Boolean {
         if (place.disable) return false
         val key = key(place)
-        val loaded = synchronized(this) { loadStamps[key] } ?: return true
+        val loaded = synchronized(this) {
+            val attempt = latestRequest[key]
+            if (attempt != null && attempt.settings != settings) {
+                latestRequest.remove(key)
+                stopLoading(key)
+            }
+            loadStamps[key]
+        } ?: return true
         val now = clock()
         if (loaded.settings != settings || now - loaded.time > GATE_MS) return true
         if (entries.value[key]?.summaryRequest == null) return false
@@ -220,7 +231,7 @@ class WeatherRepository(
             inFlightLocations[key] = location
             running.update { it + key }
             (++requests).also {
-                latestRequest[key] = it
+                latestRequest[key] = RequestAttempt(it, settings)
                 locationStartGeneration[location] = it
             }
         }
@@ -233,10 +244,7 @@ class WeatherRepository(
             }
         } finally {
             synchronized(this) {
-                if (latestRequest[key] == request) {
-                    inFlightLocations.remove(key)
-                    running.update { it - key }
-                }
+                if (latestRequest[key]?.id == request) stopLoading(key)
             }
         }
         // `$http` parses the body as `JSON.parse` does (the server answers with a JSON content type) and rejects it when it
@@ -284,12 +292,14 @@ class WeatherRepository(
             )
             val newKey = key(updated)
             synchronized(this) {
+                // Check and publish together, including when a cache hit retires this request during conversion.
+                if (latestRequest[key]?.id != request) return@withLock LoadResult.Superseded
                 val stamp = LoadStamp(entry.loadedAt, settings)
                 loadStamps[key] = stamp
                 // A place that gets its coordinates from the response is found under its new key from now on.
                 if (newKey != key) loadStamps[newKey] = stamp
+                entries.update { it + (key to entry) + (newKey to entry) }
             }
-            entries.update { it + (key to entry) + (newKey to entry) }
             writeCache(key, entry)
             if (newKey != key) writeCache(newKey, entry)
             LoadResult.Loaded(key, entry, updated)
@@ -392,7 +402,13 @@ class WeatherRepository(
     private fun SimpleDateFormat.forecastTime(time: String?) =
         time?.let { runCatching { parse(it)?.time }.getOrNull() }
 
-    private fun latest(key: String, request: Long) = synchronized(this) { latestRequest[key] == request }
+    private fun latest(key: String, request: Long) = synchronized(this) { latestRequest[key]?.id == request }
+
+    /** Used under this repository's monitor by the current request or the cache gate that retires it. */
+    private fun stopLoading(key: String) {
+        inFlightLocations.remove(key)
+        running.update { it - key }
+    }
 
     private fun fetched(outcome: String, started: Long) = telemetry.track("weather_fetch", mapOf("outcome" to outcome, "duration_ms" to clock() - started))
 

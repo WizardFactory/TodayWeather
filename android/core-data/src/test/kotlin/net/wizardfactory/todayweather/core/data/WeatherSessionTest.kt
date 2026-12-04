@@ -1,6 +1,7 @@
 package net.wizardfactory.todayweather.core.data
 
 import java.io.File
+import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -167,6 +168,61 @@ class WeatherSessionTest {
         reopened.next()
         runCurrent()
         assertEquals(4, observed.size, "the same locale and units still respect the gate")
+    }
+
+    @Test
+    fun restoringTheEnglishCacheThroughTheSessionDiscardsALateFrenchResponse() = runTest {
+        val place = current.copy(currentPosition = false)
+        val state = Memory(AppState(places = listOf(london, place), placeIndex = 1, units = UnitSettings.defaults("US"),
+            explicitUnitKeys = emptySet()))
+        var locale = "en-US"
+        val french = CompletableDeferred<String>()
+        val requested = mutableListOf<String>()
+        val englishBody = File(corpus, "inputs/kma-seoul-f.json").readText()
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val cache = Files.createTempDirectory("weather-locale-restore").toFile()
+        try {
+            val repository = WeatherRepository("https://server.test.invalid", cache, { _, headers ->
+                val tag = headers.getValue("Accept-Language")
+                requested += tag
+                if (tag == "fr-CA") french.await() else englishBody
+            }, { testScheduler.currentTime }, dispatcher, dispatcher)
+            val session = WeatherSession(repository, backgroundScope, state, { listOf(locale) }, { null })
+            session.reload(WeatherSession.Sender.INIT)
+            runCurrent()
+            assertEquals("F", repository.cached(place)?.temperatureUnit)
+            session.previous()
+            runCurrent()
+
+            locale = "fr-CA"
+            state.change { it.withDeviceUnitDefaults("CA") }
+            session.next()
+            runCurrent()
+            assertEquals(listOf("en-US", "en-US", "fr-CA"), requested)
+            assertTrue(WeatherRepository.key(place) in repository.loading.value)
+            val original = cache.listFiles()!!.associate { it.name to it.readText() }
+
+            locale = "en-US"
+            state.change { it.withDeviceUnitDefaults("US") }
+            session.openFromSearch(1)
+            runCurrent()
+            assertEquals(listOf("en-US", "en-US", "fr-CA"), requested, "restoring a fresh cache sends no request")
+            french.complete(seoulBody)
+            runCurrent()
+
+            assertEquals("F", repository.cached(place)?.temperatureUnit)
+            assertEquals(original, cache.listFiles()!!.associate { it.name to it.readText() })
+            val reopened = WeatherRepository("https://server.test.invalid", cache, clock = { testScheduler.currentTime },
+                io = dispatcher, compute = dispatcher)
+            assertEquals("F", reopened.cached(place)?.temperatureUnit)
+            assertFalse(WeatherRepository.key(place) in repository.loading.value)
+            assertFalse(session.retry.value)
+            session.reload(WeatherSession.Sender.RESUME)
+            runCurrent()
+            assertEquals(listOf("en-US", "en-US", "fr-CA"), requested, "the age gate still holds for the restored context")
+        } finally {
+            cache.deleteRecursively()
+        }
     }
 
     @Test

@@ -69,11 +69,15 @@ class NationLoadsTest {
 
     @Test
     fun warningTimesAreInTheAppsLanguage() = runTest {
-        for ((language, heading) in listOf("ko-KR" to "기상특보 2026. 11. 8. 오전 12:00:00", "en-KR" to "기상특보 11/8/2026 12:00:00 AM")) {
+        for ((language, heading) in listOf(
+            "ko-KR" to "기상특보 2026\\. 11\\. 8\\. 오전 12:00:00",
+            "en-KR" to "기상특보 11/8/2026,? 12:00:00 AM",
+        )) {
             val loads = loads(language = language)
             loads.open(NationRoutes.WARNINGS)
             advanceUntilIdle()
-            assertEquals(heading, (loads.pages.value[NationRoutes.WARNINGS] as NationPageState.Warnings).cards.first().heading)
+            val actual = (loads.pages.value[NationRoutes.WARNINGS] as NationPageState.Warnings).cards.first().heading
+            assertTrue(actual, Regex(heading).matches(actual.replace('\u202F', ' ').replace('\u00A0', ' ')))
         }
     }
 

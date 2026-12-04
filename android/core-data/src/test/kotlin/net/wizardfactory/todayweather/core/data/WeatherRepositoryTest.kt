@@ -500,6 +500,38 @@ class WeatherRepositoryTest {
     }
 
     @Test
+    fun cacheHitsSupersedeOtherLocaleErrorsAndCancellationKeepsTheCachedStamp() = runTest {
+        val french = CompletableDeferred<String>()
+        val japanese = CompletableDeferred<String>()
+        val requested = mutableListOf<String>()
+        val repository = repository({ _, headers ->
+            headers.getValue("Accept-Language").let { tag ->
+                requested += tag
+                when (tag) {
+                    "fr-CA" -> french.await()
+                    "ja-JP" -> japanese.await()
+                    else -> seoulBody
+                }
+            }
+        })
+        val english = listOf("en-US")
+        assertIs<LoadResult.Loaded>(repository.load(seoul, units, english, force = false))
+        val failed = async { repository.load(seoul, units, listOf("fr-CA"), force = false) }
+        runCurrent()
+        assertIs<LoadResult.Skipped>(repository.load(seoul, units, english, force = false))
+        french.completeExceptionally(HttpStatusException(500))
+        assertIs<LoadResult.Superseded>(failed.await())
+        val cancelled = async { repository.load(seoul, units, listOf("ja-JP"), force = false) }
+        runCurrent()
+        cancelled.cancel()
+        cancelled.join()
+        assertIs<LoadResult.Skipped>(repository.load(seoul, units, english, force = false))
+        assertEquals(listOf("en-US", "fr-CA", "ja-JP"), requested)
+        assertTrue(repository.loading.value.isEmpty())
+        assertIs<LoadResult.Loaded>(repository.load(seoul, units, english, force = true))
+    }
+
+    @Test
     fun diskCacheKeepsTheResponseUnitAndReadsEntriesFromBeforeWidgets() = runTest {
         val cache = Files.createTempDirectory("weather-unit").toFile()
         try {
