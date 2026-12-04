@@ -8,6 +8,7 @@ import net.wizardfactory.todayweather.core.domain.AirQuality
 import net.wizardfactory.todayweather.core.domain.ForecastText
 import net.wizardfactory.todayweather.core.domain.WeatherConverter
 import net.wizardfactory.todayweather.core.domain.YesterdayText
+import net.wizardfactory.todayweather.core.domain.chart.ChartFormats
 
 internal data class ForecastCell(val label: String, val value: String, val icon: String, val offset: Int? = null, val sky: String? = null)
 
@@ -22,7 +23,7 @@ private fun JsonObject?.temperature(name: String): String? = text(name)?.takeIf 
 private fun JsonObject.icon() = text("skyIcon")?.let { if (it == "moon") "☾" else ForecastText.weatherEmoji(it) }.orEmpty()
 
 /** The same converted, unit-adjusted WeatherEntry as the app. No independent weather API or timezone conversion. */
-internal class WidgetReadings(weather: JsonObject, unit: String?, labels: YesterdayText) {
+internal class WidgetReadings(weather: JsonObject, unit: String?, labels: YesterdayText, private val formats: ChartFormats? = null) {
     private val observation = weather["currentWeather"] as? JsonObject
     private val yesterday = observation?.get("yesterday") as? JsonObject
     private val temp = observation.temperature("t1h")
@@ -43,14 +44,14 @@ internal class WidgetReadings(weather: JsonObject, unit: String?, labels: Yester
     val airGrade = listOfNotNull(airName, airIndex?.let { "AQI $it" }).joinToString(" · ")
     val airSummary = observation.text("summaryAir") ?: air.text("aqiActionGuide")
     fun pollutant(code: String) = air.text("${code}Value")?.takeIf { (it.toDoubleOrNull() ?: -1.0) >= 0 }
-        ?.let { "$it ${AirQuality.codeUnit(code)}" }
+        ?.let { "${formats?.decimal(it) ?: it} ${AirQuality.codeUnit(code)}" }
 
     private val dailyRows = ((weather["dayChart"] as? JsonArray)?.firstOrNull() as? JsonObject)?.get("values") as? JsonArray
     val days = dailyRows.orEmpty().filterIsInstance<JsonObject>().mapNotNull { row ->
         val offset = row.text("fromToday")?.toIntOrNull() ?: return@mapNotNull null
         if (offset < -1) return@mapNotNull null
         val date = row.text("date").orEmpty()
-        val label = if (date.length == 8) date.substring(4,6) + "/" + date.takeLast(2) else date
+        val label = formats?.monthDay(date) ?: if (date.length == 8) date.substring(4, 6) + "/" + date.takeLast(2) else date
         ForecastCell(label, range(row), row.icon(), offset, row.text("skyIcon"))
     }
 
@@ -71,6 +72,7 @@ internal class WidgetReadings(weather: JsonObject, unit: String?, labels: Yester
     }
     val hours = futureRows.take(5).mapNotNull { row ->
         val hour = row.text("time")?.toIntOrNull() ?: return@mapNotNull null
-        ForecastCell((hour % 24).toString().padStart(2,'0') + ":00", row.temperature("t3h")?.let { "$it°" } ?: "–", row.icon(), sky = row.text("skyIcon"))
+        val label = formats?.hour(hour) ?: ((hour % 24).toString().padStart(2, '0') + ":00")
+        ForecastCell(label, row.temperature("t3h")?.let { "$it°" } ?: "–", row.icon(), sky = row.text("skyIcon"))
     }
 }

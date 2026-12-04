@@ -3,11 +3,11 @@ package net.wizardfactory.todayweather
 import android.content.Context
 import com.google.firebase.FirebaseApp
 import com.google.firebase.messaging.FirebaseMessaging
-import java.util.Locale
 import java.util.TimeZone
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeoutOrNull
+import net.wizardfactory.todayweather.core.data.WeatherRequests
 import net.wizardfactory.todayweather.core.storage.AppState
 import net.wizardfactory.todayweather.core.storage.DeviceIdentity
 import net.wizardfactory.todayweather.core.storage.PushRegistration
@@ -35,7 +35,7 @@ fun pushContext(context: Context, serverUrl: String, state: AppState, now: Long 
     if (serverUrl.isBlank()) return null
     return PushRegistration.Context(
         deviceId = DeviceIdentity.deviceId(context) ?: return null,
-        language = Locale.getDefault().toLanguageTag(),
+        language = WeatherRequests.acceptLanguage(AppLocale.systemTags()),
         appVersion = BuildConfig.VERSION_NAME,
         units = state.units,
         nowMillis = now,

@@ -28,8 +28,8 @@ class GeocodeClientTest {
         assertEquals(JsonPrimitive("회현동"), found["name"])
         client.byAddress("대한민국 서울특별시 중구 회현동", listOf("ko-KR"))
         // JavaScript prints 37.5 and 127; the address is not encoded.
-        assertEquals(listOf<Pair<String, String?>>("https://server.test.invalid/geocode/v000903/coord/37.5,127" to "ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7",
-            "https://server.test.invalid/geocode/v000903/addr/대한민국 서울특별시 중구 회현동" to "ko-KR,ko;q=0.9"), requests)
+        assertEquals(listOf<Pair<String, String?>>("https://server.test.invalid/geocode/v000903/coord/37.5,127" to "ko-KR",
+            "https://server.test.invalid/geocode/v000903/addr/대한민국 서울특별시 중구 회현동" to "ko-KR"), requests)
     }
 
     @Test

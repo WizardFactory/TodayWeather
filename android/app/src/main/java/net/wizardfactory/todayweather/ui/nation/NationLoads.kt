@@ -14,6 +14,7 @@ import kotlinx.coroutines.withContext
 import net.wizardfactory.todayweather.core.data.NationSource
 import net.wizardfactory.todayweather.core.data.PageLoad
 import net.wizardfactory.todayweather.core.domain.Warnings
+import net.wizardfactory.todayweather.DeviceWeatherFormats
 import net.wizardfactory.todayweather.core.domain.nation.WarningCard
 import net.wizardfactory.todayweather.core.domain.nation.WarningCards
 import net.wizardfactory.todayweather.core.model.NationResponse
@@ -70,10 +71,14 @@ class NationLoads(
             val state = when (route) {
                 NationRoutes.WARNINGS -> when (val load = source.special(languages())) {
                     is PageLoad.Loaded -> {
-                        val language = languages().firstOrNull() ?: "en-US"
+                        val tags = languages()
+                        val language = tags.firstOrNull() ?: "en"
                         val zone = timeZone()
                         val cards = withContext(compute) {
-                            WarningCards.cards(Warnings.parse(load.value, language, zone))
+                            val formats = DeviceWeatherFormats(tags)
+                            WarningCards.cards(Warnings.parse(load.value, language, zone) { timestamp, localZone ->
+                                formats.dateTime(localZone).format(java.util.Date(timestamp))
+                            })
                         }
                         NationPageState.Warnings(cards)
                     }

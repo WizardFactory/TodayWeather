@@ -471,7 +471,7 @@ class WeatherRepositoryTest {
         assertEquals(WeatherRequests.url("https://server.test.invalid", seoul, units), seen.single().first)
         assertEquals("https://server.test.invalid/weather/v000903/coord/37.5665,126.978?temperatureUnit=C&windSpeedUnit=m/s" +
             "&pressureUnit=hPa&distanceUnit=km&precipitationUnit=mm&airUnit=airkorea&airForecastSource=kaq", seen.single().first)
-        assertEquals(mapOf("Accept-Language" to "ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7"), seen.single().second)
+        assertEquals(mapOf("Accept-Language" to "ko-KR"), seen.single().second)
     }
 
     @Test

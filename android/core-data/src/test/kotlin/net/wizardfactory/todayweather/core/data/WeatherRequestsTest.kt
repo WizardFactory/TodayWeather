@@ -46,16 +46,14 @@ class WeatherRequestsTest {
     }
 
     @Test
-    fun acceptLanguageIsAWebViewHeader() {
-        assertEquals("ko-KR,ko;q=0.9", WeatherRequests.acceptLanguage(listOf("ko-KR")))
-        assertEquals("ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7", WeatherRequests.acceptLanguage(listOf("ko-KR", "en-US")))
-        assertEquals("en-US,en-GB;q=0.9,en;q=0.8", WeatherRequests.acceptLanguage(listOf("en-US", "en-GB")))
-        assertEquals("en-US,ko;q=0.9,en;q=0.8", WeatherRequests.acceptLanguage(listOf("en-US", "ko", "en")))
-        assertEquals("zh-Hant-TW,zh;q=0.9", WeatherRequests.acceptLanguage(listOf("zh-Hant-TW")))
+    fun acceptLanguageUsesTheUiCatalogAndManagedDeviceRegion() {
+        for (tag in listOf("fr-CA", "es-MX", "es-ES", "en-US", "en-GB", "pt-BR", "ja-JP", "ko-KR")) {
+            assertEquals(tag, WeatherRequests.acceptLanguage(listOf(tag, "en-AU")))
+        }
+        assertEquals("en-CH", WeatherRequests.acceptLanguage(listOf("it-CH")))
+        assertEquals("en", WeatherRequests.acceptLanguage(listOf("zh-Hant-TW", "ko-KR")))
+        assertEquals("en", WeatherRequests.acceptLanguage(listOf("en-SG", "en-GB")))
         assertEquals("ja", WeatherRequests.acceptLanguage(listOf("ja")))
-        val many = WeatherRequests.acceptLanguage((1..12).map { "x$it" })
-        assertEquals("x1,x2;q=0.9", many.substringBefore(",x3"))
-        assertEquals("x12;q=0.1", many.substringAfterLast(","), "q-values stop at 0.1")
     }
 
     private fun units(u: JsonObject) = UnitSettings(

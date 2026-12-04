@@ -89,7 +89,7 @@ class CordovaMigrationTest {
     @Test
     fun emptyStoreIsANewInstall() {
         val s = migrate()
-        assertEquals(AppState(units = UnitSettings.defaults("KR"), migration = s.migration), s)
+        assertEquals(AppState(units = UnitSettings.defaults("KR"), migration = s.migration, explicitUnitKeys = emptySet()), s)
         assertEquals("absent", s.migration!!.keys["cities"])
     }
 
@@ -117,6 +117,30 @@ class CordovaMigrationTest {
         val legacy = migrate(legacy = mapOf("units" to """{"temperatureUnit":"F","windSpeedUnit":"m/s","pressureUnit":"hPa","distanceUnit":"km","precipitationUnit":"mm","airUnit":"airkorea"}"""))
         assertEquals("F", legacy.units.temperatureUnit)
         assertEquals("legacy", legacy.migration!!.keys["units"])
+    }
+
+    @Test
+    fun aSavedUnitAndAChoiceMatchingAnAutomaticValueSurviveRegionChanges() {
+        val migrated = migrate(local = mapOf("units" to """{"temperatureUnit":"C"}"""), region = "US")
+        val selected = migrated.withUnitChoice("distanceUnit", "mi")
+        val canadian = selected.withDeviceUnitDefaults("CA")
+        assertEquals(setOf("temperatureUnit", "distanceUnit"), canadian.explicitUnitKeys)
+        assertEquals(UnitSettings("C", "km/h", "hPa", "mi", "mm", "airnow"), canadian.units)
+        val oldNativeState = AppState(units = UnitSettings("C", "bft", "mb", "km", "mm", "aqicn"))
+        assertEquals(oldNativeState, oldNativeState.withDeviceUnitDefaults("US"))
+    }
+
+    @Test
+    fun deviceDefaultUnitsCoverThe21ManagedCountriesAndInternationalFallback() {
+        val metric = UnitSettings("C", "km/h", "hPa", "km", "mm", "airnow")
+        for (region in listOf("CA", "AU", "NZ", "IE", "DE", "AT", "CH", "FR", "BE", "BR", "PT", "ES", "MX", "AR", "CL", "CO", "UY")) {
+            assertEquals(metric, UnitSettings.defaults(region), region)
+        }
+        val international = metric.copy(windSpeedUnit = "m/s")
+        for (region in listOf("JP", "TW", "VN", "NL", null)) assertEquals(international, UnitSettings.defaults(region))
+        assertEquals(international.copy(airUnit = "airkorea"), UnitSettings.defaults("KR"))
+        assertEquals(metric.copy(windSpeedUnit = "mph", distanceUnit = "mi"), UnitSettings.defaults("GB"))
+        assertEquals(UnitSettings("F", "mph", "inHg", "mi", "in", "airnow"), UnitSettings.defaults("US"))
     }
 
     @Test

@@ -3,6 +3,7 @@ package net.wizardfactory.todayweather.core.storage
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import net.wizardfactory.todayweather.core.domain.RegionalPolicy
 
 /**
  * Everything the native app persists. Version 1 mirrors the Cordova keys it replaces
@@ -21,7 +22,20 @@ data class AppState(
     /** Cordova onboarding/update values kept for the rollback hand-back (AN-17). */
     val cordovaExtras: Map<String, JsonElement> = emptyMap(),
     val migration: MigrationInfo? = null,
-)
+    /** Older native saves do not identify their chosen units. Preserve every saved value in that case. */
+    val explicitUnitKeys: Set<String>? = null,
+) {
+    fun withUnitChoice(key: String, value: String): AppState =
+        copy(units = units.with(key, value), explicitUnitKeys = (explicitUnitKeys ?: UnitSettings.KEYS.toSet()) + key)
+
+    fun withDeviceUnitDefaults(region: String?): AppState {
+        val explicit = explicitUnitKeys ?: return this
+        val defaults = UnitSettings.defaults(region)
+        return copy(units = UnitSettings.of(UnitSettings.KEYS.associateWith { key ->
+            if (key in explicit) units.value(key) else defaults.value(key)
+        }))
+    }
+}
 
 /**
  * A saved place. Index 0 is the current position by convention, as in the Cordova app. [cordova] keeps
@@ -92,14 +106,13 @@ data class UnitSettings(
             "airUnit" to listOf("airkorea", "airkorea_who", "airnow", "aqicn"),
         )
 
-        /** `Units._getDefaultUnits()` for the device region (`Util.region`, an ISO country code). */
+        /** The #2613 defaults for the device region, independent of the forecast city. */
         fun defaults(region: String?): UnitSettings = when (region) {
             "KR" -> UnitSettings("C", "m/s", "hPa", "km", "mm", "airkorea")
-            "JP" -> UnitSettings("C", "m/s", "mmHg", "km", "mm", "airnow")
             "US" -> UnitSettings("F", "mph", "inHg", "mi", "in", "airnow")
-            "DE" -> UnitSettings("C", "km/h", "mb", "km", "mm", "airnow")
-            "CN" -> UnitSettings("C", "km/h", "hPa", "km", "mm", "airnow")
-            "TW" -> UnitSettings("C", "km/h", "mmHg", "km", "mm", "airnow")
+            "GB" -> UnitSettings("C", "mph", "hPa", "mi", "mm", "airnow")
+            "JP" -> UnitSettings("C", "m/s", "hPa", "km", "mm", "airnow")
+            in RegionalPolicy.managedRegions -> UnitSettings("C", "km/h", "hPa", "km", "mm", "airnow")
             else -> UnitSettings("C", "m/s", "hPa", "km", "mm", "airnow")
         }
 
