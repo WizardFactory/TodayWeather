@@ -46,6 +46,24 @@ public enum AppLanguage {
         return "KR"
     }
 
+    /// Device region from the first matching raw language tag with an ASCII region subtag.
+    public static func detectRegion(_ tags: [String]) -> String? {
+        func parts(_ tag: String) -> [Substring] {
+            tag.split(omittingEmptySubsequences: false, whereSeparator: { $0 == "-" || $0 == "_" })
+        }
+        guard let primary = tags.first.flatMap({ parts($0).first })?.lowercased(), !primary.isEmpty else { return nil }
+        for tag in tags {
+            let subtags = parts(tag)
+            guard subtags.first?.lowercased() == primary else { continue }
+            if let region = subtags.dropFirst().first(where: { part in
+                part.utf8.count == 2 && part.utf8.allSatisfy { (65...90).contains($0) || (97...122).contains($0) }
+            })?.uppercased() {
+                return RegionalPolicy.managedRegions.contains(region) ? region : nil
+            }
+        }
+        return nil
+    }
+
     /// `navigator.language` of the WKWebView for the system's preferred languages (`Locale.preferredLanguages`).
     ///
     /// WebKit on iOS reports only the first language, minimized: the region is dropped and the language takes the

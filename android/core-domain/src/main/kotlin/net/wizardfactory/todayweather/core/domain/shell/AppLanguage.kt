@@ -1,5 +1,7 @@
 package net.wizardfactory.todayweather.core.domain.shell
 
+import net.wizardfactory.todayweather.core.domain.RegionalPolicy
+
 /**
  * The language and region the Cordova app derives from the system languages (client/www/js/app.js L421-L438,
  * L130-L157, with angular-translate 2.19.1 `determinePreferredLanguage`): only the first language counts.
@@ -33,6 +35,19 @@ object AppLanguage {
 
     /** `Util.region`: the last part of the first tag with a `-`, else KR. */
     fun region(tags: List<String>): String = tags.firstOrNull { it.split("-").size > 1 }?.split("-")?.last() ?: "KR"
+
+    /** Device region from the first matching raw language tag with an ASCII region subtag. */
+    fun detectRegion(tags: List<String>): String? {
+        val primary = tags.firstOrNull()?.split('-', '_', limit = 2)?.first()?.lowercase()
+        if (primary.isNullOrEmpty()) return null
+        for (tag in tags) {
+            val parts = tag.split('-', '_')
+            if (parts.first().lowercase() != primary) continue
+            val region = parts.drop(1).firstOrNull { it.length == 2 && it.all { c -> c in 'A'..'Z' || c in 'a'..'z' } }
+            if (region != null) return region.uppercase().takeIf { it in RegionalPolicy.managedRegions }
+        }
+        return null
+    }
 
     /** The tag a WebView reports for a system locale: language and country, no script. */
     fun webTag(language: String, country: String): String = if (country.isEmpty()) language else "$language-$country"
