@@ -141,7 +141,7 @@
 "LOC_IT_WILL_BE_SLEETING_FROM_H" = "Pluie ou neige prévue à partir de %d h.";
 "LOC_IT_WILL_BE_SNOWY_FROM_H" = "Neige prévue à partir de %d h.";
 "LOC_JAPAN" = "Japon";
-"LOC_KAQ_DESCRIPTION" = "Les prévisions de qualité de l’air sont fournies par l’Institut de recherche sur le climat, l’énergie et l’environnement de l’université d’Anyang, dirigé par un professeur d’ingénierie environnementale et énergétique.";
+"LOC_KAQ_DESCRIPTION" = "Les données du Système coréen de prévision de la qualité de l’air (KAQFS) sont fournies par l’Institut de recherche interdisciplinaire sur le climat, l’énergie et l’environnement de l’université d’Anyang, aussi appelé Institut de recherche interdisciplinaire sur le climat. L’institut était alors dirigé par Youn-Seo Koo, professeur au département de génie de l’environnement et de l’énergie.";
 "LOC_KOREA" = "Corée";
 "LOC_KOREA_ENVIRONMENT_CORPORATION" = "Agence coréenne de l’environnement";
 "LOC_KOREA_METEOROLOGICAL_ADMINISTRATION" = "Administration météorologique de Corée";

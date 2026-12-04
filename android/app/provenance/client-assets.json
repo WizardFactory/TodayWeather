@@ -2484,17 +2484,17 @@
   },
   {
    "source": "client/www/locales/es.json",
-   "commit": "0fb9fb2dc8561ee7b20b0a7dcf4a9cea6309760c",
-   "source_sha256": "84de6ccc70b6d7bc52dd2eac2c92fab84e4702a1ab12db896f8ae428d8efb528",
+   "commit": "361ea0537e6aa5ed2ce1f5287735f4a7a3f8a413",
+   "source_sha256": "5cb17ac70da1de358bf6198968463597e9d96432c9c348601cd3728511d6c084",
    "output": "src/main/res/values-es/client_strings.xml",
-   "output_sha256": "cbf52c4e0132399aaca27439d66a1c8d69017b832bf859172228fee7aa0bf158"
+   "output_sha256": "4d40940c69b457b5b773c89a424246fbccc4dee6f01aaa6d8a98c2fe7405761c"
   },
   {
    "source": "client/www/locales/fr.json",
-   "commit": "0fb9fb2dc8561ee7b20b0a7dcf4a9cea6309760c",
-   "source_sha256": "ae672ffce1de748dbbb6d58b43ace69d7d64c99f087bf2de91a1ed50b94365cc",
+   "commit": "361ea0537e6aa5ed2ce1f5287735f4a7a3f8a413",
+   "source_sha256": "d48c3815d69d4605a80a189d4471fb9b3787ac8bd6c514bdd62ec8a77895aa11",
    "output": "src/main/res/values-fr/client_strings.xml",
-   "output_sha256": "7e4316095069e95bf86b5bf884ebcc18e21589b0c58e0039143398ce28fecaef"
+   "output_sha256": "07cdc20f5c7ff2a39d6898e89b5237ae9e929b76fec4ab4aff826706f115b6cf"
   },
   {
    "source": "client/www/locales/ja.json",
@@ -2512,10 +2512,10 @@
   },
   {
    "source": "client/www/locales/pt.json",
-   "commit": "0fb9fb2dc8561ee7b20b0a7dcf4a9cea6309760c",
-   "source_sha256": "bba86cd566b6b27630a11f16224f5b69098632340a8b1988cc3494647d57800e",
+   "commit": "361ea0537e6aa5ed2ce1f5287735f4a7a3f8a413",
+   "source_sha256": "83c5e67f0a12f8e35dc1ba476321b0ecec1bf0c2a39ffaf60e9ea0fc543f4b97",
    "output": "src/main/res/values-pt/client_strings.xml",
-   "output_sha256": "e41f62c59098da12ef170f72d10c14f278179eb573fc6a77a4c9b50c49c509f0"
+   "output_sha256": "017ccafb8adf9bed910b838a1aa550546357585b244e79026347b0076050dbce"
   },
   {
    "source": "client/www/locales/en.json",
