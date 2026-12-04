@@ -167,13 +167,10 @@ final class ManualUITests: XCTestCase {
         let locale = env["TW_STORE_LOCALE"] ?? "ko-KR"
         storeLanguage = String(locale.prefix(2))
         let city = env["TW_STORE_CITY"].flatMap { $0.isEmpty ? nil : $0 }
-        if city != nil {
-            // The disposable simulator is already in the saved place's forecast.
-            // The runner verifies the saved state and the test checks the visible city below.
-            app.activate()
-        } else {
-            app.launchArguments += ["-AppleLanguages", "(\(locale))", "-AppleLocale", locale.replacingOccurrences(of: "-", with: "_")]
-            app.launch()
+        app.launchArguments += ["-AppleLanguages", "(\(locale))", "-AppleLocale", locale.replacingOccurrences(of: "-", with: "_")]
+        // Start the forecast request once XCTest is ready, with the localized state seeded before launch.
+        app.launch()
+        if city == nil {
             wait("popup-button-0", 120)
             closePopup(0)
             let seoul = element("start-shortcut-0")
@@ -181,7 +178,14 @@ final class ManualUITests: XCTestCase {
             XCTAssertEqual(seoul.label, "서울")
             seoul.tap()
         }
-        XCTAssertTrue(waitForTitle({ $0 == (city ?? "서울") }, 90), "Hourly for the saved capture place")
+        let expectedCity = city ?? "서울"
+        guard waitForTitle({ $0 == expectedCity }, 90) else {
+            if city != nil {
+                attachStoreFailureImage("app-title-observation-failed", screenshot: XCUIScreen.main.screenshot())
+            }
+            XCTFail("Expected Hourly title \(expectedCity), observed \(title.debugDescription)")
+            return
+        }
         wait("forecast-chart")
         if city != nil {
             XCTAssertTrue(element("shell-tab-forecast").isSelected, "the saved place opened on Hourly")
@@ -267,6 +271,13 @@ final class ManualUITests: XCTestCase {
         }
     }
 
+    private func attachStoreFailureImage(_ name: String, screenshot: XCUIScreenshot) {
+        let attachment = XCTAttachment(screenshot: screenshot)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
     private enum StoreWidgetObservationError: Error {
         case missingRecognitionLanguage, missingWidgets
         case defaultWidgetsRemain([String])
@@ -290,9 +301,11 @@ final class ManualUITests: XCTestCase {
         let deadline = Date().addingTimeInterval(60)
         let current = "(?<![\\p{N}.,])" + NSRegularExpression.escapedPattern(for: temperature) + "(?![\\p{N}])"
         var lastText: [String] = []
+        var lastHomeScreen: XCUIScreenshot?
         while Date() < deadline {
             if springboard.state == .runningForeground && !widgetButton(springboard, .done).exists {
                 let screenshot = XCUIScreen.main.screenshot()
+                lastHomeScreen = screenshot
                 try VNImageRequestHandler(data: screenshot.pngRepresentation).perform([request])
                 let words = (request.results ?? []).compactMap { observation -> (text: String, box: CGRect)? in
                     guard let text = observation.topCandidates(1).first?.string else { return nil }
@@ -316,6 +329,9 @@ final class ManualUITests: XCTestCase {
                 }
             }
             Thread.sleep(forTimeInterval: 2)
+        }
+        if let lastHomeScreen {
+            attachStoreFailureImage("springboard-widget-observation-failed", screenshot: lastHomeScreen)
         }
         XCTFail("Expected both \(city) Home Screen widgets with \(temperature). Visible text: \(lastText)")
         throw StoreWidgetObservationError.missingWidgets

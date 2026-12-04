@@ -111,6 +111,12 @@ class SimulatorSetupTest(unittest.TestCase):
                           printf '[{{"attachments":[{{"suggestedHumanReadableName":"springboard-no-remove","exportedFileName":"snapshot.txt"}}]}}]' > "$7"/manifest.json
                           exit 0
                         fi
+                        if [ "$CAPTURE_FAILURE" = widget-observation ]; then
+                          printf 'Offline attachment fixture' > "$7"/widget.png
+                          printf 'Offline title attachment fixture' > "$7"/title.png
+                          printf '[{{"attachments":[{{"suggestedHumanReadableName":"springboard-widget-observation-failed_1.png","exportedFileName":"widget.png"}},{{"suggestedHumanReadableName":"app-title-observation-failed_1.png","exportedFileName":"title.png"}}]}}]' > "$7"/manifest.json
+                          exit 0
+                        fi
                         echo "Stub export deadline"; exit 124
                         ;;
                     esac
@@ -124,7 +130,7 @@ class SimulatorSetupTest(unittest.TestCase):
                         -derivedDataPath) shift; derived=$1 ;;
                         TW_SERVER_URL=*) fixture=${{1#TW_SERVER_URL=}} ;;
                         test-without-building)
-                          case "$CAPTURE_FAILURE" in test-export|springboard-export) echo "Stub XCTest failed"; exit 65 ;; esac
+                          case "$CAPTURE_FAILURE" in test-export|springboard-export|widget-observation) echo "Stub XCTest failed"; exit 65 ;; esac
                           echo "Test Case stub testCaptureTheStoreScreens passed."
                           exit 0
                           ;;
@@ -153,8 +159,10 @@ PY
                      "CAPTURE_CALLS": str(root / "calls"), "CAPTURE_FAILURE": failure,
                      "MOCK_CONTAINER": str(root / "container")},
             )
-            logs = {log.name: log.read_text() for log in (root / "output").glob("*.log")}
-            return result, (root / "calls").read_text(), logs
+            diagnostics = {log.name: log.read_text() for log in (root / "output").glob("*.log")}
+            for path in (root / "output").rglob("*.png"):
+                diagnostics[str(path.relative_to(root / "output"))] = path.read_bytes()
+            return result, (root / "calls").read_text(), diagnostics
 
     def test_boot_failure_keeps_command_output_status_and_cleans_up(self):
         result, calls, logs = self.run_capture("boot")
@@ -203,12 +211,27 @@ PY
                 self.assertEqual(calls.splitlines().count(f"simctl boot {OWNED}"), 1)
                 self.assertEqual(calls.splitlines().count(f"simctl shutdown {OWNED}"), 1)
 
+    def test_localized_app_first_launch_belongs_to_xctest(self):
+        result, calls, _ = self.run_capture("export")
+        self.assertIn("test-without-building", calls)
+        self.assertNotIn(f"simctl launch {OWNED}", calls)
+        self.assertEqual(result.returncode, 124, result.stderr)
+
     def test_springboard_failure_snapshot_is_retained_with_the_test_status(self):
         result, calls, logs = self.run_capture("springboard-export")
         self.assertEqual(result.returncode, 65, result.stderr)
         self.assertIn("-only-testing:TodayWeatherUITests/ManualUITests/testDefaultWidgetRemovalBudget", calls)
         self.assertNotIn("verify native receipt", calls)
         self.assertEqual(logs.get("springboard.log"), "Removal limit reached: Maps, Calendar\n\nSpringBoard failure snapshot\n")
+
+    def test_observation_failure_screenshots_are_retained_outside_raw(self):
+        result, calls, diagnostics = self.run_capture("widget-observation")
+        self.assertEqual(result.returncode, 65, result.stderr)
+        self.assertNotIn("verify native receipt", calls)
+        self.assertEqual(diagnostics.get("springboard-widget-observation-failed.png"), b"Offline attachment fixture")
+        self.assertEqual(diagnostics.get("app-title-observation-failed.png"), b"Offline title attachment fixture")
+        self.assertNotIn("raw/store-01-compare.png", diagnostics)
+        self.assertNotIn("raw/store-05-widgets.png", diagnostics)
 
     def test_phase_kills_a_stalled_command_and_reports_timeout(self):
         result = subprocess.run(

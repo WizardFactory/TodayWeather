@@ -293,7 +293,6 @@ if [ "$LOCALIZED" = 1 ]; then
   mkdir -p "$(dirname "$STATE")"
   python3 "$CAPTURE" ios-state "$LOCALE" > "$OUT/seeded-state.json"
   (set -C; cat "$OUT/seeded-state.json" > "$STATE")
-  run_phase app-launch 90 xcrun simctl launch "$UDID" "$BUNDLE" -AppleLanguages "($LOCALE)" -AppleLocale "${LOCALE%-*}_${LOCALE#*-}"
   echo "Running $LOCALE store UI tests on $DEVICE ($UDID)"
 fi
 rm -rf "$OUT/manual.xcresult"
@@ -329,6 +328,7 @@ pattern = r'shot\("(store-\d\d-[^"]+)"(?:,|\))' if store else r'shot\("(\d\d-[^"
 ours = (lambda n: n.startswith("store-")) if store else (lambda n: n[:2].isdigit())
 observations = ("store-shell-observation", "store-widget-observation", "store-system-observation")
 observation_files = {f"{name}.json" for name in observations}
+diagnostic_images = {"app-title-observation-failed", "springboard-widget-observation-failed"}
 try:
     manifest = json.load(open(os.path.join(d, "manifest.json")))
 except OSError:
@@ -337,12 +337,15 @@ keep = set()
 for test in manifest:
     for a in test.get("attachments", []):
         name, file = a.get("suggestedHumanReadableName", ""), a.get("exportedFileName", "")
+        stem = name.split("_")[0]
         if file.endswith(".png") and ours(name):
-            target = name.split("_")[0] + ".png"
+            target = stem + ".png"
             os.replace(os.path.join(d, file), os.path.join(d, target))
             keep.add(target)
         elif store and file and name.startswith("springboard-no-remove"):
             os.replace(os.path.join(d, file), os.path.join(os.path.dirname(d), "springboard.log"))
+        elif store and file.endswith(".png") and stem in diagnostic_images:
+            os.replace(os.path.join(d, file), os.path.join(os.path.dirname(d), stem + ".png"))
         elif store and file:
             for proof in observations:
                 if name.startswith(proof):

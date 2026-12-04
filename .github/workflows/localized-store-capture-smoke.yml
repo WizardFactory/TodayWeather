@@ -113,6 +113,8 @@ jobs:
           path: |
             ${{ runner.temp }}/capture/raw/
             ${{ runner.temp }}/capture/*.log
+            ${{ runner.temp }}/capture/app-title-observation-failed.png
+            ${{ runner.temp }}/capture/springboard-widget-observation-failed.png
             ${{ runner.temp }}/capture/fixture-requests.jsonl
             ${{ runner.temp }}/capture/seeded-state.json
           retention-days: 30
