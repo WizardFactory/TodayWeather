@@ -108,7 +108,7 @@ class RegionalForecastTest {
             JsonArray(listOf(json("""{"at":"2026-04-15T09:00:00Z","indexes":{"owm":4},"pollutants":{"pm25":32}}"""))))
         val forecast = forecast("MX", air = air)
         assertTrue(forecast.hasAir)
-        assertTrue(forecast.observed.isEmpty())
+        assertTrue(forecast.airStations.isEmpty())
         assertEquals("openweather", forecast.airForecast?.source)
         assertEquals(Tier1Key.AQI, forecast.policy.tier1Keys.first())
         assertFalse(forecast("MX", air = air, now = air.validUntilMillis).hasAir)

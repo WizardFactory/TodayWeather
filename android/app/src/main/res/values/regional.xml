@@ -7,6 +7,7 @@
     <string name="regional_air_observed">Observed air quality</string>
     <string name="regional_air_current">Current air quality</string>
     <string name="regional_air_forecast">Air quality forecast · %1$s</string>
+    <string name="regional_air_model_forecast">Air quality forecast</string>
     <string name="regional_air_unavailable">Air quality data is unavailable for this location.</string>
     <string name="regional_aqi_elevated">Elevated air pollution</string>
     <string name="regional_wind_gust">Wind &amp; gusts</string>
@@ -22,9 +23,10 @@
     <string name="regional_uv_peak">Peak UV %1$s</string>
     <string name="regional_humidity_value">Humidity %1$s</string>
     <string name="regional_wbgt_value">WBGT %1$s</string>
+    <string name="regional_wbgt_peak">WBGT · 24h peak %1$s · %2$s</string>
     <string name="regional_wbgt_danger">Danger</string>
-    <string name="regional_wbgt_high">High heat stress</string>
-    <string name="regional_wbgt_caution">Caution</string>
+    <string name="regional_wbgt_severe_warning">Severe warning</string>
+    <string name="regional_wbgt_warning">Warning</string>
     <string name="regional_temperature_range">Low %1$s · High %2$s</string>
     <string name="regional_night_heat">Warm night</string>
     <string name="regional_precipitation">Precipitation %1$s</string>

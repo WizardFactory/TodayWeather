@@ -36,6 +36,15 @@ import net.wizardfactory.todayweather.core.storage.UnitSettings
 
 internal data class RegionalHour(val metrics: RegionalWeather, val displayWind: Double?)
 internal data class RegionalAirHour(val at: Long, val values: Map<String, Double>)
+internal data class RegionalAirStation(
+    val last: JsonObject,
+    val observedHours: List<RegionalAirHour>,
+    val forecastHours: List<RegionalAirHour>,
+    val forecastSource: String?,
+) {
+    val hasObservation get() = last.hasAirValues() || observedHours.isNotEmpty()
+}
+
 internal data class RegionalDay(
     val date: String,
     val startMillis: Long,
@@ -69,8 +78,7 @@ internal class RegionalForecast private constructor(
     val warnings: List<RegionalWarning>,
     val hours: List<RegionalHour>,
     val days: List<RegionalDay>,
-    val observed: List<JsonObject>,
-    val observedHours: List<RegionalAirHour>,
+    val airStations: List<RegionalAirStation>,
     val airSummary: String?,
     val airForecast: CoordinateAirForecast?,
     val zone: TimeZone,
@@ -78,11 +86,12 @@ internal class RegionalForecast private constructor(
     val now: Long,
     val feelsPeak: Double?,
     val uvPeak: Double?,
+    val wbgtPeak: Double?,
     val kmaPollen: List<PollenRow>,
     val feedsPending: Boolean,
 ) {
     val hasWarning get() = warnings.isNotEmpty()
-    val hasAir get() = observed.isNotEmpty() || !airSummary.isNullOrBlank() || airForecast != null
+    val hasAir get() = airStations.isNotEmpty() || !airSummary.isNullOrBlank() || airForecast != null
 
     companion object {
         fun of(
@@ -122,14 +131,14 @@ internal class RegionalForecast private constructor(
             val usedHours = hourRows.mapNotNull { it.metrics.atMs }.toSet()
             val hours = (hourRows + details.filterKeys { it !in usedHours && it in (now - HOUR)..(now + 24 * HOUR) }
                 .map { (at, row) -> RegionalHour(row.metrics(tempUnit, windUnit, at, row), null) }).sortedBy { it.metrics.atMs }
-            val observed = observations(weather, current)
+            val airStations = airStations(weather, current, zone, now)
             val airForecast = air?.takeIf { now < it.validUntilMillis }?.let { forecast ->
                 val rows = forecast.rows.filterIsInstance<JsonObject>().filter { row ->
                     row.at()?.let { it > now } == true && (row.obj("indexes")?.isNotEmpty() == true || row.obj("pollutants")?.isNotEmpty() == true)
                 }
                 forecast.copy(rows = JsonArray(rows)).takeIf { rows.isNotEmpty() }
             }
-            val latestAir = current?.obj("arpltn") ?: observed.firstOrNull()
+            val latestAir = current?.obj("arpltn") ?: airStations.firstOrNull { it.last.hasAirValues() }?.last
             val currentMetrics = current?.metrics(tempUnit, windUnit)?.copy(
                 airKoreaGrade = latestAir?.number("aqiGrade").takeIf { latestAir?.text("source") in setOf("airkorea", "airkorea_who") ||
                     (country == "KR" && latestAir?.text("source") == null) } ?: latestAir?.number("khaiGrade").takeIf { country == "KR" },
@@ -151,7 +160,7 @@ internal class RegionalForecast private constructor(
                 current = currentMetrics,
                 hourly = hours.map { it.metrics },
                 airForecast = airForecast?.rows?.filterIsInstance<JsonObject>()?.mapNotNull { it.airMetrics() }.orEmpty(),
-                observedAir = observed.isNotEmpty(),
+                observedAir = airStations.isNotEmpty(),
                 activeWarning = active.isNotEmpty(),
                 dailyUvIndex = todayRow?.uv(),
                 dailyLowC = todayRow?.temperature("tempMin_c", "tmn", tempUnit),
@@ -185,8 +194,10 @@ internal class RegionalForecast private constructor(
             val uvPeak = (listOfNotNull(input.current?.uvIndex, input.dailyUvIndex) + input.hourly.filter {
                 it.atMs?.let { at -> at >= today.startMs && at < today.endMs } == true
             }.mapNotNull { it.uvIndex }).maxOrNull()
-            return RegionalForecast(policy, active, hours, days, observed, observedHours(weather, zone),
-                current?.text("summaryAir"), airForecast, zone, units, now, feelsPeak, uvPeak,
+            val wbgtPeak = input.hourly.filter { it.atMs?.let { at -> at in now.toDouble()..(now + 24 * HOUR) } == true }
+                .mapNotNull { it.wbgtC }.maxOrNull()
+            return RegionalForecast(policy, active, hours, days, airStations,
+                current?.text("summaryAir"), airForecast, zone, units, now, feelsPeak, uvPeak, wbgtPeak,
                 if (kma) ForecastFormat.pollenRows(todayRow) ?: todayRow?.domesticPollen()?.map { it.second }.orEmpty() else emptyList(), feedsPending)
         }
     }
@@ -288,36 +299,33 @@ private fun JsonObject.metrics(tempUnit: String, windUnit: String, at: Double? =
         humidity = (number("reh") ?: number("humidity"))?.takeIf { it in 0.0..100.0 },
     )
 
-private fun observations(weather: JsonObject?, current: JsonObject?): List<JsonObject> {
-    val stations = weather?.objects("airInfoList").orEmpty()
-    val rows = if (weather?.get("airInfoList") is JsonArray) stations else listOfNotNull(weather?.obj("airInfo") ?: current?.obj("arpltn"))
-    return rows.mapNotNull { row ->
-        val reading = row.obj("last") ?: row
-        reading.takeIf { hasAirValues(it) }?.let {
-            val metadata = row.filterKeys { key -> key in setOf("source", "attribution", "observedAt") }
-            JsonObject(metadata + it)
-        }
-    }
-}
-
 internal val airCodes = listOf("aqi", "khai", "pm25", "pm10", "o3", "no2", "so2", "co")
-private fun hasAirValues(reading: JsonObject) = airCodes.any { reading.nonnegative(it + "Value") != null }
+internal fun JsonObject.hasAirValues() = airCodes.any { nonnegative(it + "Value") != null }
 
-private fun observedHours(weather: JsonObject?, zone: TimeZone): List<RegionalAirHour> {
-    val station = weather?.objects("airInfoList")?.firstOrNull() ?: weather?.obj("airInfo") ?: return emptyList()
-    val reading = station.obj("last") ?: return emptyList()
+private fun airStations(weather: JsonObject?, current: JsonObject?, zone: TimeZone, now: Long): List<RegionalAirStation> {
+    val rows = if (weather?.get("airInfoList") is JsonArray) weather.objects("airInfoList")
+        else listOfNotNull(weather?.obj("airInfo") ?: current?.obj("arpltn"))
     fun time(value: String?) = value?.let { parseInstant(it) ?: localTimestamp(it, zone) }?.toLong()
-    val observedAt = time(reading.text("observedAt") ?: reading.text("dataTime")) ?: return emptyList()
-    val pollutants = station.obj("pollutants") ?: return emptyList()
-    val byHour = sortedMapOf<Long, MutableMap<String, Double>>()
-    for (code in listOf("aqi", "pm25", "o3")) {
-        for (row in pollutants.obj(code)?.objects("hourly").orEmpty()) {
-            val at = time(row.text("date")) ?: continue
-            val value = row.nonnegative("val") ?: continue
-            if (at <= observedAt && row.text("pubDate") == null) byHour.getOrPut(at) { mutableMapOf() }[code] = value
+    return rows.mapNotNull { station ->
+        val metadata = station.filterKeys { it in setOf("stationName", "sidoName", "source", "attribution", "observedAt", "dataTime") }
+        val last = JsonObject(metadata + (station.obj("last") ?: station))
+        val observedAt = time(last.text("observedAt") ?: last.text("dataTime") ?: last.text("date")) ?: now
+        val pollutants = station.obj("pollutants")
+        val observed = sortedMapOf<Long, MutableMap<String, Double>>()
+        val forecasts = sortedMapOf<Long, MutableMap<String, Double>>()
+        for (code in airCodes) {
+            for (row in pollutants?.obj(code)?.objects("hourly").orEmpty()) {
+                val at = time(row.text("date")) ?: continue
+                val value = row.nonnegative("val") ?: continue
+                // Legacy forecast rows can omit a publication timestamp.
+                val series = if (row.text("pubDate") != null || at > observedAt) forecasts else observed
+                series.getOrPut(at) { mutableMapOf() }[code] = value
+            }
         }
+        RegionalAirStation(last, observed.map { RegionalAirHour(it.key, it.value) },
+            forecasts.map { RegionalAirHour(it.key, it.value) }, station.text("forecastSource"))
+            .takeIf { it.hasObservation || it.forecastHours.isNotEmpty() }
     }
-    return byHour.entries.toList().takeLast(12).map { RegionalAirHour(it.key, it.value) }
 }
 
 private fun JsonObject.airMetrics(): RegionalAirForecast? {
@@ -346,7 +354,8 @@ private fun domesticWarnings(current: JsonObject?): List<RegionalWarning> {
         val event = row.warningText("event") ?: row.warningText("weatherStr") ?: row.warningText("name") ?: return@mapIndexedNotNull null
         RegionalWarning(row.text("id") ?: "KMA-$index", event, "KMA", row.text("levelStr"),
             parseInstant(row.text("effectiveAt"))?.toLong(), parseInstant(row.text("endsAt"))?.toLong(),
-            row.warningText("description") ?: row.warningText("comment"), row.warningText("instruction"), row.text("region"), RegionalPolicy.officialWarningPortal("KR"))
+            row.warningText("description") ?: row.warningText("comment"), row.warningText("instruction"),
+            row.warningText("locationName") ?: row.warningText("region"), RegionalPolicy.officialWarningPortal("KR"))
     }
 }
 

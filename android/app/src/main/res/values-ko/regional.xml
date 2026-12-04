@@ -6,6 +6,7 @@
     <string name="regional_air_observed">대기질 관측</string>
     <string name="regional_air_current">현재 대기질</string>
     <string name="regional_air_forecast">대기질 예보 · %1$s</string>
+    <string name="regional_air_model_forecast">대기질 예보</string>
     <string name="regional_air_unavailable">이 지역의 대기질 자료를 제공할 수 없습니다.</string>
     <string name="regional_aqi_elevated">대기오염 높음</string>
     <string name="regional_wind_gust">바람과 돌풍</string>
@@ -21,9 +22,10 @@
     <string name="regional_uv_peak">최고 자외선 지수 %1$s</string>
     <string name="regional_humidity_value">습도 %1$s</string>
     <string name="regional_wbgt_value">습구흑구온도(WBGT) %1$s</string>
+    <string name="regional_wbgt_peak">습구흑구온도(WBGT) · 24시간 최고 %1$s · %2$s</string>
     <string name="regional_wbgt_danger">위험</string>
-    <string name="regional_wbgt_high">높은 열 스트레스</string>
-    <string name="regional_wbgt_caution">주의</string>
+    <string name="regional_wbgt_severe_warning">엄중 경계</string>
+    <string name="regional_wbgt_warning">경계</string>
     <string name="regional_temperature_range">최저 %1$s · 최고 %2$s</string>
     <string name="regional_night_heat">더운 밤</string>
     <string name="regional_precipitation">강수 %1$s</string>

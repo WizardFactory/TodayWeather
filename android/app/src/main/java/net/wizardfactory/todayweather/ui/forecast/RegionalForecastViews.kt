@@ -35,6 +35,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.math.BigDecimal
 import java.text.DateFormat
 import java.text.NumberFormat
 import java.util.Date
@@ -43,6 +44,7 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.serialization.json.JsonObject
 import net.wizardfactory.todayweather.R
+import net.wizardfactory.todayweather.core.domain.AirQuality
 import net.wizardfactory.todayweather.core.domain.HourlyPill
 import net.wizardfactory.todayweather.core.domain.RegionalPollen
 import net.wizardfactory.todayweather.core.domain.Tier1Key
@@ -197,7 +199,8 @@ internal fun RegionalWarningDetails(forecast: RegionalForecast, onClose: () -> U
     RegionalPopup(R.string.regional_warning, "regional-warning-details", onClose) {
         forecast.warnings.forEach { warning ->
             val (ink, surface) = warningColors(warning.severity)
-            RegionalText(warning.event, ink, strong = true, modifier = Modifier.background(surface, sectionShape).padding(8.dp))
+            RegionalText(warning.event, ink, strong = true, modifier = Modifier.testTag("regional-warning-event")
+                .background(surface, sectionShape).padding(8.dp))
             listOfNotNull(warning.issuer, warning.severity, warning.area, forecast.validity(warning), warning.description, warning.instruction)
                 .forEach { RegionalText(it, Color.Black) }
             warning.url?.let { url ->
@@ -217,14 +220,17 @@ internal fun RegionalAirDetails(forecast: RegionalForecast, code: String, onClos
 @Composable
 internal fun RegionalAirContent(forecast: RegionalForecast, code: String, color: Color) {
     val timeFormat = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, locale()).apply { timeZone = forecast.zone }
-    if (forecast.observed.isNotEmpty() || !forecast.airSummary.isNullOrBlank()) {
-        val station = forecast.observed.any { !it.text("stationName").isNullOrBlank() }
-        val title = if (station) R.string.regional_air_observed else R.string.regional_air_current
+    val observed = forecast.airStations.filter { it.hasObservation }
+    if (observed.isNotEmpty() || !forecast.airSummary.isNullOrBlank()) {
+        val title = if (observed.any { it.observedHours.isNotEmpty() || it.last.text("stationName") != null }) {
+            R.string.regional_air_observed
+        } else R.string.regional_air_current
         RegionalText(stringResource(title), color, strong = true, modifier = Modifier.semantics { heading() })
         forecast.airSummary?.let { RegionalText(it, color) }
-        for (reading in forecast.observed) {
-            val name = reading.text("stationName")
-            val time = reading.text("observedAt") ?: reading.text("dataTime")
+        for (station in observed) {
+            val reading = station.last
+            val name = reading.text("stationName") ?: reading.text("sidoName")
+            val time = reading.text("observedAt") ?: reading.text("dataTime") ?: reading.text("date")
             val standard = when (reading.text("source")) {
                 "airkorea", "airkorea_who" -> "AirKorea"
                 "airnow", "aqicn", "waqi" -> "US EPA"
@@ -233,11 +239,17 @@ internal fun RegionalAirContent(forecast: RegionalForecast, code: String, color:
             }
             val values = listOfNotNull(name, time, standard, reading.observedValues(code).takeIf(String::isNotBlank), reading.text("attribution"))
             RegionalText(values.joinToString(" · "), color)
+            for (row in station.observedHours) RegionalAirHourRow(row, code, timeFormat, color)
         }
-        for (row in forecast.observedHours) {
-            val values = row.values.map { (key, value) -> "${pollutantLabels[key] ?: key} ${number(value)}" }
-            val time = timeFormat.format(Date(row.at))
-            RegionalText((listOf(time) + values).joinToString(" · "), color)
+    }
+    val stationsWithForecast = forecast.airStations.filter { it.forecastHours.isNotEmpty() }
+    if (stationsWithForecast.isNotEmpty()) {
+        RegionalText(stringResource(R.string.regional_air_model_forecast), color, strong = true, modifier = Modifier.semantics { heading() })
+        for (station in stationsWithForecast) {
+            val name = station.last.text("stationName") ?: station.last.text("sidoName")
+            val source = listOfNotNull(name, station.forecastSource).joinToString(" · ")
+            if (source.isNotEmpty()) RegionalText(source, color)
+            for (row in station.forecastHours) RegionalAirHourRow(row, code, timeFormat, color)
         }
     }
     forecast.airForecast?.let { air ->
@@ -253,6 +265,12 @@ internal fun RegionalAirContent(forecast: RegionalForecast, code: String, color:
         }
         RegionalText(air.attribution, color)
     }
+}
+
+@Composable
+private fun RegionalAirHourRow(row: RegionalAirHour, code: String, timeFormat: DateFormat, color: Color) {
+    val values = (listOf(code) + airCodes).distinct().mapNotNull { key -> row.values[key]?.let { stationAirValue(key, it) } }
+    RegionalText((listOf(timeFormat.format(Date(row.at))) + values).joinToString(" · "), color)
 }
 
 @Composable
@@ -307,10 +325,10 @@ private fun RegionalForecast.validity(warning: RegionalWarning): String? {
     return "${format.format(Date(start))} – ${format.format(Date(end))}"
 }
 
-private fun warningColors(severity: String?): Pair<Color, Color> = when (severity?.lowercase()) {
-    "red", "extreme" -> Color(0xFF83141A) to Color(0xFFFCE5E5)
-    "orange", "severe" -> Color(0xFF732D00) to Color(0xFFFFE6CC)
-    "green" -> Color(0xFF135020) to Color(0xFFE5F5E5)
+internal fun warningColors(severity: String?): Pair<Color, Color> = when (severity?.trim()?.lowercase(Locale.ROOT)) {
+    "red", "rojo", "rouge", "extreme" -> Color(0xFF83141A) to Color(0xFFFCE5E5)
+    "orange", "naranja", "severe" -> Color(0xFF732D00) to Color(0xFFFFE6CC)
+    "green", "vert" -> Color(0xFF135020) to Color(0xFFE5F5E5)
     else -> Color(0xFF5F4000) to Color(0xFFFFF1C8)
 }
 
@@ -319,9 +337,13 @@ private fun RegionalForecast.highlightLabel(key: Tier1Key): String = when (key) 
     Tier1Key.WARNING -> stringResource(R.string.regional_warning)
     Tier1Key.AQI -> stringResource(R.string.regional_aqi_elevated)
     Tier1Key.WBGT_HEAT -> {
-        val peak = hours.mapNotNull { it.metrics.wbgtC?.takeIf { _ -> (it.metrics.atMs ?: 0.0) >= now } }.maxOrNull() ?: 25.0
-        val tier = if (peak >= 31) R.string.regional_wbgt_danger else if (peak >= 28) R.string.regional_wbgt_high else R.string.regional_wbgt_caution
-        stringResource(R.string.regional_wbgt_value, temperature(peak, units.temperatureUnit)) + " · " + stringResource(tier)
+        val peak = checkNotNull(wbgtPeak)
+        val tier = when {
+            peak >= 31 -> R.string.regional_wbgt_danger
+            peak >= 28 -> R.string.regional_wbgt_severe_warning
+            else -> R.string.regional_wbgt_warning
+        }
+        stringResource(R.string.regional_wbgt_peak, temperature(peak, units.temperatureUnit), stringResource(tier))
     }
     Tier1Key.HEAT_FEELS -> feelsPeak?.let { stringResource(R.string.regional_feels_value, temperature(it, units.temperatureUnit)) }
         ?: stringResource(R.string.regional_feels)
@@ -375,8 +397,15 @@ private val pollutantLabels = mapOf("aqi" to "AQI", "khai" to "KHAI", "pm25" to 
 
 @Composable
 private fun JsonObject.observedValues(code: String): String = (listOf(code) + airCodes).distinct().mapNotNull { key ->
-    nonnegative(key + "Value")?.let { "${pollutantLabels[key] ?: key} ${number(it)}" }
+    nonnegative(key + "Value")?.let { stationAirValue(key, it) }
 }.joinToString(" · ")
+
+@Composable
+private fun stationAirValue(code: String, value: Double): String {
+    val digits = BigDecimal.valueOf(value).stripTrailingZeros().scale().coerceAtLeast(0)
+    val unit = AirQuality.codeUnit(code).replace("㎍/㎥", "µg/m³")
+    return listOf(pollutantLabels[code] ?: code, number(value, digits), unit).filter(String::isNotEmpty).joinToString(" ")
+}
 
 @Composable
 private fun JsonObject.forecastValues(code: String): String {
