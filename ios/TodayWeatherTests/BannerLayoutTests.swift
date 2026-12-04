@@ -78,10 +78,11 @@ struct BannerLayoutTests {
         var content: ((ShellTab) -> TodayWeather.TabContent?)? = nil
         var reservation: StripReservation? = nil
         var fixedInsets = BannerLayoutTests.insets
+        var region: CGRect? = nil
 
         var body: some View {
             ShellFrame(model: model, insets: banner?.insets ?? fixedInsets, content: content, banner: banner?.shell,
-                       reservation: reservation)
+                       reservation: reservation, injectedRegion: region)
                 .environment(\.locale, Locale(identifier: "ko_KR"))
                 .ignoresSafeArea()
         }
@@ -115,6 +116,23 @@ struct BannerLayoutTests {
     }
 
     // MARK: BA-1, BA-2, BA-10
+
+    @Test func bookPostureSplitsTabsAndPlacesBannerInTrailingPane() async throws {
+        let banner = Banner(insets: ShellInsets(statusBar: 0, top: 0, bottom: 21, leading: 0, trailing: 80))
+        banner.shown = true
+        let host = Host(model: ShellFixture.shell(), banner: banner,
+                        region: CGRect(x: 460, y: 0, width: 31, height: 669))
+        let hosted = try HostedView(host, size: CGSize(width: 951, height: 669))
+        defer { hosted.close() }
+        try await Self.until(hosted) { banner.last?.reserved == 348 }
+        #expect(banner.last?.reserved == 348)
+        let ad = try Self.frame(hosted, "test-banner")
+        let origin = try Self.frame(hosted, "shell-bottom-menu").minX
+        #expect(abs(ad.midX - origin - 681) < 0.5)
+        let tabs = try Self.tabFrames(hosted)
+        #expect(tabs.prefix(2).allSatisfy { $0.maxX <= origin + 460 && $0.width >= 48 })
+        #expect(tabs.suffix(2).allSatisfy { $0.minX >= origin + 491 && $0.width >= 48 })
+    }
 
     @Test func BA_1_theMenuTheGapTheStripAndTheInsetOnce() async throws {
         let banner = Banner()

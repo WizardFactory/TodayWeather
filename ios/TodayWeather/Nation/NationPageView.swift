@@ -28,6 +28,7 @@ struct NationPageView: View {
 /// included. `scrolls: false` lays the content out at `offset` without a scroll view (the screenshot tests render it,
 /// as `SideMenu(scrolls: false)`).
 struct NationPageFrame: View {
+    @Environment(\.shellDivision) private var division
     let page: NationPage
     let content: NationContent
     let theme: Theme
@@ -73,7 +74,9 @@ struct NationPageFrame: View {
             case .warnings: WarningsBody(cards: content.cards, note: content.note)
             }
         }
-        .padding(.leading, insets.leading).padding(.trailing, insets.trailing).padding(.bottom, insets.bottom)
+        .padding(.leading, insets.leading)
+        .padding(.trailing, division.map { $0.size.width - $0.x.firstPane.upperBound } ?? insets.trailing)
+        .padding(.bottom, insets.bottom)
         if scrolls {
             ScrollView { inner }
                 .scrollIndicators(.hidden)
@@ -99,7 +102,8 @@ struct NationWeatherBody: View {
             ModeBar(labels: content.modes, onMode: onMode)
                 .padding(.top, NationMetrics.modeBarTop)
             // `<p></p>` under the bar: its 10 px bottom margin takes in the map's 2 px.
-            NationMap(labels: content.labels, theme: theme, wind: content.mode == .wind)
+            NationMap(labels: content.labels, theme: theme, wind: content.mode == .wind,
+                      aboveMap: NationMetrics.modeBarTop + NationMetrics.modeBarHeight + NationMetrics.mapTop)
                 .padding(.top, NationMetrics.mapTop)
         }
     }
@@ -114,7 +118,7 @@ struct NationAirBody: View {
     var body: some View {
         VStack(spacing: 0) {
             AirStrip(selected: content.airType ?? Nationwide.airTypes[0], scrolls: scrolls, onType: onAirType)
-            NationMap(labels: content.labels, theme: .light)
+            NationMap(labels: content.labels, theme: .light, aboveMap: NationMetrics.stripHeight + NationMetrics.airMapTop)
                 .padding(.top, NationMetrics.airMapTop)
         }
     }
@@ -252,11 +256,20 @@ struct NationMap: View {
     let labels: [NationLabel]
     let theme: Theme
     var wind = false
+    var aboveMap: CGFloat = 0
+    @Environment(\.shellDivision) private var division
+
+    private var availableHeight: CGFloat {
+        guard let division, division.isTabletop else { return NationMetrics.mapHeight + 2 }
+        let pane = division.y.firstPane
+        return min(NationMetrics.mapHeight + 2, max(0, pane.upperBound - pane.lowerBound
+                                                   - ShellMetrics.headerHeight - aboveMap))
+    }
 
     var body: some View {
         GeometryReader { geometry in
-            let scale = min(1, geometry.size.width / NationMetrics.mapWidth)
-            let width = geometry.size.width / scale
+            let scale = min(1, geometry.size.width / NationMetrics.mapWidth, geometry.size.height / NationMetrics.mapHeight)
+            let width = scale > 0 ? geometry.size.width / scale : 0
             let x = max(0, (width - NationMetrics.mapWidth) / 2)
             let busanTop = wind ? labels.first { $0.name == "부산" }?.top : nil
             ZStack(alignment: .topLeading) {
@@ -284,7 +297,7 @@ struct NationMap: View {
             .frame(width: width, alignment: .topLeading)
             .scaleEffect(scale, anchor: .topLeading)
         }
-        .frame(height: NationMetrics.mapHeight + 2)
+        .frame(height: availableHeight)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("nation-map")
     }
@@ -589,6 +602,7 @@ struct CssParagraph: View {
 /// at 0.4) over the page, header included, and in the middle a 68×72 pt box (#000 at 0.7, 5 pt corners, 20 pt padding)
 /// with the 28 pt spinner in #f8f8f8 at its top left. It takes every touch.
 struct IonicLoading: View {
+    @Environment(\.shellDivision) private var division
     @Environment(\.shellInsets) private var insets
 
     var body: some View {
@@ -601,8 +615,8 @@ struct IonicLoading: View {
             .frame(width: NationMetrics.loadingWidth, height: NationMetrics.loadingHeight)
             .accessibilityIdentifier("nation-loading-box")
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(.leading, insets.leading)
-            .padding(.trailing, insets.trailing)
+            .padding(division?.overlayInsets(insets, preferredWidth: 68)
+                        ?? EdgeInsets(top: 0, leading: insets.leading, bottom: 0, trailing: insets.trailing))
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("nation-loading")

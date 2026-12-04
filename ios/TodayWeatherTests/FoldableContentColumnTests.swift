@@ -62,12 +62,58 @@ struct FoldableContentColumnTests {
         }
     }
 
+    @Test func bookStartAndNationKeepControlsInTheirPanes() async throws {
+        let size = InsetCase.duoOpen.size
+        let insets = InsetCase.duoOpen.insets
+        let division = ShellDivision(size: size, insets: insets,
+                                     region: CGRect(x: 460, y: 0, width: 31, height: 669))
+        let fixture = try StartFixture(location: TestLocation(system: .notDetermined))
+        let start = try HostedView(StartFrame(page: fixture.page, insets: insets, screenHeight: size.height)
+            .environment(\.shellDivision, division).ignoresSafeArea(), size: size)
+        defer { start.close() }
+        try await start.settle()
+        let search = try #require(start.element("start-input")?.accessibilityFrame)
+        let shortcut = try #require(start.element("start-shortcut-0")?.accessibilityFrame)
+        #expect(search.maxX <= 460)
+        #expect(shortcut.minX >= 491)
+
+        for name in ["nation-weather", "nation-air-pm2.5"] {
+            let (page, content, theme, _) = try NationScreenshotTests.state(name)
+            let nation = try HostedView(NationPageFrame(page: page, content: content, theme: theme, insets: insets)
+                .environment(\.shellDivision, division).ignoresSafeArea(), size: size)
+            defer { nation.close() }
+            try await nation.settle()
+            let map = try #require(nation.element("nation-map")?.accessibilityFrame)
+            #expect(map.width > 0 && map.maxX <= 460)
+        }
+    }
+
+    @Test(arguments: [true, false])
+    func foldedPopupFitsOnePane(_ book: Bool) async throws {
+        let size = book ? CGSize(width: 951, height: 669) : CGSize(width: 704, height: 933)
+        let region = book ? CGRect(x: 460, y: 0, width: 31, height: 669)
+                          : CGRect(x: 0, y: 458.5, width: 704, height: 16)
+        let insets = book ? InsetCase.duoOpen.insets
+                          : ShellInsets(statusBar: 24, top: 0, bottom: 56, leading: 0, trailing: 0)
+        let shell = ShellFixture.shell()
+        shell.show(Popup(title: "Weather", lines: ["Forecast"], buttons: [Popup.Button(text: "OK", style: .positive)]))
+        let hosted = try HostedView(BannerLayoutTests.Host(model: shell, banner: nil, fixedInsets: insets,
+                                                           region: region), size: size)
+        defer { hosted.close() }
+        try await hosted.settle()
+        let frame = try #require(hosted.element("popup")?.accessibilityFrame)
+        #expect(abs(frame.width - 250) <= 1)
+        if book {
+            #expect(abs(frame.midX - 681) <= 1)
+        } else {
+            #expect(abs(frame.midY - (474.5 + 877) / 2) <= 1)
+        }
+    }
+
     @Test(arguments: [InsetCase.duoClosed, .duoOpen, .symmetricLandscape])
     func weatherAndAirTabsStayInsideContentColumn(_ testCase: InsetCase) async throws {
         let f = try PlacesFixture(places: [.currentPositionPlaceholder, PlacesFixture.seoul, PlacesFixture.busan])
         f.shell.trackingStatus = .denied
-        // Pre-existing origin/master Duo bug: ShellFrame loops at 99% CPU whenever banner != nil on iPhone Duo (24B91016s).
-        // Pass banner: nil in I1 content-column tests; I2 owns the BannerStrip / StripReservation fix.
         let weather = f.weather, places = f.places
         let host = BannerLayoutTests.Host(
             model: f.shell,

@@ -222,8 +222,8 @@ struct ShellFrame: View {
     var page: ((ShellInsets) -> AnyView?)? = nil
     /// The strip's reservation; hosted tests give their own to hold a touch.
     var reservation: StripReservation? = nil
+    var injectedRegion: CGRect? = nil
     @State private var ownReservation = StripReservation()
-    @State private var size = CGSize.zero
     /// The menu block's measured height (0: not laid out yet).
     @State private var menuBlock: CGFloat = 0
     /// The keyboard's height above the window's bottom edge (0: none).
@@ -238,6 +238,21 @@ struct ShellFrame: View {
     }
 
     var body: some View {
+        GeometryReader { geometry in
+            let division = ShellDivision(size: geometry.size, insets: insets,
+                                         region: injectedRegion ?? ShellDivision.liveRegion(geometry))
+            shell(size: geometry.size, division: division)
+                .environment(\.shellDivision, division)
+                .frame(width: geometry.size.width, height: geometry.size.height)
+        }
+    }
+
+    private func shell(size: CGSize, division: ShellDivision) -> some View {
+        var insets = self.insets
+        insets.leading = division.x.firstPane.lowerBound
+        insets.trailing = size.width - division.x.lastPane.upperBound
+        insets.top = max(0, division.y.firstPane.lowerBound - insets.statusBar)
+        insets.bottom = size.height - division.y.lastPane.upperBound
         let colors = ShellColors.of(model.theme, tab: model.selected)
         let catalog = Catalog(code: model.locale.catalog)
         let tab = content.flatMap { $0(model.selected) } ?? defaultContent(model.selected)
@@ -248,10 +263,10 @@ struct ShellFrame: View {
             || banner?.covered == true
         let window = WindowSize(width: size.width, height: size.height, topInset: insets.statusBar + insets.top,
                                 bottomInset: insets.bottom, sideInsets: insets.leading + insets.trailing)
-        let stripWidth = BottomArea.stripWidth(window)
+        let stripWidth = division.x.bannerWidth()
         let bannerHeight = stripWidth > 0 ? banner?.height(stripWidth) ?? 0 : 0
         let plan = banner.map { BottomArea.plan(window, menuBlock: menuBlock, bannerHeight: { _ in bannerHeight },
-                                                wanted: $0.wanted, hidden: hidden) } ?? StripPlan(slot: nil, target: nil)
+                                                wanted: $0.wanted, hidden: hidden, candidateWidth: stripWidth) } ?? StripPlan(slot: nil, target: nil)
         let strip = reservation.reserved
         let below = BottomArea.height(menuBlock: menuBlock, banner: strip?.height, bottomInset: insets.bottom)
         // The page's bottom content inset: the stack, or none while the keyboard (over the stack) ends the page (BA-11).
@@ -260,7 +275,7 @@ struct ShellFrame: View {
         let overInsets = strip == nil ? insets : ShellInsets(statusBar: insets.statusBar, top: insets.top, bottom: below,
                                                              leading: insets.leading, trailing: insets.trailing)
         let over = page.flatMap { $0(overInsets) }
-        ZStack(alignment: .topLeading) {
+        return ZStack(alignment: .topLeading) {
             VStack(spacing: 0) {
                 colors.statusBar.color.frame(height: insets.statusBar)
                 ZStack(alignment: .top) {
@@ -300,11 +315,12 @@ struct ShellFrame: View {
                         // The strip's area, the margins beside the ad and the gap below it, takes the touches of what
                         // scrolls under it; the ad, above it, keeps its own (BA-2, CODEX-3269-17, CODEX-3269-22).
                         BannerStripGuard()
+                            .padding(.leading, division.isBook ? division.x.lastPane.lowerBound : 0)
                             .frame(maxWidth: .infinity)
                             .frame(height: BottomArea.stripHeight(banner: strip.height) + BottomArea.menuPadding)
                             .accessibilityHidden(true)
-                        BannerStripView(strip: strip, banner: banner, colors: colors)
-                            .padding(.leading, insets.leading).padding(.trailing, insets.trailing)
+                        BannerStripView(strip: strip, banner: strip.width == stripWidth ? banner : nil, colors: colors)
+                            .padding(.leading, division.x.lastPane.lowerBound).padding(.trailing, insets.trailing)
                     }
                     Color.clear.frame(height: max(0, menuBlock - BottomArea.menuPadding) + insets.bottom).allowsHitTesting(false)
                 }
@@ -334,8 +350,8 @@ struct ShellFrame: View {
                         .padding(.bottom, below + 16)
                 }
                 .frame(maxWidth: .infinity)
-                .padding(.leading, insets.leading)
-                .padding(.trailing, insets.trailing)
+                .padding(.leading, division.x.preferredPane(required: 282).lowerBound)
+                .padding(.trailing, size.width - division.x.preferredPane(required: 282).upperBound)
                 .allowsHitTesting(false)
                 .accessibilityIdentifier("shell-notice")
                 .transition(.opacity)
@@ -348,7 +364,6 @@ struct ShellFrame: View {
         .background(ShellWindowProbe(reservation: reservation) { height in
             if abs(height - keyboard) >= 0.5 { keyboard = height }
         })
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
         .onChange(of: plan.target, initial: true) { _, now in
             reservation.target(now)
             // A release needs no layout to wait for: the banner hears of it at once and requests nothing more.
@@ -395,6 +410,7 @@ struct BarFrame<Leading: View, Trailing: View>: View {
     @ViewBuilder let leading: () -> Leading
     @ViewBuilder let trailing: () -> Trailing
     @Environment(\.dynamicTypeSize) private var dynamicType
+    @Environment(\.shellDivision) private var division
     @ScaledMetric(relativeTo: .headline) private var titleSize = ShellMetrics.titleSize
 
     private var displayedTitleSize: CGFloat {
@@ -402,11 +418,14 @@ struct BarFrame<Leading: View, Trailing: View>: View {
     }
 
     var body: some View {
-        ZStack(alignment: .top) {
+        let band = division?.x.titleBand(leadingReserved: 48)
+        let start = band.map { max(0, $0.lowerBound - insets.leading) }
+        let end = band.map { max(0, (division?.size.width ?? 0) - insets.trailing - $0.upperBound) }
+        return ZStack(alignment: .top) {
             if let titleView {
                 titleView
                     .frame(maxWidth: .infinity, minHeight: ShellMetrics.headerHeight, alignment: .topLeading)
-                    .padding(.leading, 50).padding(.trailing, 10)
+                    .padding(.leading, start ?? 50).padding(.trailing, end ?? 10)
             } else {
                 HStack(spacing: 0) {
                     if let titleLeading { titleLeading }
@@ -425,7 +444,8 @@ struct BarFrame<Leading: View, Trailing: View>: View {
                     // WebKit puts the baseline of a 44 pt line 1 pt lower than SwiftUI centers the text (measured).
                     .offset(y: titleOffset)
                     .frame(maxWidth: .infinity, minHeight: ShellMetrics.headerHeight)
-                    .padding(.horizontal, max(ShellMetrics.titleMargin, titleClearance))
+                    .padding(.leading, start ?? max(ShellMetrics.titleMargin, titleClearance))
+                    .padding(.trailing, end ?? max(ShellMetrics.titleMargin, titleClearance))
             }
             HStack(alignment: .top, spacing: 0) {
                 leading()
@@ -651,6 +671,7 @@ struct IonicPopupView: View {
     /// False: the lines without a scroll view (the screenshot tests render it, as `SideMenu(scrolls: false)`).
     var scrolls = true
     var insets: ShellInsets = .zero
+    @Environment(\.shellDivision) private var division
     @ScaledMetric(relativeTo: .headline) private var titleSize: CGFloat = 15
     @ScaledMetric(relativeTo: .body) private var lineSize: CGFloat = 14
     @ScaledMetric(relativeTo: .body) private var buttonSize: CGFloat = 15
@@ -660,16 +681,23 @@ struct IonicPopupView: View {
         ZStack {
             Color.black.opacity(0.4).contentShape(Rectangle()).onTapGesture {}
             Group {
-                if let custom = popup.custom {
-                    custom
+                if division?.isTabletop == true {
+                    ViewThatFits(in: .vertical) {
+                        popupBody.fixedSize(horizontal: false, vertical: true)
+                        ScrollView { popupBody }
+                    }
                 } else {
-                    standard
+                    popupBody
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(.leading, insets.leading)
-            .padding(.trailing, insets.trailing)
+            .padding(division?.overlayInsets(insets, preferredWidth: 250)
+                        ?? EdgeInsets(top: 0, leading: insets.leading, bottom: 0, trailing: insets.trailing))
         }
+    }
+
+    @ViewBuilder private var popupBody: some View {
+        if let custom = popup.custom { custom } else { standard }
     }
 
     private var standard: some View {
@@ -717,7 +745,7 @@ struct IonicPopupView: View {
                 .padding(10)
             }
             .foregroundStyle(.black)
-            .frame(width: 250)
+            .frame(width: division?.popupWidth(250) ?? 250)
             .background(Color.white.opacity(0.9))
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("popup")

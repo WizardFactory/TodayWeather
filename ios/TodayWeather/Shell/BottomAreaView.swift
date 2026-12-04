@@ -249,12 +249,38 @@ struct MenuBlock: View {
     let insets: ShellInsets
     let onTap: (ShellTab) -> Void
 
+    @Environment(\.shellDivision) private var division
+
+    private func menu(_ tabs: [ShellTab]) -> some View {
+        TabMenu(selected: selected, colors: colors, catalog: catalog, theme: theme, onTap: onTap, tabs: tabs)
+    }
+
     var body: some View {
-        TabMenu(selected: selected, colors: colors, catalog: catalog, theme: theme, onTap: onTap)
+        Group {
+            if let division, division.isBook {
+                let x = division.x
+                if let width = x.menuGroupWidth {
+                    HStack(spacing: x.lastPane.lowerBound - x.firstPane.upperBound) {
+                        menu(Array(ShellTab.allCases.prefix(2))).frame(width: width)
+                        menu(Array(ShellTab.allCases.suffix(2))).frame(width: width)
+                    }
+                    .padding(.leading, x.firstPane.upperBound - width)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    let pane = x.preferredPane(required: .infinity)
+                    menu(ShellTab.allCases)
+                        .padding(.horizontal, BottomArea.margin)
+                        .padding(.leading, pane.lowerBound)
+                        .padding(.trailing, division.size.width - pane.upperBound)
+                }
+            } else {
+                menu(ShellTab.allCases)
+                    .padding(.horizontal, BottomArea.margin)
+                    .padding(.leading, insets.leading)
+                    .padding(.trailing, insets.trailing)
+            }
+        }
             .padding(.vertical, BottomArea.menuPadding)
-            .padding(.horizontal, BottomArea.margin)
-            .padding(.leading, insets.leading)
-            .padding(.trailing, insets.trailing)
             .frame(maxWidth: .infinity)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("shell-bottom-menu")
@@ -277,6 +303,7 @@ struct TabMenu: View {
     let catalog: Catalog
     var theme: Theme = .light
     let onTap: (ShellTab) -> Void
+    var tabs = ShellTab.allCases
     @ScaledMetric(relativeTo: .caption2) private var labelSize = ShellMetrics.menuLabel
     @ScaledMetric(relativeTo: .caption2) private var labelLine = ShellMetrics.menuLabelLine
     @Environment(\.colorSchemeContrast) private var contrast
@@ -288,7 +315,7 @@ struct TabMenu: View {
         let surface = RoundedRectangle(cornerRadius: ShellMetrics.menuRadius, style: .continuous)
         let pill = RoundedRectangle(cornerRadius: ShellMetrics.menuTabRadius, style: .continuous)
         HStack(alignment: .center, spacing: ShellMetrics.menuTabSpacing) {
-            ForEach(ShellTab.allCases, id: \.self) { tab in
+            ForEach(tabs, id: \.self) { tab in
                 let on = tab == selected
                 Button { onTap(tab) } label: {
                     VStack(spacing: 0) {

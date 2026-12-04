@@ -227,6 +227,7 @@ private struct HeaderBlock: View {
     let theme: Theme
     let colors: WeatherColors
     let photo: URL?
+    @Environment(\.shellDivision) private var division
     @Environment(\.shellInsets) private var insets
     @Environment(\.sizeCategory) private var sizeCategory
     private var s: TextScale { TextScale(sizeCategory) }
@@ -234,7 +235,8 @@ private struct HeaderBlock: View {
 
     var body: some View {
         GeometryReader { g in
-            let width = max(0, g.size.width - insets.leading - insets.trailing)
+            let trailing = division.map { g.size.width - $0.x.firstPane.upperBound } ?? insets.trailing
+            let width = max(0, g.size.width - insets.leading - trailing)
             ZStack {
                 if let photo { PhotoBox(url: photo) }
                 HStack(spacing: 0) {
@@ -251,7 +253,7 @@ private struct HeaderBlock: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("forecast-header")
                 .padding(.leading, insets.leading)
-                .padding(.trailing, insets.trailing)
+                .padding(.trailing, trailing)
             }
         }
         .frame(height: height)
@@ -261,7 +263,8 @@ private struct HeaderBlock: View {
     /// The block's height: `min-height: headerHeight`, or the content with its padding when taller (larger text). The
     /// main box is 80 % of the page, whose width is the window's (`metrics.bodyWidth`, CODEX-IN08-2).
     var height: CGFloat {
-        let content = MainBox.height(page: page, metrics: metrics, s: s, width: metrics.bodyWidth * 0.8)
+        let width = division.map { $0.x.firstPane.upperBound - $0.x.firstPane.lowerBound } ?? metrics.bodyWidth
+        let content = MainBox.height(page: page, metrics: metrics, s: s, width: width * 0.8)
         return WeatherMetrics.visibleHeaderHeight(metrics.headerHeight, content: content, bottom: colors.headerBottom, insets: insets)
     }
 

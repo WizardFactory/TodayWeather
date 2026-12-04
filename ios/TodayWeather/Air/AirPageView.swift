@@ -117,6 +117,8 @@ struct AirBlockView: View {
     @Environment(\.shellInsets) private var insets
     @Environment(\.sizeCategory) private var sizeCategory
 
+    @Environment(\.shellDivision) private var division
+
     var body: some View {
         let colors = AirColors.of(theme)
         let s = TextScale(sizeCategory)
@@ -131,7 +133,7 @@ struct AirBlockView: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("air-gauge")
                 .padding(.leading, insets.leading)
-                .padding(.trailing, insets.trailing)
+                .padding(.trailing, division.map { $0.size.width - $0.x.firstPane.upperBound } ?? insets.trailing)
         case .chart:
             Card(title: page.chartTitle, colors: colors.page, s: s) {
                 if let series = content.series {
@@ -150,6 +152,7 @@ struct AirBlockView: View {
                     if let code = page.detail?[i].code { actions.code(code) }
                 }
             }
+            .padding(.trailing, division.map { $0.isBook ? $0.size.width - $0.x.firstPane.upperBound : 0 } ?? 0)
         case .info:
             Card(title: nil, colors: colors.page, s: s) {
                 AirRows(rows: page.info ?? [], colors: colors.page, s: s, width: content.metrics.bodyWidth, perform: actions.perform)
@@ -174,6 +177,7 @@ private struct AirHeader: View {
     let metrics: ChartMetrics
     let theme: Theme
     let colors: AirColors
+    @Environment(\.shellDivision) private var division
     @Environment(\.shellInsets) private var insets
     @Environment(\.sizeCategory) private var category
     private var s: TextScale { TextScale(category) }
@@ -181,7 +185,8 @@ private struct AirHeader: View {
 
     var body: some View {
         GeometryReader { g in
-            let width = max(0, g.size.width - insets.leading - insets.trailing)
+            let trailing = division.map { g.size.width - $0.x.firstPane.upperBound } ?? insets.trailing
+            let width = max(0, g.size.width - insets.leading - trailing)
             HStack(spacing: 0) {
                 if let main = page.main {
                     if page.arrows { arrow(Glyphs.chevronLeft, width: width, label: "previous", action: actions.previous) }
@@ -206,7 +211,7 @@ private struct AirHeader: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("air-header")
             .padding(.leading, insets.leading)
-            .padding(.trailing, insets.trailing)
+            .padding(.trailing, trailing)
         }
         .frame(height: height)
         .background(colors.page.header.color)
@@ -214,7 +219,8 @@ private struct AirHeader: View {
 
     /// `min-height: headerHeight`, or the content with its padding when taller (larger text).
     var height: CGFloat {
-        let content = page.main.map { AirMainBox.height(main: $0, metrics: metrics, s: s, width: metrics.bodyWidth * 0.8) } ?? 0
+        let width = division.map { $0.x.firstPane.upperBound - $0.x.firstPane.lowerBound } ?? metrics.bodyWidth
+        let content = page.main.map { AirMainBox.height(main: $0, metrics: metrics, s: s, width: width * 0.8) } ?? 0
         return WeatherMetrics.visibleHeaderHeight(metrics.headerHeight, content: content, bottom: 5, insets: insets)
     }
 

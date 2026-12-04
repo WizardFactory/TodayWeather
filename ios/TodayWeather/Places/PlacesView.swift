@@ -293,6 +293,7 @@ private struct PlaceRowView: View {
     let first: Bool
     let last: Bool
     let screens: PlacesScreens
+    @Environment(\.shellDivision) private var division
     @Environment(\.startScale) private var scale
 
     var body: some View {
@@ -302,18 +303,24 @@ private struct PlaceRowView: View {
         let height = max(temperature ? PlacesMetrics.image : cell, nameLines, temperature ? 2 * line(PlacesMetrics.nameText) : 0)
         GeometryReader { g in
             let width = g.size.width
+            let pane = division.flatMap { $0.isBook ? $0.x.firstPane : nil }
+            let gap = division.map { $0.x.lastPane.lowerBound - $0.x.firstPane.upperBound } ?? 0
+            let nameWidth = pane.map { max(0, $0.upperBound - $0.lowerBound - PlacesMetrics.listInset - PlacesMetrics.itemPadding - 1) }
+                ?? (temperature ? width * PlacesMetrics.nameShare : max(0, width - PlacesMetrics.lastCell))
             HStack(spacing: 0) {
                 name
-                    .frame(width: temperature ? width * PlacesMetrics.nameShare : max(0, width - PlacesMetrics.lastCell),
+                    .frame(width: nameWidth,
                            height: height, alignment: .leading)
                     .contentShape(Rectangle())
                     .onTapGesture { screens.selectRow(index) }
+                if pane != nil { Spacer(minLength: 0).frame(width: gap) }
                 if temperature {
                     sky.frame(width: PlacesMetrics.image, height: height)
                         .contentShape(Rectangle()).onTapGesture { screens.selectRow(index) }
                     degrees.frame(maxWidth: .infinity).frame(height: height)
                         .contentShape(Rectangle()).onTapGesture { screens.selectRow(index) }
                 }
+                if pane != nil && !temperature { Spacer(minLength: 0) }
                 lastCell.frame(width: PlacesMetrics.lastCell, height: height)
             }
         }
