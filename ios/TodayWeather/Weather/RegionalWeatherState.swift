@@ -194,7 +194,7 @@ final class RegionalWeatherState {
         let dailyBoundaries = [calendar.dateInterval(of: .day, for: now)?.end, utc.dateInterval(of: .day, for: now)?.end]
         let domesticExpiry = forecast?.domesticWarnings.isEmpty == false ? request?.weatherDate?.addingTimeInterval(600) : nil
         let times = dailyBoundaries + [RegionalForecast.nextWarningBoundary(warnings, after: now),
-                                      air?.validUntil, pollen?.validUntil, domesticExpiry,
+                                      forecast?.nextAirBoundary, pollen?.validUntil, domesticExpiry,
                                       forecast?.policy.uvWindow.map { Date(timeIntervalSince1970: $0.endMs / 1000) }]
         guard let next = times.compactMap({ $0 }).filter({ $0 > now }).min() else { return }
         deadline = Task { [weak self] in

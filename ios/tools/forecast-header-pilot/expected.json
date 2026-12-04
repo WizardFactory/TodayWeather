@@ -44,6 +44,9 @@
   "HostedShellTests/RegionalWeatherTests/SC_5_SC_6_SC_7_SC_8_forecastSwitchingAndAirSheet()": [],
   "HostedShellTests/RegionalWeatherTests/SC_8_threeTabsAndPickerAvoidInjectedBookFold()": [],
   "HostedShellTests/RegionalWeatherTests/domesticWarningAreasAndStationRowsStaySeparate()": [],
+  "HostedShellTests/RegionalWeatherTests/modeledCurrentAirKeepsSourceAndIsNeverLabeledObserved()": [],
+  "HostedShellTests/RegionalWeatherTests/openAirSheetRemovesRowsAtTheirValidTimeAndDismissesAfterTheLastRow()": [],
+  "HostedShellTests/RegionalWeatherTests/dailyPrecipitationUVWarningAndPollenAppearWithoutTemperatures()": [],
   "RegionalForecastTests/FC_3_FC_9_detailsAreCurrentAndUseCanonicalWeatherValues()": [],
   "RegionalForecastTests/SC_7_FC_4_uvWindowUsesViewedCityDaylight()": [],
   "RegionalForecastTests/PL_1_PL_2_PL_4_sourceControlsDateScaleAndExpiry()": [],
@@ -51,5 +54,8 @@
   "RegionalForecastTests/stationHourlyObservationAloneEnablesAirPresentation()": [],
   "RegionalForecastTests/kmaPreciseAreasRequireFreshDomesticWeather()": [],
   "RegionalForecastTests/warningLevelsMatchOfficialProviderLabels()": [],
-  "RegionalForecastTests/wbgtUsesTheNext24HourPeakAndWebRiskBoundaries()": []
+  "RegionalForecastTests/wbgtUsesTheNext24HourPeakAndWebRiskBoundaries()": [],
+  "RegionalForecastTests/coordinateForecastUsesCanonicalConcentrationUnits()": [],
+  "RegionalForecastTests/airWithoutAStationPreservesModelValuesAndProvenance()": [],
+  "RegionalForecastTests/airForecastBoundaryMovesWithRowsThenUsesPayloadExpiry()": []
 }

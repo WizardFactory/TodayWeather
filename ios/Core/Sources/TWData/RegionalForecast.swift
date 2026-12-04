@@ -29,7 +29,30 @@ public struct RegionalForecast {
         public let observed: [StationHour]
         public let modeled: [StationHour]
         public let forecastSource: String?
+
+        public var measurementKind: AirMeasurementKind {
+            if let stationBased = measurement.json["stationBased"]?.boolValue {
+                return stationBased ? .station : .modeled
+            }
+            switch measurement.str("source")?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+            case "openweather", "google", "visualcrossing": return .modeled
+            case "airkorea", "aqicn", "waqi": return .station
+            default: return measurement.stationName != nil || !observed.isEmpty ? .station : .unspecified
+            }
+        }
+
+        public var measurementSource: String? {
+            if let attribution = RegionalForecast.attribution(measurement.json["attribution"]) { return attribution }
+            switch measurement.str("source")?.lowercased() {
+            case "openweather": return "OpenWeather"
+            case "google": return "Google Maps"
+            case "visualcrossing": return "Visual Crossing"
+            default: return measurement.str("source")
+            }
+        }
     }
+
+    public enum AirMeasurementKind { case station, modeled, unspecified }
 
     public struct DomesticWarning {
         public let title: String
@@ -155,6 +178,7 @@ public struct RegionalForecast {
 
     public var hasWarning: Bool { !warnings.isEmpty || !domesticWarnings.isEmpty }
     public var hasAir: Bool { stationAir != nil || !airHours.isEmpty }
+    public var nextAirBoundary: Date? { [air?.validUntil, airHours.first?.at].compactMap { $0 }.min() }
 
     public var peakWBGT: Double? {
         let window = now...now.addingTimeInterval(86400)
@@ -208,6 +232,10 @@ public struct RegionalForecast {
         return value
     }
 
+    private static func attribution(_ value: JSONValue?) -> String? {
+        nonblank(value?.stringValue) ?? nonblank(value?["name"]?.stringValue)
+    }
+
     public static func effectiveEnd(_ warning: CoordinateWarnings.Warning) -> Date {
         min(warning.expiresAt, warning.endsAt ?? .distantFuture)
     }
@@ -228,9 +256,11 @@ public struct RegionalForecast {
         }
         for station in weather.airStations {
             var metadata = station.last?.json ?? JSONObject()
-            for key in ["stationName", "observedAt", "dataTime", "source", "attribution"] where nonblank(metadata[key]?.stringValue) == nil {
+            for key in ["stationName", "observedAt", "dataTime", "source"] where nonblank(metadata[key]?.stringValue) == nil {
                 metadata[key] = station.json[key]
             }
+            if metadata["stationBased"]?.boolValue == nil { metadata["stationBased"] = station.json["stationBased"] }
+            if attribution(metadata["attribution"]) == nil { metadata["attribution"] = station.json["attribution"] }
             if nonblank(metadata["stationName"]?.stringValue) == nil {
                 metadata["stationName"] = station.json["station"]?["name"] ?? station.json["name"]
             }
@@ -285,8 +315,8 @@ public struct RegionalForecast {
         let fields: [(String, JSONValue?, String)] = [
             ("UAQI", indexes?["uaqi"], "/ 100"), ("AQI", indexes?["local"]?["aqi"], indexes?["local"]?["code"]?.stringValue ?? ""),
             ("OWM AQI", indexes?["owm"], "/ 5"), ("PM2.5", pollutants?["pm25"], "µg/m³"),
-            ("PM10", pollutants?["pm10"], "µg/m³"), ("O₃", pollutants?["o3"], "µg/m³"),
-            ("NO₂", pollutants?["no2"], "µg/m³"), ("SO₂", pollutants?["so2"], "µg/m³"), ("CO", pollutants?["co"], "µg/m³")
+            ("PM10", pollutants?["pm10"], "µg/m³"), ("O₃", pollutants?["o3"], "ppm"),
+            ("NO₂", pollutants?["no2"], "ppm"), ("SO₂", pollutants?["so2"], "ppm"), ("CO", pollutants?["co"], "ppm")
         ]
         return fields.compactMap { label, value, unit in
             number(value?.numberValue?.double, 0).map { (label, $0, unit) }

@@ -300,46 +300,58 @@ struct RegionalDailyRows: View {
 
     var body: some View {
         let days = Array(forecast.weather.dayTable.filter { ($0.fromToday ?? 0) >= 0 }.prefix(10))
-        let temperatures = days.flatMap { [validTemp($0.tmn), validTemp($0.tmx)].compactMap { $0 } }
-        if let min = temperatures.min(), let max = temperatures.max() {
+        let ranges = days.compactMap(temperatureRange)
+        let scale = ranges.map(\.lowerBound).min().flatMap { lower in
+            ranges.map(\.upperBound).max().map { lower...$0 }
+        }
+        if !days.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
                 ForEach(Array(days.enumerated()), id: \.offset) { _, day in
-                    dayRow(day, min: min, max: max)
+                    dayRow(day, scale: scale)
                 }
-            }.padding(12)
-                .accessibilityIdentifier("regional-daily-ranges")
+            }
+            .padding(12)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("regional-daily-ranges")
         }
     }
 
-    private func dayRow(_ day: DailyForecast, min lower: Double, max upper: Double) -> some View {
+    private func dayRow(_ day: DailyForecast, scale: ClosedRange<Double>?) -> some View {
         let date = RegionalForecast.pointDate(day, zone: forecast.zone)
         let lowC = day.num("tempMin_c") ?? day.tmn.map { forecast.units.temperatureUnit == "F" ? ($0 - 32) * 5 / 9 : $0 }
         let warm = forecast.policy.tier1Keys.contains(.nightHeat) || ViewedCityProfile(country: forecast.country).priority.contains(.nightHeat)
         return VStack(alignment: .leading, spacing: 4) {
             if let date { Text(localTime(date, zone: forecast.zone, catalog: catalog, date: true, time: false)).font(.headline) }
-            if let low = validTemp(day.tmn), let high = validTemp(day.tmx), high >= low {
+            if let scale, let range = temperatureRange(day) {
+                let low = range.lowerBound, high = range.upperBound
                 Text("\(numberText(low))–\(numberText(high))°\(forecast.units.temperatureUnit)").font(.subheadline)
+                    .accessibilityIdentifier("regional-daily-temperature")
                 GeometryReader { geometry in
-                    let scale = Swift.max(1, upper - lower)
+                    let span = Swift.max(1, scale.upperBound - scale.lowerBound)
                     let spread = high - low
                     let tint: Color = warm && (lowC ?? -.infinity) >= 20 ? .orange
                         : spread >= (forecast.units.temperatureUnit == "F" ? 27 : 15) ? .purple : .blue
                     Capsule().fill(.secondary.opacity(0.18))
                         .overlay(alignment: .leading) {
                             Capsule().fill(tint)
-                                .frame(width: Swift.max(4, geometry.size.width * spread / scale))
-                                .offset(x: Swift.min(geometry.size.width - 4, geometry.size.width * (low - lower) / scale))
+                                .frame(width: Swift.max(4, geometry.size.width * spread / span))
+                                .offset(x: Swift.min(geometry.size.width - 4, geometry.size.width * (low - scale.lowerBound) / span))
                         }
                 }
                 .frame(height: 7)
                 .accessibilityHidden(true)
             }
-            if let rain = precipitation(day) { Text(rain).font(.subheadline) }
-            if let uv = day.num("uvIndex") ?? day.ultrv, uv >= 6 { Text("UV \(numberText(uv))").font(.caption.bold()) }
+            if let rain = precipitation(day) {
+                Text(rain).font(.subheadline).accessibilityIdentifier("regional-daily-precipitation")
+            }
+            if let uv = RegionalForecast.number(day.num("uvIndex") ?? day.ultrv, 6) {
+                Text("UV \(numberText(uv))").font(.caption.bold()).accessibilityIdentifier("regional-daily-uv")
+            }
             if let date {
                 if warns(on: date) {
                     Label(catalog("LOC_TYPE_SPECIAL_WEATHER"), systemImage: "exclamationmark.circle.fill")
                         .font(.caption.bold())
+                        .accessibilityIdentifier("regional-daily-warning")
                 }
                 if let pollen = forecast.pollen(for: date) {
                     DisclosureGroup {
@@ -350,11 +362,12 @@ struct RegionalDailyRows: View {
                             .font(.caption)
                             .frame(minHeight: 44)
                     }
+                    .accessibilityIdentifier("regional-daily-pollen")
                 }
             }
             Divider()
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
     }
 
     private func precipitation(_ day: DailyForecast) -> String? {
@@ -386,6 +399,11 @@ struct RegionalDailyRows: View {
     private func validTemp(_ value: Double?) -> Double? {
         guard value != -50 else { return nil }
         return RegionalForecast.number(value, -100, 180)
+    }
+
+    private func temperatureRange(_ day: DailyForecast) -> ClosedRange<Double>? {
+        guard let low = validTemp(day.tmn), let high = validTemp(day.tmx), high >= low else { return nil }
+        return low...high
     }
 }
 
@@ -513,17 +531,25 @@ struct RegionalAirDetails: View {
         let observation = station.measurement
         let values = RegionalForecast.airValues(observation)
         return Group {
-            if let name = observation.stationName ?? forecast.weather.currentWeather?.str("mCity") { Text(name).font(.headline) }
+            if station.measurementKind == .station || !station.observed.isEmpty,
+               let name = observation.stationName ?? forecast.weather.currentWeather?.str("mCity") {
+                Text(name).font(.headline)
+            }
             if let key = ForecastFormat.airUnitKey(forecast.units.airUnit) { Text(catalog(key)) }
-            if let source = observation.str("attribution") ?? observation.str("source") { Text(source).font(.caption) }
-            if !values.isEmpty || !station.observed.isEmpty {
-                Text(catalog("LOC_REGIONAL_OBSERVED")).font(.headline)
-                if !values.isEmpty {
-                    if let observedAt = station.observedAt {
-                        Text(localTime(observedAt, zone: forecast.zone, catalog: catalog, date: true))
-                    } else if let observedAt = observation.dataTime { Text(observedAt) }
-                    if let summary = forecast.weather.currentWeather?.summaryAir { Text(summary) }
-                    stationReadings(values)
+            if let source = station.measurementSource { Text(source).font(.caption) }
+            if !values.isEmpty {
+                Text(catalog(measurementTitle(station.measurementKind))).font(.headline)
+                    .accessibilityIdentifier("regional-air-current-heading")
+                if let observedAt = station.observedAt {
+                    Text(localTime(observedAt, zone: forecast.zone, catalog: catalog, date: true))
+                } else if let observedAt = observation.dataTime { Text(observedAt) }
+                if let summary = forecast.weather.currentWeather?.summaryAir { Text(summary) }
+                stationReadings(values)
+            }
+            if !station.observed.isEmpty {
+                if values.isEmpty || station.measurementKind != .station {
+                    Text(catalog("LOC_REGIONAL_OBSERVED")).font(.headline)
+                        .accessibilityIdentifier("regional-air-observed-heading")
                 }
                 stationRows(Array(station.observed.suffix(12).reversed()), kind: "observed")
             }
@@ -534,6 +560,14 @@ struct RegionalAirDetails: View {
                 stationRows(Array(station.modeled.prefix(limit)), kind: "modeled")
             }
             Divider()
+        }
+    }
+
+    private func measurementTitle(_ kind: RegionalForecast.AirMeasurementKind) -> String {
+        switch kind {
+        case .station: "LOC_REGIONAL_OBSERVED"
+        case .modeled: "LOC_REGIONAL_MODELED"
+        case .unspecified: "LOC_REGIONAL_CURRENT_AIR"
         }
     }
 
@@ -582,7 +616,7 @@ struct AirForecastRows: View {
                 Text(catalog("LOC_REGIONAL_FORECAST")).font(.headline)
                     .accessibilityIdentifier("regional-air-forecast-heading")
                 Text(air.attribution).font(.caption)
-                ForEach(Array(forecast.airHours.prefix(limit).enumerated()), id: \.offset) { _, row in
+                ForEach(Array(forecast.airHours.prefix(limit)), id: \.at) { row in
                     VStack(alignment: .leading, spacing: 3) {
                         Text(localTime(row.at, zone: forecast.zone, catalog: catalog, date: true)).font(.subheadline.bold())
                         let readings = RegionalForecast.airReadings(indexes: row.indexes, pollutants: row.pollutants)
@@ -592,6 +626,7 @@ struct AirForecastRows: View {
                     }
                     .font(.subheadline)
                     .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("regional-coordinate-air-row")
                 }
             }
             .accessibilityElement(children: .contain)

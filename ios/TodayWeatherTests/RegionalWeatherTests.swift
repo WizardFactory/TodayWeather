@@ -127,6 +127,12 @@ struct RegionalWeatherTests {
         #expect(f.shell.selected == .forecast)
         #expect(f.screens.regional.preferredPollutant == "pm25")
         #expect(f.screens.regional.forecast?.air?.attribution == "OpenWeather")
+        #expect(f.screens.regional.forecast?.stationAir == nil)
+        let readings = try #require(hosted.element("regional-coordinate-air-row")?.accessibilityLabel)
+        for expected in ["O₃ · 0.041 ppm", "NO₂ · 0.012 ppm", "SO₂ · 0.003 ppm", "CO · 0.2 ppm",
+                         "PM2.5 · 36 µg/m³", "PM10 · 49 µg/m³"] {
+            #expect(readings.contains(expected), "Coordinate forecast: \(readings)")
+        }
         try capture(hosted, "tokyo-air-forecast-sheet")
         try hosted.tap("regional-sheet-close")
         try await hosted.settle(450)
@@ -181,6 +187,78 @@ struct RegionalWeatherTests {
         #expect(f.shell.selected == .air)
     }
 
+    @Test func modeledCurrentAirKeepsSourceAndIsNeverLabeledObserved() async throws {
+        let now = Date()
+        let f = fixture(places: [Self.tokyo], tag: "en-US") { _ in
+            .answer(0.01, Self.weather(now, country: "JP", modeledAir: true))
+        }
+        let hosted = try HostedView(ShellView(model: f.shell, content: f.screens.content)
+                                        .modifier(RegionalWeatherSheet(screens: f.screens)), size: CGSize(width: 393, height: 852))
+        defer { hosted.close() }
+        f.screens.handle(.launch)
+        try #require(await AirLiveTests.wait(5) { f.screens.regional.forecast?.hasAir == true })
+        f.screens.openLinkTab(.air, pollutant: "o3")
+        try await wait(hosted, "regional-air-current-heading")
+        #expect(hosted.element("regional-air-current-heading")?.accessibilityLabel == "Modeled estimate")
+        #expect(hosted.element("regional-air-observed-heading") == nil)
+        let labels = hosted.elements().compactMap(\.accessibilityLabel)
+        #expect(labels.contains("OpenWeather"))
+        #expect(labels.contains("O₃ · 0.041 ppm"))
+        try capture(hosted, "tokyo-modeled-current-air")
+    }
+
+    @Test func openAirSheetRemovesRowsAtTheirValidTimeAndDismissesAfterTheLastRow() async throws {
+        let f = fixture(places: [Self.tokyo], tag: "en-US") { url in
+            if url.path.hasSuffix("/air-forecast") { return .answer(0.01, Self.air(Date(), offsets: [5, 10])) }
+            return .answer(0.01, Self.weather(Date(), country: "JP", air: true))
+        }
+        let hosted = try HostedView(ShellView(model: f.shell, content: f.screens.content)
+                                        .modifier(RegionalWeatherSheet(screens: f.screens)), size: CGSize(width: 393, height: 852))
+        defer { hosted.close() }
+        f.screens.handle(.launch)
+        try #require(await AirLiveTests.wait(5) { f.screens.regional.forecast?.airHours.count == 2 })
+        f.screens.openLinkTab(.air, pollutant: "pm25")
+        try await wait(hosted, "regional-air-forecast-heading")
+        try #require(await AirLiveTests.wait(7) {
+            f.screens.regional.sheet == .air && f.screens.regional.forecast?.airHours.count == 1
+        })
+        try await hosted.settle(200)
+        let visibleRows = hosted.elements().filter { HostedView.identifier($0) == "regional-coordinate-air-row" }
+            .compactMap(\.accessibilityLabel)
+        #expect(visibleRows.contains { $0.contains("PM2.5 · 37 µg/m³") })
+        #expect(!visibleRows.contains { $0.contains("PM2.5 · 36 µg/m³") })
+        try capture(hosted, "tokyo-air-sheet-after-first-row-expires")
+        #expect(await AirLiveTests.wait(8) {
+            f.screens.regional.sheet == nil && f.screens.regional.forecast?.hasAir == false
+        })
+    }
+
+    @Test func dailyPrecipitationUVWarningAndPollenAppearWithoutTemperatures() async throws {
+        let now = Date()
+        let f = fixture(places: [Self.madrid], tag: "en-US") { url in
+            switch url.lastPathComponent {
+            case "warnings": .answer(0.01, Self.warning(now, expires: 7200))
+            case "pollen-forecast": .answer(0.01, Self.pollen(now))
+            default: .answer(0.01, Self.weather(now, country: "ES", dailyTemperatures: false))
+            }
+        }
+        let hosted = try HostedView(ShellView(model: f.shell, content: f.screens.content), size: CGSize(width: 393, height: 852))
+        defer { hosted.close() }
+        f.screens.handle(.launch)
+        try #require(await AirLiveTests.wait(5) {
+            f.screens.regional.forecast.map { $0.hasWarning && $0.pollen != nil } == true
+        })
+        f.shell.select(.dailyforecast)
+        try await wait(hosted, "regional-daily-precipitation")
+        let rain = try #require(hosted.element("regional-daily-precipitation")?.accessibilityLabel)
+        #expect(rain.contains("70%") && rain.contains("5 mm"))
+        #expect(hosted.element("regional-daily-uv")?.accessibilityLabel == "UV 8")
+        #expect(hosted.element("regional-daily-warning") != nil)
+        #expect(hosted.element("regional-daily-pollen") != nil)
+        #expect(hosted.element("regional-daily-temperature") == nil)
+        try capture(hosted, "madrid-daily-metrics-without-temperatures")
+    }
+
     private typealias Fixture = (server: WeatherTabTests.Server, shell: ShellModel, screens: WeatherScreens)
 
     private func fixture(places: [Place], tag: String,
@@ -223,10 +301,29 @@ struct RegionalWeatherTests {
             """.utf8)
     }
 
-    nonisolated private static func air(_ now: Date) -> Data {
-        Data("""
+    nonisolated private static func air(_ now: Date, offsets: [TimeInterval] = [3600]) -> Data {
+        let rows = offsets.enumerated().map { index, offset in
+            """
+            {"at":"\(iso(now.addingTimeInterval(offset)))","indexes":{"owm":4},
+             "pollutants":{"pm25":\(36 + index),"pm10":49,"o3":0.041,"no2":0.012,"so2":0.003,"co":0.2}}
+            """
+        }.joined(separator: ",")
+        return Data("""
             {"source":"openweather","attribution":"OpenWeather","retrievedAt":"\(iso(now))",
-            "rows":[{"at":"\(iso(now.addingTimeInterval(3600)))","indexes":{"owm":4},"pollutants":{"pm25":36,"o3":90}}]}
+            "rows":[\(rows)]}
+            """.utf8)
+    }
+
+    nonisolated private static func pollen(_ now: Date) -> Data {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(identifier: "Europe/Madrid")
+        formatter.dateFormat = "yyyy-MM-dd"
+        let date = formatter.string(from: now.addingTimeInterval(3600))
+        return Data("""
+            {"source":"cams_europe","region":"ES","attribution":"CAMS · CC BY 4.0","retrievedAt":"\(iso(now))",
+             "timeZone":"Europe/Madrid","unit":"grains/m3","aggregation":"daily-max","referenceTime":"\(iso(now))",
+             "days":[{"dateLocal":"\(date)","hours":24,"plants":[{"code":"BIRCH","concentration":142.5}]}]}
             """.utf8)
     }
 
@@ -244,14 +341,24 @@ struct RegionalWeatherTests {
             """.utf8)
     }
 
-    nonisolated private static func weather(_ now: Date, country: String, air: Bool = false) -> Data {
+    nonisolated private static func weather(_ now: Date, country: String, air: Bool = false, modeledAir: Bool = false,
+                                             dailyTemperatures: Bool = true) -> Data {
         let at = iso(now.addingTimeInterval(3600))
         let row: [String: Any] = ["at": at, "time": 14, "fromToday": 0, "skyIcon": "sun", "t3h": 24, "t1h": 24,
                                   "sensorytem": 26, "temp_c": 24, "ftemp_c": 26, "windSpd_ms": 8, "wsd": 8, "reh": 60]
-        let daily: [String: Any] = ["at": at, "fromToday": 0, "tmn": 21, "tmx": 29, "skyIcon": "sun",
-                                    "pop": 45, "rn1": 2.5, "uvIndex": 7]
+        var daily: [String: Any] = ["at": at, "fromToday": 0, "skyIcon": "sun", "pop": 70, "rn1": 5, "uvIndex": 8]
+        if dailyTemperatures {
+            daily["tmn"] = 21
+            daily["tmx"] = 29
+        }
+        var current = row
+        if modeledAir {
+            current["arpltn"] = ["source": "openweather", "attribution": "OpenWeather", "observedAt": iso(now),
+                                 "o3Value": 0.041, "pm25Value": 18]
+        }
         let json: [String: Any] = ["country": country, "daily": [daily], "hourly": Array(repeating: row, count: 10),
-                                   "thisTime": [row, row], "airForecastAvailable": air,
+                                   "thisTime": [row, current], "air": [], "airForecastAvailable": air,
+                                   "pollenForecastAvailable": !dailyTemperatures,
                                    "timezone": ["timezoneId": country == "JP" ? "Asia/Tokyo" : "Europe/Madrid"],
                                    "hourlyDetails": [["at": at, "wbgtC": 27.5, "uvIndex": 7, "windGustMps": 11.0]]]
         return (try? JSONSerialization.data(withJSONObject: json)) ?? Data()

@@ -225,6 +225,7 @@
 "LOC_REGIONAL_AIR_PILL" = "Air & Pollen";
 "LOC_REGIONAL_AIR_UNAVAILABLE" = "Air quality data is unavailable for this location.";
 "LOC_REGIONAL_APPROXIMATE" = "Approximate";
+"LOC_REGIONAL_CURRENT_AIR" = "Current air quality";
 "LOC_REGIONAL_DAILY_MAX" = "Daily maximum";
 "LOC_REGIONAL_ELEVATED_AIR" = "Elevated air pollution";
 "LOC_REGIONAL_FEELS" = "Feels like";
@@ -232,6 +233,7 @@
 "LOC_REGIONAL_FORECAST" = "Forecast";
 "LOC_REGIONAL_GUSTS" = "Wind gusts";
 "LOC_REGIONAL_IN_SEASON" = "In season";
+"LOC_REGIONAL_MODELED" = "Modeled estimate";
 "LOC_REGIONAL_OBSERVED" = "Observed";
 "LOC_REGIONAL_OFFICIAL_WARNINGS" = "Official Weather Warnings";
 "LOC_REGIONAL_OUT_OF_SEASON" = "Out of season";

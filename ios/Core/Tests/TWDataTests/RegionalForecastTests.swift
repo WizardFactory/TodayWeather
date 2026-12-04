@@ -94,6 +94,7 @@ struct RegionalForecastTests {
         #expect(station.measurement.stationName == "Jongno")
         #expect(station.measurement.str("source") == "airkorea")
         #expect(station.measurement.str("attribution") == "AirKorea")
+        #expect(station.measurementKind == .station)
         #expect(station.observedAt == Self.now && observed.at == modeled.at)
         #expect(observed.readings == ["aqi": 47, "o3": 0.041])
         #expect(modeled.readings == ["aqi": 89])
@@ -149,6 +150,68 @@ struct RegionalForecastTests {
         #expect(RegionalForecast.WBGTRisk(28) == .severeWarning)
         #expect(RegionalForecast.WBGTRisk(30.99) == .severeWarning)
         #expect(RegionalForecast.WBGTRisk(31) == .danger)
+    }
+
+    @Test func coordinateForecastUsesCanonicalConcentrationUnits() throws {
+        let row = try json("""
+        {"at":"2026-01-01T13:00:00Z","indexes":{"owm":4},
+         "pollutants":{"pm25":36,"pm10":49,"o3":0.041,"no2":0.012,"so2":0.003,"co":0.2}}
+        """)
+        let air = CoordinateAirForecast(source: "openweather", attribution: "OpenWeather",
+            validUntil: Self.now.addingTimeInterval(7200), timeZoneId: nil, rows: [.object(row)])
+        let forecast = RegionalForecast(record: JSONObject(), country: "JP", units: .defaults(region: "JP"),
+                                        timeZoneId: nil, now: Self.now, air: air)
+        #expect(forecast.stationAir == nil)
+        let hour = try #require(forecast.airHours.first)
+        let readings = RegionalForecast.airReadings(indexes: hour.indexes, pollutants: hour.pollutants)
+        #expect(readings.first { $0.0 == "O₃" }?.1 == 0.041)
+        #expect(readings.filter { ["O₃", "NO₂", "SO₂", "CO"].contains($0.0) }.map { $0.2 } == Array(repeating: "ppm", count: 4))
+        #expect(readings.filter { ["PM2.5", "PM10"].contains($0.0) }.map { $0.2 } == Array(repeating: "µg/m³", count: 2))
+    }
+
+    @Test func airWithoutAStationPreservesModelValuesAndProvenance() throws {
+        let response = try JSONValue.parse(Data("""
+        {"air":[],"daily":[],"hourly":[],"thisTime":[{},
+          {"arpltn":{"source":"openweather","dataTime":"2026-01-01 11:00",
+                     "attribution":{"name":"OpenWeather"},"o3Value":0.041,"pm25Value":12}}]}
+        """.utf8))
+        let record = try #require(try WeatherConverter.convert(response))
+        func forecast(_ record: JSONObject) -> RegionalForecast {
+            RegionalForecast(record: record, country: "MX", units: .defaults(region: "US"),
+                             timeZoneId: "America/Mexico_City", now: Self.now)
+        }
+        #expect(forecast(record).weather.airStations.isEmpty)
+        let model = try #require(forecast(record).stationAir)
+        #expect(model.measurementKind == .modeled)
+        #expect(model.measurementSource == "OpenWeather")
+        #expect(RegionalForecast.airValues(model.measurement) == ["o3": 0.041, "pm25": 12])
+        #expect(model.observed.isEmpty)
+        let wrapped = record.setting("airInfo", .object(try json(#"{"source":"openweather","last":{"pm25Value":12}}"#)))
+        #expect(forecast(wrapped).stationAir?.measurementKind == .modeled)
+        let unattributed = try json(#"{"currentWeather":{"arpltn":{"pm25Value":12}}}"#)
+        #expect(forecast(unattributed).stationAir?.measurementKind == .unspecified)
+    }
+
+    @Test func airForecastBoundaryMovesWithRowsThenUsesPayloadExpiry() throws {
+        let first = Self.now.addingTimeInterval(3600), second = Self.now.addingTimeInterval(7200)
+        let expiry = Self.now.addingTimeInterval(10800)
+        let rows = try [
+            json(#"{"at":"2026-01-01T14:00:00Z","pollutants":{"pm25":25}}"#),
+            json(#"{"at":"2026-01-01T13:00:00Z","pollutants":{"pm25":12}}"#)
+        ].map(JSONValue.object)
+        func forecast(_ now: Date, expiry: Date = expiry) -> RegionalForecast {
+            let air = CoordinateAirForecast(source: "openweather", attribution: "OpenWeather",
+                                            validUntil: expiry, timeZoneId: nil, rows: rows)
+            return RegionalForecast(record: JSONObject(), country: "JP", units: .defaults(region: "JP"),
+                                    timeZoneId: nil, now: now, air: air)
+        }
+        #expect(forecast(Self.now).nextAirBoundary == first)
+        #expect(forecast(first).airHours.map(\.at) == [second])
+        #expect(forecast(first).nextAirBoundary == second)
+        #expect(!forecast(second).hasAir)
+        #expect(forecast(second).nextAirBoundary == expiry)
+        #expect(forecast(expiry).nextAirBoundary == nil)
+        #expect(forecast(Self.now, expiry: Self.now.addingTimeInterval(1800)).nextAirBoundary == Self.now.addingTimeInterval(1800))
     }
 
     private func json(_ text: String) throws -> JSONObject {
