@@ -79,16 +79,22 @@ test('all V3 operations map current spec day fields, grades 0–3 and omit missi
     }
 });
 
-test('all client and server locales contain pollen risk and official type labels', () => {
-    const catalogs = {
-        'client/www/locales': ['de', 'en', 'es', 'fr', 'ja', 'ko', 'pt'],
-        'server/locales': ['de', 'en', 'ja', 'ko', 'zh-CN', 'zh-TW']
-    };
-    for (const [folder, locales] of Object.entries(catalogs)) {
-        for (const locale of locales) {
-            const data = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../..', folder, locale + '.json')));
-            for (const key of ['LOC_POLLEN_RISK', 'LOC_POLLEN_OAK', 'LOC_POLLEN_PINE', 'LOC_POLLEN_WEEDS']) {
-                assert.ok(data[key], folder + '/' + locale + ' missing ' + key);
+test('both seven-language catalog sets include every pollen string', () => {
+    const expectedFiles = ['de', 'en', 'es', 'fr', 'ja', 'ko', 'pt'].map(locale => locale + '.json');
+    const pollenKeys = [
+        'LOC_POLLEN_RISK', 'LOC_POLLEN_OAK', 'LOC_POLLEN_PINE', 'LOC_POLLEN_WEEDS',
+        'LOC_POLLEN_OAK_INFO', 'LOC_POLLEN_PINE_INFO', 'LOC_POLLEN_WEEDS_INFO',
+        'LOC_POLLEN_ADVICE_0', 'LOC_POLLEN_ADVICE_1', 'LOC_POLLEN_ADVICE_2', 'LOC_POLLEN_ADVICE_3',
+        'LOC_POLLEN_SOURCE'
+    ];
+    for (const folder of ['client/www/locales', 'server/locales']) {
+        const directory = path.resolve(__dirname, '../../..', folder);
+        const actualFiles = fs.readdirSync(directory).filter(name => name.endsWith('.json')).sort();
+        assert.deepStrictEqual(actualFiles, expectedFiles, folder + ' must ship exactly seven locales');
+        for (const filename of expectedFiles) {
+            const catalog = JSON.parse(fs.readFileSync(path.join(directory, filename), 'utf8'));
+            for (const key of pollenKeys) {
+                assert.ok(typeof catalog[key] === 'string' && catalog[key].trim(), folder + '/' + filename + ' missing ' + key);
             }
         }
     }
