@@ -105,7 +105,7 @@ struct SettingsScreenshotTests {
 
     /// About (O10) over the menu at its top, including the native English regional menu under the backdrop.
     @Test(arguments: ["ko-KR", "en-US"])
-    func aboutMatchesItsReference(language: String) throws {
+    func aboutMatchesTheCordovaPopup(language: String) throws {
         let tolerances = try References.json("settings-tolerances.json")
         let shell = ShellFixture.shell(languages: [language])
         let catalog = Catalog(code: shell.locale.catalog)
