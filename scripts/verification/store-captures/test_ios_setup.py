@@ -158,10 +158,10 @@ PY
         result, calls, logs = self.run_capture("boot")
         self.assertEqual(result.returncode, 1)
         self.assertIn("Boot watchdog expired", result.stdout)
-        self.assertIn("phase=initial-bootstatus status=1", result.stderr)
+        self.assertIn("phase=capture-bootstatus status=1", result.stderr)
         self.assertIn(f"simctl delete {OWNED}", calls)
         self.assertNotIn(f"simctl delete {TEMPLATE}", calls)
-        self.assertNotIn("build.log", logs)
+        self.assertNotIn("xcodebuild.log", logs)
 
     def test_build_failure_preserves_diagnostics(self):
         result, calls, logs = self.run_capture("build")
@@ -198,6 +198,8 @@ PY
                 self.assertIn("Stub export deadline", logs["export.log"])
                 self.assertIn("xcresulttool export attachments", calls)
                 self.assertIn(f"simctl delete {OWNED}", calls)
+                self.assertEqual(calls.splitlines().count(f"simctl boot {OWNED}"), 1)
+                self.assertEqual(calls.splitlines().count(f"simctl shutdown {OWNED}"), 1)
 
     def test_springboard_failure_snapshot_is_retained_with_the_test_status(self):
         result, _, logs = self.run_capture("springboard-export")

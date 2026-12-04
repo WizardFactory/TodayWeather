@@ -24,9 +24,9 @@ its own in-app text and widget layouts.
   Run the commands below for each tag printed by `capture.py locales`.
   Each command owns a fresh simulator and a fresh output directory. The iOS
   simulator build uses an ad hoc identity for App Group entitlements, without
-  a certificate or provisioning profile. After the first shutdown, the runner
-  sets the disposable simulator's global language and region preferences and
-  verifies them after boot. The runner seeds the localized city
+  a certificate or provisioning profile. The runner sets the disposable
+  simulator's global language and region before the first boot and verifies
+  them after boot. The runner seeds the localized city
   in the fresh simulator's app container before launch and verifies the selected
   saved place there after the test. The UI test verifies the forecast's visible
   city and the same city and reading on the widget page.

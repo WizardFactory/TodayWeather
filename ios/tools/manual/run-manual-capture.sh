@@ -184,19 +184,18 @@ sys.exit(f"simulator template {udid} is missing from inventory")' "$UDID")
   CREATED=$(run_phase simulator-create 120 --capture xcrun simctl create "$STORE_DEVICE" "$TYPE" "$RUNTIME")
   UDID=$CREATED
   [ "$LOCALIZED" = 0 ] || echo "Simulator $UDID ($TYPE / $RUNTIME)"
-  run_phase initial-boot 90 xcrun simctl boot "$UDID"
-  wait_for_boot initial-bootstatus
   if [ "$LOCALIZED" = 0 ]; then
+    xcrun simctl boot "$UDID"
+    wait_for_boot initial-bootstatus
     xcrun simctl spawn "$UDID" defaults write -g AppleLanguages -array "$LOCALE"
     xcrun simctl spawn "$UDID" defaults write -g AppleLocale "${LOCALE%-*}_${LOCALE#*-}"
+    xcrun simctl shutdown "$UDID"
   fi
-  run_phase locale-shutdown 90 xcrun simctl shutdown "$UDID"
 fi
 LIBRARY="$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data/Library"
 TCC="$LIBRARY/TCC/TCC.db"
 if [ "$LOCALIZED" = 1 ]; then
-  # Apply the system locale while this run's simulator is shut down, with no
-  # live preferences process. The hosted iPad stalls in simctl spawn defaults.
+  # Apply the system locale to the newly created device before its first boot.
   GLOBAL_PREFS="$LIBRARY/Preferences/.GlobalPreferences.plist"
   run_phase set-system-locale 30 python3 "$CAPTURE" ios-locale "$LOCALE" "$GLOBAL_PREFS"
 fi
@@ -263,19 +262,15 @@ echo "ads: $ADS" > "$OUT/ads.txt"
 
 if [ "$LOCALIZED" = 0 ]; then
   xcrun simctl boot "$UDID" 2>/dev/null || true
-else
-  run_phase prepare-permissions-boot 90 xcrun simctl boot "$UDID"
-fi
-wait_for_boot prepare-permissions-bootstatus
-run_phase uninstall 45 xcrun simctl uninstall "$UDID" "$BUNDLE" 2>/dev/null || true
-if [ "$LOCALIZED" = 1 ]; then
-  run_phase permission-shutdown 90 xcrun simctl shutdown "$UDID"
-else
+  wait_for_boot prepare-permissions-bootstatus
+  xcrun simctl uninstall "$UDID" "$BUNDLE" 2>/dev/null || true
   xcrun simctl shutdown "$UDID" 2>/dev/null || true
+  sqlite3 "$TCC" "DELETE FROM access WHERE service='kTCCServiceUserTracking' AND client='$BUNDLE';
+    INSERT INTO access (service, client, client_type, auth_value, auth_reason, auth_version, flags)
+    VALUES ('kTCCServiceUserTracking', '$BUNDLE', 0, 0, 2, 1, 0);"
 fi
-run_phase prepare-permissions 30 sqlite3 "$TCC" "DELETE FROM access WHERE service='kTCCServiceUserTracking' AND client='$BUNDLE';
-  INSERT INTO access (service, client, client_type, auth_value, auth_reason, auth_version, flags)
-  VALUES ('kTCCServiceUserTracking', '$BUNDLE', 0, 0, 2, 1, 0);"
+# The localized build has no ad units, so its fresh device needs no tracking
+# permission setup. It boots once and still grants the exercised location service.
 run_phase capture-boot 90 xcrun simctl boot "$UDID"
 wait_for_boot capture-bootstatus
 if [ "$LOCALIZED" = 1 ]; then
