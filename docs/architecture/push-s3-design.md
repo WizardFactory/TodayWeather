@@ -149,7 +149,12 @@ Event identity hashes normalized source fields: `tmFc`, `tmSeq`, type, command, 
 
 Proposed campaign freshness is 5 minutes after coordinator detection, bounded by any known effective end/release. On recovery, source publication age and persisted detection time prevent turning an old event into a new five-minute campaign. These are candidate policy values, not approved product deadlines.
 
-One notification per `(product, endpoint generation, campaign revision)` across overlapping subscribed regions. For tap navigation choose a matching current-position registration first, otherwise the lowest matching cityIndex, deterministically. Distinct warning revisions may notify again. This does not guarantee exactly-once device display.
+The coordinator coalesces overlapping subscribed regions into one campaign job
+per `(product, endpoint generation, campaign revision)`. For tap navigation choose a matching current-position
+registration first, otherwise the lowest matching cityIndex, deterministically.
+Distinct warning revisions can start separate campaigns. A restored job can
+repeat a send whose FCM acceptance was never checkpointed, within the original
+deadline. See [checkpoints and recovery](#9-checkpoints-recovery-and-failures).
 
 ### Detection latency
 
@@ -268,7 +273,7 @@ Use per-Firebase-project token-bucket rate limits plus a global in-flight cap. P
 
 Every first attempt and retry consumes the same project budget. Do not assume a bulk SDK method is one quota request, nor that 500 input tokens represent one network operation. The existing `.send()` can be scheduled concurrently. Keep OAuth credentials/connections warm and use measured transport reuse; actual legacy-runtime HTTP/connection behavior is a prerequisite check, not an assumed HTTP/2 benefit.
 
-Implementation note (#2677): weather preparation is retried before FCM submission. A retryable weather failure backs off with jitter, is limited to a count of failed preparations that is checkpointed with the campaign job (so restart and re-admission cannot reset it), and never runs past the campaign deadline; the registration revision and eligibility checks run again before preparing and before sending. Preparation attempts are separate from transport attempts, and ambiguous sends are still not retried. Persisted job outcomes use a closed list of reason codes with a `preparation` or `transport` stage; the manifest `summary` counts statuses, `stage:reason` failures and attempts.
+Implementation note (#2677): weather preparation is retried before FCM submission. A retryable weather failure backs off with jitter, is limited to a count of failed preparations that is checkpointed with the campaign job (so restart and re-admission cannot reset it), and never runs past the campaign deadline; the registration revision and eligibility checks run again before preparing and before sending. Preparation attempts are separate from transport attempts. A running coordinator treats an ambiguous transport outcome as terminal for the original job. Persisted job outcomes use a closed list of reason codes with a `preparation` or `transport` stage; the manifest `summary` counts statuses, `stage:reason` failures and attempts.
 
 Provider guidance requires controlled ramp-up, not unbounded bursts. Retry transient failures with jitter and a bounded lifetime; honor Retry-After, use a 60-second fallback for 429 without it, and avoid immediate retry loops. Authentication/payload errors stop the affected campaign/project for diagnosis rather than retrying every token. Invalid tokens disable that endpoint generation. Uncertain timeouts may have been accepted; retries can duplicate a notification. A send timeout/retry policy must remain consistent with current FCM guidance. [FCM scaling guidance](https://firebase.google.com/docs/cloud-messaging/scale-fcm)
 
@@ -392,9 +397,9 @@ reservation. No production deployment or real provider sends are implied.
 ## Bounded transport recovery (#2683)
 
 The HTTP transport aborts at 15s and rejects abort/error only after request close;
-the dispatcher watchdog defaults to 20s. Ambiguous transport outcomes are terminal
-for the original job and never replayed. Any still-running request stays charged to
-physical and lane concurrency. After 30s, the same project admits one fresh eligible
+the dispatcher watchdog defaults to 20s. A running coordinator treats ambiguous
+transport outcomes as terminal for the original job. Any still-running request
+stays charged to physical and lane concurrency. After 30s, the same project admits one fresh eligible
 job as a probe under existing rate/cooldown/deadline/registration guards. Only ready, unexpired, guard-valid warnings for this project take preference when warning capacity is available; normal
 fairness resumes after recovery. Successful
 probing restores normal admissions only after unresolved ambiguous requests settle;

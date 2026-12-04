@@ -5691,7 +5691,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <h3>Bounded transport recovery</h3>
         </div>
         <ul>
-          <li>Never replay an ambiguous request; retain its physical slot</li>
+          <li>A running coordinator keeps ambiguous requests terminal and retains their physical slots until they settle</li>
           <li>Wait 30s; at most two fresh-job probes while sends remain unresolved</li>
           <li>Unsent expiry and registration cleanup continue with full physical slots</li>
         </ul>
@@ -5717,8 +5717,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <li>The collector publishes the raw KMA event. Korean can enter dispatch from this feed.</li>
           <li>Other languages wait outside dispatch. The collector leases each bundle and reserves daily usage before calling the translator.</li>
           <li>The collector verifies the issued title against the catalog and saves title and body together in Mongo before S3 publication.</li>
-          <li>The reader checks source and catalog before caching. A ready matching zone can release one send per endpoint.</li>
+          <li>The reader checks source and catalog before caching. Matching places share one campaign job per endpoint.</li>
           <li>Recovered jobs can switch places only with a verified catalog. Unknown legacy jobs wait until expiry.</li>
+          <li>If FCM accepted before the acceptance checkpoint persisted, recovery can submit again before the original deadline.</li>
         </ul>
       </div>
     </div>
