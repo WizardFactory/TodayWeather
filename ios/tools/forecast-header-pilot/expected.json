@@ -43,8 +43,13 @@
   "HostedShellTests/RegionalWeatherTests/MN_8_lateWarningCannotFollowCitySwitch()": [],
   "HostedShellTests/RegionalWeatherTests/SC_5_SC_6_SC_7_SC_8_forecastSwitchingAndAirSheet()": [],
   "HostedShellTests/RegionalWeatherTests/SC_8_threeTabsAndPickerAvoidInjectedBookFold()": [],
+  "HostedShellTests/RegionalWeatherTests/domesticWarningAreasAndStationRowsStaySeparate()": [],
   "RegionalForecastTests/FC_3_FC_9_detailsAreCurrentAndUseCanonicalWeatherValues()": [],
   "RegionalForecastTests/SC_7_FC_4_uvWindowUsesViewedCityDaylight()": [],
   "RegionalForecastTests/PL_1_PL_2_PL_4_sourceControlsDateScaleAndExpiry()": [],
-  "RegionalForecastTests/PL_3_domesticPollenDoesNotDependOnForecastFlags()": []
+  "RegionalForecastTests/PL_3_domesticPollenDoesNotDependOnForecastFlags()": [],
+  "RegionalForecastTests/stationHourlyObservationAloneEnablesAirPresentation()": [],
+  "RegionalForecastTests/kmaPreciseAreasRequireFreshDomesticWeather()": [],
+  "RegionalForecastTests/warningLevelsMatchOfficialProviderLabels()": [],
+  "RegionalForecastTests/wbgtUsesTheNext24HourPeakAndWebRiskBoundaries()": []
 }

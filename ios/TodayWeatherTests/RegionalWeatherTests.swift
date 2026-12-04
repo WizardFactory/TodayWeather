@@ -158,6 +158,29 @@ struct RegionalWeatherTests {
         try capture(hosted, "three-tabs-book-fold")
     }
 
+    @Test func domesticWarningAreasAndStationRowsStaySeparate() async throws {
+        let now = Date()
+        let jeju = Place(currentPosition: false, disable: false, name: "Jeju", country: "KR",
+                         location: Location(lat: 33.25, long: 126.57))
+        let weather = Self.kmaWeather(now)
+        let f = fixture(places: [jeju], tag: "en-KR") { _ in .answer(0.01, weather) }
+        let hosted = try HostedView(ShellView(model: f.shell, content: f.screens.content),
+                                    size: CGSize(width: 393, height: 852))
+        defer { hosted.close() }
+        f.screens.handle(.launch)
+        try await wait(hosted, "regional-warning")
+        #expect(hosted.element("regional-warning")?.accessibilityLabel?.contains("제주도산지") == true)
+        try hosted.tap("regional-pill-airPollen")
+        try await wait(hosted, "regional-station-observed-0")
+        let observed = try #require(hosted.element("regional-station-observed-0")?.accessibilityLabel)
+        let modeled = try #require(hosted.element("regional-station-modeled-0")?.accessibilityLabel)
+        #expect(observed.contains("AQI · 47") && observed.contains("0.041 ppm"))
+        #expect(modeled.contains("AQI · 89") && modeled.contains("Published"))
+        try capture(hosted, "domestic-air-station-observed-and-modeled")
+        try hosted.tap("regional-inline-air")
+        #expect(f.shell.selected == .air)
+    }
+
     private typealias Fixture = (server: WeatherTabTests.Server, shell: ShellModel, screens: WeatherScreens)
 
     private func fixture(places: [Place], tag: String,
@@ -204,6 +227,20 @@ struct RegionalWeatherTests {
         Data("""
             {"source":"openweather","attribution":"OpenWeather","retrievedAt":"\(iso(now))",
             "rows":[{"at":"\(iso(now.addingTimeInterval(3600)))","indexes":{"owm":4},"pollutants":{"pm25":36,"o3":90}}]}
+            """.utf8)
+    }
+
+    nonisolated private static func kmaWeather(_ now: Date) -> Data {
+        let observed = iso(now.addingTimeInterval(-3600))
+        let published = iso(now.addingTimeInterval(-7200))
+        return Data("""
+            {"source":"KMA","country":"KR","short":[],"midData":{"dailyData":[]},
+             "current":{"specialInfo":[
+                {"weatherStr":"호우","levelStr":"경보","locationName":"제주도산지"},
+                {"weatherStr":"호우","levelStr":"주의보","locationName":"서귀포시동부"}
+             ]},"airInfoList":[{"stationName":"Jongno","attribution":"AirKorea","last":{"dataTime":"\(observed)"},
+             "pollutants":{"aqi":{"hourly":[{"date":"\(observed)","val":47},{"date":"\(observed)","pubDate":"\(published)","val":89}]},
+             "o3":{"hourly":[{"date":"\(observed)","val":0.041}]}}}]}
             """.utf8)
     }
 

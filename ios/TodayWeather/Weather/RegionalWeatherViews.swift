@@ -42,17 +42,22 @@ struct RegionalForecastStrip: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("regional-warning")
-                    } else if let warning = forecast.domesticWarning {
+                    } else if let warning = forecast.domesticWarnings.first {
                         Button(action: presentation.state.openWarnings) {
                             HStack {
-                                Image(systemName: "exclamationmark.triangle.fill")
-                                Text(warning.stringValue ?? warning["name"]?.stringValue ?? warning["event"]?.stringValue ?? catalog("LOC_TYPE_SPECIAL_WEATHER"))
+                                Image(systemName: "exclamationmark.triangle.fill").accessibilityHidden(true)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(warning.title)
+                                    if let area = warning.area { Text(area).font(.caption) }
+                                }
                                 Spacer()
                                 Image(systemName: "chevron.right").accessibilityHidden(true)
                             }
                             .frame(minHeight: 44)
                             .padding(.horizontal, 12)
                             .background(.orange.opacity(0.25), in: RoundedRectangle(cornerRadius: 10))
+                            .contentShape(Rectangle())
+                            .accessibilityElement(children: .combine)
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("regional-warning")
@@ -116,11 +121,15 @@ struct RegionalForecastStrip: View {
         case .pollen: return catalog("LOC_POLLEN_RISK")
         case .wbgtHeat:
             let label = catalog("LOC_REGIONAL_WBGT")
-            guard let peak = near.compactMap(\.sample.wbgtC).max() else { return label }
-            // Daily-life WBGT ranks from Japan's Ministry of the Environment, independent of official warning feeds.
-            // https://www.wbgt.env.go.jp/wbgt.php
-            let rank = peak >= 31 ? "LOC_REGIONAL_WBGT_DANGER" : peak >= 28 ? "LOC_REGIONAL_WBGT_SEVERE" : "LOC_REGIONAL_WBGT_ELEVATED"
-            return "\(label) · \(displayTemperature(peak, forecast.units.temperatureUnit)) · \(catalog(rank))"
+            guard let peak = forecast.peakWBGT, let risk = RegionalForecast.WBGTRisk(peak) else { return label }
+            let rank: String
+            switch risk {
+            case .warning: rank = "LOC_REGIONAL_WBGT_ELEVATED"
+            case .severeWarning: rank = "LOC_REGIONAL_WBGT_SEVERE"
+            case .danger: rank = "LOC_REGIONAL_WBGT_DANGER"
+            }
+            return String(format: catalog("LOC_REGIONAL_WBGT_PEAK"),
+                          displayTemperature(peak, forecast.units.temperatureUnit), catalog(rank))
         case .heatFeels:
             let current = forecast.weather.currentWeather
             let currentTemp = current?.num("temp_c") ?? current?.t1h
@@ -219,7 +228,7 @@ struct HourlyMetricRows: View {
                     }
                     .accessibilityIdentifier("regional-inline-air")
                 }
-                AirForecastRows(forecast: forecast, catalog: catalog, limit: 12)
+                RegionalAirDetails(forecast: forecast, catalog: catalog, limit: 12)
                 if let pollen = forecast.policy.coordinatePollen { PollenSummary(pollen: pollen, catalog: catalog) }
                 if !forecast.policy.kmaGrades.isEmpty {
                     Text(catalog("LOC_POLLEN_RISK")).font(.headline)
@@ -392,7 +401,24 @@ struct RegionalWeatherSheet: ViewModifier {
         @Bindable var state = screens.regional
         let catalog = Catalog(code: screens.shell.locale.catalog)
         return content.sheet(item: $state.sheet) { sheet in
-            NavigationStack {
+            VStack(spacing: 0) {
+                HStack {
+                    Text(catalog(sheet == .warnings ? "LOC_TYPE_SPECIAL_WEATHER" : "LOC_REGIONAL_AIR_DETAIL"))
+                        .font(.headline)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 12)
+                    Button {
+                        state.sheet = nil
+                    } label: {
+                        Text(catalog("LOC_CLOSE"))
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityIdentifier("regional-sheet-close")
+                }
+                .padding(.horizontal)
+                .padding(.top, 8)
+                Divider()
                 ScrollView {
                     if let forecast = state.forecast {
                         switch sheet {
@@ -403,14 +429,6 @@ struct RegionalWeatherSheet: ViewModifier {
                                 .accessibilityElement(children: .contain)
                                 .accessibilityIdentifier("regional-air-sheet")
                         }
-                    }
-                }
-                .navigationTitle(catalog(sheet == .warnings ? "LOC_TYPE_SPECIAL_WEATHER" : "LOC_REGIONAL_AIR_DETAIL"))
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button(catalog("LOC_CLOSE")) { state.sheet = nil }
-                            .accessibilityIdentifier("regional-sheet-close")
                     }
                 }
             }
@@ -425,12 +443,15 @@ private struct WarningDetails: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            if let warning = forecast.domesticWarning {
+            if !forecast.domesticWarnings.isEmpty {
                 Text("KMA").font(.headline)
-                if let text = warning.stringValue ?? warning["name"]?.stringValue ?? warning["event"]?.stringValue {
-                    Text(plain(text))
+                ForEach(Array(forecast.domesticWarnings.enumerated()), id: \.offset) { _, warning in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(plain(warning.title)).font(.subheadline.bold())
+                        if let area = warning.area { Text(plain(area)) }
+                        if let comment = warning.comment { Text(plain(comment)) }
+                    }
                 }
-                if let comment = warning["comment"]?.stringValue { Text(plain(comment)) }
                 if let url = RegionalPolicy.officialWarningPortal("KR").flatMap({ URL(string: $0) }) { sourceLink(url) }
             }
             ForEach(Array(forecast.warnings.enumerated()), id: \.offset) { _, warning in
@@ -475,34 +496,70 @@ struct RegionalAirDetails: View {
     let forecast: RegionalForecast
     let catalog: Catalog
     var pollutant: String? = nil
-    var includeObservation = true
+    var limit = 48
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if includeObservation, let observation = RegionalForecast.observedAir(forecast.weather),
-               !RegionalForecast.airValues(observation).isEmpty {
-                Text(catalog("LOC_REGIONAL_OBSERVED")).font(.headline)
-                if let station = observation.stationName ?? forecast.weather.currentWeather?.str("mCity") { Text(station) }
-                if let observedAt = observation.str("observedAt"), let at = RegionalForecast.instant(observedAt) {
-                    Text(localTime(at, zone: forecast.zone, catalog: catalog, date: true))
-                } else if let observedAt = observation.dataTime { Text(observedAt) }
-                if let key = ForecastFormat.airUnitKey(forecast.units.airUnit) { Text(catalog(key)) }
-                if let summary = forecast.weather.currentWeather?.summaryAir { Text(summary) }
-                let values = RegionalForecast.airValues(observation)
-                let order = AirQuality.pollutants.sorted { ($0 == pollutant ? 0 : 1) < ($1 == pollutant ? 0 : 1) }
-                ForEach(order, id: \.self) { code in
-                    if let value = values[code] {
-                        let unit = code.hasPrefix("pm") ? " µg/m³" : code == "aqi" ? "" : " ppm"
-                        Text("\(pollutantLabel(code)) · \(numberText(value, digits: 3))\(unit)")
-                    }
-                }
-                if let attribution = observation.str("attribution") { Text(attribution).font(.caption) }
-                Divider()
+            if let station = forecast.stationAir {
+                stationDetails(station)
             }
-            AirForecastRows(forecast: forecast, catalog: catalog)
+            AirForecastRows(forecast: forecast, catalog: catalog, limit: limit)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
+    }
+
+    private func stationDetails(_ station: RegionalForecast.StationAir) -> some View {
+        let observation = station.measurement
+        let values = RegionalForecast.airValues(observation)
+        return Group {
+            if let name = observation.stationName ?? forecast.weather.currentWeather?.str("mCity") { Text(name).font(.headline) }
+            if let key = ForecastFormat.airUnitKey(forecast.units.airUnit) { Text(catalog(key)) }
+            if let source = observation.str("attribution") ?? observation.str("source") { Text(source).font(.caption) }
+            if !values.isEmpty || !station.observed.isEmpty {
+                Text(catalog("LOC_REGIONAL_OBSERVED")).font(.headline)
+                if !values.isEmpty {
+                    if let observedAt = station.observedAt {
+                        Text(localTime(observedAt, zone: forecast.zone, catalog: catalog, date: true))
+                    } else if let observedAt = observation.dataTime { Text(observedAt) }
+                    if let summary = forecast.weather.currentWeather?.summaryAir { Text(summary) }
+                    stationReadings(values)
+                }
+                stationRows(Array(station.observed.suffix(12).reversed()), kind: "observed")
+            }
+            if !station.modeled.isEmpty {
+                Divider()
+                Text(catalog("LOC_REGIONAL_FORECAST")).font(.headline)
+                if let source = station.forecastSource { Text(source).font(.caption) }
+                stationRows(Array(station.modeled.prefix(limit)), kind: "modeled")
+            }
+            Divider()
+        }
+    }
+
+    private func stationRows(_ rows: [RegionalForecast.StationHour], kind: String) -> some View {
+        ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+            VStack(alignment: .leading, spacing: 3) {
+                Text(localTime(row.at, zone: forecast.zone, catalog: catalog, date: true)).font(.subheadline.bold())
+                if let publishedAt = row.publishedAt {
+                    Text("\(catalog("LOC_REGIONAL_PUBLISHED")) · \(localTime(publishedAt, zone: forecast.zone, catalog: catalog, date: true))")
+                        .font(.caption)
+                }
+                stationReadings(row.readings)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("regional-station-\(kind)-\(index)")
+        }
+    }
+
+    private func stationReadings(_ values: [String: Double]) -> some View {
+        let order = AirQuality.pollutants.sorted { ($0 == pollutant ? 0 : 1) < ($1 == pollutant ? 0 : 1) }
+        return ForEach(order, id: \.self) { code in
+            if let value = values[code] {
+                let unit = code.hasPrefix("pm") ? " µg/m³" : code == "aqi" ? "" : " ppm"
+                Text("\(pollutantLabel(code)) · \(numberText(value, digits: 3))\(unit)")
+            }
+        }
     }
 
     private func pollutantLabel(_ code: String) -> String {
@@ -610,10 +667,12 @@ private func warningLevel(_ warning: CoordinateWarnings.Warning) -> String {
 }
 
 private func severityTint(_ warning: CoordinateWarnings.Warning) -> Color {
-    switch warningLevel(warning).lowercased() {
-    case "red", "rouge", "rojo", "extreme": .red
-    case "orange", "naranja", "severe": .orange
-    default: .yellow
+    switch RegionalForecast.warningLevel(warning) {
+    case .red: .red
+    case .orange: .orange
+    case .yellow: .yellow
+    case .green: .green
+    case .unknown: .secondary
     }
 }
 

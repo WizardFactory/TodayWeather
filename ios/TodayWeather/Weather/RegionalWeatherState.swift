@@ -67,7 +67,7 @@ final class RegionalWeatherState {
             now: now, air: matches && entry?.coordinateAirForecastAvailable == true ? air : nil,
             pollen: matches && entry?.coordinatePollenForecastAvailable == true ? pollen : nil,
             warnings: matches ? warnings : nil,
-            domesticWarning: domesticWarning(city.country, entry: entry))
+            includeDomesticWarnings: entry.map { $0.isLive && now.timeIntervalSince($0.loadedAt) < 600 } ?? false)
     }
 
     var officialFooter: URL? {
@@ -184,14 +184,6 @@ final class RegionalWeatherState {
         }
     }
 
-    private func domesticWarning(_ country: String?, entry: WeatherEntry?) -> JSONValue? {
-        guard country == "KR", let entry, entry.isLive, now.timeIntervalSince(entry.loadedAt) < 600,
-              let special = entry.weather["currentWeather"]?["special"] else { return nil }
-        if let text = special.stringValue, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return special }
-        if let items = special.arrayValue { return items.first(where: { $0["name"]?.stringValue != nil || $0["event"]?.stringValue != nil }) }
-        return special["name"]?.stringValue != nil || special["event"]?.stringValue != nil ? special : nil
-    }
-
     private func scheduleDeadline() {
         deadline?.cancel()
         let forecast = forecast
@@ -200,7 +192,7 @@ final class RegionalWeatherState {
         var utc = Calendar(identifier: .iso8601)
         utc.timeZone = .gmt
         let dailyBoundaries = [calendar.dateInterval(of: .day, for: now)?.end, utc.dateInterval(of: .day, for: now)?.end]
-        let domesticExpiry = forecast?.domesticWarning == nil ? nil : request?.weatherDate?.addingTimeInterval(600)
+        let domesticExpiry = forecast?.domesticWarnings.isEmpty == false ? request?.weatherDate?.addingTimeInterval(600) : nil
         let times = dailyBoundaries + [RegionalForecast.nextWarningBoundary(warnings, after: now),
                                       air?.validUntil, pollen?.validUntil, domesticExpiry,
                                       forecast?.policy.uvWindow.map { Date(timeIntervalSince1970: $0.endMs / 1000) }]

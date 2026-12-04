@@ -74,6 +74,83 @@ struct RegionalForecastTests {
         #expect(forecast.policy.coordinatePollen == nil)
     }
 
+    @Test func stationHourlyObservationAloneEnablesAirPresentation() throws {
+        let record = try json("""
+        {"airInfo":{"stationName":"Jongno","source":"airkorea","attribution":"AirKorea",
+          "last":{"dataTime":"2026-01-01 21:00"},
+          "pollutants":{
+            "aqi":{"hourly":[{"date":"2026-01-01 21:00","val":47},
+              {"date":"2026-01-01 21:00","pubDate":"2026-01-01 17:00","val":89}]},
+            "o3":{"hourly":[{"date":"2026-01-01 21:00","val":0.041}]}
+          }}}
+        """)
+        let forecast = RegionalForecast(record: record, country: "KR", units: .defaults(region: "KR"),
+                                        timeZoneId: nil, now: Self.now)
+        #expect(forecast.hasAir)
+        #expect(forecast.policy.pills.contains(.airPollen))
+        let station = try #require(forecast.stationAir)
+        let observed = try #require(station.observed.first)
+        let modeled = try #require(station.modeled.first)
+        #expect(station.measurement.stationName == "Jongno")
+        #expect(station.measurement.str("source") == "airkorea")
+        #expect(station.measurement.str("attribution") == "AirKorea")
+        #expect(station.observedAt == Self.now && observed.at == modeled.at)
+        #expect(observed.readings == ["aqi": 47, "o3": 0.041])
+        #expect(modeled.readings == ["aqi": 89])
+        #expect(observed.publishedAt == nil && modeled.publishedAt == Self.now.addingTimeInterval(-14400))
+    }
+
+    @Test func kmaPreciseAreasRequireFreshDomesticWeather() throws {
+        let record = try json("""
+        {"currentWeather":{"specialInfo":[
+          {"weather":3,"weatherStr":"호우","level":1,"levelStr":"경보","locationName":"제주도산지"},
+          {"weather":3,"weatherStr":"호우","level":0,"levelStr":"주의보","locationName":"서귀포시동부"}
+        ],"special":"Legacy fallback"}}
+        """)
+        func forecast(_ country: String?, _ fresh: Bool) -> RegionalForecast {
+            RegionalForecast(record: record, country: country, units: .defaults(region: "KR"),
+                             timeZoneId: nil, now: Self.now, includeDomesticWarnings: fresh)
+        }
+        let korea = forecast("KR", true)
+        #expect(korea.policy.tier1Keys == [.warning])
+        #expect(korea.domesticWarnings.map(\.title) == ["호우경보", "호우주의보"])
+        #expect(korea.domesticWarnings.compactMap(\.area) == ["제주도산지", "서귀포시동부"])
+        #expect(!forecast("KR", false).hasWarning)
+        #expect(!forecast("FR", true).hasWarning)
+        #expect(!forecast(nil, true).hasWarning)
+    }
+
+    @Test func warningLevelsMatchOfficialProviderLabels() {
+        #expect(RegionalForecast.WarningLevel("rojo") == .red)
+        #expect(RegionalForecast.WarningLevel("naranja") == .orange)
+        #expect(RegionalForecast.WarningLevel("amarillo") == .yellow)
+        #expect(RegionalForecast.WarningLevel("Rouge") == .red)
+        #expect(RegionalForecast.WarningLevel(" Orange ") == .orange)
+        #expect(RegionalForecast.WarningLevel("Jaune") == .yellow)
+        #expect(RegionalForecast.WarningLevel("Vert") == .green)
+        #expect(RegionalForecast.WarningLevel("unknown") == .unknown)
+    }
+
+    @Test func wbgtUsesTheNext24HourPeakAndWebRiskBoundaries() throws {
+        let record = try json("""
+        {"hourlyDetails":[
+          {"at":"2026-01-01T11:00:00Z","wbgtC":35},
+          {"at":"2026-01-01T13:00:00Z","wbgtC":25},
+          {"at":"2026-01-02T11:00:00Z","wbgtC":28},
+          {"at":"2026-01-02T13:00:00Z","wbgtC":36}
+        ]}
+        """)
+        let forecast = RegionalForecast(record: record, country: "JP", units: .defaults(region: "JP"),
+                                        timeZoneId: "Asia/Tokyo", now: Self.now)
+        #expect(forecast.peakWBGT == 28)
+        #expect(RegionalForecast.WBGTRisk(24.99) == nil)
+        #expect(RegionalForecast.WBGTRisk(25) == .warning)
+        #expect(RegionalForecast.WBGTRisk(27.99) == .warning)
+        #expect(RegionalForecast.WBGTRisk(28) == .severeWarning)
+        #expect(RegionalForecast.WBGTRisk(30.99) == .severeWarning)
+        #expect(RegionalForecast.WBGTRisk(31) == .danger)
+    }
+
     private func json(_ text: String) throws -> JSONObject {
         try #require(try JSONValue.parse(Data(text.utf8)).objectValue)
     }

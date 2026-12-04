@@ -17,6 +17,53 @@ public struct RegionalForecast {
         public let pollutants: JSONValue?
     }
 
+    public struct StationHour {
+        public let at: Date
+        public let publishedAt: Date?
+        public let readings: [String: Double]
+    }
+
+    public struct StationAir {
+        public let measurement: AirMeasurement
+        public let observedAt: Date?
+        public let observed: [StationHour]
+        public let modeled: [StationHour]
+        public let forecastSource: String?
+    }
+
+    public struct DomesticWarning {
+        public let title: String
+        public let area: String?
+        public let comment: String?
+    }
+
+    public enum WarningLevel: Int {
+        case unknown, green, yellow, orange, red
+
+        public init(_ label: String?) {
+            switch label?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+            case "red", "rouge", "rojo", "extreme": self = .red
+            case "orange", "naranja", "severe": self = .orange
+            case "yellow", "jaune", "amarillo", "moderate": self = .yellow
+            case "green", "vert", "verde": self = .green
+            default: self = .unknown
+            }
+        }
+    }
+
+    public enum WBGTRisk {
+        case warning, severeWarning, danger
+
+        public init?(_ peak: Double) {
+            switch peak {
+            case 31...: self = .danger
+            case 28...: self = .severeWarning
+            case 25...: self = .warning
+            default: return nil
+            }
+        }
+    }
+
     public let weather: PlaceWeather
     public let country: String?
     public let units: UnitSettings
@@ -24,15 +71,16 @@ public struct RegionalForecast {
     public let now: Date
     public let hours: [Hour]
     public let airHours: [AirHour]
+    public let stationAir: StationAir?
     public let air: CoordinateAirForecast?
     public let pollen: CoordinatePollenForecast?
     public let warnings: [CoordinateWarnings.Warning]
-    public let domesticWarning: JSONValue?
+    public let domesticWarnings: [DomesticWarning]
     public let policy: RegionalForecastPolicy
 
     public init(record: JSONObject, country: String?, units: UnitSettings, timeZoneId: String?, now: Date,
                 air: CoordinateAirForecast? = nil, pollen: CoordinatePollenForecast? = nil,
-                warnings: CoordinateWarnings? = nil, domesticWarning: JSONValue? = nil) {
+                warnings: CoordinateWarnings? = nil, includeDomesticWarnings: Bool = false) {
         let weather = PlaceWeather(json: record)
         let issuerZone = ["KR": "Asia/Seoul", "FR": "Europe/Paris", "ES": "Europe/Madrid"]
         let zone = timeZoneId.flatMap(TimeZone.init(identifier:))
@@ -41,7 +89,7 @@ public struct RegionalForecast {
         let air = air.flatMap { now < $0.validUntil ? $0 : nil }
         let pollen = pollen.flatMap { now < $0.validUntil ? $0 : nil }
         let active = (warnings?.current(at: now).warnings ?? []).sorted {
-            let a = Self.severity($0), b = Self.severity($1)
+            let a = Self.warningLevel($0).rawValue, b = Self.warningLevel($1).rawValue
             return a == b ? $0.id < $1.id : a > b
         }
         let hours = Self.hours(weather, zone: zone, units: units)
@@ -57,13 +105,17 @@ public struct RegionalForecast {
         calendar.timeZone = zone
         let day = calendar.dateInterval(of: .day, for: now)
         let current = weather.currentWeather.map { Self.sample($0, details: nil, at: nil, units: units) }
-        let observed = Self.observedAir(weather)
+        let stationAir = Self.stationAir(weather, zone: zone, now: now)
+        let observed = stationAir?.measurement
         let observedValues = Self.airValues(observed)
+        let observedAQI = observedValues["aqi"] ?? stationAir?.observed.reversed().compactMap { $0.readings["aqi"] }.first
+        let domesticWarnings = country == "KR" && includeDomesticWarnings
+            ? Self.domesticWarnings(weather.currentWeather) : []
         let grade = observed?.grade("aqi")
         let currentWithAir = RegionalWeather(
             tempC: current?.tempC, feelsLikeC: current?.feelsLikeC, uvIndex: current?.uvIndex,
             airKoreaGrade: ["airkorea", "airkorea_who"].contains(units.airUnit) ? grade : nil,
-            epaAqi: ["airnow", "aqicn"].contains(units.airUnit) ? observedValues["aqi"] : nil,
+            epaAqi: ["airnow", "aqicn"].contains(units.airUnit) ? observedAQI : nil,
             owm: observed?.str("source") == "openweather" ? observed?.num("owm") : nil)
         let kma = ["pollenOak", "pollenPine", "pollenWeeds"].compactMap { weather.currentWeather?.num($0) }
         let daylight = today.flatMap { day -> TimeWindow? in
@@ -82,8 +134,9 @@ public struct RegionalForecast {
         self.pollen = pollen
         self.hours = hours
         self.airHours = airHours
+        self.stationAir = stationAir
         self.warnings = active
-        self.domesticWarning = domesticWarning
+        self.domesticWarnings = domesticWarnings
         let utc = TimeZone(secondsFromGMT: 0)!
         let pollenZone = pollen?.timeZone.flatMap(TimeZone.init(identifier:)) ?? zone
         let pollenContext = pollen.map {
@@ -93,15 +146,20 @@ public struct RegionalForecast {
             RegionalForecastInput(nowMs: Self.ms(now),
                 today: day.map { TimeWindow(startMs: Self.ms($0.start), endMs: Self.ms($0.end)) },
                 daylight: daylight, current: currentWithAir, hourly: hours.map(\.sample),
-                airForecast: airHours.map(Self.airSample), observedAir: !observedValues.isEmpty,
-                activeWarning: !active.isEmpty || domesticWarning != nil,
+                airForecast: airHours.map(Self.airSample), observedAir: stationAir != nil,
+                activeWarning: !active.isEmpty || !domesticWarnings.isEmpty,
                 dailyUvIndex: today?.num("uvIndex") ?? today?.ultrv,
                 dailyLowC: today.flatMap { Self.temperature($0.num("tempMin_c"), $0.tmn, units) },
                 kmaGrades: kma), pollen: pollenContext)
     }
 
-    public var hasWarning: Bool { !warnings.isEmpty || domesticWarning != nil }
-    public var hasAir: Bool { !Self.airValues(Self.observedAir(weather)).isEmpty || !airHours.isEmpty }
+    public var hasWarning: Bool { !warnings.isEmpty || !domesticWarnings.isEmpty }
+    public var hasAir: Bool { stationAir != nil || !airHours.isEmpty }
+
+    public var peakWBGT: Double? {
+        let window = now...now.addingTimeInterval(86400)
+        return hours.lazy.filter { window.contains($0.at) }.compactMap(\.sample.wbgtC).max()
+    }
 
     public func pollen(for day: Date) -> RegionalPollen? {
         guard let pollen else { return nil }
@@ -124,12 +182,30 @@ public struct RegionalForecast {
         return PollenContext(available: true, payload: .object(payload), todayLocal: local, todayUtc: utc)
     }
 
-    private static func severity(_ warning: CoordinateWarnings.Warning) -> Int {
-        switch (warning.payload["level"]?.stringValue ?? warning.payload["severity"]?.stringValue)?.lowercased() {
-        case "red", "rouge", "rojo", "extreme": 3
-        case "orange", "naranja", "severe": 2
-        default: 1
+    public static func warningLevel(_ warning: CoordinateWarnings.Warning) -> WarningLevel {
+        WarningLevel(warning.payload["level"]?.stringValue ?? warning.payload["severity"]?.stringValue)
+    }
+
+    private static func domesticWarnings(_ current: CurrentWeather?) -> [DomesticWarning] {
+        let areas = (current?.json["specialInfo"]?.arrayValue ?? []).compactMap { row -> DomesticWarning? in
+            guard let weather = nonblank(row["weatherStr"]?.stringValue),
+                  let level = nonblank(row["levelStr"]?.stringValue) else { return nil }
+            return DomesticWarning(title: weather + level, area: nonblank(row["locationName"]?.stringValue), comment: nil)
         }
+        if !areas.isEmpty { return areas }
+        guard let special = current?.json["special"] else { return [] }
+        return (special.arrayValue ?? [special]).compactMap { row in
+            let title = [row.stringValue, row["name"]?.stringValue, row["event"]?.stringValue].compactMap(nonblank).first
+            return title.map {
+                DomesticWarning(title: $0, area: nonblank(row["locationName"]?.stringValue),
+                                comment: nonblank(row["comment"]?.stringValue))
+            }
+        }
+    }
+
+    private static func nonblank(_ value: String?) -> String? {
+        guard let value = value?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else { return nil }
+        return value
     }
 
     public static func effectiveEnd(_ warning: CoordinateWarnings.Warning) -> Date {
@@ -146,8 +222,57 @@ public struct RegionalForecast {
         return times.filter { $0 > now }.min()
     }
 
-    public static func observedAir(_ weather: PlaceWeather) -> AirMeasurement? {
-        weather.airStations.compactMap(\.last).first { !airValues($0).isEmpty } ?? weather.currentWeather?.arpltn
+    private static func stationAir(_ weather: PlaceWeather, zone: TimeZone, now: Date) -> StationAir? {
+        struct Publication: Hashable {
+            let date: Date?
+        }
+        for station in weather.airStations {
+            var metadata = station.last?.json ?? JSONObject()
+            for key in ["stationName", "observedAt", "dataTime", "source", "attribution"] where nonblank(metadata[key]?.stringValue) == nil {
+                metadata[key] = station.json[key]
+            }
+            if nonblank(metadata["stationName"]?.stringValue) == nil {
+                metadata["stationName"] = station.json["station"]?["name"] ?? station.json["name"]
+            }
+            let measurement = AirMeasurement(json: metadata)
+            let observedAt = measurementDate(measurement, zone: zone)
+            let cutoff = min(observedAt ?? now, now)
+            // Legacy station forecasts can omit pubDate. Explicit publications stay modeled even at the observed hour.
+            var observed: [Date: [String: Double]] = [:]
+            var modeled: [Date: [Publication: [String: Double]]] = [:]
+            for code in AirQuality.pollutants {
+                for row in station.pollutants?[code]?["hourly"]?.arrayValue ?? [] {
+                    guard let at = localWallTime(row["date"]?.stringValue, zone),
+                          let value = number(row["val"]?.numberValue?.double, 0) else { continue }
+                    let publication = nonblank(row["pubDate"]?.stringValue)
+                    if publication != nil || at > cutoff {
+                        let publishedAt = localWallTime(publication ?? station.forecastPubDate, zone)
+                        modeled[at, default: [:]][Publication(date: publishedAt), default: [:]][code] = value
+                    } else {
+                        observed[at, default: [:]][code] = value
+                    }
+                }
+            }
+            guard !airValues(measurement).isEmpty || !observed.isEmpty || !modeled.isEmpty else { continue }
+            let observedHours = observed.sorted { $0.key < $1.key }.map {
+                StationHour(at: $0.key, publishedAt: nil, readings: $0.value)
+            }
+            let modeledHours = modeled.sorted { $0.key < $1.key }.flatMap { at, editions in
+                editions.sorted { ($0.key.date ?? .distantPast) > ($1.key.date ?? .distantPast) }.map {
+                    StationHour(at: at, publishedAt: $0.key.date, readings: $0.value)
+                }
+            }
+            return StationAir(measurement: measurement, observedAt: observedAt, observed: observedHours,
+                              modeled: modeledHours, forecastSource: station.forecastSource)
+        }
+        guard let measurement = weather.currentWeather?.arpltn, !airValues(measurement).isEmpty else { return nil }
+        return StationAir(measurement: measurement, observedAt: measurementDate(measurement, zone: zone),
+                          observed: [], modeled: [], forecastSource: nil)
+    }
+
+    private static func measurementDate(_ measurement: AirMeasurement, zone: TimeZone) -> Date? {
+        [measurement.str("observedAt"), measurement.dataTime, measurement.str("date")]
+            .compactMap { localWallTime($0, zone) }.first
     }
 
     public static func airValues(_ observation: AirMeasurement?) -> [String: Double] {
