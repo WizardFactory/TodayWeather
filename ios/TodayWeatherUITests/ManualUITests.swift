@@ -154,7 +154,7 @@ final class ManualUITests: XCTestCase {
         settingsBack()
     }
 
-    /// The App Store screens (#3122) with Seoul saved from S01's shortcut, on the run's iPhone or iPad: hourly weather
+    /// The App Store screens (#3122) with Seoul saved, on the run's iPhone or iPad: hourly weather
     /// with yesterday's comparison, the expanded hourly details, daily forecasts, air quality and the Home Screen with
     /// the app's widgets. Run by
     /// `run-manual-capture.sh --no-ads --store`, which passes `TEST_RUNNER_TW_STORE_UI=1`; only ad-free.
@@ -167,15 +167,10 @@ final class ManualUITests: XCTestCase {
         let locale = env["TW_STORE_LOCALE"] ?? "ko-KR"
         storeLanguage = String(locale.prefix(2))
         let city = env["TW_STORE_CITY"].flatMap { $0.isEmpty ? nil : $0 }
-        if let city {
-            // The disposable simulator already launched from its localized saved-place fixture.
+        if city != nil {
+            // The disposable simulator is already in the saved place's forecast.
+            // The runner verifies the saved state and the test checks the visible city below.
             app.activate()
-            wait("shell-tab-search", 120)
-            tap("shell-tab-search")
-            let saved = element("places-name-1")
-            XCTAssertTrue(saved.waitForExistence(timeout: 30), "the saved fixture place")
-            XCTAssertTrue(saved.label.contains(city), "Saved place name: \(saved.label)")
-            tap("shell-tab-forecast")
         } else {
             app.launchArguments += ["-AppleLanguages", "(\(locale))", "-AppleLocale", locale.replacingOccurrences(of: "-", with: "_")]
             app.launch()
@@ -189,6 +184,7 @@ final class ManualUITests: XCTestCase {
         XCTAssertTrue(waitForTitle({ $0 == (city ?? "서울") }, 90), "Hourly for the saved capture place")
         wait("forecast-chart")
         if city != nil {
+            XCTAssertTrue(element("shell-tab-forecast").isSelected, "the saved place opened on Hourly")
             let ids = ["search", "forecast", "dailyforecast"]
             let raw = Data(try XCTUnwrap(env["TW_STORE_LABELS"]).utf8)
             let labels = try JSONDecoder().decode([String].self, from: raw)
@@ -210,6 +206,9 @@ final class ManualUITests: XCTestCase {
         tap("chart-expander")
         tap("shell-tab-dailyforecast")
         wait("forecast-chart")
+        if city != nil {
+            XCTAssertTrue(element("shell-tab-dailyforecast").isSelected, "the Daily tab is selected")
+        }
         shot("store-03-daily")
         if storeLanguage == "ko" {
             tap("shell-tab-air")

@@ -80,6 +80,11 @@ class SimulatorSetupTest(unittest.TestCase):
                         echo 12345 > "$5"
                         exec {shlex.quote(sys.executable)} -c "import time; time.sleep(60)"
                         ;;
+                      */capture.py:ios-locale)
+                        if [ "$CAPTURE_FAILURE" = locale ]; then exit 124; fi
+                        target=$1; language=$3; shift 4
+                        exec {shlex.quote(sys.executable)} "$target" ios-locale "$language" "$MOCK_CONTAINER/preferences.plist" "$@"
+                        ;;
                     esac
                     exec {shlex.quote(sys.executable)} "$@"
                 ''',
@@ -97,9 +102,6 @@ class SimulatorSetupTest(unittest.TestCase):
                         ;;
                       "simctl create "*) echo {OWNED} ;;
                       "simctl bootstatus "*) if [ "$CAPTURE_FAILURE" = boot ]; then echo "Boot watchdog expired"; exit 1; fi ;;
-                      "simctl spawn "*"defaults write -g AppleLanguages "*)
-                        if [ "$CAPTURE_FAILURE" = locale ]; then exit 124; fi
-                        ;;
                       "simctl get_app_container "*) echo "$MOCK_CONTAINER" ;;
                       "simctl spawn "*" log show "*) echo "Stub simulator crash log" ;;
                       "xcresulttool export "*) echo "Stub export deadline"; exit 124 ;;
@@ -176,9 +178,8 @@ PY
     def test_locale_setup_timeout_preserves_status_and_cleans_up(self):
         result, calls, logs = self.run_capture("locale")
         self.assertEqual(result.returncode, 124, result.stderr)
-        self.assertIn("phase=set-language started timeout=120s", result.stderr)
-        self.assertIn("phase=set-language status=124", result.stderr)
-        self.assertNotIn("AppleLocale", calls)
+        self.assertIn("phase=set-system-locale status=124", result.stderr)
+        self.assertNotIn("defaults write", calls)
         self.assertNotIn("build.log", logs)
         self.assertIn(f"simctl delete {OWNED}", calls)
 

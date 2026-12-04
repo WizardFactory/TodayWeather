@@ -2,6 +2,7 @@
 from http.server import ThreadingHTTPServer
 import json
 from pathlib import Path
+import plistlib
 import struct
 import sys
 from tempfile import TemporaryDirectory
@@ -9,13 +10,41 @@ import unittest
 from unittest.mock import patch
 import zlib
 
-from capture import LOCALES, SHELL_OBSERVATION, WIDGET_OBSERVATION, dimensions, expected, fixture, ios_state, serve, verify_receipt, write_receipt
+from capture import (LOCALES, SHELL_OBSERVATION, WIDGET_OBSERVATION, check_ios_place, dimensions, expected, fixture,
+                     ios_locale_preferences, ios_state, serve, verify_receipt, write_receipt)
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "client/fastlane"))
 import compose_store_screenshots as composer
 
 
 class CaptureTest(unittest.TestCase):
+    def test_simulator_locale_readback_preserves_other_preferences_and_rejects_fallback(self):
+        with TemporaryDirectory() as work:
+            path = Path(work) / ".GlobalPreferences.plist"
+            path.write_bytes(plistlib.dumps({"AppleLanguages": ["en-US"], "AppleMetricUnits": True}))
+            ios_locale_preferences("fr-FR", path)
+            self.assertEqual(plistlib.loads(path.read_bytes()),
+                             {"AppleLanguages": ["fr-FR"], "AppleLocale": "fr_FR", "AppleMetricUnits": True})
+            ios_locale_preferences("fr-FR", path, verify=True)
+            with self.assertRaisesRegex(ValueError, "did not retain its requested system language and region"):
+                ios_locale_preferences("en-US", path, verify=True)
+
+    def test_ios_saved_place_readback_rejects_an_untranslated_or_unselected_city(self):
+        state = ios_state("fr-FR")
+        with TemporaryDirectory() as work:
+            path = Path(work) / "app_state.json"
+            path.write_text(json.dumps(state))
+            check_ios_place("fr-FR", path)
+            state["placeIndex"] = 0
+            path.write_text(json.dumps(state))
+            with self.assertRaisesRegex(ValueError, "did not retain the selected Seoul fixture place"):
+                check_ios_place("fr-FR", path)
+            state["placeIndex"] = 1
+            state["places"][1]["name"] = "서울"
+            path.write_text(json.dumps(state))
+            with self.assertRaisesRegex(ValueError, "did not retain the selected Seoul fixture place"):
+                check_ios_place("fr-FR", path)
+
     def test_fixture_publishes_its_loopback_port_without_dns(self):
         def fake_server_init(server, address, handler):
             self.assertEqual(address, ("127.0.0.1", 0))

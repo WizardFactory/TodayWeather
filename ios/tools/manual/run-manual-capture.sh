@@ -186,11 +186,20 @@ sys.exit(f"simulator template {udid} is missing from inventory")' "$UDID")
   [ "$LOCALIZED" = 0 ] || echo "Simulator $UDID ($TYPE / $RUNTIME)"
   run_phase initial-boot 90 xcrun simctl boot "$UDID"
   wait_for_boot initial-bootstatus
-  run_phase set-language 120 xcrun simctl spawn "$UDID" defaults write -g AppleLanguages -array "$LOCALE"
-  run_phase set-region 120 xcrun simctl spawn "$UDID" defaults write -g AppleLocale "${LOCALE%-*}_${LOCALE#*-}"
+  if [ "$LOCALIZED" = 0 ]; then
+    xcrun simctl spawn "$UDID" defaults write -g AppleLanguages -array "$LOCALE"
+    xcrun simctl spawn "$UDID" defaults write -g AppleLocale "${LOCALE%-*}_${LOCALE#*-}"
+  fi
   run_phase locale-shutdown 90 xcrun simctl shutdown "$UDID"
 fi
-TCC="$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data/Library/TCC/TCC.db"
+LIBRARY="$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data/Library"
+TCC="$LIBRARY/TCC/TCC.db"
+if [ "$LOCALIZED" = 1 ]; then
+  # Apply the system locale while this run's simulator is shut down, with no
+  # live preferences process. The hosted iPad stalls in simctl spawn defaults.
+  GLOBAL_PREFS="$LIBRARY/Preferences/.GlobalPreferences.plist"
+  run_phase set-system-locale 30 python3 "$CAPTURE" ios-locale "$LOCALE" "$GLOBAL_PREFS"
+fi
 
 DERIVED="$IOS/build/DerivedData"
 STORE_LABELS=
@@ -267,6 +276,9 @@ run_phase prepare-permissions 30 sqlite3 "$TCC" "DELETE FROM access WHERE servic
   VALUES ('kTCCServiceUserTracking', '$BUNDLE', 0, 0, 2, 1, 0);"
 run_phase capture-boot 90 xcrun simctl boot "$UDID"
 wait_for_boot capture-bootstatus
+if [ "$LOCALIZED" = 1 ]; then
+  run_phase check-system-locale 30 python3 "$CAPTURE" ios-locale "$LOCALE" "$GLOBAL_PREFS" --verify
+fi
 run_phase set-location 45 xcrun simctl location "$UDID" set 37.5662952,126.9779451
 run_phase status-bar 45 xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3
 # The app installed first and location granted while in use; xcodebuild installs it again over it (data and grants kept).
@@ -355,6 +367,8 @@ if ! grep -q "Test Case .*$TEST.* passed" "$OUT/xcodebuild.log"; then
   [ "$STATUS" -ne 0 ] || STATUS=1
 fi
 if [ "$LOCALIZED" = 1 ] && [ "$STATUS" = 0 ]; then
+  # Read back the selected place from the app container after the native journey.
+  python3 "$CAPTURE" check-ios-place "$LOCALE" "$STATE"
   python3 "$CAPTURE" check-requests "$LOCALE" "$OUT/fixture-requests.jsonl"
   python3 "$CAPTURE" receipt "$LOCALE" "$DEVICE" "$OUT/raw" "$SOURCE" "$TYPE / $RUNTIME / $(xcodebuild -version | tr '\n' ' ')"
 fi

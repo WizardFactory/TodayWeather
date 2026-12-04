@@ -6,6 +6,7 @@ import io
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
+import plistlib
 import re
 from socketserver import TCPServer
 import struct
@@ -87,6 +88,36 @@ def ios_state(locale):
     state["settings"]["startupPage"] = "0"
     state["units"] = weather["units"]
     return state
+
+
+def check_ios_place(locale, state_path):
+    state = json.loads(state_path.read_text())
+    place = state["places"][state["placeIndex"]]
+    weather = fixture(locale)
+    if (place["disable"] or place["currentPosition"] or place["name"] != weather["name"]
+            or place["country"] != "KR" or place["location"] != weather["location"]):
+        raise ValueError(f"{locale}: the app did not retain the selected Seoul fixture place")
+
+
+def ios_locale_preferences(locale, path, *, verify=False):
+    language = locale.split("-")[0]
+    region = locale.replace("-", "_")
+    try:
+        preferences = plistlib.loads(path.read_bytes())
+    except FileNotFoundError:
+        if verify:
+            raise
+        preferences = {}
+    if verify:
+        languages = preferences.get("AppleLanguages") or []
+        if not languages or languages[0] not in (locale, language) or preferences.get("AppleLocale") != region:
+            raise ValueError(f"{locale}: the Simulator did not retain its requested system language and region")
+        return
+    preferences.update(AppleLanguages=[locale], AppleLocale=region)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    staged = path.with_suffix(".capture")
+    staged.write_bytes(plistlib.dumps(preferences, fmt=plistlib.FMT_BINARY))
+    staged.replace(path)
 
 
 def serve(locale, receipt, ready):
@@ -276,11 +307,17 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("locales")
     commands.add_parser("source")
-    for command in ("fixture", "serve", "receipt", "synthetic-receipt", "labels", "city", "temperature", "ios-state", "check-requests"):
+    for command in ("fixture", "serve", "receipt", "synthetic-receipt", "labels", "city", "temperature",
+                    "ios-state", "ios-locale", "check-ios-place", "check-requests"):
         sub = commands.add_parser(command)
         sub.add_argument("locale", choices=LOCALES)
         if command == "check-requests":
             sub.add_argument("requests", type=Path)
+        elif command == "check-ios-place":
+            sub.add_argument("state", type=Path)
+        elif command == "ios-locale":
+            sub.add_argument("preferences", type=Path)
+            sub.add_argument("--verify", action="store_true")
         elif command == "serve":
             sub.add_argument("requests", type=Path)
             sub.add_argument("ready", type=Path)
@@ -308,6 +345,10 @@ def main():
         print(temperature(args.locale))
     elif args.command == "check-requests":
         check_requests(args.locale, args.requests)
+    elif args.command == "check-ios-place":
+        check_ios_place(args.locale, args.state)
+    elif args.command == "ios-locale":
+        ios_locale_preferences(args.locale, args.preferences, verify=args.verify)
     elif args.command == "serve":
         serve(args.locale, args.requests, args.ready)
     else:
