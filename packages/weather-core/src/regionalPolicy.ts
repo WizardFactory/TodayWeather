@@ -58,12 +58,19 @@ const profiles = new Map<string, readonly Tier1Key[]>([
 /** The first ASCII region subtag of a tag matching the primary language decides the result. */
 export function detectRegion(tags: readonly string[]): string | null {
   const primary = tags[0]?.split(/[-_]/, 1)[0].toLowerCase();
-  if (!primary) return null;
+  if (!primary || !/^[a-z]{2,8}$/.test(primary)) return null;
   for (const tag of tags) {
     const [language, ...subtags] = tag.split(/[-_]/);
     if (language.toLowerCase() !== primary) continue;
-    const region = subtags.find((part) => /^[A-Za-z]{2}$/.test(part))?.toUpperCase();
-    if (region) return MANAGED_REGIONS.includes(region) ? region : null;
+    // After any extlangs and script, the next subtag is the only possible region.
+    let index = 0;
+    while (primary.length <= 3 && index < 3 && /^[A-Za-z]{3}$/.test(subtags[index] ?? "")) index++;
+    if (/^[A-Za-z]{4}$/.test(subtags[index] ?? "")) index++;
+    const candidate = subtags[index];
+    if (candidate && /^[A-Za-z]{2}$/.test(candidate)) {
+      const region = candidate.toUpperCase();
+      return MANAGED_REGIONS.includes(region) ? region : null;
+    }
   }
   return null;
 }
@@ -270,7 +277,7 @@ export function viewedCityProfile(country: string | null) {
       const triggers: Record<Tier1Key, boolean> = {
         warning: input.activeWarning === true,
         aqi: (current !== undefined && aqiElevated(current)) || airForecast.some((row) =>
-          (inHours(row.atMs, 24) && (aqiElevated(row) || row.localCode === "usa_epa" && inRange(row.localAqi, 101))) ||
+          (inHours(row.atMs, 24) && (aqiElevated(row) || (row.localCode === "usa_epa" || row.localCode === "usa_epa_nowcast") && inRange(row.localAqi, 101))) ||
           (inHours(row.atMs, 12) && inRange(row.uaqi, 0, 39))),
         wbgt_heat: next24.some((row) => inRange(row.wbgtC, 25)),
         heat_feels: (current !== undefined && thermalDelta(current)) || next24.some((row) => inHours(row.atMs, 12) && thermalDelta(row)),

@@ -38,13 +38,20 @@ object AppLanguage {
 
     /** Device region from the first matching raw language tag with an ASCII region subtag. */
     fun detectRegion(tags: List<String>): String? {
-        val primary = tags.firstOrNull()?.split('-', '_', limit = 2)?.first()?.lowercase()
-        if (primary.isNullOrEmpty()) return null
+        fun String.asciiLetters() = all { it in 'A'..'Z' || it in 'a'..'z' }
+        val primary = tags.firstOrNull()?.split('-', '_', limit = 2)?.first() ?: return null
+        if (primary.length !in 2..8 || !primary.asciiLetters()) return null
+        val language = primary.lowercase()
         for (tag in tags) {
             val parts = tag.split('-', '_')
-            if (parts.first().lowercase() != primary) continue
-            val region = parts.drop(1).firstOrNull { it.length == 2 && it.all { c -> c in 'A'..'Z' || c in 'a'..'z' } }
-            if (region != null) return region.uppercase().takeIf { it in RegionalPolicy.managedRegions }
+            if (parts.first().lowercase() != language) continue
+            // After any extlangs and script, the next subtag is the only possible region.
+            fun lettersAt(index: Int, length: Int): Boolean =
+                parts.getOrNull(index)?.let { it.length == length && it.asciiLetters() } == true
+            var index = 1
+            while (primary.length <= 3 && index <= 3 && lettersAt(index, 3)) index++
+            if (lettersAt(index, 4)) index++
+            if (lettersAt(index, 2)) return parts[index].uppercase().takeIf { it in RegionalPolicy.managedRegions }
         }
         return null
     }

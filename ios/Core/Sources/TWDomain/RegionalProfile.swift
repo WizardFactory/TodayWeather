@@ -253,7 +253,7 @@ public struct ViewedCityProfile: Sendable {
             .warning: input.activeWarning == true,
             .aqi: (input.current.map { aqiElevated($0.airKoreaGrade, $0.epaAqi, $0.owm) } ?? false) || air.contains { row in
                 (inHours(row.atMs, 24) && (aqiElevated(row.airKoreaGrade, row.epaAqi, row.owm) ||
-                    (row.localCode == "usa_epa" && inRange(row.localAqi, 101)))) ||
+                    ((row.localCode == "usa_epa" || row.localCode == "usa_epa_nowcast") && inRange(row.localAqi, 101)))) ||
                     (inHours(row.atMs, 12) && inRange(row.uaqi, 0, 39))
             },
             .wbgtHeat: next24.contains { inRange($0.wbgtC, 25) },

@@ -236,7 +236,7 @@ class ViewedCityProfile(private val country: String?) {
             Tier1Key.WARNING to input.activeWarning,
             Tier1Key.AQI to (input.current?.let { aqiElevated(it.airKoreaGrade, it.epaAqi, it.owm) } == true || air.any { row ->
                 (inHours(row.atMs, 24) && (aqiElevated(row.airKoreaGrade, row.epaAqi, row.owm) ||
-                    (row.localCode == "usa_epa" && inRange(row.localAqi, 101.0)))) ||
+                    ((row.localCode == "usa_epa" || row.localCode == "usa_epa_nowcast") && inRange(row.localAqi, 101.0)))) ||
                     (inHours(row.atMs, 12) && inRange(row.uaqi, 0.0, 39.0))
             }),
             Tier1Key.WBGT_HEAT to next24.any { inRange(it.wbgtC, 25.0) },

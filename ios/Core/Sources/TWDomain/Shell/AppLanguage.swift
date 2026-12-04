@@ -51,13 +51,23 @@ public enum AppLanguage {
         func parts(_ tag: String) -> [Substring] {
             tag.split(omittingEmptySubsequences: false, whereSeparator: { $0 == "-" || $0 == "_" })
         }
-        guard let primary = tags.first.flatMap({ parts($0).first })?.lowercased(), !primary.isEmpty else { return nil }
+        func letters(_ part: Substring, count: ClosedRange<Int>) -> Bool {
+            count.contains(part.utf8.count) &&
+                part.utf8.allSatisfy { (65...90).contains($0) || (97...122).contains($0) }
+        }
+        guard let primary = tags.first.flatMap({ parts($0).first }), letters(primary, count: 2...8) else { return nil }
+        let language = primary.lowercased()
         for tag in tags {
             let subtags = parts(tag)
-            guard subtags.first?.lowercased() == primary else { continue }
-            if let region = subtags.dropFirst().first(where: { part in
-                part.utf8.count == 2 && part.utf8.allSatisfy { (65...90).contains($0) || (97...122).contains($0) }
-            })?.uppercased() {
+            guard subtags.first?.lowercased() == language else { continue }
+            // After any extlangs and script, the next subtag is the only possible region.
+            var index = 1
+            while primary.utf8.count <= 3, index <= 3, index < subtags.count, letters(subtags[index], count: 3...3) {
+                index += 1
+            }
+            if index < subtags.count, letters(subtags[index], count: 4...4) { index += 1 }
+            if index < subtags.count, letters(subtags[index], count: 2...2) {
+                let region = subtags[index].uppercased()
                 return RegionalPolicy.managedRegions.contains(region) ? region : nil
             }
         }
