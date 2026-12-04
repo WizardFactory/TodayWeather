@@ -6,7 +6,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/WizardFactory/TodayWeather",
-      "revision": "718ea36adc00fce6fdb6d55da347f65f8745df81",
+      "revision": "e8428c5ad42eb593767b494b943960c250ec212d",
       "provider": "github",
       "link_mode": "local-only"
     },
@@ -326,8 +326,8 @@
       "items": [
         "The collector publishes the raw KMA event. Korean can enter dispatch from this feed.",
         "Other languages wait outside dispatch. The collector leases each bundle and reserves daily usage before calling the translator.",
-        "A single acknowledged Mongo write saves title and body. The collector then writes an immutable S3 copy and its readiness association.",
-        "The coordinator polls readiness independently and admits matching live jobs from memory. Replay keeps the original expiry."
+        "The collector verifies the issued title against the catalog and saves title and body together in Mongo before S3 publication.",
+        "The independent reader checks source and catalog before caching. Each zone expires within the original campaign window."
       ]
     }
   ]

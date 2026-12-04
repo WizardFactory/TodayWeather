@@ -831,9 +831,11 @@ The #2831 observation fallback suite also checks restored named AirKorea past sl
 ## Regional warning readiness (#2612)
 
 `node server/test/offline/warning-readiness.test.js` runs without a database or
-network. It covers Korean source-envelope generation, source and language
-fencing, read replay, 10,000 in-memory lookups, bundle validation, and event
-expiry and correction. `npm --prefix server run test:offline` runs the same test.
+network. It covers Korean source-envelope generation, cancellation rejection
+in every target catalog, source and language fencing, recovery after a
+mismatched readiness object, 10,000 in-memory lookups, and event expiry and
+correction. `push-s3.test.js` covers grouped zone expiry in both feed orders and
+recovery from an old checkpoint. `npm --prefix server run test:offline` runs these tests.
 
 For the integration smoke, start a disposable local MongoDB with an empty
 `warning_readiness_fixture` database. Use the repository's server dependencies

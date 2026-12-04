@@ -163,10 +163,12 @@ missing language, use the existing Korean title and zone text immediately
 under normal admission. A foreign-language recipient needs a matching ready
 title/body bundle for the source hash and catalog. The admission path consumes
 an in-memory readiness lookup. It parks a missing bundle before dispatch,
-rechecks releases and the selected zone on the send guard, and keeps the
-deadline bounded by observation, source publication and the known effective
-end. Recovery clamps old manifests against the original `tmFc` publication
-time plus five minutes before loading pending jobs. An unmapped active hazard
+rechecks releases and the selected zone on the send guard. A grouped campaign
+stays open for its live zones within the original five-minute publication
+window. Each zone also expires at its own observation cutoff or earlier known
+effective end. Recovery clamps old manifests against the original `tmFc`
+publication time plus five minutes and repairs grouped checkpoints that
+inherited the first zone's end. An unmapped active hazard
 keeps its provider code for the source identity and uses a neutral Korean
 warning title. The pending job uses the original campaign and deduplication
 domain.
@@ -193,9 +195,13 @@ bundle per normalized source and target catalog using a 90-second lease. It
 reserves a call in the shared UTC `translation.usage` collection before contacting
 the [Responses API adapter](../../server/lib/openaiTranslator.js). The run is
 limited to two concurrent calls, 12 reservations, and a 60-second selection
-window. The provider receives only the short weather title, glossary, and a
-placeholder for the unchanged official area name. Mongo stores the validated
-title and body in one majority-acknowledged journaled update. A bounded cache
+window. Before calling the provider, the collector renders the exact approved
+issued title from the target catalog's hazard and severity labels and the
+neutral label for unknown active hazards. The short body is the official area
+name, represented in the provider request by a placeholder. The adapter only
+accepts the approved title and that placeholder, so provider wording cannot
+turn an active alert into a release. Mongo stores the validated title and body
+in one majority-acknowledged journaled update. A bounded cache
 read phase publishes stored bundles before missing languages occupy the
 provider slots.
 
@@ -214,6 +220,8 @@ while regional warnings are enabled. It polls every five seconds with a
 two-second application deadline, at most eight parallel object reads, and a
 bounded manifest and object cache. Admission uses only the resulting in-memory
 snapshot, bound to the exact raw event, active zone, source hash, and catalog.
+A fetched object must match the manifest's catalog and source before entering
+the cache. A mismatched response remains eligible for a later fetch.
 Existing checkpoints restore pending jobs and accepted endpoints. The raw feed
 still applies releases and corrections independently. Readiness cannot create
 a campaign or extend its deadline.

@@ -160,8 +160,9 @@ The opt-in S3 coordinator polls the raw regional warning feed and a separate
 translation readiness manifest. Korean content can enter dispatch as soon as
 the raw campaign is eligible. A foreign-language job waits for an acknowledged
 complete Mongo bundle exported by the collector. The in-memory lookup uses the
-matching event, zone, source hash, and recipient catalog. Readiness does not
-change the deadline or the existing endpoint deduplication domain. The send
+matching event, zone, source hash, and recipient catalog. Each zone expires
+independently within the original five-minute publication window. Readiness
+does not change that window or the existing endpoint deduplication domain. The send
 transport applies a 3,584-byte UTF-8 limit to the serialized warning content and
 platform fields before handing the message to FCM.
 [Durable warning readiness](push-s3-design.md#durable-warning-readiness-2612)
