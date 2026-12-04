@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
@@ -52,7 +53,7 @@ internal fun rememberRegionalForecast(
     units: UnitSettings,
 ): RegionalForecast {
     val context = LocalContext.current
-    val language = context.resources.configuration.locales[0].toLanguageTag()
+    val language = LocalConfiguration.current.locales[0].toLanguageTag()
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val foreground = lifecycle.isAtLeast(Lifecycle.State.RESUMED)
     val manager = remember(context) { context.getSystemService(ConnectivityManager::class.java) }

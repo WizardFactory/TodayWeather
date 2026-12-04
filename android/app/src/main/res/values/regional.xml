@@ -1,4 +1,5 @@
-<resources>
+<!-- RX-3 ships English and Korean. Other catalogs use these defaults pending the #2612 sweep. -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
     <string name="regional_wind_map">Wind map ↗</string>
     <string name="regional_official_warnings">Official weather warnings ↗</string>
     <string name="regional_warning">Official weather warning</string>
