@@ -68,21 +68,21 @@ function create(feed, options) {
         });
         return exporting;
     }
+    function remember(task, saved) {
+        if (!bundle.valid(saved, task.source, task.target)) return false;
+        ready.set(task.id, saved);
+        memory.delete(task.id);
+        queuePublication();
+        return true;
+    }
     async function prepare(task, budget) {
         var db = database();
         var original = task.source;
         var id = task.id;
         var target = task.target;
-        var saved = ready.get(id) || await db.read(id);
-        if (bundle.valid(saved, original, target)) {
-            ready.set(id, saved);
-            memory.delete(id);
-            queuePublication();
-            return;
-        }
+        var saved;
         var value = memory.get(id);
         if (!value && (!provider || limit === 0 || budget.closed || budget.calls >= 12)) return;
-        if (saved && saved.state === 'ready') { report('invalid-stored-bundle'); return; }
         var timeRemaining = Math.min(budget.until, task.until) - now();
         if (timeRemaining <= 2000) return;
         var owner = crypto.randomBytes(16).toString('hex');
@@ -141,11 +141,7 @@ function create(feed, options) {
             try { saved = await db.read(id); } catch (error) { report('database-read-failed'); }
             if (bundle.valid(saved, original, target)) break;
         }
-        if (bundle.valid(saved, original, target)) {
-            memory.delete(id);
-            ready.set(id, saved);
-            queuePublication();
-        } else await db.release(claim, owner, now(), false, 5000);
+        if (!remember(task, saved)) await db.release(claim, owner, now(), false, 5000);
     }
     async function runOnce() {
         var knownVersion = feed.version;
@@ -176,7 +172,19 @@ function create(feed, options) {
         [ready, memory].forEach(function (cache) {
             cache.forEach(function (value, id) { if (!tasks.has(id)) cache.delete(id); });
         });
-        await mapLimit(Array.from(tasks.values()), 2, async function (task) {
+        var candidates = await mapLimit(Array.from(tasks.values()), 8, async function (task) {
+            if (now() >= budget.until || stopped) return null;
+            try {
+                var existing = ready.get(task.id) || await database().read(task.id);
+                if (remember(task, existing)) return null;
+                if (existing && existing.state === 'ready') { report('invalid-stored-bundle'); return null; }
+                return task;
+            } catch (error) {
+                report('database-read-failed');
+                return null;
+            }
+        });
+        await mapLimit(candidates.filter(Boolean), 2, async function (task) {
             if (now() >= budget.until || stopped) return;
             try { await prepare(task, budget); } catch (error) { report('database-or-budget-failed'); }
         });

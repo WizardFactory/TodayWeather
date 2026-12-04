@@ -87,5 +87,43 @@ runner.test('a newly released or superseded source cannot produce a live bundle 
     assert.deepStrictEqual(policy.live([observed], Date.parse('2026-10-01T08:05:00Z')), []);
 });
 
+runner.test('a stored language publishes while the two provider slots are blocked', async function () {
+    var objects = new Map();
+    var storage = {
+        get: async function (name) { return objects.get(name); },
+        put: async function (name, value) { objects.set(name, value); }
+    };
+    var feed = new Feed({storage: storage, now: function () { return clock; }});
+    await feed.publish([]);
+    await feed.publish([issue]);
+    var original = sourceFor(issue);
+    var saved = bundle.fromResult(original, 'fr', [bundle.terms(original, 'fr').join(' '), bundle.area]);
+    var release;
+    var waiting = new Promise(function (resolve) { release = resolve; });
+    var calls = 0;
+    var store = {
+        read: async function (id) { return id === saved.bundleId ? saved : null; },
+        claim: async function (id) { return {_id: id, attempts: 0}; },
+        reserve: async function () { return true; },
+        release: async function () {},
+        failure: async function () {}
+    };
+    var worker = require('../../lib/translation/warningPush').create(feed, {store: store, retry: false, provider: {
+        translate: function () { calls++; return waiting; }
+    }});
+    var working = worker.run();
+    try {
+        for (var turn = 0; turn < 10; turn++) await new Promise(setImmediate);
+        assert.strictEqual(calls, 2);
+        var head = objects.get('warning-feed/translations/head.json');
+        assert(head && head.entries.some(function (entry) { return entry.target === 'fr'; }),
+            'a ready DB hit must not wait for generation capacity');
+    } finally {
+        release([]);
+        await working;
+        worker.close();
+    }
+});
+
 if (require.main === module)
     runner.run().then(function (failed) { process.exitCode = failed ? 1 : 0; });
