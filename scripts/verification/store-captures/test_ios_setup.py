@@ -85,6 +85,7 @@ class SimulatorSetupTest(unittest.TestCase):
                         target=$1; language=$3; shift 4
                         exec {shlex.quote(sys.executable)} "$target" ios-locale "$language" "$MOCK_CONTAINER/preferences.plist" "$@"
                         ;;
+                      */capture.py:receipt) echo "verify native receipt" >> "$CAPTURE_CALLS" ;;
                     esac
                     exec {shlex.quote(sys.executable)} "$@"
                 ''',
@@ -106,7 +107,7 @@ class SimulatorSetupTest(unittest.TestCase):
                       "simctl spawn "*" log show "*) echo "Stub simulator crash log" ;;
                       "xcresulttool export "*)
                         if [ "$CAPTURE_FAILURE" = springboard-export ]; then
-                          printf 'SpringBoard failure snapshot\n' > "$7"/snapshot.txt
+                          printf 'Removal limit reached: Maps, Calendar\n\nSpringBoard failure snapshot\n' > "$7"/snapshot.txt
                           printf '[{{"attachments":[{{"suggestedHumanReadableName":"springboard-no-remove","exportedFileName":"snapshot.txt"}}]}}]' > "$7"/manifest.json
                           exit 0
                         fi
@@ -116,6 +117,7 @@ class SimulatorSetupTest(unittest.TestCase):
                 ''',
                 "sqlite3": "exit 0",
                 "xcodebuild": f'''
+                    echo "xcodebuild $*" >> "$CAPTURE_CALLS"
                     if [ "$CAPTURE_FAILURE" = build ]; then echo "Stub compilation failed" >&2; exit 65; fi
                     while [ "$#" -gt 0 ]; do
                       case "$1" in
@@ -202,9 +204,11 @@ PY
                 self.assertEqual(calls.splitlines().count(f"simctl shutdown {OWNED}"), 1)
 
     def test_springboard_failure_snapshot_is_retained_with_the_test_status(self):
-        result, _, logs = self.run_capture("springboard-export")
+        result, calls, logs = self.run_capture("springboard-export")
         self.assertEqual(result.returncode, 65, result.stderr)
-        self.assertEqual(logs.get("springboard.log"), "SpringBoard failure snapshot\n")
+        self.assertIn("-only-testing:TodayWeatherUITests/ManualUITests/testDefaultWidgetRemovalBudget", calls)
+        self.assertNotIn("verify native receipt", calls)
+        self.assertEqual(logs.get("springboard.log"), "Removal limit reached: Maps, Calendar\n\nSpringBoard failure snapshot\n")
 
     def test_phase_kills_a_stalled_command_and_reports_timeout(self):
         result = subprocess.run(

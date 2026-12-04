@@ -232,7 +232,7 @@ final class ManualUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 2)
         // Gallery pages: Classic Color, Morning Sky and Temperature Curve, each small then medium. A new widget goes
         // to the top of the page, so the one added last is uppermost.
-        removeOtherWidgets(springboard)
+        try removeOtherWidgets(springboard)
         let systemLabel: String?
         if city != nil && storeLanguage != "en" {
             systemLabel = try XCTUnwrap(env["TW_STORE_SPRINGBOARD_ADD"], "expected OS Add Widget label")
@@ -267,7 +267,10 @@ final class ManualUITests: XCTestCase {
         }
     }
 
-    private enum StoreWidgetObservationError: Error { case missingRecognitionLanguage, missingWidgets }
+    private enum StoreWidgetObservationError: Error {
+        case missingRecognitionLanguage, missingWidgets
+        case defaultWidgetsRemain([String])
+    }
 
     /// WidgetKit paints into SpringBoard. Check the exact pixels that will become the attachment so
     /// a delayed timeline, a gallery preview or the wrong Home Screen page cannot pass.
@@ -343,13 +346,18 @@ final class ManualUITests: XCTestCase {
 
     /// Removes the other apps' widgets (the simulator's default Maps, Calendar, News and Reminders widgets) from the
     /// current Home Screen page through each widget's own menu, so the page shows the app's widgets and app icons.
-    func removeOtherWidgets(_ springboard: XCUIApplication) {
+    func removeOtherWidgets(_ springboard: XCUIApplication) throws {
         let markers = widgetNames(.widget).map { NSPredicate(format: "value CONTAINS[c] %@", $0) }
         let others = springboard.icons.matching(NSCompoundPredicate(orPredicateWithSubpredicates: markers))
-        for _ in 0..<8 {
-            guard let widget = others.allElementsBoundByIndex.first(where: { $0.frame.width > 0 && !$0.label.contains("TodayWeather") })
-            else { return }
-            let name = widget.label
+        let current = {
+            others.allElementsBoundByIndex.compactMap { widget -> (element: XCUIElement, name: String)? in
+                let name = widget.label
+                guard widget.frame.width > 0 && !name.contains("TodayWeather") else { return nil }
+                return (widget, name)
+            }
+        }
+        let leftovers = try remainingDefaultWidgets(current: current) { entry in
+            let (widget, name) = entry
             let target = others.matching(NSPredicate(format: "label == %@", name)).firstMatch
             widget.press(forDuration: 0.8)
             let labels = widgetNames(.removeWidget) + widgetNames(.removeStack)
@@ -359,13 +367,8 @@ final class ManualUITests: XCTestCase {
             )).firstMatch
             guard remove.waitForExistence(timeout: 5) else {
                 // SpringBoard may complete a previous removal while XCTest holds an older snapshot.
-                if !target.exists { continue }
-                let dump = XCTAttachment(string: springboard.debugDescription)
-                dump.name = "springboard-no-remove"
-                dump.lifetime = .keepAlways
-                add(dump)
-                XCTFail("no remove item for \(name)")
-                return
+                if !target.exists { return }
+                throw widgetRemovalFailure(springboard, names: [name], reason: "Remove Widget menu item missing")
             }
             remove.tap()
             let confirm = widgetButton(springboard, .remove)
@@ -373,6 +376,41 @@ final class ManualUITests: XCTestCase {
             let deadline = Date().addingTimeInterval(10)
             while Date() < deadline && target.exists { Thread.sleep(forTimeInterval: 0.5) }
         }
+        if !leftovers.isEmpty {
+            throw widgetRemovalFailure(springboard, names: leftovers.map { $0.name }, reason: "Removal limit reached")
+        }
+    }
+
+    private func remainingDefaultWidgets<Widget>(current: () -> [Widget], remove: (Widget) throws -> Void) rethrows -> [Widget] {
+        for _ in 0..<8 {
+            guard let widget = current().first else { return [] }
+            try remove(widget)
+        }
+        return current()
+    }
+
+    private func widgetRemovalFailure(_ springboard: XCUIApplication, names: [String], reason: String) -> StoreWidgetObservationError {
+        let dump = XCTAttachment(string: "\(reason): \(names.joined(separator: ", "))\n\n\(springboard.debugDescription)")
+        dump.name = "springboard-no-remove"
+        dump.lifetime = .keepAlways
+        add(dump)
+        return .defaultWidgetsRemain(names)
+    }
+
+    func testDefaultWidgetRemovalBudget() {
+        var attempts = 0
+        let stuck = remainingDefaultWidgets(current: { ["Maps"] }) { _ in attempts += 1 }
+        XCTAssertEqual(attempts, 8)
+        XCTAssertEqual(stuck, ["Maps"])
+
+        attempts = 0
+        var widgets = ["Maps"]
+        let removed = remainingDefaultWidgets(current: { widgets }) { _ in
+            attempts += 1
+            if attempts == 8 { widgets.removeAll() }
+        }
+        XCTAssertEqual(attempts, 8)
+        XCTAssertTrue(removed.isEmpty)
     }
 
     /// Adds the TodayWeather widget shown on `galleryPage` of SpringBoard's widget gallery to the current page.
