@@ -1,8 +1,8 @@
+import { rememberRegionalSource } from "./regional-weather";
 import {
   coordinates,
   exactCoordinates,
   decodeCoordinateWarnings,
-  warningsAt,
   DEFAULT_UNITS,
   normalizeWeather,
   normalizeCoordinateAirForecast,
@@ -226,8 +226,7 @@ export async function directApi(
     const data = await upstream(`/weather/v000903/coord/${point.lat},${point.lon}/warnings`, {
       noStore: true, singleAttempt: true,
     });
-    const warnings = decodeCoordinateWarnings(data, point);
-    return warnings ? warningsAt(warnings) : undefined;
+    return decodeCoordinateWarnings(data, point);
   }
   if (mode === "live" && (route === "/weather/air-forecast" || route === "/weather/pollen-forecast")) {
     const {lat, lon} = coordinates(url.searchParams.get("lat"), url.searchParams.get("lon"));
@@ -273,7 +272,15 @@ export async function directApi(
             location: { lat: c.lat, long: c.lon },
           }
         : await upstream(`/weather/v000903/coord/${c.lat},${c.lon}?${query}`);
-    return normalizeWeather(raw, { units, mode, location: p });
+    const weather = normalizeWeather(raw, { units, mode, location: p });
+    const canonical = units.temperatureUnit === "C" && units.windSpeedUnit === "m/s"
+      ? weather
+      : normalizeWeather(raw, {
+          units: { ...units, temperatureUnit: "C", windSpeedUnit: "m/s" },
+          mode, location: p, fetchedAt: weather.fetchedAt,
+        });
+    rememberRegionalSource(weather, canonical, raw);
+    return weather;
   }
   if (route === "/nation/KR") {
     if (mode === "demo" && units.airUnit !== "airkorea")

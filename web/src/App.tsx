@@ -9,6 +9,7 @@ import {
 } from "react-router-dom";
 import {
   AppLink,
+  ExternalLink,
   NavItem,
   Redirect,
   arrived,
@@ -54,12 +55,16 @@ import {
   UNIT_OPTIONS,
   POLLUTANTS,
   formatValue,
+  nullschoolUrl,
+  officialWarningLinks,
+  resolveStartupTab,
+  shellCapabilities,
   type Place,
   type Nation,
   type WarningBulletin,
   type Units,
 } from "@todayweather/core";
-import { AppContext, useApp } from "./context";
+import { AppContext, useApp, type ViewedPlace } from "./context";
 import { api, readStoredWeather, unitQuery, type Capabilities } from "./api";
 import {
   defaultState,
@@ -139,6 +144,7 @@ import {
   applyDisplay,
   type DisplayPreferences,
 } from "./display";
+import { deviceRegion } from "./locale";
 import { useConfirm } from "./ConfirmDialog";
 type InstallEvent = Event & { prompt: () => Promise<void> };
 const UPDATE_REQUESTED = "tw.web.v1.update-requested";
@@ -150,7 +156,8 @@ function routeFor(state: SavedState, salt: Salt, id: string) {
 }
 /** Selecting a place always opens its weather in the preferred view, at its address (AD-2). */
 function weatherRoute(state: SavedState, salt: Salt, id: string) {
-  const view = state.settings.startup;
+  const stored = state.settings.startup;
+  const view = stored === "overview" ? stored : resolveStartupTab(stored, deviceRegion());
   return placePath(
     placeSegment(state.places, salt, id),
     view === "locations" ? "hourly" : view,
@@ -584,6 +591,7 @@ export default function App({
     setDisplay(d);
     return true;
   };
+  const [viewed, setViewedPlace] = useState<ViewedPlace>();
   const selected = state.places.find((p) => p.id === state.selectedId);
   const navWeather = selected
     ? routeFor(
@@ -603,11 +611,20 @@ export default function App({
     cleanPath.startsWith("/weather/") ||
     (!selected && (cleanPath === "/" || cleanPath === "/start"));
   const airNavActive = cleanPath.startsWith("/air/");
+  const weatherRouteOpen = weatherNavActive && cleanPath.startsWith("/weather/") ||
+    airNavActive || cleanPath === "/loc";
+  const viewedPlace = weatherRouteOpen
+    ? viewed?.routeKey === location.key ? viewed.place : undefined
+    : selected;
+  const region = deviceRegion();
+  const { hasAirTab } = shellCapabilities(region);
+  const officialWarnings = officialWarningLinks(region, viewedPlace?.country || null, false).side;
   return (
     <AppContext.Provider
       value={{
         state,
         setState,
+        setViewedPlace,
         display,
         setDisplay,
         select,
@@ -671,7 +688,7 @@ export default function App({
             >
               <CloudSun size={19} /> {t("nav.weather")}
             </AppLink>
-            <AppLink
+            {hasAirTab && <AppLink
               to={
                 selected
                   ? placePath(placeSegment(state.places, addressSalt, selected.id), "air")
@@ -681,10 +698,11 @@ export default function App({
               aria-current={airNavActive ? "page" : undefined}
             >
               <Wind size={19} /> {t("nav.air")}
-            </AppLink>
+            </AppLink>}
             <NavItem to="/locations" className="nav-item">
               <MapPin size={19} /> {t("nav.locations")}
             </NavItem>
+            {hasAirTab && <>
             <NavItem to="/nation/weather" className="nav-item">
               <Map size={19} /> {t("nav.nationWeather")}
             </NavItem>
@@ -694,6 +712,15 @@ export default function App({
             <NavItem to="/warnings" className="nav-item">
               <Bell size={19} /> {t("nav.warnings")}
             </NavItem>
+            </>}
+            {officialWarnings && (
+              <ExternalLink className="nav-item" url={officialWarnings}>
+                <Bell size={19} /> {t("regional.officialWarnings")} <ArrowUpRight size={14} />
+              </ExternalLink>
+            )}
+            <ExternalLink className="nav-item" url={nullschoolUrl(viewedPlace?.lat ?? null, viewedPlace?.lon ?? null)}>
+              <Wind size={19} /> {t("regional.windMap")} <ArrowUpRight size={14} />
+            </ExternalLink>
           </nav>
           <div className="sidebar-section-title">
             <span className="sidebar-label">{t("sidebar.saved")}</span>
@@ -981,8 +1008,10 @@ function CoordinatePlace({
       </Empty>
     );
   }
-  const { lat, lon, name, view, pollutant } = value;
-  const fromLink = search.get("from") === "link";
+  const { lat, lon, name, view: requestedView, pollutant } = value;
+  const hiddenAir = requestedView === "air" && !shellCapabilities(deviceRegion()).hasAirTab;
+  const view = hiddenAir ? "hourly" : requestedView;
+  const fromLink = hiddenAir || search.get("from") === "link";
   const routeTo = (segment: string) =>
     linkedWeatherPath(segment, view, pollutant, fromLink);
   const saved = nearbySaved(state.places, lat, lon);
@@ -993,9 +1022,16 @@ function CoordinatePlace({
     return (
       <Redirect
         to={routeTo(saved ? placeSegment(state.places, addressSalt, saved.id) : match.id)}
-        state={{ linkPlaceKind: saved ? "saved" : "catalog" }}
+        state={{ linkPlaceKind: saved ? "saved" : "catalog", airDetail: hiddenAir ? pollutant : undefined }}
       />
     );
+  }
+  if (hiddenAir) {
+    const target = new URLSearchParams(search);
+    target.set("view", "hourly");
+    target.set("from", "link");
+    target.delete("pollutant");
+    return <Redirect to={`/loc?${target}`} state={{ airDetail: pollutant }} />;
   }
   const place = {
     id: placeId(lat, lon),
@@ -1004,6 +1040,7 @@ function CoordinatePlace({
     name: name ?? "선택한 지역",
     address: "",
     country: "",
+    warningLocation: { lat: Number(search.get("lat")), lon: Number(search.get("lon")) },
   };
   return (
     <WeatherPage
@@ -1020,14 +1057,17 @@ function PublicPlace() {
   const [search] = useSearchParams();
   const p = PLACES.find((p) => p.id === publicId);
   if (p && (search.has("view") || search.has("pollutant"))) {
+    const view = linkView(search.get("view"));
+    const pollutant = linkPollutant(search.get("pollutant"));
+    const hiddenAir = view === "air" && !shellCapabilities(deviceRegion()).hasAirTab;
     return (
       <Redirect
-        state={{ linkPlaceKind: "catalog" }}
+        state={{ linkPlaceKind: "catalog", airDetail: hiddenAir ? pollutant : undefined }}
         to={linkedWeatherPath(
           p.id,
-          linkView(search.get("view")),
-          linkPollutant(search.get("pollutant")),
-          search.get("from") === "link",
+          hiddenAir ? "hourly" : view,
+          pollutant,
+          hiddenAir || search.get("from") === "link",
         )}
       />
     );
@@ -1966,7 +2006,7 @@ function SettingsPage() {
             <label className="setting-row">
               <span>{t("settings.startup.label")}</span>
               <select
-                value={settings.startup}
+                value={settings.startup === "overview" ? "overview" : resolveStartupTab(settings.startup, deviceRegion())}
                 onChange={(e) =>
                   setState((s) => ({
                     ...s,
@@ -1979,7 +2019,7 @@ function SettingsPage() {
               >
                 {(
                   ["hourly", "daily", "air", "overview", "locations"] as const
-                ).map((v) => (
+                ).filter((v) => v === "overview" || shellCapabilities(deviceRegion()).startupOptions.includes(v)).map((v) => (
                   <option key={v} value={v}>
                     {t(`settings.startup.${v}`)}
                   </option>

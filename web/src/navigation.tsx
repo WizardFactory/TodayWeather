@@ -6,6 +6,7 @@ import {
 } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
 import { addressOf, cleanAddress } from "./addresses";
+import { POLLUTANTS, type Pollutant } from "@todayweather/core";
 
 /*
  * The one navigation helper (#3277 spec AD-9, AD-13). Every link and programmatic navigation of the app goes
@@ -17,14 +18,15 @@ import { addressOf, cleanAddress } from "./addresses";
  *
  * A move the app makes by loading a document hands presentation state to the next document once, through
  * sessionStorage: that it was an in-app navigation (focus moves to the page, CODEX-3285-8), a notice to show
- * (CODEX-3285-7) and a help section to scroll to (CODEX-3285-4). It never decides which place opens: that follows
+ * (CODEX-3285-7) a help section to scroll to (CODEX-3285-4), or a pollutant to show after an Air redirect (#3310). It never decides which place opens: that follows
  * from the address alone, so a cancelled navigation can at worst move focus or show a notice once (CODEX-3285-16, -21).
  */
 
 let clean: boolean | undefined;
 const HANDOVER = "tw.web.v1.navigation";
 export type Notice = "listFull" | "storage";
-export type Arrival = { focus?: boolean; notice?: Notice; section?: string };
+export type Arrival = { focus?: boolean; notice?: Notice; section?: string; airDetail?: Pollutant };
+const airDetailOf = (value: unknown) => POLLUTANTS.find((code) => code === value);
 type Handover = Arrival & { to: string; at: number };
 let arrival: Arrival = {};
 /** A hand-over older than this belongs to a navigation that never arrived (cancelled or failed). */
@@ -72,6 +74,7 @@ export function startDocument(win: Window = window): boolean {
       focus: handover.focus === true,
       notice: handover.notice === "listFull" || handover.notice === "storage" ? handover.notice : undefined,
       section: typeof handover.section === "string" ? handover.section : undefined,
+      airDetail: airDetailOf(handover.airDetail),
     };
   return clean;
 }
@@ -110,12 +113,13 @@ export type GoOptions = {
 function loadDocument(to: string, { replace = false, state, focus = true, notice }: GoOptions) {
   const href = new URL(to, window.location.href).href;
   // Only presentation goes along; the router state stays behind.
-  const asked = (state as { section?: unknown } | null | undefined)?.section;
-  const section = typeof asked === "string" ? asked : undefined;
+  const presentation = state as { section?: unknown; airDetail?: unknown } | null | undefined;
+  const section = typeof presentation?.section === "string" ? presentation.section : undefined;
+  const airDetail = airDetailOf(presentation?.airDetail);
   try {
     window.sessionStorage.setItem(
       HANDOVER,
-      JSON.stringify({ to: href, at: Date.now(), focus, notice, section } satisfies Handover),
+      JSON.stringify({ to: href, at: Date.now(), focus, notice, section, airDetail } satisfies Handover),
     );
   } catch {
     /* The next document starts like a direct load. */
@@ -144,6 +148,14 @@ export function Redirect({ to, state }: { to: string; state?: unknown }) {
     go(to, { replace: true, state, focus: false });
   }, [to]);
   return null;
+}
+
+/** External agency/map links cannot bypass the in-app document boundary. */
+export function ExternalLink({ url, ...props }: Omit<ComponentProps<"a">, "href" | "target" | "rel"> & { url: string }) {
+  const target = new URL(url);
+  if (!["https:", "http:"].includes(target.protocol) || target.origin === window.location.origin)
+    return null;
+  return <a {...props} href={target.href} target="_blank" rel="noreferrer" />;
 }
 
 type To = { to: string };

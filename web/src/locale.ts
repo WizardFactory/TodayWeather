@@ -1,57 +1,7 @@
-import { setNumberLocale, type Units } from "@todayweather/core";
+import { detectRegion, MANAGED_REGIONS, setNumberLocale, type Units } from "@todayweather/core";
 import { isLanguage, language } from "./i18n";
 
-/**
- * Countries with their own display defaults (#2613, owner 2026-09-27):
- * Tier 1 and Tier 2. Any other or unknown country uses the international
- * standard.
- */
-export const MANAGED_REGIONS = [
-  "KR",
-  "JP",
-  "US",
-  "DE",
-  "GB",
-  "CA",
-  "AU",
-  "FR",
-  "BR",
-  "ES",
-  "MX",
-  "CH",
-  "AT",
-  "BE",
-  "IE",
-  "NZ",
-  "PT",
-  "AR",
-  "CL",
-  "CO",
-  "UY",
-] as const;
-const managed = new Set<string>(MANAGED_REGIONS);
-
-const regionOf = (tag: string) =>
-  tag
-    .split(/[-_]/)
-    .slice(1)
-    .find((part) => /^[a-z]{2}$/i.test(part))
-    ?.toUpperCase() ?? null;
-/**
- * Country of the device language: the region of the first browser language,
- * else of a later tag in the same language (["ko", "ko-KR"]). A region from
- * another language (the "en-US" in ["de", "en-US"]) is not the user's
- * country; without one the international standard applies.
- */
-export function detectRegion(tags: readonly string[]): string | null {
-  const first = tags[0];
-  if (!first) return null;
-  const primary = first.toLowerCase().split(/[-_]/)[0];
-  for (const tag of tags)
-    if (tag.toLowerCase().split(/[-_]/)[0] === primary && regionOf(tag))
-      return regionOf(tag);
-  return null;
-}
+export { detectRegion, MANAGED_REGIONS } from "@todayweather/core";
 
 const INTERNATIONAL: Units = {
   temperatureUnit: "C",
@@ -106,13 +56,14 @@ export function configureFormats(browserTags: readonly string[]) {
     primary = (browserTags[0] ?? "").toLowerCase().split(/[-_]/)[0];
   unitRegion = region;
   formatTag =
-    region && managed.has(region) && isLanguage(primary)
+    region && isLanguage(primary)
       ? `${primary}-${region}`
       : null;
   setNumberLocale(formatTag ?? "en");
 }
 /** Intl locale for the regional conventions, or null for the international standard. */
 export const formatLocale = () => formatTag;
+export const deviceRegion = () => unitRegion;
 /** Device-locale text with its weekday and day period in the UI language. */
 function deviceText(
   locale: string,
