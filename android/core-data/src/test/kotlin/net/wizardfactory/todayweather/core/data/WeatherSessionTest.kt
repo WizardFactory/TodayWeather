@@ -5,6 +5,7 @@ import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -17,6 +18,9 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import net.wizardfactory.todayweather.core.domain.shell.WeatherPhotos
 import net.wizardfactory.todayweather.core.storage.AppState
 import net.wizardfactory.todayweather.core.storage.Location
@@ -168,6 +172,110 @@ class WeatherSessionTest {
         reopened.next()
         runCurrent()
         assertEquals(4, observed.size, "the same locale and units still respect the gate")
+    }
+
+    @Test
+    fun resumingTheCurrentCityRepairsACompletedPinnedWidgetCacheWithoutTouchingOtherCities() = runTest {
+        val pinned = current.copy(currentPosition = false)
+        val canadian = UnitSettings.defaults("CA")
+        val french = listOf("fr-CA")
+        val english = listOf("en-US")
+        val frenchSummary = JsonPrimitive("Nuageux à Séoul")
+        val englishSummary = JsonPrimitive("Cloudy in Seoul")
+        fun body(fixture: String, summary: JsonPrimitive, units: UnitSettings): String {
+            val root = Json.parseToJsonElement(fixture).jsonObject
+            val conditions = root.getValue("current").jsonObject
+            val weather = JsonObject(conditions + mapOf("summary" to summary, "summaryForDate" to JsonPrimitive("2026-11-08")))
+            val responseUnits = JsonObject(UnitSettings.KEYS.associateWith { JsonPrimitive(units.value(it)) })
+            return JsonObject(root + mapOf("current" to weather, "units" to responseUnits)).toString()
+        }
+
+        val american = UnitSettings.defaults("US")
+        val state = Memory(AppState(places = listOf(current, london), placeIndex = 0, units = canadian))
+        val requested = mutableListOf<Pair<String, String>>()
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val cache = Files.createTempDirectory("weather-resume-widget-alias").toFile()
+        try {
+            val repository = WeatherRepository("https://server.test.invalid", cache, { url, headers ->
+                val tag = headers.getValue("Accept-Language")
+                requested += url to tag
+                when {
+                    "51.51" in url -> londonBody
+                    tag == "fr-CA" -> body(seoulBody, frenchSummary, canadian)
+                    else -> body(File(corpus, "inputs/kma-seoul-f.json").readText(), englishSummary, american)
+                }
+            }, { testScheduler.currentTime }, dispatcher, dispatcher)
+            val first = WeatherSession(repository, backgroundScope, state, { french }, { null })
+            first.reload(WeatherSession.Sender.INIT)
+            runCurrent()
+            first.next()
+            runCurrent()
+            first.previous()
+            runCurrent()
+            assertEquals(0, state.value.placeIndex)
+            val londonEntry = repository.cached(london)
+            assertEquals("C", repository.cached(current)?.temperatureUnit)
+            assertEquals(2, requested.size, "the initial return to coherent Seoul is gated")
+
+            advanceTimeBy(60_000)
+            var reserved = 0
+            assertIs<LoadResult.Loaded>(repository.loadFromWidget(pinned, american, english) {
+                reserved++
+                true
+            })
+            assertEquals("F", repository.cachedForWidget(pinned)?.temperatureUnit)
+            assertEquals(1, reserved)
+
+            val reopened = WeatherSession(repository, backgroundScope, state, { french }, { null })
+            reopened.reload(WeatherSession.Sender.RESUME)
+            runCurrent()
+
+            val expected = WeatherRepository.summaryRequest(current, canadian, french)
+            suspend fun verifySelection() {
+                val disk = WeatherRepository("https://server.test.invalid", cache, clock = { testScheduler.currentTime },
+                    io = dispatcher, compute = dispatcher)
+                val entries = listOf(repository.cached(current), repository.cached(pinned), repository.cachedForWidget(current),
+                    disk.cached(current), disk.cached(pinned), disk.cachedForWidget(pinned))
+                assertEquals(List(entries.size) { "C" }, entries.map { it?.temperatureUnit },
+                    "session and widget agree in memory and on disk")
+                for (entry in entries) {
+                    assertEquals(expected, entry?.summaryRequest)
+                    assertEquals("km/h", entry?.windSpeedUnit)
+                    assertEquals("mm", entry?.precipitationUnit)
+                    assertEquals(frenchSummary, cityRecord(current, entry, expected)["currentWeather"]?.jsonObject?.get("summary"))
+                }
+                assertEquals(londonEntry, repository.cached(london))
+                assertEquals(londonEntry?.copy(liveWeather = null), disk.cached(london))
+            }
+            verifySelection()
+            assertEquals(listOf("fr-CA", "fr-CA", "en-US"), requested.map { it.second }, "reuse the fresh French result offline")
+            val afterRepair = requested.toList()
+            reopened.reload(WeatherSession.Sender.RESUME)
+            runCurrent()
+            assertEquals(afterRepair, requested, "a coherent pair is again gated")
+            assertIs<LoadResult.Skipped>(repository.loadFromWidget(pinned, canadian, french) {
+                error("a coherent widget cache must not reserve another attempt")
+            })
+
+            // Reverse the aliases: a current-position widget wrote both keys before the saved city is selected.
+            advanceTimeBy(60_000)
+            assertIs<LoadResult.Loaded>(repository.loadFromWidget(current, american, english) {
+                reserved++
+                true
+            })
+            state.change { it.copy(places = it.places + pinned) }
+            reopened.openFromSearch(2)
+            runCurrent()
+            verifySelection()
+            assertEquals(listOf("fr-CA", "fr-CA", "en-US", "en-US", "fr-CA"), requested.map { it.second })
+            assertEquals(2, reserved)
+            reopened.previous()
+            reopened.previous()
+            runCurrent()
+            assertEquals(5, requested.size, "the current alias and the independent city also respect their gates")
+        } finally {
+            cache.deleteRecursively()
+        }
     }
 
     @Test

@@ -22,6 +22,7 @@ import net.wizardfactory.todayweather.core.domain.start.TabLocation
 import net.wizardfactory.todayweather.core.storage.AppState
 import net.wizardfactory.todayweather.core.storage.Location
 import net.wizardfactory.todayweather.core.storage.Place
+import net.wizardfactory.todayweather.core.storage.UnitSettings
 import net.wizardfactory.todayweather.core.storage.PlaceList
 
 /** The saved state the weather pages read and change: [change] applies at once and is saved. */
@@ -134,7 +135,7 @@ class WeatherSession(
         val s = state.current() ?: return
         val place = s.places.getOrNull(s.placeIndex) ?: return
         when (sender) {
-            Sender.RESUME, Sender.SEARCH -> if (!repository.canLoad(place, s.units, languages())) return
+            Sender.RESUME, Sender.SEARCH -> if (!canFetch(place, s.units, languages())) return
             Sender.LOCATION_ON -> if (!place.currentPosition) return
             Sender.REFRESH_INTERVAL -> {
                 restartTimer(s)
@@ -283,7 +284,7 @@ class WeatherSession(
         val place = s.places.getOrNull(s.placeIndex) ?: return
         val tags = languages()
         val units = s.units
-        if (!repository.canLoad(place, units, tags)) return
+        if (!canFetch(place, units, tags)) return
         scope.launch {
             val started = clock()
             val result = repository.load(place, units, tags, force = false)
@@ -306,6 +307,12 @@ class WeatherSession(
         }
         // After the saved place's request, as TabCtrl started them.
         if (place.currentPosition) lookupCurrentPosition(place)
+    }
+
+    private fun canFetch(place: Place, units: UnitSettings, tags: List<String>): Boolean {
+        if (repository.canLoad(place, units, tags)) return true
+        scope.launch { repository.selectCached(place, units, tags) }
+        return false
     }
 
     /**

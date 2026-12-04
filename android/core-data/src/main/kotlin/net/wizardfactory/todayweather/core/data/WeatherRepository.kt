@@ -8,6 +8,9 @@ import java.util.TimeZone
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -142,7 +145,7 @@ class WeatherRepository(
         if (place.disable) return false
         val key = key(place)
         val location = locationKey(place)
-        val loaded = synchronized(this) {
+        return synchronized(this) {
             val attempt = latestRequest[key]
             if (foreground && attempt != null && attempt.settings != settings) {
                 latestRequest.remove(key)
@@ -153,16 +156,62 @@ class WeatherRepository(
                 // A foreground cache choice also supersedes older work under an equivalent place key.
                 latestLocationRequest[location] = RequestAttempt(++requests, settings)
             }
-            loadStamps[key]
-        } ?: return true
+            freshStamp(key, location, settings) == null
+        }
+    }
+
+    /** The caller holds the repository monitor. The stamp and its selected entry must describe the same request. */
+    private fun freshStamp(key: String, location: String, settings: RequestSettings): LoadStamp? {
+        val loaded = loadStamps[key] ?: return null
         val now = clock()
-        if (loaded.settings != settings || location !in loaded.locations || now - loaded.time > GATE_MS) return true
-        if (entries.value[key]?.summaryRequest == null) return false
+        if (loaded.settings != settings || location !in loaded.locations || now - loaded.time > GATE_MS) return null
+        if (entries.value[key]?.summaryRequest == null) return loaded
         val kst = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Asia/Seoul"), java.util.Locale.US)
         kst.timeInMillis = loaded.time
         val day = kst.get(java.util.Calendar.DAY_OF_YEAR)
         kst.timeInMillis = now
-        return day != kst.get(java.util.Calendar.DAY_OF_YEAR)
+        return loaded.takeIf { day == kst.get(java.util.Calendar.DAY_OF_YEAR) }
+    }
+
+    /** Complete a foreground cache hit by publishing the selected entry for its exact coordinate alias. */
+    internal suspend fun selectCached(place: Place, units: UnitSettings, languages: List<String>) =
+        selectCached(place, RequestSettings(units, WeatherRequests.acceptLanguage(languages)))
+
+    private suspend fun selectCached(place: Place, settings: RequestSettings) {
+        if (place.disable) return
+        val key = key(place)
+        val location = locationKey(place)
+        commits.withLock {
+            val (keys, entry) = synchronized(this) {
+                val stamp = freshStamp(key, location, settings) ?: return
+                val entry = entries.value[key] ?: return
+                val attempt = latestLocationRequest[location]
+                if (attempt != null && attempt.settings != settings) return
+                val (keys, selected) = publicationAliases(key, setOf(location), entry, shareCurrent = true)
+                if (keys.all { loadStamps[it] === stamp }) return
+                keys.forEach { loadStamps[it] = stamp }
+                entries.update { it + keys.associateWith { selected } }
+                keys to selected
+            }
+            writeAliases(keys, entry)
+        }
+    }
+
+    /** The caller holds the repository monitor. Share only a proven current-position alias. */
+    private fun publicationAliases(
+        key: String, locations: Set<String>, entry: WeatherEntry, shareCurrent: Boolean,
+    ): Pair<Set<String>, WeatherEntry> {
+        val keys = locations + key
+        if (!shareCurrent || key == "current") return keys to entry
+        val currentLocation = entries.value["current"]?.currentLocationKey
+        val matchingLocation = currentLocation != null &&
+            (currentLocation in locations || loadStamps["current"]?.locations?.any { it in locations } == true)
+        val moving = activeRequestLocations.values.any { active -> "current" in active && active.none { it in locations } }
+        return if (matchingLocation && !moving) {
+            (keys + "current") to entry.copy(currentLocationKey = currentLocation)
+        } else {
+            keys to entry
+        }
     }
 
     /** `reloadCity`: the next gated load of [place] runs. */
@@ -209,7 +258,12 @@ class WeatherRepository(
     ): LoadResult {
         val settings = RequestSettings(units, WeatherRequests.acceptLanguage(languages))
         // Widget admission only checks the cache until the duplicate and budget checks allow it to start.
-        if (place.disable || (!force && !canLoad(place, settings, foreground = reserveWidgetAttempt == null))) return LoadResult.Skipped
+        if (place.disable) return LoadResult.Skipped
+        val foreground = reserveWidgetAttempt == null
+        if (!force && !canLoad(place, settings, foreground)) {
+            if (foreground) selectCached(place, settings)
+            return LoadResult.Skipped
+        }
         val started = clock()
         val url = WeatherRequests.url(baseUrl, place, units) ?: run {
             fetched("invalid_input", started)
@@ -303,22 +357,26 @@ class WeatherRepository(
                 val newKey = key(updated)
                 val resolvedLocation = locationKey(updated)
                 val locations = setOf(location, resolvedLocation)
-                // A current-position entry and a pinned widget share the exact coordinate cache.
-                val cacheKeys = locations + key + newKey
-                synchronized(this) {
+                val (cacheKeys, published) = synchronized(this) {
                     // Recheck the place and both coordinate identities immediately before publishing.
                     val resolvedRequest = latestLocationRequest[resolvedLocation]
                     if (!ownsRequest(key, location, request) || (resolvedRequest != null && resolvedRequest.id > request)) {
                         return@withLock LoadResult.Superseded
                     }
+                    // A widget using older settings may update its own slot without replacing the foreground cache.
+                    val shareCurrent = foreground || loadStamps["current"]?.settings == settings
+                    val (aliases, published) = publicationAliases(key, locations, entry, shareCurrent)
+                    val cacheKeys = aliases + newKey
                     activeRequestLocations[request] = cacheKeys
                     latestLocationRequest[resolvedLocation] = latestLocationRequest.getValue(location)
                     val stamp = LoadStamp(entry.loadedAt, settings, locations)
                     cacheKeys.forEach { loadStamps[it] = stamp }
-                    entries.update { it + cacheKeys.associateWith { entry } }
+                    entries.update { it + cacheKeys.associateWith { published } }
+                    cacheKeys to published
                 }
-                cacheKeys.forEach { writeCache(it, entry) }
-                LoadResult.Loaded(key, entry, updated)
+                writeAliases(cacheKeys, published)
+                currentCoroutineContext().ensureActive()
+                LoadResult.Loaded(key, published, updated)
             }
         } finally {
             synchronized(this) { activeRequestLocations.remove(request) }
@@ -478,6 +536,11 @@ class WeatherRepository(
                 if (temp.exists()) temp.delete()
             }
         }
+    }
+
+    // Once memory is published, finish the paired cache writes before releasing the commit lock.
+    private suspend fun writeAliases(keys: Set<String>, entry: WeatherEntry) = withContext(NonCancellable) {
+        keys.forEach { writeCache(it, entry) }
     }
 
     private fun cacheFile(key: String): File? = cacheDir?.let { dir ->
