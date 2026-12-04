@@ -13,7 +13,7 @@ runtime for all three clients.
 | Scenario | Web at baseline | Android interim | iOS interim |
 | --- | --- | --- | --- |
 | SC-1 | Four Korean tabs, Korean menu, Seoul Air and Tokyo keeps Air, JMA footer and city-centered map. | API 36 Seoul four-tab shell, menu and Air. Korean abroad PNG pending. | Korean device showing Tokyo with four tabs and Air selected. Seoul journey pending. |
-| SC-2 | Three tabs across en-US, ja-JP, fr-FR and es-ES in desktop and installed PWA layouts. Stored Air opens Hourly, is omitted from the chooser and stays stored. Direct/shared Air routes redirect with the link marker and appropriate detail. | English three-tab image has no recorded raw tag. JVM/device settings checks support filtering. Exact locale and persisted-startup captures pending. | en-US and language-only ja menu, Hourly fallback in pilot. Exact ja-JP runtime was checked as locale logic only. fr-FR and es-ES images pending. |
+| SC-2 | Three tabs across en-US, ja-JP, fr-FR and es-ES in desktop and installed PWA layouts. Stored Air opens Hourly, is omitted from the chooser and stays stored. Direct/shared Air routes redirect to Hourly and retain the link marker. The detail opens automatically with eligible air data and stays closed when both observation and coordinate forecast data are absent. Automatic opening with forecast data alone remains unverified. | English three-tab image has no recorded raw tag. JVM/device settings checks support filtering. Exact locale and persisted-startup captures pending. | en-US and language-only ja menu, Hourly fallback in pilot. Exact ja-JP runtime was checked as locale logic only. fr-FR and es-ES images pending. |
 | SC-3 | Madrid AEMET fixture, detail and expiry of the detail, banner and daily marker. Switching from Madrid to London rejects a delayed result. Paris Météo-France detail retains issuer French and clears when the source becomes stale, with `endsAt` omitted. | Instrumented fixture warning color, expiry and detail tests. Matching images and final rerun pending. | Madrid warning detail and expiry in the pilot. Paris warning UI and final rerun pending. |
 | SC-4 | JMA, AEMET and Met Office target attributes, signed coordinates and map root checked. Footer reappears after expiry. | Korean menu and JVM/device handoff checks. International location cases pending. | Madrid official portal and wind map rows in menu. Final mixed locale and country sweep pending. |
 | SC-5 | Tokyo WBGT, wind pills and units. Berlin CAMS 85 grains/m³, attribution and stale-pollen omission. Google UTC date is asserted separately. | JVM presentation evidence. Matching pollen, wind and WBGT device images pending. | Tokyo Wind & Gusts at xxxLarge. CAMS and Google adapter evidence; representative provider views pending. |
@@ -34,9 +34,12 @@ runtime for all three clients.
   `display-mode: standalone` and the expected tab count and condition text.
   The fixture sends natural condition text in the language requested by the
   compiled app. This leaves the app's regional label fallback visible.
-  The localized forecast-only variant omits the station and its direct Air
-  dialog expectation fails in that setup. The maintained test with eligible
-  air data passes. The [ads sandbox](../../../../web/e2e/ads-air-places.spec.ts)
+  A task-local direct Air case had neither observations nor a coordinate air
+  forecast. Hourly opened and retained the link marker. The assertion that
+  the detail would open automatically failed. The maintained test with
+  eligible air data passes. SC-6 separately verifies opening the forecast-only
+  Tokyo detail from the Hourly chip. The
+  [ads sandbox](../../../../web/e2e/ads-air-places.spec.ts)
   separately passed all 19 cases including absence of script requests and ad
   pushes on international shared Air redirects. Targeted named-city checks
   exercised the Paris no-`endsAt` freshness case, Mexico City AQI 135 with
