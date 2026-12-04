@@ -11,7 +11,8 @@ names. See the [maintained package and capture background](../../../docs/operati
 ## Candidate inputs and receipts
 
 Use a clean checkout at the agreed integration SHA, without native private inputs.
-Use a fresh ignored result directory, for example
+Install Pillow in the Python environment used to write and validate native
+receipts. Use a fresh ignored result directory, for example
 `reports/verification/2613-store-captures/<candidate-sha>/`. The real tests use
 the existing native flows, the simulator's Home Screen and the AVD launcher. The
 Seoul corpus is an offline weather example with localized comparison and air
@@ -23,7 +24,9 @@ its own in-app text and widget layouts.
   Run the commands below for each tag printed by `capture.py locales`.
   Each command owns a fresh simulator and a fresh output directory. The iOS
   simulator build uses an ad hoc identity for App Group entitlements, without
-  a certificate or provisioning profile.
+  a certificate or provisioning profile. The runner seeds the localized city
+  in the fresh simulator's app container before launch. The UI test confirms the
+  saved name in Locations and the same city and reading on the widget page.
 - On an Android SDK host, install the API 36 Google APIs system image and SDK
   emulator. Set `TW_STORE_SYSTEM_IMAGE` for the host ABI if necessary.
   The store runner owns a disposable Pixel 8 AVD, wipes it for each locale
@@ -46,11 +49,14 @@ android/tools/store/capture.sh --localized "$RUN/android"
 With Pillow, Python Playwright and its matching headless Chromium, compose the exact integrated candidate.
 The Android crop is measured from the captured viewport on the chosen profile.
 Keep each iOS frame whole. The command accepts 21 native capture receipts bound
-to the candidate, rejects synthetic receipts and duplicate raw images, and emits
+to the candidate, rejects synthetic receipts and duplicate images, and emits
 70 App Store PNGs plus 42 Play JPEGs and a manifest. Keep the composed package
 outside Git with the raw evidence. Use `capture.py synthetic-receipt` and the
 composer's `--synthetic-fixture` mode for generated images. That mode writes a
 manifest marked `synthetic-fixture-composition` and carries no device observations.
+Native receipts carry both the original file SHA-256 and a SHA-256 over decoded
+dimensions and RGBA pixels. Re-encoding the same screen with different PNG
+metadata still fails the per-device, per-locale duplicate check.
 
 ```sh
 python3 client/fastlane/compose_store_screenshots.py --localized \
@@ -88,6 +94,8 @@ the 112-file package. Use the resulting run to download
 `raw-ios-<display>-<locale>-<SHA>` artifacts. The manifest is inside the package
 at `screenshots/manifest.json`. Artifacts are retained for 30 days; download
 the inspected package and raw evidence before they expire. Pushes to the
-preparation branch and dispatches with `store_capture_mode=smoke` only run the
-Korean smoke. Ordinary artifact checks keep
-their existing triggers and scope.
+preparation branch run the Korean smoke. A manual smoke accepts
+`store_capture_locale=fr-FR` to exercise the French app and widgets on a
+candidate containing those catalogs and the regional shell. The candidate check
+reports missing iOS locale resources before starting the device jobs. Ordinary
+artifact checks keep their existing triggers and scope.

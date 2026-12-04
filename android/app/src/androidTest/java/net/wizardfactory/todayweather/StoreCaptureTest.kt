@@ -118,21 +118,61 @@ class StoreCaptureTest {
             Thread.sleep(2500)
         }
         val size = walk.app.resources.displayMetrics
-        fun nextPage() {
-            // Read to the end: the shell command runs until its output closes.
+        fun swipePage(left: Boolean) {
+            val leftX = size.widthPixels / 6
+            val rightX = size.widthPixels * 5 / 6
+            val from = if (left) rightX else leftX
+            val to = if (left) leftX else rightX
+            // Read to the end so the shell gesture has completed before querying the workspace.
             android.os.ParcelFileDescriptor.AutoCloseInputStream(walk.automation.executeShellCommand(
-                "input swipe ${size.widthPixels * 5 / 6} ${size.heightPixels / 2} ${size.widthPixels / 6} ${size.heightPixels / 2} 300")
+                "input swipe $from ${size.heightPixels / 2} $to ${size.heightPixels / 2} 300")
             ).use { it.readBytes() }
-            Thread.sleep(3000)
+            Thread.sleep(if (fixture) 1500 else 3000)
         }
+        if (!fixture) {
+            swipePage(left = true)
+            walk.capture("store-05-widgets", system = true)
+            swipePage(left = true)
+            walk.capture("store-06-widgets", system = true)
+            return
+        }
+
+        walk.automation.serviceInfo = walk.automation.serviceInfo.apply {
+            flags = flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
+        }
+        val state = checkNotNull(walk.app.appState.current())
+        val place = state.places[state.placeIndex]
+        val entry = walk.app.weather.weather.value.getValue(WeatherRepository.key(place))
+        val readings = WidgetReadings(entry.weather, entry.temperatureUnit, YesterdayText("", ""))
         val pages = JSONObject()
-        nextPage()
-        if (fixture) pages.put("05-widgets", waitForWidgetPage(widePage = true))
-        walk.capture("store-05-widgets", system = true)
-        nextPage()
-        if (fixture) pages.put("06-widgets", waitForWidgetPage(widePage = false))
-        walk.capture("store-06-widgets", system = true)
-        if (fixture) saveObservation("store-widget-observation.json", pages)
+        var lastText = emptyList<String>()
+        // Pin confirmation can leave the launcher on different pages on consecutive boots.
+        // Look in both directions and record each page by its visible widgets.
+        val moves = listOf(null, true, true, true, false, false, false, false)
+        for (move in moves) {
+            move?.let(::swipePage)
+            val deadline = SystemClock.elapsedRealtime() + 5_000
+            while (SystemClock.elapsedRealtime() < deadline) {
+                val nodes = visibleLauncherNodes()
+                lastText = nodes.map { it.text }
+                val wide = widgetPage(nodes, readings, widePage = true)
+                val details = widgetPage(nodes, readings, widePage = false)
+                if (wide != null && !pages.has("05-widgets")) {
+                    pages.put("05-widgets", wide)
+                    walk.capture("store-05-widgets", system = true)
+                } else if (details != null && !pages.has("06-widgets")) {
+                    pages.put("06-widgets", details)
+                    walk.capture("store-06-widgets", system = true)
+                }
+                if (pages.length() == 2) {
+                    saveObservation("store-widget-observation.json", pages)
+                    return
+                }
+                if (wide != null || details != null) break
+                Thread.sleep(500)
+            }
+        }
+        error("Missing $city widget page. Observed: $pages; last visible text: $lastText")
     }
 
     private data class VisibleNode(val text: String, val bounds: Rect, val clock: Boolean)
@@ -156,40 +196,24 @@ class StoreCaptureTest {
         }
     }
 
-    private fun waitForWidgetPage(widePage: Boolean): JSONArray {
-        walk.automation.serviceInfo = walk.automation.serviceInfo.apply {
-            flags = flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
-        }
-        val state = checkNotNull(walk.app.appState.current())
-        val place = state.places[state.placeIndex]
-        val entry = walk.app.weather.weather.value.getValue(WeatherRepository.key(place))
-        val readings = WidgetReadings(entry.weather, entry.temperatureUnit, YesterdayText("", ""))
-        val deadline = SystemClock.elapsedRealtime() + 45_000
-        var texts = emptyList<String>()
-        while (SystemClock.elapsedRealtime() < deadline) {
-            val nodes = visibleLauncherNodes()
-            texts = nodes.map { it.text }
-            val axis: (Rect) -> Int = if (widePage) { b -> b.top } else { b -> b.left }
-            val cityNodes = nodes.filter { it.text == city }.distinctBy { it.bounds }.sortedBy { axis(it.bounds) }
-            if (cityNodes.size == 2 && axis(cityNodes[1].bounds) - axis(cityNodes[0].bounds) > 100) {
-                val boundary = axis(cityNodes[1].bounds) - 12
-                val (first, second) = nodes.partition { axis(it.bounds) < boundary }
-                val firstReading = first.firstOrNull { it.text == readings.degrees }
-                val secondReading = if (widePage) second.firstOrNull { it.text == readings.degrees }
-                    else second.firstOrNull { it.text == readings.airIndex }
-                val expectedPage = if (widePage) second.any { it.clock } && first.none { it.clock }
-                    else second.any { it.text == "PM2.5" } && second.any { it.text == "PM10" } && first.none { it.clock }
-                if (firstReading != null && secondReading != null && readings.degrees.isNotEmpty() && expectedPage) {
-                    fun observed(role: String, name: VisibleNode, reading: VisibleNode) =
-                        JSONObject().put("widget", role).put("city", name.text).put("reading", reading.text)
-                    return JSONArray()
-                        .put(observed(if (widePage) "forecast" else "current", cityNodes[0], firstReading))
-                        .put(observed(if (widePage) "clock" else "air", cityNodes[1], secondReading))
-                }
-            }
-            Thread.sleep(500)
-        }
-        error("Expected both $city widgets with weather on the ${if (widePage) "forecast/clock" else "current/air"} page; visible: $texts")
+    private fun widgetPage(nodes: List<VisibleNode>, readings: WidgetReadings, widePage: Boolean): JSONArray? {
+        val axis: (Rect) -> Int = if (widePage) { b -> b.top } else { b -> b.left }
+        val cities = nodes.filter { it.text == city }.distinctBy { it.bounds }.sortedBy { axis(it.bounds) }
+        if (cities.size != 2 || axis(cities[1].bounds) - axis(cities[0].bounds) <= 100) return null
+
+        val boundary = axis(cities[1].bounds) - 12
+        val (first, second) = nodes.partition { axis(it.bounds) < boundary }
+        val expectedPage = if (widePage) second.any { it.clock } && first.none { it.clock }
+            else second.any { it.text == "PM2.5" } && second.any { it.text == "PM10" } && first.none { it.clock }
+        if (!expectedPage || readings.degrees.isEmpty()) return null
+        val firstReading = first.firstOrNull { it.text == readings.degrees } ?: return null
+        val secondReading = second.firstOrNull { it.text == if (widePage) readings.degrees else readings.airIndex } ?: return null
+
+        fun observed(role: String, name: VisibleNode, reading: VisibleNode) =
+            JSONObject().put("widget", role).put("city", name.text).put("reading", reading.text)
+        return JSONArray()
+            .put(observed(if (widePage) "forecast" else "current", cities[0], firstReading))
+            .put(observed(if (widePage) "clock" else "air", cities[1], secondReading))
     }
 
     @Test fun store() {

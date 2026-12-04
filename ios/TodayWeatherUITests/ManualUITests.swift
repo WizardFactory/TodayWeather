@@ -167,20 +167,26 @@ final class ManualUITests: XCTestCase {
         let locale = env["TW_STORE_LOCALE"] ?? "ko-KR"
         storeLanguage = String(locale.prefix(2))
         let city = env["TW_STORE_CITY"].flatMap { $0.isEmpty ? nil : $0 }
-        if city == nil {
+        if let city {
+            // The disposable simulator already launched from its localized saved-place fixture.
+            app.activate()
+            wait("shell-tab-search", 120)
+            tap("shell-tab-search")
+            let saved = element("places-name-1")
+            XCTAssertTrue(saved.waitForExistence(timeout: 30), "the saved fixture place")
+            XCTAssertTrue(saved.label.contains(city), "Saved place name: \(saved.label)")
+            tap("shell-tab-forecast")
+        } else {
             app.launchArguments += ["-AppleLanguages", "(\(locale))", "-AppleLocale", locale.replacingOccurrences(of: "-", with: "_")]
             app.launch()
-        } else {
-            // The disposable simulator already launched the app with its locale via simctl.
-            app.activate()
+            wait("popup-button-0", 120)
+            closePopup(0)
+            let seoul = element("start-shortcut-0")
+            XCTAssertTrue(seoul.waitForExistence(timeout: 30))
+            XCTAssertEqual(seoul.label, "서울")
+            seoul.tap()
         }
-        wait("popup-button-0", 120)
-        closePopup(0)
-        let seoul = element("start-shortcut-0")
-        XCTAssertTrue(seoul.waitForExistence(timeout: 30))
-        if city == nil { XCTAssertEqual(seoul.label, "서울") }
-        seoul.tap()
-        XCTAssertTrue(waitForTitle({ $0 == (city ?? "서울") }, 90), "Hourly for Seoul")
+        XCTAssertTrue(waitForTitle({ $0 == (city ?? "서울") }, 90), "Hourly for the saved capture place")
         wait("forecast-chart")
         if city != nil {
             let ids = ["search", "forecast", "dailyforecast"]
@@ -264,6 +270,7 @@ final class ManualUITests: XCTestCase {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.usesLanguageCorrection = false
+        request.minimumTextHeight = 0.006
         let supported = try request.supportedRecognitionLanguages()
         let language = String(locale.prefix(2))
         guard let recognitionLanguage = supported.first(where: { $0 == locale || $0 == language || $0.hasPrefix(language + "-") }) else {

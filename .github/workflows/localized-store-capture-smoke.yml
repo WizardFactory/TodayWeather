@@ -15,9 +15,16 @@ on:
       full:
         required: true
         type: boolean
+      smoke_locale:
+        required: false
+        type: string
+        default: ko-KR
 
 permissions:
   contents: read
+
+env:
+  SMOKE_LOCALE: ${{ inputs.smoke_locale || 'ko-KR' }}
 
 concurrency:
   group: localized-store-capture-${{ inputs.candidate || github.ref }}
@@ -38,6 +45,10 @@ jobs:
         with:
           ref: ${{ inputs.candidate || github.sha }}
           persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python3 -m pip install Pillow==12.1.1
       - id: scope
         env:
           SHA: ${{ inputs.candidate || github.sha }}
@@ -45,10 +56,16 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "$SHA"
           python3 -m unittest discover -s scripts/verification/store-captures
-          locales='["ko-KR"]'
+          tags="$SMOKE_LOCALE"
           if [[ "$FINAL" == true ]]; then
-            locales=$(python3 scripts/verification/store-captures/capture.py locales | jq -Rc 'split(" ")')
+            tags=$(python3 scripts/verification/store-captures/capture.py locales)
+            for locale in $tags; do
+              python3 scripts/verification/store-captures/capture.py labels "$locale" >/dev/null
+            done
+          else
+            python3 scripts/verification/store-captures/capture.py labels "$SMOKE_LOCALE" >/dev/null
           fi
+          locales=$(jq -nc --arg tags "$tags" '$tags | split(" ")')
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
           echo "locales=$locales" >> "$GITHUB_OUTPUT"
           echo "Candidate $SHA; locales $locales" >> "$GITHUB_STEP_SUMMARY"
@@ -71,6 +88,10 @@ jobs:
         with:
           ref: ${{ needs.candidate.outputs.sha }}
           persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python3 -m pip install Pillow==12.1.1
       - name: Capture the offline native simulator
         env:
           SHA: ${{ needs.candidate.outputs.sha }}
@@ -92,6 +113,7 @@ jobs:
             ${{ runner.temp }}/capture/raw/
             ${{ runner.temp }}/capture/*.log
             ${{ runner.temp }}/capture/fixture-requests.jsonl
+            ${{ runner.temp }}/capture/seeded-state.json
           retention-days: 30
 
   android:
@@ -105,6 +127,10 @@ jobs:
         with:
           ref: ${{ needs.candidate.outputs.sha }}
           persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python3 -m pip install Pillow==12.1.1
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -129,7 +155,7 @@ jobs:
           FINAL: ${{ inputs.full == true }}
         run: |
           test "$(git rev-parse HEAD)" = "$SHA"
-          if [[ "$FINAL" != true ]]; then set -- ko-KR:KR; fi
+          if [[ "$FINAL" != true ]]; then set -- "$SMOKE_LOCALE:${SMOKE_LOCALE#*-}"; fi
           android/tools/store/capture.sh --localized "$RUNNER_TEMP/capture" "$@"
       - uses: actions/upload-artifact@v4
         if: always()

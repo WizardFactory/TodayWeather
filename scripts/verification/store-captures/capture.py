@@ -2,6 +2,7 @@
 """Offline store-capture fixture and receipt contract shared by the device runners and composer."""
 import argparse
 import hashlib
+import io
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
@@ -72,6 +73,18 @@ def fixture(locale):
 
 def fixture_bytes(locale):
     return (json.dumps(fixture(locale), ensure_ascii=False, sort_keys=True) + "\n").encode()
+
+
+def ios_state(locale):
+    """Seed only a fresh capture simulator's app container using a migrated state fixture."""
+    source = ROOT / "ios/tools/ads/state.json"
+    state = json.loads(source.read_text())
+    weather = fixture(locale)
+    place = state["places"][state["placeIndex"]]
+    place.update(name=weather["name"], address=weather["address"], location=weather["location"])
+    state["settings"]["startupPage"] = "0"
+    state["units"] = weather["units"]
+    return state
 
 
 def serve(locale, receipt, ready):
@@ -147,9 +160,11 @@ def observations(device, locale, raw):
     return {"tabs": tabs, "widgetPages": pages}
 
 
-def image_hashes(device, raw):
+def image_hashes(device, raw, *, native):
     size = dimensions(device)
-    images = {}
+    images, decoded = {}, {}
+    if native:
+        from PIL import Image
     for screen in expected(device):
         path = raw / f"store-{screen}.png"
         image = path.read_bytes()
@@ -158,7 +173,18 @@ def image_hashes(device, raw):
                 or not image.endswith(b"\x00\x00\x00\x00IEND\xaeB\x60\x82")):
             raise ValueError(f"{path}: expected complete {size[0]}×{size[1]} PNG")
         images[path.name] = hashlib.sha256(image).hexdigest()
-    return images
+        if native:
+            # Hash decoded RGBA and dimensions independently of the artifact bytes.
+            # PNG metadata and lossless encoder choices cannot make a repeat unique.
+            with Image.open(io.BytesIO(image)) as png:
+                png.verify()
+            with Image.open(io.BytesIO(image)) as png:
+                pixels = hashlib.sha256(struct.pack(">II", *png.size))
+                pixels.update(png.convert("RGBA").tobytes())
+                decoded[path.name] = pixels.hexdigest()
+    if len(set(decoded.values())) != len(decoded):
+        raise ValueError(f"{raw}: repeated decoded pixels within the capture set")
+    return images, decoded
 
 
 def write_receipt(device, locale, raw, source, *, evidence=None):
@@ -171,9 +197,12 @@ def write_receipt(device, locale, raw, source, *, evidence=None):
             "tabs": len(observed["tabs"]), "observed": observed,
             "fixtureSha256": hashlib.sha256(fixture_bytes(locale)).hexdigest(),
         }
+    images, decoded = image_hashes(device, raw, native=evidence is not None)
+    if evidence is not None:
+        record["decodedPixels"] = decoded
     record.update({
-        "schema": 2, "source": source, "device": device, "locale": locale,
-        "region": locale.split("-")[1], "size": list(dimensions(device)), "images": image_hashes(device, raw),
+        "schema": 3, "source": source, "device": device, "locale": locale,
+        "region": locale.split("-")[1], "size": list(dimensions(device)), "images": images,
     })
     (raw / "capture.json").write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n")
 
@@ -181,7 +210,7 @@ def write_receipt(device, locale, raw, source, *, evidence=None):
 def verify_receipt(device, locale, raw, source, seen, *, synthetic=False):
     receipt = json.loads((raw / "capture.json").read_text())
     required = {
-        "schema": 2, "source": source, "device": device, "locale": locale,
+        "schema": 3, "source": source, "device": device, "locale": locale,
         "region": locale.split("-")[1], "size": list(dimensions(device)),
         "mode": "synthetic-fixture" if synthetic else "native-offline-fixture",
     }
@@ -194,7 +223,9 @@ def verify_receipt(device, locale, raw, source, seen, *, synthetic=False):
             raise ValueError(f"{raw}: receipt differs from observed tabs or widgets")
         if not receipt.get("deviceEvidence") or receipt.get("fixtureSha256") != hashlib.sha256(fixture_bytes(locale)).hexdigest():
             raise ValueError(f"{raw}: missing device evidence or different weather fixture")
-    images = image_hashes(device, raw)
+    images, decoded = image_hashes(device, raw, native=not synthetic)
+    if not synthetic and receipt.get("decodedPixels") != decoded:
+        raise ValueError(f"{raw}: changed decoded pixels")
     if receipt.get("images") != images or set(images.values()) & seen or len(set(images.values())) != len(images):
         raise ValueError(f"{raw}: changed or repeated image")
     seen.update(images.values())
@@ -229,7 +260,7 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("locales")
     commands.add_parser("source")
-    for command in ("fixture", "serve", "receipt", "synthetic-receipt", "labels", "city", "temperature", "check-requests"):
+    for command in ("fixture", "serve", "receipt", "synthetic-receipt", "labels", "city", "temperature", "ios-state", "check-requests"):
         sub = commands.add_parser(command)
         sub.add_argument("locale", choices=LOCALES)
         if command == "check-requests":
@@ -252,6 +283,8 @@ def main():
     elif args.command == "fixture":
         import sys
         sys.stdout.buffer.write(fixture_bytes(args.locale))
+    elif args.command == "ios-state":
+        print(json.dumps(ios_state(args.locale), ensure_ascii=False))
     elif args.command == "labels":
         print(json.dumps(labels(args.locale), ensure_ascii=False))
     elif args.command == "city":

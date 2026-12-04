@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 import unittest
 import zlib
 
-from capture import LOCALES, SHELL_OBSERVATION, WIDGET_OBSERVATION, dimensions, expected, fixture, verify_receipt, write_receipt
+from capture import LOCALES, SHELL_OBSERVATION, WIDGET_OBSERVATION, dimensions, expected, fixture, ios_state, verify_receipt, write_receipt
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "client/fastlane"))
 from compose_store_screenshots import LOCALIZED_TEXT
@@ -31,6 +31,16 @@ class CaptureTest(unittest.TestCase):
         self.assertEqual(fixture("fr-FR")["current"]["arpltn"]["aqiStr"], "Bonne")
         self.assertEqual(fixture("fr-FR")["current"]["ultrvStr"], "Modéré")
         self.assertEqual(fixture("ko-KR")["current"]["arpltn"]["aqiStr"], "좋음")
+
+    def test_french_ios_fixture_saves_the_localized_city_before_launch(self):
+        state = ios_state("fr-FR")
+        self.assertEqual(state["placeIndex"], 1)
+        self.assertEqual(state["places"][0], {"currentPosition": True, "disable": True})
+        self.assertEqual(state["places"][1]["name"], "Séoul")
+        self.assertEqual(state["places"][1]["location"], {"lat": 37.56, "long": 126.98})
+        self.assertEqual(state["places"][1]["country"], "KR")
+        self.assertEqual(state["settings"]["startupPage"], "0")
+        self.assertEqual(ios_state("ko-KR")["places"][1]["name"], "서울")
 
     def test_german_marketing_frame_uses_the_local_brand(self):
         self.assertEqual(LOCALIZED_TEXT["de-DE"][1], "HeuteWetter")
@@ -81,6 +91,7 @@ class CaptureTest(unittest.TestCase):
             verified = verify_receipt("android", locale, raw, source, set())
             self.assertEqual(verified["tabs"], 3)
             self.assertEqual(verified["observed"]["widgetPages"], pages)
+            self.assertEqual(len(set(verified["decodedPixels"].values())), 6)
             (raw / SHELL_OBSERVATION).write_text(json.dumps(shell | {"tabs": shell["tabs"] + ["air"]}))
             with self.assertRaisesRegex(ValueError, "wrong observed tabs"):
                 verify_receipt("android", locale, raw, source, set())
@@ -93,16 +104,41 @@ class CaptureTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "wrong city or missing weather"):
                     verify_receipt("android", locale, raw, source, set())
 
+    def test_native_receipt_rejects_repeated_decoded_pixels_despite_metadata(self):
+        with TemporaryDirectory() as temp:
+            raw = Path(temp)
+            source, locale = "a" * 40, "fr-FR"
+            fake_pngs("android", raw, duplicate_pixels=True)
+            self.assertEqual(len({path.read_bytes() for path in raw.glob("*.png")}), 6)
+            (raw / SHELL_OBSERVATION).write_text(json.dumps({"tabs": ["search", "forecast", "dailyforecast"], "city": "Séoul"}))
 
-def fake_pngs(device, raw):
+            def widget(kind):
+                return {"widget": kind, "city": "Séoul", "reading": "40" if kind == "air" else "3.3°C"}
+
+            (raw / WIDGET_OBSERVATION).write_text(json.dumps({
+                "05-widgets": [widget("forecast"), widget("clock")],
+                "06-widgets": [widget("current"), widget("air")],
+            }))
+            with self.assertRaisesRegex(ValueError, "repeated decoded pixels"):
+                write_receipt("android", locale, raw, source, evidence="device")
+            fake_pngs("android", raw)
+            write_receipt("android", locale, raw, source, evidence="device")
+            self.assertEqual(len(set(verify_receipt("android", locale, raw, source, set())["decodedPixels"].values())), 6)
+            fake_pngs("android", raw, duplicate_pixels=True)
+            with self.assertRaisesRegex(ValueError, "repeated decoded pixels"):
+                verify_receipt("android", locale, raw, source, set())
+
+
+def fake_pngs(device, raw, *, duplicate_pixels=False):
     def chunk(name, data):
         return struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data))
 
     w, h = dimensions(device)
     header = struct.pack(">IIBBBBB", w, h, 8, 0, 0, 0, 0)
-    blank = zlib.compress(bytes((w + 1) * h))
-    for screen in expected(device):
+    for index, screen in enumerate(expected(device)):
+        pixel = 0 if duplicate_pixels else index
+        pixels = zlib.compress(bytes([0, pixel]) + bytes((w + 1) * h - 2))
         (raw / f"store-{screen}.png").write_bytes(
             b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"tEXt", b"proof\0" + screen.encode())
-            + chunk(b"IDAT", blank) + chunk(b"IEND", b"")
+            + chunk(b"IDAT", pixels) + chunk(b"IEND", b"")
         )

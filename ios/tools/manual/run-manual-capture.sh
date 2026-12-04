@@ -227,6 +227,11 @@ if [ "$LOCALIZED" = 1 ]; then
   # The capture already owns the booted device. Test on it directly so that
   # XCTest sees its language, grants and Home Screen instead of a clone.
   set -- -parallel-testing-enabled NO
+  DATA=$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)
+  STATE="$DATA/Library/Application Support/TodayWeather/app_state.json"
+  mkdir -p "$(dirname "$STATE")"
+  python3 "$CAPTURE" ios-state "$LOCALE" > "$OUT/seeded-state.json"
+  (set -C; cat "$OUT/seeded-state.json" > "$STATE")
   xcrun simctl launch "$UDID" "$BUNDLE" -AppleLanguages "($LOCALE)" -AppleLocale "${LOCALE%-*}_${LOCALE#*-}"
   echo "Running $LOCALE store UI tests on $DEVICE ($UDID)"
 fi
