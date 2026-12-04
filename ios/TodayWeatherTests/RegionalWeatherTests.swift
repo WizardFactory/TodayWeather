@@ -147,16 +147,25 @@ struct RegionalWeatherTests {
             let wallTime = try #require(NativeLocale.wallClock(date: "20261204", hour: 13))
             #expect(displayedHour == catalog.localization.timestamp(wallTime, zone: .gmt, style: .hour))
             #expect(tag != "en-US" || displayedHour.contains("PM"))
-            let labelID = "forecast-hourly-aqi-0"
-            if hosted.element(labelID) == nil {
-                let scroll = try #require(Self.verticalScroll(in: hosted.host.view))
-                scroll.setContentOffset(CGPoint(x: 0, y: max(0, scroll.contentSize.height - scroll.bounds.height)), animated: false)
-                try await hosted.settle()
-            }
-            #expect(hosted.element(labelID)?.accessibilityLabel?.contains(displayedHour) == true)
-            #expect(hosted.element("forecast-detail-precipitation.png")?.accessibilityLabel?.contains("0\(separator)5") == true)
+            let aqi = try await Self.detailElement("forecast-hourly-aqi-0", in: hosted)
+            #expect(aqi.accessibilityLabel?.contains(displayedHour) == true)
+            let precipitation = try await Self.detailElement("forecast-detail-precipitation.png", in: hosted)
+            #expect(precipitation.accessibilityLabel?.contains("0\(separator)5") == true)
             try capture(hosted, "localized-weather-details-madrid-\(tag)")
         }
+    }
+
+    private static func detailElement(_ identifier: String, in hosted: HostedView) async throws -> NSObject {
+        let scroll = try #require(Self.verticalScroll(in: hosted.host.view))
+        let maximum = max(0, scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom)
+        for offset in stride(from: 0.0, through: Double(maximum), by: 160) {
+            scroll.setContentOffset(CGPoint(x: 0, y: offset), animated: false)
+            try await hosted.settle(50)
+            if let element = hosted.element(identifier), element.accessibilityFrame.intersects(hosted.window.frame) { return element }
+        }
+        scroll.setContentOffset(CGPoint(x: 0, y: maximum), animated: false)
+        try await hosted.settle()
+        return try #require(hosted.element(identifier))
     }
 
     private static func verticalScroll(in view: UIView) -> UIScrollView? {
