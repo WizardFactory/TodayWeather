@@ -185,7 +185,8 @@ struct WeatherWidgetView: View {
                 VStack(spacing: 1) {
                     Text(verbatim: items[i].label).lineLimit(2)
                     glyph(items[i].symbol, size: 21)
-                    Text(verbatim: degreeLabel(items[i].temperature)).fontWeight(.semibold)
+                    Text(verbatim: degreeLabel(items[i].temperature).replacingOccurrences(of: "/", with: "\n"))
+                        .fontWeight(.semibold).lineLimit(2)
                 }.frame(maxWidth: .infinity)
             }
         }

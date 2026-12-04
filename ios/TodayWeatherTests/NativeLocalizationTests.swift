@@ -151,48 +151,47 @@ extension HostedShellTests {
             #expect(http.requests.allSatisfy { $0.1["Accept-Language"] == "en-CH" })
         }
 
-        @Test func loadingAndAirChartVoiceOverUseAllSevenLanguages() async throws {
-            let entries = [
-                ("en", "en-US", "Loading", "Air quality chart"),
-                ("es", "es-ES", "Cargando", "Gráfico de calidad del aire"),
-                ("ja", "ja-JP", "読み込み中", "大気質グラフ"),
-                ("de", "de-DE", "Wird geladen", "Luftqualitätsdiagramm"),
-                ("pt", "pt-BR", "Carregando", "Gráfico de qualidade do ar"),
-                ("fr", "fr-CA", "Chargement", "Graphique de la qualité de l’air"),
-                ("ko", "ko-KR", "불러오는 중", "대기질 그래프")
-            ]
+        @Test(arguments: [
+            ("en", "en-US", "Loading", "Air quality chart"),
+            ("es", "es-ES", "Cargando", "Gráfico de calidad del aire"),
+            ("ja", "ja-JP", "読み込み中", "大気質グラフ"),
+            ("de", "de-DE", "Wird geladen", "Luftqualitätsdiagramm"),
+            ("pt", "pt-BR", "Carregando", "Gráfico de qualidade do ar"),
+            ("fr", "fr-CA", "Chargement", "Graphique de la qualité de l’air"),
+            ("ko", "ko-KR", "불러오는 중", "대기질 그래프")
+        ])
+        func loadingAndAirChartVoiceOverUseAllSevenLanguages(_ language: String, _ tag: String,
+                                                            _ loading: String, _ chart: String) async throws {
             let size = CGSize(width: 375, height: 667)
-            for (language, tag, loading, chart) in entries {
-                let weatherHTTP = WeatherTabTests.Server { _ in .answer(2, Data("{}".utf8)) }
-                let app = AppLaunch(store: MemoryStore(),
-                                    environment: .init(preferredLanguages: [tag], photosURL: nil, version: "test",
-                                                       serverURL: "https://offline-fixture.test"),
-                                    weatherHTTP: weatherHTTP, weatherCache: nil, placeSearch: { nil })
-                app.migrationFinished(ShellFixture.state())
-                let appShell = try #require(app.shell)
-                let forecast = try HostedView(ShellView(model: appShell, content: { app.tabContent($0) }), size: size)
-                defer { forecast.close() }
-                try #require(await AirLiveTests.wait(1.5) { forecast.element("forecast-spinner") != nil })
-                #expect(forecast.element("forecast-spinner")?.accessibilityLabel == loading)
-                if language == "fr" { try renderWindow(forecast, name: "localized-loading-fr-CA") }
-                forecast.close()
+            let weatherHTTP = WeatherTabTests.Server { _ in .answer(2, Data("{}".utf8)) }
+            let app = AppLaunch(store: MemoryStore(),
+                                environment: .init(preferredLanguages: [tag], photosURL: nil, version: "test",
+                                                   serverURL: "https://offline-fixture.test"),
+                                weatherHTTP: weatherHTTP, weatherCache: nil, placeSearch: { nil })
+            app.migrationFinished(ShellFixture.state())
+            let appShell = try #require(app.shell)
+            let forecast = try HostedView(ShellView(model: appShell, content: { app.tabContent($0) }), size: size)
+            defer { forecast.close() }
+            try #require(await AirLiveTests.wait(1.5) { forecast.element("forecast-spinner") != nil })
+            #expect(forecast.element("forecast-spinner")?.accessibilityLabel == loading)
+            if language == "fr" { try renderWindow(forecast, name: "localized-loading-fr-CA") }
+            forecast.close()
 
-                let airHTTP = WeatherTabTests.Server(AirTabTests.byPlace())
-                let (shell, screens) = AirLiveTests.shell(airHTTP, baseURL: "https://offline-fixture.test",
-                                                        preferredLanguages: ["\(language)-KR"])
-                let air = try HostedView(ShellView(model: shell, content: screens.content), size: size)
-                defer { air.close() }
-                screens.handle(.launch)
-                try #require(await AirLiveTests.wait(4) { screens.airContent?.series != nil })
-                try await air.settle()
-                let accessibilityChart = try await air.visibleElement("air-chart-content")
-                #expect(accessibilityChart.accessibilityLabel == chart)
-                if language == "fr" { try renderWindow(air, name: "localized-air-chart-fr-KR") }
-            }
+            let airHTTP = WeatherTabTests.Server(AirTabTests.byPlace())
+            let (shell, screens) = AirLiveTests.shell(airHTTP, baseURL: "https://offline-fixture.test",
+                                                    preferredLanguages: ["\(language)-KR"])
+            let air = try HostedView(ShellView(model: shell, content: screens.content), size: size)
+            defer { air.close() }
+            screens.handle(.launch)
+            try #require(await AirLiveTests.wait(4) { screens.airContent?.series != nil })
+            try await air.settle()
+            let accessibilityChart = try await air.visibleElement("air-chart")
+            #expect(accessibilityChart.accessibilityLabel == chart)
+            if language == "fr" { try renderWindow(air, name: "localized-air-chart-fr-KR") }
         }
 
         @Test func startupLocationAndSearchFitTheSmallViewport() async throws {
-            for tag in ["ko-KR", "en-US", "ja-JP", "fr-FR", "es-ES"] {
+            for tag in ["ko-KR", "en-US", "ja-JP", "fr-FR", "es-ES", "de-DE"] {
                 let app = AppLaunch(store: MemoryStore(),
                                     environment: .init(preferredLanguages: [tag], photosURL: nil, version: "test"),
                                     weatherCache: nil, placeSearch: { nil })
@@ -201,6 +200,14 @@ extension HostedShellTests {
                 let hosted = try HostedView(StartView(page: page),
                                             size: CGSize(width: 375, height: 667), dynamicType: .xxxLarge)
                 defer { hosted.close() }
+                try await hosted.settle()
+                if tag == "ja-JP" || tag == "de-DE" {
+                    let heading = tag == "ja-JP" ? "アクセス権限について" : "Benötigte Berechtigungen"
+                    #expect(app.shell?.popups.first?.title == heading)
+                    #expect(app.shell?.popups.first?.lines.count == 3)
+                }
+                try renderWindow(hosted, name: "localized-access-\(tag)")
+                try hosted.tap("popup-button-0")
                 try await hosted.settle()
                 let location = try #require(hosted.element("start-location"))
                 let input = try #require(hosted.element("start-input"))

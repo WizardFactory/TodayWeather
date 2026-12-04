@@ -49,7 +49,7 @@
 "LOC_BOLT_FROM_THE_BLUE" = "晴れのち雷";
 "LOC_BOLT_STOPPED" = "雷収まる";
 "LOC_BREEZY" = "軽風";
-"LOC_CALL_INFORMATION" = "Call information – Allows the app to avoid exposure to inappropriate advertising.";
+"LOC_CALL_INFORMATION" = "通話情報 – 不適切な広告の表示を防ぐために使用します。";
 "LOC_CANCEL" = "中止";
 "LOC_CAUTION" = "注意";
 "LOC_CHECK_THE_CHANGES_IN_ONE_WEEK" = "一週間の変化を確認してください";
@@ -159,7 +159,7 @@
 "LOC_LIGHT_THEME" = "Light theme";
 "LOC_LIGHT_WIND" = "弱い風";
 "LOC_LOCATION" = "位置";
-"LOC_LOCATION_ACCESS" = "Location – Uses the device’s location.";
+"LOC_LOCATION_ACCESS" = "位置情報 – 端末の現在地を使用します。";
 "LOC_LOW" = "低い";
 "LOC_LOWEST" = "最低";
 "LOC_MANUAL" = "手動";
@@ -182,7 +182,7 @@
 "LOC_NATIVE_EXPAND_HOURLY" = "時間別の詳細を展開";
 "LOC_NATIVE_LOADING" = "読み込み中";
 "LOC_NATIVE_MENU" = "メニュー";
-"LOC_NEEDS_ACCESS_TO" = "Needs access to";
+"LOC_NEEDS_ACCESS_TO" = "アクセス権限について";
 "LOC_NO2" = "二酸化窒素";
 "LOC_NORMAL" = "普通";
 "LOC_NOTIFICATION_IS_OFF_TURN_ON_NOTIFICATION_FOR_THIS_APP" = "お知らせが消しております。このアプリに対するお知らせを許容してください。";
@@ -299,7 +299,7 @@
 "LOC_STARTUP_PAGE" = "起動ページ";
 "LOC_START_TIME_AND_END_TIME_CAN_NOT_BE_THE_SAME_TIME" = "Start time and end time can not be the same time.";
 "LOC_STATION" = "測定所";
-"LOC_STORAGE_SPACE" = "Storage space – Allows the app to back up and restore your location favorites.";
+"LOC_STORAGE_SPACE" = "ストレージ – お気に入りの場所をバックアップ・復元するために使用します。";
 "LOC_STRONG_WIND" = "強風";
 "LOC_SUN" = "日";
 "LOC_SUNDAY" = "日曜日";

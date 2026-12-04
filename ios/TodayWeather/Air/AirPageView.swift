@@ -159,9 +159,11 @@ struct AirBlockView: View {
             Card(title: page.chartTitle, colors: colors.page, s: s) {
                 if let series = content.series {
                     AirChartView(series: series, standard: content.standard, hour: content.hour, colors: colors,
-                                 localization: content.localization, label: content.chartLabel)
+                                 localization: content.localization)
                 }
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(content.chartLabel)
             .accessibilityIdentifier("air-chart")
         case .daily:
             Card(title: page.dailyTitle, colors: colors.page, s: s) {

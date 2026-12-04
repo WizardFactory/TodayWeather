@@ -150,7 +150,11 @@
         "LOC_NATIVE_LOADING": "読み込み中",
         "LOC_NATIVE_AIR_CHART": "大気質グラフ",
         "LOC_NATIVE_EXPAND_HOURLY": "時間別の詳細を展開",
-        "LOC_NATIVE_COLLAPSE_HOURLY": "時間別の詳細を折りたたむ"
+        "LOC_NATIVE_COLLAPSE_HOURLY": "時間別の詳細を折りたたむ",
+        "LOC_NEEDS_ACCESS_TO": "アクセス権限について",
+        "LOC_STORAGE_SPACE": "ストレージ – お気に入りの場所をバックアップ・復元するために使用します。",
+        "LOC_LOCATION_ACCESS": "位置情報 – 端末の現在地を使用します。",
+        "LOC_CALL_INFORMATION": "通話情報 – 不適切な広告の表示を防ぐために使用します。"
     },
     "de": {
         "LOC_ANALYTICS_CHOICE": "Nutzungsanalyse",
@@ -204,7 +208,11 @@
         "LOC_NATIVE_LOADING": "Wird geladen",
         "LOC_NATIVE_AIR_CHART": "Luftqualitätsdiagramm",
         "LOC_NATIVE_EXPAND_HOURLY": "Stündliche Details einblenden",
-        "LOC_NATIVE_COLLAPSE_HOURLY": "Stündliche Details ausblenden"
+        "LOC_NATIVE_COLLAPSE_HOURLY": "Stündliche Details ausblenden",
+        "LOC_NEEDS_ACCESS_TO": "Benötigte Berechtigungen",
+        "LOC_STORAGE_SPACE": "Speicher – Sichert Ihre Favoriten und stellt sie wieder her.",
+        "LOC_LOCATION_ACCESS": "Standort – Verwendet den Standort des Geräts.",
+        "LOC_CALL_INFORMATION": "Anrufinformationen – Sollen die Anzeige ungeeigneter Werbung verhindern."
     },
     "es": {
         "LOC_ANALYTICS_CHOICE": "Estadísticas de uso",

@@ -84,5 +84,13 @@
   "HostedShellTests/NativeLocalizationTests/frenchPlacesAndWeatherActionsUseCompleteVoiceOverLabels()": [],
   "HostedShellTests/RegionalWeatherTests/weatherDetailsAndHourlyAQIUseTheResolvedFormat()": [],
   "HostedShellTests/RegionalWeatherTests/untaggedLegacyAirDoesNotInheritTheNewResponseLanguage()": [],
-  "HostedShellTests/NativeLocalizationTests/loadingAndAirChartVoiceOverUseAllSevenLanguages()": []
+  "HostedShellTests/NativeLocalizationTests/loadingAndAirChartVoiceOverUseAllSevenLanguages(_:_:_:_:)": [
+    "\"en\", \"en-US\", \"Loading\", \"Air quality chart\"",
+    "\"es\", \"es-ES\", \"Cargando\", \"Gráfico de calidad del aire\"",
+    "\"ja\", \"ja-JP\", \"読み込み中\", \"大気質グラフ\"",
+    "\"de\", \"de-DE\", \"Wird geladen\", \"Luftqualitätsdiagramm\"",
+    "\"pt\", \"pt-BR\", \"Carregando\", \"Gráfico de qualidade do ar\"",
+    "\"fr\", \"fr-CA\", \"Chargement\", \"Graphique de la qualité de l’air\"",
+    "\"ko\", \"ko-KR\", \"불러오는 중\", \"대기질 그래프\""
+  ]
 }
