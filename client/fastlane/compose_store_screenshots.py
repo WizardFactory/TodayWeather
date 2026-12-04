@@ -22,6 +22,8 @@ client/fastlane (`cp -R <out>/. client/fastlane/`) and review `git diff`; Git ho
 is checked first (the Android display from <android>/device.txt, each image's size, the crop).
 """
 import argparse
+import base64
+from contextlib import contextmanager
 import hashlib
 import html
 import json
@@ -108,7 +110,48 @@ def opaque(shot, size):
     return image
 
 
-def play(args, stage, work, files, display):
+@contextmanager
+def renderer(args):
+    """Reuse a browser for the full localized matrix and keep the original CLI renderer for legacy runs."""
+    if not args.localized:
+        def render(page, _image, shot, size):
+            subprocess.run([args.chromium, "--headless", "--hide-scrollbars", "--force-device-scale-factor=1",
+                            f"--window-size={size[0]},{size[1]}", f"--screenshot={shot}", page.as_uri()],
+                           check=True, capture_output=True)
+        yield render
+        return
+
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as driver:
+        browser = driver.chromium.launch(executable_path=args.chromium, args=["--hide-scrollbars"])
+        page = browser.new_page(device_scale_factor=1)
+        page.route("**/*", lambda route: route.abort())
+
+        def render(source, image, shot, size):
+            page.set_viewport_size({"width": size[0], "height": size[1]})
+            data = base64.b64encode(image.read_bytes()).decode("ascii")
+            markup = source.read_text().replace(f'src="{image.name}"', f'src="data:image/png;base64,{data}"')
+            page.set_content(markup)
+            overflow = page.evaluate("""async () => {
+                await document.fonts.ready;
+                const image = document.querySelector('.capture img');
+                const bounds = selector => document.querySelector(selector).getBoundingClientRect();
+                const frame = bounds('.capture'), note = bounds('.note'), heading = bounds('h1');
+                if (!image.complete || !image.naturalWidth) return 'capture missing';
+                if (heading.bottom > frame.top) return 'heading overlaps capture';
+                if (frame.left < 0 || frame.right > innerWidth) return 'capture outside canvas';
+                if (note.top < frame.bottom || note.bottom > innerHeight) return 'note outside its slot';
+                return null;
+            }""")
+            if overflow:
+                raise ValueError(f"{source.name}: {overflow}")
+            page.screenshot(path=shot)
+        yield render
+        browser.close()
+
+
+def play(args, stage, work, files, display, render):
     template = (FASTLANE / "screenshot-frame.html").read_text()
     for locale, (lang, brand, headings, note) in (LOCALIZED_TEXT if args.localized else TEXT).items():
         out_dir = stage / "metadata/android" / locale / "images/phoneScreenshots"
@@ -129,9 +172,7 @@ def play(args, stage, work, files, display):
                             .replace("{{ALT}}", html.escape(heading)).replace("{{IMAGE}}", view_path.name)
                             .replace("{{VIEW_WIDTH}}", str(view.width)).replace("{{VIEW_HEIGHT}}", str(view.height)))
             shot = work / f"{locale}-{screen}.render.png"
-            subprocess.run([args.chromium, "--headless", "--hide-scrollbars", "--force-device-scale-factor=1",
-                            "--window-size=1080,1920", f"--screenshot={shot}", page.as_uri()],
-                           check=True, capture_output=True)
+            render(page, view_path, shot, (1080, 1920))
             out = out_dir / f"{screen}.jpg"
             opaque(shot, (1080, 1920)).save(out, quality=92, optimize=True)
             files.append({"file": str(out.relative_to(stage)), "platform": "android", "locale": locale,
@@ -139,18 +180,18 @@ def play(args, stage, work, files, display):
                           "raw_source_sha256": sha(raw)})
 
 
-def ios(args, stage, work, files):
+def ios(args, stage, work, files, render):
     if args.localized:
         for locale, (store_locale, *_) in LOCALES.items():
             lang, brand, headings, note = LOCALIZED_TEXT[locale]
             sources = (Path(args.iphone) / locale / "raw", Path(args.ipad) / locale / "raw")
             ios_set(args, stage, work, files, store_locale, sources,
-                    (lang, brand, headings[:4] + [IOS_WIDGET_HEADING[locale]], note))
+                    (lang, brand, headings[:4] + [IOS_WIDGET_HEADING[locale]], note), render)
     else:
-        ios_set(args, stage, work, files, "ko", (args.iphone, args.ipad), IOS_TEXT)
+        ios_set(args, stage, work, files, "ko", (args.iphone, args.ipad), IOS_TEXT, render)
 
 
-def ios_set(args, stage, work, files, locale, sources, text):
+def ios_set(args, stage, work, files, locale, sources, text, render):
     template = (FASTLANE / "screenshot-frame-ios.html").read_text()
     lang, brand, headings, note = text
     assert len(headings) == len(IOS_SCREENS)
@@ -176,9 +217,7 @@ def ios_set(args, stage, work, files, locale, sources, text):
                             .replace("{{UNIT}}", f"{unit:.4f}")
                             .replace("{{VIEW_WIDTH}}", str(view.width)).replace("{{VIEW_HEIGHT}}", str(view.height)))
             shot = work / f"{prefix}-{screen}.render.png"
-            subprocess.run([args.chromium, "--headless", "--hide-scrollbars", "--force-device-scale-factor=1",
-                            f"--window-size={size[0]},{size[1]}", f"--screenshot={shot}", page.as_uri()],
-                           check=True, capture_output=True)
+            render(page, view_path, shot, size)
             opaque(shot, size).save(out, optimize=True)
             files.append({"file": str(out.relative_to(stage)), "platform": "ios", "locale": locale,
                           "display_type": display, "width": size[0], "height": size[1], "sha256": sha(out),
@@ -219,8 +258,9 @@ def main():
     with tempfile.TemporaryDirectory(dir=out.parent, prefix=f".{out.name}.") as tmp:
         stage, work = Path(tmp) / "stage", Path(tmp) / "work"
         work.mkdir()
-        play(args, stage, work, files, display)
-        ios(args, stage, work, files)
+        with renderer(args) as render:
+            play(args, stage, work, files, display, render)
+            ios(args, stage, work, files, render)
         write_manifest(args, stage, files, display, density, release)
         stage.rename(out)
     print(f"wrote {len(files)} images and screenshots/manifest.json to {out}")

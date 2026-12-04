@@ -12,6 +12,7 @@ set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 SDK=${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}
 IMAGE=${TW_STORE_SYSTEM_IMAGE:-system-images;android-36;google_apis;arm64-v8a}
+AVDMANAGER=${TW_STORE_AVDMANAGER:-"$SDK/cmdline-tools/latest/bin/avdmanager"}
 PKG=net.wizardfactory.todayweather
 LOCALIZED=0
 if [ "${1:-}" = --localized ]; then LOCALIZED=1; shift; fi
@@ -40,6 +41,9 @@ for pair in $LOCALES; do
 done
 APP=$HERE/../../app/build/outputs/apk
 if [ "$LOCALIZED" = 1 ]; then
+    "$AVDMANAGER" list device -c | grep -Fx pixel_8 >/dev/null || {
+        echo "$AVDMANAGER does not provide the pixel_8 device profile" >&2; exit 2;
+    }
     [ ! -e "$OUT" ] || { echo "$OUT exists: give a new output directory" >&2; exit 2; }
     [ ! -e "$HERE/../../private.properties" ] && [ ! -e "$HERE/../../app/google-services.json" ] || {
         echo "Use a clean checkout without private inputs for localized store capture" >&2; exit 2;
@@ -84,7 +88,7 @@ cleanup() {
     set +e
     stop_emulator
     if [ -n "$CREATED" ]; then
-        "$SDK/cmdline-tools/latest/bin/avdmanager" delete avd -n "$AVD" >/dev/null 2>&1
+        "$AVDMANAGER" delete avd -n "$AVD" >/dev/null 2>&1
         deleted=$?
         if AVDS=$("$SDK/emulator/emulator" -list-avds 2>/dev/null) && ! printf '%s\n' "$AVDS" | grep -qx "$AVD" \
                 && [ ! -e "$HOME/.android/avd/$AVD.avd" ]; then
@@ -124,7 +128,7 @@ A() { [ -n "$TRANSPORT" ] || { echo "no verified transport" >&2; return 1; }; ad
 
 # Marked before creating: the name was checked to be new, so a partly created AVD is this run's to delete.
 CREATED=1
-echo no | "$SDK/cmdline-tools/latest/bin/avdmanager" create avd -n "$AVD" -k "$IMAGE" -d pixel_8 >/dev/null
+echo no | "$AVDMANAGER" create avd -n "$AVD" -k "$IMAGE" -d pixel_8 >/dev/null
 CONFIG=$HOME/.android/avd/$AVD.avd/config.ini
 python3 - "$CONFIG" <<'PYCONFIG'
 from pathlib import Path

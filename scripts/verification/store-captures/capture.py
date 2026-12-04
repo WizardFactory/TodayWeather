@@ -22,6 +22,18 @@ LOCALES = {
     "fr-FR": ("fr-FR", "Séoul", "Très nuageux, 2° de moins qu’hier", "La qualité de l’air est bonne"),
     "ko-KR": ("ko", "서울", "어제보다 2° 낮고 구름이 많아요", "대기질이 좋아요"),
 }
+# Categorical prose in the recorded Seoul responses. These are fixture values;
+# the native UI and its catalogs still supply labels, layout and accessibility.
+SAMPLE_TERMS = ("좋음", "낮음", "보통", "관심", "강수량", "구름많음", "바람약함", "바람약간강함", "바람강함")
+SAMPLE_PROSE = {
+    "en-US": ("Good", "Low", "Moderate", "Caution", "Precipitation", "Mostly cloudy", "Light wind", "Breezy", "Strong wind"),
+    "es-ES": ("Buena", "Bajo", "Moderado", "Precaución", "Precipitación", "Muy nuboso", "Viento flojo", "Viento moderado", "Viento fuerte"),
+    "ja-JP": ("良好", "低い", "普通", "注意", "降水量", "曇り", "弱い風", "やや強い風", "強い風"),
+    "de-DE": ("Gut", "Niedrig", "Mäßig", "Vorsicht", "Niederschlag", "Stark bewölkt", "Schwacher Wind", "Mäßiger Wind", "Starker Wind"),
+    "pt-BR": ("Boa", "Baixo", "Moderado", "Atenção", "Precipitação", "Muitas nuvens", "Vento fraco", "Vento moderado", "Vento forte"),
+    "fr-FR": ("Bonne", "Faible", "Modéré", "Attention", "Précipitations", "Très nuageux", "Vent faible", "Vent modéré", "Vent fort"),
+    "ko-KR": SAMPLE_TERMS,
+}
 SIZES = {"android": (1080, 1920), "iphone69": (1320, 2868), "ipad13": (2064, 2752)}
 APP_SCREENS = ("01-compare", "02-hourly", "03-daily", "04-air")
 
@@ -41,8 +53,20 @@ def sha(path):
 
 def fixture(locale):
     _, city, summary, air = LOCALES[locale]
+    terms = dict(zip(SAMPLE_TERMS, SAMPLE_PROSE[locale], strict=True))
+
+    def localize(value):
+        if isinstance(value, list):
+            return [localize(item) for item in value]
+        if isinstance(value, dict):
+            return {
+                key: terms.get(item, item) if isinstance(item, str) and (key.endswith("Str") or key == "weather")
+                else localize(item)
+                for key, item in value.items()
+            }
+        return value
     name = "kma-seoul-imperial" if locale == "en-US" else "kma-seoul"
-    body = json.loads((CORPUS / f"{name}.json").read_bytes())
+    body = localize(json.loads((CORPUS / f"{name}.json").read_bytes()))
     # Only replace example prose and place labels. The native app still decodes, lays out
     # and renders the observation, history, hourly/daily comparison and air values.
     body.update(name=city, address=city)

@@ -40,7 +40,7 @@ ios/tools/manual/run-manual-capture.sh --no-ads --store --locale "$LOCALE" "$RUN
 android/tools/store/capture.sh --localized "$RUN/android"
 ```
 
-With Pillow and headless Chromium, compose the exact integrated candidate.
+With Pillow, Python Playwright and its matching headless Chromium, compose the exact integrated candidate.
 The Android crop is measured from the captured viewport on the chosen profile.
 Keep each iOS frame whole. The command accepts only 21 complete capture receipts
 bound to the candidate, with different raw image hashes, and emits 70 App Store

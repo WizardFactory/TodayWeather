@@ -19,6 +19,9 @@ class CaptureTest(unittest.TestCase):
         self.assertEqual(bodies[0]["units"]["temperatureUnit"], "F")
         self.assertTrue(all(d["units"]["temperatureUnit"] == "C" for d in metric))
         self.assertTrue(all(d["current"]["yesterday"]["comparisonAvailable"] for d in bodies))
+        self.assertEqual(fixture("fr-FR")["current"]["arpltn"]["aqiStr"], "Bonne")
+        self.assertEqual(fixture("fr-FR")["current"]["ultrvStr"], "Modéré")
+        self.assertEqual(fixture("ko-KR")["current"]["arpltn"]["aqiStr"], "좋음")
 
     def test_receipt_rejects_mislabeled_stale_duplicate_and_modified_capture(self):
         import json

@@ -220,13 +220,25 @@ xcrun simctl install "$UDID" "$APP"
 xcrun simctl privacy "$UDID" grant location "$BUNDLE"
 
 STATUS=0
+set --
+if [ "$LOCALIZED" = 1 ]; then
+  # The capture already owns the booted device. Test on it directly so that
+  # XCTest sees its language, grants and Home Screen instead of a clone.
+  set -- -parallel-testing-enabled NO
+  echo "Running $LOCALE store UI tests on $DEVICE ($UDID)"
+fi
 rm -rf "$OUT/manual.xcresult"
 TEST_RUNNER_TW_STORE_LOCALE="$LOCALE" TEST_RUNNER_TW_STORE_LABELS="$STORE_LABELS" TEST_RUNNER_TW_STORE_CITY="$STORE_CITY" \
   TEST_RUNNER_TW_MANUAL_UI=1 TEST_RUNNER_TW_MANUAL_ADS=$ADS TEST_RUNNER_TW_STORE_UI=$STORE xcodebuild -project "$IOS/TodayWeather.xcodeproj" -scheme TodayWeatherUITests \
   -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath "$DERIVED" -resultBundlePath "$OUT/manual.xcresult" \
-  test-without-building -only-testing:"TodayWeatherUITests/ManualUITests/$TEST" > "$OUT/xcodebuild.raw.log" 2>&1 || STATUS=$?
+  "$@" test-without-building -only-testing:"TodayWeatherUITests/ManualUITests/$TEST" > "$OUT/xcodebuild.raw.log" 2>&1 || STATUS=$?
 redact < "$OUT/xcodebuild.raw.log" > "$OUT/xcodebuild.log"
 rm -f "$OUT/xcodebuild.raw.log"
+if [ "$LOCALIZED" = 1 ] && [ "$STATUS" != 0 ]; then
+  xcrun simctl spawn "$UDID" log show --last 5m --style compact \
+    --predicate 'process IN {"TodayWeather", "TodayWeatherUITests-Runner", "testmanagerd", "runningboardd"}' \
+    > "$OUT/simulator.log" 2>&1 || true
+fi
 xcrun simctl status_bar "$UDID" clear || true
 rm -rf "$OUT/raw"
 mkdir -p "$OUT/raw"
