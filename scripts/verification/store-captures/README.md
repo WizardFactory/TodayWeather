@@ -67,9 +67,12 @@ python3 client/fastlane/compose_store_screenshots.py --localized \
   --commit "$SHA" --capture-commit "$SHA" --captured-on "$DATE"
 ```
 
-GitHub Actions smoke artifacts include their exact
-workflow SHA and attempt in the artifact name. A Korean smoke checks the capture
-route while native localization is in development.
+GitHub Actions smoke artifact names include the exact candidate SHA. A Korean
+smoke checks the capture route while native localization is in development.
+For iOS, `ios-setup-<display>-<locale>-<SHA>` contains the stage log, including
+template creation, Simulator boot progress, timeouts and cleanup. The matching
+`raw-ios-<display>-<locale>-<SHA>` contains any emitted build, test and export
+logs as well as native captures when the tests succeed.
 
 The normal Repository artifacts PR job runs the device-free checks with
 `python3 -m unittest discover -s scripts/verification/store-captures`.

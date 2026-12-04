@@ -36,7 +36,24 @@ TEST=testCaptureTheManual
 [ "$STORE" = 0 ] || TEST=testCaptureTheStoreScreens
 HERE=$(cd "$(dirname "$0")" && pwd)
 IOS=$(cd "$HERE/../.." && pwd)
-NAME=$(xcrun simctl list devices | grep "$UDID" | sed 's/ (.*//; s/^ *//')
+run_phase() {
+  if [ "$LOCALIZED" = 1 ]; then
+    python3 "$HERE/run-simulator-phase.py" "$@"
+  else
+    shift 2
+    if [ "$1" = --capture ]; then shift; fi
+    "$@"
+  fi
+}
+wait_for_boot() {
+  if [ "$LOCALIZED" = 1 ]; then
+    run_phase "$1" 360 xcrun simctl bootstatus "$UDID" -b
+  else
+    xcrun simctl bootstatus "$UDID" -b >/dev/null
+  fi
+}
+LIST=$(run_phase template-lookup 60 --capture xcrun simctl list devices)
+NAME=$(printf '%s\n' "$LIST" | grep "$UDID" | sed 's/ (.*//; s/^ *//')
 case "$NAME" in tw*) ;; *) echo "refusing simulator '$NAME' ($UDID): only tw* simulators of this project" >&2; exit 2 ;; esac
 CAPTURE="$IOS/../scripts/verification/store-captures/capture.py"
 if [ "$LOCALIZED" = 1 ]; then
@@ -92,7 +109,7 @@ FIXTURE_PID=
 created_udids() {
   if [ -n "$CREATED" ]; then echo "$CREATED"; return 0; fi
   [ -n "$CREATING" ] || return 0
-  LIST=$(xcrun simctl list devices) || { echo "cleanup: cannot list simulators; check for $STORE_DEVICE" >&2; return 1; }
+  LIST=$(run_phase cleanup-lookup 30 --capture xcrun simctl list devices) || { echo "cleanup: cannot list simulators; check for $STORE_DEVICE" >&2; return 1; }
   printf '%s\n' "$LIST" | sed -n "s/^ *$STORE_DEVICE (\([0-9A-F-]*\)).*/\1/p"
 }
 cleanup() {
@@ -102,9 +119,9 @@ cleanup() {
   if [ "$STORE" = 1 ]; then
     UDIDS=$(created_udids) || { [ "$status" -ne 0 ] || status=6; }
     for u in $UDIDS; do
-      xcrun simctl shutdown "$u" 2>/dev/null
-      xcrun simctl delete "$u"; deleted=$?
-      if LIST=$(xcrun simctl list devices) && ! printf '%s\n' "$LIST" | grep -q "($u)"; then
+      run_phase cleanup-shutdown 30 xcrun simctl shutdown "$u" 2>/dev/null
+      run_phase cleanup-delete 45 xcrun simctl delete "$u"; deleted=$?
+      if LIST=$(run_phase cleanup-verify 30 --capture xcrun simctl list devices) && ! printf '%s\n' "$LIST" | grep -q "($u)"; then
         :
       else
         echo "cleanup: could not confirm that the simulator $u ($STORE_DEVICE) was deleted (simctl delete exit $deleted)" >&2
@@ -119,14 +136,18 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 if [ "$STORE" = 1 ]; then
-  LIST=$(xcrun simctl list devices) || { echo "cannot list simulators" >&2; exit 2; }
+  LIST=$(run_phase simulator-inventory 60 --capture xcrun simctl list devices) || { echo "cannot list simulators" >&2; exit 2; }
   ! printf '%s\n' "$LIST" | grep -q " $STORE_DEVICE (" || { echo "a simulator named $STORE_DEVICE exists already" >&2; exit 2; }
-  eval "$(xcrun simctl list devices -j | python3 -c 'import json, shlex, sys
+  DEVICES=$(run_phase template-config 60 --capture xcrun simctl list devices -j)
+  CONFIG=$(printf '%s\n' "$DEVICES" | python3 -c 'import json, shlex, sys
 udid = sys.argv[1]
 for runtime, devices in json.load(sys.stdin)["devices"].items():
     for d in devices:
         if d["udid"] == udid:
-            print("TYPE=" + shlex.quote(d["deviceTypeIdentifier"]) + "; RUNTIME=" + shlex.quote(runtime))' "$UDID")"
+            print("TYPE=" + shlex.quote(d["deviceTypeIdentifier"]) + "; RUNTIME=" + shlex.quote(runtime))
+            sys.exit(0)
+sys.exit(f"simulator template {udid} is missing from inventory")' "$UDID")
+  eval "$CONFIG"
   if [ "$LOCALIZED" = 1 ]; then
     case "$TYPE" in
       com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro-Max) DEVICE=iphone69 ;;
@@ -135,13 +156,14 @@ for runtime, devices in json.load(sys.stdin)["devices"].items():
     esac
   fi
   CREATING=1
-  CREATED=$(xcrun simctl create "$STORE_DEVICE" "$TYPE" "$RUNTIME")
+  CREATED=$(run_phase simulator-create 120 --capture xcrun simctl create "$STORE_DEVICE" "$TYPE" "$RUNTIME")
   UDID=$CREATED
-  xcrun simctl boot "$UDID"
-  xcrun simctl bootstatus "$UDID" -b >/dev/null
-  xcrun simctl spawn "$UDID" defaults write -g AppleLanguages -array "$LOCALE"
-  xcrun simctl spawn "$UDID" defaults write -g AppleLocale "${LOCALE%-*}_${LOCALE#*-}"
-  xcrun simctl shutdown "$UDID"
+  [ "$LOCALIZED" = 0 ] || echo "Simulator $UDID ($TYPE / $RUNTIME)"
+  run_phase initial-boot 90 xcrun simctl boot "$UDID"
+  wait_for_boot initial-bootstatus
+  run_phase set-language 45 xcrun simctl spawn "$UDID" defaults write -g AppleLanguages -array "$LOCALE"
+  run_phase set-region 45 xcrun simctl spawn "$UDID" defaults write -g AppleLocale "${LOCALE%-*}_${LOCALE#*-}"
+  run_phase locale-shutdown 90 xcrun simctl shutdown "$UDID"
 fi
 TCC="$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data/Library/TCC/TCC.db"
 
@@ -155,8 +177,9 @@ if [ "$LOCALIZED" = 1 ]; then
   FIXTURE_PID=$!
   i=0
   until [ -s "$OUT/fixture-port" ]; do
-    kill -0 "$FIXTURE_PID"
-    i=$((i + 1)); [ "$i" -lt 50 ] || exit 1
+    kill -0 "$FIXTURE_PID" 2>/dev/null || { echo "Offline fixture exited before readiness" >&2; exit 1; }
+    i=$((i + 1))
+    [ "$i" -lt 100 ] || { echo "Offline fixture was not ready within 10 seconds" >&2; exit 1; }
     sleep 0.1
   done
   FIXTURE_URL=http://127.0.0.1:$(cat "$OUT/fixture-port")
@@ -171,10 +194,17 @@ fi
 NO_ADS=
 [ "$ADS" = on ] || NO_ADS="TW_ADMOB_BANNER_IOS= TW_ADMOB_APP_OPEN_IOS="
 # shellcheck disable=SC2086 # NO_ADS is two build settings or nothing.
-xcodebuild -project "$IOS/TodayWeather.xcodeproj" -scheme TodayWeatherUITests -destination "platform=iOS Simulator,id=$UDID" \
+run_phase build-for-testing 960 xcodebuild -project "$IOS/TodayWeather.xcodeproj" -scheme TodayWeatherUITests -destination "platform=iOS Simulator,id=$UDID" \
   -derivedDataPath "$DERIVED" CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual CODE_SIGNING_REQUIRED=YES \
   DEVELOPMENT_TEAM= "$@" COMPILER_INDEX_STORE_ENABLE=NO TW_WEATHER_PHOTOS_URL= TW_MAIL_TO= $NO_ADS build-for-testing \
-  > "$OUT/build.raw.log" 2>&1 || { redact < "$OUT/build.raw.log" > "$OUT/build.log"; rm -f "$OUT/build.raw.log"; echo "build failed" >&2; exit 1; }
+  > "$OUT/build.raw.log" 2>&1 || {
+    build_status=$?
+    redact < "$OUT/build.raw.log" > "$OUT/build.log"
+    rm -f "$OUT/build.raw.log"
+    echo "phase=build-for-testing status=$build_status (build.log)" >&2
+    [ "$LOCALIZED" = 1 ] || exit 1
+    exit "$build_status"
+  }
 redact < "$OUT/build.raw.log" > "$OUT/build.log"
 rm -f "$OUT/build.raw.log"
 APP="$DERIVED/Build/Products/Debug-iphonesimulator/TodayWeather.app"
@@ -206,20 +236,28 @@ if [ "$LOCALIZED" = 1 ]; then
   [ "$(/usr/libexec/PlistBuddy -c 'Print :TWServerURL' "$APP/Info.plist")" = "$FIXTURE_URL" ] || exit 1
 fi
 
-xcrun simctl boot "$UDID" 2>/dev/null || true
-xcrun simctl bootstatus "$UDID" -b >/dev/null
-xcrun simctl uninstall "$UDID" "$BUNDLE" 2>/dev/null || true
-xcrun simctl shutdown "$UDID" 2>/dev/null || true
-sqlite3 "$TCC" "DELETE FROM access WHERE service='kTCCServiceUserTracking' AND client='$BUNDLE';
+if [ "$LOCALIZED" = 0 ]; then
+  xcrun simctl boot "$UDID" 2>/dev/null || true
+else
+  run_phase prepare-permissions-boot 90 xcrun simctl boot "$UDID"
+fi
+wait_for_boot prepare-permissions-bootstatus
+run_phase uninstall 45 xcrun simctl uninstall "$UDID" "$BUNDLE" 2>/dev/null || true
+if [ "$LOCALIZED" = 1 ]; then
+  run_phase permission-shutdown 90 xcrun simctl shutdown "$UDID"
+else
+  xcrun simctl shutdown "$UDID" 2>/dev/null || true
+fi
+run_phase prepare-permissions 30 sqlite3 "$TCC" "DELETE FROM access WHERE service='kTCCServiceUserTracking' AND client='$BUNDLE';
   INSERT INTO access (service, client, client_type, auth_value, auth_reason, auth_version, flags)
   VALUES ('kTCCServiceUserTracking', '$BUNDLE', 0, 0, 2, 1, 0);"
-xcrun simctl boot "$UDID"
-xcrun simctl bootstatus "$UDID" -b >/dev/null
-xcrun simctl location "$UDID" set 37.5662952,126.9779451
-xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3
+run_phase capture-boot 90 xcrun simctl boot "$UDID"
+wait_for_boot capture-bootstatus
+run_phase set-location 45 xcrun simctl location "$UDID" set 37.5662952,126.9779451
+run_phase status-bar 45 xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3
 # The app installed first and location granted while in use; xcodebuild installs it again over it (data and grants kept).
-xcrun simctl install "$UDID" "$APP"
-xcrun simctl privacy "$UDID" grant location "$BUNDLE"
+run_phase app-install 120 xcrun simctl install "$UDID" "$APP"
+run_phase location-permission 45 xcrun simctl privacy "$UDID" grant location "$BUNDLE"
 
 STATUS=0
 set --
@@ -227,33 +265,34 @@ if [ "$LOCALIZED" = 1 ]; then
   # The capture already owns the booted device. Test on it directly so that
   # XCTest sees its language, grants and Home Screen instead of a clone.
   set -- -parallel-testing-enabled NO
-  DATA=$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)
+  DATA=$(run_phase app-container 45 --capture xcrun simctl get_app_container "$UDID" "$BUNDLE" data)
   STATE="$DATA/Library/Application Support/TodayWeather/app_state.json"
   mkdir -p "$(dirname "$STATE")"
   python3 "$CAPTURE" ios-state "$LOCALE" > "$OUT/seeded-state.json"
   (set -C; cat "$OUT/seeded-state.json" > "$STATE")
-  xcrun simctl launch "$UDID" "$BUNDLE" -AppleLanguages "($LOCALE)" -AppleLocale "${LOCALE%-*}_${LOCALE#*-}"
+  run_phase app-launch 90 xcrun simctl launch "$UDID" "$BUNDLE" -AppleLanguages "($LOCALE)" -AppleLocale "${LOCALE%-*}_${LOCALE#*-}"
   echo "Running $LOCALE store UI tests on $DEVICE ($UDID)"
 fi
 rm -rf "$OUT/manual.xcresult"
 TEST_RUNNER_TW_STORE_LOCALE="$LOCALE" TEST_RUNNER_TW_STORE_LABELS="$STORE_LABELS" TEST_RUNNER_TW_STORE_CITY="$STORE_CITY" \
-  TEST_RUNNER_TW_STORE_WIDGET_TEMPERATURE="$STORE_TEMPERATURE" TEST_RUNNER_TW_MANUAL_UI=1 TEST_RUNNER_TW_MANUAL_ADS=$ADS TEST_RUNNER_TW_STORE_UI=$STORE xcodebuild -project "$IOS/TodayWeather.xcodeproj" -scheme TodayWeatherUITests \
+  TEST_RUNNER_TW_STORE_WIDGET_TEMPERATURE="$STORE_TEMPERATURE" TEST_RUNNER_TW_MANUAL_UI=1 TEST_RUNNER_TW_MANUAL_ADS=$ADS TEST_RUNNER_TW_STORE_UI=$STORE run_phase test-without-building 900 xcodebuild -project "$IOS/TodayWeather.xcodeproj" -scheme TodayWeatherUITests \
   -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath "$DERIVED" -resultBundlePath "$OUT/manual.xcresult" \
   "$@" test-without-building -only-testing:"TodayWeatherUITests/ManualUITests/$TEST" > "$OUT/xcodebuild.raw.log" 2>&1 || STATUS=$?
 redact < "$OUT/xcodebuild.raw.log" > "$OUT/xcodebuild.log"
 rm -f "$OUT/xcodebuild.raw.log"
 if [ "$LOCALIZED" = 1 ] && [ "$STATUS" != 0 ]; then
-  xcrun simctl spawn "$UDID" log show --last 5m --style compact \
+  echo "phase=test-without-building status=$STATUS (xcodebuild.log)" >&2
+  run_phase simulator-logs 45 xcrun simctl spawn "$UDID" log show --last 5m --style compact \
     --predicate 'process IN {"TodayWeather", "TodayWeatherUITests-Runner", "testmanagerd", "runningboardd"}' \
     > "$OUT/simulator.log" 2>&1 || true
 fi
-xcrun simctl status_bar "$UDID" clear || true
+run_phase clear-status-bar 30 xcrun simctl status_bar "$UDID" clear || true
 rm -rf "$OUT/raw"
 mkdir -p "$OUT/raw"
 # The screenshots must all come out (CODEX-IN18P3-1, -4): a failed export, a missing manifest or a set other than the
 # test's own shot("NN-name") names fails the run. The test's names are not the published ones (publishing renumbers
 # them: the test has no 25 and the shoot-only 27, 28, 32), so the set comes from ManualUITests.swift, not manual.json.
-xcrun xcresulttool export attachments --path "$OUT/manual.xcresult" --output-path "$OUT/raw" > "$OUT/export.log" 2>&1 || {
+run_phase export-attachments 120 xcrun xcresulttool export attachments --path "$OUT/manual.xcresult" --output-path "$OUT/raw" > "$OUT/export.log" 2>&1 || {
   echo "exporting the screenshots failed (export.log)" >&2; [ "$STATUS" -ne 0 ] || STATUS=1; }
 python3 - "$OUT/raw" "$IOS/TodayWeatherUITests/ManualUITests.swift" "$STORE" <<'PY' || { [ "$STATUS" -ne 0 ] || STATUS=1; }
 import json, os, re, sys
