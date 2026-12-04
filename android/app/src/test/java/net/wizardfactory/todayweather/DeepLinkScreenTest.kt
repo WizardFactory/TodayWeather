@@ -181,7 +181,7 @@ class DeepLinkScreenTest : DeepLinkScreens() {
         rule.onNodeWithText(rule.activity.getString(R.string.LOC_CLOSE)).performClick()
         rule.onNodeWithTag("regional-air-details").assertDoesNotExist()
         rule.onNodeWithTag(ShellTags.page(Tab.HOURLY)).assertExists()
-        assertEquals(listOf(hoehyeon), memory.current()!!.places)
+        assertEquals(listOf(hoehyeon.copy(source = "KMA")), memory.current()!!.places)
     }
 
     @Test

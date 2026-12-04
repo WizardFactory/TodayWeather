@@ -93,7 +93,12 @@ internal class RegionalForecast private constructor(
             air: CoordinateAirForecast?, pollen: CoordinatePollenForecast?, feedsPending: Boolean = false,
         ): RegionalForecast {
             val weather = entry?.liveWeather ?: entry?.weather
-            val zone = zone(entry?.timeZoneId) ?: if (country == "KR") SEOUL else ZoneOffset.UTC
+            val zone = zone(entry?.timeZoneId) ?: when (country) {
+                "KR" -> ZoneId.of("Asia/Seoul")
+                "FR" -> ZoneId.of("Europe/Paris")
+                "ES" -> ZoneId.of("Europe/Madrid")
+                else -> ZoneOffset.UTC
+            }
             val instant = Instant.ofEpochMilli(now)
             val date = instant.atZone(zone).toLocalDate()
             val today = date.window(zone)
@@ -190,7 +195,6 @@ internal class RegionalForecast private constructor(
 }
 
 private const val HOUR = 3_600_000.0
-private val SEOUL = ZoneId.of("Asia/Seoul")
 
 private fun zone(value: String?) = value?.let { runCatching { ZoneId.of(it) }.getOrNull() }
 private fun LocalDate.window(zone: ZoneId) = TimeWindow(
@@ -309,6 +313,7 @@ private fun JsonObject.airMetrics(): RegionalAirForecast? {
 
 private fun CoordinatePollenForecast.payload() = buildJsonObject {
     put("source", source)
+    put("region", region)
     put("attribution", attribution)
     put("retrievedAt", Instant.ofEpochMilli(validUntilMillis - 86_400_000L).toString())
     put("days", days)
