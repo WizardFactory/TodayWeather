@@ -964,13 +964,17 @@ async function preparedZoneRecovery(options) {
             assert.strictEqual(part.find(entry => entry.endpoint === endpoint).status, 'sending');
             assert.strictEqual(part.find(entry => entry.endpoint === endpoint).warningCatalog, 'en');
             if (options.legacy) {
-                part.forEach(entry => { delete entry.warningCatalog; });
-                await storage.put(partPath, part);
+                var legacy = require('./fixtures/warning-legacy-sending-checkpoints.json').snapshots.find(entry =>
+                    entry.reverse === options.reverse);
+                assert.strictEqual(legacy.manifest.path, campaign(engine).path);
+                await storage.put(legacy.manifest.path + '/manifest.json', legacy.manifest);
+                await storage.put(partPath, legacy.part);
             }
             d.close();
             release();
-            if (options.removePreferred) {
+            if (options.removePreferred || options.removeEnglish) {
                 await r.remove({fcmToken: 'split', cityIndex: 1, id: 1});
+                if (options.removeEnglish) await r.remove({fcmToken: 'split', cityIndex: 0, id: 1});
                 await r.settled();
             }
         }
@@ -987,21 +991,23 @@ async function preparedZoneRecovery(options) {
         assert.deepStrictEqual(sent, [], 'expired B never reaches transport');
 
         var expected = [['control', 0, titles.fr, '구역 가']];
-        if (options.englishReady) expected.push(['split', 0, titles.en, '구역 가']);
+        var sendsEnglish = options.englishReady && !options.removeEnglish;
+        if (sendsEnglish) expected.push(['split', 0, titles.en, '구역 가']);
         for (var restart = 0; restart < 2; restart++) {
             engine = await boot(false);
             await engine.tick();
             await d.idle();
             assert.deepStrictEqual(sent.slice().sort(), expected, JSON.stringify(options));
-            assert.strictEqual(job(engine).status, options.englishReady ? 'accepted' : 'pending');
+            assert.strictEqual(job(engine).status, sendsEnglish ? 'accepted' : 'pending');
             await engine.flush();
             if (restart === 0) d.close();
         }
-        if (!options.englishReady) {
+        if (!sendsEnglish) {
             now = Date.parse('2026-09-28T08:04:59Z');
             await engine.tick();
             assert.strictEqual(job(engine).status, 'pending', 'English waits until the original cutoff');
-            assert.strictEqual(job(engine).reason, 'waiting-translation');
+            if (options.removeEnglish && options.legacy) assert.strictEqual(job(engine).reason, 'waiting-catalog');
+            else if (!options.removeEnglish) assert.strictEqual(job(engine).reason, 'waiting-translation');
             now += 1000;
             await engine.tick();
             assert.strictEqual(job(engine).status, 'expired');
@@ -1019,6 +1025,13 @@ runner.test('in-flight warning checkpoints preserve the selected catalog through
                 await preparedZoneRecovery({reverse: reverse, inflight: true, englishReady: englishReady, legacy: legacy});
             }
             await preparedZoneRecovery({reverse: reverse, inflight: true, englishReady: englishReady, removePreferred: true});
+        }
+    }
+});
+runner.test('a surviving French place alone does not determine the lost catalog of a legacy job', async function () {
+    for (var reverse of [false, true]) {
+        for (var legacy of [true, false]) {
+            await preparedZoneRecovery({reverse: reverse, inflight: true, englishReady: true, legacy: legacy, removeEnglish: true});
         }
     }
 });

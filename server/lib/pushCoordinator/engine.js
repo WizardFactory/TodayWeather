@@ -348,6 +348,22 @@ class Engine {
             if (j.status !== 'pending' || c.inflight.has(i)) continue;
             var r = this.registry.get(j.ref);
             if (!this.eligible(c, r) && c.kind === 'warning') {
+                var preferred = r || this.registry.records.get(j.ref);
+                // Older checkpoints have only the chosen ref. A live preferred
+                // registration can also carry a legitimate locale change.
+                var catalog = preferred && hash([preferred.package, preferred.fcmToken]) === j.endpoint
+                    ? fromPush(preferred).catalog : j.warningCatalog;
+                if (!catalog) {
+                    if (j.reason !== 'waiting-catalog') {
+                        j.reason = 'waiting-catalog';
+                        c.dirty = true;
+                    }
+                    continue;
+                }
+                if (j.warningCatalog !== catalog) {
+                    j.warningCatalog = catalog;
+                    c.dirty = true;
+                }
                 if (!replacements) {
                     replacements = new Map();
                     this.registry.warningRefs(c.event.zones, new Date(this.now())).forEach(function (ref) {
@@ -359,15 +375,9 @@ class Engine {
                     });
                 }
                 var matching = replacements.get(j.endpoint);
-                var preferred = r || this.registry.records.get(j.ref);
-                // Older checkpoints have only the chosen ref. A live preferred
-                // registration can also carry a legitimate locale change.
-                var catalog = preferred && hash([preferred.package, preferred.fcmToken]) === j.endpoint
-                    ? fromPush(preferred).catalog : j.warningCatalog;
-                r = matching && (catalog ? matching.get(catalog) : matching.size === 1 ? matching.values().next().value : null);
+                r = matching && matching.get(catalog);
                 if (r) {
                     j.ref = r.ref;
-                    j.warningCatalog = fromPush(r).catalog;
                     c.dirty = true;
                 }
             }
