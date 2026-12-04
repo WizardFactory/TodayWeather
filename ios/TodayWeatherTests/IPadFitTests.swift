@@ -35,7 +35,7 @@ struct IPadFitTests {
     ]
 
     /// Identifier prefixes of rows that scroll sideways.
-    static let sideways = ["air-code-", "air-station-", "nation-tab-"]
+    static let sideways = ["air-code-", "air-station-", "nation-tab-", "regional-pill-"]
     /// Identifiers of dialogs, which must fit the window whole.
     static let dialogs = ["popup", "picker"]
 
@@ -78,6 +78,10 @@ struct IPadFitTests {
                 "a row scrolled above the window")
         #expect(Self.problems(id: "air-code-pm25", frame: CGRect(x: 300, y: 300, width: 81, height: 54), size: size).isEmpty,
                 "a sideways row may leave at the side")
+        #expect(Self.problems(id: "regional-pill-feels", frame: CGRect(x: 278, y: 435, width: 213, height: 48), size: size).isEmpty,
+                "the metric picker scrolls horizontally")
+        #expect(!Self.problems(id: "regional-warning", frame: CGRect(x: 278, y: 435, width: 213, height: 48), size: size).isEmpty,
+                "the fixed regional warning still has to fit")
         #expect(Self.problems(id: "places-row-1", frame: CGRect(x: 0, y: 100, width: 320, height: 60), size: size).isEmpty)
     }
 

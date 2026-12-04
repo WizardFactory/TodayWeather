@@ -57,5 +57,24 @@
   "RegionalForecastTests/wbgtUsesTheNext24HourPeakAndWebRiskBoundaries()": [],
   "RegionalForecastTests/coordinateForecastUsesCanonicalConcentrationUnits()": [],
   "RegionalForecastTests/airWithoutAStationPreservesModelValuesAndProvenance()": [],
-  "RegionalForecastTests/airForecastBoundaryMovesWithRowsThenUsesPayloadExpiry()": []
+  "RegionalForecastTests/airForecastBoundaryMovesWithRowsThenUsesPayloadExpiry()": [],
+  "MatrixScreenshotTests/sideMenu(size:language:)": [
+    "\"375x667\", \"ko-KR\"",
+    "\"375x667\", \"en-US\"",
+    "\"440x956\", \"ko-KR\"",
+    "\"440x956\", \"en-US\""
+  ],
+  "MatrixScreenshotTests/settingsPages(size:language:)": [
+    "\"375x667\", \"ko-KR\"",
+    "\"375x667\", \"en-US\"",
+    "\"440x956\", \"ko-KR\"",
+    "\"440x956\", \"en-US\"",
+    "\"393x852\", \"en-US\""
+  ],
+  "SettingsScreenshotTests/aboutMatchesItsReference(language:)": [
+    "\"ko-KR\"",
+    "\"en-US\""
+  ],
+  "HostedShellTests/IPadFitTests/theOracleCatchesWhatLeavesTheWindow()": [],
+  "HostedShellTests/RegionalWeatherTests/narrowMetricPickerScrollsItsLastControlIntoReach()": []
 }

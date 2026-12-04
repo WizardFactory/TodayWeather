@@ -219,7 +219,8 @@ struct MatrixScreenshotTests {
         let menuName = "\(size)-\(language)-shell-menu"
         var menu = ScreenshotMeasurement("matrix-\(menuName)")
         let menuImage = menu.render { render(view, display, language: language) }
-        let menuReference = try menu.reference(Self.file(display, language, "shell-\(language)-light-menu.png"))
+        let menuFile = language == "en-US" ? "rx4-matrix-\(menuName).png" : Self.file(display, language, "shell-\(language)-light-menu.png")
+        let menuReference = try menu.reference(menuFile)
         try report.measure(menu, menuName, menuImage, menuReference)
         // X1: the header bar on Hourly (without the page's own buttons, as ShellScreenshotTests). The Cordova tab bar gave
         // way to the rounded menu (#3261), which `BannerLayoutTests` lays out at every size instead.
@@ -268,8 +269,10 @@ struct MatrixScreenshotTests {
                                                  onBack: {}, onRow: { _ in }))
             }
             let native = render(view.frame(width: display.width, height: display.webViewHeight), display, language: language)
-            try report.compare("\(size)-\(language)-settings-\(state)", native,
-                               try References.image(Self.file(display, language, "settings-\(language)-\(state).png")))
+            let name = "\(size)-\(language)-settings-\(state)"
+            let reference = state == "about" && language == "en-US"
+                ? "rx4-matrix-\(name).png" : Self.file(display, language, "settings-\(language)-\(state).png")
+            try report.compare(name, native, try References.image(reference))
         }
         report.print("settings")
     }

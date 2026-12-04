@@ -164,6 +164,38 @@ struct RegionalWeatherTests {
         try capture(hosted, "three-tabs-book-fold")
     }
 
+    @Test func narrowMetricPickerScrollsItsLastControlIntoReach() async throws {
+        let now = Date()
+        let f = fixture(places: [Self.tokyo], tag: "en-US") { url in
+            url.path.hasSuffix("/air-forecast") ? .answer(0.01, Self.air(now))
+                : .answer(0.01, Self.weather(now, country: "JP", air: true, modeledAir: true))
+        }
+        f.screens.handle(.launch)
+        try #require(await AirLiveTests.wait(6) { f.screens.regional.forecast?.policy.pills.contains(.airPollen) == true })
+        let forecast = try #require(f.screens.regional.forecast)
+        let presentation = RegionalWeatherPresentation(state: f.screens.regional, catalog: Catalog(code: "en"),
+                                                        openAir: {}, openURL: { _ in })
+        let size = CGSize(width: 320, height: 130)
+        let hosted = try HostedView(HourlyMetricPicker(forecast: forecast, presentation: presentation),
+                                    size: size, dynamicType: .accessibility1)
+        defer { hosted.close() }
+        try await hosted.settle()
+        let scroll = try #require(HostedView.horizontalChart(in: hosted.host.view))
+        #expect(scroll.frame.width <= size.width + 0.5)
+        let before = try #require(hosted.element("regional-pill-airPollen"))
+        #expect(before.accessibilityFrame.maxX > size.width)
+        let requests = f.server.requests.count
+        scroll.setContentOffset(CGPoint(x: scroll.contentSize.width - scroll.bounds.width, y: 0), animated: false)
+        try await hosted.settle()
+        let after = try #require(hosted.element("regional-pill-airPollen"))
+        #expect(after.accessibilityFrame.minX >= -0.5 && after.accessibilityFrame.maxX <= size.width + 0.5)
+        #expect(after.accessibilityFrame.width >= 44 && after.accessibilityFrame.height >= 44)
+        try hosted.tap("regional-pill-airPollen")
+        #expect(f.screens.regional.pill(in: forecast.policy) == .airPollen)
+        #expect(f.server.requests.count == requests)
+        try capture(hosted, "three-tabs-narrow-hourly-picker")
+    }
+
     @Test func domesticWarningAreasAndStationRowsStaySeparate() async throws {
         let now = Date()
         let jeju = Place(currentPosition: false, disable: false, name: "Jeju", country: "KR",
