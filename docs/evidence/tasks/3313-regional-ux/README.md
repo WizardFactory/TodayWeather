@@ -49,7 +49,7 @@ runtime for all three clients.
   Tablet were exercised with offline Seoul data and synthetic shell state.
   [The store capture Korean smoke](https://github.com/WizardFactory/TodayWeather/actions/runs/47420625400)
   came from a separate feature head `a9ce122ed`. The French preview failed
-  localization/capture checks at `23fa55ff5). These runs establish no final
+  localization/capture checks at `23fa55ff5`. These runs establish no final
   multi-locale fit result.
 - iOS reused the exact [#3315 sync simulator run](https://github.com/WizardFactory/TodayWeather/actions/runs/47422110025)
   and its [PNG originals and xcresult](https://github.com/WizardFactory/TodayWeather/actions/runs/47422110025/artifacts/15890922671).
