@@ -72,7 +72,11 @@ public enum BottomArea {
     /// The strip's inner width, which the banner is requested at and its adaptive height and BA-7 use: the menu's width,
     /// the window without its side insets and both margins up to `menuMaxWidth`, whole points (CODEX-3269-16).
     public static func stripWidth(_ window: WindowSize) -> Int {
-        max(0, Int(min(menuMaxWidth, window.width - window.sideInsets - 2 * margin).rounded(.down)))
+        stripWidth(contentWidth: window.width - window.sideInsets)
+    }
+
+    static func stripWidth(contentWidth: Double) -> Int {
+        max(0, Int(min(menuMaxWidth, contentWidth - 2 * margin).rounded(.down)))
     }
 
     /// What a reserved strip adds to the stack above the menu block: the rest of the gap (none) and the banner.
@@ -98,8 +102,8 @@ public enum BottomArea {
     /// The strips of a `window` whose menu block measured `menuBlock` (0: not measured yet), with the adaptive banner's
     /// height for a width (`bannerHeight`), while the banner is `wanted` and while something `hidden` it (BA-6).
     public static func plan(_ window: WindowSize, menuBlock: Double, bannerHeight: (Int) -> Int, wanted: Bool,
-                            hidden: Bool) -> StripPlan {
-        let width = stripWidth(window)
+                            hidden: Bool, candidateWidth: Int? = nil) -> StripPlan {
+        let width = candidateWidth ?? stripWidth(window)
         guard width > 0, menuBlock > 0 else { return StripPlan(slot: nil, target: nil) }
         let height = bannerHeight(width)
         let slot = height > 0 && fits(window, menuBlock: menuBlock, banner: height) ? Strip(width: width, height: height) : nil

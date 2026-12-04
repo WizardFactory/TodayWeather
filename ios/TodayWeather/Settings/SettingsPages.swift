@@ -121,6 +121,7 @@ struct SettingsPageFrame: View {
 /// Ionic's `.list` of a settings page: `.item` rows of 16 pt text on a 22 pt line with 16 pt padding, sharing 1 pt
 /// borders.
 struct SettingsRows: View {
+    @Environment(\.shellDivision) private var division
     let content: SettingsPageContent
     let colors: ShellColors
     let rowText: CGFloat
@@ -138,8 +139,18 @@ struct SettingsRows: View {
                                 .font(.system(size: rowText))
                                 .fixedSize(horizontal: false, vertical: true)
                                 .frame(maxWidth: .infinity, alignment: .leading)
+                                .frame(width: division.flatMap { layout in
+                                    guard layout.isBook else { return nil }
+                                    let pane = layout.x.firstPane
+                                    return max(0, pane.upperBound - pane.lowerBound - ShellMetrics.itemPadding)
+                                }, alignment: .leading)
                                 // A radio item's label sits in `.item-content` on a 20 pt line, 2/3 pt above S07's.
                                 .offset(y: row.value == nil ? SettingsMetrics.choiceBaseline : 0)
+                            if let division, division.isBook {
+                                // The label ends at the crease. HStack supplies 8 pt on either side of this spacer.
+                                let gap = division.x.lastPane.lowerBound - division.x.firstPane.upperBound
+                                Spacer(minLength: max(0, gap - 16))
+                            }
                             if let value = row.value {
                                 Text(value)
                                     .font(.system(size: rowText))

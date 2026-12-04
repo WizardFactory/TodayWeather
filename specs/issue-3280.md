@@ -50,10 +50,23 @@ Revision `b27b44dd4`. Captures and logs are local run output under `reports/sdlc
 - A system-style screen (Google's ad validator in the Debug build) keeps its whole content clear of the strip.
 - The manual journey (`ManualUITests`) captured 13 of its screenshots and then failed at the air page's station row, with the ad validator open over the app. Saved places, alarms, settings, nationwide pages and warnings were not captured on this display.
 - **Closed display, every screen (2026-12-03).** The every-screen journey (`IPadUITests`, its iPad guard off in a local build, fixture data, largest text size) captured O01, S01–S10, S02 editing, O10, O12 and O14 on the closed display. S02, S06–S09 and the popups stay inside the inset's column; only S03–S05 run under the strip.
-- **Turning.** `XCUIDevice.shared.orientation` does not turn either display of the simulated device: the "landscape" captures equal the portrait ones. Device Hub's Rotate button is the way to turn it. W2 is therefore not observed on iOS.
+- **Turning.** `XCUIDevice.shared.orientation` does not turn either display of the simulated device: the "landscape" captures equal the portrait ones. Device Hub's Rotate button is the way to turn it. The initial runs did not capture W2.
 - **W3 (open, landscape, 951 × 669 pt), partly observed (2026-12-03).** Device Hub's pose buttons (Closed, Partially Open, Open) work when driven through macOS Accessibility, and `simctl io screenshot --display=primary-1` captures the inner display. Opening puts the app on the inner display in landscape with the status strip still on the trailing side. S01, its popup O01, the header and the menu follow the inset's column; S03 is laid out across the full window, as on the closed display.
 - **W5 (half folded), partly observed.** In the Partially Open pose O01 and Google's consent explainer stay at the window's centre, which is where the fold is. The simulator's framebuffer does not draw the fold.
-- **Not observed on iOS:** the other screens in W3 and W5, and W2, W4, W6 and W7. Four runs on 2026-12-03 ran with the device closed, because the Mac's screen had locked and Device Hub had no window to press. They need an unlocked Mac (plan T0). `XCUIScreen.main` is the outer display, so UI tests cannot capture the inner one themselves.
+- **Coverage on 2026-12-03:** the initial runs omitted the other screens in W3 and W5, and W2, W4, W6 and W7. Four runs on 2026-12-03 ran with the device closed, because the Mac's screen had locked and Device Hub had no window to press. `XCUIScreen.main` is the outer display, so UI tests cannot capture the inner one themselves.
+
+#### I2 verification on 2026-12-04
+
+At I2 commit `3b6a123cf` on the iOS 27.2 Duo simulator (24B91016s), Device Hub’s Partially Open pose reported the following window-local SwiftUI division. The app hosted its normal shell with fixture data and a filled test banner. The hosted test measured the four tab targets, banner and popup against the division.
+
+| Device Hub pose | Window and system insets (pt) | Reserved division (pt) | Observed layout |
+| --- | --- | --- | --- |
+| W5 book | 951 × 669, trailing 84, bottom 34 | x = 455.5–495.5 | Two tabs per pane, all 48 pt tall. The 339 × 56 banner starts at x = 511.67. The 250 pt popup starts at x = 556.33. [Menu and banner](../docs/evidence/tasks/issue-3280/duo-book-menu.png) |
+| W6 tabletop | 669 × 951, top 82, bottom 34 | y = 455.5–495.5 | All four tabs, the 600 × 56 banner (y = 789) and the popup (y = 630) fit below the fold. [Popup](../docs/evidence/tasks/issue-3280/duo-tabletop-popup.png) |
+
+A Korean `xxxLarge` fixture journey captured 18 states per pose across W1–W6, including S01–S12, dialogs O01/O10/O12/O14, edit mode and the expanded chart. The W5/W6 run also checked the start field and first shortcut, tabs, dialogs and nationwide maps against the live division. At W6, the initial S10 run put the bottom of a city label at y = 474.3 inside the fold. Measuring the full labeled map before scaling brought the map within the upper pane on the repeat run. [Corrected S10 capture](../docs/evidence/tasks/issue-3280/duo-tabletop-weather-map.png)
+
+The fit checks use `LiveFoldDivisionTests.liveWindowAvoidsItsReportedDivision` with `TEST_RUNNER_TW_FOLD_POSE=W5` or `W6`. In a separate W7 Device Hub session, TodayWeather displayed the hourly forecast beside Files on the inner display and switched to the daily forecast with Files still present. The banner here used fixture fill. The Xcode 26.6 GitHub workflows exercise injected divisions. The live system read requires a build with the iOS 27.1+ APIs and a compatible runtime. The FD cases below retain their specified inputs for repeatable cross-platform checks.
 
 ### Android (emulator `tw_api36_fold`, display overridden to 2448 × 1848 and 1248 × 1972 px at 420 dpi, debug build, production weather)
 

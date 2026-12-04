@@ -70,7 +70,13 @@ struct StartView: View {
 
     var body: some View {
         GeometryReader { geometry in
-            StartFrame(page: page, insets: .live(geometry.safeAreaInsets, scene: scene), screenHeight: AppLaunch.screenSize().height)
+            let insets = ShellInsets.live(geometry.safeAreaInsets, scene: scene)
+            GeometryReader { fullWindow in
+                let division = ShellDivision(size: fullWindow.size, insets: insets,
+                                             region: ShellDivision.liveRegion(fullWindow))
+                StartFrame(page: page, insets: insets, screenHeight: AppLaunch.screenSize().height)
+                    .environment(\.shellDivision, division)
+            }
                 .background(WindowSceneReader { scene = $0 })
                 .ignoresSafeArea()
         }
@@ -145,8 +151,32 @@ struct StartContent: View {
 
     private var catalog: Catalog { Catalog(code: page.shell.locale.catalog) }
 
+    @Environment(\.shellDivision) private var division
+
     var body: some View {
+        let book = division.flatMap { $0.isBook ? $0.x : nil }
+        HStack(alignment: .top, spacing: book.map { $0.lastPane.lowerBound - $0.firstPane.upperBound } ?? 0) {
+            controls.frame(width: book.map { $0.firstPane.upperBound - $0.firstPane.lowerBound })
+            if let book, page.results == nil {
+                shortcutsView
+                    .padding(.horizontal, StartMetrics.inset)
+                    .padding(.top, StartMetrics.top)
+                    .frame(width: book.lastPane.upperBound - book.lastPane.lowerBound)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .environment(\.startScale, scale)
+    }
+
+    private var shortcutsView: some View {
         let shortcuts = CityShortcuts.forScreenHeight(screenHeight)
+        return ShortcutFlow(names: shortcuts.map(\.name)) { page.addShortcut(shortcuts[$0]) }
+            .padding(StartMetrics.itemPadding + 1) // inside the 1 px border
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .itemBox(top: false)
+    }
+
+    private var controls: some View {
         VStack(spacing: 0) {
             Color.clear.frame(height: StartMetrics.top)
             AppIcon().frame(width: StartMetrics.icon, height: StartMetrics.icon)
@@ -155,10 +185,7 @@ struct StartContent: View {
                 searchRow
                 switch page.results {
                 case nil:
-                    ShortcutFlow(names: shortcuts.map(\.name)) { page.addShortcut(shortcuts[$0]) }
-                        .padding(StartMetrics.itemPadding + 1) // inside the 1 px border
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .itemBox(top: false)
+                    if division?.isBook != true { shortcutsView }
                 case .predictions(let word, let list)?:
                     ForEach(Array(list.enumerated()), id: \.offset) { i, prediction in
                         ResultRow(text: prediction.fullText, identifier: "start-result-\(i)") {
@@ -194,7 +221,6 @@ struct StartContent: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .top)
-        .environment(\.startScale, scale)
     }
 
     /// `.item.item-input`: the gray `ion-search` glyph, the input and, once a word is typed, Cancel.
@@ -496,6 +522,7 @@ private struct FlowLayout: Layout {
 /// `$ionicLoading` with the app's template (`<ion-spinner icon="bubbles" class="spinner-stable">`): the backdrop (40 %
 /// black) and, in the middle, a box of 70 % black with 5 pt corners and 20 pt around the #f8f8f8 spinner.
 struct IonicLoadingView: View {
+    @Environment(\.shellDivision) private var division
     @Environment(\.shellInsets) private var insets
 
     var body: some View {
@@ -506,8 +533,8 @@ struct IonicLoadingView: View {
                 .background(Color.black.opacity(0.7))
                 .clipShape(RoundedRectangle(cornerRadius: 5))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding(.leading, insets.leading)
-                .padding(.trailing, insets.trailing)
+                .padding(division?.overlayInsets(insets, preferredWidth: 68)
+                        ?? EdgeInsets(top: 0, leading: insets.leading, bottom: 0, trailing: insets.trailing))
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("start-loading")

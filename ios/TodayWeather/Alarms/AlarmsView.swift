@@ -521,6 +521,9 @@ struct TimePickerView: View {
     var delete: () -> Void = {}
     var close: () -> Void = {}
 
+    @Environment(\.shellDivision) private var division
+    private var width: CGFloat { division?.popupWidth(250) ?? 250 }
+
     static let columns: [CGFloat] = [20, 100.5, 181]
 
     var body: some View {
@@ -533,13 +536,13 @@ struct TimePickerView: View {
                 .padding(.vertical, 1)
                 .accessibilityIdentifier("picker-heading")
             ZStack(alignment: .topLeading) {
-                Color.white.frame(width: 250, height: 120)
+                Color.white.frame(width: width, height: 120)
                 column(0, time.hours, up: { $0.increaseHours() }, down: { $0.decreaseHours() })
                 column(1, time.minutes, up: { $0.increaseMinutes() }, down: { $0.decreaseMinutes() })
                 column(2, time.meridian, up: { $0.changeMeridian() }, down: { $0.changeMeridian() })
                 ForEach([72.5, 153] as [CGFloat], id: \.self) { x in
                     FixedCssLine(text: ":", size: 14, weight: .bold, color: CssColor(0x000000), height: 20)
-                        .frame(width: 23).offset(x: x, y: 50)
+                        .frame(width: 23).offset(x: x * (width - 23) / (250 - 23), y: 50)
                 }
             }
             // The 45 pt buttons in a 44 pt bar (the popup is 208 pt, the buttons reach 1 pt below it).
@@ -550,7 +553,7 @@ struct TimePickerView: View {
             }
             .frame(height: 44, alignment: .top)
         }
-        .frame(width: 250)
+        .frame(width: width)
         .background(Color.white)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("picker")
@@ -581,7 +584,7 @@ struct TimePickerView: View {
             .frame(height: 30, alignment: .top)
             .accessibilityIdentifier("picker-down-\(i)")
         }
-        .offset(x: Self.columns[i], y: 10)
+        .offset(x: Self.columns[i] * (width - 47.5) / (250 - 47.5), y: 10)
     }
 
     private func button(_ text: String, _ identifier: String, _ action: @escaping () -> Void) -> some View {
