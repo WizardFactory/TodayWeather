@@ -1,9 +1,11 @@
 package net.wizardfactory.todayweather
 
+import android.app.Activity
 import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.os.LocaleList
 import androidx.test.runner.AndroidJUnitRunner
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
@@ -39,6 +41,13 @@ class TestRunner : AndroidJUnitRunner() {
         // usage analytics decision waits for the arguments it reads.
         (targetContext.applicationContext as TestTodayWeatherApp).startAnalyticsWithArguments()
         super.onCreate(arguments)
+    }
+
+    override fun callActivityOnCreate(activity: Activity, savedInstanceState: Bundle?) {
+        if (activity is MainActivity && args.getString("weather") == "locale-reopen") {
+            LocaleWeatherFixture.launchLocale?.let { LocaleList.setDefault(LocaleList.forLanguageTags(it)) }
+        }
+        super.callActivityOnCreate(activity, savedInstanceState)
     }
 
     override fun newApplication(cl: ClassLoader, className: String, context: Context): Application =
