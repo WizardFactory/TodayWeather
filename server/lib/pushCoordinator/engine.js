@@ -155,7 +155,9 @@ class Engine {
             var key = hash([r.package, r.fcmToken]);
             if (kind === 'warning' && endpoints.has(key)) continue;
             endpoints.add(key);
-            c.jobs.push({ ref: r.ref, deviceKey: r.deviceKey, endpoint: key, status: 'pending' });
+            var job = {ref: r.ref, deviceKey: r.deviceKey, endpoint: key, status: 'pending'};
+            if (kind === 'warning') job.warningCatalog = fromPush(r).catalog;
+            c.jobs.push(job);
             if (i % 256 === 255) await yieldTurn();
         }
         if (!c.jobs.length && kind !== 'warning') return null;
@@ -350,16 +352,28 @@ class Engine {
                     replacements = new Map();
                     this.registry.warningRefs(c.event.zones, new Date(this.now())).forEach(function (ref) {
                         var candidate = self.registry.get(ref);
-                        if (self.eligible(c, candidate))
-                            replacements.set(hash([candidate.package, candidate.fcmToken]), candidate);
+                        if (!self.eligible(c, candidate)) return;
+                        var endpoint = hash([candidate.package, candidate.fcmToken]);
+                        if (!replacements.has(endpoint)) replacements.set(endpoint, new Map());
+                        replacements.get(endpoint).set(fromPush(candidate).catalog, candidate);
                     });
                 }
-                r = replacements.get(j.endpoint);
-                if (r) j.ref = r.ref;
+                var matching = replacements.get(j.endpoint);
+                var preferred = r || this.registry.records.get(j.ref);
+                // Older checkpoints have only the chosen ref. A live preferred
+                // registration can also carry a legitimate locale change.
+                var catalog = preferred && hash([preferred.package, preferred.fcmToken]) === j.endpoint
+                    ? fromPush(preferred).catalog : j.warningCatalog;
+                r = matching && (catalog ? matching.get(catalog) : matching.size === 1 ? matching.values().next().value : null);
+                if (r) {
+                    j.ref = r.ref;
+                    j.warningCatalog = fromPush(r).catalog;
+                    c.dirty = true;
+                }
             }
             if (!this.eligible(c, r)) {
                 if (j.reason === 'waiting-translation' && !(c.event.zones || [c.event.areaCode]).some(
-                    (zone) => this.warningActive(c.event, zone))) {
+                    (zone) => feedPolicy.activeEvent(this.activeZones, this.zoneContext(c.event, zone).event))) {
                     j.status = 'cancelled';
                     c.dirty = true;
                 }
@@ -393,6 +407,7 @@ class Engine {
                 }
                 delete j.reason;
                 j.ref = r.ref;
+                j.warningCatalog = fromPush(r).catalog;
                 j.endpoint = endpoint;
                 j.deviceKey = r.deviceKey;
                 admitted.add(endpoint);
@@ -447,6 +462,7 @@ class Engine {
                                     if (!self.eligible(c, candidate) || self.warningZone(c.event, candidate) === selected.zone)
                                         continue;
                                     job.ref = candidate.ref;
+                                    job.warningCatalog = fromPush(candidate).catalog;
                                     job.status = 'pending';
                                     delete job.stage;
                                     delete job.reason;
@@ -587,6 +603,7 @@ class Engine {
                                 ref: ref,
                                 deviceKey: r.deviceKey,
                                 endpoint: endpoint,
+                                warningCatalog: fromPush(r).catalog,
                                 status: 'pending'
                             });
                             known.add(endpoint);
