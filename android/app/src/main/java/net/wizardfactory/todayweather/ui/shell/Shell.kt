@@ -131,6 +131,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import net.wizardfactory.todayweather.core.domain.shell.BottomArea
 import net.wizardfactory.todayweather.core.domain.shell.Strip
+import net.wizardfactory.todayweather.core.domain.shell.ShellCapabilities
 import net.wizardfactory.todayweather.core.domain.shell.StripPlan
 import net.wizardfactory.todayweather.core.domain.shell.WindowSize
 
@@ -139,7 +140,8 @@ enum class MenuRow(val textKey: Int, val krOnly: Boolean = false, val chevron: B
     SPECIAL_WEATHER(R.string.LOC_TYPE_SPECIAL_WEATHER, krOnly = true, chevron = true),
     NATIONAL_WEATHER(R.string.LOC_NATIONAL_WEATHER, krOnly = true, chevron = true),
     NATIONAL_AIR(R.string.LOC_NATIONAL_AIR, krOnly = true, chevron = true),
-    NULLSCHOOL_WIND(R.string.LOC_NULLSCHOOL_WIND, krOnly = true, chevron = true),
+    NULLSCHOOL_WIND(R.string.regional_wind_map),
+    OFFICIAL_WARNINGS(R.string.regional_official_warnings),
     UNITS(R.string.LOC_UNITS),
     STARTUP_PAGE(R.string.LOC_STARTUP_PAGE),
     REFRESH_INTERVAL(R.string.LOC_REFRESH_INTERVAL),
@@ -158,12 +160,15 @@ enum class MenuRow(val textKey: Int, val krOnly: Boolean = false, val chevron: B
 /** What the shell shows and how it reacts; screens (AN-08 and later) fill the tab pages and menu actions. */
 class ShellState(
     val theme: Theme,
-    val region: String,
+    val region: String?,
     val startupTab: Tab,
     val version: String,
     /** Values shown at the right of the startup page, refresh interval and theme rows. */
     val menuValues: Map<MenuRow, String> = emptyMap(),
-)
+    val viewedCountry: String? = null,
+) {
+    val capabilities = ShellCapabilities(region)
+}
 
 object ShellTags {
     const val MENU_BUTTON = "shell-menu-button"
@@ -273,7 +278,11 @@ fun TodayWeatherShell(
     popups: @Composable BoxScope.() -> Unit = {},
     content: @Composable (Tab) -> TabContent = { TabContent() },
 ) {
-    val selected = navigation.selected
+    val tabs = state.capabilities.visibleTabs
+    val selected = navigation.selected.takeIf { it in tabs } ?: Tab.HOURLY
+    LaunchedEffect(navigation, tabs) {
+        if (navigation.selected !in tabs) navigation.selected = Tab.HOURLY
+    }
     val menuOpen = navigation.menuOpen
     var exitAsked by rememberSaveable { mutableStateOf(false) }
     val colors = ShellColors.of(state.theme, selected)
@@ -405,7 +414,7 @@ fun TodayWeatherShell(
                     // The floating menu above the navigation bar; it never moves (BA-5).
                     // While a page over the tabs covers it, the menu is out of the accessibility tree (CODEX-3271-38);
                     // the enclosing tab-layer focusGroup blocks keyboard focus when covered (#3276).
-                    MenuBlock(selected, colors, overlayState.shown, shellFocus.selectedTab, Modifier.align(Alignment.BottomCenter)
+                    MenuBlock(selected, tabs, colors, overlayState.shown, shellFocus.selectedTab, Modifier.align(Alignment.BottomCenter)
                         .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)).onSizeChanged { menuBlockPx = it.height }) { tab ->
                         if (!onTabTap(tab) && tab != selected) {
                             navigation.selected = tab
@@ -652,6 +661,7 @@ private fun BarTitle(title: String, colors: ShellColors, modifier: Modifier = Mo
 @Composable
 private fun MenuBlock(
     selected: Tab,
+    tabs: List<Tab>,
     colors: ShellColors,
     covered: Boolean,
     selectedTabFocus: FocusRequester,
@@ -663,7 +673,7 @@ private fun MenuBlock(
     val hidden = if (!covered) Modifier else Modifier.clearAndSetSemantics {}
     Box(modifier.fillMaxWidth().then(hidden).testTag(ShellTags.BOTTOM_MENU)
         .padding(vertical = BottomArea.MENU_PADDING_DP.dp).menuMargins(), contentAlignment = Alignment.TopCenter) {
-        TabMenu(selected, colors, onTab, selectedTabFocus = selectedTabFocus)
+        TabMenu(selected, tabs, colors, onTab, selectedTabFocus = selectedTabFocus)
     }
 }
 
@@ -704,7 +714,7 @@ private val PillOutline = 1.5.dp
  * wraps (balanced, hyphenated) and makes the menu taller at large text sizes.
  */
 @Composable
-fun TabMenu(selected: Tab, colors: ShellColors, onTab: (Tab) -> Unit, selectedTabFocus: FocusRequester? = null) {
+private fun TabMenu(selected: Tab, tabs: List<Tab>, colors: ShellColors, onTab: (Tab) -> Unit, selectedTabFocus: FocusRequester? = null) {
     val highContrast = rememberHighContrastText()
     Row(
         Modifier.widthIn(max = MenuMaxWidth).fillMaxWidth().testTag(ShellTags.TAB_MENU).background(colors.menuSurface, MenuShape)
@@ -712,7 +722,7 @@ fun TabMenu(selected: Tab, colors: ShellColors, onTab: (Tab) -> Unit, selectedTa
         horizontalArrangement = Arrangement.spacedBy(TabSpacing),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        for (tab in Tab.entries) {
+        for (tab in tabs) {
             key(tab) {
                 val on = tab == selected
                 val ink = colors.tabText
@@ -792,7 +802,10 @@ fun SideMenu(state: ShellState, scrollFocus: FocusRequester? = null, onRow: (Men
     Column(Modifier.fillMaxSize().background(colors.menuList).testTag(ShellTags.MENU)) {
         Spacer(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(ShellColors.statusBar))
         PlainHeader(stringResource(R.string.LOC_TODAYWEATHER), colors, { onRow(null) }, Modifier.windowInsetsPadding(WindowInsets.sides), ShellTags.MENU_BACK)
-        val rows = MenuRow.entries.filter { !it.krOnly || state.region == "KR" }
+        val officialLink = state.capabilities.officialWarningLinks(state.viewedCountry, activeWarning = false).side
+        val rows = MenuRow.entries.filter {
+            (!it.krOnly || state.capabilities.hasAirTab) && (it != MenuRow.OFFICIAL_WARNINGS || officialLink != null)
+        }
         val scrollModifier = if (scrollFocus != null) Modifier.focusRequester(scrollFocus) else Modifier
         Column(Modifier.fillMaxWidth().weight(1f).windowInsetsPadding(WindowInsets.sides).then(scrollModifier).verticalScroll(rememberScrollState())) {
             // Chrome puts each box edge on the device pixel nearest its fractional position; so does this list.

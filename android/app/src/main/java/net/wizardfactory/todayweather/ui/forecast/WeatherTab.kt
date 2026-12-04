@@ -77,6 +77,7 @@ import net.wizardfactory.todayweather.R
 import net.wizardfactory.todayweather.core.data.WeatherEntry
 import net.wizardfactory.todayweather.core.data.WeatherRepository
 import net.wizardfactory.todayweather.core.data.cityRecord
+import net.wizardfactory.todayweather.core.domain.HourlyPill
 import net.wizardfactory.todayweather.core.domain.YesterdayText
 import net.wizardfactory.todayweather.core.domain.chart.ChartMetrics
 import net.wizardfactory.todayweather.core.domain.chart.ChartTexts
@@ -174,7 +175,9 @@ object WeatherTabTags {
 @Composable
 internal fun rememberWeatherTab(tab: Tab, state: AppState, entries: Map<String, WeatherEntry>, loading: Set<String>, theme: Theme,
                        host: WeatherTabHost, charts: ForecastCharts, images: ForecastChartImages, onAirInfo: (String) -> Unit = {}, onUnits: () -> Unit = {}, applies: Int = 0,
-                       locating: Boolean = false, onNoPlace: () -> Unit = {}): TabContent {
+                       locating: Boolean = false, onNoPlace: () -> Unit = {}, regional: RegionalForecast? = null,
+                       footerLink: String? = null, onExternal: (String) -> Unit = {}, hourlyMetric: HourlyPill = HourlyPill.WEATHER,
+                       onMetric: (HourlyPill) -> Unit = {}): TabContent {
     val type = if (tab == Tab.DAILY) ForecastType.MID else ForecastType.SHORT
     val metrics = rememberScreenMetrics()
     val texts = host.texts
@@ -254,7 +257,13 @@ internal fun rememberWeatherTab(tab: Tab, state: AppState, entries: Map<String, 
     var expanded by remember(visit) { mutableStateOf(visit.expand) }
     val scroll = key(tab) { rememberScrollState() }
     val photo = rememberPhoto(visit, (visit.photo as? JsonPrimitive)?.takeIf { it.isString }?.content, host.photos)
-    var pollen by remember(visit) { mutableStateOf<List<PollenRow>?>(null) }
+    var pollen by remember(visit, place?.let { WeatherRepository.locationKey(it) }) { mutableStateOf<List<PollenRow>?>(null) }
+    var warningOpen by remember(place?.let { WeatherRepository.locationKey(it) }) { mutableStateOf(false) }
+    LaunchedEffect(regional?.hasWarning) {
+        if (regional?.hasWarning != true) warningOpen = false
+    }
+    val colors = ForecastColors.of(theme, type == ForecastType.MID)
+    val metric = hourlyMetric.takeIf { regional?.policy?.pills?.contains(it) == true } ?: HourlyPill.WEATHER
     var source by remember(visit) { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     val density = LocalDensity.current.density
@@ -293,10 +302,32 @@ internal fun rememberWeatherTab(tab: Tab, state: AppState, entries: Map<String, 
                         expanded = visit.expand
                         host.onExpand(visit.expand)
                     },
-                    onPrevious = host.onPrevious, onNext = host.onNext, onAction = onAction, scrollState = scroll)
+                    onPrevious = host.onPrevious, onNext = host.onNext, onAction = onAction, scrollState = scroll,
+                    beforeChart = {
+                        if (regional != null && place?.disable == false) {
+                            RegionalHighlights(regional, colors, onWarning = { warningOpen = true },
+                                onAir = { onAirInfo("aqi") }, onMetric = { if (it in regional.policy.pills) onMetric(it) })
+                            if (type == ForecastType.SHORT && regional.policy.pills.size > 1) {
+                                RegionalMetricTabs(regional.policy.pills, metric, colors, onMetric)
+                            }
+                        }
+                    },
+                    hourlyOverride = if (type == ForecastType.SHORT && regional != null && metric != HourlyPill.WEATHER) {
+                        { RegionalHourlyMetrics(regional, metric, colors, texts, { onAirInfo("aqi") }, { pollen = regional.kmaPollen }) }
+                    } else null,
+                    afterChart = { if (type == ForecastType.MID && regional != null) RegionalDailyRanges(regional, colors) },
+                    footer = {
+                        footerLink?.let { url ->
+                            RegionalAction(stringResource(R.string.regional_official_warnings), colors.link, colors.card,
+                                Modifier.padding(12.dp).testTag("regional-warning-footer")) { onExternal(url) }
+                        }
+                    })
             }
         },
         popups = {
+            if (warningOpen && regional?.hasWarning == true) {
+                RegionalWarningDetails(regional, onClose = { warningOpen = false }, onExternal = onExternal)
+            }
             pollen?.let { rows -> PollenDialog(rows, texts) { pollen = null } }
             source?.let { s -> SourceDialog(s, texts) { source = null } }
         },

@@ -5,6 +5,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
 import net.wizardfactory.todayweather.core.domain.AddressFormat
 import net.wizardfactory.todayweather.core.domain.Js
+import net.wizardfactory.todayweather.core.domain.shell.ShellCapabilities
 import net.wizardfactory.todayweather.core.domain.shell.Tab
 import net.wizardfactory.todayweather.core.domain.start.APP_INFO_HINT
 import net.wizardfactory.todayweather.core.domain.start.LocationMessage
@@ -71,11 +72,8 @@ object PlaceRows {
      * `goPage()`: the startup page's tab, `"0"` Hourly, `"1"` Daily, `"3"` Air; `"4"` (TodayAir's weather page),
      * `"2"` and anything else the product's default, Hourly.
      */
-    fun startTab(startupPage: String?): Tab = when (startupPage) {
-        "1" -> Tab.DAILY
-        "3" -> Tab.AIR
-        else -> Tab.HOURLY
-    }
+    fun startTab(startupPage: String?, capabilities: ShellCapabilities = ShellCapabilities("KR")): Tab =
+        capabilities.resolveStartupTab(startupPage).takeUnless { it == Tab.LOCATIONS } ?: Tab.HOURLY
 }
 
 /** SearchCtrl's `/geocode/…/addr/` query of a Places prediction: its terms in order, joined by commas (`Array.toString`). */

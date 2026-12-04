@@ -1,0 +1,396 @@
+package net.wizardfactory.todayweather.ui.forecast
+
+import androidx.annotation.StringRes
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import java.text.NumberFormat
+import java.time.Instant
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.util.Locale
+import kotlin.math.max
+import kotlin.math.roundToInt
+import kotlinx.serialization.json.JsonObject
+import net.wizardfactory.todayweather.R
+import net.wizardfactory.todayweather.core.domain.HourlyPill
+import net.wizardfactory.todayweather.core.domain.RegionalPollen
+import net.wizardfactory.todayweather.core.domain.Tier1Key
+import net.wizardfactory.todayweather.core.domain.WindKind
+import net.wizardfactory.todayweather.core.domain.chart.ChartTexts
+
+private val pillShape = RoundedCornerShape(24.dp)
+private val sectionShape = RoundedCornerShape(12.dp)
+private val pollenInk = Color(0xFF2D5939)
+private val pollenSurface = Color(0xFFE7F3E9)
+
+@Composable
+internal fun RegionalHighlights(
+    forecast: RegionalForecast, colors: ForecastColors,
+    onWarning: () -> Unit, onAir: () -> Unit, onMetric: (HourlyPill) -> Unit,
+) {
+    val keys = forecast.policy.tier1Keys
+    if (keys.isEmpty()) return
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        keys.forEach { key ->
+            val warning = forecast.warnings.firstOrNull()
+            if (key == Tier1Key.WARNING && warning != null) {
+                val (ink, background) = warningColors(warning.severity)
+                val label = listOfNotNull(warning.event, warning.severity, warning.issuer, forecast.validity(warning)).joinToString(" · ")
+                RegionalAction(label, ink, background, Modifier.fillMaxWidth().testTag("regional-warning"), onClick = onWarning)
+            } else {
+                val label = forecast.highlightLabel(key)
+                val (ink, background) = if (key == Tier1Key.POLLEN) pollenInk to pollenSurface else colors.text to colors.page
+                RegionalAction(label, ink, background, Modifier.testTag("regional-highlight-${key.id}")) {
+                    when (key) {
+                        Tier1Key.AQI -> onAir()
+                        Tier1Key.WIND_GUST -> onMetric(HourlyPill.WIND)
+                        Tier1Key.POLLEN -> onMetric(HourlyPill.AIR_POLLEN)
+                        else -> onMetric(HourlyPill.FEELS)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun RegionalMetricTabs(pills: List<HourlyPill>, selected: HourlyPill, colors: ForecastColors, onSelect: (HourlyPill) -> Unit) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup().padding(horizontal = 12.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        pills.forEach { pill ->
+            val active = pill == selected
+            val ink = if (active) Color.White else colors.text
+            BasicText(stringResource(pill.label()), Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).widthIn(max = 230.dp)
+                .clip(pillShape).background(if (active) Color(0xFF154C7A) else colors.card)
+                .border(1.dp, if (active) Color.White else colors.divider, pillShape)
+                .selectable(active, role = Role.Tab) { onSelect(pill) }.testTag("regional-metric-${pill.id}")
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+                style = TextStyle(color = ink, fontSize = 14.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal))
+        }
+    }
+}
+
+@Composable
+internal fun RegionalHourlyMetrics(
+    forecast: RegionalForecast, pill: HourlyPill, colors: ForecastColors, texts: ChartTexts,
+    onAir: () -> Unit, onKmaPollen: () -> Unit,
+) {
+    val clock = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale()).withZone(forecast.zone)
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (pill == HourlyPill.AIR_POLLEN) {
+            if (forecast.hasAir) {
+                RegionalAction(stringResource(R.string.regional_air_details), colors.link, colors.card, onClick = onAir)
+                RegionalAirContent(forecast, "aqi", colors.text)
+            }
+            forecast.policy.coordinatePollen?.let { PollenSummary(it) }
+            if (forecast.kmaPollen.isNotEmpty()) {
+                val grades = forecast.kmaPollen.joinToString(" · ") { "${texts[it.labelKey]} ${it.gradeLabel}" }
+                RegionalAction(grades, pollenInk, pollenSurface, onClick = onKmaPollen)
+            }
+        } else {
+            for ((metrics, displayWind) in forecast.hours) {
+                val at = metrics.atMs ?: continue
+                val lines = if (pill == HourlyPill.WIND) listOfNotNull(
+                    (metrics.windMps?.let { wind(it, forecast.units.windSpeedUnit) }
+                        ?: displayWind?.let { "${number(it)} ${forecast.units.windSpeedUnit}" })?.let { stringResource(R.string.regional_wind_value, it) },
+                    metrics.windGustMps?.let { stringResource(R.string.regional_gust_value, wind(it, forecast.units.windSpeedUnit)) },
+                    metrics.windDegrees?.let { degrees ->
+                        val arrows = listOf("↑", "↗", "→", "↘", "↓", "↙", "←", "↖")
+                        stringResource(R.string.regional_direction, arrows[(degrees / 45).roundToInt() % 8], degrees.roundToInt())
+                    },
+                ) else listOfNotNull(
+                    metrics.feelsLikeC?.let { stringResource(R.string.regional_feels_value, temperature(it, forecast.units.temperatureUnit)) },
+                    metrics.humidity?.let { stringResource(R.string.regional_humidity_value, percent(it)) },
+                    metrics.uvIndex?.let { stringResource(R.string.regional_uv_value, number(it)) },
+                    metrics.wbgtC?.let { stringResource(R.string.regional_wbgt_value, temperature(it, forecast.units.temperatureUnit)) },
+                )
+                if (lines.isNotEmpty()) {
+                    RegionalText(clock.format(Instant.ofEpochMilli(at.toLong())), colors.text, strong = true)
+                    RegionalText(lines.joinToString(" · "), colors.text)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun RegionalDailyRanges(forecast: RegionalForecast, colors: ForecastColors) {
+    if (forecast.days.isEmpty()) return
+    val lows = forecast.days.mapNotNull(RegionalDay::lowC)
+    val highs = forecast.days.mapNotNull(RegionalDay::highC)
+    val min = lows.minOrNull() ?: 0.0
+    val span = max(1.0, (highs.maxOrNull() ?: min) - min)
+    val dates = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale())
+    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        for (day in forecast.days) {
+            Column(Modifier.fillMaxWidth().clip(sectionShape).background(colors.card).padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                RegionalText(dates.format(day.date), colors.text, strong = true)
+                val low = day.lowC
+                val high = day.highC
+                if (low != null && high != null && low <= high) {
+                    val unit = forecast.units.temperatureUnit
+                    RegionalText(stringResource(R.string.regional_temperature_range, temperature(low, unit), temperature(high, unit)), colors.text)
+                    val bar = if (low >= 20.0) Color(0xFFAD4708) else Color(0xFF347CCC)
+                    Canvas(Modifier.fillMaxWidth().height(8.dp).testTag("regional-range-${day.date}")) {
+                        val x1 = ((low - min) / span).toFloat().coerceIn(0f, 1f) * size.width
+                        val x2 = ((high - min) / span).toFloat().coerceIn(0f, 1f) * size.width
+                        drawLine(colors.divider.copy(alpha = 0.3f), Offset(0f, center.y), Offset(size.width, center.y), 4.dp.toPx(), StrokeCap.Round)
+                        drawLine(bar, Offset(x1, center.y), Offset(x2, center.y), 6.dp.toPx(), StrokeCap.Round)
+                    }
+                    if (low >= 20.0) RegionalText(stringResource(R.string.regional_night_heat), colors.text)
+                }
+                val rain = listOfNotNull(day.rainChance?.let { percent(it) }, day.rainMm?.let {
+                    val inches = forecast.units.precipitationUnit == "in"
+                    val amount = if (inches) "${number(it / 25.4, 2)} in" else "${number(it)} mm"
+                    val basis = when (day.rainBasis) {
+                        "observed" -> R.string.regional_precip_observed
+                        "partial" -> R.string.regional_precip_partial
+                        "approx" -> R.string.regional_precip_approx
+                        else -> R.string.regional_precip_forecast
+                    }
+                    stringResource(basis, amount)
+                })
+                if (rain.isNotEmpty()) RegionalText(stringResource(R.string.regional_precipitation, rain.joinToString(" · ")), colors.text)
+                day.uv?.takeIf { it >= 6 }?.let { RegionalText(stringResource(R.string.regional_uv_value, number(it)), colors.text) }
+                if (day.warning) RegionalText("● " + stringResource(R.string.regional_warning), colors.text, strong = true)
+                day.pollen?.let { PollenSummary(it) }
+                if (day.kmaPollen) RegionalText(stringResource(R.string.LOC_POLLEN_RISK), pollenInk, modifier = Modifier.background(pollenSurface, sectionShape).padding(6.dp))
+            }
+        }
+    }
+}
+
+@Composable
+internal fun RegionalWarningDetails(forecast: RegionalForecast, onClose: () -> Unit, onExternal: (String) -> Unit) {
+    RegionalPopup(R.string.regional_warning, "regional-warning-details", onClose) {
+        forecast.warnings.forEach { warning ->
+            val (ink, surface) = warningColors(warning.severity)
+            RegionalText(warning.event, ink, strong = true, modifier = Modifier.background(surface, sectionShape).padding(8.dp))
+            listOfNotNull(warning.issuer, warning.severity, warning.area, forecast.validity(warning), warning.description, warning.instruction)
+                .forEach { RegionalText(it, Color.Black) }
+            warning.url?.let { url ->
+                RegionalAction(stringResource(R.string.regional_official_warnings), Color(0xFF154C7A), Color.White) { onExternal(url) }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun RegionalAirDetails(forecast: RegionalForecast, code: String, onClose: () -> Unit) {
+    RegionalPopup(R.string.regional_air_details, "regional-air-details", onClose) {
+        RegionalAirContent(forecast, code, Color.Black)
+    }
+}
+
+@Composable
+internal fun RegionalAirContent(forecast: RegionalForecast, code: String, color: Color) {
+    val timeFormat = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT).withLocale(locale()).withZone(forecast.zone)
+    if (forecast.observed.isNotEmpty() || !forecast.airSummary.isNullOrBlank()) {
+        val station = forecast.observed.any { !it.text("stationName").isNullOrBlank() }
+        val title = if (station) R.string.regional_air_observed else R.string.regional_air_current
+        RegionalText(stringResource(title), color, strong = true, modifier = Modifier.semantics { heading() })
+        forecast.airSummary?.let { RegionalText(it, color) }
+        for (reading in forecast.observed) {
+            val name = reading.text("stationName")
+            val time = reading.text("observedAt") ?: reading.text("dataTime")
+            val standard = when (reading.text("source")) {
+                "airkorea", "airkorea_who" -> "AirKorea"
+                "airnow", "aqicn", "waqi" -> "US EPA"
+                "owm", "openweather" -> "OpenWeather"
+                else -> forecast.units.airUnit
+            }
+            val values = listOfNotNull(name, time, standard, reading.observedValues(code).takeIf(String::isNotBlank), reading.text("attribution"))
+            RegionalText(values.joinToString(" · "), color)
+        }
+        for (row in forecast.observedHours) {
+            val values = row.values.map { (key, value) -> "${pollutantLabels[key] ?: key} ${number(value)}" }
+            val time = timeFormat.format(Instant.ofEpochMilli(row.at))
+            RegionalText((listOf(time) + values).joinToString(" · "), color)
+        }
+    }
+    forecast.airForecast?.let { air ->
+        val provider = if (air.source == "openweather") "OpenWeather" else "Google"
+        val title = stringResource(R.string.regional_air_forecast, provider)
+        RegionalText(title, color, strong = true, modifier = Modifier.semantics { heading() })
+        for (row in air.rows.filterIsInstance<JsonObject>()) {
+            val at = row.at() ?: continue
+            val values = row.forecastValues(code)
+            if (values.isNotEmpty()) {
+                RegionalText(timeFormat.format(Instant.ofEpochMilli(at.toLong())) + " · " + values, color)
+            }
+        }
+        RegionalText(air.attribution, color)
+    }
+}
+
+@Composable
+internal fun RegionalAction(label: String, ink: Color, background: Color, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    BasicText(label, modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).clip(sectionShape).background(background)
+        .border(1.dp, ink.copy(alpha = 0.5f), sectionShape).clickable(role = Role.Button, onClick = onClick)
+        .padding(horizontal = 12.dp, vertical = 12.dp), style = TextStyle(color = ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold))
+}
+
+@Composable
+internal fun RegionalText(text: String, color: Color, strong: Boolean = false, modifier: Modifier = Modifier) {
+    BasicText(text, modifier, style = TextStyle(color = color, fontSize = 15.sp,
+        fontWeight = if (strong) FontWeight.SemiBold else FontWeight.Normal))
+}
+
+@Composable
+private fun RegionalPopup(@StringRes title: Int, tag: String, onClose: () -> Unit, body: @Composable () -> Unit) {
+    net.wizardfactory.todayweather.ui.shell.IonicPopup(stringResource(title), emptyList(),
+        listOf(net.wizardfactory.todayweather.ui.shell.PopupButton(stringResource(R.string.LOC_CLOSE), onTap = onClose)),
+        onBack = onClose, modifier = Modifier.testTag(tag), width = 460.dp, widthFraction = 0.94f, background = Color.White,
+        bodyHeightFraction = 0.68f) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { body() }
+    }
+}
+
+@Composable
+private fun PollenSummary(pollen: RegionalPollen) {
+    val entries = (pollen.plants + pollen.types).map { plant ->
+        val name = plant.code.lowercase().replace('_', ' ').replaceFirstChar(Char::titlecase)
+        val value = plant.concentration?.let { stringResource(R.string.regional_pollen_concentration, number(it)) }
+            ?: plant.index?.let { stringResource(R.string.regional_pollen_index, number(it)) }.orEmpty()
+        val season = when (plant.inSeason) {
+            true -> stringResource(R.string.regional_pollen_in_season)
+            false -> stringResource(R.string.regional_pollen_out_of_season)
+            null -> ""
+        }
+        listOf(name, value, season).filter(String::isNotEmpty).joinToString(" ")
+    }.joinToString(" · ")
+    val date = if (pollen.source == "cams_europe") {
+        stringResource(R.string.regional_pollen_local_date, pollen.date)
+    } else stringResource(R.string.regional_pollen_utc_date, pollen.date)
+    val reference = pollen.referenceTime?.let { stringResource(R.string.regional_pollen_reference, it) }
+    val text = listOfNotNull(date, entries, reference, pollen.attribution).joinToString("\n")
+    RegionalText(text, pollenInk, modifier = Modifier.fillMaxWidth().background(pollenSurface, sectionShape).padding(8.dp))
+}
+
+@Composable
+private fun RegionalForecast.validity(warning: RegionalWarning): String? {
+    val start = warning.from ?: return null
+    val end = warning.end ?: return null
+    val format = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT).withLocale(locale()).withZone(zone)
+    return "${format.format(Instant.ofEpochMilli(start))} – ${format.format(Instant.ofEpochMilli(end))}"
+}
+
+private fun warningColors(severity: String?): Pair<Color, Color> = when (severity?.lowercase()) {
+    "red", "extreme" -> Color(0xFF83141A) to Color(0xFFFCE5E5)
+    "orange", "severe" -> Color(0xFF732D00) to Color(0xFFFFE6CC)
+    "green" -> Color(0xFF135020) to Color(0xFFE5F5E5)
+    else -> Color(0xFF5F4000) to Color(0xFFFFF1C8)
+}
+
+@Composable
+private fun RegionalForecast.highlightLabel(key: Tier1Key): String = when (key) {
+    Tier1Key.WARNING -> stringResource(R.string.regional_warning)
+    Tier1Key.AQI -> stringResource(R.string.regional_aqi_elevated)
+    Tier1Key.WBGT_HEAT -> {
+        val peak = hours.mapNotNull { it.metrics.wbgtC?.takeIf { _ -> (it.metrics.atMs ?: 0.0) >= now } }.maxOrNull() ?: 25.0
+        val tier = if (peak >= 31) R.string.regional_wbgt_danger else if (peak >= 28) R.string.regional_wbgt_high else R.string.regional_wbgt_caution
+        stringResource(R.string.regional_wbgt_value, temperature(peak, units.temperatureUnit)) + " · " + stringResource(tier)
+    }
+    Tier1Key.HEAT_FEELS -> feelsPeak?.let { stringResource(R.string.regional_feels_value, temperature(it, units.temperatureUnit)) }
+        ?: stringResource(R.string.regional_feels)
+    Tier1Key.UV -> policy.uvWindow?.let { window ->
+        val clock = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale()).withZone(zone)
+        val range = "${clock.format(Instant.ofEpochMilli(window.startMs.toLong()))}–${clock.format(Instant.ofEpochMilli(window.endMs.toLong()))}"
+        stringResource(R.string.regional_uv_window, range) +
+            if (window.peak >= 6) " · " + stringResource(R.string.regional_uv_peak, number(window.peak)) else ""
+    } ?: stringResource(R.string.regional_uv_value, number(uvPeak ?: 6.0))
+    Tier1Key.WIND_GUST -> {
+        val gust = policy.windKind == WindKind.GUST
+        val speeds = hours.mapNotNull { row ->
+            row.metrics.takeIf { (it.atMs ?: 0.0) >= now }?.let {
+                if (gust) it.windGustMps else it.windMps.takeIf { _ -> it.windGustMps == null }
+            }
+        }
+        val value = wind(speeds.maxOrNull() ?: 10.8, units.windSpeedUnit)
+        stringResource(if (gust) R.string.regional_gust_value else R.string.regional_strong_wind, value)
+    }
+    Tier1Key.POLLEN -> stringResource(R.string.LOC_POLLEN_RISK)
+    Tier1Key.NIGHT_HEAT -> stringResource(R.string.regional_night_heat)
+}
+
+@StringRes
+private fun HourlyPill.label(): Int = when (this) {
+    HourlyPill.WEATHER -> R.string.LOC_WEATHER
+    HourlyPill.WIND -> R.string.regional_wind_gust
+    HourlyPill.FEELS -> R.string.regional_feels
+    HourlyPill.AIR_POLLEN -> R.string.regional_air_pollen
+}
+
+@Composable private fun locale(): Locale = LocalConfiguration.current.locales[0]
+@Composable private fun number(value: Double, digits: Int = 1): String =
+    NumberFormat.getNumberInstance(locale()).apply { maximumFractionDigits = digits }.format(value)
+
+@Composable private fun percent(value: Double): String = NumberFormat.getPercentInstance(locale()).format(value / 100)
+@Composable private fun temperature(celsius: Double, unit: String): String =
+    if (unit == "F") "${number(celsius * 1.8 + 32)} °F" else "${number(celsius)} °C"
+
+@Composable
+private fun wind(mps: Double, unit: String): String = when (unit) {
+    "mph" -> "${number(mps / 0.44704)} mph"
+    "km/h" -> "${number(mps * 3.6)} km/h"
+    "kt" -> "${number(mps * 3600 / 1852)} kt"
+    "bft" -> "${listOf(0.3, 1.6, 3.4, 5.5, 8.0, 10.8, 13.9, 17.2, 20.8, 24.5, 28.5, 32.7).count { mps >= it }} Bft"
+    else -> "${number(mps)} m/s"
+}
+
+private val pollutantLabels = mapOf("aqi" to "AQI", "khai" to "KHAI", "pm25" to "PM₂.₅", "pm10" to "PM₁₀",
+    "o3" to "O₃", "no2" to "NO₂", "so2" to "SO₂", "co" to "CO")
+
+@Composable
+private fun JsonObject.observedValues(code: String): String = (listOf(code) + airCodes).distinct().mapNotNull { key ->
+    nonnegative(key + "Value")?.let { "${pollutantLabels[key] ?: key} ${number(it)}" }
+}.joinToString(" · ")
+
+@Composable
+private fun JsonObject.forecastValues(code: String): String {
+    val indexes = obj("indexes")
+    val local = indexes?.obj("local")
+    val values = buildList {
+        indexes?.nonnegative("uaqi")?.let { add("UAQI ${number(it)}") }
+        indexes?.nonnegative("us")?.let { add("US EPA AQI ${number(it)}") }
+        indexes?.nonnegative("owm")?.let { add("OpenWeather AQI ${number(it)}") }
+        local?.nonnegative("aqi")?.let { add("${local.text("code") ?: "AQI"} ${number(it)}") }
+    }
+    val pollutants = obj("pollutants")
+    val amounts = (listOf(code) + listOf("pm25", "o3", "pm10")).distinct().mapNotNull { key ->
+        pollutants?.nonnegative(key)?.let { "${pollutantLabels[key] ?: key} ${number(it)} µg/m³" }
+    }
+    return (if (code == "aqi") values + amounts else amounts + values).joinToString(" · ")
+}

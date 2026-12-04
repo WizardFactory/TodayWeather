@@ -161,12 +161,20 @@ class ShellTest {
     }
 
     @Test
+    fun tb2AndTb3_foreignShellFallsBackWithoutAnAirTab() {
+        show(startup = Tab.AIR, region = "US")
+        rule.onNodeWithTag(ShellTags.page(Tab.HOURLY)).assertExists()
+        rule.onNodeWithTag(ShellTags.tab(Tab.AIR)).assertDoesNotExist()
+    }
+
+    @Test
     fun koreaOnlyRowsNeedRegionKr() {
         show(region = "US")
         rule.onNodeWithTag(ShellTags.MENU_BUTTON).performClick()
         rule.waitForIdle()
         rule.onNodeWithTag(ShellTags.row(MenuRow.SPECIAL_WEATHER)).assertDoesNotExist()
         rule.onNodeWithTag(ShellTags.row(MenuRow.UNITS)).assertExists()
+        rule.onNodeWithTag(ShellTags.row(MenuRow.NULLSCHOOL_WIND)).assertExists()
     }
 
     @Test
@@ -175,8 +183,8 @@ class ShellTest {
         rule.onNodeWithTag(ShellTags.MENU_BUTTON).performClick()
         rule.waitForIdle()
         val chevrons = rule.onAllNodes(hasText(Glyphs.CHEVRON_RIGHT), useUnmergedTree = true)
-        chevrons.assertCountEquals(4)
-        for (row in listOf(MenuRow.SPECIAL_WEATHER, MenuRow.NATIONAL_WEATHER, MenuRow.NATIONAL_AIR, MenuRow.NULLSCHOOL_WIND)) {
+        chevrons.assertCountEquals(3)
+        for (row in listOf(MenuRow.SPECIAL_WEATHER, MenuRow.NATIONAL_WEATHER, MenuRow.NATIONAL_AIR)) {
             rule.onNode(hasText(Glyphs.CHEVRON_RIGHT) and hasAnyAncestor(hasTestTag(ShellTags.row(row))), useUnmergedTree = true).assertExists()
         }
         rule.onNode(hasText("밝은 테마") and hasAnyAncestor(hasTestTag(ShellTags.row(MenuRow.THEME))), useUnmergedTree = true).assertExists()

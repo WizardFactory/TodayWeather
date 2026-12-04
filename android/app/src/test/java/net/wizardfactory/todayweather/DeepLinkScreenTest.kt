@@ -106,7 +106,7 @@ abstract class DeepLinkScreens {
     /** What the share button sent: the tab shared from and its pollutant. */
     protected val shared = mutableListOf<Pair<WeatherView, String?>>()
 
-    protected fun show(places: List<Place>) {
+    protected fun show(places: List<Place>, deviceRegion: String = "KR", regional: Boolean = false) {
         memory = Memory(AppState(places = places, placeIndex = 0, units = UnitSettings.defaults("KR"),
             cordovaExtras = mapOf("startVersion" to JsonPrimitive(1))))
         preview = LinkPreview(memory)
@@ -131,7 +131,9 @@ abstract class DeepLinkScreens {
                     { listOf("ko-KR") }), NoLocation, s, removeAlarms = {}, openPlace = opener::show)
             }
             AppContent(LinkPreview.overlay(saved!!, unsaved), entries, loading, retry, session, host, "test", onExit = {}, places = places,
-                link = link, onLinkHandled = opener::handled, preview = shown != null, onAddPreview = { preview.add() }, share = { view, pollutant -> shared += view to pollutant; true })
+                link = link, onLinkHandled = opener::handled, preview = shown != null, onAddPreview = { preview.add() },
+                share = { view, pollutant -> shared += view to pollutant; true },
+                regionalWeather = repository.takeIf { regional }, deviceRegion = deviceRegion)
         }
         session.reload(WeatherSession.Sender.INIT)
         rule.waitForIdle()
@@ -167,6 +169,19 @@ class DeepLinkScreenTest : DeepLinkScreens() {
         rule.onNodeWithTag(WeatherTabTags.STAR).assertDoesNotExist()
         rule.onNodeWithTag(WeatherTabTags.BELL).assertExists()
         rule.onNodeWithText("분당구").assertExists()
+    }
+
+    @Test
+    fun tb7_foreignAirLinkOpensDetailsOnHourlyForTheLinkedCity() {
+        show(listOf(hoehyeon), deviceRegion = "US", regional = true)
+        open("https://link.todayweather.ai/air/seoul?pollutant=pm25")
+        rule.onNodeWithTag(ShellTags.page(Tab.HOURLY)).assertExists()
+        rule.onNodeWithTag(ShellTags.tab(Tab.AIR)).assertDoesNotExist()
+        rule.onNodeWithTag("regional-air-details").assertExists()
+        rule.onNodeWithText(rule.activity.getString(R.string.LOC_CLOSE)).performClick()
+        rule.onNodeWithTag("regional-air-details").assertDoesNotExist()
+        rule.onNodeWithTag(ShellTags.page(Tab.HOURLY)).assertExists()
+        assertEquals(listOf(hoehyeon), memory.current()!!.places)
     }
 
     @Test

@@ -91,6 +91,7 @@ class CordovaMigrator(
     private val context: Context,
     store: DataStore<AppState> = AppStateStore.get(context),
     clock: () -> Long = System::currentTimeMillis,
+    deviceRegion: () -> String? = { Locale.getDefault().country.ifEmpty { null } },
 ) {
     private val runner = MigrationRunner(
         store,
@@ -103,7 +104,7 @@ class CordovaMigrator(
         },
         clock = clock,
         zone = TimeZone::getDefault,
-        region = { Locale.getDefault().country.ifEmpty { null } },
+        region = deviceRegion,
         marker = { runCatching { context.getSharedPreferences(CordovaMigration.SUITE, Context.MODE_PRIVATE).getString(CordovaHandBack.MARKER, null) }.getOrNull() },
     )
 
