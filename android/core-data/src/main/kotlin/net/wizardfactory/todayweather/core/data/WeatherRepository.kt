@@ -261,9 +261,14 @@ class WeatherRepository(
                 summaryRequest = if (marked) summaryRequest(updated, units, languages) else null,
                 coordinateAirForecastAvailable = (response?.get("airForecastAvailable") as? JsonPrimitive)?.booleanOrNull == true,
                 coordinatePollenForecastAvailable = (response?.get("pollenForecastAvailable") as? JsonPrimitive)?.booleanOrNull == true,
-                responseCountry = country ?: "KR".takeIf { response?.text("source") == "KMA" },
+                responseCountry = "KR".takeIf { response?.text("source") == "KMA" }
+                    ?: city.text("country") ?: place.country.takeUnless { place.currentPosition },
                 responseLocation = updated.location,
-                warningLocation = response?.get("warningLocation")?.let(::location),
+                warningLocation = (response?.get("warningLocation") as? JsonObject)?.let { point ->
+                    val lat = (point["lat"] as? JsonPrimitive)?.doubleOrNull
+                    val lon = ((point["lon"] ?: point["long"]) as? JsonPrimitive)?.doubleOrNull
+                    if (lat != null && lat in -90.0..90.0 && lon != null && lon in -180.0..180.0) Location(lat, lon) else null
+                },
                 windSpeedUnit = responseUnits?.text("windSpeedUnit") ?: units.windSpeedUnit,
                 precipitationUnit = responseUnits?.text("precipitationUnit") ?: units.precipitationUnit,
                 liveWeather = city,

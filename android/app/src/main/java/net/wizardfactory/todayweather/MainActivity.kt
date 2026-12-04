@@ -488,7 +488,9 @@ fun AppContent(
     val navigation = rememberShellNavigation(startTab?.takeIf { it in capabilities.visibleTabs } ?: startup)
     val selectedPlace = state.places.getOrNull(state.placeIndex)?.takeUnless { it.disable }
     val selectedEntry = regionalEntry(selectedPlace, entries)
-    val viewedCountry = selectedEntry?.responseCountry ?: selectedPlace?.country
+    val viewedCountry = if (selectedPlace?.currentPosition == true) {
+        selectedEntry?.responseCountry ?: selectedPlace.country.takeIf { selectedEntry != null && selectedEntry.liveWeather == null }
+    } else selectedEntry?.responseCountry ?: selectedPlace?.country
     val viewedKey = selectedPlace?.let { WeatherRepository.locationKey(it) }
     val regional = if (regionalWeather != null) {
         rememberRegionalForecast(regionalWeather, selectedPlace, selectedEntry, viewedCountry,

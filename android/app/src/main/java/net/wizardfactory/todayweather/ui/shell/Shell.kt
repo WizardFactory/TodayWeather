@@ -798,14 +798,21 @@ private fun MenuPanel(
  */
 @Composable
 fun SideMenu(state: ShellState, scrollFocus: FocusRequester? = null, onRow: (MenuRow?) -> Unit) {
+    val officialLink = state.capabilities.officialWarningLinks(state.viewedCountry, activeWarning = false).side
+    val rows = MenuRow.entries.filter {
+        (!it.krOnly || state.capabilities.hasAirTab) && (it != MenuRow.OFFICIAL_WARNINGS || officialLink != null)
+    }.map { MenuEntry(it) }
+    SideMenuLayout(state, rows, scrollFocus, onRow)
+}
+
+internal data class MenuEntry(val row: MenuRow, val label: Int = row.textKey, val chevron: Boolean = row.chevron)
+
+@Composable
+internal fun SideMenuLayout(state: ShellState, rows: List<MenuEntry>, scrollFocus: FocusRequester? = null, onRow: (MenuRow?) -> Unit) {
     val colors = ShellColors.menu(state.theme)
     Column(Modifier.fillMaxSize().background(colors.menuList).testTag(ShellTags.MENU)) {
         Spacer(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(ShellColors.statusBar))
         PlainHeader(stringResource(R.string.LOC_TODAYWEATHER), colors, { onRow(null) }, Modifier.windowInsetsPadding(WindowInsets.sides), ShellTags.MENU_BACK)
-        val officialLink = state.capabilities.officialWarningLinks(state.viewedCountry, activeWarning = false).side
-        val rows = MenuRow.entries.filter {
-            (!it.krOnly || state.capabilities.hasAirTab) && (it != MenuRow.OFFICIAL_WARNINGS || officialLink != null)
-        }
         val scrollModifier = if (scrollFocus != null) Modifier.focusRequester(scrollFocus) else Modifier
         Column(Modifier.fillMaxWidth().weight(1f).windowInsetsPadding(WindowInsets.sides).then(scrollModifier).verticalScroll(rememberScrollState())) {
             // Chrome puts each box edge on the device pixel nearest its fractional position; so does this list.
@@ -816,12 +823,13 @@ fun SideMenu(state: ShellState, scrollFocus: FocusRequester? = null, onRow: (Men
                 y += height.value * px
                 return ((Math.round(y) - top) / px).dp
             }
-            rows.forEachIndexed { i, row ->
-                val previous = rows.getOrNull(i - 1)
+            rows.forEachIndexed { i, entry ->
+                val row = entry.row
+                val previous = rows.getOrNull(i - 1)?.row
                 if (row.button) {
                     val topGap = snapped(if (previous?.button == true) 10.dp else 9.dp)
                     val buttonHeight = snapped(47.dp)
-                    val middleGap = if (rows.getOrNull(i + 1)?.button == false) snapped(9.dp) else null
+                    val middleGap = if (rows.getOrNull(i + 1)?.row?.button == false) snapped(9.dp) else null
                     val bottomGap = if (i == rows.lastIndex) snapped(10.dp) else null
                     key(row) {
                         Spacer(Modifier.height(topGap))
@@ -833,9 +841,9 @@ fun SideMenu(state: ShellState, scrollFocus: FocusRequester? = null, onRow: (Men
                 } else {
                     val topBorder = snapped(1.dp)
                     val itemHeight = snapped(54.85.dp)
-                    val bottomBorder = if (rows.getOrNull(i + 1)?.button != false) snapped(1.dp) else null
+                    val bottomBorder = if (rows.getOrNull(i + 1)?.row?.button != false) snapped(1.dp) else null
                     key(row) {
-                        MenuItem(row, state, colors, topBorder, itemHeight) { onRow(row) }
+                        MenuItem(entry, state, colors, topBorder, itemHeight) { onRow(row) }
                         if (bottomBorder != null) Box(Modifier.fillMaxWidth().height(bottomBorder).background(colors.menuBorder))
                     }
                 }
@@ -865,15 +873,16 @@ internal val WindowInsets.Companion.sides: WindowInsets
 
 /** `.item`: a border above, 16 dp padding around a 16 sp line of 22.85 dp, and the value or a chevron at the right. */
 @Composable
-private fun MenuItem(row: MenuRow, state: ShellState, colors: ShellColors, border: Dp, height: Dp, onClick: () -> Unit) {
+private fun MenuItem(entry: MenuEntry, state: ShellState, colors: ShellColors, border: Dp, height: Dp, onClick: () -> Unit) {
+    val row = entry.row
     val value = state.menuValues[row] ?: if (row == MenuRow.VERSION) state.version else null
     Column(Modifier.fillMaxWidth().clickable(onClick = onClick).testTag(ShellTags.row(row))) {
         Box(Modifier.fillMaxWidth().height(border).background(colors.menuBorder))
         Row(Modifier.fillMaxWidth().heightIn(min = height).background(colors.menuItem).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             val style = line(16.sp, 22.85.sp, colors.menuText)
-            LabelAndValue(stringResource(row.textKey), value, style, Modifier.weight(1f))
+            LabelAndValue(stringResource(entry.label), value, style, Modifier.weight(1f))
             // The chevron sits on the row's baseline (`<i class="icon ion-chevron-right">` floated in the text's line).
-            if (row.chevron) LineText(Glyphs.CHEVRON_RIGHT, line(16.sp, 22.85.sp, colors.menuText, family = Glyphs.ionicons), baselineOf = style)
+            if (entry.chevron) LineText(Glyphs.CHEVRON_RIGHT, line(16.sp, 22.85.sp, colors.menuText, family = Glyphs.ionicons), baselineOf = style)
         }
     }
 }
