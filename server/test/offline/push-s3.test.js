@@ -783,6 +783,64 @@ runner.test(
         assert.deepEqual(sent, ['a', 'b']);
     }
 );
+runner.test('grouped warning waiting jobs honor each zone end in either feed order and after restart', async function () {
+    for (var reverse of [false, true]) {
+        var storage = memory();
+        var r = await registry(storage, async function (loc) {
+            var zoneIds = loc.lat === 39 ? ['37', '38'] : [String(loc.lat)];
+            return {weatherKey: String(loc.lat), zones: zoneIds};
+        });
+        await r.upsert([37, 38, 39].map(function (lat) {
+            return record({uuid: String(lat), fcmToken: String(lat), lang: 'en', location: {lat: lat, long: 127}});
+        }));
+        await r.settled();
+        var now = Date.parse('2026-09-28T08:00:00Z');
+        var ready = false;
+        var sent = [];
+        var dispatch = new (feature('dispatcher').Dispatcher)({now: () => now,
+            send: async function (payload) { sent.push([payload.record.fcmToken, payload.notification.text]); }});
+        function boot() {
+            return new (feature('engine').Engine)({registry: r, storage: storage, dispatcher: dispatch, warnings: true,
+                feed: new (feature('warningFeed').Feed)({storage: storage, now: () => now}), now: () => now,
+                runtime: {warning: function (event) { return ready ? {title: 'fixture', text: event.areaCode} : null; }}});
+        }
+        try {
+            var engine = boot();
+            await engine.feed.publish([]);
+            var a = {areaCode: '37', warnVar: 2, warnStress: 1, command: 1, tmFc: 202609281700, tmSeq: 20,
+                allEndTime: 202609281701};
+            var b = Object.assign({}, a, {areaCode: '38', allEndTime: 202609281710});
+            await engine.feed.publish(reverse ? [b, a] : [a, b]);
+            await engine.init();
+            await engine.tick();
+            await engine.flush();
+            assert.deepStrictEqual(sent, []);
+            if (!reverse) {
+                var previousCampaign = Array.from(engine.campaigns.values()).find(c => c.kind === 'warning');
+                var checkpointPath = previousCampaign.path + '/manifest.json';
+                var checkpoint = await storage.get(checkpointPath);
+                // Emulate an earlier grouped manifest that inherited A's end.
+                checkpoint.deadline = Date.parse('2026-09-28T08:01:00Z');
+                await storage.put(checkpointPath, checkpoint);
+            }
+            now += 120000;
+            ready = true;
+            engine = boot();
+            await engine.init();
+            await engine.tick();
+            await dispatch.idle();
+            assert.deepStrictEqual(sent.sort(), [['38', '38'], ['39', '38']], 'feed order ' + reverse);
+            assert.strictEqual(Array.from(engine.campaigns.values()).find(c => c.kind === 'warning').deadline,
+                Date.parse('2026-09-28T08:05:00Z'));
+            now += 180000;
+            await r.upsert([record({uuid: 'late', fcmToken: 'late', lang: 'en', location: {lat: 38, long: 127}})]);
+            await r.settled();
+            await engine.tick();
+            await dispatch.idle();
+            assert.strictEqual(sent.length, 2);
+        } finally { dispatch.close(); }
+    }
+});
 runner.test('review R2: continuing backfill does not reset the durable feed baseline', async function () {
     var f = new (feature('warningFeed').Feed)({
         storage: memory(),

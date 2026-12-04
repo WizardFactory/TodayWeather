@@ -10,9 +10,11 @@ var objectBytes = 8192;
 
 function path(id) { return prefix + 'bundles/' + id + '.json'; }
 function key(entry) { return entry.eventId + '/' + entry.target; }
+function binding(entry) { return entry.target + '/' + entry.sourceHash; }
 function validEntry(entry) {
-    return entry && bundle.hex.test(entry.eventId) && bundle.hex.test(entry.bundleId) &&
-        bundle.hex.test(entry.sourceHash) && bundle.targets.indexOf(entry.target) >= 0 &&
+    return entry && typeof entry.eventId === 'string' && bundle.hex.test(entry.eventId) &&
+        typeof entry.bundleId === 'string' && bundle.hex.test(entry.bundleId) &&
+        typeof entry.sourceHash === 'string' && bundle.hex.test(entry.sourceHash) && bundle.targets.indexOf(entry.target) >= 0 &&
         Number.isSafeInteger(entry.expiresAt);
 }
 function entries(value) {
@@ -75,11 +77,24 @@ function reader(storage, now) {
             if (!active) return;
             var wanted = new Map();
             manifest.forEach(function (entry) { wanted.set(key(entry), entry); });
-            var ids = Array.from(new Set(manifest.map(function (entry) { return entry.bundleId; })));
-            var keep = new Set(ids);
-            objects.forEach(function (value, id) { if (!keep.has(id)) { objects.delete(id); validated.delete(id); } });
+            var bindings = new Map();
+            wanted.forEach(function (entry) {
+                if (!bindings.has(entry.bundleId)) bindings.set(entry.bundleId, new Set());
+                bindings.get(entry.bundleId).add(binding(entry));
+            });
+            function matches(value, id) {
+                var expected = bindings.get(id);
+                return expected && typeof value.target === 'string' && typeof value.sourceHash === 'string' &&
+                    expected.has(binding(value));
+            }
+            objects.forEach(function (value, id) {
+                if (!matches(value, id)) {
+                    objects.delete(id);
+                    validated.delete(id);
+                }
+            });
             associations = wanted;
-            var missing = ids.filter(function (id) { return !objects.has(id); });
+            var missing = Array.from(bindings.keys()).filter(function (id) { return !objects.has(id); });
             if (!missing.length) return;
             var start = cursor % missing.length;
             var batch = missing.slice(start).concat(missing.slice(0, start)).slice(0, 64);
@@ -88,7 +103,7 @@ function reader(storage, now) {
                 if (!active || until <= Date.now()) return;
                 try {
                     var value = await get(path(id), objectBytes);
-                    if (active && value && value.bundleId === id && value.state === 'ready' &&
+                    if (active && value && value.bundleId === id && value.state === 'ready' && matches(value, id) &&
                         typeof value.title === 'string' && typeof value.body === 'string') objects.set(id, value);
                 } catch (error) { /* Other languages keep progressing. */ }
             });

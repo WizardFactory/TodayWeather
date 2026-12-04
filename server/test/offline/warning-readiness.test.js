@@ -38,7 +38,7 @@ runner.test('collector publishes the raw source envelope before building transla
 runner.test('readiness polls independently, rejects partial and wrong-event copies, and retries a corrected transport read', async function () {
     var originals = sourceFor(issue);
     var id = policy.eventId(issue);
-    var value = bundle.fromResult(originals, 'es', ['Alerta por lluvia intensa', bundle.area]);
+    var value = bundle.fromResult(originals, 'es', ['Alerta: Lluvia intensa', bundle.area]);
     var now = clock;
     var association = {eventId: id, bundleId: value.bundleId, target: 'es', sourceHash: originals.sourceHash, expiresAt: clock + 1};
     var response = {state: 'ready', bundleId: value.bundleId, title: value.title};
@@ -65,8 +65,10 @@ runner.test('readiness polls independently, rejects partial and wrong-event copi
 
 runner.test('all six targets validate the specified hazard and severity while keeping the official area intact', function () {
     var original = sourceFor(issue);
+    var titles = {en: 'Warning: Heavy rain', es: 'Alerta: Lluvia intensa', ja: '大雨警報',
+        de: 'Warnung: Starkregen', pt: 'Alerta: Chuva forte', fr: 'Alerte : Fortes pluies'};
     bundle.targets.forEach(function (target) {
-        var title = bundle.terms(original, target).join(' ');
+        var title = titles[target];
         var saved = bundle.fromResult(original, target, [title, bundle.area]);
         assert(saved && saved.body === original.text, target);
         assert.strictEqual(bundle.fromResult(original, target, [title]), null);
@@ -74,6 +76,47 @@ runner.test('all six targets validate the specified hazard and severity while ke
         assert.strictEqual(bundle.fromResult(original, target, [title + ' 주의', bundle.area]), null);
     });
     assert.strictEqual(bundle.fromResult(original, 'en', ['Severe warning: Heavy rain', bundle.area]), null);
+});
+
+runner.test('an active warning never accepts cancellation wording for any target catalog', function () {
+    var original = sourceFor(issue);
+    var cancelled = {
+        en: 'Heavy rain warning has been cancelled',
+        es: 'Se ha cancelado la alerta de lluvia intensa',
+        ja: '大雨警報は解除されました',
+        de: 'Die Starkregenwarnung wurde aufgehoben',
+        pt: 'O alerta de chuva intensa foi cancelado',
+        fr: 'L’alerte de fortes pluies a été levée'
+    };
+    bundle.targets.forEach(function (target) {
+        assert.strictEqual(bundle.fromResult(original, target, [cancelled[target], bundle.area]), null, target);
+    });
+});
+
+runner.test('readiness retries an immutable key after an object with a mismatched catalog or source', async function () {
+    var original = sourceFor(issue);
+    var value = bundle.fromResult(original, 'en', ['Warning: Heavy rain', bundle.area]);
+    var association = {eventId: policy.eventId(issue), bundleId: value.bundleId, target: 'en',
+        sourceHash: original.sourceHash, expiresAt: clock + 1};
+    var responses = [
+        Object.assign({}, value, {target: 'fr'}),
+        Object.assign({}, value, {sourceHash: 'a'.repeat(64)}),
+        Object.assign({}, value, {target: ['en']}),
+        value
+    ];
+    var fetched = 0;
+    var reader = readiness.reader({get: async function (name) {
+        if (name.endsWith('head.json')) return {schemaVersion: 1, entries: [association]};
+        return responses[fetched++];
+    }}, function () { return clock; });
+    for (var i = 0; i < responses.length - 1; i++) {
+        await reader.poll();
+        assert.strictEqual(reader.read(original.sourceHash, 'en', association.eventId, original), null);
+    }
+    await reader.poll();
+    for (var j = 0; j < 10000; j++)
+        assert.strictEqual(reader.read(original.sourceHash, 'en', association.eventId, original), value);
+    assert.strictEqual(fetched, responses.length);
 });
 
 runner.test('a newly released or superseded source cannot produce a live bundle association', function () {
@@ -97,7 +140,7 @@ runner.test('a stored language publishes while the two provider slots are blocke
     await feed.publish([]);
     await feed.publish([issue]);
     var original = sourceFor(issue);
-    var saved = bundle.fromResult(original, 'fr', [bundle.terms(original, 'fr').join(' '), bundle.area]);
+    var saved = bundle.fromResult(original, 'fr', ['Alerte : Fortes pluies', bundle.area]);
     var release;
     var waiting = new Promise(function (resolve) { release = resolve; });
     var calls = 0;

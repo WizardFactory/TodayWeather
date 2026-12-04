@@ -111,7 +111,7 @@ function create(feed, options) {
                 return;
             }
             try {
-                var result = await provider.translate({target: target, glossary: bundle.terms(original, target),
+                var result = await provider.translate({target: target, issuedTitle: bundle.issuedTitle(original, target),
                     segments: [original.title, bundle.area]}, Math.min(30000, timeRemaining - 2000));
                 value = bundle.fromResult(original, target, result);
             } catch (error) {
@@ -133,7 +133,7 @@ function create(feed, options) {
         for (var attempt = 0; attempt < 2; attempt++) {
             try {
                 if (await db.save(id, owner, value, {model: provider && provider.model || '',
-                    effort: provider && provider.effort || '', instructionsRev: 1}, now())) {
+                    effort: provider && provider.effort || '', instructionsRev: 2}, now())) {
                     saved = value;
                     break;
                 }

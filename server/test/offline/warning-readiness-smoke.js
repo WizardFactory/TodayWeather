@@ -92,7 +92,7 @@ var peer = http.createServer(function (req, res) {
                 trace.push(['provider', job.target]);
                 calls.set(job.target, (calls.get(job.target) || 0) + 1);
                 if (job.target === 'fr') { res.statusCode = 503; return res.end('{}'); }
-                var translations = [job.glossary.join(' '), job.segments[1]];
+                var translations = [job.target === 'en' ? 'Heavy rain warning has been cancelled' : job.issuedTitle, job.segments[1]];
                 return res.end(JSON.stringify({status: 'completed', output: [{content: [
                     {type: 'output_text', text: JSON.stringify({translations: translations})}
                 ]}]}));
@@ -214,6 +214,7 @@ async function main() {
     assert.strictEqual(objects.has(readyHead), false);
     var original = sourceFor(issue);
     assert.notStrictEqual((await realStore.read(bundle.id(original, 'es'))).state, 'ready');
+    assert.notStrictEqual((await realStore.read(bundle.id(original, 'en'))).state, 'ready');
     assert.strictEqual((await realStore.read(bundle.id(original, 'de'))).state, 'ready');
     assert(!trace.some(function (entry) { return entry[0] === 'bundle' && entry[1] === 'es'; }));
     await engine.flush();
@@ -234,7 +235,7 @@ async function main() {
     finally { engine.timers.forEach(clearInterval); }
     assert.deepStrictEqual(sends.map(function (m) { return m.token; }), ['ko', 'es']);
     assert.strictEqual(sends[1].notification.body, original.text);
-    assert.strictEqual(sends[1].notification.title.toLowerCase(), 'lluvia intensa alerta');
+    assert.strictEqual(sends[1].notification.title, 'Alerta: Lluvia intensa');
     var before = requested();
     collector.pushTranslations.close();
     collector = makeCollector(new Feed({storage: storage, now: now}), realStore, null, 0);

@@ -17,9 +17,12 @@ function publishedAt(value) {
         +s.slice(10, 12)
     );
 }
-function deadline(event, observedDeadline) {
+function publicationDeadline(event, observedDeadline) {
     var source = publishedAt(event.tmFc);
-    if (Number.isFinite(source)) observedDeadline = Math.min(observedDeadline, source + 300000);
+    return Number.isFinite(source) ? Math.min(observedDeadline, source + 300000) : observedDeadline;
+}
+function deadline(event, observedDeadline) {
+    observedDeadline = publicationDeadline(event, observedDeadline);
     [event.endTime, event.allEndTime].forEach(function (value) {
         var end = publishedAt(value);
         if (Number.isFinite(end)) observedDeadline = Math.min(observedDeadline, end);
@@ -122,5 +125,5 @@ class Feed {
         });
     }
 }
-module.exports = {Feed: Feed, eventId: eventId, publishedAt: publishedAt, deadline: deadline,
+module.exports = {Feed: Feed, eventId: eventId, publishedAt: publishedAt, deadline: deadline, publicationDeadline: publicationDeadline,
     compare: compare, activeEvent: activeEvent, live: live};

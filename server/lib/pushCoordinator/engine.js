@@ -5,6 +5,15 @@ var zones = require('../kmaWarningZones');
 var mapLimit = require('./storage').mapLimit;
 var safeReason = require('./errors').safeReason;
 var feedPolicy = require('./warningFeed');
+function campaignWarningDeadline(event, observed) {
+    var latest = Object.values(event.zoneEvents || {}).reduce(function (time, zone) {
+        return Number.isFinite(zone.observedAt) ? Math.max(time, zone.observedAt) : time;
+    }, observed);
+    return feedPolicy.publicationDeadline(event, latest + 300000);
+}
+function zoneWarningDeadline(event) {
+    return feedPolicy.deadline(event, Number.isFinite(event.observedAt) ? event.observedAt + 300000 : Infinity);
+}
 function yieldTurn() {
     return new Promise(function (resolve) {
         setImmediate(resolve);
@@ -84,7 +93,12 @@ class Engine {
             var c = await self.storage.get(key);
             if (!c || c.schemaVersion !== 1) throw new Error('Invalid push campaign');
             var savedDeadline = c.deadline;
-            if (c.kind === 'warning') c.deadline = feedPolicy.deadline(c.event, savedDeadline);
+            if (c.kind === 'warning') {
+                // Grouped manifests from before zone-specific expiry could carry
+                // the first zone's end as the campaign deadline.
+                c.deadline = c.event.zoneEvents && Number.isFinite(c.createdAt)
+                    ? campaignWarningDeadline(c.event, c.createdAt) : feedPolicy.deadline(c.event, savedDeadline);
+            }
             if (c.deadline <= self.now()) return;
             c.jobs = [];
             c.inflight = new Set();
@@ -108,6 +122,7 @@ class Engine {
             if (kind === 'warning') {
                 existing.event.zones = Array.from(new Set(existing.event.zones.concat(event.zones)));
                 existing.event.zoneEvents = Object.assign(existing.event.zoneEvents || {}, event.zoneEvents);
+                existing.deadline = campaignWarningDeadline(existing.event, existing.createdAt);
                 existing.dirty = true;
                 this.changed = true;
             }
@@ -129,7 +144,7 @@ class Engine {
             inflight: new Set(),
             dirty: true
         };
-        if (kind === 'warning') c.deadline = feedPolicy.deadline(event, c.deadline);
+        if (kind === 'warning') c.deadline = campaignWarningDeadline(event, c.createdAt);
         var endpoints = new Set(),
             self = this;
         for (var i = 0; i < refs.length; i++) {
@@ -229,7 +244,7 @@ class Engine {
     }
     warningActive(event, zone) {
         var selected = this.zoneEvent(event, zone);
-        return feedPolicy.activeEvent(this.activeZones, selected) && this.now() < feedPolicy.deadline(selected, Infinity);
+        return feedPolicy.activeEvent(this.activeZones, selected) && this.now() < zoneWarningDeadline(selected);
     }
     warningZone(event, record) {
         return (event.zones || [event.areaCode]).find((zone) =>
@@ -321,7 +336,7 @@ class Engine {
                 }
                 continue;
             }
-            var warning;
+            var warning, dispatchDeadline = c.deadline;
             if (c.kind === 'warning') {
                 var endpoint = hash([r.package, r.fcmToken]);
                 if (admitted.has(endpoint)) {
@@ -331,6 +346,7 @@ class Engine {
                 }
                 var areaCode = this.warningZone(c.event, r);
                 var selected = this.zoneEvent(c.event, areaCode);
+                dispatchDeadline = Math.min(c.deadline, zoneWarningDeadline(selected));
                 var warningId = feedPolicy.eventId(selected);
                 warning = this.runtime.warning(selected, r, warningId);
                 if (!warning) {
@@ -350,13 +366,13 @@ class Engine {
             c.inflight.add(i);
             j.status = 'sending';
             c.dirty = true;
-            (function (index, job, record, warning, selectedZone, selectedId) {
+            (function (index, job, record, warning, selectedZone, selectedId, deadline) {
                 var revision = record.deviceRevision;
                 self.dispatcher
                     .enqueue({
                         project: record.package,
                         priority: c.kind === 'warning' ? 'warning' : 'normal',
-                        deadline: c.deadline,
+                        deadline: deadline,
                         preparationAttempts: job.preparationAttempts || 0,
                         preparationFailures: job.preparationFailures || 0,
                         onPreparationFailure: function (n) {
@@ -389,6 +405,12 @@ class Engine {
                         function (result) {
                             recordResult(job, result);
                             var fresh = self.registry.get(record.ref);
+                            if (result.status === 'expired' && c.kind === 'warning' && c.deadline > self.now() &&
+                                self.eligible(c, fresh) && self.warningZone(c.event, fresh) !== selectedZone) {
+                                job.status = 'pending';
+                                delete job.stage;
+                                delete job.reason;
+                            }
                             if (
                                 result.status === 'accepted' &&
                                 job.nextState &&
@@ -416,7 +438,7 @@ class Engine {
                             c.dirty = true;
                         }
                     );
-            })(i, j, r, warning, areaCode, warningId);
+            })(i, j, r, warning, areaCode, warningId, dispatchDeadline);
             if (i % 256 === 255) await yieldTurn();
         }
     }
@@ -454,9 +476,11 @@ class Engine {
                             at: item.observedAt,
                             ids: []
                         });
+                    var zoneEvent = Object.assign({}, e, {observedAt: item.observedAt});
+                    if (item.sourceHash !== undefined)
+                        zoneEvent.warningSourceHash = item.id === feedPolicy.eventId(e) ? item.sourceHash : null;
                     groups.get(key).event.zones.push(e.areaCode);
-                groups.get(key).event.zoneEvents[e.areaCode] = item.sourceHash === undefined ? e :
-                    Object.assign({}, e, {warningSourceHash: item.id === feedPolicy.eventId(e) ? item.sourceHash : null});
+                    groups.get(key).event.zoneEvents[e.areaCode] = zoneEvent;
                     groups.get(key).ids.push(item.id);
                 } else this.seen.add(item.id);
             }
