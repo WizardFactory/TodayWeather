@@ -6,8 +6,9 @@
   "ko": "ko",
   "ja": "ja",
   "de": "de",
-  "zh-CN": "zh-Hans",
-  "zh-TW": "zh-Hant"
+  "es": "es",
+  "fr": "fr",
+  "pt": "pt"
  },
  "skipped_case_duplicates": [
   "client/www/img/KR.png"
@@ -27,10 +28,10 @@
    "output": "Core/Sources/TWResources/Client/de.lproj/Localizable.strings",
    "output_sha256": "96902d936e6a04c79f995d2cc454013c89eeddc6f9e57a801b25c0fd38c646ef",
    "tracking_source": "client/resources/ios/tracking-settings/strings.json",
-   "tracking_commit": "c0f9c6aca8d89ced1f8db96897d02f6978a0095d",
-   "tracking_sha256": "b32c89d8c097e131c17140ca725da7ab071fe5407fb3755bf48686c08b249649",
+   "tracking_commit": "0fb9fb2dc8561ee7b20b0a7dcf4a9cea6309760c",
+   "tracking_sha256": "772e1b2eaa68bcbb1411e07f1364c7e30749a13ef639f7e96d0c0ad80120fc13",
    "native_source": "ios/Support/native-strings.json",
-   "native_sha256": "e7f64d695ddf3f7ccaddbb4019b8073dc82292deddf2aa784b2025f0f6922b30",
+   "native_sha256": "eacd77cae8a18bcf6d4eea32468cff3c26a7c6b08db9881b8931f78fdca26fab",
    "native_overrides": [
     "LOC_ANALYTICS_ALLOW",
     "LOC_ANALYTICS_ALLOWED",
@@ -47,10 +48,27 @@
    "output": "Core/Sources/TWResources/Client/en.lproj/Localizable.strings",
    "output_sha256": "a2abe27259e6e94bc8ae10c7d1548fe7c34dd016c1a16a69743bb607ae2ae1a5",
    "tracking_source": "client/resources/ios/tracking-settings/strings.json",
-   "tracking_commit": "c0f9c6aca8d89ced1f8db96897d02f6978a0095d",
-   "tracking_sha256": "b32c89d8c097e131c17140ca725da7ab071fe5407fb3755bf48686c08b249649",
+   "tracking_commit": "0fb9fb2dc8561ee7b20b0a7dcf4a9cea6309760c",
+   "tracking_sha256": "772e1b2eaa68bcbb1411e07f1364c7e30749a13ef639f7e96d0c0ad80120fc13",
    "native_source": "ios/Support/native-strings.json",
-   "native_sha256": "e7f64d695ddf3f7ccaddbb4019b8073dc82292deddf2aa784b2025f0f6922b30",
+   "native_sha256": "eacd77cae8a18bcf6d4eea32468cff3c26a7c6b08db9881b8931f78fdca26fab",
+   "native_overrides": [
+    "LOC_ANALYTICS_ALLOWED",
+    "LOC_ANALYTICS_CHOICE",
+    "LOC_ANALYTICS_DISABLED"
+   ]
+  },
+  {
+   "source": "client/www/locales/es.json",
+   "commit": "0fb9fb2dc8561ee7b20b0a7dcf4a9cea6309760c",
+   "source_sha256": "84de6ccc70b6d7bc52dd2eac2c92fab84e4702a1ab12db896f8ae428d8efb528",
+   "output": "Core/Sources/TWResources/Client/es.lproj/Localizable.strings",
+   "output_sha256": "13cf8eedfc89db3edd7c70bf34e96e7ba01009b0e9060e5de8bb13571e024b02",
+   "tracking_source": "client/resources/ios/tracking-settings/strings.json",
+   "tracking_commit": "0fb9fb2dc8561ee7b20b0a7dcf4a9cea6309760c",
+   "tracking_sha256": "772e1b2eaa68bcbb1411e07f1364c7e30749a13ef639f7e96d0c0ad80120fc13",
+   "native_source": "ios/Support/native-strings.json",
+   "native_sha256": "eacd77cae8a18bcf6d4eea32468cff3c26a7c6b08db9881b8931f78fdca26fab",
    "native_overrides": [
     "LOC_ANALYTICS_ALLOWED",
     "LOC_ANALYTICS_CHOICE",
@@ -75,6 +93,23 @@
    "origin_apk_sha256": "964443f77cdba9aeae7f4b55118ac2dd2cd7fb579a25ce8ad17cc8b09b8c41e9",
    "version": "Ionicons 2.0.1",
    "license": "MIT (Ionicons, Drifty Co.)"
+  },
+  {
+   "source": "client/www/locales/fr.json",
+   "commit": "0fb9fb2dc8561ee7b20b0a7dcf4a9cea6309760c",
+   "source_sha256": "ae672ffce1de748dbbb6d58b43ace69d7d64c99f087bf2de91a1ed50b94365cc",
+   "output": "Core/Sources/TWResources/Client/fr.lproj/Localizable.strings",
+   "output_sha256": "cf24c6aa449c67aea934d75223a3b2d097c9482d04fd836fdd1cf66b8a41fbfa",
+   "tracking_source": "client/resources/ios/tracking-settings/strings.json",
+   "tracking_commit": "0fb9fb2dc8561ee7b20b0a7dcf4a9cea6309760c",
+   "tracking_sha256": "772e1b2eaa68bcbb1411e07f1364c7e30749a13ef639f7e96d0c0ad80120fc13",
+   "native_source": "ios/Support/native-strings.json",
+   "native_sha256": "eacd77cae8a18bcf6d4eea32468cff3c26a7c6b08db9881b8931f78fdca26fab",
+   "native_overrides": [
+    "LOC_ANALYTICS_ALLOWED",
+    "LOC_ANALYTICS_CHOICE",
+    "LOC_ANALYTICS_DISABLED"
+   ]
   },
   {
    "source": "client/www/img/app_icon.png",
@@ -2477,10 +2512,10 @@
    "output": "Core/Sources/TWResources/Client/ja.lproj/Localizable.strings",
    "output_sha256": "0907d70bcb1cc56071b86fe72a9fd2efac7c53b980ef7f2d6b0f6de62a7994ff",
    "tracking_source": "client/resources/ios/tracking-settings/strings.json",
-   "tracking_commit": "c0f9c6aca8d89ced1f8db96897d02f6978a0095d",
-   "tracking_sha256": "b32c89d8c097e131c17140ca725da7ab071fe5407fb3755bf48686c08b249649",
+   "tracking_commit": "0fb9fb2dc8561ee7b20b0a7dcf4a9cea6309760c",
+   "tracking_sha256": "772e1b2eaa68bcbb1411e07f1364c7e30749a13ef639f7e96d0c0ad80120fc13",
    "native_source": "ios/Support/native-strings.json",
-   "native_sha256": "e7f64d695ddf3f7ccaddbb4019b8073dc82292deddf2aa784b2025f0f6922b30",
+   "native_sha256": "eacd77cae8a18bcf6d4eea32468cff3c26a7c6b08db9881b8931f78fdca26fab",
    "native_overrides": [
     "LOC_ANALYTICS_ALLOWED",
     "LOC_ANALYTICS_CHOICE",
@@ -2494,10 +2529,10 @@
    "output": "Core/Sources/TWResources/Client/ko.lproj/Localizable.strings",
    "output_sha256": "f2f2c2c0983d1d4baa54ea364209696eecc8121762d85b35b9425fa00330a1b8",
    "tracking_source": "client/resources/ios/tracking-settings/strings.json",
-   "tracking_commit": "c0f9c6aca8d89ced1f8db96897d02f6978a0095d",
-   "tracking_sha256": "b32c89d8c097e131c17140ca725da7ab071fe5407fb3755bf48686c08b249649",
+   "tracking_commit": "0fb9fb2dc8561ee7b20b0a7dcf4a9cea6309760c",
+   "tracking_sha256": "772e1b2eaa68bcbb1411e07f1364c7e30749a13ef639f7e96d0c0ad80120fc13",
    "native_source": "ios/Support/native-strings.json",
-   "native_sha256": "e7f64d695ddf3f7ccaddbb4019b8073dc82292deddf2aa784b2025f0f6922b30",
+   "native_sha256": "eacd77cae8a18bcf6d4eea32468cff3c26a7c6b08db9881b8931f78fdca26fab",
    "native_overrides": [
     "LOC_ANALYTICS_ALLOWED",
     "LOC_ANALYTICS_CHOICE",
@@ -2505,42 +2540,19 @@
    ]
   },
   {
-   "source": "client/www/locales/zh-CN.json",
-   "commit": "4a165ecd3877f44ce5592d22f75f850bd47d87e4",
-   "source_sha256": "05f74f251cb93017af9ecf1a3a952036414c826ba89c1500219e25d6c3b575ba",
-   "output": "Core/Sources/TWResources/Client/zh-Hans.lproj/Localizable.strings",
-   "output_sha256": "56f2f2ddc864bfe9580832ff4af84dbd3d3d5da49c5c3c58cc0c474a7226ab75",
+   "source": "client/www/locales/pt.json",
+   "commit": "0fb9fb2dc8561ee7b20b0a7dcf4a9cea6309760c",
+   "source_sha256": "bba86cd566b6b27630a11f16224f5b69098632340a8b1988cc3494647d57800e",
+   "output": "Core/Sources/TWResources/Client/pt.lproj/Localizable.strings",
+   "output_sha256": "5b65826ca3c88c824f69c0b46576a7397a114710d90dcadc8723132fc01db581",
    "tracking_source": "client/resources/ios/tracking-settings/strings.json",
-   "tracking_commit": "c0f9c6aca8d89ced1f8db96897d02f6978a0095d",
-   "tracking_sha256": "b32c89d8c097e131c17140ca725da7ab071fe5407fb3755bf48686c08b249649",
+   "tracking_commit": "0fb9fb2dc8561ee7b20b0a7dcf4a9cea6309760c",
+   "tracking_sha256": "772e1b2eaa68bcbb1411e07f1364c7e30749a13ef639f7e96d0c0ad80120fc13",
    "native_source": "ios/Support/native-strings.json",
-   "native_sha256": "e7f64d695ddf3f7ccaddbb4019b8073dc82292deddf2aa784b2025f0f6922b30",
+   "native_sha256": "eacd77cae8a18bcf6d4eea32468cff3c26a7c6b08db9881b8931f78fdca26fab",
    "native_overrides": [
-    "LOC_ANALYTICS_ALLOW",
     "LOC_ANALYTICS_ALLOWED",
     "LOC_ANALYTICS_CHOICE",
-    "LOC_ANALYTICS_DENY",
-    "LOC_ANALYTICS_DETAIL",
-    "LOC_ANALYTICS_DISABLED"
-   ]
-  },
-  {
-   "source": "client/www/locales/zh-TW.json",
-   "commit": "4a165ecd3877f44ce5592d22f75f850bd47d87e4",
-   "source_sha256": "fb4ad905f6afdfafca79b204415532a6429a5f4ab1d3897e2d61c749da43adae",
-   "output": "Core/Sources/TWResources/Client/zh-Hant.lproj/Localizable.strings",
-   "output_sha256": "09fca679a847f94377306b28dfd61c2f16807164eae81aedf887ae9c4ac7764d",
-   "tracking_source": "client/resources/ios/tracking-settings/strings.json",
-   "tracking_commit": "c0f9c6aca8d89ced1f8db96897d02f6978a0095d",
-   "tracking_sha256": "b32c89d8c097e131c17140ca725da7ab071fe5407fb3755bf48686c08b249649",
-   "native_source": "ios/Support/native-strings.json",
-   "native_sha256": "e7f64d695ddf3f7ccaddbb4019b8073dc82292deddf2aa784b2025f0f6922b30",
-   "native_overrides": [
-    "LOC_ANALYTICS_ALLOW",
-    "LOC_ANALYTICS_ALLOWED",
-    "LOC_ANALYTICS_CHOICE",
-    "LOC_ANALYTICS_DENY",
-    "LOC_ANALYTICS_DETAIL",
     "LOC_ANALYTICS_DISABLED"
    ]
   },

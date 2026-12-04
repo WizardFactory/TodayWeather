@@ -131,3 +131,28 @@ Run from the repository root:
 - The widget and app `.lproj` selection, the effect of `CFBundleDevelopmentRegion = $(EXECUTABLE_NAME)`, and the default `Accept-Language` sent by `NSURLSession` or a WebView were not observed on a device or simulator.
 - Android widget localization is unknown because its source is absent.
 - The parity results compare files. They do not establish which strings a user sees or whether an unreferenced key is dead.
+
+## #2613 mobile catalog length checks
+
+Run `python3 scripts/verification/mobile-catalogs.py` from the repository root.
+It checks the seven source, Android and iOS catalogs, including the
+[per-key character ceilings](../../client/resources/mobile-catalog-lengths.json).
+The ceilings preserve the longest reviewed wording for each slot across the seven
+languages. The check counts Unicode code points after NFC normalization and
+substitutes `-99` for formatting tokens as a short signed-number sample.
+Shared brands, symbols and words that match English are explicitly allowed.
+Natural phrasing is assessed in copy review. Device fit depends on glyph width,
+type size, available width and the rendered values.
+
+| Slot and source | Layout handoff |
+| --- | --- |
+| [Hourly legend and suffix](../../client/www/templates/tab-forecast.html), [Android chart strings](../../android/app/src/main/java/net/wizardfactory/todayweather/ui/chart/ChartStrings.kt) | The historical legend uses a fixed-height overlay. Both platform owners should check the temperature labels in narrow charts and allow more space or a second line where needed. Check the hour suffix with the regional time-format change. |
+| [Air grade legend](../../client/www/templates/tab-air.html), [iOS gauge](../../ios/TodayWeather/Air/AirPageView.swift), [Android air screen](../../android/app/src/main/java/net/wizardfactory/todayweather/ui/air/AirScreen.kt) | Legacy shows up to six grades in one row. The French sensitive-groups label takes 37 characters and the English text already runs long in the legacy layout. Use wrapping or a stacked legend wherever equal-width cells cannot display the full grades. |
+| [Tabs](../../android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt), [search controls](../../ios/TodayWeather/Places/PlacesView.swift), [alert controls](../../android/app/src/main/java/net/wizardfactory/todayweather/MainActivity.kt) | Android tabs already wrap and iOS search measures the mode label. Keep room for the search field and check multi-button rows with French “Enregistrer”/“Supprimer” and German “Erneut versuchen” at large text sizes. Wrap or stack the buttons where needed. |
+| [Android daily widget and comparison](../../android/app/src/main/java/net/wizardfactory/todayweather/widget/WeatherWidgets.kt) | The daily row uses equal-width cells and single-line labels. The 130 dp family can leave 55 dp per cell after 10 dp side insets. French “Aujourd’hui” is 11 characters, and the strip can prepend an icon. Allow two lines, put the icon on its own row or allocate wider cells. The French and Portuguese comparison labels reach 23 characters with the signed-number sample. Check the 130 dp comparison row and allow a second line if needed. |
+| [Active iOS widget](../../ios/WeatherWidget/WeatherWidgetView.swift) | Its localized widget strings and projected cell labels follow the widget's own resource path. The iOS owner handles their length and rendering checks with the widget and RX localization. Android native-only widget and RX labels go to the Android owner. |
+
+Also check four-character weekday abbreviations in the seven-column forecast at
+the smallest width. Server-generated weather and air summary prose follows
+[#2612](https://github.com/WizardFactory/TodayWeather/issues/2612) and the platform
+header layout. Historical widget plugins do not participate in this rollout.

@@ -56,8 +56,12 @@ test('each available type carries its own description and grade-specific precaut
         flowerPineGrade: 1, flowerPineStr: 'Normal'});
     assert.deepEqual(Array.from(h.calls[0].scope.pollenTypes, row => [row.infoKey, row.adviceKey]),
         [['LOC_POLLEN_OAK_INFO', 'LOC_POLLEN_ADVICE_3'], ['LOC_POLLEN_PINE_INFO', 'LOC_POLLEN_ADVICE_1']]);
-    for (const folder of ['client/www/locales', 'server/locales']) {
-        for (const lang of ['de','en','ja','ko','zh-CN','zh-TW']) {
+    const catalogs = {
+        'client/www/locales': ['de', 'en', 'es', 'fr', 'ja', 'ko', 'pt'],
+        'server/locales': ['de', 'en', 'ja', 'ko', 'zh-CN', 'zh-TW']
+    };
+    for (const [folder, locales] of Object.entries(catalogs)) {
+        for (const lang of locales) {
             const data = JSON.parse(fs.readFileSync(path.resolve(root, '..', folder, lang + '.json')));
             for (const key of ['LOC_POLLEN_OAK_INFO','LOC_POLLEN_PINE_INFO','LOC_POLLEN_WEEDS_INFO',
                 'LOC_POLLEN_ADVICE_0','LOC_POLLEN_ADVICE_1','LOC_POLLEN_ADVICE_2','LOC_POLLEN_ADVICE_3','LOC_POLLEN_SOURCE']) {

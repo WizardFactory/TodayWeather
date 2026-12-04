@@ -1,6 +1,15 @@
 {
  "tool": "android/tools/import_client_assets.py",
  "license": "Same repository and license as client/ (TodayWeather, WizardFactory), except res/font/material_icons.ttf: Material Icons, Apache License 2.0 (Google)",
+ "locales": {
+  "en": "values",
+  "ko": "values-ko",
+  "ja": "values-ja",
+  "de": "values-de",
+  "es": "values-es",
+  "fr": "values-fr",
+  "pt": "values-pt"
+ },
  "renamed_string_keys": {
   "LOC_TODAYWEATHER-TODAY_THAN_YESTERDAY?": "LOC_TODAYWEATHER_TODAY_THAN_YESTERDAY_",
   "LOC_TODAY_THAN_YESTERDAY?": "LOC_TODAY_THAN_YESTERDAY_"
@@ -2474,6 +2483,20 @@
    "output_sha256": "688a7fba6407d2659d087bc8ffe141e915ed71515dfa1c435a6aa4f0d94ec03a"
   },
   {
+   "source": "client/www/locales/es.json",
+   "commit": "0fb9fb2dc8561ee7b20b0a7dcf4a9cea6309760c",
+   "source_sha256": "84de6ccc70b6d7bc52dd2eac2c92fab84e4702a1ab12db896f8ae428d8efb528",
+   "output": "src/main/res/values-es/client_strings.xml",
+   "output_sha256": "cbf52c4e0132399aaca27439d66a1c8d69017b832bf859172228fee7aa0bf158"
+  },
+  {
+   "source": "client/www/locales/fr.json",
+   "commit": "0fb9fb2dc8561ee7b20b0a7dcf4a9cea6309760c",
+   "source_sha256": "ae672ffce1de748dbbb6d58b43ace69d7d64c99f087bf2de91a1ed50b94365cc",
+   "output": "src/main/res/values-fr/client_strings.xml",
+   "output_sha256": "7e4316095069e95bf86b5bf884ebcc18e21589b0c58e0039143398ce28fecaef"
+  },
+  {
    "source": "client/www/locales/ja.json",
    "commit": "4a165ecd3877f44ce5592d22f75f850bd47d87e4",
    "source_sha256": "704c22f73085f7bd217c5ac19fac2fb6863940f9b4d6905ef51790d52457e63b",
@@ -2488,18 +2511,11 @@
    "output_sha256": "028eb0638f84031c737ca89e47937a458cda72c33867f2ce499dc399098e01e7"
   },
   {
-   "source": "client/www/locales/zh-CN.json",
-   "commit": "4a165ecd3877f44ce5592d22f75f850bd47d87e4",
-   "source_sha256": "05f74f251cb93017af9ecf1a3a952036414c826ba89c1500219e25d6c3b575ba",
-   "output": "src/main/res/values-zh-rCN/client_strings.xml",
-   "output_sha256": "16fc56f9867b7371acf4bae8d2336fd63f2647fde4a261277b29cc784cd3f5d8"
-  },
-  {
-   "source": "client/www/locales/zh-TW.json",
-   "commit": "4a165ecd3877f44ce5592d22f75f850bd47d87e4",
-   "source_sha256": "fb4ad905f6afdfafca79b204415532a6429a5f4ab1d3897e2d61c749da43adae",
-   "output": "src/main/res/values-zh-rTW/client_strings.xml",
-   "output_sha256": "704827b6c39ca2858ebc46d1f750f940fc0fd8b6330a10758bec4f1b3049ade5"
+   "source": "client/www/locales/pt.json",
+   "commit": "0fb9fb2dc8561ee7b20b0a7dcf4a9cea6309760c",
+   "source_sha256": "bba86cd566b6b27630a11f16224f5b69098632340a8b1988cc3494647d57800e",
+   "output": "src/main/res/values-pt/client_strings.xml",
+   "output_sha256": "e41f62c59098da12ef170f72d10c14f278179eb573fc6a77a4c9b50c49c509f0"
   },
   {
    "source": "client/www/locales/en.json",
