@@ -108,7 +108,7 @@ Given ordered device language tags `tags` (`navigator.languages` on Web, `Locale
 
 ### 4.2 Verified Official Warning Portal Table (External Link Fallback & Banner Citation)
 
-Authorities match [official-warnings.md](../docs/reference/regional-weather/official-warnings.md); consumer-facing warning portal URLs were independently probed via HTTPS GET on 2026-12-04 (`AR` returned 403 WAF and `CO` timed out from the datacenter IP — both require browser verification during `RX-2`/`RX-3`/`RX-4` QA):
+Authorities match [official-warnings.md](../docs/reference/regional-weather/official-warnings.md). The initial consumer portal probe used HTTPS GET on 2026-12-04. The AR and CO rows include the [browser follow-up](../plans/issue-2613-regional-ux.md#ar-and-co-portal-follow-up-2026-12-04).
 
 | Country | Authority | Official Warning Portal URL (opened externally `↗`) | Probe Status (2026-12-04) | In-App Banner Feed (`74b7ae419`) |
 | --- | --- | --- | --- | --- |
@@ -129,12 +129,12 @@ Authorities match [official-warnings.md](../docs/reference/regional-weather/offi
 | `IE` | Met Éireann | `https://www.met.ie/warnings/today` | HTTP 200 | Pending server1 integration |
 | `NZ` | MetService | `https://www.metservice.com/warnings/home` | HTTP 200 | Pending server1 integration |
 | `PT` | IPMA | `https://www.ipma.pt/en/otempo/prev-sam/` | HTTP 200 (matches `official-warnings.md`) | Pending server1 integration |
-| `AR` | SMN Argentina | `https://www.smn.gob.ar/alertas` | HTTP 403 WAF (needs browser verification) | Pending server1 integration |
+| `AR` | SMN Argentina | `https://www.smn.gob.ar/alertas` | Headed Chromium received HTTP 403 from the datacenter. WMO and Argentine government sources still publish this target. | Pending server1 integration |
 | `CL` | DMC / MeteoChile | `https://www.meteochile.gob.cl/PortalDMC-web/index.xhtml` | HTTP 200 | Pending server1 integration |
-| `CO` | IDEAM | `https://www.ideam.gov.co/web/pronosticos-y-alertas` | Timeout from probe (needs browser verification) | Pending server1 integration |
+| `CO` | IDEAM | `https://www.ideam.gov.co/pronosticos-y-alertas` | IDEAM publishes the page and its alert links. Headed Chromium timed out from the datacenter. | Pending server1 integration |
 | `UY` | INUMET | `https://www.inumet.gub.uy/alerta` | HTTP 200 (canonical INUMET alerts page) | Pending server1 integration |
 
-*(If any portal URL moves or fails browser QA during implementation, update both this table and [official-warnings.md](../docs/reference/regional-weather/official-warnings.md).)*
+When an authority publishes a replacement portal, update this table and the shared RX-1 policy and fixture together. Record publication and browser reachability separately. Update [official-warnings.md](../docs/reference/regional-weather/official-warnings.md) if its documented authority or source changes.
 
 ### 4.3 Top Contextual Official Warning Banner
 
