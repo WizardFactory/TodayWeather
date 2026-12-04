@@ -2,6 +2,8 @@
 
 [Read the PDF](manual.pdf) · [Editable source](manual.json) · [Capture provenance](provenance.json)
 
+**[갤럭시 Z 폴드8용 오늘날씨 사용 안내 (한국어 PDF)](fold8/manual.pdf)** follows the English-language Play Store 2.1.0 app on a Galaxy Z Fold8. It covers moving from the cover display to the inner display, comparing forecasts and air quality, and using the phone half folded. [Editable source](fold8/manual.json) · [Capture details](fold8/provenance.json)
+
 The released app shows ads; this manual's screens are captured without them (#3122).
 The [advertising supplement](forecast-ads/manual.pdf) shows the formats of the
 redesigned build (#3262, #3270): the banner floating directly above the translucent
