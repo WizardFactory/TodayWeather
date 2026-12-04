@@ -2920,11 +2920,20 @@ textarea {
   display: grid;
   gap: 0.125rem;
   width: 100%;
-  border-inline-start: 0.4rem solid var(--bad);
+  border-inline-start: 0.4rem solid var(--tw-status-info-text);
   text-align: start;
 }
-.regional-warning strong {
-  color: var(--bad);
+.regional-warning[data-severity-tone="green"] {
+  border-inline-start-color: var(--tw-status-success-text);
+}
+.regional-warning[data-severity-tone="yellow"] {
+  border-inline-start-color: var(--tw-status-caution-text);
+}
+.regional-warning[data-severity-tone="orange"] {
+  border-inline-start-color: color-mix(in srgb, var(--tw-status-caution-text), var(--tw-status-danger-text));
+}
+.regional-warning[data-severity-tone="red"] {
+  border-inline-start-color: var(--tw-status-danger-text);
 }
 .hourly-metrics {
   display: flex;

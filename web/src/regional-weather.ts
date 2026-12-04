@@ -5,6 +5,7 @@ import {
   validateCoordinatePollen,
   viewedCityProfile,
   warningsAt,
+  wallTime,
   type CoordinateAirForecast,
   type CoordinatePollenForecast,
   type CoordinateWarnings,
@@ -209,6 +210,31 @@ export function kmaGrades(point: KmaPollen | undefined) {
   );
 }
 
+export const stationTrendCodes = ["aqi", "pm25", "o3"] as const;
+type StationTrendValues = Partial<
+  Record<(typeof stationTrendCodes)[number], number>
+>;
+
+function stationAirTrend(stations: Weather["air"]) {
+  for (const station of stations) {
+    const current: StationTrendValues = {};
+    const observed = new Map<string, StationTrendValues>();
+    const forecast = new Map<string, StationTrendValues>();
+    for (const code of stationTrendCodes) {
+      const measure = station.pollutants[code];
+      if (measure.value !== null) current[code] = measure.value;
+      for (const row of measure.hourly) {
+        const at = row.at.replace("T", " ").slice(0, 16);
+        if (row.value === null || !Number.isFinite(wallTime(at))) continue;
+        const series = row.forecast ? forecast : observed;
+        series.set(at, { ...series.get(at), [code]: row.value });
+      }
+    }
+    if (Object.keys(current).length || observed.size || forecast.size)
+      return { station, current, observed, forecast };
+  }
+}
+
 export function regionalForecast(
   weather: Weather,
   now: number,
@@ -274,6 +300,7 @@ export function regionalForecast(
   const hourly = [...hourlyByInstant.values()].sort((a, b) => a.atMs - b.atMs);
   const reading = weather.air[0];
   const aqi = reading?.pollutants.aqi;
+  const stationTrend = stationAirTrend(weather.air);
   const freshAir = air && normalizeCoordinateAirForecast(air, now);
   const pollenDay = (date: string, matchUtc = utcDate) =>
     validateCoordinatePollen(country, now, {
@@ -345,13 +372,7 @@ export function regionalForecast(
       localAqi: indexes.local?.aqi,
       localCode: indexes.local?.code,
     })),
-    observedAir: weather.air.some((station) =>
-      Object.values(station.pollutants).some(
-        (measure) =>
-          measure.value !== null ||
-          measure.hourly.some((row) => row.value !== null),
-      ),
-    ),
+    observedAir: stationTrend !== undefined,
     dailyUvIndex: canonicalToday?.uvIndex,
     dailyLowC: dailyLow.get(localDate) ?? undefined,
     pollen: {
@@ -374,6 +395,7 @@ export function regionalForecast(
     pills,
     hourly,
     time,
+    stationTrend,
     freshAir,
     todayRow,
     kmaPollen,

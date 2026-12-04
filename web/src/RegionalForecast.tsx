@@ -9,12 +9,13 @@ import {
   type Weather,
 } from "@todayweather/core";
 import { ExternalLink } from "./navigation";
-import { t } from "./i18n";
+import { coreText, t } from "./i18n";
 import { dateText, hourText, instantText } from "./locale";
 import { pollutantUnit } from "./air";
 import { windText } from "./format";
 import {
   kmaGrades,
+  stationTrendCodes,
   type KmaPollen,
   type ActiveWarning,
   type RegionalForecast,
@@ -108,6 +109,40 @@ function speed(value: number, unit: string) {
   return `${formatValue(convertValue(value, "wind", "m/s", unit), 1)} ${unit === "bft" ? "Bft" : unit}`;
 }
 
+function warningTone(severity: string | undefined) {
+  switch (severity?.trim().toLowerCase()) {
+    case "green":
+    case "vert":
+    case "verde":
+      return "green";
+    case "yellow":
+    case "jaune":
+    case "amarillo":
+    case "moderate":
+      return "yellow";
+    case "orange":
+    case "naranja":
+    case "severe":
+      return "orange";
+    case "red":
+    case "rouge":
+    case "rojo":
+    case "extreme":
+      return "red";
+    default:
+      return "unknown";
+  }
+}
+
+// Japan Ministry of the Environment daily-life WBGT guidance.
+// https://www.wbgt.env.go.jp/en/wbgt.php
+// RX-1 displays a WBGT chip only at or above 25°C.
+function wbgtRisk(peakC: number) {
+  if (peakC >= 31) return t("regional.wbgtDanger");
+  if (peakC >= 28) return t("regional.wbgtSevereWarning");
+  return t("regional.wbgtWarning");
+}
+
 export function ForecastContext({
   forecast,
   weather,
@@ -155,12 +190,16 @@ export function ForecastContext({
     : coordinatePollen?.source === "cams_europe"
       ? `${formatValue(Math.max(...(pollen ?? []).map((entry) => entry.concentration ?? -Infinity)), 1)} grains/m³`
       : `${Math.max(...(pollen ?? []).map((entry) => entry.index ?? -Infinity))}/5`;
+  const peakWbgt = max("wbgtC");
   const values = {
     aqi: t("pollutant.aqi"),
     wind_gust: windKind
       ? `${t(`regional.${windKind}`)} · ${speed(max(windKind === "gust" ? "windGustMps" : "windMps"), weather.units.windSpeedUnit)}`
       : "",
-    wbgt_heat: `${t("regional.wbgt")} · ${temperature(max("wbgtC"), weather.units.temperatureUnit)}`,
+    wbgt_heat: t("regional.wbgtPeak", {
+      value: temperature(peakWbgt, weather.units.temperatureUnit),
+      risk: wbgtRisk(peakWbgt),
+    }),
     heat_feels:
       temperatureDelta === undefined
         ? ""
@@ -187,6 +226,7 @@ export function ForecastContext({
               type="button"
               key={key}
               className="regional-warning"
+              data-severity-tone={warningTone(warning.severity)}
               onClick={(event) => onWarning(event.currentTarget)}
             >
               <strong>
@@ -371,82 +411,88 @@ export function AirForecastTable({
   );
 }
 
-function StationTrend({ weather }: { weather: Weather }) {
-  const station = weather.air[0];
-  const codes = ["aqi", "pm25", "o3"] as const;
-  const values = new Map<
-    string,
-    Partial<Record<(typeof codes)[number], number>>
-  >();
-  for (const code of codes) {
-    for (const row of station?.pollutants[code].hourly ?? []) {
-      if (!row.forecast || row.value === null) continue;
-      values.set(row.at, { ...values.get(row.at), [code]: row.value });
-    }
-  }
-  if (!station) return null;
+type StationTrendData = NonNullable<RegionalForecast["stationTrend"]>;
+
+function StationTrendTable({
+  title,
+  rows,
+}: {
+  title: string;
+  rows: StationTrendData["observed"];
+}) {
+  if (!rows.size) return null;
+  return (
+    <div className="table-scroll">
+      <table>
+        <caption>{title}</caption>
+        <thead>
+          <tr>
+            <th scope="col">{t("chart.col.time")}</th>
+            {stationTrendCodes.map((code) => (
+              <th key={code} scope="col">
+                {t(`pollutant.${code}`)} {pollutantUnit(code)}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {[...rows]
+            .sort(([a], [b]) => a.localeCompare(b))
+            .map(([at, row]) => (
+              <tr key={at}>
+                <th scope="row">
+                  {dateText(at)} {hourText(at)}
+                </th>
+                {stationTrendCodes.map((code) => (
+                  <td key={code}>
+                    {formatValue(row[code], code === "o3" ? 3 : 0)}
+                  </td>
+                ))}
+              </tr>
+            ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function StationTrend({ data }: { data: StationTrendData }) {
+  const { station, current, observed, forecast } = data;
   return (
     <>
-      {codes.some((code) => station.pollutants[code].value !== null) && (
+      {(Object.keys(current).length > 0 || observed.size > 0) && (
         <section>
           <h3>{t("air.legend.observed")}</h3>
           <p>
-            {[station.name, station.observedAt, station.attribution]
+            {[coreText(station.name), station.observedAt, station.attribution]
               .filter(Boolean)
               .join(" · ")}
           </p>
-          <dl>
-            {codes.map((code) => {
-              const value = station.pollutants[code].value;
-              return value === null ? null : (
-                <div key={code}>
-                  <dt>{t(`pollutant.${code}`)}</dt>
-                  <dd>
-                    {formatValue(value, code === "o3" ? 3 : 0)}{" "}
-                    {pollutantUnit(code)}
-                  </dd>
-                </div>
-              );
-            })}
-          </dl>
+          {Object.keys(current).length > 0 && (
+            <dl>
+              {stationTrendCodes.map((code) => {
+                const value = current[code];
+                return value === undefined ? null : (
+                  <div key={code}>
+                    <dt>{t(`pollutant.${code}`)}</dt>
+                    <dd>
+                      {formatValue(value, code === "o3" ? 3 : 0)}{" "}
+                      {pollutantUnit(code)}
+                    </dd>
+                  </div>
+                );
+              })}
+            </dl>
+          )}
+          <StationTrendTable rows={observed} title={t("air.legend.observed")} />
         </section>
       )}
-      {values.size > 0 && (
-        <div className="table-scroll">
-          <table>
-            <caption>
-              {t("air.legend.forecast")}
-              {station.forecastSource ? ` · ${station.forecastSource}` : ""}
-            </caption>
-            <thead>
-              <tr>
-                <th scope="col">{t("regional.pollutantTime")}</th>
-                {codes.map((code) => (
-                  <th key={code} scope="col">
-                    {t(`pollutant.${code}`)} {pollutantUnit(code)}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {[...values]
-                .sort(([a], [b]) => a.localeCompare(b))
-                .map(([at, row]) => (
-                  <tr key={at}>
-                    <th scope="row">
-                      {dateText(at)} {hourText(at)}
-                    </th>
-                    {codes.map((code) => (
-                      <td key={code}>
-                        {formatValue(row[code], code === "o3" ? 3 : 0)}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      <StationTrendTable
+        rows={forecast}
+        title={[t("air.legend.forecast"), station.forecastSource]
+          .filter(Boolean)
+          .join(" · ")}
+      />
     </>
   );
 }
@@ -529,7 +575,9 @@ export function HourlyMetrics({
                 {t("regional.airDetails")}
               </button>
             )}
-            <StationTrend weather={weather} />
+            {forecast.stationTrend && (
+              <StationTrend data={forecast.stationTrend} />
+            )}
             {freshAir && <AirForecastTable data={freshAir} zone={time.zone} />}
             <PollenDetails
               pollen={coordinatePollen ? [coordinatePollen] : []}

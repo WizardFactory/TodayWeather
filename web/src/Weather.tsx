@@ -432,15 +432,16 @@ export default function WeatherPage({
         notify(t("weather.share.copyManually"));
     }
   }
+  const openAir = hasAirTab
+    ? () => go(viewPath("air"), { state: { linkPlaceKind } })
+    : hasAirDetails ? (trigger: HTMLElement) => openDetail("air", trigger) : undefined;
   const contextStrip = data && forecast && regionalContextVisible ? (
     <ForecastContext
       weather={data}
       forecast={forecast}
       warnings={displayedWarnings}
       onWarning={(trigger) => openDetail("warning", trigger)}
-      onAir={hasAirTab
-        ? () => go(viewPath("air"), { state: { linkPlaceKind } })
-        : hasAirDetails ? (trigger) => openDetail("air", trigger) : undefined}
+      onAir={openAir}
       onPollen={(trigger) => openDetail("pollen", trigger)}
     />
   ) : undefined;
@@ -556,7 +557,7 @@ export default function WeatherPage({
                 weather={data}
                 view={view}
                 airPath={hasAirTab ? viewPath("air") : undefined}
-                onAir={!hasAirTab && hasAirDetails ? (trigger) => openDetail("air", trigger) : undefined}
+                onAir={openAir}
                 linkPlaceKind={linkPlaceKind}
                 forecast={forecast} pill={pill} setPill={setPill} warnings={active}
                 dailyContext={view === "daily" ? contextStrip : undefined}

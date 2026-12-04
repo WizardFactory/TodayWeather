@@ -505,3 +505,203 @@ test.describe("regional forecast smoke", () => {
     await expect(page.locator(".coordinate-pollen")).toHaveCount(0);
   });
 });
+
+test.describe("RX-2 review regressions in English", () => {
+  test.use({ locale: "en-US" });
+
+  test("RX2-REV-01 station-only hourly observations and mixed data show their provenance @candidate", async ({
+    page,
+  }) => {
+    const pollutant = (val: number) => ({
+      hourly: [{ date: "2026-04-15 09:00", val }] as {
+        date: string;
+        val: number;
+        pubDate?: string;
+      }[],
+    });
+    const station = {
+      last: {
+        stationName: "Tokyo sample station",
+        dataTime: "2026-04-15 10:00",
+        attribution: "Sample observations",
+      },
+      forecastSource: "sample-model",
+      pollutants: {
+        aqi: pollutant(47),
+        pm25: pollutant(13),
+        o3: pollutant(0.041),
+      },
+    };
+    await weather(page, "JP", { airInfoList: [station] });
+    await page.goto("/weather/tokyo/hourly");
+    const toggle = page.getByRole("tab", { name: "Air & Pollen" });
+    await toggle.click();
+    const panel = page.getByRole("tabpanel");
+    const observed = panel.getByRole("table", {
+      name: "Observed",
+      exact: true,
+    });
+    const forecast = panel.getByRole("table", {
+      name: "Forecast · sample-model",
+      exact: true,
+    });
+    await expect(
+      observed.getByRole("cell", { name: "47", exact: true }),
+    ).toBeVisible();
+    await expect(
+      observed.getByRole("cell", { name: "13", exact: true }),
+    ).toBeVisible();
+    await expect(
+      observed.getByRole("cell", { name: "0.041", exact: true }),
+    ).toBeVisible();
+    await expect(panel).toContainText("Sample observations");
+    await expect(forecast).toHaveCount(0);
+
+    // The provider may publish a forecast for the same hour as a station observation.
+    station.pollutants.aqi.hourly.push({
+      date: "2026-04-15 09:00",
+      val: 89,
+      pubDate: "2026-04-15 07:00",
+    });
+    await page.reload();
+    await toggle.click();
+    await expect(
+      observed.getByRole("cell", { name: "47", exact: true }),
+    ).toBeVisible();
+    await expect(
+      forecast.getByRole("cell", { name: "89", exact: true }),
+    ).toBeVisible();
+    await expect(
+      forecast.getByRole("cell", { name: "47", exact: true }),
+    ).toHaveCount(0);
+  });
+
+  test("RX2-REV-02 warning levels keep issuer text and distinct visual cues @candidate", async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    await page.clock.install({ time: now });
+    await weather(page, "ES", { timezone: { timezoneId: "Europe/Madrid" } });
+    let severity = "Yellow";
+    await page.route(api + "/weather/v000903/coord/*/warnings", (route) => {
+      const [lat, lon] = new URL(route.request().url()).pathname
+        .split("/")
+        .at(-2)!
+        .split(",")
+        .map(Number);
+      return route.fulfill({
+        json: {
+          location: { lat, lon, country: "ES" },
+          checkedAt: stamp(0),
+          sources: [
+            {
+              issuer: "AEMET",
+              state: "current",
+              asOf: stamp(0),
+              freshUntil: stamp(10),
+            },
+          ],
+          warnings: [
+            {
+              id: "wind",
+              issuer: "AEMET",
+              event: "Strong coastal wind",
+              severity,
+              effectiveAt: stamp(-5),
+              expiresAt: stamp(8),
+            },
+          ],
+        },
+      });
+    });
+
+    const colors = new Set<string>();
+    for (severity of ["Yellow", "naranja", "Red", "Issuer-only level"]) {
+      await page.goto("/loc?lat=40.4168&lon=-3.7038&from=link", {
+        waitUntil: "commit",
+      });
+      const banner = page.getByRole("button", {
+        name: new RegExp(`Strong coastal wind.*${severity}`),
+      });
+      await expect(banner).toBeVisible();
+      colors.add(
+        await banner.evaluate(
+          (element) => getComputedStyle(element).borderInlineStartColor,
+        ),
+      );
+      await banner.click();
+      await expect(page.getByRole("dialog")).toContainText(severity);
+      await page.keyboard.press("Escape");
+      await expect(banner).toBeFocused();
+    }
+    expect(colors.size).toBe(4);
+    await page.emulateMedia({ colorScheme: "dark", forcedColors: "active" });
+    await expect(
+      page.getByRole("button", {
+        name: /Strong coastal wind.*Issuer-only level/,
+      }),
+    ).toBeVisible();
+  });
+
+  test("RX2-REV-04 WBGT uses the next 24h peak and the unrounded Celsius risk category @candidate", async ({
+    page,
+  }) => {
+    await page.clock.install({ time: now });
+    await weather(page, "JP", {
+      hourlyDetails: [
+        { at: stamp(60), wbgtC: 25 },
+        { at: stamp(120), wbgtC: 28 },
+        { at: stamp(1441), wbgtC: 34 },
+      ],
+    });
+    await page.goto("/weather/tokyo/hourly");
+    await expect(
+      page.locator(".regional-chip").filter({ hasText: "WBGT" }),
+    ).toHaveText(/Peak.*82\.4°F.*Severe warning/i);
+    await weather(page, "JP", {
+      hourlyDetails: [{ at: stamp(60), wbgtC: 27.99 }],
+    });
+    await page.reload();
+    // Display rounds to the same Fahrenheit value as 28°C, but the risk stays below the boundary.
+    await expect(
+      page.locator(".regional-chip").filter({ hasText: "WBGT" }),
+    ).toHaveText(/82\.4°F · Warning$/);
+  });
+});
+
+test("RX2-REV-03 station circle follows Korean Air route and foreign Air dialog with keyboard and pointer @candidate", async ({
+  page,
+}) => {
+  await weather(page, "JP", { airInfoList: demo.airInfoList });
+  await page.goto("/weather/tokyo/hourly?from=link");
+  let orb = page.locator(".air-summary .air-orb");
+  await orb.press("Enter");
+  await expect(page).toHaveURL("/air/tokyo?from=link");
+  await page.goBack();
+  await orb.click();
+  await expect(page).toHaveURL("/air/tokyo?from=link");
+
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, "languages", { get: () => ["en-US"] }),
+  );
+  await page.goto("/weather/tokyo/hourly?from=link");
+  orb = page.locator(".air-summary .air-orb");
+  await orb.press("Space");
+  await expect(page.getByRole("dialog", { name: "Air details" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(orb).toBeFocused();
+  await orb.click();
+  await expect(page.getByRole("dialog", { name: "Air details" })).toBeVisible();
+  await expect(page).toHaveURL("/weather/tokyo/hourly?from=link");
+});
+
+test("RX2-REV-04 Korean WBGT risk labels use Japanese guideline cutoffs @candidate", async ({
+  page,
+}) => {
+  await page.clock.install({ time: now });
+  await weather(page, "JP", { hourlyDetails: [{ at: stamp(60), wbgtC: 31 }] });
+  await page.goto("/weather/tokyo/hourly");
+  await expect(
+    page.locator(".regional-chip").filter({ hasText: "WBGT" }),
+  ).toHaveText(/최고 31°C · 위험$/);
+});

@@ -776,7 +776,7 @@ export function DailyChart({ weather: w, regional, contextStrip }: {
       ? condition(r.point.icon)
       : `${t("display.am")} ${condition(r.point.icon)} · ${t("display.pm")} ${condition(r.point.iconPm)}`;
   const probability = (r: typeof row) =>
-    !r.past && r.point.rainProbability !== null ? percent(r.point.rainProbability) : "—";
+    !r.past && r.point.rainProbability ? percent(r.point.rainProbability) : "—";
   const indicators = model.rows.map(({ point, past }) => past ? undefined : dailyIndicators(point, w, regional));
   const hasBadges = indicators.some((flags) => flags?.warning || flags?.pollen || flags?.uv);
   return (
@@ -840,7 +840,7 @@ export function DailyChart({ weather: w, regional, contextStrip }: {
                 </div>
                 {/* Native: no probability is an empty cell (the table keeps the dash). */}
                 <span className="chart-probability">
-                  {!r.past && r.point.rainProbability !== null
+                  {!r.past && r.point.rainProbability
                     ? probability(r)
                     : "\u00a0"}
                 </span>
