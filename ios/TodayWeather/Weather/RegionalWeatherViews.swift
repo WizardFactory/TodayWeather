@@ -187,6 +187,7 @@ struct HourlyMetricPicker: View {
             .padding(.horizontal, 12)
         }
         .scrollIndicators(.hidden)
+        .withoutShellBottomInset()
     }
 
     private func label(_ pill: HourlyPill) -> String {
