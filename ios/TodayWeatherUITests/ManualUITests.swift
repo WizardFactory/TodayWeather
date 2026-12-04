@@ -349,21 +349,29 @@ final class ManualUITests: XCTestCase {
         for _ in 0..<8 {
             guard let widget = others.allElementsBoundByIndex.first(where: { $0.frame.width > 0 && !$0.label.contains("TodayWeather") })
             else { return }
+            let name = widget.label
+            let target = others.matching(NSPredicate(format: "label == %@", name)).firstMatch
             widget.press(forDuration: 0.8)
             let labels = widgetNames(.removeWidget) + widgetNames(.removeStack)
-            let remove = springboard.buttons.matching(NSPredicate(format: "label IN[c] %@", labels)).firstMatch
+            let remove = springboard.buttons.matching(NSPredicate(
+                format: "identifier == %@ OR label IN[c] %@",
+                "com.apple.springboardhome.application-shortcut-item.remove-widget", labels
+            )).firstMatch
             guard remove.waitForExistence(timeout: 5) else {
+                // SpringBoard may complete a previous removal while XCTest holds an older snapshot.
+                if !target.exists { continue }
                 let dump = XCTAttachment(string: springboard.debugDescription)
                 dump.name = "springboard-no-remove"
                 dump.lifetime = .keepAlways
                 add(dump)
-                XCTFail("no remove item for \(widget.label)")
+                XCTFail("no remove item for \(name)")
                 return
             }
             remove.tap()
             let confirm = widgetButton(springboard, .remove)
             if confirm.waitForExistence(timeout: 5) { confirm.tap() }
-            Thread.sleep(forTimeInterval: 1.5)
+            let deadline = Date().addingTimeInterval(10)
+            while Date() < deadline && target.exists { Thread.sleep(forTimeInterval: 0.5) }
         }
     }
 

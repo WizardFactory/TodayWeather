@@ -104,7 +104,14 @@ class SimulatorSetupTest(unittest.TestCase):
                       "simctl bootstatus "*) if [ "$CAPTURE_FAILURE" = boot ]; then echo "Boot watchdog expired"; exit 1; fi ;;
                       "simctl get_app_container "*) echo "$MOCK_CONTAINER" ;;
                       "simctl spawn "*" log show "*) echo "Stub simulator crash log" ;;
-                      "xcresulttool export "*) echo "Stub export deadline"; exit 124 ;;
+                      "xcresulttool export "*)
+                        if [ "$CAPTURE_FAILURE" = springboard-export ]; then
+                          printf 'SpringBoard failure snapshot\n' > "$7"/snapshot.txt
+                          printf '[{{"attachments":[{{"suggestedHumanReadableName":"springboard-no-remove","exportedFileName":"snapshot.txt"}}]}}]' > "$7"/manifest.json
+                          exit 0
+                        fi
+                        echo "Stub export deadline"; exit 124
+                        ;;
                     esac
                 ''',
                 "sqlite3": "exit 0",
@@ -115,7 +122,7 @@ class SimulatorSetupTest(unittest.TestCase):
                         -derivedDataPath) shift; derived=$1 ;;
                         TW_SERVER_URL=*) fixture=${{1#TW_SERVER_URL=}} ;;
                         test-without-building)
-                          if [ "$CAPTURE_FAILURE" = test-export ]; then echo "Stub XCTest failed"; exit 65; fi
+                          case "$CAPTURE_FAILURE" in test-export|springboard-export) echo "Stub XCTest failed"; exit 65 ;; esac
                           echo "Test Case stub testCaptureTheStoreScreens passed."
                           exit 0
                           ;;
@@ -191,6 +198,11 @@ PY
                 self.assertIn("Stub export deadline", logs["export.log"])
                 self.assertIn("xcresulttool export attachments", calls)
                 self.assertIn(f"simctl delete {OWNED}", calls)
+
+    def test_springboard_failure_snapshot_is_retained_with_the_test_status(self):
+        result, _, logs = self.run_capture("springboard-export")
+        self.assertEqual(result.returncode, 65, result.stderr)
+        self.assertEqual(logs.get("springboard.log"), "SpringBoard failure snapshot\n")
 
     def test_phase_kills_a_stalled_command_and_reports_timeout(self):
         result = subprocess.run(

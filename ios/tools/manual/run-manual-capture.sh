@@ -346,6 +346,8 @@ for test in manifest:
             target = name.split("_")[0] + ".png"
             os.replace(os.path.join(d, file), os.path.join(d, target))
             keep.add(target)
+        elif store and file and name.startswith("springboard-no-remove"):
+            os.replace(os.path.join(d, file), os.path.join(os.path.dirname(d), "springboard.log"))
         elif store and file:
             for proof in observations:
                 if name.startswith(proof):
