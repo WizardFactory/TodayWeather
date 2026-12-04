@@ -32,16 +32,18 @@ public struct WeatherEntry: Sendable, Equatable {
     public let coordinateAirForecastAvailable: Bool
     public let coordinatePollenForecastAvailable: Bool
     public let timeZoneId: String?
+    public let viewedCountry: String?
 
     public init(weather: JSONObject, loadedAt: Date, coordinateAirForecastAvailable: Bool = false,
                 coordinatePollenForecastAvailable: Bool = false, timeZoneId: String? = nil,
-                summaryRequest: String? = nil) {
+                summaryRequest: String? = nil, viewedCountry: String? = nil) {
         self.summaryRequest = summaryRequest
         self.weather = weather
         self.loadedAt = loadedAt
         self.coordinateAirForecastAvailable = coordinateAirForecastAvailable
         self.coordinatePollenForecastAvailable = coordinatePollenForecastAvailable
         self.timeZoneId = timeZoneId
+        self.viewedCountry = viewedCountry
     }
 }
 
@@ -225,7 +227,8 @@ public final class WeatherRepository {
             let entry = WeatherEntry(weather: Self.merge(cached(place)?.weather, city), loadedAt: clock.now,
                                      coordinateAirForecastAvailable: airForecastAvailable,
                                      coordinatePollenForecastAvailable: pollenForecastAvailable, timeZoneId: timeZoneId,
-                                     summaryRequest: marked ? Self.summaryRequest(updated, units, acceptLanguage) : nil)
+                                     summaryRequest: marked ? Self.summaryRequest(updated, units, acceptLanguage) : nil,
+                                     viewedCountry: country)
             let newKey = Self.key(updated)
             loadTimes[key] = entry.loadedAt
             // A place that gets its coordinates from the response is found under its new key from now on.
@@ -307,7 +310,7 @@ public final class WeatherRepository {
               let json = await readCoordinateForecast(place, "warnings", acceptLanguage, timeout: .seconds(8)),
               !Task.isCancelled
         else { return nil }
-        return CoordinateWarnings.decode(json, lat: point.lat, lon: point.long, parser: forecastTimeParser())?.current(at: clock.now)
+        return CoordinateWarnings.decode(json, lat: point.lat, lon: point.long, parser: forecastTimeParser())
     }
 
     private func readCoordinateForecast(_ place: Place, _ product: String, _ acceptLanguage: String,
@@ -375,6 +378,7 @@ public final class WeatherRepository {
         for field in weatherFields {
             if let v = converted[field], Js.truthy(v) { fields[field] = v }
         }
+        fields["hourlyDetails"] = converted["hourlyDetails"]
         return fields
     }
 
@@ -416,7 +420,9 @@ public final class WeatherRepository {
     private func readCache(_ key: String) -> WeatherEntry? {
         guard let file = cacheFile(key), let data = try? Data(contentsOf: file), let o = try? JSONValue.parse(data),
               let weather = o["weather"]?.objectValue, let at = o["loadedAt"]?.numberValue?.double else { return nil }
-        return WeatherEntry(weather: weather, loadedAt: Date(timeIntervalSince1970: at / 1000), summaryRequest: o["summaryRequest"]?.stringValue)
+        return WeatherEntry(weather: weather, loadedAt: Date(timeIntervalSince1970: at / 1000),
+                            timeZoneId: o["timeZoneId"]?.stringValue, summaryRequest: o["summaryRequest"]?.stringValue,
+                            viewedCountry: o["viewedCountry"]?.stringValue)
     }
 
     /// The whole file is replaced at once (written to a temporary file, then renamed): a reader sees the old entry or
@@ -426,6 +432,8 @@ public final class WeatherRepository {
         let record = JSONValue.object(JSONObject([
             ("loadedAt", .number((entry.loadedAt.timeIntervalSince1970 * 1000).rounded())),
             ("weather", .object(entry.weather)),
+            ("timeZoneId", entry.timeZoneId.map(JSONValue.string) ?? .null),
+            ("viewedCountry", entry.viewedCountry.map(JSONValue.string) ?? .null),
             ("summaryRequest", entry.summaryRequest.map(JSONValue.string) ?? .null),
         ]))
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)

@@ -300,7 +300,7 @@ struct ShellFrame: View {
             VStack(spacing: 0) {
                 Spacer(minLength: 0)
                 MenuBlock(selected: model.selected, colors: colors, catalog: catalog, theme: model.theme, insets: insets,
-                          onTap: model.tapTab)
+                          onTap: model.tapTab, tabs: model.capabilities.visibleTabs)
                     .modifier(CordovaChromeTextSize())
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { menuBlock = $0 }
                 Color.clear.frame(height: insets.bottom).allowsHitTesting(false)
@@ -610,7 +610,9 @@ struct MenuRows: View {
                             .multilineTextAlignment(.trailing)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    if row.chevron {
+                    if row == .nullschoolWind || row == .officialWarningsLink {
+                        Image(systemName: "arrow.up.right").accessibilityHidden(true)
+                    } else if row.chevron {
                         Text(Glyphs.chevronRight).font(Glyphs.ionicons(ShellMetrics.menuText))
                     }
                 }

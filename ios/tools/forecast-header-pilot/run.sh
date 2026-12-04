@@ -10,6 +10,8 @@ status=0
 xcodebuild -project TodayWeather.xcodeproj -scheme TodayWeather -destination "$destination" \
   -derivedDataPath "$output/DerivedData" -resultBundlePath "$output/selected.xcresult" \
   CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO \
+  -only-testing:TodayWeatherTests/HostedShellTests/RegionalWeatherTests \
+  -only-testing:TodayWeatherTests/ShellLocaleTests \
   -only-testing:TodayWeatherTests/WeatherScreenshotTests \
   '-only-testing:TodayWeatherTests/MatrixScreenshotTests/weatherPages(size:language:)' \
   '-only-testing:TodayWeatherTests/WeatherTabTests/rankedSummaryUsesTheWeatherRequestAndKeepsAirAccessible()' \

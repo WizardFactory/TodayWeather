@@ -21,13 +21,11 @@ struct AppLanguageTests {
         #expect(AppLanguage.catalog(nil) == "en")
     }
 
-    @Test func regionIsTheLastPartOfTheFirstTagWithARegion() {
-        #expect(AppLanguage.region(["ko-KR", "en-US"]) == "KR")
-        #expect(AppLanguage.region(["en", "en-US"]) == "US")
-        #expect(AppLanguage.region(["zh-Hant-TW"]) == "TW")
-        #expect(AppLanguage.region(["en"]) == "KR")
-        #expect(AppLanguage.region(["ja"]) == "KR", "ja has no region on iOS: the KR default")
-        #expect(AppLanguage.region([]) == "KR")
+    @Test func deviceRegionUsesTheRawTags() {
+        #expect(AppLanguage.detectRegion(["en"]) == nil)
+        #expect(AppLanguage.detectRegion(["en", "en-US"]) == "US")
+        #expect(AppLanguage.detectRegion(["en-SG", "en-GB"]) == nil)
+        #expect(AppLanguage.detectRegion(["en-KR"]) == "KR")
     }
 
     /// Every recorded system language list: `navigator.language`, `navigator.languages` and `Accept-Language` as the
@@ -64,7 +62,5 @@ struct AppLanguageTests {
         #expect(AppLanguage.acceptLanguage(["es-ES"]) == "es")
         // The resulting catalog and region of the shell.
         #expect(AppLanguage.catalog(AppLanguage.webLanguage(["zh-Hant-TW"])) == "zh-TW", "on iOS the WebView gives zh-TW")
-        #expect(AppLanguage.region(AppLanguage.webLanguages(["en-KR"])) == "US", "English with region Korea: no KR rows")
-        #expect(AppLanguage.region(AppLanguage.webLanguages(["ko-US"])) == "KR")
     }
 }

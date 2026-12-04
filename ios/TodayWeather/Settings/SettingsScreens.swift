@@ -123,7 +123,11 @@ final class SettingsScreens {
         case .startupPage: openList("startupPage")
         case .refreshInterval: openList("refreshInterval")
         case .theme: openList("theme")
-        case .nullschoolWind: open(Handoffs.nullschool)
+        case .nullschoolWind:
+            let point = shell.viewedPlace?.location
+            open(RegionalPolicy.nullschoolUrl(lat: point?.lat, lon: point?.long))
+        case .officialWarningsLink:
+            if let url = shell.officialWarningsLink { open(url) }
         case .rateApp: open(Handoffs.appStore)
         case .sendFeedback: sendFeedback()
         case .about: showAbout()

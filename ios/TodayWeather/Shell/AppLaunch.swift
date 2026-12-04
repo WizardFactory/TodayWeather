@@ -431,8 +431,6 @@ struct ShellLocale: Equatable {
     let webLanguage: String
     /// The catalog code (`en`, `ko`, …, `zh-TW`).
     let catalog: String
-    /// `Util.region`.
-    let region: String
     /// The `Accept-Language` header of the WKWebView's requests.
     let acceptLanguage: String
 
@@ -441,7 +439,6 @@ struct ShellLocale: Equatable {
         deviceRegion = AppLanguage.detectRegion(preferredLanguages)
         webLanguage = AppLanguage.webLanguage(preferredLanguages)
         catalog = AppLanguage.catalog(webLanguage)
-        region = AppLanguage.region(AppLanguage.webLanguages(preferredLanguages))
         acceptLanguage = AppLanguage.acceptLanguage(preferredLanguages)
     }
 }

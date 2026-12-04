@@ -265,10 +265,10 @@ struct NationTests {
     /// The rows show for region KR only (`getRegion() === 'KR'`; 전국날씨 also needs the TodayWeather product, which this
     /// app is); other rows go on to the hook before this one.
     @Test func theRowsAreKoreanAndOtherRowsGoOn() async throws {
-        #expect(MenuRow.rows(region: "KR").filter(\.krOnly) == [.specialWeather, .nationalWeather, .nationalAir, .nullschoolWind])
+        #expect(MenuRow.rows(region: "KR").filter(\.krOnly) == [.specialWeather, .nationalWeather, .nationalAir])
         #expect(MenuRow.rows(region: "US").filter(\.krOnly).isEmpty)
         let english = try Fixture(languages: ["en-US"])
-        #expect(english.shell.locale.region != "KR")
+        #expect(english.shell.locale.deviceRegion != "KR")
         let hosted = try HostedView(english.view(), size: CGSize(width: 393, height: 852))
         defer { hosted.close() }
         try await hosted.settle()

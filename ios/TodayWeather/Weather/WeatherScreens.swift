@@ -17,6 +17,7 @@ import UIKit
 final class WeatherScreens {
     let session: WeatherSession
     let shell: ShellModel
+    let regional: RegionalWeatherState
     @ObservationIgnored private let catalog: Catalog
     @ObservationIgnored let texts: ChartTexts
     /// The scope of the weather page shown now (ForecastCtrl, not cached: a new visit each time the tab opens).
@@ -45,6 +46,7 @@ final class WeatherScreens {
         self.session = session
         self.shell = shell
         self.screenSize = screenSize
+        regional = RegionalWeatherState(session: session, shell: shell)
         catalog = Catalog(code: shell.locale.catalog)
         texts = Self.texts(catalog)
         observe()
@@ -67,6 +69,7 @@ final class WeatherScreens {
         switch event {
         case .launch: session.reload(.initial)
         case .resume:
+            regional.synchronize(active: shell.selected != .search, refresh: true)
             if scope?.summaryExpiresAt != nil { applySelected() }
             session.reload(.resume)
         case .notification, .link: break
@@ -87,6 +90,7 @@ final class WeatherScreens {
             _ = session.retry
             _ = session.selected?.photo
             _ = session.selected
+            _ = session.repository.weather
             _ = shell.holder.state?.units
             // The units page's air standard goes to the air visit as it is (`changeAirUnitEvent`).
             _ = shell.holder.state?.units.airUnit
@@ -132,6 +136,8 @@ final class WeatherScreens {
             airScope = nil
             visitTab = nil
         }
+        let started: Bool = if case .start = shell.screen { false } else { true }
+        regional.synchronize(active: started && tab != .search)
         if session.retry && !retryShown { showRetry() }
         // A position confirmation replaced it (`showRetryConfirm` closes the open one; IN-10).
         if !session.retry && retryShown, let id = retryPopupID {
@@ -177,6 +183,12 @@ final class WeatherScreens {
 
     /// A link's tab (#3097): Hourly, Daily, or Air on its pollutant as a new visit (`goAirInfoPage(code)`).
     func openLinkTab(_ tab: ShellTab, pollutant: String?) {
+        if tab == .air && !shell.capabilities.hasAirTab {
+            shell.select(.forecast)
+            update()
+            regional.openAir(pollutant: pollutant, fromLink: true)
+            return
+        }
         if tab == .air {
             airLink = pollutant
             if shell.selected == .air { visitTab = nil }
@@ -345,7 +357,7 @@ final class WeatherScreens {
     /// What the shell shows on a weather or the air tab: the place's title with the location glyph or the spinner, the
     /// bell and share buttons, and the page. Nil on other tabs and before the visit applied (the shell's default).
     func content(_ tab: ShellTab) -> TabContent? {
-        if tab == .air { return airTabContent() }
+        if tab == .air { return shell.capabilities.hasAirTab ? airTabContent() : nil }
         // The scope is read first, so a shell drawn before the visit opened (S01 just closed, IN-10) is drawn again
         // when it does.
         guard let content = pageContent, tab == visitTab, let state = session.state else { return nil }
@@ -454,6 +466,10 @@ final class WeatherScreens {
     func perform(_ action: PageAction) {
         switch action {
         case .airInfo(let code):
+            guard shell.capabilities.hasAirTab else {
+                regional.openAir(pollutant: code)
+                return
+            }
             // `goAirInfoPage(code)`: `/tab/air?code=…`, a new visit of the Air tab on the pollutant.
             airLink = code.isEmpty ? nil : code
             if shell.selected == .air { visitTab = nil }
@@ -537,7 +553,9 @@ private struct WeatherTabHostView: View {
         Group {
             if let content = screens.pageContent(for: tab, size: contentSize, windowResize: localResize) {
                 WeatherPageView(content: content, theme: theme, actions: actions,
-                                trackingNotice: screens.trackingNotice(colors: WeatherColors.of(theme, daily: tab == .dailyforecast)))
+                                trackingNotice: screens.trackingNotice(colors: WeatherColors.of(theme, daily: tab == .dailyforecast)),
+                                regional: RegionalWeatherPresentation(state: screens.regional, catalog: Catalog(code: screens.shell.locale.catalog),
+                                    capabilities: screens.shell.capabilities, openAir: { screens.perform(.airInfo("aqi")) }, openURL: screens.openURL))
                     .task(id: screens.scope?.summaryExpiresAt) { [weak screens] in
                         guard let expiry = screens?.scope?.summaryExpiresAt else { return }
                         do {
@@ -555,6 +573,7 @@ private struct WeatherTabHostView: View {
                         screens.windowChanged(size, for: windowID)
                     })
                     .accessibilityIdentifier("forecast-page-\(tab.rawValue)")
+                    .modifier(RegionalWeatherSheet(screens: screens))
             }
         }
         .onDisappear { screens.windowClosed(windowID) }
@@ -573,7 +592,8 @@ private struct AirTabHostView: View {
         Group {
             if let content = screens.airContent(size: contentSize) {
                 AirPageView(content: content, theme: theme, actions: actions,
-                            trackingNotice: screens.trackingNotice(colors: AirColors.of(theme).page))
+                            trackingNotice: screens.trackingNotice(colors: AirColors.of(theme).page),
+                            regional: screens.regional.forecast, regionalCatalog: Catalog(code: screens.shell.locale.catalog))
                     .background(ContentSizeReader { size in
                         guard size != contentSize else { return }
                         contentSize = size

@@ -115,7 +115,7 @@ struct IPadFitTests {
             self.language = language
             self.size = size.1
             window = size.0
-            launch.migrationFinished(AppState(units: .defaults(region: AppLanguage.region([language]))))
+            launch.migrationFinished(AppState(units: .defaults(region: AppLanguage.detectRegion([language]))))
         }
 
         /// Resizes the window and waits (up to 5 s) until the layout has followed: the pages start their visits again
@@ -208,9 +208,13 @@ struct IPadFitTests {
         try await app.tap("shell-tab-dailyforecast")
         #expect(try await app.wait("forecast-header"), "\(app.window) S04")
         try await check("S04")
-        try await app.tap("shell-tab-air")
-        #expect(try await app.wait("air-header"), "\(app.window) S05")
-        try await check("S05")
+        if app.launch.shell?.capabilities.hasAirTab == true {
+            try await app.tap("shell-tab-air")
+            #expect(try await app.wait("air-header"), "\(app.window) S05")
+            try await check("S05")
+        } else {
+            #expect(app.hosted.element("shell-tab-air") == nil)
+        }
         try await app.tap("shell-tab-search")
         #expect(try await app.wait("places-row-1"), "\(app.window) S02")
         try await check("S02")
@@ -320,7 +324,7 @@ struct IPadFitTests {
             let app = try App(language: language, size: size)
             defer { app.close() }
             try await Self.walk(app) { try app.check($0) }
-            let expected = language == "ko-KR" ? 18 : 15
+            let expected = language == "ko-KR" ? 18 : 14
             #expect(app.checked.count == expected, "\(language) \(size.0): \(app.checked)")
         }
     }

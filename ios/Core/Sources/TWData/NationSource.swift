@@ -36,8 +36,8 @@ public struct NationSource: Sendable {
     /// `getNationWeather(region)`: `_getHttp(url, 20000)`, so up to three attempts 2 s apart; the first to settle
     /// decides, a failure included. The callback reads `data.weather` and `data.air`, so a body that is not a JSON
     /// object fails (a text body leaves the page without values, `null` throws there).
-    public func nation(region: String, units: UnitSettings, acceptLanguage: String) async -> PageLoad<NationResponse> {
-        guard let baseURL, let url = WeatherRequests.requestURL(Self.nationURL(base: baseURL, region: region, units: units)) else {
+    public func nation(region: String?, units: UnitSettings, acceptLanguage: String) async -> PageLoad<NationResponse> {
+        guard let region, let baseURL, let url = WeatherRequests.requestURL(Self.nationURL(base: baseURL, region: region, units: units)) else {
             return .failed
         }
         let http = self.http
