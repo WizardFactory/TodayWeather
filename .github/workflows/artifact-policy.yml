@@ -22,6 +22,12 @@ concurrency:
 permissions:
   contents: read
 jobs:
+  localized-store-captures:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.store_capture_sha != '' }}
+    uses: ./.github/workflows/localized-store-capture-smoke.yml
+    with:
+      candidate: ${{ inputs.store_capture_sha }}
+      full: ${{ inputs.store_capture_mode == 'full' }}
   artifact-policy:
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.store_capture_sha == '' }}
     runs-on: ubuntu-latest
@@ -60,9 +66,3 @@ jobs:
           python3 scripts/verification/check-ci-artifacts.py \
             --event "$EVENT" --base "$BASE" --head "$HEAD" \
             --default-branch "$DEFAULT_BRANCH"
-  localized-store-captures:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.store_capture_sha != '' }}
-    uses: ./.github/workflows/localized-store-capture-smoke.yml
-    with:
-      candidate: ${{ inputs.store_capture_sha }}
-      full: ${{ inputs.store_capture_mode == 'full' }}

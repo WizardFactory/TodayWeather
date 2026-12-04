@@ -96,7 +96,7 @@ jobs:
 
   android:
     needs: candidate
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 75
     env:
       TW_STORE_SYSTEM_IMAGE: system-images;android-36;google_apis;x86_64
@@ -116,7 +116,10 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
           sudo apt-get install -y uuid-runtime
-          sdkmanager "emulator" "$TW_STORE_SYSTEM_IMAGE"
+          sdk=${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK is required}}
+          "$sdk/cmdline-tools/latest/bin/sdkmanager" "emulator" "$TW_STORE_SYSTEM_IMAGE"
+          echo "$sdk/platform-tools" >> "$GITHUB_PATH"
+          echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
       - name: Capture the offline native emulator
         env:
           SHA: ${{ needs.candidate.outputs.sha }}
