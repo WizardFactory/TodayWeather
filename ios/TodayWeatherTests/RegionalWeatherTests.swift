@@ -56,6 +56,71 @@ struct RegionalWeatherTests {
         #expect(opener.opened.map(\.absoluteString) == ["https://earth.nullschool.net/"])
     }
 
+    @Test func localizedRegionalScenes() async throws {
+        for tag in ["ko-KR", "en-US", "ja-JP", "fr-FR", "es-ES", "de-DE", "pt-BR", "fr-CA"] {
+            let at = Date()
+            let f = fixture(places: [Self.madrid], tag: tag) { url in
+                switch url.lastPathComponent {
+                case "warnings": .answer(0.01, Self.warning(at, expires: 60))
+                case "air-forecast": .answer(0.01, Self.air(at))
+                case "pollen-forecast": .answer(0.01, Self.pollen(at))
+                default: .answer(0.01, Self.weather(at, country: "ES", air: true, modeledAir: true,
+                                                   dailyTemperatures: false))
+                }
+            }
+            let catalog = Catalog(locale: f.shell.locale)
+            let type: DynamicTypeSize = ["es-ES", "fr-FR"].contains(tag) ? .xxxLarge : .large
+            let hosted = try HostedView(ShellView(model: f.shell, content: f.screens.content)
+                                            .modifier(RegionalWeatherSheet(screens: f.screens))
+                                            .environment(\.locale, f.shell.locale.resolved.formatLocale),
+                                        size: CGSize(width: 375, height: 667), dynamicType: type)
+            defer { hosted.close() }
+            f.screens.handle(.launch)
+            try await wait(hosted, "regional-warning")
+            let paths = ["warnings", "air-forecast", "pollen-forecast"]
+            #expect(await AirLiveTests.wait(5) { paths.allSatisfy { path in
+                f.server.requests.contains { $0.0.lastPathComponent == path && $0.1["Accept-Language"] == tag }
+            } })
+            #expect(f.server.requests.allSatisfy { $0.1["Accept-Language"] == tag })
+            let tab = try #require(hosted.element("shell-tab-forecast"))
+            let wind = try #require(hosted.element("regional-pill-wind"))
+            #expect(tab.accessibilityFrame.height >= 48)
+            #expect(wind.accessibilityFrame.width >= 44 && wind.accessibilityFrame.height >= 44)
+            #expect(wind.accessibilityLabel == catalog("LOC_REGIONAL_WIND_PILL"))
+            let tabFrame = tab.accessibilityFrame, windFrame = wind.accessibilityFrame
+            try capture(hosted, "localized-hourly-madrid-\(tag)")
+            try hosted.tap("regional-warning")
+            try await wait(hosted, "regional-warning-source")
+            let source = try #require(hosted.element("regional-warning-source"))
+            let sourceFrame = source.accessibilityFrame
+            try capture(hosted, "localized-warning-madrid-\(tag)")
+            try hosted.tap("regional-sheet-close")
+            try await hosted.settle(450)
+            f.screens.openLinkTab(.air, pollutant: "o3")
+            if f.shell.capabilities.hasAirTab {
+                #expect(f.shell.selected == .air)
+                try await hosted.settle()
+                try capture(hosted, "localized-air-madrid-\(tag)")
+            } else {
+                try await wait(hosted, "regional-air-current-heading")
+                #expect(hosted.element("regional-air-current-heading")?.accessibilityLabel == catalog("LOC_REGIONAL_MODELED"))
+                try capture(hosted, "localized-air-madrid-\(tag)")
+                try hosted.tap("regional-sheet-close")
+                try await hosted.settle(450)
+            }
+            f.shell.openMenu()
+            #expect(try await hosted.menuInPlace())
+            let menuID = f.shell.capabilities.hasAirTab ? "shell-menu-specialWeather" : "shell-menu-officialWarningsLink"
+            let menu = try #require(hosted.element(menuID))
+            try capture(hosted, "localized-menu-madrid-\(tag)")
+            let slots = [("hourly", tabFrame), ("wind", windFrame), ("warning-source", sourceFrame),
+                         ("menu-warnings", menu.accessibilityFrame)]
+                .map { name, frame in "\(name)\t\(frame.width)\t\(frame.height)" }
+            let report = (["slot\twidth_pt\theight_pt"] + slots).joined(separator: "\n")
+            Attachment.record(Data(report.utf8), named: "localized-slots-\(tag).tsv")
+        }
+    }
+
     @Test func SC_3_SC_4_warningExpiresAndRevealsAgencyLink() async throws {
         let start = Date()
         let warning = Self.warning(start, expires: 10)
@@ -268,7 +333,8 @@ struct RegionalWeatherTests {
         let shell = ShellFixture.shell(state, languages: [tag])
         let server = WeatherTabTests.Server(behavior)
         let repository = WeatherRepository(baseURL: "https://offline-fixture.test", cacheDirectory: nil, http: server)
-        let session = WeatherSession(repository: repository, holder: shell.holder, acceptLanguage: { "en-US" })
+        let language = shell.locale.acceptLanguage
+        let session = WeatherSession(repository: repository, holder: shell.holder, acceptLanguage: { language })
         return (server, shell, WeatherScreens(session: session, shell: shell, screenSize: CGSize(width: 393, height: 852)))
     }
 

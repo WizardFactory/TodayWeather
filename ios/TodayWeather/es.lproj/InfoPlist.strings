@@ -1,0 +1,2 @@
+"NSLocationWhenInUseUsageDescription" = "TodayWeather usa tu ubicación solo mientras utilizas la app para mostrarte el tiempo actual y el pronóstico de donde estás. Por ejemplo, muestra el pronóstico por hora y la calidad del aire de tu zona.";
+"NSUserTrackingUsageDescription" = "TodayWeather usa el identificador publicitario de tu dispositivo para mostrarte anuncios personalizados y medir su rendimiento. Si no permites el seguimiento, seguirás viendo anuncios sin personalizar.";

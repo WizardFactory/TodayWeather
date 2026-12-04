@@ -551,7 +551,7 @@ public struct ForecastPage: Sendable {
                 }
                 if Js.truthy(d["wsd"]) {
                     rows.append(DayRow(image: icon("wind.png"),
-                                       value: runs(TextRun(Js.display(d["wsd"])), TextRun(units.windSpeed ?? "", .small)),
+                                       value: runs(TextRun(texts.decimal(Js.display(d["wsd"]))), TextRun(units.windSpeed ?? "", .small)),
                                        label: texts["LOC_WIND"]))
                 }
                 if pop {
@@ -570,11 +570,13 @@ public struct ForecastPage: Sendable {
                 if rain {
                     let label = ForecastText.rainSnowFallSymbol(d) == "snow" ? "LOC_DAILY_SNOWFALL" : "LOC_DAILY_PRECIPITATION"
                     rows.append(DayRow(image: icon("precipitation.png"),
-                                       value: runs(TextRun(Js.display(ForecastText.rainSnowFall(d))),
+                                       value: runs(TextRun(texts.decimal(Js.display(ForecastText.rainSnowFall(d)))),
                                                    TextRun(units.precipitation ?? "", .small)),
                                        label: texts[label]))
                 }
-                return DayCell(title: collapse(Js.display(ForecastFormat.mmdd(d["dateObj"])) + " " + dayLabel(d)), rows: rows)
+                let date = texts.shortDate(d["dateObj"]?.stringValue ?? "",
+                                           fallback: Js.display(ForecastFormat.mmdd(d["dateObj"])))
+                return DayCell(title: collapse(date + " " + dayLabel(d)), rows: rows)
             }
         }
 

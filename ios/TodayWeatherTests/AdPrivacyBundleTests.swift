@@ -11,8 +11,8 @@ import TWDomain
 struct AdPrivacyBundleTests {
     struct Provenance: Decodable {
         struct Locale: Decodable {
-            let locale: String; let source: String; let commit: String; let source_sha256: String
-            let output: String; let output_sha256: String; let value: String
+            let locale: String; let source: String; let commit: String?; let source_sha256: String
+            let output: String; let output_sha256: String; let value: String; let location_value: String
         }
         struct Plugin: Decodable {
             let package: String; let version: String; let integrity: String; let plugin_xml_sha256: String
@@ -30,23 +30,28 @@ struct AdPrivacyBundleTests {
 
     let info = Bundle.main.infoDictionary ?? [:]
 
-    /// #2964 AC4: ko, en, ja, zh-Hans and zh-Hant, as the copies from client/resources/ios/tracking/ say.
+    /// #2613 adds localized location and tracking prompts to the seven shipped app languages.
     @Test func builtAppHasTheLocalizedTrackingPurposeStrings() throws {
         let records = try provenance().tracking
-        #expect(records.map(\.locale) == ["ko", "en", "ja", "zh-Hans", "zh-Hant"])
+        #expect(records.map(\.locale) == NativeLocale.catalogs)
         for record in records {
-            #expect(record.source == "client/resources/ios/tracking/\(record.locale).lproj/InfoPlist.strings")
-            #expect(record.commit.count == 40 && record.source_sha256 == record.output_sha256)
+            if ["en", "ja", "ko"].contains(record.locale) {
+                #expect(record.source == "client/resources/ios/tracking/\(record.locale).lproj/InfoPlist.strings")
+                #expect(record.commit?.count == 40)
+            } else {
+                #expect(record.source == "ios/Support/permission-strings.json")
+            }
             let copy = try Data(contentsOf: Self.iosDir.appendingPathComponent(record.output))
             #expect(SHA256.hash(data: copy).map { String(format: "%02x", $0) }.joined() == record.output_sha256, "\(record.output)")
             let url = try #require(Bundle.main.url(forResource: "InfoPlist", withExtension: "strings", subdirectory: nil,
                                                    localization: record.locale), "\(record.locale)")
             let table = try #require(NSDictionary(contentsOf: url) as? [String: String], "\(record.locale)")
-            #expect(table == ["NSUserTrackingUsageDescription": record.value], "\(record.locale)")
+            #expect(table == ["NSUserTrackingUsageDescription": record.value,
+                              "NSLocationWhenInUseUsageDescription": record.location_value], "\(record.locale)")
         }
         let english = try #require(records.first { $0.locale == "en" })
         #expect(info["NSUserTrackingUsageDescription"] as? String == english.value)
-        #expect(Set(Bundle.main.localizations).isSuperset(of: ["ko", "en", "ja", "zh-Hans", "zh-Hant"]))
+        #expect(Set(Bundle.main.localizations).isSuperset(of: NativeLocale.catalogs))
     }
 
     @Test func builtAppHasTheAdMobPluginEntries() throws {

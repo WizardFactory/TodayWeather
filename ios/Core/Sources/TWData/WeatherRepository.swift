@@ -29,6 +29,7 @@ public struct WeatherEntry: Sendable, Equatable {
     public let weather: JSONObject
     public let loadedAt: Date
     public let summaryRequest: String?
+    public let requestLanguage: String?
     public let coordinateAirForecastAvailable: Bool
     public let coordinatePollenForecastAvailable: Bool
     public let timeZoneId: String?
@@ -39,8 +40,9 @@ public struct WeatherEntry: Sendable, Equatable {
     public init(weather: JSONObject, loadedAt: Date, coordinateAirForecastAvailable: Bool = false,
                 coordinatePollenForecastAvailable: Bool = false, timeZoneId: String? = nil,
                 summaryRequest: String? = nil, viewedCountry: String? = nil, viewedLocation: Location? = nil,
-                isLive: Bool = false) {
+                isLive: Bool = false, requestLanguage: String? = nil) {
         self.summaryRequest = summaryRequest
+        self.requestLanguage = requestLanguage
         self.weather = weather
         self.loadedAt = loadedAt
         self.coordinateAirForecastAvailable = coordinateAirForecastAvailable
@@ -236,12 +238,13 @@ public final class WeatherRepository {
             let country = city["country"]?.stringValue ?? (city["source"]?.stringValue == "KMA" ? "KR" : place.country)
             let marked = country == "KR" && city["currentWeather"]?.objectValue?.contains("summaryForDate") == true
             // The current-position slot survives a move. Omitted fields of the next city must not inherit its air or forecast.
-            let previous = place.currentPosition ? regionalEntry(updated)?.weather : cached(place)?.weather
+            let cachedEntry = place.currentPosition ? regionalEntry(updated) : cached(place)
+            let previous = cachedEntry?.requestLanguage.map { $0 == acceptLanguage } == false ? nil : cachedEntry?.weather
             let entry = WeatherEntry(weather: Self.merge(previous, city), loadedAt: clock.now,
                                      coordinateAirForecastAvailable: airForecastAvailable,
                                      coordinatePollenForecastAvailable: pollenForecastAvailable, timeZoneId: timeZoneId,
                                      summaryRequest: marked ? Self.summaryRequest(updated, units, acceptLanguage) : nil,
-                                     viewedCountry: country, viewedLocation: updated.location, isLive: true)
+                                     viewedCountry: country, viewedLocation: updated.location, isLive: true, requestLanguage: acceptLanguage)
             let newKey = Self.key(updated)
             loadTimes[key] = entry.loadedAt
             // A place that gets its coordinates from the response is found under its new key from now on.
@@ -437,7 +440,7 @@ public final class WeatherRepository {
         return WeatherEntry(weather: weather, loadedAt: Date(timeIntervalSince1970: at / 1000),
                             timeZoneId: o["timeZoneId"]?.stringValue, summaryRequest: o["summaryRequest"]?.stringValue,
                             viewedCountry: o["viewedCountry"]?.stringValue,
-                            viewedLocation: Self.location(o["viewedLocation"] ?? .null))
+                            viewedLocation: Self.location(o["viewedLocation"] ?? .null), requestLanguage: o["requestLanguage"]?.stringValue)
     }
 
     /// The whole file is replaced at once (written to a temporary file, then renamed): a reader sees the old entry or
@@ -453,6 +456,7 @@ public final class WeatherRepository {
                 .object(JSONObject([("lat", .number($0.lat)), ("long", .number($0.long))]))
             } ?? .null),
             ("summaryRequest", entry.summaryRequest.map(JSONValue.string) ?? .null),
+            ("requestLanguage", entry.requestLanguage.map(JSONValue.string) ?? .null),
         ]))
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? Data(record.jsonText.utf8).write(to: file, options: .atomic)

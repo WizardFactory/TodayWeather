@@ -21,7 +21,7 @@ import UIKit
 final class PlacesScreens {
     @ObservationIgnored let shell: ShellModel
     @ObservationIgnored let session: WeatherSession
-    @ObservationIgnored let catalog: Catalog
+    var catalog: Catalog { Catalog(locale: shell.locale) }
     @ObservationIgnored private let makePage: () -> PlacesPage
     @ObservationIgnored private let search: (any PlaceSearch)?
     @ObservationIgnored private let towns: BundledTownLoader
@@ -64,7 +64,6 @@ final class PlacesScreens {
         self.search = search
         self.towns = towns
         self.openURL = openURL
-        catalog = Catalog(code: shell.locale.catalog)
         page = makePage()
         query = PlaceQuery(search: search, towns: towns, scansTowns: true, keepsLastTowns: false)
         shownFinds = page.finds

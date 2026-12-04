@@ -18,8 +18,8 @@ final class WeatherScreens {
     let session: WeatherSession
     let shell: ShellModel
     let regional: RegionalWeatherState
-    @ObservationIgnored private let catalog: Catalog
-    @ObservationIgnored let texts: ChartTexts
+    @ObservationIgnored private var catalog: Catalog
+    @ObservationIgnored private(set) var texts: ChartTexts
     /// The scope of the weather page shown now (ForecastCtrl, not cached: a new visit each time the tab opens).
     private(set) var scope: ForecastScope?
     /// The tab whose visit `scope` or `airScope` is.
@@ -50,18 +50,24 @@ final class WeatherScreens {
         shell.resolvedCountry = { [weak session] place in
             session?.repository.regionalEntry(place)?.viewedCountry ?? place.country
         }
-        catalog = Catalog(code: shell.locale.catalog)
-        texts = Self.texts(catalog)
+        catalog = Catalog(locale: shell.locale)
+        texts = Self.texts(catalog, localization: shell.locale.resolved)
         observe()
     }
 
     /// The strings of ForecastPage and the charts from the shell's catalog, with English and then the key as fallbacks.
-    static func texts(_ catalog: Catalog) -> ChartTexts {
+    static func texts(_ catalog: Catalog, localization: NativeLocale? = nil) -> ChartTexts {
         var strings: [String: String] = [:]
         for key in Set(ForecastPage.keys + AirPage.keys + ChartTexts.keys + ["LOC_ERROR", "LOC_FAIL_TO_GET_WEATHER_INFO", "LOC_OK"]) {
             strings[key] = catalog(key)
         }
-        return ChartTexts(strings)
+        return ChartTexts(strings, localization: localization)
+    }
+
+    func localizationChanged() {
+        catalog = Catalog(locale: shell.locale)
+        texts = Self.texts(catalog, localization: shell.locale.resolved)
+        reopen()
     }
 
     /// An entry event after the migration: the launch is TabCtrl's `init` (`reloadEvent 'init'`), a return from the
@@ -302,7 +308,7 @@ final class WeatherScreens {
     /// Whether the selected place of the shown state is the unsaved one (`UnsavedPlaces.isSelected`).
     @ObservationIgnored var isUnsaved: (AppState) -> Bool = { _ in false }
     /// The header's texts that the Cordova catalogs lack (#3180).
-    @ObservationIgnored lazy var linkTexts = LinkTexts.of(shell.locale.catalog)
+    var linkTexts: LinkTexts { LinkTexts.of(shell.locale.catalog) }
 
     /// The room the weather pages' title leaves on each side: the widest right side, the star's 44 pt area, share (34 pt)
     /// with its 4 pt margin and the bar's 5 pt padding, plus 1 pt (#3180, CODEX-3195-6).
@@ -557,7 +563,7 @@ private struct WeatherTabHostView: View {
             if let content = screens.pageContent(for: tab, size: contentSize, windowResize: localResize) {
                 WeatherPageView(content: content, theme: theme, actions: actions,
                                 trackingNotice: screens.trackingNotice(colors: WeatherColors.of(theme, daily: tab == .dailyforecast)),
-                                regional: RegionalWeatherPresentation(state: screens.regional, catalog: Catalog(code: screens.shell.locale.catalog),
+                                regional: RegionalWeatherPresentation(state: screens.regional, catalog: Catalog(locale: screens.shell.locale),
                                     openAir: { screens.perform(.airInfo("aqi")) }, openURL: screens.openURL))
                     .task(id: screens.scope?.summaryExpiresAt) { [weak screens] in
                         guard let expiry = screens?.scope?.summaryExpiresAt else { return }
@@ -595,7 +601,7 @@ private struct AirTabHostView: View {
             if let content = screens.airContent(size: contentSize) {
                 AirPageView(content: content, theme: theme, actions: actions,
                             trackingNotice: screens.trackingNotice(colors: AirColors.of(theme).page),
-                            regional: screens.regional.forecast, regionalCatalog: Catalog(code: screens.shell.locale.catalog))
+                            regional: screens.regional.forecast, regionalCatalog: Catalog(locale: screens.shell.locale))
                     .background(ContentSizeReader { size in
                         guard size != contentSize else { return }
                         contentSize = size

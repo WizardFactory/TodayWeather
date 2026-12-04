@@ -43,7 +43,7 @@ final class NationScreens {
 
     @ObservationIgnored let shell: ShellModel
     @ObservationIgnored let source: NationSource
-    @ObservationIgnored let catalog: Catalog
+    var catalog: Catalog { Catalog(locale: shell.locale) }
     /// The rows this does not handle: the shell's hook as it was before.
     @ObservationIgnored private let otherRows: (MenuRow) -> Void
     /// Counts the openings: an answer counts only for the opening that sent it.
@@ -56,7 +56,6 @@ final class NationScreens {
     init(shell: ShellModel, source: NationSource) {
         self.shell = shell
         self.source = source
-        catalog = Catalog(code: shell.locale.catalog)
         otherRows = shell.onMenuRow
         shell.onMenuRow = { [weak self] row in self?.menuRow(row) }
     }
@@ -108,13 +107,17 @@ final class NationScreens {
             request = Task { [weak self] in
                 let load = await source.special(acceptLanguage: locale.acceptLanguage)
                 guard let self, self.visit == visit else { return }
-                // `toLocaleDateString()` and `toLocaleTimeString()` in the WebView's language and the device's zone.
                 if case .loaded(let list) = load {
-                    cards = WarningCards.cards(Warnings.parse(list, languageTag: locale.webLanguage,
-                                                              timeZoneId: TimeZone.current.identifier))
+                    cards = WarningCards.cards(Warnings.parse(list, languageTag: locale.acceptLanguage,
+                                                              timeZoneId: "Asia/Seoul", localization: locale.resolved))
                 }
             }
         }
+    }
+
+    func localizationChanged() {
+        guard let page else { return }
+        if shell.locale.deviceRegion == "KR" { open(page) } else { closePage() }
     }
 
     /// The page's back button (`onClose`, `$ionicHistory.goBack()`): the tabs as they were, and the page's request is

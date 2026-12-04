@@ -57,5 +57,26 @@
   "RegionalForecastTests/wbgtUsesTheNext24HourPeakAndWebRiskBoundaries()": [],
   "RegionalForecastTests/coordinateForecastUsesCanonicalConcentrationUnits()": [],
   "RegionalForecastTests/airWithoutAStationPreservesModelValuesAndProvenance()": [],
-  "RegionalForecastTests/airForecastBoundaryMovesWithRowsThenUsesPayloadExpiry()": []
+  "RegionalForecastTests/airForecastBoundaryMovesWithRowsThenUsesPayloadExpiry()": [],
+  "HostedShellTests/NativeLocalizationTests/widgetUsesShippingResourcesAndFrenchDecimalTemperatures()": [],
+  "HostedShellTests/NativeLocalizationTests/unitPickerMakesAutomaticValueExplicitBeforeRegionChange()": [],
+  "HostedShellTests/NativeLocalizationTests/openNationalWarningsRefetchWithNewLanguage()": [],
+  "HostedShellTests/NativeLocalizationTests/unsupportedLanguageRetainsSwissHeaderForNativeRequests()": [],
+  "HostedShellTests/NativeLocalizationTests/startupLocationAndSearchFitTheSmallViewport()": [],
+  "HostedShellTests/RegionalWeatherTests/localizedRegionalScenes()": [],
+  "AdPrivacyBundleTests/builtAppHasTheLocalizedTrackingPurposeStrings()": [],
+  "PushServiceTests/languageChangeRepostsWhileRunningAndAfterReopen()": [],
+  "NativeLocaleTests/explicitRegionWinsAndCityTimeZoneIsIndependent()": [],
+  "NativeLocaleTests/resolution(_:_:_:_:_:)": [
+    "\"fr-CA\", \"fr\", \"CA\", \"fr-CA\", \"0,5\"",
+    "\"es-MX\", \"es\", \"MX\", \"es-MX\", \"0.5\"",
+    "\"es-ES\", \"es\", \"ES\", \"es-ES\", \"0,5\"",
+    "\"en-US\", \"en\", \"US\", \"en-US\", \"0.5\"",
+    "\"en-GB\", \"en\", \"GB\", \"en-GB\", \"0.5\"",
+    "\"pt-BR\", \"pt\", \"BR\", \"pt-BR\", \"0,5\"",
+    "\"it-CH\", \"en\", \"CH\", \"en-CH\", \"0.5\"",
+    "\"zh-TW\", \"en\", \"\", \"en\", \"0.5\""
+  ],
+  "LocalizationUnitTests/approvedCountryDefaults()": [],
+  "LocalizationUnitTests/automaticDefaultsAndExplicitSelectionsSurviveStorage()": []
 }

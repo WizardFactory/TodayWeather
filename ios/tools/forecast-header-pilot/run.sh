@@ -11,6 +11,11 @@ xcodebuild -project TodayWeather.xcodeproj -scheme TodayWeather -destination "$d
   -derivedDataPath "$output/DerivedData" -resultBundlePath "$output/selected.xcresult" \
   CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO \
   -only-testing:TodayWeatherTests/HostedShellTests/RegionalWeatherTests \
+  -only-testing:TodayWeatherTests/HostedShellTests/NativeLocalizationTests \
+  '-only-testing:TodayWeatherTests/AdPrivacyBundleTests/builtAppHasTheLocalizedTrackingPurposeStrings()' \
+  '-only-testing:TodayWeatherTests/PushServiceTests/languageChangeRepostsWhileRunningAndAfterReopen()' \
+  -only-testing:TWDomainTests/NativeLocaleTests \
+  -only-testing:TWStorageTests/LocalizationUnitTests \
   -only-testing:TWDataTests/RegionalForecastTests \
   -only-testing:TodayWeatherTests/ShellLocaleTests \
   -only-testing:TodayWeatherTests/WeatherScreenshotTests \

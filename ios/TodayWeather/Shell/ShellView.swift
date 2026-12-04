@@ -121,6 +121,10 @@ struct RootView: View {
                 SplashView()
             }
         }
+        .environment(\.locale, launch.locale.resolved.formatLocale)
+        .onReceive(NotificationCenter.default.publisher(for: NSLocale.currentLocaleDidChangeNotification)) { _ in
+            launch.refreshSystemLocale()
+        }
         .onChange(of: phase, initial: true) { _, phase in
             if phase == .active { Monetization.shared.refreshEligibility() }
         }

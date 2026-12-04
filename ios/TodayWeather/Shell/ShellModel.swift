@@ -42,7 +42,7 @@ final class ShellModel {
     static let noticeDuration = Duration.seconds(2)
 
     let holder: AppStateHolder
-    let locale: ShellLocale
+    private(set) var locale: ShellLocale
     let version: String
 
     /// Whether analytics is on, which the menu shows (`Monetization.getCollectionChoice()`): the stored choice, else the
@@ -74,6 +74,11 @@ final class ShellModel {
         let initialTab = ShellCapabilities(region: locale.deviceRegion).resolveStartupTab(state?.settings.startupPage)
         selected = initialTab
         screen = StartGate.shows(state?.cordovaExtras["startVersion"]) ? .start : .tab(initialTab)
+    }
+
+    func updateLocale(_ updated: ShellLocale) {
+        locale = updated
+        if selected == .air && !capabilities.hasAirTab { select(.forecast) }
     }
 
     /// The identity of the shown page: a new selection or another selected place starts the page afresh (since #3059;

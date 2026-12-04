@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 import TWData
+import TWDomain
 import TWModel
 import TWStorage
 import UIKit
@@ -107,6 +108,35 @@ struct PushServiceTests {
         #expect(transport.requests.first?.body["newToken"] == "token-c")
         #expect(try store.load()?.push.fcmToken == "token-c")
         #expect(try queue.pending().isEmpty)
+    }
+
+    @Test func languageChangeRepostsWhileRunningAndAfterReopen() async throws {
+        final class Language: @unchecked Sendable {
+            private let lock = NSLock()
+            private var value = "en-CH"
+            var current: String { lock.withLock { value } }
+            func changeToFrench() { lock.withLock { value = "fr-CA" } }
+        }
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("tw-push-locale-\(UUID().uuidString)")
+        let store = AppStateStore(url: dir.appendingPathComponent("app_state.json"))
+        let queue = PushTokenQueue(url: dir.appendingPathComponent("push_tokens.json"))
+        let language = Language()
+        let transport = RecordingPushTransport()
+        try store.save(Self.state(token: "token-a"))
+        func service() throws -> PushService {
+            try PushService(serverURL: "https://offline-fixture.test", deviceId: "DEVICE",
+                            tokenProvider: FixedTokenProvider(token: "token-a"), state: holder(store),
+                            queue: queue, transport: transport, acceptLanguage: { language.current })
+        }
+        let running = try service()
+        let initial = try #require(await running.open()?.value)
+        #expect(initial.requests.last?.headers["Accept-Language"] == "en-CH")
+        language.changeToFrench()
+        running.updateUnits(Self.state(token: "token-a"))
+        try #require(await AirLiveTests.wait(4) { transport.requests.last?.headers["Accept-Language"] == "fr-CA" })
+        let reopened = try service()
+        let second = try #require(await reopened.open()?.value)
+        #expect(second.requests.last?.headers["Accept-Language"] == "fr-CA")
     }
 
     static func state(token: String) -> AppState {

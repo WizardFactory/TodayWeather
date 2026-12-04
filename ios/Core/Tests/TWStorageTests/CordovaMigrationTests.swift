@@ -121,8 +121,8 @@ struct CordovaMigrationTests {
 
     @Test func unitDefaultsFollowTheRegion() {
         #expect(Fixtures.migrate(CordovaSources(), region: "KR").units.airUnit == "airkorea")
-        #expect(Fixtures.migrate(CordovaSources(), region: "JP").units.pressureUnit == "mmHg")
-        #expect(Fixtures.migrate(CordovaSources(), region: "GB").units == UnitSettings.defaults(region: nil))
+        #expect(Fixtures.migrate(CordovaSources(), region: "JP").units.pressureUnit == "hPa")
+        #expect(Fixtures.migrate(CordovaSources(), region: "GB").units.windSpeedUnit == "mph")
         #expect(CordovaRegion.from(preferredLanguages: ["ko-KR", "en-US"]) == "KR")
         #expect(CordovaRegion.from(preferredLanguages: ["en", "zh-Hans-CN"]) == "CN")
         #expect(CordovaRegion.from(preferredLanguages: ["en"]) == "KR")

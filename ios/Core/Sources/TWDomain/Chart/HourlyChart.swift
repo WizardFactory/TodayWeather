@@ -5,7 +5,31 @@ import TWModel
 public struct ChartTexts: Sendable {
     private let strings: [String: String]
 
-    public init(_ strings: [String: String]) { self.strings = strings }
+    public let localization: NativeLocale?
+
+    public init(_ strings: [String: String], localization: NativeLocale? = nil) {
+        self.strings = strings
+        self.localization = localization
+    }
+
+    func hour(_ row: JSONValue) -> String {
+        if let localization, let hour = Int(Js.display(row["time"])),
+           let date = NativeLocale.wallClock(date: row["date"]?.stringValue ?? "20000101", hour: hour) {
+            return localization.timestamp(date, zone: .gmt, style: .hour)
+        }
+        return (row["time"].map { Js.string($0) } ?? "") + self["LOC_HOUR"]
+    }
+
+    func shortDate(_ raw: String, fallback: String) -> String {
+        guard let localization, let date = NativeLocale.wallClock(date: raw) else { return fallback }
+        return localization.timestamp(date, zone: .gmt, style: .shortDate)
+    }
+
+    func decimal(_ raw: String) -> String {
+        guard let localization, let value = Double(raw), value.isFinite else { return raw }
+        let digits = raw.split(separator: ".", maxSplits: 1).dropFirst().first?.count ?? 0
+        return localization.number(value, maximumFractionDigits: min(8, digits))
+    }
 
     public subscript(key: String) -> String { strings[key] ?? key }
 
@@ -58,8 +82,8 @@ public struct HourlyChart: Sendable {
             width: width,
             dayLabels: dayLabels(timeTable, c, texts),
             // Angular's `value.time + strHour` drops an undefined operand.
-            hourLabels: timeTable.map { t in (t["time"].map { Js.string($0) } ?? "") + texts["LOC_HOUR"] },
-            chart: chart(timeChart, current, metrics, width, metrics.hourlyChartHeight(dic), precipUnit),
+            hourLabels: timeTable.map(texts.hour),
+            chart: chart(timeChart, current, metrics, width, metrics.hourlyChartHeight(dic), precipUnit, texts),
             detail: detail(timeChart, metrics, width, metrics.detailChartHeight, windUnit),
             legendToday: texts["LOC_THIS_DAY_TEMP"],
             legendYesterday: texts["LOC_PREVIOUS_DAY_TEMP"],
@@ -82,7 +106,8 @@ public struct HourlyChart: Sendable {
             let d = Js.string(date)
             let column = Js.greater(value["time"], 0) ? index - 1 : index
             let left = c / 2 + Double(column) * c
-            labels.append(DayLabel(text: texts[key] + " " + substr(d, 4, 2) + "." + substr(d, 6, 2), left: left))
+            let shortDate = texts.shortDate(d, fallback: substr(d, 4, 2) + "." + substr(d, 6, 2))
+            labels.append(DayLabel(text: texts[key] + " " + shortDate, left: left))
         }
         return labels
     }
@@ -94,7 +119,7 @@ public struct HourlyChart: Sendable {
 
     /// `ngShortChart`.
     private static func chart(_ timeChart: [JSONValue], _ current: JSONObject, _ metrics: ChartMetrics, _ width: Double,
-                              _ height: Double, _ precipUnit: String) -> Svg {
+                              _ height: Double, _ precipUnit: String, _ texts: ChartTexts) -> Svg {
         let series = timeChart.map { $0.objectValue ?? JSONObject() }
         let today = series[1]
         var dic = Js.number(today["displayItemCount"])
@@ -137,7 +162,7 @@ public struct HourlyChart: Sendable {
                                 width: s, height: s)),
                 .text(SvgText(cls: "chart-text", x: x, y: dic >= 1 ? s + 12 : nil, dy: nil, text: text(v["pop"]),
                               tspan: Tspan(text: "%", cls: "chart-unit-text"))),
-                .text(SvgText(cls: "chart-sub-text", x: x, y: subY - 3, dy: nil, text: precipText(precip),
+                .text(SvgText(cls: "chart-sub-text", x: x, y: subY - 3, dy: nil, text: texts.decimal(precipText(precip)),
                               tspan: Tspan(text: precip != nil ? precipUnit : "", cls: "chart-unit-text"))),
             ])))
         }

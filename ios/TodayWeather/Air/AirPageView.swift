@@ -143,7 +143,7 @@ struct AirBlockView: View {
             AirHeader(page: page, metrics: content.metrics, theme: theme, colors: colors, actions: actions)
                 .modifier(CordovaChromeTextSize())
         case .gauge:
-            AirGaugeView(gauge: page.gauge, colors: colors, s: s)
+            AirGaugeView(gauge: page.gauge, colors: colors, s: s, wrappingLegend: regionalCatalog != nil)
                 .padding(.horizontal, 4)
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("air-gauge")
@@ -455,8 +455,26 @@ struct AirGaugeView: View {
     let gauge: AirGauge
     let colors: AirColors
     let s: TextScale
+    var wrappingLegend = false
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            scale
+            if wrappingLegend {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 125), alignment: .leading)], alignment: .leading) {
+                    ForEach(Array(gauge.bands.enumerated()), id: \.offset) { _, band in
+                        HStack(alignment: .firstTextBaseline, spacing: 4) {
+                            Circle().fill((WeatherColors.grade(band.color) ?? colors.page.text).color)
+                                .frame(width: 8, height: 8).accessibilityHidden(true)
+                            Text(band.label).font(.caption).fixedSize(horizontal: false, vertical: true)
+                        }.accessibilityElement(children: .combine)
+                    }
+                }
+            }
+        }
+    }
+
+    private var scale: some View {
         GeometryReader { g in
             let layout = Self.layout(gauge, s: s, width: g.size.width)
             let color = AirColors.css(gauge.color) ?? CssColor(0xFFFFFF)
@@ -468,8 +486,10 @@ struct AirGaugeView: View {
                         let inner = g.size.width / CGFloat(max(gauge.bands.count, 1)) - 2
                         VStack(alignment: .leading, spacing: 0) {
                             (WeatherColors.grade(band.color) ?? colors.page.text).color.frame(height: 2)
-                            CssLine(runs: [CssRun(text: Self.fit(band.label, size: s(15), width: inner), size: s(15))],
-                                    color: colors.page.text)
+                            if !wrappingLegend {
+                                CssLine(runs: [CssRun(text: Self.fit(band.label, size: s(15), width: inner), size: s(15))],
+                                        color: colors.page.text)
+                            }
                             CssLine(runs: [CssRun(text: Self.fit(band.bound, size: s(15), width: inner), size: s(15))],
                                     color: colors.page.text)
                         }
@@ -481,7 +501,7 @@ struct AirGaugeView: View {
                 .offset(y: layout.row)
             }
         }
-        .frame(height: Self.layout(gauge, s: s, width: 0).height)
+        .frame(height: Self.layout(gauge, s: s, width: 0).height - (wrappingLegend ? s(15) : 0))
     }
 
     /// `#aqistd-label`: the bordered value (10 pt each side) and, under it, the `.line` whose 1 pt right border ends half
