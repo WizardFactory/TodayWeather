@@ -115,11 +115,11 @@ class WeatherRepository(
     private val running = MutableStateFlow<Set<String>>(emptySet())
     private data class RequestSettings(val units: UnitSettings, val language: String)
     private data class RequestAttempt(val id: Long, val settings: RequestSettings)
-    private data class LoadStamp(val time: Long, val settings: RequestSettings)
+    private data class LoadStamp(val time: Long, val settings: RequestSettings, val locations: Set<String>)
 
     private val loadStamps = HashMap<String, LoadStamp>()
     private val latestRequest = HashMap<String, RequestAttempt>()
-    private val locationStartGeneration = HashMap<String, Long>()
+    private val latestLocationRequest = HashMap<String, RequestAttempt>()
     // Widget duplicate suppression covers each request until its parse and cache work have also ended.
     private val activeRequestLocations = HashMap<Long, Set<String>>()
     private var requests = 0L
@@ -141,16 +141,22 @@ class WeatherRepository(
     private fun canLoad(place: Place, settings: RequestSettings, foreground: Boolean): Boolean {
         if (place.disable) return false
         val key = key(place)
+        val location = locationKey(place)
         val loaded = synchronized(this) {
             val attempt = latestRequest[key]
             if (foreground && attempt != null && attempt.settings != settings) {
                 latestRequest.remove(key)
                 running.update { it - key }
             }
+            val locationAttempt = latestLocationRequest[location]
+            if (foreground && locationAttempt != null && locationAttempt.settings != settings) {
+                // A foreground cache choice also supersedes older work under an equivalent place key.
+                latestLocationRequest[location] = RequestAttempt(++requests, settings)
+            }
             loadStamps[key]
         } ?: return true
         val now = clock()
-        if (loaded.settings != settings || now - loaded.time > GATE_MS) return true
+        if (loaded.settings != settings || location !in loaded.locations || now - loaded.time > GATE_MS) return true
         if (entries.value[key]?.summaryRequest == null) return false
         val kst = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Asia/Seoul"), java.util.Locale.US)
         kst.timeInMillis = loaded.time
@@ -214,7 +220,7 @@ class WeatherRepository(
         val generationBefore = if (reserveWidgetAttempt != null) {
             val snapshot = synchronized(this) {
                 if (hasActiveRequest(key, location)) return LoadResult.Skipped
-                latestRequest[key] to locationStartGeneration[location]
+                latestRequest[key] to latestLocationRequest[location]
             }
             if (!reserveWidgetAttempt()) return LoadResult.Skipped
             snapshot
@@ -223,16 +229,17 @@ class WeatherRepository(
         }
         val request = synchronized(this) {
             if (reserveWidgetAttempt != null) {
-                val (keyGenBefore, locGenBefore) = generationBefore!!
+                val (placeBefore, locationBefore) = generationBefore!!
                 if (hasActiveRequest(key, location) ||
-                    latestRequest[key] != keyGenBefore || locationStartGeneration[location] != locGenBefore
+                    latestRequest[key] != placeBefore || latestLocationRequest[location] != locationBefore
                 ) {
                     return LoadResult.Skipped
                 }
             }
             (++requests).also {
-                latestRequest[key] = RequestAttempt(it, settings)
-                locationStartGeneration[location] = it
+                val attempt = RequestAttempt(it, settings)
+                latestRequest[key] = attempt
+                latestLocationRequest[location] = attempt
                 activeRequestLocations[it] = setOf(key, location)
                 running.update { it + key }
             }
@@ -256,16 +263,16 @@ class WeatherRepository(
                 .onFailure { if (it is CancellationException) throw it }
             fetched(if (parsed.isFailure) "network_error" else "success", started)
             // An answer to a request a later one replaced counts for nothing, a failure included.
-            if (!latest(key, request)) return LoadResult.Superseded
+            if (!latest(key, location, request)) return LoadResult.Superseded
             val converted = parsed.mapCatching { withContext(compute) { WeatherConverter.convert(it) } }
                 .onFailure { if (it is CancellationException) throw it }
-            if (!latest(key, request)) return LoadResult.Superseded
+            if (!latest(key, location, request)) return LoadResult.Superseded
             val city = converted.getOrNull() ?: return LoadResult.Failed(converted.exceptionOrNull() ?: body.exceptionOrNull(), network = body.isFailure,
                 unconvertible = parsed.isSuccess)
             // One answer at a time is stored, and only while it is the latest of its place, so a slower write of an
             // older answer cannot follow a newer one in memory or in the cache.
             commits.withLock {
-                if (!latest(key, request)) return@withLock LoadResult.Superseded
+                if (!latest(key, location, request)) return@withLock LoadResult.Superseded
                 val previous = cached(place)
                 val response = parsed.getOrNull() as? JsonObject
                 val responseUnits = response?.get("units") as? JsonObject
@@ -295,19 +302,22 @@ class WeatherRepository(
                 )
                 val newKey = key(updated)
                 val resolvedLocation = locationKey(updated)
+                val locations = setOf(location, resolvedLocation)
+                // A current-position entry and a pinned widget share the exact coordinate cache.
+                val cacheKeys = locations + key + newKey
                 synchronized(this) {
-                    // Check and publish together, including when a cache hit retires this request during conversion.
-                    if (latestRequest[key]?.id != request) return@withLock LoadResult.Superseded
-                    activeRequestLocations[request] = setOf(key, location, newKey, resolvedLocation)
-                    locationStartGeneration[resolvedLocation] = maxOf(locationStartGeneration[resolvedLocation] ?: request, request)
-                    val stamp = LoadStamp(entry.loadedAt, settings)
-                    loadStamps[key] = stamp
-                    // A place that gets its coordinates from the response is found under its new key from now on.
-                    if (newKey != key) loadStamps[newKey] = stamp
-                    entries.update { it + (key to entry) + (newKey to entry) }
+                    // Recheck the place and both coordinate identities immediately before publishing.
+                    val resolvedRequest = latestLocationRequest[resolvedLocation]
+                    if (!ownsRequest(key, location, request) || (resolvedRequest != null && resolvedRequest.id > request)) {
+                        return@withLock LoadResult.Superseded
+                    }
+                    activeRequestLocations[request] = cacheKeys
+                    latestLocationRequest[resolvedLocation] = latestLocationRequest.getValue(location)
+                    val stamp = LoadStamp(entry.loadedAt, settings, locations)
+                    cacheKeys.forEach { loadStamps[it] = stamp }
+                    entries.update { it + cacheKeys.associateWith { entry } }
                 }
-                writeCache(key, entry)
-                if (newKey != key) writeCache(newKey, entry)
+                cacheKeys.forEach { writeCache(it, entry) }
                 LoadResult.Loaded(key, entry, updated)
             }
         } finally {
@@ -411,7 +421,12 @@ class WeatherRepository(
     private fun SimpleDateFormat.forecastTime(time: String?) =
         time?.let { runCatching { parse(it)?.time }.getOrNull() }
 
-    private fun latest(key: String, request: Long) = synchronized(this) { latestRequest[key]?.id == request }
+    private fun latest(key: String, location: String, request: Long) =
+        synchronized(this) { ownsRequest(key, location, request) }
+
+    /** The caller holds this repository's monitor. Both the place and its location must still belong to this request. */
+    private fun ownsRequest(key: String, location: String, request: Long): Boolean =
+        latestRequest[key]?.id == request && latestLocationRequest[location]?.id == request
 
     /** The caller holds this repository's monitor. The current position and its pinned widget may use different keys. */
     private fun hasActiveRequest(key: String, location: String): Boolean =

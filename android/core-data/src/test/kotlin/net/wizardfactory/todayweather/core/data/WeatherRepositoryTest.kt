@@ -2,6 +2,7 @@ package net.wizardfactory.todayweather.core.data
 
 import java.io.File
 import java.nio.file.Files
+import java.security.MessageDigest
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -245,11 +246,144 @@ class WeatherRepositoryTest {
         assertEquals(1, calls)
     }
 
-    private fun seoulWithSummary(summary: JsonPrimitive): String {
+    private fun seoulWithSummary(summary: JsonPrimitive, responseUnits: UnitSettings? = null): String {
         val body = Json.parseToJsonElement(seoulBody).jsonObject
         val current = body.getValue("current").jsonObject + mapOf(
             "summary" to summary, "summaryForDate" to JsonPrimitive("2026-11-08"))
-        return JsonObject(body + ("current" to JsonObject(current))).toString()
+        val fields = body + ("current" to JsonObject(current))
+        val units = responseUnits?.let { values ->
+            JsonObject(UnitSettings.KEYS.associateWith { JsonPrimitive(values.value(it)) })
+        }
+        return JsonObject(if (units == null) fields else fields + ("units" to units)).toString()
+    }
+
+    @Test
+    fun newerCurrentPositionAtTheSameCoordinatesWinsOverAnOlderPinnedWidgetInMemoryAndOnDisk() = runTest {
+        val cache = Files.createTempDirectory("weather-widget-equivalent-keys").toFile()
+        val previous = CompletableDeferred<String>()
+        val pinned = seoul.copy(location = Location(37.56, 126.98))
+        val current = pinned.copy(currentPosition = true)
+        val french = listOf("fr-CA")
+        val canadian = UnitSettings.defaults("CA")
+        val summary = JsonPrimitive("Nuageux à Séoul")
+        val requests = mutableListOf<String>()
+        try {
+            val repo = repository({ _, headers ->
+                val locale = headers.getValue("Accept-Language")
+                requests += locale
+                if (locale == "en-US") previous.await() else seoulWithSummary(summary, canadian)
+            }, cache)
+            val widget = async { repo.loadFromWidget(pinned, UnitSettings.defaults("US"), listOf("en-US")) { true } }
+            runCurrent()
+            assertEquals(listOf("en-US"), requests)
+            assertIs<LoadResult.Loaded>(repo.load(current, canadian, french, force = false))
+            assertEquals("C", repo.cached(current)?.temperatureUnit)
+
+            now++
+            previous.complete(File(corpus, "inputs/kma-seoul-f.json").readText())
+            val earlier = widget.await()
+            val restarted = repository({ _, _ -> error("offline") }, cache)
+            val memory = repo.cachedForWidget(current)
+            val disk = restarted.cachedForWidget(current)
+            assertEquals(listOf("C", "C"), listOf(memory?.temperatureUnit, disk?.temperatureUnit))
+            assertIs<LoadResult.Superseded>(earlier)
+            val expected = WeatherRepository.summaryRequest(current, canadian, french)
+            for (entry in listOf(memory, disk, repo.cached(current), repo.cached(pinned), restarted.cached(current), restarted.cached(pinned))) {
+                assertEquals(expected, entry?.summaryRequest)
+                assertEquals(summary, currentOf(entry)["summary"])
+                assertEquals(summary, cityRecord(pinned, entry, expected)["currentWeather"]?.jsonObject?.get("summary"))
+                assertEquals("C", entry?.temperatureUnit)
+                assertEquals("km/h", entry?.windSpeedUnit)
+                assertEquals("mm", entry?.precipitationUnit)
+            }
+            assertIs<LoadResult.Skipped>(repo.load(pinned, canadian, french, force = false))
+            assertEquals(listOf("en-US", "fr-CA"), requests)
+        } finally {
+            cache.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun aForegroundCacheHitRetiresAWidgetRequestUnderAnEquivalentKey() = runTest {
+        val english = CompletableDeferred<String>()
+        val french = listOf("fr-CA")
+        val canadian = UnitSettings.defaults("CA")
+        val current = seoul.copy(currentPosition = true)
+        val requests = mutableListOf<String>()
+        val repo = repository({ _, headers ->
+            val locale = headers.getValue("Accept-Language")
+            requests += locale
+            if (locale == "en-US") english.await() else seoulWithSummary(JsonPrimitive("Nuageux"), canadian)
+        })
+        assertIs<LoadResult.Loaded>(repo.load(current, canadian, french, force = false))
+        val widget = async { repo.loadFromWidget(seoul, UnitSettings.defaults("US"), listOf("en-US")) { true } }
+        runCurrent()
+        assertFalse(repo.canLoad(current, canadian, french))
+        english.complete(File(corpus, "inputs/kma-seoul-f.json").readText())
+        assertIs<LoadResult.Superseded>(widget.await())
+        assertEquals(listOf("fr-CA", "en-US"), requests)
+        assertEquals("C", repo.cachedForWidget(current)?.temperatureUnit)
+        assertEquals("C", repo.cached(seoul)?.temperatureUnit)
+    }
+
+    @Test
+    fun movingCurrentPositionKeepsOtherCoordinatesIndependentAndUsesTheirOwnAgeGate() = runTest {
+        val previous = CompletableDeferred<String>()
+        val requests = mutableListOf<String>()
+        val canadian = UnitSettings.defaults("CA")
+        val french = listOf("fr-CA")
+        val repo = repository({ url, headers ->
+            val locale = headers.getValue("Accept-Language")
+            requests += locale
+            when {
+                locale == "en-US" -> previous.await()
+                "51.51" in url -> londonBody
+                else -> seoulBody
+            }
+        })
+        val widget = async { repo.loadFromWidget(seoul, UnitSettings.defaults("US"), listOf("en-US")) { true } }
+        runCurrent()
+        val londonCurrent = london.copy(currentPosition = true)
+        assertIs<LoadResult.Loaded>(repo.load(londonCurrent, canadian, french, force = false))
+        previous.complete(File(corpus, "inputs/kma-seoul-f.json").readText())
+        assertIs<LoadResult.Loaded>(widget.await(), "the London request cannot supersede weather at Seoul")
+        assertEquals("F", repo.cached(seoul)?.temperatureUnit)
+        assertIs<LoadResult.Skipped>(repo.load(londonCurrent, canadian, french, force = false))
+
+        val seoulCurrent = seoul.copy(currentPosition = true)
+        assertIs<LoadResult.Loaded>(repo.load(seoulCurrent, canadian, french, force = false))
+        assertEquals("C", repo.cachedForWidget(seoulCurrent)?.temperatureUnit)
+        assertEquals(listOf("en-US", "fr-CA", "fr-CA"), requests)
+    }
+
+    @Test
+    fun failureOrCancellationOfANewerEquivalentRequestCannotPublishTheOlderWidgetResponse() = runTest {
+        for (cancel in listOf(false, true)) {
+            val english = CompletableDeferred<String>()
+            val french = CompletableDeferred<String>()
+            val repo = repository({ _, headers ->
+                if (headers.getValue("Accept-Language") == "en-US") english.await() else french.await()
+            })
+            val current = seoul.copy(currentPosition = true)
+            val widget = async { repo.loadFromWidget(seoul, UnitSettings.defaults("US"), listOf("en-US")) { true } }
+            runCurrent()
+            val latest = async { repo.load(current, UnitSettings.defaults("CA"), listOf("fr-CA"), force = false) }
+            runCurrent()
+            if (cancel) {
+                latest.cancel()
+                latest.join()
+            } else {
+                french.completeExceptionally(HttpStatusException(500))
+                assertIs<LoadResult.Failed>(latest.await())
+            }
+            english.complete(File(corpus, "inputs/kma-seoul-f.json").readText())
+            assertIs<LoadResult.Superseded>(widget.await())
+            assertNull(repo.cachedForWidget(current))
+            assertTrue(repo.loading.value.isEmpty())
+            var budget = 0
+            assertIs<LoadResult.Skipped>(repo.loadFromWidget(seoul, units, listOf("ko")) { budget++; false })
+            assertEquals(1, budget, "both finished requests release their active ownership")
+        }
     }
 
     @Test
@@ -587,10 +721,13 @@ class WeatherRepositoryTest {
             assertEquals(seoulEntry.copy(liveWeather = null), reopened.cachedForWidget(seoul))
             assertNull(reopened.cachedForWidget(london))
             assertNull(reopened.cachedForWidget(moved))
-            val currentFile = dir.listFiles()!!.single()
+            val currentName = MessageDigest.getInstance("SHA-256").digest("current".toByteArray())
+                .joinToString("") { "%02x".format(it) } + ".json"
+            val currentFile = File(dir, currentName)
             val old = JsonObject(Json.parseToJsonElement(currentFile.readText()).jsonObject - "currentLocationKey")
-            currentFile.writeText(old.toString())
-            val legacy = repository({ _, _ -> londonBody }, dir)
+            val legacyDir = File(dir, "legacy").apply { mkdir() }
+            File(legacyDir, currentName).writeText(old.toString())
+            val legacy = repository({ _, _ -> londonBody }, legacyDir)
             assertNull(legacy.cachedForWidget(seoul)) // An old current cache has no proven coordinates.
             assertEquals(seoulEntry.weather, legacy.cachedForWidget(current)?.weather)
             now++
