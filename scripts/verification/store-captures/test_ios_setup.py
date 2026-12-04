@@ -76,6 +76,7 @@ class SimulatorSetupTest(unittest.TestCase):
                 "python3": f'''
                     case "$1:${{2:-}}" in
                       */capture.py:serve)
+                        if [ "$CAPTURE_FAILURE" = fixture ]; then exit 73; fi
                         echo 12345 > "$5"
                         exec {shlex.quote(sys.executable)} -c "import time; time.sleep(60)"
                         ;;
@@ -96,6 +97,9 @@ class SimulatorSetupTest(unittest.TestCase):
                         ;;
                       "simctl create "*) echo {OWNED} ;;
                       "simctl bootstatus "*) if [ "$CAPTURE_FAILURE" = boot ]; then echo "Boot watchdog expired"; exit 1; fi ;;
+                      "simctl spawn "*"defaults write -g AppleLanguages "*)
+                        if [ "$CAPTURE_FAILURE" = locale ]; then exit 124; fi
+                        ;;
                       "simctl get_app_container "*) echo "$MOCK_CONTAINER" ;;
                       "simctl spawn "*" log show "*) echo "Stub simulator crash log" ;;
                       "xcresulttool export "*) echo "Stub export deadline"; exit 124 ;;
@@ -162,6 +166,21 @@ PY
         self.assertEqual(result.returncode, 124, result.stderr)
         self.assertIn("phase=simulator-inventory status=124", result.stderr)
         self.assertNotIn("simctl delete", calls)
+
+    def test_fixture_failure_exits_before_mutating_a_simulator(self):
+        result, calls, _ = self.run_capture("fixture")
+        self.assertEqual(result.returncode, 73, result.stderr)
+        self.assertIn("phase=fixture-start status=73", result.stderr)
+        self.assertNotIn("simctl create", calls)
+
+    def test_locale_setup_timeout_preserves_status_and_cleans_up(self):
+        result, calls, logs = self.run_capture("locale")
+        self.assertEqual(result.returncode, 124, result.stderr)
+        self.assertIn("phase=set-language started timeout=120s", result.stderr)
+        self.assertIn("phase=set-language status=124", result.stderr)
+        self.assertNotIn("AppleLocale", calls)
+        self.assertNotIn("build.log", logs)
+        self.assertIn(f"simctl delete {OWNED}", calls)
 
     def test_export_timeout_and_earlier_xctest_failure_keep_the_original_status(self):
         for failure, status in (("export", 124), ("test-export", 65)):

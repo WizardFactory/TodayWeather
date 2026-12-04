@@ -135,6 +135,27 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
+FIXTURE_URL=
+if [ "$LOCALIZED" = 1 ]; then
+  echo "phase=fixture-start started timeout=45s"
+  python3 "$CAPTURE" serve "$LOCALE" "$OUT/fixture-requests.jsonl" "$OUT/fixture-port" &
+  FIXTURE_PID=$!
+  i=0
+  until [ -s "$OUT/fixture-port" ]; do
+    if ! kill -0 "$FIXTURE_PID" 2>/dev/null; then
+      status=1
+      wait "$FIXTURE_PID" || status=$?
+      FIXTURE_PID=
+      echo "phase=fixture-start status=$status: fixture exited before readiness" >&2
+      exit "$status"
+    fi
+    i=$((i + 1))
+    [ "$i" -le 45 ] || { echo "phase=fixture-start status=124: offline fixture not ready after 45 seconds" >&2; exit 124; }
+    sleep 1
+  done
+  echo "phase=fixture-start status=0"
+  FIXTURE_URL=http://127.0.0.1:$(cat "$OUT/fixture-port")
+fi
 if [ "$STORE" = 1 ]; then
   LIST=$(run_phase simulator-inventory 60 --capture xcrun simctl list devices) || {
     status=$?
@@ -165,8 +186,8 @@ sys.exit(f"simulator template {udid} is missing from inventory")' "$UDID")
   [ "$LOCALIZED" = 0 ] || echo "Simulator $UDID ($TYPE / $RUNTIME)"
   run_phase initial-boot 90 xcrun simctl boot "$UDID"
   wait_for_boot initial-bootstatus
-  run_phase set-language 45 xcrun simctl spawn "$UDID" defaults write -g AppleLanguages -array "$LOCALE"
-  run_phase set-region 45 xcrun simctl spawn "$UDID" defaults write -g AppleLocale "${LOCALE%-*}_${LOCALE#*-}"
+  run_phase set-language 120 xcrun simctl spawn "$UDID" defaults write -g AppleLanguages -array "$LOCALE"
+  run_phase set-region 120 xcrun simctl spawn "$UDID" defaults write -g AppleLocale "${LOCALE%-*}_${LOCALE#*-}"
   run_phase locale-shutdown 90 xcrun simctl shutdown "$UDID"
 fi
 TCC="$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data/Library/TCC/TCC.db"
@@ -177,24 +198,6 @@ STORE_CITY=
 STORE_TEMPERATURE=
 if [ "$LOCALIZED" = 1 ]; then
   DERIVED="$OUT/DerivedData"
-  echo "phase=fixture-start started timeout=45s"
-  python3 "$CAPTURE" serve "$LOCALE" "$OUT/fixture-requests.jsonl" "$OUT/fixture-port" &
-  FIXTURE_PID=$!
-  i=0
-  until [ -s "$OUT/fixture-port" ]; do
-    if ! kill -0 "$FIXTURE_PID" 2>/dev/null; then
-      status=1
-      wait "$FIXTURE_PID" || status=$?
-      FIXTURE_PID=
-      echo "phase=fixture-start status=$status: fixture exited before readiness" >&2
-      exit "$status"
-    fi
-    i=$((i + 1))
-    [ "$i" -le 45 ] || { echo "phase=fixture-start status=124: offline fixture not ready after 45 seconds" >&2; exit 124; }
-    sleep 1
-  done
-  echo "phase=fixture-start status=0"
-  FIXTURE_URL=http://127.0.0.1:$(cat "$OUT/fixture-port")
   STORE_LABELS=$(python3 "$CAPTURE" labels "$LOCALE")
   STORE_CITY=$(python3 "$CAPTURE" city "$LOCALE")
   STORE_TEMPERATURE=$(python3 "$CAPTURE" temperature "$LOCALE")
