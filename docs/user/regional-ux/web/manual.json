@@ -1,6 +1,6 @@
 {
   "title": "TodayWeather regional forecasts on Web",
-  "scenario": "Open a saved place in the browser or PWA. These captures use offline sample conditions. Mobile captures show the responsive layout in Chromium.",
+  "scenario": "Open a saved place in the browser or PWA. These captures use offline sample conditions. PWA examples show the installed app running in its own Chromium window.",
   "steps": [
     {
       "title": "ko-KR forecast tabs",
@@ -12,8 +12,8 @@
     {
       "title": "ko-KR forecast tabs",
       "instruction": "Open Seoul and select Hourly. On a narrow screen, open the menu to switch saved places.",
-      "screenshot": "screenshots/ko-KR-pwa-layout.png",
-      "caption": "SC-1 | ko-KR | Seoul | mobile PWA layout, 390 x 844.",
+      "screenshot": "screenshots/ko-KR-installed-pwa.png",
+      "caption": "SC-1 | ko-KR | Seoul | installed Chromium PWA, 390 x 844.",
       "expected": "Hourly, Daily and Overview are available. The Korean shell also includes Air."
     },
     {
@@ -26,8 +26,8 @@
     {
       "title": "en-US forecast tabs",
       "instruction": "Open Tokyo and select Hourly. On a narrow screen, open the menu to switch saved places.",
-      "screenshot": "screenshots/en-US-pwa-layout.png",
-      "caption": "SC-2 | en-US | Tokyo | mobile PWA layout, 390 x 844.",
+      "screenshot": "screenshots/en-US-installed-pwa.png",
+      "caption": "SC-2 | en-US | Tokyo | installed Chromium PWA, 390 x 844.",
       "expected": "Hourly, Daily and Overview are available."
     },
     {
@@ -40,8 +40,8 @@
     {
       "title": "ja-JP forecast tabs",
       "instruction": "Open Tokyo and select Hourly. On a narrow screen, open the menu to switch saved places.",
-      "screenshot": "screenshots/ja-JP-pwa-layout.png",
-      "caption": "SC-2 | ja-JP | Tokyo | mobile PWA layout, 390 x 844.",
+      "screenshot": "screenshots/ja-JP-installed-pwa.png",
+      "caption": "SC-2 | ja-JP | Tokyo | installed Chromium PWA, 390 x 844.",
       "expected": "Hourly, Daily and Overview are available."
     },
     {
@@ -54,8 +54,8 @@
     {
       "title": "fr-FR forecast tabs",
       "instruction": "Open Paris and select Hourly. On a narrow screen, open the menu to switch saved places.",
-      "screenshot": "screenshots/fr-FR-pwa-layout.png",
-      "caption": "SC-2 | fr-FR | Paris | mobile PWA layout, 390 x 844.",
+      "screenshot": "screenshots/fr-FR-installed-pwa.png",
+      "caption": "SC-2 | fr-FR | Paris | installed Chromium PWA, 390 x 844.",
       "expected": "Hourly, Daily and Overview are available."
     },
     {
@@ -68,8 +68,8 @@
     {
       "title": "es-ES forecast tabs",
       "instruction": "Open Madrid and select Hourly. On a narrow screen, open the menu to switch saved places.",
-      "screenshot": "screenshots/es-ES-pwa-layout.png",
-      "caption": "SC-2 | es-ES | Madrid | mobile PWA layout, 390 x 844.",
+      "screenshot": "screenshots/es-ES-installed-pwa.png",
+      "caption": "SC-2 | es-ES | Madrid | installed Chromium PWA, 390 x 844.",
       "expected": "Hourly, Daily and Overview are available."
     },
     {

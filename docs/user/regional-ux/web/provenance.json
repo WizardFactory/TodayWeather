@@ -1,6 +1,6 @@
 {
   "revision": "afdc4e251b5ada92e598b81f6cb336781ea1a41f",
-  "execution": "Playwright Chromium; offline weather, warning, air and pollen fixtures",
+  "execution": "Playwright Chromium; desktop, installed standalone PWA, and offline weather, warning, air and pollen fixtures",
   "screenshots": [
     {
       "path": "screenshots/ko-KR-desktop.png",
@@ -8,9 +8,9 @@
       "context": "SC-1 | ko-KR | Seoul | desktop, 1280 x 900."
     },
     {
-      "path": "screenshots/ko-KR-pwa-layout.png",
-      "sha256": "c310b4121d2655ab78f3fc3d85ea5068200d93d185228fddd04a06ef9182a684",
-      "context": "SC-1 | ko-KR | Seoul | mobile PWA layout, 390 x 844."
+      "path": "screenshots/ko-KR-installed-pwa.png",
+      "sha256": "4755ebedad83eb5dce3f482ee7a79cc145c4b0b1aa52b9ae9712c2878352e37d",
+      "context": "SC-1 | ko-KR | Seoul | installed Chromium PWA, 390 x 844."
     },
     {
       "path": "screenshots/en-US-desktop.png",
@@ -18,9 +18,9 @@
       "context": "SC-2 | en-US | Tokyo | desktop, 1280 x 900."
     },
     {
-      "path": "screenshots/en-US-pwa-layout.png",
-      "sha256": "a616358c190ea7c69493f47ae42bfc18fc76112c26b16007a4ef8d2c3c2b6228",
-      "context": "SC-2 | en-US | Tokyo | mobile PWA layout, 390 x 844."
+      "path": "screenshots/en-US-installed-pwa.png",
+      "sha256": "b05b78555de0709d58b5eaa62c4f78cb023d518d297a3126cf16eceb541e7a7a",
+      "context": "SC-2 | en-US | Tokyo | installed Chromium PWA, 390 x 844."
     },
     {
       "path": "screenshots/ja-JP-desktop.png",
@@ -28,9 +28,9 @@
       "context": "SC-2 | ja-JP | Tokyo | desktop, 1280 x 900."
     },
     {
-      "path": "screenshots/ja-JP-pwa-layout.png",
-      "sha256": "ee246e9df26de266f6ae854ece0664286d4bac092ba364968b79db848a0fa292",
-      "context": "SC-2 | ja-JP | Tokyo | mobile PWA layout, 390 x 844."
+      "path": "screenshots/ja-JP-installed-pwa.png",
+      "sha256": "1a7d47d10ebc3956dcbf28d595361497a93b5a477f4bf8bf54f49fcd48c769fa",
+      "context": "SC-2 | ja-JP | Tokyo | installed Chromium PWA, 390 x 844."
     },
     {
       "path": "screenshots/fr-FR-desktop.png",
@@ -38,9 +38,9 @@
       "context": "SC-2 | fr-FR | Paris | desktop, 1280 x 900."
     },
     {
-      "path": "screenshots/fr-FR-pwa-layout.png",
-      "sha256": "4e10c617a63d0603a6bc056142a7ff357ec864a3631df2716ab37be50be6642d",
-      "context": "SC-2 | fr-FR | Paris | mobile PWA layout, 390 x 844."
+      "path": "screenshots/fr-FR-installed-pwa.png",
+      "sha256": "518c344d54627a6f1ebe5a641c8d3639bc5770384e744b6a10fe8a755e9c4d0e",
+      "context": "SC-2 | fr-FR | Paris | installed Chromium PWA, 390 x 844."
     },
     {
       "path": "screenshots/es-ES-desktop.png",
@@ -48,9 +48,9 @@
       "context": "SC-2 | es-ES | Madrid | desktop, 1280 x 900."
     },
     {
-      "path": "screenshots/es-ES-pwa-layout.png",
-      "sha256": "8f39f7c0bf0ec36cd8d2fe879ee620891ed4d941e1378e805d6bc43858a30859",
-      "context": "SC-2 | es-ES | Madrid | mobile PWA layout, 390 x 844."
+      "path": "screenshots/es-ES-installed-pwa.png",
+      "sha256": "e2ec70b11f865e40009741d4b4b8aa72ce80665d5f763ffcdf1a796255315a48",
+      "context": "SC-2 | es-ES | Madrid | installed Chromium PWA, 390 x 844."
     },
     {
       "path": "screenshots/kr-tokyo-air.png",
