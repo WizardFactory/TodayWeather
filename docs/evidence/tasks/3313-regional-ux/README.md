@@ -38,7 +38,7 @@ runtime for all three clients.
   forecast. Hourly opened and retained the link marker. The assertion that
   the detail would open automatically failed. The maintained test with
   eligible air data passes. SC-6 separately verifies opening the forecast-only
-  Tokyo detail from the Hourly chip. The
+  Tokyo detail using the Air details button in Overview. The
   [ads sandbox](../../../../web/e2e/ads-air-places.spec.ts)
   separately passed all 19 cases including absence of script requests and ad
   pushes on international shared Air redirects. Targeted named-city checks
