@@ -266,7 +266,7 @@ class WeatherRepositoryTest {
             val canLoadDone = CountDownLatch(1)
             val canLoadResult = AtomicReference<Boolean>()
             val mainProbe = thread(name = "main-canload-probe") {
-                canLoadResult.set(repo.canLoad(seoul))
+                canLoadResult.set(repo.canLoad(seoul, units, listOf("ko")))
                 canLoadDone.countDown()
             }
             assertTrue(canLoadDone.await(500, TimeUnit.MILLISECONDS), "canLoad must return while reserveWidgetAttempt blocks")
@@ -488,14 +488,14 @@ class WeatherRepositoryTest {
         now += 1
         assertIs<LoadResult.Loaded>(repo.load(seoul, units, listOf("ko"), force = false))
         repo.invalidate(seoul)
-        assertTrue(repo.canLoad(seoul), "reloadCity")
+        assertTrue(repo.canLoad(seoul, units, listOf("ko")), "reloadCity")
         assertEquals(3, calls, "loads at 0, at 5 min (forced) and after 15 min")
-        assertFalse(repo.canLoad(seoul.copy(disable = true)))
+        assertFalse(repo.canLoad(seoul.copy(disable = true), units, listOf("ko")))
 
         // A new process shows the cached weather and loads at once (Cordova's loadTime starts null).
         val restarted = repository({ _, _ -> calls++; seoulBody }, cache)
         assertEquals(currentOf(repo.cached(seoul)), currentOf(restarted.cached(seoul)))
-        assertTrue(restarted.canLoad(seoul))
+        assertTrue(restarted.canLoad(seoul, units, listOf("ko")))
         cache.deleteRecursively()
     }
 

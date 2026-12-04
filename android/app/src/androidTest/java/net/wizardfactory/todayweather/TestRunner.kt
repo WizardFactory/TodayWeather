@@ -114,7 +114,11 @@ class TestTodayWeatherApp : TodayWeatherApp() {
     // An ad-free capture (manual and store screenshots, #3122): no consent request, no SDK start, no ads.
     override fun adsPlatform() = if (adsOff()) NoAdsPlatform else if (appOpenFixture()) GrantedAdsPlatform else super.adsPlatform()
     /** `appOpen` `fixture`: weather answers wait for [HeldWeather], so the loading surface stays up (PR-1). */
-    override fun weatherHttp() = if (appOpenFixture()) HeldWeather else super.weatherHttp()
+    override fun weatherHttp() = when {
+        TestRunner.args.getString("weather") == "locale-reopen" -> LocaleWeatherFixture
+        appOpenFixture() -> HeldWeather
+        else -> super.weatherHttp()
+    }
     override fun tokenSource() = TokenSource { TestRunner.args.getString("token") }
     override fun pushTransport() = net.wizardfactory.todayweather.core.data.PushTransport {
         sent += it

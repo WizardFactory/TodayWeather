@@ -113,7 +113,10 @@ class WeatherRepository(
 ) {
     private val entries = MutableStateFlow<Map<String, WeatherEntry>>(emptyMap())
     private val running = MutableStateFlow<Set<String>>(emptySet())
-    private val loadTimes = HashMap<String, Long>()
+    private data class RequestSettings(val units: UnitSettings, val language: String)
+    private data class LoadStamp(val time: Long, val settings: RequestSettings)
+
+    private val loadStamps = HashMap<String, LoadStamp>()
     private val latestRequest = HashMap<String, Long>()
     private val locationStartGeneration = HashMap<String, Long>()
     private val inFlightLocations = HashMap<String, String>()
@@ -126,26 +129,31 @@ class WeatherRepository(
     /** Keys of the places with a request in flight (the title's spinner). */
     val loading: StateFlow<Set<String>> = running.asStateFlow()
 
-    /** `canLoadCity`: a disabled place never; otherwise not loaded in this process, or more than ten minutes ago. */
-    fun canLoad(place: Place): Boolean {
+    /** The ten-minute gate applies to the place's most recent load in the same language and units. */
+    fun canLoad(place: Place, units: UnitSettings, languages: List<String>): Boolean =
+        canLoad(place, RequestSettings(units, WeatherRequests.acceptLanguage(languages)))
+
+    private fun canLoad(place: Place, settings: RequestSettings): Boolean {
         if (place.disable) return false
         val key = key(place)
-        val loaded = synchronized(this) { loadTimes[key] } ?: return true
+        val loaded = synchronized(this) { loadStamps[key] } ?: return true
         val now = clock()
-        if (now - loaded > GATE_MS) return true
+        if (loaded.settings != settings || now - loaded.time > GATE_MS) return true
         if (entries.value[key]?.summaryRequest == null) return false
         val kst = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Asia/Seoul"), java.util.Locale.US)
-        kst.timeInMillis = loaded
+        kst.timeInMillis = loaded.time
         val day = kst.get(java.util.Calendar.DAY_OF_YEAR)
         kst.timeInMillis = now
         return day != kst.get(java.util.Calendar.DAY_OF_YEAR)
     }
 
     /** `reloadCity`: the next gated load of [place] runs. */
-    fun invalidate(place: Place) = synchronized(this) { loadTimes.remove(key(place)) }
+    fun invalidate(place: Place) {
+        synchronized(this) { loadStamps.remove(key(place)) }
+    }
 
     /** Every place's next gated load runs (S08 changes reset `loadTime` of every city). */
-    fun invalidateAll() = synchronized(this) { loadTimes.clear() }
+    fun invalidateAll() = synchronized(this) { loadStamps.clear() }
 
     /** The weather [place] has: from this process, else from the cache. */
     suspend fun cached(place: Place): WeatherEntry? = cached(key(place))
@@ -181,7 +189,8 @@ class WeatherRepository(
     private suspend fun load(
         place: Place, units: UnitSettings, languages: List<String>, force: Boolean, reserveWidgetAttempt: (() -> Boolean)?,
     ): LoadResult {
-        if (place.disable || (!force && !canLoad(place))) return LoadResult.Skipped
+        val settings = RequestSettings(units, WeatherRequests.acceptLanguage(languages))
+        if (place.disable || (!force && !canLoad(place, settings))) return LoadResult.Skipped
         val started = clock()
         val url = WeatherRequests.url(baseUrl, place, units) ?: run {
             fetched("invalid_input", started)
@@ -215,7 +224,7 @@ class WeatherRepository(
                 locationStartGeneration[location] = it
             }
         }
-        val headers = mapOf("Accept-Language" to WeatherRequests.acceptLanguage(languages))
+        val headers = mapOf("Accept-Language" to settings.language)
         val body = try {
             if (reserveWidgetAttempt != null) {
                 firstSettled(1, 0) { http.getOnce(url, headers) }
@@ -275,9 +284,10 @@ class WeatherRepository(
             )
             val newKey = key(updated)
             synchronized(this) {
-                loadTimes[key] = entry.loadedAt
+                val stamp = LoadStamp(entry.loadedAt, settings)
+                loadStamps[key] = stamp
                 // A place that gets its coordinates from the response is found under its new key from now on.
-                if (newKey != key) loadTimes[newKey] = entry.loadedAt
+                if (newKey != key) loadStamps[newKey] = stamp
             }
             entries.update { it + (key to entry) + (newKey to entry) }
             writeCache(key, entry)

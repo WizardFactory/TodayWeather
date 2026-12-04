@@ -6,6 +6,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -119,6 +122,51 @@ class WeatherSessionTest {
         runCurrent()
         assertEquals(1, t.state.value.placeIndex)
         assertEquals(before, t.requests.size, "reloadEvent is skipped while the popup is open")
+    }
+
+    @Test
+    fun reopeningAndSwipingRefreshesBothCitiesUnderTheNewDeviceLocaleBeforeTheGateExpires() = runTest {
+        val seoul = current.copy(currentPosition = false)
+        val state = Memory(AppState(places = listOf(seoul, london), placeIndex = 0, units = UnitSettings.defaults("US"),
+            explicitUnitKeys = emptySet()))
+        val observed = mutableListOf<Pair<String, String>>()
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val repository = WeatherRepository("https://server.test.invalid", null, { url, headers ->
+            observed += url to headers.getValue("Accept-Language")
+            if ("51.51" in url) londonBody else seoulBody
+        }, { testScheduler.currentTime }, dispatcher, dispatcher)
+        val firstScope = CoroutineScope(backgroundScope.coroutineContext + Job(backgroundScope.coroutineContext[Job]))
+        val first = WeatherSession(repository, firstScope, state, { listOf("en-US") }, { null })
+        first.reload(WeatherSession.Sender.INIT)
+        runCurrent()
+        first.next()
+        runCurrent()
+        first.previous()
+        runCurrent()
+        assertEquals(0, state.value.placeIndex)
+        assertEquals(listOf("en-US", "en-US"), observed.map { it.second })
+        assertTrue(observed.all { (url, _) -> "temperatureUnit=F" in url && "windSpeedUnit=mph" in url })
+
+        firstScope.cancel()
+        advanceTimeBy(60_000)
+        state.change { it.withDeviceUnitDefaults("CA") }
+        val reopened = WeatherSession(repository, backgroundScope, state, { listOf("fr-CA") }, { null })
+        reopened.reload(WeatherSession.Sender.INIT)
+        runCurrent()
+        reopened.next()
+        runCurrent()
+        assertEquals(1, state.value.placeIndex)
+        val refreshed = observed.drop(2)
+        assertEquals(listOf("fr-CA", "fr-CA"), refreshed.map { it.second })
+        assertTrue("37.56" in refreshed[0].first)
+        assertTrue("51.51" in refreshed[1].first)
+        assertTrue(refreshed.all { (url, _) ->
+            "temperatureUnit=C&windSpeedUnit=km/h&pressureUnit=hPa&distanceUnit=km&precipitationUnit=mm&airUnit=airnow" in url
+        })
+        reopened.previous()
+        reopened.next()
+        runCurrent()
+        assertEquals(4, observed.size, "the same locale and units still respect the gate")
     }
 
     @Test
