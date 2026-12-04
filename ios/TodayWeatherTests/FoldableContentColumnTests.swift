@@ -586,6 +586,70 @@ struct FoldableContentColumnTests {
         #expect(hostedA.element("air-info") != nil && hostedB.element("air-info") != nil, "both windows render preserved air-info")
     }
 
+    @Test func subPointBoundaryAcross360AppliesExactWindowWidth() async throws {
+        var seoul = try JSONSerialization.jsonObject(with: References.data("places-kma-seoul.input.json")) as? [String: Any] ?? [:]
+        var airInfoList = seoul["airInfoList"] as? [[String: Any]] ?? []
+        if var first = airInfoList.first,
+           var pollutants = first["pollutants"] as? [String: Any],
+           var aqi = pollutants["aqi"] as? [String: Any],
+           let sample = (aqi["daily"] as? [[String: Any]])?.first {
+            aqi["daily"] = (0..<6).map { i in
+                var row = sample
+                row["date"] = String(format: "2026-11-%02d", 8 + i)
+                row["fromToday"] = i
+                row["dayOfWeek"] = i % 7
+                return row
+            }
+            pollutants["aqi"] = aqi
+            first["pollutants"] = pollutants
+            airInfoList[0] = first
+            seoul["airInfoList"] = airInfoList
+        }
+        let seoulData = try JSONSerialization.data(withJSONObject: seoul)
+        let geocodeData = try References.data("places-geocode-seoul.input.json")
+
+        let narrowWidth = 359.0 + 2.0 / 3.0
+        for initialWidth in [360.0, narrowWidth] {
+            let holder = AppStateHolder(store: MemoryStore())
+            holder.load(AppState(places: [.currentPositionPlaceholder, PlacesFixture.seoul], placeIndex: 1,
+                                 units: .defaults(region: "KR"),
+                                 settings: Settings(startupPage: "0", refreshInterval: "0", theme: "light"),
+                                 push: PushState(type: "ios", fcmToken: "token-a", records: []),
+                                 cordovaExtras: JSONObject([("startVersion", 1)])))
+            let shell = ShellModel(holder: holder, locale: ShellLocale(preferredLanguages: ["ko-KR"]), version: "test")
+            let server = WeatherTabTests.Server { url in
+                if url.path.hasPrefix("/geocode/v000903/coord/") { return .answer(0, geocodeData) }
+                return .answer(0, seoulData)
+            }
+            let repo = WeatherRepository(baseURL: "https://server.test.invalid", cacheDirectory: nil, http: server)
+            let unsaved = UnsavedPlaces(holder: holder)
+            let session = WeatherSession(repository: repo, holder: unsaved, acceptLanguage: { "ko-KR,ko;q=0.9" },
+                                         location: TestLocation(system: .authorizedWhenInUse))
+            let weather = WeatherScreens(session: session, shell: shell, screenSize: CGSize(width: initialWidth, height: 678))
+
+            shell.select(.dailyforecast)
+            weather.handle(.launch)
+            try #require(await HostedShellTests.AirLiveTests.wait(10) {
+                weather.scope?.type == .mid && weather.scope?.dailyAqiForecast != nil
+            }, "daily AQI loaded at initial width \(initialWidth)")
+
+            let daily360 = try #require(weather.pageContent(for: .dailyforecast, size: CGSize(width: 360, height: 678)))
+            let dailyNarrow = try #require(weather.pageContent(for: .dailyforecast, size: CGSize(width: narrowWidth, height: 678)))
+            #expect(daily360.page.dailyAqi?.cells?.count == 6, "360pt shows all 6 daily AQI rows (initial \(initialWidth))")
+            #expect(dailyNarrow.page.dailyAqi?.cells?.count == 4, "359⅔pt caps daily AQI rows at 4 (initial \(initialWidth))")
+
+            shell.select(.air)
+            try #require(await HostedShellTests.AirLiveTests.wait(10) {
+                weather.airScope?.dayForecast != nil
+            }, "air daily forecast loaded at initial width \(initialWidth)")
+
+            let air360 = try #require(weather.airContent(size: CGSize(width: 360, height: 678)))
+            let airNarrow = try #require(weather.airContent(size: CGSize(width: narrowWidth, height: 678)))
+            #expect(air360.page.daily?.count == 6, "360pt air shows all 6 daily rows (initial \(initialWidth))")
+            #expect(airNarrow.page.daily?.count == 4, "359⅔pt air caps daily rows at 4 (initial \(initialWidth))")
+        }
+    }
+
     @Test func headerSwipeIgnoresSystemInsets() {
         #expect(HeaderSwipe.action(startX: 200, width: 386, translation: CGSize(width: -90, height: 5), predictedWidth: -120) == .next)
         #expect(HeaderSwipe.action(startX: 20, width: 386, translation: CGSize(width: 90, height: 5), predictedWidth: 120) == .previous)

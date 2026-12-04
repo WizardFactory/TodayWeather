@@ -314,7 +314,7 @@ final class WeatherScreens {
         let units = Self.units(state.units)
         let target: ForecastScope
         if let size,
-           abs(size.width - Double(scope.metrics.bodyWidth)) >= 0.5 || abs(size.height - Double(scope.metrics.bodyHeight)) >= 0.5 {
+           Double(size.width) != scope.metrics.bodyWidth || Double(size.height) != scope.metrics.bodyHeight {
             target = scope.resized(to: ChartMetrics(bodyWidth: size.width, bodyHeight: size.height))
         } else {
             target = scope
@@ -335,7 +335,7 @@ final class WeatherScreens {
     func airContent(size: CGSize?) -> AirPageContent? {
         guard let airScope, visitTab == .air else { return nil }
         if let size,
-           abs(size.width - Double(airScope.metrics.bodyWidth)) >= 0.5 || abs(size.height - Double(airScope.metrics.bodyHeight)) >= 0.5 {
+           Double(size.width) != airScope.metrics.bodyWidth || Double(size.height) != airScope.metrics.bodyHeight {
             return AirPageContent(scope: airScope.resized(to: ChartMetrics(bodyWidth: size.width, bodyHeight: size.height)),
                                   texts: texts)
         }
