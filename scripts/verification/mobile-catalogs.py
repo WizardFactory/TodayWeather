@@ -51,6 +51,9 @@ def catalogs():
             if code in NEW_LOCALES and value == english[key]:
                 assert key in SHARED_WITH_ENGLISH, f"{code}: review English text for {key}"
         assert catalog["LOC_TODAYWEATHER"] == APP_NAMES[code], f"{code}: app brand"
+        if code in NEW_LOCALES:
+            attribution = catalog["LOC_KAQ_DESCRIPTION"]
+            assert "KAQFS" in attribution and "Youn-Seo Koo" in attribution, f"{code}: KAQ attribution"
         result[code] = catalog
     return result
 

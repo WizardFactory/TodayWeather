@@ -284,7 +284,7 @@
   "LOC_SAVE": "Salvar",
   "LOC_ADDED_BAD_WEATHER_ALERT_FUNCTION": "Agora você pode receber alertas meteorológicos!\nReceba alertas para os lugares onde você ativou lembretes de previsão.",
   "LOC_AIR_FORECAST_SOURCE": "Fonte da previsão",
-  "LOC_KAQ_DESCRIPTION": "As previsões da qualidade do ar são fornecidas pelo Instituto de Pesquisa Integrada em Clima, Energia e Meio Ambiente da Universidade de Anyang, dirigido por um professor de engenharia ambiental e energética.",
+  "LOC_KAQ_DESCRIPTION": "Os dados do Sistema Coreano de Previsão da Qualidade do Ar (KAQFS) são fornecidos pelo Instituto de Pesquisa Integrada em Clima, Energia e Meio Ambiente da Universidade de Anyang, também conhecido como Instituto de Pesquisa Integrada em Clima. Na época, o diretor do instituto era Youn-Seo Koo, professor do Departamento de Engenharia Ambiental e Energética.",
   "LOC_AIRKOREA_DESCRIPTION": "O Ministério do Meio Ambiente da Coreia prevê os níveis de poluição do ar para reduzir seus impactos na saúde pública.",
   "LOC_THEME_SETTING": "Tema",
   "LOC_WEATHER_PHOTO_THEME": "Tema com fotos do tempo",
