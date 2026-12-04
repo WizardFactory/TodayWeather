@@ -132,8 +132,8 @@
     }
   },
   "schema": 1,
-  "manual_sha256": "c6e8044863b331ee1b11ee64bf4a93ed7c022c4bb7d6f3ae6d21f55dce960c9f",
-  "pdf_sha256": "800b077d7549f3ce932369d1718073114bdc10e64ee74a135070a66c9a832649",
+  "manual_sha256": "287d36cd07169e2bfbf404dfac8e250ae51e148fc8b5b6369195a5830b7000ec",
+  "pdf_sha256": "89cc2773dc05ed550bece49a89a2eb97a078b9e590c7df77b4b05f428d3e43a1",
   "sources": {
     "ios/TodayWeatherTests/LiveFoldDivisionTests.swift": "9b064f7fef3a7982a9744b1b1c8d0834eedfe80546b2d45b7249de2bbdd2b7c0",
     "ios/TodayWeatherTests/IPadFitTests.swift": "94828bf513a29f58badfb97b0612507c088e5c1669e16b5662cca1732d5d08a6"
