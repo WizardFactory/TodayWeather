@@ -61,6 +61,7 @@ final class ShellModel {
 
     /// The places as the weather pages show them: the saved state, or with an unsaved place as its last place (#3097).
     @ObservationIgnored var shownState: () -> AppState? = { nil }
+    @ObservationIgnored var resolvedCountry: (Place) -> String? = { $0.country }
 
     /// An entry event after the migration (IN-04, IN-14 and IN-16 handle notification taps and links).
     @ObservationIgnored var onEntry: (EntryEvent) -> Void = { _ in }
@@ -103,7 +104,7 @@ final class ShellModel {
     }
 
     var officialWarningsLink: String? {
-        capabilities.officialWarningLinks(country: viewedPlace?.country, activeWarning: false).side
+        capabilities.officialWarningLinks(country: viewedPlace.flatMap(resolvedCountry), activeWarning: false).side
     }
 
     var menuRows: [MenuRow] {
@@ -115,7 +116,9 @@ final class ShellModel {
     func menuValue(_ row: MenuRow) -> MenuValue? {
         let settings = holder.state?.settings
         switch row {
-        case .startupPage: return .key(capabilities.resolveStartupTab(settings?.startupPage).textKey)
+        case .startupPage:
+            let stored = settings?.startupPage ?? "0"
+            return .key(StartupPage.textKey(stored == "3" && !capabilities.hasAirTab ? "0" : stored))
         case .refreshInterval: return .key(RefreshInterval.textKey(settings?.refreshInterval ?? "0"))
         case .theme: return .key(RefreshInterval.themeTextKey(settings?.theme ?? "light"))
         case .version: return .text(version)

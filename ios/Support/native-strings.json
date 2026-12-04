@@ -25,7 +25,19 @@
         "LOC_REGIONAL_IN_SEASON": "비산 시기",
         "LOC_REGIONAL_OUT_OF_SEASON": "비산 시기 아님",
         "LOC_REGIONAL_DAILY_MAX": "일 최대 농도",
-        "LOC_REGIONAL_REFERENCE_TIME": "기준 시각"
+        "LOC_REGIONAL_REFERENCE_TIME": "기준 시각",
+        "LOC_REGIONAL_WBGT_DANGER": "위험",
+        "LOC_REGIONAL_WBGT_SEVERE": "열 스트레스 매우 높음",
+        "LOC_REGIONAL_WBGT_ELEVATED": "열 스트레스 높음",
+        "LOC_REGIONAL_PARTIAL": "일부 관측",
+        "LOC_REGIONAL_APPROXIMATE": "대략",
+        "LOC_REGIONAL_POLLEN_BIRCH": "자작나무",
+        "LOC_REGIONAL_POLLEN_ALDER": "오리나무",
+        "LOC_REGIONAL_POLLEN_GRASS": "벼과 식물",
+        "LOC_REGIONAL_POLLEN_MUGWORT": "쑥",
+        "LOC_REGIONAL_POLLEN_OLIVE": "올리브나무",
+        "LOC_REGIONAL_POLLEN_RAGWEED": "돼지풀",
+        "LOC_REGIONAL_POLLEN_JAPANESE_CEDAR": "삼나무"
     },
     "en": {
         "LOC_ANALYTICS_CHOICE": "Usage analytics",
@@ -53,7 +65,19 @@
         "LOC_REGIONAL_IN_SEASON": "In season",
         "LOC_REGIONAL_OUT_OF_SEASON": "Out of season",
         "LOC_REGIONAL_DAILY_MAX": "Daily maximum",
-        "LOC_REGIONAL_REFERENCE_TIME": "Reference time"
+        "LOC_REGIONAL_REFERENCE_TIME": "Reference time",
+        "LOC_REGIONAL_WBGT_DANGER": "Danger",
+        "LOC_REGIONAL_WBGT_SEVERE": "High heat stress",
+        "LOC_REGIONAL_WBGT_ELEVATED": "Elevated heat stress",
+        "LOC_REGIONAL_PARTIAL": "Partial",
+        "LOC_REGIONAL_APPROXIMATE": "Approximate",
+        "LOC_REGIONAL_POLLEN_BIRCH": "Birch",
+        "LOC_REGIONAL_POLLEN_ALDER": "Alder",
+        "LOC_REGIONAL_POLLEN_GRASS": "Grass",
+        "LOC_REGIONAL_POLLEN_MUGWORT": "Mugwort",
+        "LOC_REGIONAL_POLLEN_OLIVE": "Olive",
+        "LOC_REGIONAL_POLLEN_RAGWEED": "Ragweed",
+        "LOC_REGIONAL_POLLEN_JAPANESE_CEDAR": "Japanese cedar"
     },
     "ja": {
         "LOC_ANALYTICS_CHOICE": "利用状況分析",

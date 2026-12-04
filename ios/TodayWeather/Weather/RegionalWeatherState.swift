@@ -58,18 +58,31 @@ final class RegionalWeatherState {
 
     var forecast: RegionalForecast? {
         guard let place = session.selected, !place.disable, let state = session.state else { return nil }
-        let entry = session.repository.cached(place)
+        let entry = session.repository.regionalEntry(place)
         let city = city(place, entry: entry)
         let matches = request?.city == city
-        let record = session.record(place)
+        let record = entry?.weather ?? JSONObject()
         guard record["currentWeather"] != nil || matches && (air != nil || warnings != nil) else { return nil }
         return RegionalForecast(record: record, country: city.country, units: state.units, timeZoneId: entry?.timeZoneId,
-            now: now, air: matches ? air : nil, pollen: matches ? pollen : nil, warnings: matches ? warnings : nil,
+            now: now, air: matches && entry?.coordinateAirForecastAvailable == true ? air : nil,
+            pollen: matches && entry?.coordinatePollenForecastAvailable == true ? pollen : nil,
+            warnings: matches ? warnings : nil,
             domesticWarning: domesticWarning(city.country, entry: entry))
     }
 
+    var officialFooter: URL? {
+        let forecast = forecast
+        let country = forecast?.country ?? shell.viewedPlace.flatMap(shell.resolvedCountry)
+        let link = shell.capabilities.officialWarningLinks(country: country, activeWarning: forecast?.hasWarning == true).footer
+        return link.flatMap { URL(string: $0) }
+    }
+
+    func pill(in policy: RegionalForecastPolicy) -> HourlyPill {
+        policy.pills.contains(chosenPill) ? chosenPill : .weather
+    }
+
     var pill: HourlyPill {
-        forecast?.policy.pills.contains(chosenPill) == true ? chosenPill : .weather
+        forecast.map { pill(in: $0.policy) } ?? .weather
     }
 
     func choosePill(_ pill: HourlyPill) { chosenPill = pill }
@@ -79,11 +92,16 @@ final class RegionalWeatherState {
         if forecast?.hasAir == true {
             sheet = .air
         } else if fromLink, let place = session.selected {
-            pendingAir = city(place, entry: session.repository.cached(place))
+            pendingAir = city(place, entry: session.repository.regionalEntry(place))
         }
     }
 
     func openWarnings() { sheet = .warnings }
+
+    func closeForLink() {
+        pendingAir = nil
+        sheet = nil
+    }
 
     func synchronize(active: Bool, refresh: Bool = false) {
         now = Date()
@@ -92,7 +110,7 @@ final class RegionalWeatherState {
             if !active { pendingAir = nil }
             return
         }
-        let entry = session.repository.cached(place)
+        let entry = session.repository.regionalEntry(place)
         let city = city(place, entry: entry)
         let next = Request(city: city, weatherDate: entry?.loadedAt)
         if let pendingAir, pendingAir.key != city.key || pendingAir.location != city.location { self.pendingAir = nil }
@@ -120,7 +138,7 @@ final class RegionalWeatherState {
         load = Task { [weak self] in
             await withTaskGroup(of: Supplement.self) { group in
                 if city.country == "FR" || city.country == "ES" || city.country == nil, city.location != nil {
-                    group.addTask { .warnings(await repository.coordinateWarnings(place: place, acceptLanguage: language)) }
+                    group.addTask { .warnings(await repository.coordinateWarnings(place: place, acceptLanguage: language, includeUpcoming: true)) }
                 }
                 if let entry, entry.coordinateAirForecastAvailable {
                     group.addTask { .air(await repository.coordinateAirForecast(entry, place: place, acceptLanguage: language)) }
@@ -152,7 +170,7 @@ final class RegionalWeatherState {
 
     private func accepts(_ revision: Int) -> Bool {
         guard !Task.isCancelled, generation == revision, let place = session.selected else { return false }
-        let entry = session.repository.cached(place)
+        let entry = session.repository.regionalEntry(place)
         return request == Request(city: city(place, entry: entry), weatherDate: entry?.loadedAt)
     }
 
@@ -167,7 +185,7 @@ final class RegionalWeatherState {
     }
 
     private func domesticWarning(_ country: String?, entry: WeatherEntry?) -> JSONValue? {
-        guard country == "KR", let entry, now.timeIntervalSince(entry.loadedAt) < 600,
+        guard country == "KR", let entry, entry.isLive, now.timeIntervalSince(entry.loadedAt) < 600,
               let special = entry.weather["currentWeather"]?["special"] else { return nil }
         if let text = special.stringValue, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return special }
         if let items = special.arrayValue { return items.first(where: { $0["name"]?.stringValue != nil || $0["event"]?.stringValue != nil }) }
@@ -184,7 +202,8 @@ final class RegionalWeatherState {
         let dailyBoundaries = [calendar.dateInterval(of: .day, for: now)?.end, utc.dateInterval(of: .day, for: now)?.end]
         let domesticExpiry = forecast?.domesticWarning == nil ? nil : request?.weatherDate?.addingTimeInterval(600)
         let times = dailyBoundaries + [RegionalForecast.nextWarningBoundary(warnings, after: now),
-                                      air?.validUntil, pollen?.validUntil, domesticExpiry]
+                                      air?.validUntil, pollen?.validUntil, domesticExpiry,
+                                      forecast?.policy.uvWindow.map { Date(timeIntervalSince1970: $0.endMs / 1000) }]
         guard let next = times.compactMap({ $0 }).filter({ $0 > now }).min() else { return }
         deadline = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(max(0, next.timeIntervalSinceNow))) } catch { return }

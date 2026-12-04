@@ -39,7 +39,7 @@ struct RegionalWeatherTests {
                 #expect(try await hosted.menuInPlace())
                 #expect(hosted.element("shell-menu-officialWarningsLink") != nil)
                 #expect(hosted.element("shell-menu-specialWeather") == nil)
-                try capture(hosted, "non-kr-city-menu")
+                try capture(hosted, "non-kr-city-menu-\(tag)")
             } else {
                 #expect(shell.menuRows.contains(.specialWeather))
                 try capture(hosted, "kr-device-tokyo-four-tabs")
@@ -67,12 +67,13 @@ struct RegionalWeatherTests {
         f.screens.handle(.launch)
         try await wait(hosted, "regional-warning")
         #expect(f.screens.regional.forecast?.warnings.first?.endsAt == nil)
+        #expect(f.screens.regional.officialFooter == nil)
         try hosted.tap("regional-warning")
         try await wait(hosted, "regional-warning-sheet")
         #expect(hosted.element("regional-warning-source") != nil)
         try capture(hosted, "madrid-warning-details")
         #expect(await AirLiveTests.wait(10) { f.screens.regional.sheet == nil && f.screens.regional.forecast?.hasWarning == false })
-        #expect(f.shell.capabilities.officialWarningLinks(country: "ES", activeWarning: false).footer?.contains("aemet.es") == true)
+        #expect(f.screens.regional.officialFooter?.host == "www.aemet.es")
     }
 
     @Test func MN_8_lateWarningCannotFollowCitySwitch() async throws {
@@ -123,6 +124,28 @@ struct RegionalWeatherTests {
         f.shell.select(.dailyforecast)
         try await wait(hosted, "regional-daily-ranges")
         #expect(f.server.requests.count == requests)
+    }
+
+    @Test func SC_8_threeTabsAndPickerAvoidInjectedBookFold() async throws {
+        let now = Date()
+        let f = fixture(places: [Self.tokyo], tag: "en-US") { _ in .answer(0.01, Self.weather(now, country: "JP")) }
+        let size = CGSize(width: 951, height: 669)
+        let fold = CGRect(x: 460, y: 0, width: 31, height: size.height)
+        let banner = BannerLayoutTests.Banner()
+        banner.shown = true
+        let hosted = try HostedView(BannerLayoutTests.Host(model: f.shell, banner: banner,
+                                    content: f.screens.content, region: fold), size: size, dynamicType: .accessibility1)
+        defer { hosted.close() }
+        f.screens.handle(.launch)
+        try await wait(hosted, "regional-pill-wind")
+        try await wait(hosted, "test-banner")
+        for id in ["shell-tab-search", "shell-tab-forecast", "shell-tab-dailyforecast", "regional-pill-weather",
+                   "regional-pill-wind", "test-banner"] {
+            let frame = try #require(hosted.element(id)).accessibilityFrame
+            #expect(!frame.intersects(fold), "\(id) \(frame) intersects \(fold)")
+        }
+        #expect(hosted.element("shell-tab-air") == nil)
+        try capture(hosted, "three-tabs-book-fold")
     }
 
     private typealias Fixture = (server: WeatherTabTests.Server, shell: ShellModel, screens: WeatherScreens)

@@ -333,6 +333,7 @@ final class AppLaunch {
         shell?.closeMenu()
         while settings?.top != nil { settings?.back() }
         if nation?.page != nil { nation?.closePage() }
+        weather?.regional.closeForLink()
         alarms?.page?.cancel()
     }
 

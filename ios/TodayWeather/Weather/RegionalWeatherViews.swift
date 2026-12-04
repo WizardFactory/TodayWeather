@@ -6,9 +6,24 @@ import TWModel
 struct RegionalWeatherPresentation {
     let state: RegionalWeatherState
     let catalog: Catalog
-    let capabilities: ShellCapabilities
     let openAir: () -> Void
     let openURL: (URL) -> Void
+}
+
+/// Keep the added controls in the weather header's pane on a book fold.
+struct RegionalContentColumn: ViewModifier {
+    @Environment(\.shellDivision) private var division
+    @Environment(\.shellInsets) private var insets
+
+    func body(content: Content) -> some View {
+        let book = division?.isBook == true
+        let paneWidth = division.map { $0.x.firstPane.upperBound - $0.x.firstPane.lowerBound } ?? 600
+        content
+            .frame(maxWidth: min(600, paneWidth))
+            .frame(maxWidth: .infinity, alignment: book ? .leading : .center)
+            .padding(.leading, insets.leading)
+            .padding(.trailing, insets.trailing)
+    }
 }
 
 struct RegionalForecastStrip: View {
@@ -100,8 +115,12 @@ struct RegionalForecastStrip: View {
         case .aqi: return catalog("LOC_REGIONAL_ELEVATED_AIR")
         case .pollen: return catalog("LOC_POLLEN_RISK")
         case .wbgtHeat:
-            return [catalog("LOC_REGIONAL_WBGT"), near.compactMap(\.sample.wbgtC).max().map { displayTemperature($0, forecast.units.temperatureUnit) }]
-                .compactMap { $0 }.joined(separator: " · ")
+            let label = catalog("LOC_REGIONAL_WBGT")
+            guard let peak = near.compactMap(\.sample.wbgtC).max() else { return label }
+            // Daily-life WBGT ranks from Japan's Ministry of the Environment, independent of official warning feeds.
+            // https://www.wbgt.env.go.jp/wbgt.php
+            let rank = peak >= 31 ? "LOC_REGIONAL_WBGT_DANGER" : peak >= 28 ? "LOC_REGIONAL_WBGT_SEVERE" : "LOC_REGIONAL_WBGT_ELEVATED"
+            return "\(label) · \(displayTemperature(peak, forecast.units.temperatureUnit)) · \(catalog(rank))"
         case .heatFeels:
             let current = forecast.weather.currentWeather
             let currentTemp = current?.num("temp_c") ?? current?.t1h
@@ -149,7 +168,7 @@ struct HourlyMetricPicker: View {
         ScrollView(.horizontal) {
             HStack(spacing: 6) {
                 ForEach(forecast.policy.pills, id: \.self) { pill in
-                    let selected = presentation.state.pill == pill
+                    let selected = presentation.state.pill(in: forecast.policy) == pill
                     Button { presentation.state.choosePill(pill) } label: {
                         Text(presentation.catalog(label(pill)))
                             .font(.subheadline.weight(selected ? .semibold : .regular))
@@ -187,7 +206,7 @@ struct HourlyMetricRows: View {
     private var catalog: Catalog { presentation.catalog }
 
     var body: some View {
-        switch presentation.state.pill {
+        switch presentation.state.pill(in: forecast.policy) {
         case .weather:
             EmptyView()
         case .airPollen:
@@ -212,14 +231,16 @@ struct HourlyMetricRows: View {
                 }
             }.padding(.horizontal, 12)
         case .wind, .feels:
-            let wind = presentation.state.pill == .wind
-            let rows = forecast.hours.filter { hour in
+            let wind = presentation.state.pill(in: forecast.policy) == .wind
+            let available = forecast.hours.filter { hour in
                 let s = hour.sample
                 let relevant = wind ? [s.windMps, s.windBeaufort, s.windGustMps, s.windDegrees] : [s.feelsLikeC, s.uvIndex, s.humidity, s.wbgtC]
-                return hour.at >= forecast.now.addingTimeInterval(-3600) && relevant.contains { $0 != nil }
+                return relevant.contains { $0 != nil }
             }
+            let upcoming = available.filter { $0.at >= forecast.now.addingTimeInterval(-3600) }
+            let rows = upcoming.isEmpty ? Array(available.suffix(24)) : Array(upcoming.prefix(24))
             VStack(alignment: .leading, spacing: 8) {
-                ForEach(Array(rows.prefix(24)), id: \.at) { hour in
+                ForEach(rows, id: \.at) { hour in
                     let s = hour.sample
                     VStack(alignment: .leading, spacing: 4) {
                         Text(localTime(hour.at, zone: forecast.zone, catalog: catalog, date: true)).font(.subheadline.weight(.semibold))
@@ -311,8 +332,14 @@ struct RegionalDailyRows: View {
                         .font(.caption.bold())
                 }
                 if let pollen = forecast.pollen(for: date) {
-                    Label("\(catalog("LOC_POLLEN_RISK")) · \(pollen.date)\(pollen.dateBasis == "utc" ? " (UTC)" : "")",
-                          systemImage: "leaf").font(.caption)
+                    DisclosureGroup {
+                        PollenSummary(pollen: pollen, catalog: catalog)
+                    } label: {
+                        Label("\(catalog("LOC_POLLEN_RISK")) · \(pollen.date)\(pollen.dateBasis == "utc" ? " (UTC)" : "")",
+                              systemImage: "leaf")
+                            .font(.caption)
+                            .frame(minHeight: 44)
+                    }
                 }
             }
             Divider()
@@ -324,12 +351,16 @@ struct RegionalDailyRows: View {
         let probability = RegionalForecast.number(day.pop ?? day.num("precProb"), 0, 100)
         let kma = forecast.weather.source == "KMA"
         let observed = day.fromToday.map { $0 < 0 } ?? false
-        let amount = kma && !observed ? (day.num("r06Hours") == 0 ? nil : day.r06) : day.rn1 ?? day.r06
-        let bits = [probability.map { "\(numberText($0))%" }, RegionalForecast.number(amount, 0).map {
+        let reported = kma && !observed ? (day.num("r06Hours") == 0 ? nil : day.r06) : day.rn1 ?? day.r06
+        let amount = RegionalForecast.number(reported, 0)
+        let bits = [probability.map { "\(numberText($0))%" }, amount.map {
             "\(numberText($0, digits: 2)) \(forecast.units.precipitationUnit)"
         }].compactMap { $0 }
         guard !bits.isEmpty else { return nil }
-        let suffix = kma && amount != nil ? " · " + catalog(observed ? "LOC_REGIONAL_OBSERVED" : "LOC_REGIONAL_FORECAST") : ""
+        let basis = day.str("precipitationBasis") ?? (kma ? observed ? "observed" : "forecast" : nil)
+        let key = ["observed": "LOC_REGIONAL_OBSERVED", "forecast": "LOC_REGIONAL_FORECAST",
+                   "partial": "LOC_REGIONAL_PARTIAL", "approx": "LOC_REGIONAL_APPROXIMATE"]
+        let suffix = amount.flatMap { _ in basis }.flatMap { key[$0] }.map { " · " + catalog($0) } ?? ""
         return "\(catalog("LOC_PRECIPITATION")) · \(bits.joined(separator: " · "))\(suffix)"
     }
 
@@ -421,10 +452,12 @@ private struct WarningDetails: View {
     }
 
     private func warningURL(_ warning: CoordinateWarnings.Warning, country: String?) -> URL? {
-        guard let text = warning.payload["sourceUrl"]?.stringValue, let url = URL(string: text),
+        let issuerCountry = ["meteo-france": "FR", "AEMET": "ES"][warning.issuer]
+        guard country == nil || country == issuerCountry,
+              let text = warning.payload["sourceUrl"]?.stringValue, let url = URL(string: text),
               let scheme = url.scheme?.lowercased(), ["https", "http"].contains(scheme),
               url.user == nil, url.password == nil, let host = url.host?.lowercased(),
-              let portal = RegionalPolicy.officialWarningPortal(country), URL(string: portal)?.host?.lowercased() == host
+              let portal = RegionalPolicy.officialWarningPortal(issuerCountry), URL(string: portal)?.host?.lowercased() == host
         else { return nil }
         return url
     }
@@ -508,7 +541,9 @@ private struct PollenSummary: View {
             Label(catalog("LOC_POLLEN_RISK"), systemImage: "leaf").font(.headline)
             Text(pollen.date + (pollen.dateBasis == "utc" ? " (UTC)" : ""))
             ForEach(Array((pollen.plants + pollen.types).enumerated()), id: \.offset) { _, entry in
-                let label = entry.code.replacingOccurrences(of: "_", with: " ").capitalized
+                let key = "LOC_REGIONAL_POLLEN_" + entry.code
+                let localized = catalog(key)
+                let label = localized == key ? entry.code.replacingOccurrences(of: "_", with: " ").capitalized : localized
                 let concentration = entry.concentration.map { "\(numberText($0)) grains/m³" }
                 let index = entry.index.map { "\(numberText($0)) / 5" }
                 let season = entry.inSeason.map { catalog($0 ? "LOC_REGIONAL_IN_SEASON" : "LOC_REGIONAL_OUT_OF_SEASON") }

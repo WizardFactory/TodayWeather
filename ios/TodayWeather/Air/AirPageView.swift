@@ -88,11 +88,13 @@ struct AirPageView: View {
             if let regional, let regionalCatalog {
                 if regional.hasAir {
                     RegionalAirDetails(forecast: regional, catalog: regionalCatalog)
+                        .modifier(RegionalContentColumn())
                         .foregroundStyle(colors.page.text.color)
                 } else if regional.country != "KR" {
                     Text(regionalCatalog("LOC_REGIONAL_AIR_UNAVAILABLE"))
                         .foregroundStyle(colors.page.text.color)
                         .padding(12)
+                        .modifier(RegionalContentColumn())
                 }
             }
             trackingNotice

@@ -95,14 +95,17 @@ struct WeatherPageView: View {
                         }
                         if hourly { HourlyMetricPicker(forecast: forecast, presentation: regional) }
                     }
+                    .modifier(RegionalContentColumn())
                     .foregroundStyle(colors.text.color)
-                    if hourly && regional.state.pill != .weather {
+                    if hourly && regional.state.pill(in: forecast.policy) != .weather {
                         HourlyMetricRows(forecast: forecast, presentation: regional)
+                            .modifier(RegionalContentColumn())
                             .foregroundStyle(colors.text.color)
                     } else {
                         WeatherBlockView(block: .chart, content: content, theme: theme, actions: actions)
                         if !hourly {
                             RegionalDailyRows(forecast: forecast, catalog: regional.catalog)
+                                .modifier(RegionalContentColumn())
                                 .foregroundStyle(colors.text.color)
                         }
                     }
@@ -118,9 +121,7 @@ struct WeatherPageView: View {
                 WeatherBlockView(block: block, content: content, theme: theme, actions: actions)
                 if block != .attribution { Spacer().frame(height: WeatherMetrics.gap) }
             }
-            if let regional, let forecast = regional.state.forecast,
-               let link = regional.capabilities.officialWarningLinks(country: forecast.country, activeWarning: forecast.hasWarning).footer,
-               let url = URL(string: link) {
+            if let regional, let url = regional.state.officialFooter {
                 Button { regional.openURL(url) } label: {
                     Label(regional.catalog("LOC_REGIONAL_OFFICIAL_WARNINGS"), systemImage: "arrow.up.right")
                         .frame(minHeight: 44)
@@ -128,6 +129,7 @@ struct WeatherPageView: View {
                 }
                 .foregroundStyle(colors.text.color)
                 .accessibilityIdentifier("regional-warning-portal")
+                .modifier(RegionalContentColumn())
             }
             trackingNotice
         }

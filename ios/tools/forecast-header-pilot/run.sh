@@ -11,6 +11,7 @@ xcodebuild -project TodayWeather.xcodeproj -scheme TodayWeather -destination "$d
   -derivedDataPath "$output/DerivedData" -resultBundlePath "$output/selected.xcresult" \
   CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO \
   -only-testing:TodayWeatherTests/HostedShellTests/RegionalWeatherTests \
+  -only-testing:TWDataTests/RegionalForecastTests \
   -only-testing:TodayWeatherTests/ShellLocaleTests \
   -only-testing:TodayWeatherTests/WeatherScreenshotTests \
   '-only-testing:TodayWeatherTests/MatrixScreenshotTests/weatherPages(size:language:)' \

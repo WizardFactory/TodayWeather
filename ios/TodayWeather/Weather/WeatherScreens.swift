@@ -47,6 +47,9 @@ final class WeatherScreens {
         self.shell = shell
         self.screenSize = screenSize
         regional = RegionalWeatherState(session: session, shell: shell)
+        shell.resolvedCountry = { [weak session] place in
+            session?.repository.regionalEntry(place)?.viewedCountry ?? place.country
+        }
         catalog = Catalog(code: shell.locale.catalog)
         texts = Self.texts(catalog)
         observe()
@@ -375,7 +378,7 @@ final class WeatherScreens {
             titleAccessory: titleAccessory(tab, colors: colors),
             titleClearance: Self.titleClearance,
             actions: barActions(content.page.hasPush, state: state, colors: colors),
-            page: AnyView(WeatherTabHostView(screens: self, tab: tab, actions: actions)))
+            page: AnyView(WeatherTabHostView(screens: self, tab: tab, actions: actions)), hidesBanner: regional.sheet != nil)
     }
 
     /// S05 in the shell: the title, the location glyph (inert on S05: `switchToLocationSettings` is ForecastCtrl's, A10)
@@ -555,7 +558,7 @@ private struct WeatherTabHostView: View {
                 WeatherPageView(content: content, theme: theme, actions: actions,
                                 trackingNotice: screens.trackingNotice(colors: WeatherColors.of(theme, daily: tab == .dailyforecast)),
                                 regional: RegionalWeatherPresentation(state: screens.regional, catalog: Catalog(code: screens.shell.locale.catalog),
-                                    capabilities: screens.shell.capabilities, openAir: { screens.perform(.airInfo("aqi")) }, openURL: screens.openURL))
+                                    openAir: { screens.perform(.airInfo("aqi")) }, openURL: screens.openURL))
                     .task(id: screens.scope?.summaryExpiresAt) { [weak screens] in
                         guard let expiry = screens?.scope?.summaryExpiresAt else { return }
                         do {

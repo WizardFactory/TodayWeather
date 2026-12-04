@@ -34,10 +34,16 @@ public struct RegionalForecast {
                 air: CoordinateAirForecast? = nil, pollen: CoordinatePollenForecast? = nil,
                 warnings: CoordinateWarnings? = nil, domesticWarning: JSONValue? = nil) {
         let weather = PlaceWeather(json: record)
-        let zone = timeZoneId.flatMap(TimeZone.init(identifier:)) ?? TimeZone(secondsFromGMT: country == "KR" ? 9 * 3600 : 0)!
+        let issuerZone = ["KR": "Asia/Seoul", "FR": "Europe/Paris", "ES": "Europe/Madrid"]
+        let zone = timeZoneId.flatMap(TimeZone.init(identifier:))
+            ?? country.flatMap { issuerZone[$0] }.flatMap(TimeZone.init(identifier:))
+            ?? .gmt
         let air = air.flatMap { now < $0.validUntil ? $0 : nil }
         let pollen = pollen.flatMap { now < $0.validUntil ? $0 : nil }
-        let active = warnings?.current(at: now).warnings ?? []
+        let active = (warnings?.current(at: now).warnings ?? []).sorted {
+            let a = Self.severity($0), b = Self.severity($1)
+            return a == b ? $0.id < $1.id : a > b
+        }
         let hours = Self.hours(weather, zone: zone, units: units)
         let airHours = (air?.rows ?? []).compactMap { row -> AirHour? in
             guard let at = Self.instant(row["at"]?.stringValue), at > now else { return nil }
@@ -80,8 +86,9 @@ public struct RegionalForecast {
         self.domesticWarning = domesticWarning
         let utc = TimeZone(secondsFromGMT: 0)!
         let pollenZone = pollen?.timeZone.flatMap(TimeZone.init(identifier:)) ?? zone
-        let pollenContext = Self.pollenContext(pollen, local: Self.dateKey(now, zone: pollenZone),
-                                               utc: Self.dateKey(now, zone: utc))
+        let pollenContext = pollen.map {
+            Self.pollenContext($0, local: Self.dateKey(now, zone: pollenZone), utc: Self.dateKey(now, zone: utc))
+        }
         policy = ViewedCityProfile(country: country).evaluate(
             RegionalForecastInput(nowMs: Self.ms(now),
                 today: day.map { TimeWindow(startMs: Self.ms($0.start), endMs: Self.ms($0.end)) },
@@ -97,13 +104,13 @@ public struct RegionalForecast {
     public var hasAir: Bool { !Self.airValues(Self.observedAir(weather)).isEmpty || !airHours.isEmpty }
 
     public func pollen(for day: Date) -> RegionalPollen? {
+        guard let pollen else { return nil }
         let date = Self.dateKey(day, zone: zone)
         return RegionalPolicy.validateCoordinatePollen(country: country, nowMs: Self.ms(now),
             context: Self.pollenContext(pollen, local: date, utc: date))
     }
 
-    private static func pollenContext(_ pollen: CoordinatePollenForecast?, local: String, utc: String) -> PollenContext? {
-        guard let pollen else { return nil }
+    private static func pollenContext(_ pollen: CoordinatePollenForecast, local: String, utc: String) -> PollenContext {
         let iso = ISO8601DateFormatter()
         iso.formatOptions.insert(.withFractionalSeconds)
         var payload = JSONObject([
@@ -115,6 +122,14 @@ public struct RegionalForecast {
         payload["aggregation"] = pollen.aggregation.map(JSONValue.string)
         payload["referenceTime"] = instant(pollen.referenceTime).map { .string(iso.string(from: $0)) }
         return PollenContext(available: true, payload: .object(payload), todayLocal: local, todayUtc: utc)
+    }
+
+    private static func severity(_ warning: CoordinateWarnings.Warning) -> Int {
+        switch (warning.payload["level"]?.stringValue ?? warning.payload["severity"]?.stringValue)?.lowercased() {
+        case "red", "rouge", "rojo", "extreme": 3
+        case "orange", "naranja", "severe": 2
+        default: 1
+        }
     }
 
     public static func effectiveEnd(_ warning: CoordinateWarnings.Warning) -> Date {
