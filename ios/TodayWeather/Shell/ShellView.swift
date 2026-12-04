@@ -43,12 +43,57 @@ struct ShellInsets: Equatable {
 
     static let zero = ShellInsets(statusBar: 0, top: 0, bottom: 0, leading: 0, trailing: 0)
 
-    /// From the window's safe area and the status bar's height (0 while it is hidden, as in landscape on an iPhone).
-    @MainActor static func live(_ safe: EdgeInsets) -> ShellInsets {
-        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-        let bar = min(scene?.statusBarManager?.statusBarFrame.height ?? safe.top, safe.top)
+    /// Splits `safe.top` between the status bar and the extra safe area above it (Dynamic Island, portrait/landscape).
+    static func from(_ safe: EdgeInsets, statusBarHeight: CGFloat?) -> ShellInsets {
+        let bar = min(max(0, statusBarHeight ?? safe.top), safe.top)
         return ShellInsets(statusBar: bar, top: safe.top - bar, bottom: safe.bottom, leading: safe.leading,
                            trailing: safe.trailing)
+    }
+
+    /// From the window's safe area and its own scene's status bar height (0 while it is hidden, as in landscape on an iPhone).
+    @MainActor static func live(_ safe: EdgeInsets, scene: UIWindowScene? = nil) -> ShellInsets {
+        from(safe, statusBarHeight: scene?.statusBarManager?.statusBarFrame.height)
+    }
+}
+
+/// Reports the hosting view's own `UIWindowScene` so insets read `statusBarManager` from the right window scene.
+struct WindowSceneReader: UIViewRepresentable {
+    let onScene: @MainActor (UIWindowScene?) -> Void
+
+    final class Probe: UIView {
+        var onScene: @MainActor (UIWindowScene?) -> Void = { _ in }
+        private weak var last: UIWindowScene?
+        private var hasReported = false
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            report()
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            report()
+        }
+
+        private func report() {
+            let scene = window?.windowScene
+            guard !hasReported || scene !== last else { return }
+            hasReported = true
+            last = scene
+            let onScene = self.onScene
+            Task { @MainActor in onScene(scene) }
+        }
+    }
+
+    func makeUIView(context: Context) -> Probe {
+        let probe = Probe()
+        probe.isUserInteractionEnabled = false
+        probe.onScene = onScene
+        return probe
+    }
+
+    func updateUIView(_ probe: Probe, context: Context) {
+        probe.onScene = onScene
     }
 }
 
@@ -88,9 +133,13 @@ struct RootView: View {
 /// with dark content (its state before the theme applies) over the image `Splash`, which fills the screen with aspect
 /// fill (cordova-ios CDVLaunchScreen), as captured from the Cordova build (shell-<lang>-splash.png).
 struct SplashView: View {
+    @State private var scene: UIWindowScene?
+
     var body: some View {
         GeometryReader { geometry in
-            SplashFrame(size: geometry.size, insets: .live(geometry.safeAreaInsets)).ignoresSafeArea()
+            SplashFrame(size: geometry.size, insets: .live(geometry.safeAreaInsets, scene: scene))
+                .background(WindowSceneReader { scene = $0 })
+                .ignoresSafeArea()
         }
         .statusBarStyle(lightContent: false)
         .accessibilityElement(children: .contain)
@@ -139,10 +188,13 @@ struct ShellView: View {
     /// A page over the tabs and the menu, from the status bar down, in the given insets (IN-12's settings pages); nil
     /// while none shows.
     var page: ((ShellInsets) -> AnyView?)? = nil
+    @State private var scene: UIWindowScene?
 
     var body: some View {
         GeometryReader { geometry in
-            ShellFrame(model: model, insets: .live(geometry.safeAreaInsets), content: content, banner: banner, page: page)
+            ShellFrame(model: model, insets: .live(geometry.safeAreaInsets, scene: scene), content: content,
+                       banner: banner, page: page)
+                .background(WindowSceneReader { scene = $0 })
                 .ignoresSafeArea()
         }
         // The shell reads the keyboard itself (BA-11): the page ends at its top, the bottom area stays under it.
@@ -266,7 +318,7 @@ struct ShellFrame: View {
             }
             .padding(.top, insets.statusBar)
             if let overlay = tab.overlay {
-                overlay.padding(.top, insets.statusBar)
+                overlay.padding(.top, insets.statusBar).environment(\.shellInsets, insets)
             }
             if let notice = model.notice {
                 // The star's short notice (#3180), above the bottom area.
@@ -282,12 +334,14 @@ struct ShellFrame: View {
                         .padding(.bottom, below + 16)
                 }
                 .frame(maxWidth: .infinity)
+                .padding(.leading, insets.leading)
+                .padding(.trailing, insets.trailing)
                 .allowsHitTesting(false)
                 .accessibilityIdentifier("shell-notice")
                 .transition(.opacity)
             }
             if let popup = model.popups.first {
-                IonicPopupView(popup: popup, onTap: model.tapPopupButton).padding(.top, insets.statusBar)
+                IonicPopupView(popup: popup, onTap: model.tapPopupButton, insets: insets).padding(.top, insets.statusBar)
             }
         }
         .background(CssColor(0xF5F5F5).color)
@@ -596,6 +650,7 @@ struct IonicPopupView: View {
     let onTap: (Int) -> Void
     /// False: the lines without a scroll view (the screenshot tests render it, as `SideMenu(scrolls: false)`).
     var scrolls = true
+    var insets: ShellInsets = .zero
     @ScaledMetric(relativeTo: .headline) private var titleSize: CGFloat = 15
     @ScaledMetric(relativeTo: .body) private var lineSize: CGFloat = 14
     @ScaledMetric(relativeTo: .body) private var buttonSize: CGFloat = 15
@@ -604,11 +659,16 @@ struct IonicPopupView: View {
     var body: some View {
         ZStack {
             Color.black.opacity(0.4).contentShape(Rectangle()).onTapGesture {}
-            if let custom = popup.custom {
-                custom
-            } else {
-                standard
+            Group {
+                if let custom = popup.custom {
+                    custom
+                } else {
+                    standard
+                }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.leading, insets.leading)
+            .padding(.trailing, insets.trailing)
         }
     }
 

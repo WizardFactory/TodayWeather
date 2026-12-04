@@ -15,6 +15,8 @@ struct WeatherPageContent {
     /// The page visit (`WeatherScreens` counts them): a new visit, also after a resize, is a new chart that opens at
     /// today's position, whatever its apply count (CODEX-IN08-3).
     var visit = 0
+    /// Per-window resize counter so simultaneous windows re-open at today's position independently on resize.
+    var windowResize = 0
     var expanded = false
     /// The photo theme's picture of the place (`[photo-url]`), nil without one.
     var photo: URL? = nil
@@ -131,6 +133,7 @@ struct WeatherBlockView: View {
     var actions = WeatherPageActions()
     /// The chart's horizontal offset when rendered without a scroll view (nil: the live scroll view).
     var chartOffset: Double? = nil
+    @Environment(\.shellInsets) private var insets
     @Environment(\.sizeCategory) private var sizeCategory
 
     var body: some View {
@@ -144,6 +147,8 @@ struct WeatherBlockView: View {
                 .modifier(CordovaChromeTextSize())
         case .chart:
             chart(colors)
+                .padding(.leading, insets.leading)
+                .padding(.trailing, insets.trailing)
         case .hourlyAqi:
             Card(title: page.hourlyAqiTitle, colors: colors, s: s, action: { actions.perform(.airInfo("aqi")) }) {
                 AqiTable(cells: page.hourlyAqi ?? [], colors: colors, s: s, perform: nil)
@@ -179,6 +184,8 @@ struct WeatherBlockView: View {
         case .attribution:
             if let attribution = page.attribution {
                 AttributionView(attribution: attribution, colors: colors, s: s) { actions.perform(.url(attribution.url)) }
+                    .padding(.leading, insets.leading)
+                    .padding(.trailing, insets.trailing)
             }
         }
     }
@@ -192,7 +199,7 @@ struct WeatherBlockView: View {
             } else {
                 HourlyChartView(chart: hourly, expanded: content.expanded, applyCount: content.scrolls, colors: colors.chart,
                                 onToggleExpanded: actions.toggleExpanded)
-                    .id(content.visit)
+                    .id(ChartVisitKey(visit: content.visit, resize: content.windowResize))
                     // IN-11's UI test drags it sideways.
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("forecast-chart")
@@ -202,7 +209,7 @@ struct WeatherBlockView: View {
                 DailyChartFrame(chart: daily, offset: offset, colors: colors.chart)
             } else {
                 DailyChartView(chart: daily, applyCount: content.scrolls, colors: colors.chart)
-                    .id(content.visit)
+                    .id(ChartVisitKey(visit: content.visit, resize: content.windowResize))
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("forecast-chart")
             }
@@ -227,7 +234,7 @@ private struct HeaderBlock: View {
 
     var body: some View {
         GeometryReader { g in
-            let width = g.size.width
+            let width = max(0, g.size.width - insets.leading - insets.trailing)
             ZStack {
                 if let photo { PhotoBox(url: photo) }
                 HStack(spacing: 0) {
@@ -240,19 +247,15 @@ private struct HeaderBlock: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .padding(.top, WeatherMetrics.headerPadding(insets: insets))
                 .padding(.bottom, colors.headerBottom)
+                .headerSwipe(width: width, previous: actions.previous, next: actions.next)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("forecast-header")
+                .padding(.leading, insets.leading)
+                .padding(.trailing, insets.trailing)
             }
         }
         .frame(height: height)
         .background(colors.header.color)
-        .contentShape(Rectangle())
-        .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { value in
-            // Ionic's swipe: a horizontal fling; left shows the next place.
-            let dx = value.predictedEndTranslation.width
-            guard abs(value.translation.width) > abs(value.translation.height) else { return }
-            if dx < -60 { actions.next() } else if dx > 60 { actions.previous() }
-        })
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("forecast-header")
     }
 
     /// The block's height: `min-height: headerHeight`, or the content with its padding when taller (larger text). The
@@ -275,43 +278,61 @@ private struct HeaderBlock: View {
     }
 }
 
-/// Reports the size of the window the view is in, at once and whenever the window is resized (rotation, Split View,
-/// Stage Manager): the WebView's area that Cordova's `initSize` measured, which the native page fills.
-struct WindowSizeReader: UIViewRepresentable {
+/// Reports the page's content-column size (the window minus horizontal shell insets), at once and whenever the window
+/// or its horizontal insets change (rotation, Split View, Stage Manager, fold posture).
+struct ContentSizeReader: View {
     let onChange: (CGSize) -> Void
+    @Environment(\.shellInsets) private var insets
 
-    final class Probe: UIView {
-        var onChange: (CGSize) -> Void = { _ in }
-        private var last: CGSize?
-
-        override func didMoveToWindow() {
-            super.didMoveToWindow()
-            report()
-        }
-
-        override func layoutSubviews() {
-            super.layoutSubviews()
-            report()
-        }
-
-        private func report() {
-            guard let size = window?.bounds.size, size.width > 0, size.height > 0, size != last else { return }
-            last = size
-            let onChange = self.onChange
-            // After the layout pass: the change updates the page's model.
-            Task { @MainActor in onChange(size) }
-        }
+    var body: some View {
+        ProbeView(sideInsets: insets.leading + insets.trailing, onChange: onChange)
     }
 
-    func makeUIView(context: Context) -> Probe {
-        let probe = Probe()
-        probe.isUserInteractionEnabled = false
-        probe.onChange = onChange
-        return probe
-    }
+    private struct ProbeView: UIViewRepresentable {
+        let sideInsets: CGFloat
+        let onChange: (CGSize) -> Void
 
-    func updateUIView(_ probe: Probe, context: Context) {
-        probe.onChange = onChange
+        final class Probe: UIView {
+            var sideInsets: CGFloat = 0
+            var onChange: (CGSize) -> Void = { _ in }
+            private var last: CGSize?
+
+            override func didMoveToWindow() {
+                super.didMoveToWindow()
+                report()
+            }
+
+            override func layoutSubviews() {
+                super.layoutSubviews()
+                report()
+            }
+
+            func report() {
+                guard let bounds = window?.bounds.size, bounds.width > 0, bounds.height > 0 else { return }
+                let size = CGSize(width: max(0, bounds.width - sideInsets), height: bounds.height)
+                guard size.width > 0, size != last else { return }
+                last = size
+                let onChange = self.onChange
+                // After the layout pass: the change updates the page's model.
+                Task { @MainActor in onChange(size) }
+            }
+        }
+
+        func makeUIView(context: Context) -> Probe {
+            let probe = Probe()
+            probe.isUserInteractionEnabled = false
+            probe.sideInsets = sideInsets
+            probe.onChange = onChange
+            return probe
+        }
+
+        func updateUIView(_ probe: Probe, context: Context) {
+            probe.onChange = onChange
+            if probe.sideInsets != sideInsets {
+                probe.sideInsets = sideInsets
+                probe.report()
+            }
+        }
     }
 }
 
@@ -473,6 +494,7 @@ struct Card<Body: View>: View {
     let s: TextScale
     var action: (() -> Void)? = nil
     @ViewBuilder let body_: () -> Body
+    @Environment(\.shellInsets) private var insets
 
     init(title: String?, colors: WeatherColors, s: TextScale, action: (() -> Void)? = nil, @ViewBuilder _ body: @escaping () -> Body) {
         self.title = title
@@ -500,6 +522,8 @@ struct Card<Body: View>: View {
         }
         .padding(.vertical, WeatherMetrics.cardPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.leading, insets.leading)
+        .padding(.trailing, insets.trailing)
         .background(colors.card.color)
         .cardShadow()
     }
@@ -624,7 +648,7 @@ private struct WeatherRows: View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                 if let pollen = row.pollen {
-                    PollenButton(row: row, theme: theme, colors: colors, s: s) { perform(.pollen(pollen)) }
+                    PollenButton(row: row, theme: theme, colors: colors, s: s, width: width) { perform(.pollen(pollen)) }
                 } else {
                     HStack(alignment: .top, spacing: 0) {
                         ThemeImage(image: row.image, theme: theme, height: 24)
@@ -650,15 +674,17 @@ private struct PollenButton: View {
     let theme: Theme
     let colors: WeatherColors
     let s: TextScale
+    let width: CGFloat
     let action: () -> Void
 
     var body: some View {
         let color = colors.forced ?? CssColor(0x444444)
+        let pollenRuns = runs(row.text, base: s(15), colors: colors, s: s).map { var r = $0; r.weight = .bold; return r }
+            + [CssRun(text: " " + Glyphs.informationOutline, size: s(15), face: .ionicons)]
         Button(action: action) {
             HStack(spacing: 0) {
                 ThemeImage(image: row.image, theme: theme, height: 24).padding(.horizontal, 8)
-                CssLine(runs: runs(row.text, base: s(15), colors: colors, s: s).map { var r = $0; r.weight = .bold; return r }
-                        + [CssRun(text: " " + Glyphs.informationOutline, size: s(15), face: .ionicons)], color: color)
+                TableText(runs: pollenRuns, color: color, cap: max(1, width - 64))
             }
             .padding(.horizontal, 12)
             .frame(minHeight: 47)
@@ -667,6 +693,43 @@ private struct PollenButton: View {
         .buttonStyle(.plain)
         .opacity(0.87)
         .accessibilityIdentifier("forecast-pollen")
+    }
+}
+
+private struct ChartVisitKey: Hashable {
+    let visit: Int
+    let resize: Int
+}
+
+enum HeaderSwipe {
+    enum Action: Equatable {
+        case next, previous
+    }
+
+    static func action(startX: CGFloat, width: CGFloat, translation: CGSize, predictedWidth: CGFloat) -> Action? {
+        guard startX >= 0, startX <= width, abs(translation.width) > abs(translation.height) else { return nil }
+        if predictedWidth < -60 { return .next }
+        if predictedWidth > 60 { return .previous }
+        return nil
+    }
+}
+
+extension View {
+    /// Header place-swipe restricted to the padded content column so trailing/side system insets stay inert background.
+    func headerSwipe(width: CGFloat, previous: @escaping () -> Void, next: @escaping () -> Void) -> some View {
+        contentShape(Rectangle())
+            .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { value in
+                switch HeaderSwipe.action(
+                    startX: value.startLocation.x,
+                    width: width,
+                    translation: value.translation,
+                    predictedWidth: value.predictedEndTranslation.width
+                ) {
+                case .next: next()
+                case .previous: previous()
+                case nil: break
+                }
+            })
     }
 }
 

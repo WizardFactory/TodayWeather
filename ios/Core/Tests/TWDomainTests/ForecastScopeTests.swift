@@ -87,6 +87,88 @@ struct ForecastScopeTests {
         }
     }
 
+    @Test func resizedPreservesSummaryAcrossMidnightAndIncompleteApply() throws {
+        let dailyRows = (3...8).map { #"{"date":"2026-12-0\#($0)"}"# }.joined(separator: ",")
+        let timeTable = Array(repeating: #""00""#, count: 24).joined(separator: ",")
+        let dayValues = Array(repeating: "{}", count: 8).joined(separator: ",")
+        let record = try #require(try JSONValue.parse(#"""
+        {
+          "country":"KR",
+          "source":"KMA",
+          "address":"회현동",
+          "timeTable":[\#(timeTable)],
+          "timeChart":[{},{"displayItemCount":4,"values":[]}],
+          "dayChart":[{"displayItemCount":4,"values":[\#(dayValues)]}],
+          "currentWeather":{"t1h":12,"summary":"오늘의 요약","summaryForDate":"2026-12-03","summaryWeather":"대체 문구","summaryAir":"미세먼지 좋음","arpltn":{"dataTime":"2026-12-03 23:00"}},
+          "airInfoList":[{"last":{"dataTime":"2026-12-03 23:00"},"forecastPubDate":"2026-12-03 23:00","forecastSource":"airkorea","pollutants":{"aqi":{"daily":[\#(dailyRows)]}}}]
+        }
+        """#).objectValue)
+        var scope = ForecastScope(type: .short, metrics: ChartMetrics(bodyWidth: 386, bodyHeight: 678),
+                                  fahrenheit: false, photoTheme: false, yesterday: try yesterday("ko"), expandShortChart: false)
+        let midnight = try #require(ISO8601DateFormatter().date(from: "2026-12-03T15:00:00Z"))
+        let opened = scope.open(nil, enabledCount: 1, hasPush: false)
+        #expect(opened)
+        scope.apply(record, hasPush: false, now: midnight.addingTimeInterval(-300))
+        #expect(scope.summary?.stringValue == "오늘의 요약")
+        #expect(scope.summaryAir == nil)
+        #expect(scope.summaryExpiresAt == midnight)
+
+        let incomplete = try #require(try JSONValue.parse(#"{"address":"연동","source":"KMA"}"#).objectValue)
+        scope.apply(incomplete, hasPush: false, now: midnight.addingTimeInterval(300))
+        #expect(scope.summary == nil)
+        #expect(scope.summaryAir == nil)
+        #expect(scope.summaryExpiresAt == nil)
+
+        let wide = scope.resized(to: ChartMetrics(bodyWidth: 871, bodyHeight: 669))
+        let narrow = scope.resized(to: ChartMetrics(bodyWidth: 320, bodyHeight: 678))
+        for resized in [wide, narrow] {
+            #expect(resized.summary == nil)
+            #expect(resized.summaryAir == nil)
+            #expect(resized.summaryExpiresAt == nil)
+            #expect(resized.timeWidth == resized.metrics.columnWidth * 24)
+            #expect(resized.dayWidth == max(resized.metrics.bodyWidth, resized.metrics.columnWidth * 8))
+            #expect(resized.chartShortHeight == resized.metrics.hourlyChartHeight(4))
+            #expect(resized.chartShortDetailHeight == resized.metrics.detailChartHeight)
+        }
+        #expect(wide.dailyAqiForecast?.arrayValue?.count == 6)
+        #expect(narrow.dailyAqiForecast?.arrayValue?.count == 4)
+    }
+
+    @Test func resizedPreservesSourceAndMetricsAfterRepeatedApplies() throws {
+        let initialTime = Array(repeating: #""00""#, count: 10).joined(separator: ",")
+        let initialDays = Array(repeating: "{}", count: 5).joined(separator: ",")
+        let initial = try #require(try JSONValue.parse(#"""
+        {"source":"VC","name":"런던","address":"런던","timeTable":[\#(initialTime)],"timeChart":[{},{"displayItemCount":4,"values":[]}],"dayChart":[{"displayItemCount":4,"values":[\#(initialDays)]}],"currentWeather":{"t1h":10}}
+        """#).objectValue)
+        var scope = ForecastScope(type: .short, metrics: ChartMetrics(bodyWidth: 386, bodyHeight: 678),
+                                  fahrenheit: false, photoTheme: false, yesterday: try yesterday("ko"), expandShortChart: false)
+        let opened = scope.open(initial, enabledCount: 2, hasPush: false)
+        #expect(opened)
+        #expect(scope.source?.stringValue == "VC")
+
+        for i in 1...100 {
+            let tCount = 24 + (i % 5)
+            let dCount = 7 + (i % 3)
+            let tItems = Array(repeating: #""00""#, count: tCount).joined(separator: ",")
+            let dItems = Array(repeating: "{}", count: dCount).joined(separator: ",")
+            let update = try #require(try JSONValue.parse(#"""
+            {"name":"장소\#(i)","address":"장소\#(i)","timeTable":[\#(tItems)],"timeChart":[{},{"displayItemCount":4,"values":[]}],"dayChart":[{"displayItemCount":4,"values":[\#(dItems)]}],"currentWeather":{"t1h":\#(10 + i % 10)}}
+            """#).objectValue)
+            scope.apply(update, hasPush: false)
+        }
+
+        let expectedTimes = Double(24 + (100 % 5))
+        let expectedDays = Double(7 + (100 % 3))
+        for width in [320.0, 386.0, 811.0, 871.0] {
+            let resized = scope.resized(to: ChartMetrics(bodyWidth: width, bodyHeight: 678))
+            #expect(resized.source?.stringValue == "VC")
+            #expect(resized.address?.stringValue == "장소100")
+            #expect(resized.metrics.bodyWidth == width)
+            #expect(resized.timeWidth == resized.metrics.columnWidth * expectedTimes)
+            #expect(resized.dayWidth == max(width, resized.metrics.columnWidth * expectedDays))
+        }
+    }
+
     @Test func placeSelectionMatchesWeatherInfo() throws {
         let cases = try #require(try Corpus.read("forecast.json")["cityIndex"]?.arrayValue)
         #expect(cases.count == 28)

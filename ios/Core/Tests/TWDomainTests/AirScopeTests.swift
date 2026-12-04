@@ -78,6 +78,58 @@ struct AirScopeTests {
         #expect(page.stations?.map(\.selected) == [true, false, false])
     }
 
+    @Test func resizedPreservesPartialStateAndDailyCountAcross360() throws {
+        var seoul = try CorpusPlaces.record(.object(JSONObject([("fixture", "kma-seoul"), ("place", .object(JSONObject([
+            ("name", "회현동"), ("address", "대한민국 서울특별시 중구 회현동"), ("country", "KR")])))])))
+        var list = try #require(seoul["airInfoList"]?.arrayValue)
+        var firstStation = try #require(list[0].objectValue)
+        var pollutants = try #require(firstStation["pollutants"]?.objectValue)
+        var aqi = try #require(pollutants["aqi"]?.objectValue)
+        let daily6: JSONValue = .array((3...8).map {
+            .object(JSONObject([("date", .string("2026-12-0\($0)")), ("grade", .number(1)), ("str", .string("좋음"))]))
+        })
+        aqi["daily"] = daily6
+        pollutants["aqi"] = .object(aqi)
+        firstStation["pollutants"] = .object(pollutants)
+        list[0] = .object(firstStation)
+        seoul["airInfoList"] = .array(list)
+
+        var scope = AirScope(metrics: ChartMetrics(bodyWidth: 320, bodyHeight: 678), airUnit: "airkorea",
+                             zone: try #require(TimeZone(identifier: "Asia/Seoul")))
+        let opened = scope.open(seoul, code: nil, enabledCount: 2, hasPush: false)
+        #expect(opened)
+        #expect(scope.dayForecast?.count == 4)
+        #expect(scope.forecastSource?.stringValue == "airkorea")
+        let expectedGrade = try #require(scope.airCodeGrade)
+        let expectedMain = try #require(scope.mainInfo)
+
+        var jeju = seoul
+        jeju["name"] = .string("연동")
+        jeju["address"] = .string("대한민국 제주특별자치도 제주시 연동")
+        jeju["airInfoList"] = nil
+        jeju["airInfo"] = nil
+        var cw = try #require(jeju["currentWeather"]?.objectValue)
+        cw["arpltn"] = nil
+        jeju["currentWeather"] = .object(cw)
+
+        scope.applyEvent(jeju, enabledCount: 2, hasPush: false)
+        #expect(scope.address?.stringValue == "연동")
+        #expect(scope.forecastSource?.stringValue == "airkorea")
+        #expect(scope.airCodeGrade == expectedGrade)
+        #expect(scope.mainInfo == expectedMain)
+        #expect(scope.dayForecast?.count == 4)
+
+        let wide = scope.resized(to: ChartMetrics(bodyWidth: 871, bodyHeight: 669))
+        #expect(wide.address?.stringValue == "연동")
+        #expect(wide.forecastSource?.stringValue == "airkorea")
+        #expect(wide.airCodeGrade == expectedGrade)
+        #expect(wide.mainInfo == expectedMain)
+        #expect(wide.dayForecast?.count == 6)
+
+        let narrowAgain = wide.resized(to: ChartMetrics(bodyWidth: 320, bodyHeight: 678))
+        #expect(narrowAgain.dayForecast?.count == 4)
+    }
+
     /// A response without air data (no stations, no observation) shows only the grade scale on a fresh visit: no main
     /// box value, chart, daily, detail, info or station card.
     @Test func withoutAirDataOnlyTheScaleShows() throws {
