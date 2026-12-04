@@ -259,6 +259,8 @@ struct NationMap: View {
     var aboveMap: CGFloat = 0
     @Environment(\.shellDivision) private var division
 
+    @State private var labeledMapHeight = NationMetrics.mapHeight
+
     private var availableHeight: CGFloat {
         guard let division, division.isTabletop else { return NationMetrics.mapHeight + 2 }
         let pane = division.y.firstPane
@@ -268,7 +270,9 @@ struct NationMap: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let scale = min(1, geometry.size.width / NationMetrics.mapWidth, geometry.size.height / NationMetrics.mapHeight)
+            // At larger text sizes the southern city labels can extend below the image.
+            let heightScale = division?.isTabletop == true ? geometry.size.height / labeledMapHeight : 1
+            let scale = min(1, geometry.size.width / NationMetrics.mapWidth, heightScale)
             let width = scale > 0 ? geometry.size.width / scale : 0
             let x = max(0, (width - NationMetrics.mapWidth) / 2)
             let busanTop = wind ? labels.first { $0.name == "부산" }?.top : nil
@@ -295,6 +299,11 @@ struct NationMap: View {
                 }
             }
             .frame(width: width, alignment: .topLeading)
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                max(NationMetrics.mapHeight, proxy.size.height)
+            } action: { height in
+                if division?.isTabletop == true { labeledMapHeight = height }
+            }
             .scaleEffect(scale, anchor: .topLeading)
         }
         .frame(height: availableHeight)

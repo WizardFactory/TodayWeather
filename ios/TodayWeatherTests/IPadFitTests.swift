@@ -277,21 +277,35 @@ struct IPadFitTests {
     @Test func aPageDoesNotDrawOverTheStatusBar() async throws {
         let shell = ShellFixture.shell(ShellFixture.state())
         let page = TabContent(title: "회현동", page: AnyView(Color.red.frame(height: 3000).offset(y: -1000)))
-        let hosted = try HostedView(ShellView(model: shell, content: { _ in page }), size: CGSize(width: 393, height: 852))
+        let size = CGSize(width: 393, height: 852)
+        let live = try HostedView(ShellView(model: shell, content: { _ in page }), size: size)
+        defer { live.close() }
+        try await live.settle(300)
+        let hosted: HostedView
+        let sampleHeight: CGFloat
+        if live.window.safeAreaInsets.top > 2 {
+            hosted = live
+            sampleHeight = live.window.safeAreaInsets.top
+        } else {
+            // A Duo with a side status strip needs a simulated top bar for this pixel check.
+            sampleHeight = 54
+            let insets = ShellInsets(statusBar: sampleHeight, top: 0, bottom: 34, leading: 0, trailing: 0)
+            hosted = try HostedView(ShellFrame(model: shell, insets: insets, content: { _ in page })
+                .ignoresSafeArea(), size: size)
+            try await hosted.settle(300)
+        }
         defer { hosted.close() }
-        try await hosted.settle(300)
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         let image = UIGraphicsImageRenderer(bounds: hosted.window.bounds, format: format).image { _ in
             hosted.window.drawHierarchy(in: hosted.window.bounds, afterScreenUpdates: true)
         }
-        let insets = hosted.window.safeAreaInsets.top
-        #expect(insets > 2, "a status bar inset")
+        #expect(sampleHeight > 2)
         var pixel = [UInt8](repeating: 0, count: 4)
         let context = try #require(CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
                                              space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-        context.draw(try #require(image.cgImage), in: CGRect(x: -200, y: -(hosted.window.bounds.height - insets / 2), width: hosted.window.bounds.width,
+        context.draw(try #require(image.cgImage), in: CGRect(x: -200, y: -(hosted.window.bounds.height - sampleHeight / 2), width: hosted.window.bounds.width,
                                                              height: hosted.window.bounds.height))
         let expected = ShellColors.of(.light, tab: .forecast).statusBar
         let rgb = [expected.red, expected.green, expected.blue].map { UInt8(($0 * 255).rounded()) }

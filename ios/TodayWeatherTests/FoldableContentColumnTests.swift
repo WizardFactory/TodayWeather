@@ -68,8 +68,10 @@ struct FoldableContentColumnTests {
         let division = ShellDivision(size: size, insets: insets,
                                      region: CGRect(x: 460, y: 0, width: 31, height: 669))
         let fixture = try StartFixture(location: TestLocation(system: .notDetermined))
-        let start = try HostedView(StartFrame(page: fixture.page, insets: insets, screenHeight: size.height)
-            .environment(\.shellDivision, division).ignoresSafeArea(), size: size)
+        let start = try HostedView(GeometryReader { _ in
+            StartFrame(page: fixture.page, insets: insets, screenHeight: size.height)
+                .environment(\.shellDivision, division)
+        }.ignoresSafeArea(), size: size)
         defer { start.close() }
         try await start.settle()
         let search = try #require(start.element("start-input")?.accessibilityFrame)

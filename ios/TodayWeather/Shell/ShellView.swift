@@ -279,7 +279,7 @@ struct ShellFrame: View {
             VStack(spacing: 0) {
                 colors.statusBar.color.frame(height: insets.statusBar)
                 ZStack(alignment: .top) {
-                    tab.page.id(model.pageVisit).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    tab.page.id(model.pageVisit).frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
                         .environment(\.shellInsets, insets)
                         // Content scrolls under the floating stack and ends above it (BA-12).
                         .contentMargins(.bottom, contentInset, for: .scrollContent)
@@ -289,7 +289,7 @@ struct ShellFrame: View {
                               titleClearance: tab.titleClearance, titleView: tab.titleView,
                               insets: insets, onMenu: model.openMenu) { tab.actions }
                 }
-                .frame(maxHeight: .infinity)
+                .frame(minHeight: 0, maxHeight: .infinity)
                 // The page: a page scrolled up must not draw over the status bar (IN-18), and with the keyboard up it ends
                 // at the keyboard's top (BA-11).
                 .clipped()
@@ -691,7 +691,7 @@ struct IonicPopupView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(division?.overlayInsets(insets, preferredWidth: 250)
+            .padding(division?.overlayInsets(insets, preferredWidth: popup.preferredWidth)
                         ?? EdgeInsets(top: 0, leading: insets.leading, bottom: 0, trailing: insets.trailing))
         }
     }
@@ -745,7 +745,7 @@ struct IonicPopupView: View {
                 .padding(10)
             }
             .foregroundStyle(.black)
-            .frame(width: division?.popupWidth(250) ?? 250)
+            .frame(width: division?.popupWidth(popup.preferredWidth) ?? popup.preferredWidth)
             .background(Color.white.opacity(0.9))
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("popup")
