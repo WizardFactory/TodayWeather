@@ -17,7 +17,7 @@ public enum ForecastType: Sendable, Equatable {
 /// previous summary and lists), and assigns `source` only when the place has one. `ForecastPage` renders the scope.
 public struct ForecastScope: Sendable {
     public let type: ForecastType
-    public let metrics: ChartMetrics
+    public private(set) var metrics: ChartMetrics
     /// The temperature unit is °F (`Units.getUnit('temperatureUnit')`), as the next apply and `getTemp` read it.
     public var fahrenheit: Bool
     /// The photo theme (`settingsInfo.theme`), as the next apply reads it.
@@ -62,6 +62,12 @@ public struct ForecastScope: Sendable {
     /// Complete applies so far: each sets the charts' `scrollLeft` back to today's position (the charts' `applyCount`).
     public private(set) var scrolls = 0
 
+    private var timeLength: Double?
+    private var dayLength: Double?
+    private var fullDailyAqiForecast: JSONValue?
+    private var shortDisplayItemCount: Double?
+    private var midDisplayItemCount: Double?
+
     public init(type: ForecastType, metrics: ChartMetrics, fahrenheit: Bool, photoTheme: Bool, yesterday: YesterdayText,
                 expandShortChart: Bool?) {
         self.type = type
@@ -79,6 +85,32 @@ public struct ForecastScope: Sendable {
         cityCount = enabledCount
         apply(city, hasPush: hasPush)
         return true
+    }
+
+    /// Recomputes only layout-metric fields for a window of `newMetrics` while keeping every resolved weather/visit field intact.
+    public func resized(to newMetrics: ChartMetrics) -> ForecastScope {
+        var copy = self
+        copy.metrics = newMetrics
+        let c = newMetrics.columnWidth
+        if let times = timeLength { copy.timeWidth = c * times }
+        if let days = dayLength {
+            copy.dayWidth = c * days < newMetrics.bodyWidth ? newMetrics.bodyWidth : c * days
+        }
+        if let daily = fullDailyAqiForecast {
+            if newMetrics.bodyWidth < 360 {
+                copy.dailyAqiForecast = daily.arrayValue.map { .array(Array($0.prefix(4))) }
+            } else {
+                copy.dailyAqiForecast = daily
+            }
+        }
+        if let dic = shortDisplayItemCount {
+            copy.chartShortHeight = newMetrics.hourlyChartHeight(dic)
+            copy.chartShortDetailHeight = newMetrics.detailChartHeight
+        }
+        if let dic = midDisplayItemCount {
+            copy.chartMidHeight = newMetrics.dailyChartHeight(dic)
+        }
+        return copy
     }
 
     /// `applyWeatherData` for the selected place's record (`city` nil: no place at the selected index).
@@ -101,13 +133,16 @@ public struct ForecastScope: Sendable {
 
         let c = metrics.columnWidth
         guard let times = Self.length(city["timeTable"]) else { return }
+        timeLength = times
         timeWidth = c * times
         guard let days = Self.length(firstDay.objectValue?["values"]) else { return }
+        dayLength = days
         dayWidth = c * days < metrics.bodyWidth ? metrics.bodyWidth : c * days
 
         currentWeather = city["currentWeather"]
         hourlyAqiForecast = nil
         dailyAqiForecast = nil
+        fullDailyAqiForecast = nil
         airForecastPubdate = nil
         airForecastSource = nil
         let airInfoList = city["airInfoList"]
@@ -141,8 +176,10 @@ public struct ForecastScope: Sendable {
             if Js.truthy(daily) {
                 if metrics.bodyWidth < 360 {
                     guard let list = daily?.arrayValue else { return }
+                    fullDailyAqiForecast = daily
                     dailyAqiForecast = .array(Array(list.prefix(4)))
                 } else {
+                    fullDailyAqiForecast = daily
                     dailyAqiForecast = daily
                 }
             }
@@ -154,11 +191,15 @@ public struct ForecastScope: Sendable {
             if !Self.isObject(timeChart) { return }
             let today = timeChart?.arrayValue.flatMap { $0.count > 1 ? $0[1] : nil }
             if !Self.isObject(today) { return }
-            chartShortHeight = metrics.hourlyChartHeight(Js.number(today?.objectValue?["displayItemCount"]))
+            let dic = Js.number(today?.objectValue?["displayItemCount"])
+            shortDisplayItemCount = dic
+            chartShortHeight = metrics.hourlyChartHeight(dic)
             chartShortDetailHeight = metrics.detailChartHeight
         }
         if type == .mid {
-            chartMidHeight = metrics.dailyChartHeight(Js.number(firstDay.objectValue?["displayItemCount"]))
+            let dic = Js.number(firstDay.objectValue?["displayItemCount"])
+            midDisplayItemCount = dic
+            chartMidHeight = metrics.dailyChartHeight(dic)
         }
 
         showDetailWeather = true

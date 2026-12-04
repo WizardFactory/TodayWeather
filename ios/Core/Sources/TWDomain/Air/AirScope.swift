@@ -26,7 +26,7 @@ public struct AirSeries: Sendable, Equatable {
 /// keeps what an earlier place set, as on the Cordova page. A Swift nil stands for an unset value (undefined) and `.null`
 /// for null, as in `Js`.
 public struct AirScope: Sendable {
-    public let metrics: ChartMetrics
+    public private(set) var metrics: ChartMetrics
     public let zone: TimeZone
 
     public var airUnit: String? {
@@ -71,6 +71,8 @@ public struct AirScope: Sendable {
     /// `$ionicScrollDelegate.scrollTop()` calls: a cell tap brings the page to the top.
     public private(set) var scrolls = 0
 
+    private var fullDayForecast: [JSONValue]?
+
     private struct Place: Sendable {
         let city: JSONObject?
         let enabledCount: Int
@@ -100,6 +102,16 @@ public struct AirScope: Sendable {
     public mutating func apply(_ city: JSONObject?, enabledCount: Int, hasPush: Bool) {
         place = Place(city: city, enabledCount: enabledCount, hasPush: hasPush)
         applyWeatherData()
+    }
+
+    /// Recomputes only layout-metric fields for a window of `newMetrics` while keeping every resolved air/visit field intact.
+    public func resized(to newMetrics: ChartMetrics) -> AirScope {
+        var copy = self
+        copy.metrics = newMetrics
+        if let daily = fullDayForecast {
+            copy.dayForecast = newMetrics.bodyWidth < 360 ? Array(daily.prefix(4)) : daily
+        }
+        return copy
     }
 
     /// `applyEvent`: back to the first station, then the apply.
@@ -188,6 +200,7 @@ public struct AirScope: Sendable {
 
         stnList = nil
         dayForecast = nil
+        fullDayForecast = nil
         airChart = nil
 
         if cityData.contains("airInfo") || cityData.contains("airInfoList") {
@@ -247,6 +260,7 @@ public struct AirScope: Sendable {
             airChart = AirSeries(data: slots, maxValue: maxValue)
         }
         if case .array(let daily)? = try Self.prop(pollutant, "daily") {
+            fullDayForecast = daily
             dayForecast = metrics.bodyWidth < 360 ? Array(daily.prefix(4)) : daily
         }
     }
