@@ -12,6 +12,7 @@ struct AirPageContent {
     let series: AirSeries?
     let standard: AirStandard?
     let hour: String
+    let localization: NativeLocale?
     /// The cell taps so far (`AirScope.scrolls`): each brings the page to the top.
     var scrolls = 0
 
@@ -21,6 +22,7 @@ struct AirPageContent {
         series = scope.airChart
         standard = scope.standard
         hour = texts["LOC_HOUR"]
+        localization = texts.localization
         scrolls = scope.scrolls
     }
 
@@ -154,7 +156,7 @@ struct AirBlockView: View {
         case .chart:
             Card(title: page.chartTitle, colors: colors.page, s: s) {
                 if let series = content.series {
-                    AirChartView(series: series, standard: content.standard, hour: content.hour, colors: colors)
+                    AirChartView(series: series, standard: content.standard, hour: content.hour, colors: colors, localization: content.localization)
                 }
             }
             .accessibilityIdentifier("air-chart")

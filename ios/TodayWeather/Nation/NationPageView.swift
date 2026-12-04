@@ -12,7 +12,7 @@ struct NationPageView: View {
     var body: some View {
         if let page = screens.page {
             NationPageFrame(page: page, content: screens.content, theme: screens.shell.theme, insets: insets,
-                            loading: screens.loading, onBack: { screens.back() }, onMode: { screens.choose($0) },
+                            loading: screens.loading, backLabel: screens.catalog("LOC_NATIVE_BACK"), onBack: { screens.back() }, onMode: { screens.choose($0) },
                             onAirType: { screens.choose(airType: $0) })
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("nation-page-\(page.rawValue)")
@@ -37,6 +37,7 @@ struct NationPageFrame: View {
     var scrolls = true
     /// The content's scroll position when `scrolls` is false.
     var offset: CGFloat = 0
+    var backLabel = "Back"
     var onBack: () -> Void = {}
     var onMode: (Nationwide.Mode) -> Void = { _ in }
     var onAirType: (String) -> Void = { _ in }
@@ -52,7 +53,7 @@ struct NationPageFrame: View {
                     BarFrame(colors: colors, title: content.title, insets: insets, titleIdentifier: "nation-title",
                              titleOffset: NationMetrics.titleBaseline) {
                         BarButton(glyph: Glyphs.arrowBack, colors: colors, width: SettingsMetrics.backWidth, action: onBack)
-                            .accessibilityLabel("back")
+                            .accessibilityLabel(backLabel)
                             .accessibilityIdentifier("nation-back")
                     } trailing: {
                         EmptyView()

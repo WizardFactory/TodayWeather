@@ -175,6 +175,9 @@
 "LOC_N" = "北";
 "LOC_NATIONAL_AIR" = "Nation AQI";
 "LOC_NATIONAL_WEATHER" = "全国の天気";
+"LOC_NATIVE_BACK" = "戻る";
+"LOC_NATIVE_CURRENT_LOCATION" = "現在地";
+"LOC_NATIVE_MENU" = "メニュー";
 "LOC_NEEDS_ACCESS_TO" = "Needs access to";
 "LOC_NO2" = "二酸化窒素";
 "LOC_NORMAL" = "普通";

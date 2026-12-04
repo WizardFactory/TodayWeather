@@ -162,7 +162,8 @@ final class PlacesScreens {
     /// The rows of the list: each place with its stored weather and the visit's bell.
     var rows: [PlaceRow] {
         guard let state = shell.holder.state else { return [] }
-        let texts = PlaceRows.Texts(current: catalog("LOC_CURRENT"), location: catalog("LOC_LOCATION"))
+        let texts = PlaceRows.Texts(current: catalog("LOC_CURRENT"), location: catalog("LOC_LOCATION"),
+                                    currentPosition: catalog("LOC_NATIVE_CURRENT_LOCATION"))
         return state.places.enumerated().map { i, place in
             let weather = session.repository.weather[WeatherRepository.key(place)]?.weather["currentWeather"]?.objectValue
             return PlaceRows.row(name: place.name, address: place.address, currentPosition: place.currentPosition, disable: place.disable,

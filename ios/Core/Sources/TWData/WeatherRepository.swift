@@ -240,7 +240,7 @@ public final class WeatherRepository {
             let marked = country == "KR" && city["currentWeather"]?.objectValue?.contains("summaryForDate") == true
             // The current-position slot survives a move. Omitted fields of the next city must not inherit its air or forecast.
             let cachedEntry = place.currentPosition ? regionalEntry(updated) : cached(place)
-            let previous = cachedEntry?.requestLanguage.map { $0 == acceptLanguage } == false ? nil : cachedEntry?.weather
+            let previous = cachedEntry?.requestLanguage == acceptLanguage ? cachedEntry?.weather : nil
             let entry = WeatherEntry(weather: Self.merge(previous, city), loadedAt: clock.now,
                                      coordinateAirForecastAvailable: airForecastAvailable,
                                      coordinatePollenForecastAvailable: pollenForecastAvailable, timeZoneId: timeZoneId,

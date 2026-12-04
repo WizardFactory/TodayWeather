@@ -186,7 +186,7 @@ struct WeatherBlockView: View {
                 .padding(.trailing, insets.trailing)
         case .hourlyAqi:
             Card(title: page.hourlyAqiTitle, colors: colors, s: s, action: { actions.perform(.airInfo("aqi")) }) {
-                AqiTable(cells: page.hourlyAqi ?? [], colors: colors, s: s, perform: nil)
+                AqiTable(cells: page.hourlyAqi ?? [], colors: colors, s: s, perform: nil, accessibilityPrefix: "forecast-hourly-aqi")
             }
         case .currentAir:
             Card(title: nil, colors: colors, s: s) {
@@ -574,10 +574,11 @@ private struct AqiTable: View {
     let colors: WeatherColors
     let s: TextScale
     let perform: ((PageAction) -> Void)?
+    var accessibilityPrefix: String? = nil
 
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
-            ForEach(Array(cells.enumerated()), id: \.offset) { _, cell in
+            ForEach(Array(cells.enumerated()), id: \.offset) { index, cell in
                 let grade = colors.forced ?? WeatherColors.grade(cell.color) ?? colors.text
                 VStack(spacing: 0) {
                     FitLine(runs: [CssRun(text: cell.heading, size: s(15))], color: colors.text)
@@ -592,6 +593,9 @@ private struct AqiTable: View {
                 .frame(maxWidth: .infinity)
                 .contentShape(Rectangle())
                 .onTapGesture { if let perform, let action = cell.action { perform(action) } }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(([cell.heading, cell.grade] + cell.value.map(\.text)).joined(separator: " "))
+                .accessibilityIdentifier(accessibilityPrefix.map { "\($0)-\(index)" } ?? "forecast-air-value")
             }
         }
     }
@@ -698,6 +702,9 @@ private struct WeatherRows: View {
                             .padding(.top, WeatherMetrics.rowTextTop)
                     }
                     .frame(minHeight: height, alignment: .top)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(row.text.map(\.text).joined())
+                    .accessibilityIdentifier("forecast-detail-\(row.image.name)")
                 }
             }
         }

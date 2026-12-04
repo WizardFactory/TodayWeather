@@ -188,7 +188,7 @@ final class AppLaunch {
         guard shell == nil else { return }
         holder.load(state)
         var current = state
-        current.updateAutomaticUnits(region: locale.deviceRegion)
+        current.updateAutomaticUnits(region: locale.unitRegion)
         if current.units != state.units { holder.change { $0.units = current.units } }
         let shell = ShellModel(holder: holder, locale: locale, version: environment.version)
         self.shell = shell
@@ -343,12 +343,12 @@ final class AppLaunch {
     }
 
     func setDeviceLocale(_ updated: ShellLocale) {
-        guard updated.resolved != locale.resolved else { return }
+        guard updated.resolved != locale.resolved || updated.deviceRegion != locale.deviceRegion else { return }
         locale = updated
         shell?.updateLocale(updated)
         if let state = holder.state {
             var current = state
-            current.updateAutomaticUnits(region: updated.deviceRegion)
+            current.updateAutomaticUnits(region: updated.unitRegion)
             if current.units != state.units { holder.change { $0.units = current.units } }
             nation?.localizationChanged()
             weather?.localizationChanged()
@@ -461,12 +461,16 @@ struct ShellLocale: Equatable {
     let webLanguage: String
     let resolved: NativeLocale
 
-    var deviceRegion: String? { resolved.region }
+    /// RX feature availability follows raw preferred-language tags. Units and formatting
+    /// follow the system country when iOS supplies one.
+    let deviceRegion: String?
+    var unitRegion: String? { resolved.region }
     var catalog: String { resolved.language }
     var acceptLanguage: String { resolved.acceptLanguage }
 
     init(preferredLanguages: [String], region: String? = nil) {
         self.preferredLanguages = preferredLanguages
+        deviceRegion = AppLanguage.detectRegion(preferredLanguages)
         webLanguage = AppLanguage.webLanguage(preferredLanguages)
         resolved = NativeLocale(preferredLanguages: preferredLanguages, region: region)
     }

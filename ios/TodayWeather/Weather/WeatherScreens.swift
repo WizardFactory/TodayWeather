@@ -426,7 +426,7 @@ final class WeatherScreens {
         guard tappable else { return AnyView(glyph.accessibilityIdentifier("air-location")) }
         return AnyView(Button { [weak self] in self?.locationGlyphTapped() } label: { glyph }
             .buttonStyle(.plain)
-            .accessibilityLabel("location")
+            .accessibilityLabel(catalog("LOC_NATIVE_CURRENT_LOCATION"))
             .accessibilityIdentifier("forecast-location"))
     }
 
@@ -456,6 +456,7 @@ final class WeatherScreens {
     /// The bell, or the star of an unsaved place (#3180), and share.
     private func barActions(_ hasPush: Bool, state: AppState, colors: ShellColors) -> AnyView {
         AnyView(WeatherBarActions(hasPush: hasPush, colors: colors, unsaved: isUnsaved(state), starLabel: linkTexts.addFavorite,
+                                  notificationLabel: catalog("LOC_WEATHER_ALARM"), shareLabel: catalog("LOC_SHARE_WEATHER"),
                                   onBell: { [weak self] in self?.onBell() }, onShare: { [weak self] in self?.onShare() },
                                   onStar: { [weak self] in self?.onStar() }))
     }

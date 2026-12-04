@@ -175,6 +175,9 @@
 "LOC_N" = "N";
 "LOC_NATIONAL_AIR" = "Qualidade do ar no país";
 "LOC_NATIONAL_WEATHER" = "Previsão nacional";
+"LOC_NATIVE_BACK" = "Voltar";
+"LOC_NATIVE_CURRENT_LOCATION" = "Localização atual";
+"LOC_NATIVE_MENU" = "Menu";
 "LOC_NEEDS_ACCESS_TO" = "Permissões necessárias";
 "LOC_NO2" = "NO2";
 "LOC_NORMAL" = "Normal";

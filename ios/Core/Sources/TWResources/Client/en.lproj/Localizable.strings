@@ -175,6 +175,9 @@
 "LOC_N" = "N";
 "LOC_NATIONAL_AIR" = "Nation AQI";
 "LOC_NATIONAL_WEATHER" = "National Weather";
+"LOC_NATIVE_BACK" = "Back";
+"LOC_NATIVE_CURRENT_LOCATION" = "Current Location";
+"LOC_NATIVE_MENU" = "Menu";
 "LOC_NEEDS_ACCESS_TO" = "Needs access to";
 "LOC_NO2" = "NO2";
 "LOC_NORMAL" = "Normal";

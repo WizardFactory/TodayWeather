@@ -37,6 +37,11 @@ extension HostedShellTests {
             #expect(update == locale.timestamp(weather.date, zone: montreal, style: .shortDate))
             #expect(update != locale.timestamp(weather.date, zone: .gmt, style: .time))
             #expect(small.degreeLabel(weather.temperature) == "12,5°")
+            #expect(small.airLabel(weather) == "Qualité de l’air modérée")
+            var legacy = weather
+            legacy.requestLanguage = nil
+            #expect(small.airLabel(legacy) == nil)
+            #expect(small.degreeLabel(legacy.temperature) == "12,5°")
             #expect(medium.degreeLabel(row.temperature) == "16,5°/9,2°")
             #expect(medium.forecastItems(weather, mode: .daily).first?.label != row.label)
             try render(small, size: CGSize(width: 158, height: 158), name: "widget-small-fr-CA")
@@ -66,6 +71,41 @@ extension HostedShellTests {
             launch.setDeviceLocale(ShellLocale(preferredLanguages: ["en-US"]))
             #expect(shell.holder.state?.units.temperatureUnit == "F")
             #expect(shell.holder.state?.units.windSpeedUnit == "km/h")
+        }
+
+        @Test func koreanShellAndAmericanDefaultsResolveIndependently() throws {
+            let launch = AppLaunch(store: MemoryStore(),
+                                   environment: .init(preferredLanguages: ["en-KR"], photosURL: nil,
+                                                      version: "test", deviceRegion: "US"),
+                                   weatherCache: nil, placeSearch: { nil })
+            var state = ShellFixture.state(startupPage: "3")
+            state.automaticUnitKeys = Set(UnitSettings.keys)
+            launch.migrationFinished(state)
+            let shell = try #require(launch.shell)
+            #expect(shell.locale.deviceRegion == "KR")
+            #expect(shell.locale.unitRegion == "US")
+            #expect(shell.locale.acceptLanguage == "en-US")
+            #expect(shell.capabilities.visibleTabs.contains(.air) && shell.selected == .air)
+            #expect(shell.holder.state?.units == .defaults(region: "US"))
+        }
+
+        @Test func frenchPlacesAndWeatherActionsUseCompleteVoiceOverLabels() async throws {
+            let launch = AppLaunch(store: MemoryStore(),
+                                   environment: .init(preferredLanguages: ["fr-CA"], photosURL: nil, version: "test"),
+                                   weatherCache: nil, placeSearch: { nil })
+            launch.migrationFinished(ShellFixture.state())
+            let shell = try #require(launch.shell)
+            let places = try #require(launch.places)
+            #expect(places.rows.first?.lines == ["Position actuelle"])
+            let hosted = try HostedView(ShellView(model: shell, content: { launch.tabContent($0) }),
+                                        size: CGSize(width: 375, height: 667))
+            defer { hosted.close() }
+            try await hosted.settle()
+            #expect(hosted.element("forecast-share")?.accessibilityLabel == "Partager")
+            #expect(hosted.element("forecast-bell")?.accessibilityLabel == "Rappel météo")
+            shell.openMenu()
+            #expect(try await hosted.menuInPlace())
+            #expect(hosted.element("shell-menu-back")?.accessibilityLabel == "Retour")
         }
 
         @Test func openNationalWarningsRefetchWithNewLanguage() async throws {

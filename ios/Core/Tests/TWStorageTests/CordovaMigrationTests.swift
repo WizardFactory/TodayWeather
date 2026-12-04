@@ -213,7 +213,7 @@ struct CordovaMigrationTests {
 
     @Test func emptySourcesGiveANewInstall() throws {
         let state = Fixtures.migrate(CordovaSources())
-        var expected = AppState(units: .defaults(region: "KR"))
+        var expected = AppState(units: .defaults(region: "KR"), automaticUnitKeys: Set(UnitSettings.keys))
         expected.migration = state.migration
         #expect(state == expected)
         #expect(state.migration?.keys["cities"] == "absent")

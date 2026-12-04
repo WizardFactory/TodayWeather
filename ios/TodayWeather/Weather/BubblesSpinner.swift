@@ -8,6 +8,8 @@ struct WeatherBarActions: View {
     let colors: ShellColors
     var unsaved = false
     var starLabel = "Add to favorites"
+    var notificationLabel = "Weather alarm"
+    var shareLabel = "Share"
     var onBell: () -> Void = {}
     var onShare: () -> Void = {}
     var onStar: () -> Void = {}
@@ -34,14 +36,14 @@ struct WeatherBarActions: View {
                 .accessibilityIdentifier("forecast-star")
             } else {
                 BarButton(glyph: hasPush ? Glyphs.bell : Glyphs.bellOutline, colors: colors, width: 36, action: onBell)
-                    .accessibilityLabel("notifications")
+                    .accessibilityLabel(notificationLabel)
                     .accessibilityIdentifier("forecast-bell")
             }
             BarButton(glyph: Glyphs.upload, colors: colors, width: 32) {
                 ShareAnchor.tapped = shareAnchor.view
                 onShare()
             }
-                .accessibilityLabel("share")
+                .accessibilityLabel(shareLabel)
                 .accessibilityIdentifier("forecast-share")
                 // The share sheet's popover points at the button on iPad (IN-16, `ShareAnchor`); outside the button's
                 // accessibility modifiers, so the anchor takes neither its label nor its identifier.

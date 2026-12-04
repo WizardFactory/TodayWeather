@@ -175,6 +175,9 @@
 "LOC_N" = "북";
 "LOC_NATIONAL_AIR" = "전국미세먼지";
 "LOC_NATIONAL_WEATHER" = "전국날씨";
+"LOC_NATIVE_BACK" = "뒤로";
+"LOC_NATIVE_CURRENT_LOCATION" = "현재위치";
+"LOC_NATIVE_MENU" = "메뉴";
 "LOC_NEEDS_ACCESS_TO" = "선택 접근 권한";
 "LOC_NO2" = "이산화질소";
 "LOC_NORMAL" = "보통";

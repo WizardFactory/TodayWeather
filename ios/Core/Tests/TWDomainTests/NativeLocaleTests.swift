@@ -11,7 +11,8 @@ struct NativeLocaleTests {
         ("en-GB", "en", "GB", "en-GB", "0.5"),
         ("pt-BR", "pt", "BR", "pt-BR", "0,5"),
         ("it-CH", "en", "CH", "en-CH", "0.5"),
-        ("zh-TW", "en", "", "en", "0.5")
+        ("zh-TW", "en", "", "en", "0.5"),
+        ("zh-CN", "en", "", "en", "0.5")
     ])
     func resolution(_ tag: String, _ language: String, _ region: String, _ header: String, _ decimal: String) {
         let locale = NativeLocale(preferredLanguages: [tag])

@@ -133,7 +133,7 @@ struct PushServiceTests {
         #expect(initial.requests.last?.headers["Accept-Language"] == "en-CH")
         language.changeToFrench()
         running.updateUnits(Self.state(token: "token-a"))
-        try #require(await AirLiveTests.wait(4) { transport.requests.last?.headers["Accept-Language"] == "fr-CA" })
+        try #require(await HostedShellTests.AirLiveTests.wait(4) { transport.requests.last?.headers["Accept-Language"] == "fr-CA" })
         let reopened = try service()
         let second = try #require(await reopened.open()?.value)
         #expect(second.requests.last?.headers["Accept-Language"] == "fr-CA")

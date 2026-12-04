@@ -96,7 +96,7 @@ final class NationScreens {
         let source = self.source
         switch page {
         case .nation, .nationAir:
-            let units = shell.holder.state?.units ?? .defaults(region: locale.deviceRegion)
+            let units = shell.holder.state?.units ?? .defaults(region: locale.unitRegion)
             request = Task { [weak self] in
                 let load = await source.nation(region: locale.deviceRegion, units: units, acceptLanguage: locale.acceptLanguage)
                 guard let self, self.visit == visit else { return }
@@ -144,7 +144,7 @@ final class NationScreens {
 
     /// What the page shows now.
     var content: NationContent {
-        let units = shell.holder.state?.units ?? .defaults(region: shell.locale.deviceRegion)
+        let units = shell.holder.state?.units ?? .defaults(region: shell.locale.unitRegion)
         switch page {
         case .nation?, nil:
             return .weather(response, mode: mode, units: units, region: shell.locale.deviceRegion, catalog: catalog)

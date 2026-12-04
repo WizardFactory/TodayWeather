@@ -156,8 +156,13 @@ struct WeatherWidgetView: View {
         } else { range(w) }
     }
 
+    func airLabel(_ weather: WidgetWeather) -> String? {
+        guard weather.requestLanguage == locale.acceptLanguage, !weather.air.isEmpty else { return nil }
+        return weather.air
+    }
+
     @ViewBuilder private func air(_ w: WidgetWeather) -> some View {
-        if !w.air.isEmpty && (w.requestLanguage == nil || w.requestLanguage == locale.acceptLanguage) {
+        if let message = airLabel(w) {
             let color: Color = switch w.airGrade {
             case 1?: Color(red: 0.08, green: 0.45, blue: 0.30)
             case 2?: Color(red: 0.17, green: 0.48, blue: 0.60)
@@ -167,7 +172,7 @@ struct WeatherWidgetView: View {
             }
             HStack(spacing: 4) {
                 Circle().fill(color).frame(width: 6, height: 6)
-                Text(verbatim: w.air).font(.system(size: 10, weight: .semibold)).lineLimit(2)
+                Text(verbatim: message).font(.system(size: 10, weight: .semibold)).lineLimit(2)
             }
             .padding(.horizontal, 6).padding(.vertical, 2)
             .background(color.opacity(design == .curve ? 0.32 : 0.13), in: Capsule())

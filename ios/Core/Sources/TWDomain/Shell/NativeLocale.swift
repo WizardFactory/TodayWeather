@@ -41,17 +41,26 @@ public struct NativeLocale: Equatable, Sendable {
 
     /// Legacy hourly and daily rows contain civil dates and hours for the viewed place.
     /// Represent those wall-clock values in GMT so a device-zone offset cannot shift their labels.
-    public static func wallClock(date: String, hour: Int = 0) -> Date? {
+    public static func wallClock(date: String, hour: Int = 0, minute: Int = 0) -> Date? {
         let compact = String(date.prefix(10)).replacingOccurrences(of: ".", with: "")
             .replacingOccurrences(of: "-", with: "")
         guard compact.count == 8,
               let year = Int(compact.prefix(4)), let month = Int(compact.dropFirst(4).prefix(2)),
-              let day = Int(compact.suffix(2)), (0...24).contains(hour) else { return nil }
+              let day = Int(compact.suffix(2)), (0...24).contains(hour), (0...59).contains(minute),
+              hour != 24 || minute == 0 else { return nil }
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .gmt
         let dateParts = DateComponents(year: year, month: month, day: day)
         guard dateParts.isValidDate(in: calendar), let midnight = calendar.date(from: dateParts) else { return nil }
-        return calendar.date(byAdding: .hour, value: hour, to: midnight)
+        return calendar.date(byAdding: .minute, value: hour * 60 + minute, to: midnight)
+    }
+
+    public static func wallClock(dateTime: String) -> Date? {
+        let parts = dateTime.split(whereSeparator: { $0 == " " || $0 == "T" })
+        guard parts.count == 2 else { return nil }
+        let clock = parts[1].split(separator: ":")
+        guard clock.count >= 2, let hour = Int(clock[0]), let minute = Int(clock[1]) else { return nil }
+        return wallClock(date: String(parts[0]), hour: hour, minute: minute)
     }
 
     public enum TimestampStyle: Sendable { case shortDate, date, time, hour, dateTime }

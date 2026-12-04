@@ -41,7 +41,10 @@
         "LOC_REGIONAL_POLLEN_MUGWORT": "쑥",
         "LOC_REGIONAL_POLLEN_OLIVE": "올리브나무",
         "LOC_REGIONAL_POLLEN_RAGWEED": "돼지풀",
-        "LOC_REGIONAL_POLLEN_JAPANESE_CEDAR": "삼나무"
+        "LOC_REGIONAL_POLLEN_JAPANESE_CEDAR": "삼나무",
+        "LOC_NATIVE_CURRENT_LOCATION": "현재위치",
+        "LOC_NATIVE_BACK": "뒤로",
+        "LOC_NATIVE_MENU": "메뉴"
     },
     "en": {
         "LOC_ANALYTICS_CHOICE": "Usage analytics",
@@ -85,7 +88,10 @@
         "LOC_REGIONAL_POLLEN_MUGWORT": "Mugwort",
         "LOC_REGIONAL_POLLEN_OLIVE": "Olive",
         "LOC_REGIONAL_POLLEN_RAGWEED": "Ragweed",
-        "LOC_REGIONAL_POLLEN_JAPANESE_CEDAR": "Japanese cedar"
+        "LOC_REGIONAL_POLLEN_JAPANESE_CEDAR": "Japanese cedar",
+        "LOC_NATIVE_CURRENT_LOCATION": "Current Location",
+        "LOC_NATIVE_BACK": "Back",
+        "LOC_NATIVE_MENU": "Menu"
     },
     "ja": {
         "LOC_ANALYTICS_CHOICE": "利用状況分析",
@@ -129,7 +135,10 @@
         "LOC_REGIONAL_POLLEN_MUGWORT": "ヨモギ",
         "LOC_REGIONAL_POLLEN_OLIVE": "オリーブ",
         "LOC_REGIONAL_POLLEN_RAGWEED": "ブタクサ",
-        "LOC_REGIONAL_POLLEN_JAPANESE_CEDAR": "スギ"
+        "LOC_REGIONAL_POLLEN_JAPANESE_CEDAR": "スギ",
+        "LOC_NATIVE_CURRENT_LOCATION": "現在地",
+        "LOC_NATIVE_BACK": "戻る",
+        "LOC_NATIVE_MENU": "メニュー"
     },
     "de": {
         "LOC_ANALYTICS_CHOICE": "Nutzungsanalyse",
@@ -176,7 +185,10 @@
         "LOC_REGIONAL_POLLEN_MUGWORT": "Beifuß",
         "LOC_REGIONAL_POLLEN_OLIVE": "Olive",
         "LOC_REGIONAL_POLLEN_RAGWEED": "Ambrosia",
-        "LOC_REGIONAL_POLLEN_JAPANESE_CEDAR": "Japanische Sicheltanne"
+        "LOC_REGIONAL_POLLEN_JAPANESE_CEDAR": "Japanische Sicheltanne",
+        "LOC_NATIVE_CURRENT_LOCATION": "Aktueller Standort",
+        "LOC_NATIVE_BACK": "Zurück",
+        "LOC_NATIVE_MENU": "Menü"
     },
     "es": {
         "LOC_ANALYTICS_CHOICE": "Estadísticas de uso",
@@ -220,7 +232,10 @@
         "LOC_REGIONAL_POLLEN_MUGWORT": "Artemisa",
         "LOC_REGIONAL_POLLEN_OLIVE": "Olivo",
         "LOC_REGIONAL_POLLEN_RAGWEED": "Ambrosía",
-        "LOC_REGIONAL_POLLEN_JAPANESE_CEDAR": "Cedro japonés"
+        "LOC_REGIONAL_POLLEN_JAPANESE_CEDAR": "Cedro japonés",
+        "LOC_NATIVE_CURRENT_LOCATION": "Ubicación actual",
+        "LOC_NATIVE_BACK": "Atrás",
+        "LOC_NATIVE_MENU": "Menú"
     },
     "fr": {
         "LOC_ANALYTICS_CHOICE": "Statistiques d’utilisation",
@@ -264,7 +279,10 @@
         "LOC_REGIONAL_POLLEN_MUGWORT": "Armoise",
         "LOC_REGIONAL_POLLEN_OLIVE": "Olivier",
         "LOC_REGIONAL_POLLEN_RAGWEED": "Ambroisie",
-        "LOC_REGIONAL_POLLEN_JAPANESE_CEDAR": "Cèdre du Japon"
+        "LOC_REGIONAL_POLLEN_JAPANESE_CEDAR": "Cèdre du Japon",
+        "LOC_NATIVE_CURRENT_LOCATION": "Position actuelle",
+        "LOC_NATIVE_BACK": "Retour",
+        "LOC_NATIVE_MENU": "Menu"
     },
     "pt": {
         "LOC_ANALYTICS_CHOICE": "Estatísticas de uso",
@@ -308,6 +326,9 @@
         "LOC_REGIONAL_POLLEN_MUGWORT": "Artemísia",
         "LOC_REGIONAL_POLLEN_OLIVE": "Oliveira",
         "LOC_REGIONAL_POLLEN_RAGWEED": "Ambrósia",
-        "LOC_REGIONAL_POLLEN_JAPANESE_CEDAR": "Cedro-japonês"
+        "LOC_REGIONAL_POLLEN_JAPANESE_CEDAR": "Cedro-japonês",
+        "LOC_NATIVE_CURRENT_LOCATION": "Localização atual",
+        "LOC_NATIVE_BACK": "Voltar",
+        "LOC_NATIVE_MENU": "Menu"
     }
 }
