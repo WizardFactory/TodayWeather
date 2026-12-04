@@ -437,7 +437,7 @@ final class WeatherScreens {
         let search = linkTexts.search
         return AnyView(HStack(spacing: 0) {
             if spinner {
-                BubblesSpinner().padding(.leading, 4)
+                BubblesSpinner(label: catalog("LOC_NATIVE_LOADING")).padding(.leading, 4)
                     .accessibilityIdentifier(tab == .air ? "air-spinner" : "forecast-spinner")
             }
             Button { [weak self] in self?.onSearch(tab) } label: {

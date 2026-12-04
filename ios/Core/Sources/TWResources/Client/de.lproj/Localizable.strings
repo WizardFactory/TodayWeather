@@ -175,8 +175,12 @@
 "LOC_N" = "N";
 "LOC_NATIONAL_AIR" = "Nation AQI";
 "LOC_NATIONAL_WEATHER" = "Nationales Wetter";
+"LOC_NATIVE_AIR_CHART" = "Luftqualitätsdiagramm";
 "LOC_NATIVE_BACK" = "Zurück";
+"LOC_NATIVE_COLLAPSE_HOURLY" = "Stündliche Details ausblenden";
 "LOC_NATIVE_CURRENT_LOCATION" = "Aktueller Standort";
+"LOC_NATIVE_EXPAND_HOURLY" = "Stündliche Details einblenden";
+"LOC_NATIVE_LOADING" = "Wird geladen";
 "LOC_NATIVE_MENU" = "Menü";
 "LOC_NEEDS_ACCESS_TO" = "Needs access to";
 "LOC_NO2" = "Kohlendioxid";

@@ -83,5 +83,6 @@
   "HostedShellTests/NativeLocalizationTests/koreanShellAndAmericanDefaultsResolveIndependently()": [],
   "HostedShellTests/NativeLocalizationTests/frenchPlacesAndWeatherActionsUseCompleteVoiceOverLabels()": [],
   "HostedShellTests/RegionalWeatherTests/weatherDetailsAndHourlyAQIUseTheResolvedFormat()": [],
-  "HostedShellTests/RegionalWeatherTests/untaggedLegacyAirDoesNotInheritTheNewResponseLanguage()": []
+  "HostedShellTests/RegionalWeatherTests/untaggedLegacyAirDoesNotInheritTheNewResponseLanguage()": [],
+  "HostedShellTests/NativeLocalizationTests/loadingAndAirChartVoiceOverUseAllSevenLanguages()": []
 }

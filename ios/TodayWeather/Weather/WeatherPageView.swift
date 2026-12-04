@@ -18,6 +18,7 @@ struct WeatherPageContent {
     /// Per-window resize counter so simultaneous windows re-open at today's position independently on resize.
     var windowResize = 0
     var expanded = false
+    let chartToggleLabel: String
     /// The photo theme's picture of the place (`[photo-url]`), nil without one.
     var photo: URL? = nil
 
@@ -35,6 +36,7 @@ struct WeatherPageContent {
             : nil
         scrolls = scope.scrolls
         expanded = scope.expand
+        chartToggleLabel = texts[scope.expand ? "LOC_NATIVE_COLLAPSE_HOURLY" : "LOC_NATIVE_EXPAND_HOURLY"]
         self.photo = scope.photoTheme ? photo : nil
     }
 
@@ -233,7 +235,7 @@ struct WeatherBlockView: View {
                 HourlyChartFrame(chart: hourly, expanded: content.expanded, offset: offset, colors: colors.chart)
             } else {
                 HourlyChartView(chart: hourly, expanded: content.expanded, applyCount: content.scrolls, colors: colors.chart,
-                                onToggleExpanded: actions.toggleExpanded)
+                                toggleLabel: content.chartToggleLabel, onToggleExpanded: actions.toggleExpanded)
                     .id(ChartVisitKey(visit: content.visit, resize: content.windowResize))
                     // IN-11's UI test drags it sideways.
                     .accessibilityElement(children: .contain)

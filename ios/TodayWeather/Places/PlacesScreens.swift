@@ -315,7 +315,7 @@ final class PlacesScreens {
         return TabContent(
             page: AnyView(PlacesPageView(screens: self, theme: theme, scrolls: live)),
             titleView: AnyView(PlacesHeader(screens: self, colors: colors, live: live)),
-            overlay: page.loading ? AnyView(IonicLoadingView()) : nil,
+            overlay: page.loading ? AnyView(IonicLoadingView(label: catalog("LOC_NATIVE_LOADING"))) : nil,
             // BA-6 (#3261): editing the saved places hides the banner. A search hides it only while the keyboard is up (in
             // the shell, BA-11): with the keyboard closed and the query kept, the strip returns at a stable transition.
             hidesBanner: editing)

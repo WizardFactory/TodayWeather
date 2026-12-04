@@ -15,14 +15,14 @@ extension HostedShellTests {
 @MainActor
 struct AirLiveTests {
     /// The shell with the weather and air pages over `http`, 회현동 selected, opening on the Air tab.
-    static func shell(_ http: any WeatherHTTP, baseURL: String) -> (ShellModel, WeatherScreens) {
+    static func shell(_ http: any WeatherHTTP, baseURL: String, preferredLanguages: [String] = ["ko-KR"]) -> (ShellModel, WeatherScreens) {
         let holder = AppStateHolder(store: MemoryStore())
         let seoul = Place(currentPosition: false, disable: false, name: "회현동", address: "대한민국 서울특별시 중구 회현동",
                           country: "KR", location: Location(lat: 37.56, long: 126.98))
         holder.load(AppState(places: [.currentPositionPlaceholder, seoul], placeIndex: 1, units: .defaults(region: "KR"),
                              settings: Settings(startupPage: "3", refreshInterval: "0", theme: "light"),
                              cordovaExtras: JSONObject([("startVersion", 1)])))
-        let shell = ShellModel(holder: holder, locale: ShellLocale(preferredLanguages: ["ko-KR"]), version: "test")
+        let shell = ShellModel(holder: holder, locale: ShellLocale(preferredLanguages: preferredLanguages), version: "test")
         let repository = WeatherRepository(baseURL: baseURL, cacheDirectory: nil, http: http)
         let session = WeatherSession(repository: repository, holder: holder, acceptLanguage: { "ko-KR,ko;q=0.9" })
         let screens = WeatherScreens(session: session, shell: shell, screenSize: CGSize(width: 393, height: 852))

@@ -175,8 +175,12 @@
 "LOC_N" = "北";
 "LOC_NATIONAL_AIR" = "Nation AQI";
 "LOC_NATIONAL_WEATHER" = "全国の天気";
+"LOC_NATIVE_AIR_CHART" = "大気質グラフ";
 "LOC_NATIVE_BACK" = "戻る";
+"LOC_NATIVE_COLLAPSE_HOURLY" = "時間別の詳細を折りたたむ";
 "LOC_NATIVE_CURRENT_LOCATION" = "現在地";
+"LOC_NATIVE_EXPAND_HOURLY" = "時間別の詳細を展開";
+"LOC_NATIVE_LOADING" = "読み込み中";
 "LOC_NATIVE_MENU" = "メニュー";
 "LOC_NEEDS_ACCESS_TO" = "Needs access to";
 "LOC_NO2" = "二酸化窒素";

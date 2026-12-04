@@ -35,7 +35,7 @@ public struct ChartTexts: Sendable {
 
     /// The keys the charts show.
     public static let keys = [
-        "LOC_HOUR", "LOC_THIS_DAY_TEMP", "LOC_PREVIOUS_DAY_TEMP",
+        "LOC_HOUR", "LOC_NATIVE_EXPAND_HOURLY", "LOC_NATIVE_COLLAPSE_HOURLY", "LOC_THIS_DAY_TEMP", "LOC_PREVIOUS_DAY_TEMP",
         "LOC_A_COUPLE_OF_DAYS_AGO", "LOC_THE_DAY_BEFORE_YESTERDAY", "LOC_YESTERDAY", "LOC_TODAY", "LOC_TOMORROW",
         "LOC_THE_DAY_AFTER_TOMORROW", "LOC_TWO_DAYS_AFTER_TOMORROW", "LOC_FROM_TODAY",
         "LOC_SUN", "LOC_MON", "LOC_TUE", "LOC_WED", "LOC_THU", "LOC_FRI", "LOC_SAT",
@@ -84,7 +84,7 @@ public struct HourlyChart: Sendable {
             // Angular's `value.time + strHour` drops an undefined operand.
             hourLabels: timeTable.map(texts.hour),
             chart: chart(timeChart, current, metrics, width, metrics.hourlyChartHeight(dic), precipUnit, texts),
-            detail: detail(timeChart, metrics, width, metrics.detailChartHeight, windUnit),
+            detail: detail(timeChart, metrics, width, metrics.detailChartHeight, windUnit, texts),
             legendToday: texts["LOC_THIS_DAY_TEMP"],
             legendYesterday: texts["LOC_PREVIOUS_DAY_TEMP"],
             openingOffset: ChartPosition.todayOffset("short", bodyWidth: metrics.bodyWidth, city: place))
@@ -216,7 +216,7 @@ public struct HourlyChart: Sendable {
 
     /// `ngShortDetailChart`.
     private static func detail(_ timeChart: [JSONValue], _ metrics: ChartMetrics, _ width: Double, _ height: Double,
-                               _ windUnit: String) -> Svg {
+                               _ windUnit: String, _ texts: ChartTexts) -> Svg {
         let margin = 12.0
         let textTop = 12.0
         let s = metrics.iconSize
@@ -243,12 +243,12 @@ public struct HourlyChart: Sendable {
             nodes.append(.group(SvgGroup(cls: "hourly-table", children: [
                 .image(SvgImage(cls: nil, href: "\(iconImages)/wind_direction.png", x: cx - s / 2, y: margin / 2, width: s, height: s,
                                 rotation: Rotation(angle: angle(v["vec"]), cx: cx, cy: (margin + s) / 2))),
-                .text(SvgText(cls: "chart-text", x: cx, y: margin / 2 + s + textTop, dy: nil, text: text(v["wsd"]),
+                .text(SvgText(cls: "chart-text", x: cx, y: margin / 2 + s + textTop, dy: nil, text: texts.decimal(text(v["wsd"])),
                               tspan: Tspan(text: windUnit, cls: "chart-unit-text"))),
                 .image(SvgImage(cls: nil, href: "\(iconImages)/humidity_\(reh).png", x: cx - s / 2,
                                 y: margin / 2 + s + textTop + margin, width: s, height: s)),
                 .text(SvgText(cls: "chart-text", x: cx, y: margin / 2 + s * 2 + textTop + margin + textTop, dy: nil,
-                              text: text(v["reh"]), tspan: Tspan(text: "%", cls: "chart-unit-text"))),
+                              text: texts.decimal(text(v["reh"])), tspan: Tspan(text: "%", cls: "chart-unit-text"))),
             ])))
         }
         return Svg(width: width, height: height, children: nodes)

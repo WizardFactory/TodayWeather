@@ -57,6 +57,7 @@ struct WeatherBarActions: View {
 /// each fading and shrinking in turn over one second, in `.spinner`'s #444.
 struct BubblesSpinner: View {
     var color = CssColor(0x444444)
+    let label: String
 
     var body: some View {
         TimelineView(.animation) { context in
@@ -74,6 +75,7 @@ struct BubblesSpinner: View {
             }
         }
         .frame(width: 28, height: 28)
-        .accessibilityLabel("loading")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
     }
 }

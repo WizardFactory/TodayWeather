@@ -44,7 +44,11 @@
         "LOC_REGIONAL_POLLEN_JAPANESE_CEDAR": "삼나무",
         "LOC_NATIVE_CURRENT_LOCATION": "현재위치",
         "LOC_NATIVE_BACK": "뒤로",
-        "LOC_NATIVE_MENU": "메뉴"
+        "LOC_NATIVE_MENU": "메뉴",
+        "LOC_NATIVE_LOADING": "불러오는 중",
+        "LOC_NATIVE_AIR_CHART": "대기질 그래프",
+        "LOC_NATIVE_EXPAND_HOURLY": "시간별 상세 펼치기",
+        "LOC_NATIVE_COLLAPSE_HOURLY": "시간별 상세 접기"
     },
     "en": {
         "LOC_ANALYTICS_CHOICE": "Usage analytics",
@@ -91,7 +95,11 @@
         "LOC_REGIONAL_POLLEN_JAPANESE_CEDAR": "Japanese cedar",
         "LOC_NATIVE_CURRENT_LOCATION": "Current Location",
         "LOC_NATIVE_BACK": "Back",
-        "LOC_NATIVE_MENU": "Menu"
+        "LOC_NATIVE_MENU": "Menu",
+        "LOC_NATIVE_LOADING": "Loading",
+        "LOC_NATIVE_AIR_CHART": "Air quality chart",
+        "LOC_NATIVE_EXPAND_HOURLY": "Expand hourly details",
+        "LOC_NATIVE_COLLAPSE_HOURLY": "Collapse hourly details"
     },
     "ja": {
         "LOC_ANALYTICS_CHOICE": "利用状況分析",
@@ -138,7 +146,11 @@
         "LOC_REGIONAL_POLLEN_JAPANESE_CEDAR": "スギ",
         "LOC_NATIVE_CURRENT_LOCATION": "現在地",
         "LOC_NATIVE_BACK": "戻る",
-        "LOC_NATIVE_MENU": "メニュー"
+        "LOC_NATIVE_MENU": "メニュー",
+        "LOC_NATIVE_LOADING": "読み込み中",
+        "LOC_NATIVE_AIR_CHART": "大気質グラフ",
+        "LOC_NATIVE_EXPAND_HOURLY": "時間別の詳細を展開",
+        "LOC_NATIVE_COLLAPSE_HOURLY": "時間別の詳細を折りたたむ"
     },
     "de": {
         "LOC_ANALYTICS_CHOICE": "Nutzungsanalyse",
@@ -188,7 +200,11 @@
         "LOC_REGIONAL_POLLEN_JAPANESE_CEDAR": "Japanische Sicheltanne",
         "LOC_NATIVE_CURRENT_LOCATION": "Aktueller Standort",
         "LOC_NATIVE_BACK": "Zurück",
-        "LOC_NATIVE_MENU": "Menü"
+        "LOC_NATIVE_MENU": "Menü",
+        "LOC_NATIVE_LOADING": "Wird geladen",
+        "LOC_NATIVE_AIR_CHART": "Luftqualitätsdiagramm",
+        "LOC_NATIVE_EXPAND_HOURLY": "Stündliche Details einblenden",
+        "LOC_NATIVE_COLLAPSE_HOURLY": "Stündliche Details ausblenden"
     },
     "es": {
         "LOC_ANALYTICS_CHOICE": "Estadísticas de uso",
@@ -235,7 +251,11 @@
         "LOC_REGIONAL_POLLEN_JAPANESE_CEDAR": "Cedro japonés",
         "LOC_NATIVE_CURRENT_LOCATION": "Ubicación actual",
         "LOC_NATIVE_BACK": "Atrás",
-        "LOC_NATIVE_MENU": "Menú"
+        "LOC_NATIVE_MENU": "Menú",
+        "LOC_NATIVE_LOADING": "Cargando",
+        "LOC_NATIVE_AIR_CHART": "Gráfico de calidad del aire",
+        "LOC_NATIVE_EXPAND_HOURLY": "Mostrar detalles por hora",
+        "LOC_NATIVE_COLLAPSE_HOURLY": "Ocultar detalles por hora"
     },
     "fr": {
         "LOC_ANALYTICS_CHOICE": "Statistiques d’utilisation",
@@ -282,7 +302,11 @@
         "LOC_REGIONAL_POLLEN_JAPANESE_CEDAR": "Cèdre du Japon",
         "LOC_NATIVE_CURRENT_LOCATION": "Position actuelle",
         "LOC_NATIVE_BACK": "Retour",
-        "LOC_NATIVE_MENU": "Menu"
+        "LOC_NATIVE_MENU": "Menu",
+        "LOC_NATIVE_LOADING": "Chargement",
+        "LOC_NATIVE_AIR_CHART": "Graphique de la qualité de l’air",
+        "LOC_NATIVE_EXPAND_HOURLY": "Afficher les détails horaires",
+        "LOC_NATIVE_COLLAPSE_HOURLY": "Masquer les détails horaires"
     },
     "pt": {
         "LOC_ANALYTICS_CHOICE": "Estatísticas de uso",
@@ -329,6 +353,10 @@
         "LOC_REGIONAL_POLLEN_JAPANESE_CEDAR": "Cedro-japonês",
         "LOC_NATIVE_CURRENT_LOCATION": "Localização atual",
         "LOC_NATIVE_BACK": "Voltar",
-        "LOC_NATIVE_MENU": "Menu"
+        "LOC_NATIVE_MENU": "Menu",
+        "LOC_NATIVE_LOADING": "Carregando",
+        "LOC_NATIVE_AIR_CHART": "Gráfico de qualidade do ar",
+        "LOC_NATIVE_EXPAND_HOURLY": "Mostrar detalhes por hora",
+        "LOC_NATIVE_COLLAPSE_HOURLY": "Ocultar detalhes por hora"
     }
 }

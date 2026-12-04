@@ -167,7 +167,7 @@ struct SettingsRows: View {
                                 // the label's center.
                                 Text(Glyphs.checkmark).font(Glyphs.ionicons(SettingsMetrics.checkSize))
                                     .offset(x: SettingsMetrics.checkInset, y: SettingsMetrics.checkDrop)
-                                    .accessibilityLabel("selected")
+                                    .accessibilityHidden(true)
                             }
                         }
                         .frame(minHeight: rowLine)

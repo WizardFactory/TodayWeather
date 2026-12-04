@@ -175,8 +175,12 @@
 "LOC_N" = "N";
 "LOC_NATIONAL_AIR" = "Qualité de l’air dans le pays";
 "LOC_NATIONAL_WEATHER" = "Météo nationale";
+"LOC_NATIVE_AIR_CHART" = "Graphique de la qualité de l’air";
 "LOC_NATIVE_BACK" = "Retour";
+"LOC_NATIVE_COLLAPSE_HOURLY" = "Masquer les détails horaires";
 "LOC_NATIVE_CURRENT_LOCATION" = "Position actuelle";
+"LOC_NATIVE_EXPAND_HOURLY" = "Afficher les détails horaires";
+"LOC_NATIVE_LOADING" = "Chargement";
 "LOC_NATIVE_MENU" = "Menu";
 "LOC_NEEDS_ACCESS_TO" = "Autorisations nécessaires";
 "LOC_NO2" = "NO2";

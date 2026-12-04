@@ -12,6 +12,7 @@ struct AirChartView: View {
     let hour: String
     let colors: AirColors
     var localization: NativeLocale? = nil
+    let label: String
     var height: Double = 100
 
     var body: some View {
@@ -20,8 +21,9 @@ struct AirChartView: View {
             AirChartCanvas(chart: chart, colors: colors)
         }
         .frame(height: height)
-        .accessibilityElement()
-        .accessibilityLabel("chart")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
+        .accessibilityIdentifier("air-chart-content")
     }
 }
 

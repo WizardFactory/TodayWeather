@@ -135,6 +135,24 @@ struct RegionalWeatherTests {
             try await wait(hosted, "regional-warning")
             let page = try #require(f.screens.pageContent(for: .forecast, size: viewport)?.page)
             let catalog = Catalog(locale: f.shell.locale)
+            let expander = try await hosted.visibleElement("chart-expander")
+            #expect(expander.accessibilityLabel == catalog("LOC_NATIVE_EXPAND_HOURLY"))
+            try hosted.tap("chart-expander")
+            try await hosted.settle()
+            let expanded = try #require(f.screens.pageContent(for: .forecast, size: viewport))
+            #expect(expanded.expanded)
+            #expect(hosted.element("chart-expander")?.accessibilityLabel == catalog("LOC_NATIVE_COLLAPSE_HOURLY"))
+            let graph = try #require(expanded.hourly)
+            let winds = graph.detail.children.flatMap { node -> [String] in
+                guard case .group(let group) = node else { return [] }
+                return group.children.compactMap { child in
+                    guard case .text(let value) = child, value.tspan?.text == f.shell.holder.state?.units.windSpeedUnit else { return nil }
+                    return value.text
+                }
+            }
+            #expect(winds.contains(tag == "fr-CA" ? "8,5" : "8.5"))
+            if tag == "fr-CA" { #expect(!winds.contains("8.5")) }
+            try capture(hosted, "localized-expanded-hourly-madrid-\(tag)")
             let separator = tag == "fr-CA" ? "," : "."
             let numbers = ["precipitation.png": "0\(separator)5", "wind.png": "8\(separator)5",
                            "visibility.png": "3\(separator)5",
@@ -147,36 +165,12 @@ struct RegionalWeatherTests {
             let wallTime = try #require(NativeLocale.wallClock(date: "20261204", hour: 13))
             #expect(displayedHour == catalog.localization.timestamp(wallTime, zone: .gmt, style: .hour))
             #expect(tag != "en-US" || displayedHour.contains("PM"))
-            let aqi = try await Self.detailElement("forecast-hourly-aqi-0", in: hosted)
+            let aqi = try await hosted.visibleElement("forecast-hourly-aqi-0")
             #expect(aqi.accessibilityLabel?.contains(displayedHour) == true)
-            let precipitation = try await Self.detailElement("forecast-detail-precipitation.png", in: hosted)
+            let precipitation = try await hosted.visibleElement("forecast-detail-precipitation.png")
             #expect(precipitation.accessibilityLabel?.contains("0\(separator)5") == true)
             try capture(hosted, "localized-weather-details-madrid-\(tag)")
         }
-    }
-
-    private static func detailElement(_ identifier: String, in hosted: HostedView) async throws -> NSObject {
-        let scroll = try #require(Self.verticalScroll(in: hosted.host.view))
-        let maximum = max(0, scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom)
-        for offset in stride(from: 0.0, through: Double(maximum), by: 160) {
-            scroll.setContentOffset(CGPoint(x: 0, y: offset), animated: false)
-            try await hosted.settle(50)
-            if let element = hosted.element(identifier), element.accessibilityFrame.intersects(hosted.window.frame) { return element }
-        }
-        scroll.setContentOffset(CGPoint(x: 0, y: maximum), animated: false)
-        try await hosted.settle()
-        return try #require(hosted.element(identifier))
-    }
-
-    private static func verticalScroll(in view: UIView) -> UIScrollView? {
-        var views = [view]
-        var result: UIScrollView?
-        while let current = views.popLast() {
-            if let scroll = current as? UIScrollView, scroll.contentSize.height > scroll.bounds.height,
-               scroll.contentSize.height > (result?.contentSize.height ?? 0) { result = scroll }
-            views.append(contentsOf: current.subviews)
-        }
-        return result
     }
 
     @Test func untaggedLegacyAirDoesNotInheritTheNewResponseLanguage() async throws {
@@ -491,13 +485,14 @@ struct RegionalWeatherTests {
     nonisolated private static func weather(_ now: Date, country: String, air: Bool = false, modeledAir: Bool = false,
                                              dailyTemperatures: Bool = true, reviewMetrics: Bool = false) -> Data {
         let at = iso(now.addingTimeInterval(3600))
-        let row: [String: Any] = ["at": at, "time": 14, "fromToday": 0, "skyIcon": "sun", "t3h": 24, "t1h": 24,
+        var row: [String: Any] = ["at": at, "time": 14, "fromToday": 0, "skyIcon": "sun", "t3h": 24, "t1h": 24,
                                   "sensorytem": 26, "temp_c": 24, "ftemp_c": 26, "windSpd_ms": 8, "wsd": 8, "reh": 60]
         var daily: [String: Any] = ["at": at, "fromToday": 0, "skyIcon": "sun", "pop": 70, "rn1": 5, "uvIndex": 8]
         if dailyTemperatures {
             daily["tmn"] = 21
             daily["tmx"] = 29
         }
+        if reviewMetrics { row["wsd"] = 8.5 }
         var current = row
         if modeledAir {
             current["arpltn"] = ["source": "openweather", "attribution": "OpenWeather", "observedAt": iso(now),
