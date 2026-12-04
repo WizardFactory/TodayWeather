@@ -43,7 +43,7 @@ Every PR targets `master`. Rebase/merge updated `master` before pushing so PR ch
   - Shared parity fixture (`specs/regional-ux-2613.golden.json`) & `packages/weather-core`: owned by **`RX-1`**. Downstream UI PRs (`RX-2`, `RX-3`, `RX-4`) consume `RX-1` without modifying threshold constants or priority lists independently.
   - Platform UI strings (`web/src/i18n/`, `TWResources`, `res/values*/`) for new labels added in `RX-2..RX-4`: authored in English and Korean by each platform PR. **`RX-5`** audits and documents the new string key inventory as a docs-only handoff checklist (zero code/catalog edits in `RX-5`) for the separate 7-language sweep (`#2613` / `#2612`).
 - **Ready frontier after `RX-0`:** `RX-1`.
-- **Parallel frontier after `RX-1`:** `RX-2`, `RX-3`, and `RX-4` are completely independent across WebApp, Android, and iOS and can run in parallel once `RX-1` passes CI and merges to `master`.
+- **Parallel frontier after `RX-1`:** `RX-2`, `RX-3`, and `RX-4` can run in parallel once the standalone `RX-1` candidate passes PR CI and the exact-candidate checks below and merges to `master`.
 
 ---
 
@@ -62,11 +62,21 @@ Every PR targets `master`. Rebase/merge updated `master` before pushing so PR ch
   - `nullschoolUrl(lat, lon)` (viewed-city centered `orthographic={lon},{lat},3000` rounded `toFixed(2)` preserving sign, root fallback when `null`) and 21-country `officialWarningPortal(country)` (`MN-1`..`MN-4`).
   - `ViewedCityProfile` country allow-list/priority matrix + canonical SI Tier 1 threshold evaluator (`FC-1`, `FC-2`, `FC-4`, `FC-5`, `FC-8`, `FC-9`, including `indexes.uaqi <= 39`, sustained-wind fallback `windMps >= 10.8`, `JP` `wbgtC >= 25.0` boundary) + Tier 2 pill availability detector (`FC-3`) + pollen provenance/age validator (`PL-1`..`PL-4`).
 - **Dependencies:** `RX-0`.
-- **Verification commands:**
+- **PR CI verification commands:**
   - Web/Core: `npm run typecheck && npm test`
   - iOS domain tests and app/test-target compilation from the repository root. Run `(cd ios/Core && swift test --filter TWDomainTests)` and `xcodebuild -project ios/TodayWeather.xcodeproj -scheme TodayWeather -destination "generic/platform=iOS Simulator" CODE_SIGNING_ALLOWED=NO build-for-testing`.
   - Android domain tests and app/test-target compilation. Run `cd android && ./gradlew :core-domain:test :app:assembleDebug :app:compileDebugUnitTestKotlin :app:compileDebugAndroidTestKotlin :baselineprofile:compileNonMinifiedReleaseKotlin`.
-  - Run the shared golden cases against the pure domain rules, including `detectRegion`, `ShellCapabilities`, and `ViewedCityProfile`. App and test-target compilation checks additive compatibility on `master`. `RX-3` and `RX-4` own direct app adapter tests and updates to legacy fallback assertions when retiring the compatibility wrappers.
+  - Run the shared golden cases against the pure domain rules, including `detectRegion`, `ShellCapabilities`, and `ViewedCityProfile`. Compile the app and test targets on the standalone `RX-1` candidate.
+- **Exact-candidate compatibility checks ([release tier](../docs/development/ci-tiers.md)).** Run both existing suites from a clean checkout of the standalone `RX-1` candidate SHA before merging `RX-1`. Record the tested SHA and passing results to verify [spec §2.2, step 6](../specs/issue-2613-regional-ux.md#22-resolution-algorithm). `RX-3` and `RX-4` own the new app adapter tests and later edits to legacy fallback assertions.
+  - iOS simulator. From the repository root, run `xcodebuild -project ios/TodayWeather.xcodeproj -scheme TodayWeather -destination "platform=iOS Simulator,name=iPhone 17,OS=26.5" -only-testing:TodayWeatherTests/HostedShellTests/ShellTests CODE_SIGNING_ALLOWED=NO test`. Confirm that `ShellTests` ran and passed in the test result.
+  - Android emulator. Use a disposable API 33+ emulator without the Play Store. From `adb devices`, select an online `emulator-<port>` in state `device` and export it as `ANDROID_SERIAL` before the build and test. Stop if none is available. The [offline runner](../android/tools/emulator/run-settings-handoffs.sh) uses that serial and selects `SettingsHandoffTest`. Run from the repository root.
+
+    ```sh
+    (cd android && TW_SERVER_URL= TW_MAIL_TO=feedback@example.com ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest) &&
+      android/tools/emulator/run-settings-handoffs.sh "reports/verification/rx1-$(git rev-parse --short HEAD)/android-settings-handoffs"
+    ```
+
+    Confirm a passing run and a `nullschool.png` or `nullschool-no-browser.png` capture under `ko-KR/` to verify that the Korea-only case executed. The suite can skip that case for `en-US`.
 - **Acceptance coverage:** `RG-1..RG-6`, `TB-1..TB-3`, `MN-1..MN-4`, `FC-1..FC-5`, `FC-8..FC-9`, `PL-1..PL-4`.
 
 ### `RX-2` · WebApp Regional UX (`web/`)
