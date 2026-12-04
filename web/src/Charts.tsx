@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   type KeyboardEvent,
+  type ReactNode,
   type RefObject,
 } from "react";
 import { ArrowUp } from "lucide-react";
@@ -619,7 +620,37 @@ export function HourlyChart({ weather: w }: { weather: Weather }) {
   );
 }
 
-export function DailyChart({ weather: w }: { weather: Weather }) {
+import { kmaGrades, type RegionalForecast, type ActiveWarning } from "./regional-weather";
+
+type DailyRegional = { forecast: RegionalForecast; warnings: ActiveWarning[] };
+
+function dailyIndicators(point: Point, weather: Weather, regional: DailyRegional | undefined) {
+  const date = point.at.slice(0, 10);
+  const time = regional?.forecast.time;
+  const warning = regional?.warnings.some(({ effective, end }) =>
+    time && effective !== undefined && end !== undefined &&
+    time.wallStamp(effective).slice(0, 10) <= date && time.wallStamp(end - 1).slice(0, 10) >= date);
+  const coordinate = regional?.forecast.pollenDay(date, date);
+  const pollen = coordinate?.source === "google" ? t("regional.utcDate", { day: date })
+    : coordinate || weather.source === "KMA" && kmaGrades(point).length ? t("regional.pollen") : undefined;
+  const low = regional?.forecast.dailyLow.get(date);
+  const night = low != null && low >= 20;
+  const uvIndex = regional?.forecast.dailyUv.get(date) ?? point.uvIndex;
+  const uv = uvIndex !== undefined && uvIndex >= 6 ? `UV ${uvIndex}` : undefined;
+  const labels = [
+    warning && t("regional.warningDot"),
+    pollen && (coordinate?.source === "google" ? `${t("regional.pollen")} · ${pollen}` : pollen),
+    uv,
+    night && t("regional.nightHeat"),
+  ].filter(Boolean).join(" · ");
+  return { warning, pollen, uv, night, labels };
+}
+
+export function DailyChart({ weather: w, regional, contextStrip }: {
+  weather: Weather;
+  regional?: DailyRegional;
+  contextStrip?: ReactNode;
+}) {
   const model = useMemo(() => dailyChart(w), [w]),
     n = model.rows.length,
     ref = useRef<HTMLDivElement>(null),
@@ -732,6 +763,7 @@ export function DailyChart({ weather: w }: { weather: Weather }) {
         data-weather-section="daily"
         tabIndex={-1}
       >
+        {contextStrip}
         <SectionHead title={t("daily.title")} />
         <Empty title={t("daily.empty")} />
       </section>
@@ -745,12 +777,15 @@ export function DailyChart({ weather: w }: { weather: Weather }) {
       : `${t("display.am")} ${condition(r.point.icon)} · ${t("display.pm")} ${condition(r.point.iconPm)}`;
   const probability = (r: typeof row) =>
     !r.past && r.point.rainProbability ? percent(r.point.rainProbability) : "—";
+  const indicators = model.rows.map(({ point, past }) => past ? undefined : dailyIndicators(point, w, regional));
+  const hasBadges = indicators.some((flags) => flags?.warning || flags?.pollen || flags?.uv);
   return (
     <section
       className="panel daily-chart-panel"
       data-weather-section="daily"
       tabIndex={-1}
     >
+      {contextStrip}
       <SectionHead
         title={t("daily.title")}
         aside={<span className="muted-text">{t("daily.legend")}</span>}
@@ -768,7 +803,7 @@ export function DailyChart({ weather: w }: { weather: Weather }) {
       >
         <div className="chart-timeline" style={{ width }}>
           <div
-            className={`chart-columns daily-columns ${hasSplitIcons ? "" : "merged-only"}`}
+            className={`chart-columns daily-columns ${hasSplitIcons ? "" : "merged-only"}${hasBadges ? " with-badges" : ""}`}
           >
             {model.rows.map((r, i) => (
               <div
@@ -815,6 +850,13 @@ export function DailyChart({ weather: w }: { weather: Weather }) {
                     unit={w.units.precipitationUnit}
                   />
                 </span>
+                {hasBadges && (
+                  <span className="daily-indicators" aria-hidden="true">
+                    {indicators[i]?.warning && <i className="daily-warning" title={t("regional.warningDot")} />}
+                    {indicators[i]?.uv && <span>{indicators[i].uv}</span>}
+                    {indicators[i]?.pollen && <span className="daily-pollen" title={indicators[i].pollen}>✿</span>}
+                  </span>
+                )}
               </div>
             ))}
           </div>
@@ -879,7 +921,7 @@ export function DailyChart({ weather: w }: { weather: Weather }) {
                 <title>{`${dayLabel(r.point.at, w.current.at)} · ${formatValue(r.point.low)}°–${formatValue(r.point.high)}° · ${conditions(r)}`}</title>
                 {r.validRange && (
                   <rect
-                    className="range"
+                    className={indicators[i]?.night ? "range warm-night" : "range"}
                     x={x(i) - barWidth / 2}
                     y={barTop(r.point.high!, r.point.low!)}
                     width={barWidth}
@@ -933,6 +975,7 @@ export function DailyChart({ weather: w }: { weather: Weather }) {
         {row.today && model.current !== null
           ? ` · ${t("display.current")} ${formatValue(model.current)}°`
           : ""}
+        {indicators[cursor]?.labels && ` · ${indicators[cursor].labels}`}
       </p>
       <details className="data-table">
         <summary>{t("display.table")}</summary>
@@ -958,7 +1001,7 @@ export function DailyChart({ weather: w }: { weather: Weather }) {
               </tr>
             </thead>
             <tbody>
-              {model.rows.map((r) => (
+              {model.rows.map((r, i) => (
                 <tr key={r.point.at}>
                   <th scope="row">{dayLabel(r.point.at, w.current.at)}</th>
                   <td>
@@ -967,7 +1010,7 @@ export function DailyChart({ weather: w }: { weather: Weather }) {
                   <td>{r.today ? formatValue(model.current) : "—"}</td>
                   <td>{probability(r)}</td>
                   <td>{rain(r.point, w.units.precipitationUnit)}</td>
-                  <td>{conditions(r)}</td>
+                  <td>{conditions(r)}{indicators[i]?.labels && ` · ${indicators[i].labels}`}</td>
                 </tr>
               ))}
             </tbody>
