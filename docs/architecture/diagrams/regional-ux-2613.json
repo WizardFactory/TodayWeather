@@ -69,12 +69,12 @@
       "id": "server1_gw",
       "type": "backend",
       "label": "server1 Gateway",
-      "sublabel": "weather, warnings, pollen",
-      "tag": "Flags default off",
+      "sublabel": "weather, air, warnings, pollen",
+      "tag": "Flags off / cap=0",
       "pos": [350, 288],
       "size": [195, 68],
       "sources": [
-        { "path": "server/routes/gateway.js", "line": 402, "end_line": 425, "label": "v000903 coord routes" }
+        { "path": "server/routes/gateway.js", "line": 402, "end_line": 429, "label": "v000903 coord routes" }
       ]
     },
     {
@@ -164,7 +164,7 @@
     { "id": "intl-to-shell", "from": "intl_shell", "to": "client_shell", "label": "3 tabs, no Air" },
     { "id": "city-to-gw", "from": "viewed_city", "to": "server1_gw", "label": "coord + lang", "variant": "emphasis" },
     { "id": "gw-to-feeds", "from": "server1_gw", "to": "provider_feeds", "label": "fetch", "fromSide": "bottom", "toSide": "top", "labelDx": 35, "labelDy": 24 },
-    { "id": "gw-to-decoders", "from": "server1_gw", "to": "client_decoders", "label": "no-store JSON", "variant": "emphasis" },
+    { "id": "gw-to-decoders", "from": "server1_gw", "to": "client_decoders", "label": "JSON", "variant": "emphasis" },
     { "id": "decoders-to-ui", "from": "client_decoders", "to": "forecast_ui", "label": "active / valid", "fromSide": "bottom", "toSide": "top", "labelDx": 55, "labelDy": 24 },
     { "id": "shell-to-ext", "from": "client_shell", "to": "external_links", "label": "menu handoff", "variant": "dashed" },
     { "id": "ui-to-guard", "from": "forecast_ui", "to": "silent_omission", "label": "omit / >=24h", "variant": "security" }
@@ -183,7 +183,7 @@
       "title": "3-Tier Forecast & Provenance",
       "items": [
         "Tier 1 promotes <=2 active warning or threshold chips; Tier 2 adds inline hourly metric pills.",
-        "CAMS Europe uses dateLocal grains/m3 without grade conversion; Google uses dateUtc; absent feeds omit silently."
+        "Weather uses max-age cache while warnings/pollen are live; CAMS uses dateLocal grains/m3, Google uses dateUtc, absent feeds omit silently."
       ]
     }
   ]
