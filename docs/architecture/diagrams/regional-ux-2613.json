@@ -1,0 +1,190 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Regional UX and 21-Market Shell (#2613)",
+    "locale": "en",
+    "output": "docs/architecture/diagrams/regional-ux-2613.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/WizardFactory/TodayWeather",
+      "provider": "github",
+      "revision": "74b7ae4191d92a10f5d6c1c3b374a37818342d3f"
+    }
+  },
+  "components": [
+    {
+      "id": "device_locale",
+      "type": "frontend",
+      "label": "Device Locale",
+      "sublabel": "21 managed or null",
+      "pos": [40, 88],
+      "size": [180, 64],
+      "sources": [
+        { "path": "web/src/locale.ts", "line": 9, "end_line": 54, "label": "detectRegion" },
+        { "path": "ios/TodayWeather/Shell/AppLaunch.swift", "line": 426, "end_line": 444, "label": "ShellLocale" },
+        { "path": "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/AppLanguage.kt", "line": 8, "end_line": 36, "label": "AppLanguage" }
+      ]
+    },
+    {
+      "id": "kr_shell",
+      "type": "frontend",
+      "label": "KR Legacy Shell",
+      "sublabel": "4 tabs + KR menus",
+      "tag": "KR only",
+      "pos": [350, 40],
+      "size": [195, 64],
+      "sources": [
+        { "path": "ios/Core/Sources/TWDomain/Shell/Shell.swift", "line": 48, "end_line": 186, "label": "ShellTab & MenuRow" },
+        { "path": "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt", "line": 138, "end_line": 156, "label": "MenuRow" }
+      ]
+    },
+    {
+      "id": "intl_shell",
+      "type": "frontend",
+      "label": "Global 3-Tab Shell",
+      "sublabel": "Air startup -> hourly",
+      "tag": "20 markets + null",
+      "pos": [350, 142],
+      "size": [195, 64],
+      "sources": [
+        { "path": "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/Shell.kt", "line": 16, "end_line": 27, "label": "Tab & StartupPage" },
+        { "path": "web/src/App.tsx", "line": 146, "end_line": 158, "label": "routeFor & weatherRoute" }
+      ]
+    },
+    {
+      "id": "viewed_city",
+      "type": "frontend",
+      "label": "Viewed Location",
+      "sublabel": "Exact coords & country",
+      "pos": [40, 290],
+      "size": [180, 64],
+      "sources": [
+        { "path": "web/src/api.ts", "line": 33, "end_line": 64, "label": "coordinate fetches" },
+        { "path": "ios/Core/Sources/TWData/WeatherRepository.swift", "line": 305, "end_line": 311, "label": "coordinateWarnings" },
+        { "path": "android/core-data/src/main/kotlin/net/wizardfactory/todayweather/core/data/WeatherRepository.kt", "line": 338, "end_line": 343, "label": "coordinateWarnings" }
+      ]
+    },
+    {
+      "id": "server1_gw",
+      "type": "backend",
+      "label": "server1 Gateway",
+      "sublabel": "weather, air, warnings, pollen",
+      "tag": "Flags off / cap=0",
+      "pos": [350, 288],
+      "size": [195, 68],
+      "sources": [
+        { "path": "server/routes/gateway.js", "line": 402, "end_line": 429, "label": "v000903 coord routes" }
+      ]
+    },
+    {
+      "id": "provider_feeds",
+      "type": "external",
+      "label": "Regional Feeds",
+      "sublabel": "KMA, VC, CAMS, CAP",
+      "pos": [350, 428],
+      "size": [195, 64],
+      "sources": [
+        { "path": "docs/reference/regional-weather/official-warnings.md", "line": 9, "end_line": 32, "label": "21 warning authorities" }
+      ]
+    },
+    {
+      "id": "client_shell",
+      "type": "frontend",
+      "label": "Shell & Air Sheet",
+      "sublabel": "3/4 tabs & non-KR modal",
+      "pos": [715, 90],
+      "size": [205, 68],
+      "sources": [
+        { "path": "ios/TodayWeather/Shell/BottomAreaView.swift", "line": 274, "end_line": 333, "label": "iOS TabMenu" },
+        { "path": "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt", "line": 707, "end_line": 743, "label": "Android TabMenu" },
+        { "path": "web/src/ads/eligibility.ts", "line": 22, "end_line": 44, "label": "Web adPlacement" }
+      ]
+    },
+    {
+      "id": "client_decoders",
+      "type": "frontend",
+      "label": "Decoders & Expiry",
+      "sublabel": "warningsAt & pollen",
+      "pos": [715, 288],
+      "size": [205, 68],
+      "sources": [
+        { "path": "packages/weather-core/src/warnings.ts", "line": 58, "end_line": 78, "label": "decode & warningsAt" },
+        { "path": "packages/weather-core/src/index.ts", "line": 247, "end_line": 311, "label": "CAMS & Google pollen" }
+      ]
+    },
+    {
+      "id": "forecast_ui",
+      "type": "frontend",
+      "label": "3-Tier Forecast UI",
+      "sublabel": "Banner, pills, range",
+      "pos": [715, 428],
+      "size": [205, 64],
+      "sources": [
+        { "path": "packages/weather-core/src/index.ts", "line": 112, "end_line": 120, "label": "HourlyDetails fields" },
+        { "path": "web/src/Weather.tsx", "line": 435, "end_line": 490, "label": "view-tabs & details" }
+      ]
+    },
+    {
+      "id": "external_links",
+      "type": "external",
+      "label": "Agency & Wind Map",
+      "sublabel": "21 portals + Nullschool",
+      "pos": [1045, 92],
+      "size": [190, 64],
+      "sources": [
+        { "path": "ios/Core/Sources/TWDomain/Settings/Handoffs.swift", "line": 7, "end_line": 10, "label": "Handoffs.nullschool" }
+      ]
+    },
+    {
+      "id": "silent_omission",
+      "type": "security",
+      "label": "Silent Omission",
+      "sublabel": "Hide absent or >=24h",
+      "pos": [1045, 428],
+      "size": [190, 64]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Device Region Policy (No KR Fallback)",
+      "wraps": ["device_locale", "kr_shell", "intl_shell"]
+    },
+    {
+      "kind": "security-group",
+      "label": "Client Runtime (Web, iOS, Android)",
+      "wraps": ["client_shell", "client_decoders", "forecast_ui"]
+    }
+  ],
+  "connections": [
+    { "id": "dev-to-kr", "from": "device_locale", "to": "kr_shell", "label": "KR" },
+    { "id": "dev-to-intl", "from": "device_locale", "to": "intl_shell", "label": "20 or null" },
+    { "id": "kr-to-shell", "from": "kr_shell", "to": "client_shell", "label": "4 tabs + KR" },
+    { "id": "intl-to-shell", "from": "intl_shell", "to": "client_shell", "label": "3 tabs, no Air" },
+    { "id": "city-to-gw", "from": "viewed_city", "to": "server1_gw", "label": "coord + lang", "variant": "emphasis" },
+    { "id": "gw-to-feeds", "from": "server1_gw", "to": "provider_feeds", "label": "fetch", "fromSide": "bottom", "toSide": "top", "labelDx": 35, "labelDy": 24 },
+    { "id": "gw-to-decoders", "from": "server1_gw", "to": "client_decoders", "label": "JSON", "variant": "emphasis" },
+    { "id": "decoders-to-ui", "from": "client_decoders", "to": "forecast_ui", "label": "active / valid", "fromSide": "bottom", "toSide": "top", "labelDx": 55, "labelDy": 24 },
+    { "id": "shell-to-ext", "from": "client_shell", "to": "external_links", "label": "menu handoff", "variant": "dashed" },
+    { "id": "ui-to-guard", "from": "forecast_ui", "to": "silent_omission", "label": "omit / >=24h", "variant": "security" }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Device Region vs Viewed Location",
+      "items": [
+        "Device region keeps KR legacy 4-tab shell and units only; missing tags resolve to null.",
+        "Viewed city coords and country drive warnings, wind map center, AQI scale, and forecast priority."
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "3-Tier Forecast & Provenance",
+      "items": [
+        "Tier 1 promotes <=2 active warning or threshold chips; Tier 2 adds inline hourly metric pills.",
+        "Weather uses max-age cache while warnings/pollen are live; CAMS uses dateLocal grains/m3, Google uses dateUtc, absent feeds omit silently."
+      ]
+    }
+  ]
+}
