@@ -245,6 +245,13 @@ class WeatherRepositoryTest {
         assertEquals(1, calls)
     }
 
+    private fun seoulWithSummary(summary: JsonPrimitive): String {
+        val body = Json.parseToJsonElement(seoulBody).jsonObject
+        val current = body.getValue("current").jsonObject + mapOf(
+            "summary" to summary, "summaryForDate" to JsonPrimitive("2026-11-08"))
+        return JsonObject(body + ("current" to JsonObject(current))).toString()
+    }
+
     @Test
     fun rejectedWidgetInAnotherLocaleLeavesTheForegroundRequestAndCacheIntact() = runTest {
         val response = CompletableDeferred<String>()
@@ -271,11 +278,8 @@ class WeatherRepositoryTest {
             assertIs<LoadResult.Skipped>(widgetLoad)
             val loadingAfterWidget = repo.loading.value
 
-            val body = Json.parseToJsonElement(seoulBody).jsonObject
             val summary = JsonPrimitive("Nuageux à Séoul")
-            val current = body.getValue("current").jsonObject + mapOf(
-                "summary" to summary, "summaryForDate" to JsonPrimitive("2026-11-08"))
-            response.complete(JsonObject(body + ("current" to JsonObject(current))).toString())
+            response.complete(seoulWithSummary(summary))
 
             assertIs<LoadResult.Loaded>(appLoad.await())
             assertEquals(setOf(key), loadingAfterWidget, "the app's spinner remains until its own request completes")
@@ -290,6 +294,112 @@ class WeatherRepositoryTest {
             assertEquals(summary, currentOf(stored)["summary"])
             assertEquals(stored?.weather, repo.cached(seoul)?.weather)
             assertEquals(request, repo.cached(seoul)?.summaryRequest)
+        } finally {
+            cache.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun widgetCannotReplaceAForegroundRequestWhileItsHttpResponseWaitsToBeParsed() = runTest {
+        assertWidgetSkipsDuringForegroundCompletion(pauseAtDiskWrite = false)
+    }
+
+    @Test
+    fun widgetCannotReplaceAForegroundRequestBetweenMemoryPublishAndDiskWrite() = runTest {
+        assertWidgetSkipsDuringForegroundCompletion(pauseAtDiskWrite = true)
+    }
+
+    @Test
+    fun cancelledOlderRequestCannotReleaseTheNewerOwnerAndParseFailureReleasesIt() = runTest {
+        val compute = Manual()
+        val requests = mutableListOf<String>()
+        val repo = WeatherRepository("https://server.test.invalid", null, { _, headers ->
+            val locale = headers.getValue("Accept-Language")
+            requests += locale
+            if (locale == "fr-CA") seoulBody else "{not-json"
+        }, { now }, StandardTestDispatcher(testScheduler), compute)
+        val older = async { repo.load(seoul, units, listOf("fr-CA"), force = true) }
+        runCurrent()
+        val newer = async { repo.load(seoul, units, listOf("en-US"), force = true) }
+        runCurrent()
+
+        older.cancel()
+        compute.runFirst()
+        runCurrent()
+        older.join()
+
+        var attempts = 0
+        suspend fun widget() = repo.loadFromWidget(seoul, units, listOf("ja-JP")) {
+            attempts++
+            false
+        }
+        assertIs<LoadResult.Skipped>(widget())
+        assertEquals(0, attempts, "the newer request still owns the place while its JSON is queued")
+        compute.runFirst()
+        runCurrent()
+        assertIs<LoadResult.Failed>(newer.await())
+        assertIs<LoadResult.Skipped>(widget())
+        assertEquals(1, attempts, "a failed response releases ownership before the next retry")
+        assertEquals(listOf("fr-CA", "en-US"), requests)
+        assertTrue(repo.loading.value.isEmpty())
+    }
+
+    private suspend fun TestScope.assertWidgetSkipsDuringForegroundCompletion(pauseAtDiskWrite: Boolean) {
+        val cache = Files.createTempDirectory("weather-widget-in-progress").toFile()
+        val io = Manual()
+        val compute = Manual()
+        val requests = mutableListOf<String>()
+        val french = listOf("fr-CA")
+        val canadian = UnitSettings.defaults("CA")
+        val summary = JsonPrimitive("Nuageux à Séoul")
+        val frenchBody = seoulWithSummary(summary)
+        val repo = WeatherRepository("https://server.test.invalid", cache, { _, headers ->
+            val locale = headers.getValue("Accept-Language")
+            requests += locale
+            if (locale == "fr-CA") frenchBody else seoulBody
+        }, { now }, io, compute)
+        try {
+            val app = async { repo.load(seoul, canadian, french, force = false) }
+            runCurrent()
+            assertTrue(compute.pending(), "HTTP has returned and strictJson is queued")
+            assertEquals(listOf("fr-CA"), requests)
+            if (pauseAtDiskWrite) {
+                compute.runFirst()
+                runCurrent()
+                compute.runFirst()
+                runCurrent()
+                io.runFirst() // Check the previous disk entry.
+                runCurrent()
+                assertEquals(summary, currentOf(repo.weather.value[WeatherRepository.key(seoul)])["summary"])
+                assertTrue(io.pending(), "memory has been published and the write is queued")
+                assertTrue(cache.listFiles()!!.isEmpty())
+            }
+
+            var budgetChecks = 0
+            val widget = async {
+                repo.loadFromWidget(seoul, UnitSettings.defaults("US"), listOf("en-US")) {
+                    budgetChecks++
+                    true
+                }
+            }
+            runCurrent()
+            while (compute.pending() || io.pending()) {
+                compute.runAll()
+                io.runAll()
+                runCurrent()
+            }
+            val appResult = app.await()
+            assertIs<LoadResult.Loaded>(appResult)
+            assertIs<LoadResult.Skipped>(widget.await())
+            assertEquals(0, budgetChecks)
+            assertEquals(listOf("fr-CA"), requests)
+            assertTrue(repo.loading.value.isEmpty())
+            val stored = repository({ _, _ -> error("offline") }, cache).cached(seoul)
+            val context = WeatherRepository.summaryRequest(seoul, canadian, french)
+            assertEquals(context, stored?.summaryRequest)
+            assertEquals("C", stored?.temperatureUnit)
+            assertEquals(summary, currentOf(stored)["summary"])
+            assertEquals(stored?.weather, repo.cached(seoul)?.weather)
         } finally {
             cache.deleteRecursively()
         }
@@ -403,10 +513,10 @@ class WeatherRepositoryTest {
             fgThread = thread(name = "fg-same-key-race") {
                 fgResult.set(runBlocking { repo.load(seoul, units, listOf("ko"), force = true) })
             }
-            // Wait until foreground finishes HTTP (clears inFlightLocations) and queues strictJson on Manual compute.
+            // HTTP stops the spinner before strictJson is queued. The request keeps ownership through the cache write.
             assertTrue(firstParseQueued.await(5, TimeUnit.SECONDS), "foreground parse must be queued on compute")
             assertTrue(compute.pending(), "foreground parse must be queued on compute")
-            assertTrue(repo.loading.value.isEmpty(), "foreground HTTP must have completed and cleared inFlightLocations")
+            assertTrue(repo.loading.value.isEmpty(), "foreground HTTP must have completed and stopped the spinner")
 
             releaseReserve.countDown()
             widgetThread.join(5_000)
