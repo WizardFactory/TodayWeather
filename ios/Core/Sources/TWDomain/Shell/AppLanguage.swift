@@ -59,7 +59,8 @@ public enum AppLanguage {
         let language = primary.lowercased()
         for tag in tags {
             let subtags = parts(tag)
-            guard subtags.first?.lowercased() == language else { continue }
+            guard let rawLanguage = subtags.first, letters(rawLanguage, count: 2...8),
+                  rawLanguage.lowercased() == language else { continue }
             // After any extlangs and script, the next subtag is the only possible region.
             var index = 1
             while primary.utf8.count <= 3, index <= 3, index < subtags.count, letters(subtags[index], count: 3...3) {

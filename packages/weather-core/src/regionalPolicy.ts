@@ -57,11 +57,13 @@ const profiles = new Map<string, readonly Tier1Key[]>([
 
 /** The first ASCII region subtag of a tag matching the primary language decides the result. */
 export function detectRegion(tags: readonly string[]): string | null {
-  const primary = tags[0]?.split(/[-_]/, 1)[0].toLowerCase();
-  if (!primary || !/^[a-z]{2,8}$/.test(primary)) return null;
+  const asciiLanguage = /^[A-Za-z]{2,8}$/;
+  const rawPrimary = tags[0]?.split(/[-_]/, 1)[0];
+  if (!rawPrimary || !asciiLanguage.test(rawPrimary)) return null;
+  const primary = rawPrimary.toLowerCase();
   for (const tag of tags) {
     const [language, ...subtags] = tag.split(/[-_]/);
-    if (language.toLowerCase() !== primary) continue;
+    if (!asciiLanguage.test(language) || language.toLowerCase() !== primary) continue;
     // After any extlangs and script, the next subtag is the only possible region.
     let index = 0;
     while (primary.length <= 3 && index < 3 && /^[A-Za-z]{3}$/.test(subtags[index] ?? "")) index++;

@@ -23,6 +23,9 @@
     {"id": "RG-5-region-before-extension", "tags": ["en-GB-u-ca-gregory"], "expected": "GB"},
     {"id": "RG-5-variant-before-region", "tags": ["en-fonipa-CA", "en-GB"], "expected": "GB"},
     {"id": "RG-5-numeric-before-extension", "tags": ["en-001-u-ca-gregory", "en-GB"], "expected": "GB"},
+    {"id": "RG-6-non-ascii-primary", "tags": ["Ko-KR", "ko-KR"], "expected": null},
+    {"id": "RG-6-non-ascii-secondary", "tags": ["Ko", "Ko-KR", "kO-US"], "expected": "US"},
+    {"id": "RG-6-non-ascii-only-match", "tags": ["ko", "Ko-KR", "en-US"], "expected": null},
     {"id": "RG-6-first-in-tag", "tags": ["zh-Hant-TW-KR", "zh-KR"], "expected": null}
   ],
   "managedRegions": ["KR", "JP", "US", "DE", "GB", "CA", "AU", "FR", "BR", "ES", "MX", "CH", "AT", "BE", "IE", "NZ", "PT", "AR", "CL", "CO", "UY"],

@@ -39,12 +39,14 @@ object AppLanguage {
     /** Device region from the first matching raw language tag with an ASCII region subtag. */
     fun detectRegion(tags: List<String>): String? {
         fun String.asciiLetters() = all { it in 'A'..'Z' || it in 'a'..'z' }
+        fun String.isLanguage() = length in 2..8 && asciiLetters()
         val primary = tags.firstOrNull()?.split('-', '_', limit = 2)?.first() ?: return null
-        if (primary.length !in 2..8 || !primary.asciiLetters()) return null
+        if (!primary.isLanguage()) return null
         val language = primary.lowercase()
         for (tag in tags) {
             val parts = tag.split('-', '_')
-            if (parts.first().lowercase() != language) continue
+            val rawLanguage = parts.first()
+            if (!rawLanguage.isLanguage() || rawLanguage.lowercase() != language) continue
             // After any extlangs and script, the next subtag is the only possible region.
             fun lettersAt(index: Int, length: Int): Boolean =
                 parts.getOrNull(index)?.let { it.length == length && it.asciiLetters() } == true
