@@ -165,17 +165,6 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
-      - name: Offline SettingsHandoffTest APKs
-        if: matrix.name == 'phone-api36'
-        working-directory: android
-        env:
-          TW_SERVER_URL: ''
-          TW_MAIL_TO: feedback@example.com
-        run: |
-          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
-          apk=app/build/outputs/apk
-          install -D "$apk/debug/app-debug.apk" "$RUNNER_TEMP/settings-handoff-apk/debug/app-debug.apk"
-          install -D "$apk/androidTest/debug/app-debug-androidTest.apk" "$RUNNER_TEMP/settings-handoff-apk/androidTest/debug/app-debug-androidTest.apk"
       - name: Debug and test APKs
         working-directory: android
         run: ./gradlew assembleDebug assembleDebugAndroidTest
@@ -202,7 +191,11 @@ jobs:
           disk-size: 6G
           disable-animations: false
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
-          script: sh android/tools/release-ci/run-suites.sh "$RUNNER_TEMP/device-suites" ${{ matrix.suites }}
+          script: >-
+            if [ "${{ matrix.name }}" = phone-api36 ]; then
+            sh android/tools/release-ci/build-settings-handoff-apks.sh android "$TW_SETTINGS_HANDOFF_APK_DIR" || exit $?;
+            fi;
+            sh android/tools/release-ci/run-suites.sh "$RUNNER_TEMP/device-suites" ${{ matrix.suites }}
       - name: Results
         if: always()
         run: |

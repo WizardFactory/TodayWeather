@@ -6,8 +6,10 @@ if [ "${1:-}" = -s ]; then
     [ "${2:-}" = emulator-5554 ] || exit 9
     shift 2
 fi
+if [ -n "${FAKE_ADB_COMMANDS:-}" ]; then printf '%s\n' "$*" >> "$FAKE_ADB_COMMANDS"; fi
 case "$*" in
-    "get-state") echo device ;;
+    "get-state") echo "${FAKE_ADB_STATE:-device}" ;;
+    "shell getprop sys.boot_completed") echo "${FAKE_ADB_BOOT:-1}" ;;
     "emu avd name") printf 'tw_fake_fold\r\nOK\r\n' ;;
     "shell dumpsys connectivity") echo "Active default network: none" ;;
     "shell pm list packages"*) printf 'package:android\r\n' ;;
