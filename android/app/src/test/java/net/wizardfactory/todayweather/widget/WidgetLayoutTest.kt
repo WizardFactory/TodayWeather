@@ -23,6 +23,8 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import net.wizardfactory.todayweather.DeviceWeatherFormats
 import net.wizardfactory.todayweather.R
 import net.wizardfactory.todayweather.core.domain.WeatherConverter
 import net.wizardfactory.todayweather.core.domain.YesterdayText
@@ -61,6 +63,20 @@ class WidgetLayoutTest {
             YesterdayText(context.getString(R.string.LOC_SAME_AS_YESTERDAY), context.getString(R.string.LOC_THAN_YESTERDAY)))
     }
     private val display get() = Display("current", "회현동", readings = readings, updated = "11. 8. 오전 9:00", shortTime = "09:07", timeZoneId = java.util.TimeZone.getDefault().id)
+
+    @Test fun frenchTemperaturesPreserveTheDecimalInCurrentHourlyAndDailyReadings() {
+        val weather = Json.parseToJsonElement("""
+            {"currentWeather":{"date":"20260416","time":9,"t1h":19.5},
+             "timeTable":[{"date":"20260416","time":10,"t3h":19.5}],
+             "dayChart":[{"values":[{"date":"20260416","fromToday":0,"tmn":7.5,"tmx":19.5}]}]}
+        """).jsonObject
+        val french = WidgetReadings(weather, "C", YesterdayText("", ""), DeviceWeatherFormats(listOf("fr-CA")))
+        assertEquals("19,5°C", french.degrees)
+        assertEquals("19,5°C", french.current)
+        assertEquals("19,5°", french.compact)
+        assertEquals("19,5°", french.hours.single().value)
+        assertEquals("7,5 / 19,5°", french.days.single().value)
+    }
 
     @Test fun automaticHeaderShowsWhenTheCachedWeatherWasUpdated() {
         val host = render("auto-update-time", Kind.CURRENT, display, 172, 160)

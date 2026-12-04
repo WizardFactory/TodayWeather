@@ -35,7 +35,7 @@ fun pushContext(context: Context, serverUrl: String, state: AppState, now: Long 
     if (serverUrl.isBlank()) return null
     return PushRegistration.Context(
         deviceId = DeviceIdentity.deviceId(context) ?: return null,
-        language = WeatherRequests.acceptLanguage(AppLocale.systemTags()),
+        language = state.deviceLocaleTag ?: WeatherRequests.acceptLanguage(AppLocale.systemTags()),
         appVersion = BuildConfig.VERSION_NAME,
         units = state.units,
         nowMillis = now,

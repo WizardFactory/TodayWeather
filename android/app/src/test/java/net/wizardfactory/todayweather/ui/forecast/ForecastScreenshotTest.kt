@@ -185,7 +185,8 @@ class ForecastScreenshotTest {
         val page = if (type == ForecastType.SHORT) "hourly" else "daily"
         val record = Json.parseToJsonElement(File(references, "$prefix$place/$page.json").readText()).jsonObject
         rule.setContent {
-            val texts = forecastTexts(LocalContext.current)
+            // The Cordova images record the historical date and number formats.
+            val texts = forecastTexts(LocalContext.current).copy(formats = null)
             val dimensions = matrixSize?.split('x')?.map(String::toDouble) ?: listOf(384.0, 832.0)
             val metrics = ChartMetrics(dimensions[0], dimensions[1])
             val scope = ForecastScope(type, metrics, fahrenheit = false, photoTheme = false,

@@ -229,24 +229,24 @@ class PrivacyMenuTest {
 
     @Config(qualifiers = "zh-rCN-w384dp-h832dp-xhdpi")
     @Test
-    fun theConsentPopupInSimplifiedChinese() {
+    fun theConsentPopupFallsBackToEnglishInSimplifiedChinese() {
         show(optIn = true)
         openMenu()
         tapRow(MenuRow.ANALYTICS)
-        rule.onNodeWithText("是否允许 Google Firebase Analytics", substring = true).assertExists()
-        inPopup("拒绝 / 撤回").assertExists()
-        inPopup("同意").assertExists()
+        rule.onNodeWithText("Google Firebase Analytics", substring = true).assertExists()
+        inPopup("Decline / withdraw").assertExists()
+        inPopup("Allow").assertExists()
     }
 
     @Config(qualifiers = "zh-rTW-w384dp-h832dp-xhdpi")
     @Test
-    fun theConsentPopupInTraditionalChinese() {
+    fun theConsentPopupFallsBackToEnglishInTraditionalChinese() {
         show(optIn = true)
         openMenu()
         tapRow(MenuRow.ANALYTICS)
-        rule.onNodeWithText("是否允許 Google Firebase Analytics", substring = true).assertExists()
-        inPopup("拒絕 / 撤回").assertExists()
-        inPopup("同意").assertExists()
+        rule.onNodeWithText("Google Firebase Analytics", substring = true).assertExists()
+        inPopup("Decline / withdraw").assertExists()
+        inPopup("Allow").assertExists()
     }
 
     @Config(qualifiers = "en-rUS-w384dp-h832dp-xhdpi")

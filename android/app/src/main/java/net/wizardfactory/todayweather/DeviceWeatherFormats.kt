@@ -16,9 +16,10 @@ internal class DeviceWeatherFormats(tags: List<String> = AppLocale.systemTags())
     private val locale = regionalLocale ?: Locale.ROOT
     private val datePattern = pattern("yyyyMd", "yyyy-MM-dd")
     private val monthDayPattern = pattern("Md", "MM-dd")
-    private val hourPattern = pattern("j", "HH")
     val clockPattern = pattern("jm", "HH:mm")
     val usesDayPeriod = 'a' in clockPattern
+    // Android 7's ICU can return the skeleton letter 'j' for an hour-only pattern.
+    private val hourPattern = pattern(if (usesDayPeriod) "h" else "H", if (usesDayPeriod) "h a" else "HH")
     val clockDatePattern get() = datePattern
 
     fun widgetClockPattern(preference: String?): String = when {
@@ -34,7 +35,7 @@ internal class DeviceWeatherFormats(tags: List<String> = AppLocale.systemTags())
     fun time(zone: TimeZone): SimpleDateFormat = formatter(clockPattern, zone)
     fun date(zone: TimeZone): SimpleDateFormat = formatter(datePattern, zone)
     fun shortDate(zone: TimeZone): SimpleDateFormat = formatter(monthDayPattern, zone)
-    fun dateTime(zone: TimeZone): SimpleDateFormat = formatter(pattern("yyyyMdjm", "yyyy-MM-dd HH:mm"), zone)
+    fun dateTime(zone: TimeZone): SimpleDateFormat = formatter(pattern("yyyyMdjms", "yyyy-MM-dd HH:mm:ss"), zone)
 
     fun number(value: Double, digits: Int): String =
         NumberFormat.getNumberInstance(locale).apply { maximumFractionDigits = digits }.format(value)

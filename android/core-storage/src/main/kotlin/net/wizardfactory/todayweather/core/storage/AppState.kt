@@ -24,6 +24,8 @@ data class AppState(
     val migration: MigrationInfo? = null,
     /** Older native saves do not identify their chosen units. Preserve every saved value in that case. */
     val explicitUnitKeys: Set<String>? = null,
+    /** Resolved request locale applied with the persisted device-region defaults. */
+    val deviceLocaleTag: String? = null,
 ) {
     fun withUnitChoice(key: String, value: String): AppState =
         copy(units = units.with(key, value), explicitUnitKeys = (explicitUnitKeys ?: UnitSettings.KEYS.toSet()) + key)

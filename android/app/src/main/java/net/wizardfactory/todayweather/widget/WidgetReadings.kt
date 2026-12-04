@@ -29,9 +29,9 @@ internal class WidgetReadings(weather: JsonObject, unit: String?, labels: Yester
     private val temp = observation.temperature("t1h")
     val sky = observation.text("skyIcon")
     val condition = observation.text("weather").orEmpty()
-    val degrees = temp?.let { "$it°" + unit.orEmpty() }.orEmpty()
-    val current = listOfNotNull(observation?.icon()?.ifEmpty { null }, temp?.let { "$it°" + unit.orEmpty() }).joinToString(" ")
-    val compact = temp?.let { "$it°" }.orEmpty()
+    val degrees = temp?.let { "${decimal(it)}°" + unit.orEmpty() }.orEmpty()
+    val current = listOfNotNull(observation?.icon()?.ifEmpty { null }, degrees.ifEmpty { null }).joinToString(" ")
+    val compact = temp?.let { "${decimal(it)}°" }.orEmpty()
     val comparison = if (unit != null && temp != null && yesterday.temperature("t1h") != null && yesterday.text("comparisonAvailable") != "false")
         ForecastText.diffTodayYesterday(observation?.get("t1h"), yesterday, unit == "F", labels) else ""
 
@@ -41,10 +41,12 @@ internal class WidgetReadings(weather: JsonObject, unit: String?, labels: Yester
     val airLevel = air.text("aqiGrade")?.toIntOrNull()
     val airName = air.text("aqiStr")
     val airIndex = air.text("aqiValue")?.takeIf { (it.toDoubleOrNull() ?: -1.0) >= 0 }
-    val airGrade = listOfNotNull(airName, airIndex?.let { "AQI $it" }).joinToString(" · ")
+    val airGrade = listOfNotNull(airName, airIndex?.let { "AQI ${decimal(it)}" }).joinToString(" · ")
     val airSummary = observation.text("summaryAir") ?: air.text("aqiActionGuide")
     fun pollutant(code: String) = air.text("${code}Value")?.takeIf { (it.toDoubleOrNull() ?: -1.0) >= 0 }
-        ?.let { "${formats?.decimal(it) ?: it} ${AirQuality.codeUnit(code)}" }
+        ?.let { "${decimal(it)} ${AirQuality.codeUnit(code)}" }
+
+    private fun decimal(value: String) = formats?.decimal(value) ?: value
 
     private val dailyRows = ((weather["dayChart"] as? JsonArray)?.firstOrNull() as? JsonObject)?.get("values") as? JsonArray
     val days = dailyRows.orEmpty().filterIsInstance<JsonObject>().mapNotNull { row ->
@@ -56,7 +58,7 @@ internal class WidgetReadings(weather: JsonObject, unit: String?, labels: Yester
     }
 
     private fun range(row: JsonObject) =
-        listOf(row.temperature("tmn") ?: "–", row.temperature("tmx") ?: "–").joinToString(" / ") + "°"
+        listOf(row.temperature("tmn")?.let(::decimal) ?: "–", row.temperature("tmx")?.let(::decimal) ?: "–").joinToString(" / ") + "°"
 
     private val timeTable = (weather["timeTable"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
     private val hourSeries = (weather["timeChart"] as? JsonArray)?.getOrNull(1) as? JsonObject
@@ -73,6 +75,6 @@ internal class WidgetReadings(weather: JsonObject, unit: String?, labels: Yester
     val hours = futureRows.take(5).mapNotNull { row ->
         val hour = row.text("time")?.toIntOrNull() ?: return@mapNotNull null
         val label = formats?.hour(hour) ?: ((hour % 24).toString().padStart(2, '0') + ":00")
-        ForecastCell(label, row.temperature("t3h")?.let { "$it°" } ?: "–", row.icon(), sky = row.text("skyIcon"))
+        ForecastCell(label, row.temperature("t3h")?.let { "${decimal(it)}°" } ?: "–", row.icon(), sky = row.text("skyIcon"))
     }
 }

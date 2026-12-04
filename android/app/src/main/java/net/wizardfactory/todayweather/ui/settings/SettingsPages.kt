@@ -160,7 +160,7 @@ object SettingsRoutes {
 /**
  * The settings page of [route] for the saved [state]: S07's units with their values (`getUnitNameStr`,
  * `getUnitValueStr`), whose rows open their lists ([onUnit]), or an S08 list with the check mark on the saved value,
- * whose rows choose a value ([onChoose]; the chosen row does nothing, as `ng-change` does not fire). The page has the
+ * whose rows choose a value ([onChoose]; selecting a unit also records an explicit choice). The page has the
  * theme's plain colors (the menu's). [texts] translates as the translate filter does: a missing key shows itself.
  */
 @Composable
@@ -197,7 +197,8 @@ fun SettingsScreen(
         val current = if (list.unit) state.units.value(list.name) else state.settings.value(list.name)
         val choices = if (list.name == "startupPage") list.choices.filter { it.value in capabilities.startupOptions } else list.choices
         val effective = if (list.name == "startupPage" && current == "3" && !capabilities.hasAirTab) "0" else current
+        val automatic = list.unit && state.explicitUnitKeys?.let { list.name !in it } == true
         SettingsPage(texts[list.title], choices.map { SettingsRow(texts[it.label], checked = it.value == effective) }, radio = true, colors, onBack,
-            onRow = { i -> choices[i].value.let { if (it != current) onChoose(list.name, it) } })
+            onRow = { i -> choices[i].value.let { if (automatic || it != current) onChoose(list.name, it) } })
     }
 }
