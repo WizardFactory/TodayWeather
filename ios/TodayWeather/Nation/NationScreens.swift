@@ -82,7 +82,7 @@ final class NationScreens {
     }
 
     /// Opens `page` (`$location.path('/' + menu)`): a new controller, which requests its answer.
-    func open(_ page: NationPage) {
+    func open(_ page: NationPage, refresh: Bool = false) {
         request?.cancel()
         visit += 1
         let visit = self.visit
@@ -105,7 +105,7 @@ final class NationScreens {
             }
         case .warnings:
             request = Task { [weak self] in
-                let load = await source.special(acceptLanguage: locale.acceptLanguage)
+                let load = await source.special(acceptLanguage: locale.acceptLanguage, refresh: refresh)
                 guard let self, self.visit == visit else { return }
                 if case .loaded(let list) = load {
                     cards = WarningCards.cards(Warnings.parse(list, languageTag: locale.acceptLanguage,
@@ -117,7 +117,7 @@ final class NationScreens {
 
     func localizationChanged() {
         guard let page else { return }
-        if shell.locale.deviceRegion == "KR" { open(page) } else { closePage() }
+        if shell.locale.deviceRegion == "KR" { open(page, refresh: true) } else { closePage() }
     }
 
     /// The page's back button (`onClose`, `$ionicHistory.goBack()`): the tabs as they were, and the page's request is

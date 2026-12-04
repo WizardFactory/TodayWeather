@@ -75,7 +75,8 @@ struct AirPageView: View {
             VStack(spacing: 0) {
                 AirBlockView(block: .header, content: content, theme: theme, actions: actions)
                 Spacer().frame(height: WeatherMetrics.gap)
-                AirBlockView(block: .gauge, content: content, theme: theme, actions: actions)
+                AirBlockView(block: .gauge, content: content, theme: theme, actions: actions,
+                             wrappingGaugeLegend: regionalCatalog != nil)
                 Spacer().frame(height: WeatherMetrics.cardPadding)
             }
             .background(colors.page.card.color)
@@ -129,6 +130,7 @@ struct AirBlockView: View {
     var actions = AirPageActions()
     /// The cards' sideways scroll views; false renders them at their start without a scroll view.
     var scrolls = true
+    var wrappingGaugeLegend = false
     @Environment(\.shellInsets) private var insets
     @Environment(\.sizeCategory) private var sizeCategory
 
@@ -143,7 +145,7 @@ struct AirBlockView: View {
             AirHeader(page: page, metrics: content.metrics, theme: theme, colors: colors, actions: actions)
                 .modifier(CordovaChromeTextSize())
         case .gauge:
-            AirGaugeView(gauge: page.gauge, colors: colors, s: s, wrappingLegend: regionalCatalog != nil)
+            AirGaugeView(gauge: page.gauge, colors: colors, s: s, wrappingLegend: wrappingGaugeLegend)
                 .padding(.horizontal, 4)
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("air-gauge")

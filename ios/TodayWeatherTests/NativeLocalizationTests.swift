@@ -86,6 +86,7 @@ extension HostedShellTests {
             #expect(nation.cards != first)
             let changes = http.requests.filter { $0.0.path.hasSuffix("/kma/special") }
             #expect(changes.map { $0.1["Accept-Language"] } == ["en-KR", "fr-KR"])
+            #expect(changes.last?.1["Cache-Control"] == "no-cache")
             app.setDeviceLocale(ShellLocale(preferredLanguages: ["fr-CA"]))
             #expect(nation.page == nil)
         }

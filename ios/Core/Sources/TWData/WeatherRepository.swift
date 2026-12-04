@@ -14,7 +14,8 @@ public protocol WeatherHTTP: Sendable {
 
 extension URLSessionGet: WeatherHTTP {
     public func get(_ url: URL, headers: [String: String]) async throws -> Data {
-        var request = URLRequest(url: url)
+        let policy: URLRequest.CachePolicy = headers["Cache-Control"] == "no-cache" ? .reloadIgnoringLocalCacheData : .useProtocolCachePolicy
+        var request = URLRequest(url: url, cachePolicy: policy)
         for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
         let (data, response) = try await session.data(for: request)
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
