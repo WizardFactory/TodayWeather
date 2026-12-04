@@ -33,9 +33,6 @@ object AppLanguage {
         return "en"
     }
 
-    /** `Util.region`: the last part of the first tag with a `-`, else KR. */
-    fun region(tags: List<String>): String = tags.firstOrNull { it.split("-").size > 1 }?.split("-")?.last() ?: "KR"
-
     /** Device region from the first matching raw language tag with an ASCII region subtag. */
     fun detectRegion(tags: List<String>): String? {
         fun String.asciiLetters() = all { it in 'A'..'Z' || it in 'a'..'z' }

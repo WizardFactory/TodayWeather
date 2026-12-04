@@ -48,9 +48,10 @@ internal fun MacrobenchmarkScope.startOnForecast() {
     openTab("forecast")
 }
 
-/** Visits every tab [rounds] times; each visit must show that tab's page. */
+/** Visits the tabs offered by the device region [rounds] times. */
 internal fun MacrobenchmarkScope.visitTabs(rounds: Int = 2) {
-    repeat(rounds) { TABS.forEach { openTab(it) } }
+    val available = TABS.filter { it != "air" || device.hasObject(tab(it)) }
+    repeat(rounds) { available.forEach { openTab(it) } }
 }
 
 /** Taps a tab and waits until its page is the selected one and shows its content. */

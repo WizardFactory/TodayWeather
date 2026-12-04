@@ -71,7 +71,7 @@ abstract class ShellFitCase(private val lang: String, private val region: String
 
     protected fun fits(name: String) {
         ShellFit.show(rule, Theme.LIGHT, region)
-        val problems = ShellFit.check(rule) { state, image ->
+        val problems = ShellFit.check(rule, region) { state, image ->
             File(out, "$lang-$name-$state.png").outputStream().use { image.asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
         assertEquals("$lang $name", emptyList<String>(), problems)

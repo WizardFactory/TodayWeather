@@ -107,7 +107,7 @@ class SettingsTest {
     private var feedNow: net.wizardfactory.todayweather.core.domain.shell.WeatherPhotos? = null
     private lateinit var session: WeatherSession
 
-    private fun show(startupPage: String = "0", feed: net.wizardfactory.todayweather.core.domain.shell.WeatherPhotos? = null, theme: String = "light") {
+    private fun show(startupPage: String = "0", feed: net.wizardfactory.todayweather.core.domain.shell.WeatherPhotos? = null, theme: String = "light", deviceRegion: String? = "KR") {
         feedNow = feed
         memory = Memory(AppState(places = listOf(Place.currentPositionPlaceholder(), seoul), placeIndex = 1,
             units = UnitSettings.defaults("KR"), settings = Settings(startupPage = startupPage, theme = theme)))
@@ -127,7 +127,7 @@ class SettingsTest {
             val retry by session.retry.collectAsState()
             val context = LocalContext.current
             val host = WeatherTabHost(forecastTexts(context), PhotoLoader(context), { repository.cached(it) }, session::previous, session::next, {})
-            AppContent(state, entries, loading, retry, session, host, "test", onExit = {}, settings = settings, handoffs = handoffs)
+            AppContent(state, entries, loading, retry, session, host, "test", onExit = {}, settings = settings, handoffs = handoffs, deviceRegion = deviceRegion)
         }
         session.reload(WeatherSession.Sender.INIT)
         rule.waitForIdle()
@@ -315,10 +315,21 @@ class SettingsTest {
     }
 
     @Test
+    fun sc2_foreignStartupFallsBackWithoutRewritingThePreference() {
+        show(startupPage = "3", deviceRegion = null)
+        rule.onNodeWithTag(ShellTags.page(Tab.HOURLY)).assertExists()
+        rule.onNodeWithTag(ShellTags.tab(Tab.AIR)).assertDoesNotExist()
+        menu(MenuRow.STARTUP_PAGE)
+        onPage(string(R.string.LOC_AIR_INFORMATION)).assertDoesNotExist()
+        onPage(string(R.string.LOC_HOURLY_FORECAST)).assertExists()
+        assertEquals("3", memory.current().settings.startupPage)
+    }
+
+    @Test
     fun theHandOffsKeepOrCloseTheMenuAsCordovaDoes() {
         show()
         menu(MenuRow.NULLSCHOOL_WIND)
-        assertEquals(listOf(Handoffs.NULLSCHOOL), opened)
+        assertEquals(listOf("https://earth.nullschool.net/#current/wind/surface/level/orthographic=126.98,37.56,3000"), opened)
         assertTrue("널스쿨 풍향 keeps the menu open", menuOpen())
         menu(MenuRow.VERSION)
         assertTrue(menuOpen())
@@ -326,7 +337,7 @@ class SettingsTest {
         assertEquals(1, feedback)
         assertTrue("의견보내기 closes the menu", !menuOpen())
         menu(MenuRow.RATE)
-        assertEquals(listOf(Handoffs.NULLSCHOOL, Handoffs.STORE), opened)
+        assertEquals(listOf("https://earth.nullschool.net/#current/wind/surface/level/orthographic=126.98,37.56,3000", Handoffs.STORE), opened)
         assertTrue("응원리뷰쓰기 closes the menu", !menuOpen())
     }
 

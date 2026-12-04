@@ -126,11 +126,7 @@ open class TodayWeatherApp : Application() {
     open fun remoteConfigSource(): RemoteConfigSource? =
         if (FirebaseApp.getApps(this).isEmpty()) null else FirebaseRemoteConfigSource(FirebaseRemoteConfig.getInstance())
 
-    /**
-     * The device region for the usage analytics default: the system locale's region, not the app's language (AppLocale
-     * applies only a language; a per-app language does not change the system configuration). Empty when the system
-     * locale has none.
-     */
+    /** System country for consent, including markets outside the forecast shell's managed regions. */
     open fun deviceRegion(): String? = Resources.getSystem().configuration.locales[0].country
 
     /**
@@ -163,7 +159,7 @@ open class TodayWeatherApp : Application() {
     /** The Cordova data migration, started on every process start; it does nothing after the first one. */
     val migration: Deferred<AppState> by lazy { appScope.async(Dispatchers.IO) { migrate() } }
 
-    protected open suspend fun migrate(): AppState = CordovaMigrator(this).migrateIfNeeded()
+    protected open suspend fun migrate(): AppState = CordovaMigrator(this, deviceRegion = AppLocale::deviceRegion).migrateIfNeeded()
 
     /** Entry intents (launcher, notification taps), handled in order once the migration has finished. */
     val entryIntents: EntryIntents by lazy { EntryIntents(appScope, migration, ::onEntryIntent) }

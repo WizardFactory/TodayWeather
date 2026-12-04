@@ -34,7 +34,7 @@ object NationPages {
         "LOC_TEMP", "LOC_PRECIPITATION", "LOC_WIND_DIRECTION", "LOC_WIND_SPEED")
 
     /** `getNationName` for the region; null leaves the title empty, as the Cordova filter of undefined does. */
-    fun title(region: String): String? = when (region) {
+    fun title(region: String?): String? = when (region) {
         "KR" -> "LOC_KOREA"
         "JP", "CN" -> "LOC_CHINA" // JP shows China in the Cordova app too
         "US" -> "LOC_USA"
