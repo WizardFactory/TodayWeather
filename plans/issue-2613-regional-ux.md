@@ -1,0 +1,132 @@
+# Plan: Country-based menus, 4th page, and regional forecast surfacing (#2613)
+
+Consumes [#2613](https://github.com/WizardFactory/TodayWeather/issues/2613), [intent](../intent/issue-2613-regional-ux.md), [spec](../specs/issue-2613-regional-ux.md), and the [regional-ux-2613 architecture diagram](../docs/architecture/diagrams/regional-ux-2613.html) ([source](../docs/architecture/diagrams/regional-ux-2613.json)). Planned against `origin/master` at `74b7ae4191d92a10f5d6c1c3b374a37818342d3f` (2026-12-04).
+
+---
+
+## 1. Repository Facts Shaping This Plan
+
+- **Supplemental backend & client decoders already on `master`:**
+  - `packages/weather-core/src/index.ts`, `ios/Core/Sources/TWModel/Models.swift`, and `android/core-domain/.../WeatherConverter.kt` already carry Visual Crossing `HourlyDetails` (`#3077`), `CoordinateAirForecast` (`#3082`), and `CoordinatePollenForecast` (`google` + `cams_europe`, `#3082`/`#3305`).
+  - `packages/weather-core/src/warnings.ts`, `ios/Core/Sources/TWData/CoordinateWarnings.swift`, and `android/core-data/.../CoordinateWarnings.kt` already decode `/weather/v000903/coord/{lat},{lon}/warnings` and enforce `freshUntil` / `expiresAt` / `endsAt` expiry (`#3083`, `#3107`).
+  - All server1 rollout flags (`CAMS_EUROPE_POLLEN_ENABLED`, `METEOFRANCE_VIGILANCE_ENABLED`, `AEMET_WARNINGS_ENABLED`, `POLLEN_MONTHLY_REQUEST_CAP`) default to off in `server/.env.example`, so client UI must silently omit disabled/absent feeds without failing normal weather.
+- **Native bottom layout invariants (`#3246`):**
+  - iOS (`ios/TodayWeather/Shell/BottomAreaView.swift`, `ShellView.swift`) and Android (`android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt`) implement the floating rounded menu + fixed/floating banner strip above it (`BottomArea`). Changing from 4 tabs (`KR`) to 3 tabs (`non-KR`) must preserve `BottomArea` height calculations, `48x48` minimum touch targets, high-contrast outlines, keyboard inset ownership, and foldable safe-area columns (`#3280`).
+- **WebApp AdSense & clean addresses (`#3277`):**
+  - `web/src/addresses.ts` (`readCleanAddress`) and `web/src/ads/eligibility.ts` (`slotAddress`, `adPlacement`) attach the `air` AdSense slot strictly on clean `/air/<place>` routes when air detail renders. Redirecting non-KR `/air/:segment` to `/weather/:segment/hourly` (`replace: true`) keeps clean-address invariants intact and avoids empty `air` ad slots.
+- **iOS region-detection bug (`ios/TodayWeather/Shell/AppLaunch.swift:441`):**
+  - `ShellLocale.init` currently derives `region` from `AppLanguage.webLanguages(preferredLanguages)` (which rewrites tags such as `de-AT → de-DE` and strips `ja-JP` region), and both `AppLanguage.region` on iOS and Android fall back to `"KR"` when no region subtag exists. Fixing both domain functions and removing the pre-WebKit tag rewrite in `ShellLocale` is a prerequisite before UI work.
+- **CI tiering ([ci-tiers.md](../docs/development/ci-tiers.md)):**
+  - PR CI stays hermetic (Vitest, Playwright offline/stubbed, `swift test`, Android Gradle JVM + Robolectric); iOS Simulator UI tests and Android device/emulator verification run on release/targeted CI.
+- **Exclusions:** Legacy Cordova (`client/`), 7-language string catalog & Chinese removal (`flimsy-elk` / `#2612`), non-EU commercial civil-day pollen (`#3304`), production server1 flag flips, and store territory expansion / localized App Store screenshots.
+
+---
+
+## 2. PR Map and Vertical Slices
+
+Every PR targets `master`. Rebase/merge updated `master` before pushing so PR checks inspect only each PR's owned files.
+
+| PR | Task ID | Purpose | Depends on | Base | Owned Write Scope |
+| --- | --- | --- | --- | --- | --- |
+| **PR-0** | `RX-0` | Intent, spec, plan & Archify diagram | — | `master` | `intent/issue-2613-regional-ux.md`, `specs/issue-2613-regional-ux.md`, `plans/issue-2613-regional-ux.md`, `docs/architecture/diagrams/regional-ux-2613.{json,html}`, `docs/architecture/diagrams/.gitignore`, `docs/architecture/README.md` |
+| **PR-1** | `RX-1` | Pure cross-platform domain rules & parity fixture | `RX-0` | `master` | `specs/regional-ux-2613.golden.json`, `packages/weather-core/src/` + tests, `ios/Core/Sources/TWDomain/` (`Shell.swift`, `AppLanguage.swift`, `Handoffs.swift`, `SettingLists.swift`, new `RegionalProfile.swift`) + `TWDomainTests`, `android/core-domain/` (`Shell.kt`, `AppLanguage.kt`, `SettingLists.kt`, new `RegionalProfile.kt`) + `core-domain` tests, `ios/TodayWeather/Shell/AppLaunch.swift` (`ShellLocale` pre-WebKit region fix), `android/.../AppLocale.kt` |
+| **PR-2** | `RX-2` | WebApp regional shell, warning banner & 3-tier forecast UI | `RX-1` | `master` | `web/src/locale.ts`, `web/src/App.tsx`, `web/src/Weather.tsx`, `web/src/style.css`, `web/src/i18n/*`, `web/test/*`, `web/e2e/*` |
+| **PR-3** | `RX-3` | Native Android 3/4-tab menu, warning banner, 3-tier forecast & air sheet | `RX-1` | `master` | `android/app/src/main/java/net/wizardfactory/todayweather/MainActivity.kt`, `ui/shell/Shell.kt`, `ui/settings/`, `ui/forecast/`, `android/app/src/main/res/values*/`, `android/app/src/test/`, `android/app/src/androidTest/` |
+| **PR-4** | `RX-4` | Native iOS 3/4-tab menu, warning banner, 3-tier forecast & air sheet | `RX-1` | `master` | `ios/TodayWeather/Shell/`, `ios/TodayWeather/Settings/`, `ios/TodayWeather/Weather/`, `ios/Core/Sources/TWResources/`, `ios/TodayWeatherTests/`, `ios/TodayWeatherUITests/` |
+| **PR-5** | `RX-5` | Architecture docs sync, screenshot manuals & artifact gate | `RX-2, RX-3, RX-4` | `master` | `docs/architecture/mobile-api.md`, `docs/architecture/service-overview.md`, `docs/user/` (editable manuals + screenshots + PDFs), `docs/architecture/diagrams/` updates if needed |
+
+---
+
+## 3. Shared Owners and Ready Frontier
+
+- **Single owners of shared contracts:**
+  - Shared parity fixture (`specs/regional-ux-2613.golden.json`) & `packages/weather-core`: owned by **`RX-1`**. Downstream UI PRs (`RX-2`, `RX-3`, `RX-4`) consume `RX-1` without modifying threshold constants or priority lists independently.
+  - Platform UI strings (`web/src/i18n/`, `TWResources`, `res/values*/`) for new labels added in `RX-2..RX-4`: authored in English and Korean by each platform PR, reconciled in `RX-5` for handoff to the 7-language sweep (`#2613` / `#2612`).
+- **Ready frontier after `RX-0`:** `RX-1`.
+- **Parallel frontier after `RX-1`:** `RX-2`, `RX-3`, and `RX-4` are completely independent across WebApp, Android, and iOS and can run in parallel once `RX-1` passes CI and merges to `master`.
+
+---
+
+## 4. Detailed Task Breakdown
+
+### `RX-0` · Contract, Plan & Architecture Diagram (docs PR)
+- **Outcome:** Canonical intent, behavior spec with numbered case IDs (`RG-*`, `TB-*`, `MN-*`, `FC-*`, `PL-*`, `SC-*`), PR delivery plan, and validated Archify architecture diagram (`regional-ux-2613`).
+- **Inputs:** `#2613`, `74b7ae419` code inspection, 21-market Top 10 UX benchmark.
+- **Checks:** Relative markdown link validation across `intent/`, `specs/`, `plans/`; Archify `finalize` (`validate`, `deliver`, `check`, `browser-check`); `python3 scripts/check-artifact-policy.py`.
+- **Allowed actions:** Local docs & Archify diagram authoring only; no production code edits.
+
+### `RX-1` · Cross-Platform Region Policy & Forecast Profile Core
+- **Outcome:** Pure, identically tested domain logic across TypeScript (`packages/weather-core`), Swift (`TWDomain`), and Kotlin (`core-domain`), covering:
+  - `detectRegion(tags)` matching `RG-1`..`RG-6` (21 `MANAGED_REGIONS`, `null` international default, never `"KR"` fallback; iOS `ShellLocale` resolves before `AppLanguage.webLanguage`).
+  - `ShellCapabilities(region)` (`hasAirTab`, `visibleTabs`, `visibleMenuRows`, `startupOptions`, `resolveStartupTab(stored, region)` implementing `TB-1`..`TB-3`).
+  - `nullschoolUrl(lat, lon)` (viewed-city centered `orthographic={lon},{lat},3000`, root fallback when `null`) and 21-country `officialWarningPortal(country)` (`MN-1`..`MN-4`).
+  - `ViewedCityProfile` country priority matrix + objective Tier 1 threshold evaluator (`FC-1`, `FC-2`, `FC-4`, `FC-5`, `FC-8`, `FC-9`) + Tier 2 pill availability detector (`FC-3`) + pollen formatter (`PL-1`..`PL-4`).
+- **Dependencies:** `RX-0`.
+- **Verification commands:**
+  - Web/Core: `npm run typecheck && npm test`
+  - iOS Domain: `cd ios/Core && swift test`
+  - Android Domain: `cd android && ./gradlew :core-domain:test :core-data:test`
+  - Update legacy tests (`AppLanguageTests.swift`, `ShellTests.swift`, `ShellLogicTest.kt`, `SettingsHandoffTest.kt`) that asserted `"KR"` fallback.
+- **Acceptance coverage:** `RG-1..RG-6`, `TB-1..TB-3`, `MN-1..MN-4`, `FC-1..FC-5`, `FC-8..FC-9`, `PL-1..PL-4`.
+
+### `RX-2` · WebApp Regional UX (`web/`)
+- **Outcome:**
+  - `App.tsx`: gate sidebar `nav.air`, `nav.nationWeather`, `nav.nationAir`, KR `nav.warnings` to `deviceRegion === "KR"`; add universal viewed-city `nav.windMap (↗)` and non-KR `nav.officialWarnings (↗)`; redirect `/air/:segment` → `/weather/:segment/hourly` (`replace: true`) on non-KR (`TB-4`); filter `SettingsPage` startup `<select>` options (`TB-2`).
+  - `Weather.tsx`: gate `air` tab in `view-tabs` to `deviceRegion === "KR"` (`TB-2`, `TB-8`); fetch and render `CoordinateWarnings` top contextual banner (`warningsAt`, stale-response discard on place switch, detail modal + `sourceUrl`, silent omission when offline/404/unsupported/expired, `MN-5..MN-8`); render Tier 1 top context strip (`<= 2` items), Tier 2 inline hourly metric pills (`Weather | Wind & Gusts | Feels · UV · Humidity | Air & Pollen`), Tier 3 daily range bar + precip `mm` + conditional badges, In-Place Air Detail Sheet for non-KR taps (`TB-7`, `PL-5`), and `cams_europe` (`dateLocal`, `grains/m³`, CC BY 4.0) vs `google` (`dateUtc`) pollen UI (`PL-1..PL-6`).
+- **Dependencies:** `RX-1`.
+- **Verification commands:**
+  - `npm run typecheck && npm test`
+  - `npx playwright test --grep @candidate` (offline/stubbed E2E covering `SC-1..SC-8`, `TB-4`, `@axe-core/playwright` accessibility)
+  - `npm run build:web:ads-fixture && npm run test:e2e:ads` (verify `#3277` AdSense slot eligibility and `/air/` redirect produce zero orphaned `air` ad requests)
+- **Acceptance coverage:** `TB-1..TB-8`, `MN-1..MN-8`, `FC-1..FC-10`, `PL-1..PL-6`, `SC-1..SC-8`.
+
+### `RX-3` · Native Android Regional UX (`android/`)
+- **Outcome:**
+  - `Shell.kt` (`TabMenu`, `MenuRow`, `SideMenu`), `MainActivity.kt`, `SettingsPages.kt`: switch bottom `TabMenu` between 4 tabs (`KR`) and 3 tabs (`non-KR`) preserving `#3246` fixed banner strip, `BottomArea` spacing, `48x48` dp targets, high-contrast outline, TalkBack tab semantics, and `#3280` safe-area layout; `StartupPage.tab` fallback on non-KR + Settings option filtering (`TB-1..TB-3`, `TB-5`); universal `NULLSCHOOL_WIND` centered on viewed place + non-KR `OFFICIAL_WARNINGS_LINK (↗)` (`MN-1..MN-4`).
+  - `WeatherPage.kt` / `WeatherTab.kt`: top contextual warning banner (`CoordinateWarnings.current(clock())`, foreground re-evaluation, discard stale async results, detail dialog/sheet, `MN-5..MN-8`); Tier 1 contextual strip (`<= 2` items), Tier 2 inline hourly metric pills, Tier 3 daily range bar + precip `mm` + badges (`FC-1..FC-10`); In-Place Air Detail Sheet for non-KR (`TB-7`, `PL-5`) and deep-link `WeatherView.AIR` landing fallback; `cams_europe` vs `google` vs KMA pollen provenance (`PL-1..PL-6`).
+- **Dependencies:** `RX-1`.
+- **Verification commands:**
+  - PR CI: `cd android && ./gradlew assembleDebug test :baselineprofile:compileNonMinifiedReleaseKotlin`
+  - Release / Emulator CI (with `ANDROID_SERIAL` online emulator per `AGENTS.md`): `./gradlew :app:connectedDebugAndroidTest` covering `TabMenu` 3-tab vs 4-tab window-fit, TalkBack/high-contrast, `SettingsHandoffTest`, and forecast Tier 1/2 rendering.
+- **Acceptance coverage:** `TB-1..TB-3`, `TB-5..TB-7`, `MN-1..MN-8`, `FC-1..FC-10`, `PL-1..PL-6`, `SC-1..SC-8`.
+
+### `RX-4` · Native iOS Regional UX (`ios/`)
+- **Outcome:**
+  - `BottomAreaView.swift` (`TabMenu`), `ShellView.swift`, `ShellModel.swift`, `SettingsScreens.swift`: switch `TabMenu` between 4 tabs (`KR`) and 3 tabs (`non-KR`) preserving `#3246` translucent floating menu + banner strip, `BannerStripGuard`, Dynamic Type, Increase Contrast pill outline, VoiceOver traits, and `#3280` safe-area columns; `StartupPage` read-time fallback and Settings filtering (`TB-1..TB-3`, `TB-5`); universal `nullschoolWind` centered on viewed place + non-KR `officialWarningsLink (↗)` (`MN-1..MN-4`).
+  - `WeatherScreens.swift` / `WeatherPageView.swift`: top contextual warning banner (`CoordinateWarnings.current(at:)` re-evaluated on open/resume, stale discard, detail sheet, `MN-5..MN-8`); Tier 1 contextual strip, Tier 2 inline hourly metric pills, Tier 3 daily range bar + precip `mm` + badges (`FC-1..FC-10`); In-Place Air Detail Sheet for non-KR (`TB-7`, `PL-5`); `cams_europe` vs `google` vs KMA pollen provenance (`PL-1..PL-6`).
+- **Dependencies:** `RX-1`.
+- **Verification commands:**
+  - PR CI: `cd ios/Core && swift test` and `xcodebuild -project ios/TodayWeather.xcodeproj -scheme TodayWeather -destination "generic/platform=iOS Simulator" build`
+  - Simulator CI: `xcodebuild -project ios/TodayWeather.xcodeproj -scheme TodayWeatherUITests -destination "platform=iOS Simulator,..." test` (covering 3-tab vs 4-tab small iPhone, landscape, large text, iPad/Duo safe areas, and `SC-1..SC-8`).
+- **Acceptance coverage:** `TB-1..TB-3`, `TB-5..TB-7`, `MN-1..MN-8`, `FC-1..FC-10`, `PL-1..PL-6`, `SC-1..SC-8`.
+
+### `RX-5` · Architecture Docs, User Manuals & Final Gate
+- **Outcome:** Update [mobile-api.md](../docs/architecture/mobile-api.md) and [service-overview.md](../docs/architecture/service-overview.md) to reflect client consumption of `CoordinateWarnings`, `hourlyDetails`, `CoordinateAirForecast`, `CoordinatePollenForecast`, and KR-only `Air` 4th tab; update user manuals (`docs/user/`) via `screenshot-manual` with actual representative 3-tab (`en-US`, `ja-JP`, `fr-FR`, `es-ES`) and 4-tab (`ko-KR`) screenshots and visually verified PDFs; verify new UI strings are documented for the `flimsy-elk` / `#2612` 7-language sweep.
+- **Dependencies:** `RX-2`, `RX-3`, `RX-4`.
+- **Verification commands:** `python3 scripts/check-artifact-policy.py --staged` (and `--range`), markdown link validation, and `archify` checks if diagrams change.
+
+---
+
+## 5. Acceptance-to-Task Traceability
+
+| Spec IDs | Domain Owner | WebApp Owner | Android Owner | iOS Owner |
+| --- | --- | --- | --- | --- |
+| `RG-1`..`RG-6` | `RX-1` | `RX-2` (`locale.ts`) | `RX-3` (`AppLocale.kt`) | `RX-4` (`AppLaunch.swift`) |
+| `TB-1`..`TB-3` | `RX-1` | `RX-2` | `RX-3` | `RX-4` |
+| `TB-4`, `TB-8` | — | `RX-2` | — | — |
+| `TB-5`..`TB-7` | `RX-1` | `RX-2` | `RX-3` | `RX-4` |
+| `MN-1`..`MN-8` | `RX-1` (`MN-1..4`) | `RX-2` | `RX-3` | `RX-4` |
+| `FC-1`..`FC-10` | `RX-1` (`FC-1..5,8,9`) | `RX-2` | `RX-3` | `RX-4` |
+| `PL-1`..`PL-6` | `RX-1` (`PL-1..4`) | `RX-2` | `RX-3` | `RX-4` |
+| `SC-1`..`SC-8` | — | `RX-2` (E2E) | `RX-3` (Compose/Device) | `RX-4` (UI/Sim) |
+
+---
+
+## 6. Critical Path, Rollback & Replan Triggers
+
+- **Critical path:** `RX-0 → RX-1 → {RX-2 ∥ RX-3 ∥ RX-4} → RX-5`.
+- **Safe coexistence & rollback:** Because Tier 1/2/3 optional indicators and the Top Warning Banner are strictly gated on server payload presence (`hourlyDetails`, `CoordinateWarnings`, `CoordinateAirForecast`, `CoordinatePollenForecast`), all three clients work safely on day 1 whether server1 flags are `false` (silent omission) or flipped to `true` per market. Rolling back any server1 flag immediately hides the affected module cleanly on all clients without a binary release.
+- **Replan if:**
+  - Removing `"KR"` fallback in `AppLocale` / `ShellLocale` changes analytics default collection behavior unexpectedly for an unmanaged locale outside `KR` (verify `TrafficType` / `AnalyticsGuard` expectations in `RX-1`).
+  - Open `#3280` foldable layout PRs (`#3303`, `#3306`) alter `TabMenu` or `WeatherPageView` safe-area signatures before `RX-3`/`RX-4` start (rebase and adapt write scopes).
+  - Any of the 21 official warning portal URLs in `MN-4` fails HTTP verification or blocks system browser hand-off (update the verified URL in `specs/issue-2613-regional-ux.md` and `RX-1`).
