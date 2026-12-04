@@ -117,6 +117,16 @@ struct BannerLayoutTests {
 
     // MARK: BA-1, BA-2, BA-10
 
+    @Test func narrowWindowWithSideStatusStripKeepsTheMenuInside() async throws {
+        let size = CGSize(width: 320, height: 1032)
+        let shell = ShellFixture.shell()
+        let hosted = try HostedView(ShellView(model: shell), size: size)
+        defer { hosted.close() }
+        try await hosted.settle()
+        let menu = try Self.menuBlock(hosted)
+        #expect(menu.minX >= -0.5 && menu.maxX <= size.width + 0.5)
+    }
+
     @Test func bookPostureSplitsTabsAndPlacesBannerInTrailingPane() async throws {
         let banner = Banner(insets: ShellInsets(statusBar: 0, top: 0, bottom: 21, leading: 0, trailing: 80))
         banner.shown = true

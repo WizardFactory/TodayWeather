@@ -275,6 +275,8 @@ struct MenuBlock: View {
                 }
             } else {
                 menu(ShellTab.allCases)
+                    .frame(width: division.map { min(BottomArea.menuMaxWidth,
+                        max(0, $0.size.width - insets.leading - insets.trailing - 2 * BottomArea.margin)) })
                     .padding(.horizontal, BottomArea.margin)
                     .padding(.leading, insets.leading)
                     .padding(.trailing, insets.trailing)
