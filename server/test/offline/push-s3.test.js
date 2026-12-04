@@ -896,6 +896,88 @@ runner.test('overlapping recipients use a ready matching zone in either order an
         } finally { dispatch.close(); }
     }
 });
+runner.test('prepared zone expiry reselects an eligible same-token place across checkpoint recovery', async function () {
+    var bundles = feature('warningBundle');
+    var source = feature('warningContent').source;
+    for (var reverse of [false, true]) {
+        var storage = memory();
+        var now = Date.parse('2026-09-28T08:00:10Z');
+        var r = await registry(storage);
+        await r.upsert([
+            record({uuid: 'split', fcmToken: 'split', lang: 'en', location: {lat: 37, long: 127}}),
+            record({uuid: 'split', fcmToken: 'split', cityIndex: 1, lang: 'en', location: {lat: 38, long: 127}}),
+            record({uuid: 'split', fcmToken: 'split', cityIndex: 2, lang: 'fr', location: {lat: 37, long: 127}})
+        ]);
+        await r.settled();
+        var feed = new (feature('warningFeed').Feed)({storage: storage, now: () => now});
+        await feed.publish([]);
+        var a = {areaCode: '37', areaName: '구역 가', warnVar: 2, warnStress: 1, command: 1,
+            tmFc: 202609281700, tmSeq: 21, allEndTime: 202609281704};
+        var b = Object.assign({}, a, {areaCode: '38', areaName: '구역 나', allEndTime: 202609281701});
+        await feed.publish(reverse ? [b, a] : [a, b]);
+        var items = await feed.read();
+        var entries = [];
+        async function ready(area, target) {
+            var item = items.find(row => row.event.areaCode === area);
+            var original = source(item.event);
+            var title = target === 'en' ? 'Warning: Heavy rain' : 'Alerte : Fortes pluies';
+            var saved = bundles.fromResult(original, target, [title, bundles.area]);
+            entries.push({eventId: item.id, bundleId: saved.bundleId, sourceHash: original.sourceHash,
+                target: target, expiresAt: now + 120000});
+            await storage.put('warning-feed/translations/bundles/' + saved.bundleId + '.json', saved);
+            await storage.put('warning-feed/translations/head.json', {schemaVersion: 1, entries: entries});
+        }
+        await ready('38', 'en');
+        var sent = [];
+        var entered;
+        var release;
+        var started = new Promise(resolve => { entered = resolve; });
+        var heldAuth = new Promise(resolve => { release = resolve; });
+        var d;
+        async function boot(block) {
+            var runtime = feature('runtime').createWarning({warningStorage: storage, now: () => now});
+            runtime.authorize = async function () {
+                if (block) { entered(); await heldAuth; }
+                return {projectId: 'fixture', token: 'fixture'};
+            };
+            d = new (feature('dispatcher').Dispatcher)({now: () => now, send: async function (payload) {
+                sent.push([payload.record.fcmToken, payload.record.cityIndex, payload.notification.text]);
+            }});
+            var engine = new (feature('engine').Engine)({registry: r, storage: storage, dispatcher: d,
+                warnings: true, feed: new (feature('warningFeed').Feed)({storage: storage, now: () => now}),
+                runtime: runtime, now: () => now});
+            await engine.init();
+            await runtime.pollWarningReadiness();
+            return engine;
+        }
+        try {
+            var engine = await boot(true);
+            await engine.tick();
+            await started;
+            now = Date.parse('2026-09-28T08:01:05Z');
+            await ready('37', 'fr');
+            await ready('37', 'en');
+            await engine.runtime.pollWarningReadiness();
+            release();
+            await d.idle();
+            assert.deepStrictEqual(sent, [], 'expired B never reaches transport');
+            await engine.flush();
+            d.close();
+
+            engine = await boot(false);
+            await engine.tick();
+            await d.idle();
+            assert.deepStrictEqual(sent, [['split', 0, '구역 가']], 'feed reversed ' + reverse);
+            await engine.flush();
+            d.close();
+
+            engine = await boot(false);
+            await engine.tick();
+            await d.idle();
+            assert.strictEqual(sent.length, 1, 'accepted endpoint survives checkpoint recovery');
+        } finally { release(); if (d) d.close(); }
+    }
+});
 runner.test('review R2: continuing backfill does not reset the durable feed baseline', async function () {
     var f = new (feature('warningFeed').Feed)({
         storage: memory(),

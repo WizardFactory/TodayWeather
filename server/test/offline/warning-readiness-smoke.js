@@ -18,6 +18,7 @@ var openai = require('../../lib/openaiTranslator');
 var trace = [];
 var clock = Date.parse('2026-10-01T08:01:00Z');
 var calls = new Map();
+var arrivals = new Map();
 var sends = [];
 var objects = new Map();
 var failHead = true;
@@ -89,9 +90,10 @@ var peer = http.createServer(function (req, res) {
                 assert(!body.input.includes(issue.areaName), 'only the placeholder may reach the translator');
                 assert(objects.has(rawHead) && JSON.parse(objects.get(rawHead)).events.length > 0);
                 var day = new Date(clock).toISOString().slice(0, 10);
+                var ordinal = (arrivals.get(day) || 0) + 1;
+                arrivals.set(day, ordinal);
                 var usage = await db.collection('translation.usage').findOne({_id: day});
-                assert(usage.calls > trace.filter(function (event) { return event[0] === 'provider' && event[2] === day; }).length,
-                    'reserve a durable slot before every provider request');
+                assert(usage.calls >= ordinal, 'reserve a durable slot before every provider request');
                 trace.push(['provider', job.target, day]);
                 calls.set(job.target, (calls.get(job.target) || 0) + 1);
                 if (!legacyPhase && job.target === 'fr') { res.statusCode = 503; return res.end('{}'); }
@@ -181,10 +183,23 @@ async function legacyRecovery(registry, storage, endpoint, store, provider) {
     assert.strictEqual(migratedSends().length, 0, 'old readiness cannot admit rejected titles');
     var before = requested();
     collector.pushTranslations.close();
-    collector = makeCollector(feed, store, provider, 12);
+    var lostClaim;
+    var storeWithLostClaim = Object.assign({}, store, {claim: async function (id, fields, owner, at) {
+        var claim = await store.claim(id, fields, owner, at);
+        if (claim && fields.target === 'fr' && !lostClaim) {
+            lostClaim = id;
+            throw new Error('injected socket loss after committing claim');
+        }
+        return claim;
+    }});
+    collector = makeCollector(feed, storeWithLostClaim, provider, 12);
     rows = [event];
     await gather();
     await waitTurn();
+    await collector.pushTranslations.run();
+    assert.strictEqual(requested() - before, 5, 'the unacknowledged claim cannot reserve or call the provider');
+    assert.strictEqual((await store.read(lostClaim)).state, 'working');
+    clock += 90000;
     await collector.pushTranslations.run();
     assert.strictEqual(requested() - before, 6, 'all mismatched ready rows use the new key and reserve a fresh result');
     await engine.runtime.pollWarningReadiness();
@@ -208,7 +223,8 @@ async function main() {
     assert(mongo, 'Start a disposable local Mongo and pass WARNING_FIXTURE_MONGO with the fixture database');
     global.log = require('./push-harness').logger();
     process.env.PUSH_WARNING_FEED_ENABLED = 'true';
-    await mongoose.connect(mongo[0], {connectTimeoutMS: 2000, socketTimeoutMS: 3000});
+    // Keep host journal contention distinct from the injected claim/save failures.
+    await mongoose.connect(mongo[0], {connectTimeoutMS: 2000, socketTimeoutMS: 15000});
     db = mongoose.connection.db;
     assert.strictEqual(await db.collection('warning.push.translations').count({}), 0, 'use only a clean disposable database');
     await new Promise(function (resolve) { peer.listen(0, '127.0.0.1', resolve); });
@@ -224,6 +240,7 @@ async function main() {
     await registry.upsert(['ko', 'es', 'fr'].map(function (lang) { return fixture.record({uuid: lang, fcmToken: lang, lang: lang}); }));
     await registry.settled();
     var realStore = storeFor(db);
+    await db.collection('translation.usage').insertOne({_id: '2026-10-01', calls: 0, failures: 0}, {w: 'majority', j: true});
     var competing = await Promise.all([realStore.reserve('2026-10-02', 1), realStore.reserve('2026-10-02', 1)]);
     assert.strictEqual(competing.filter(Boolean).length, 1, 'atomic UTC usage counter cannot overspend');
     var leaseId = 'isolated-lease-fixture';
@@ -337,7 +354,12 @@ async function main() {
     trace.forEach(function (event) { console.log(JSON.stringify(event)); });
     console.log('warning readiness smoke passed');
 }
-main().catch(function (error) { console.error(error.stack); process.exitCode = 1; }).then(async function () {
+main().catch(function (error) {
+    console.error(error.stack);
+    if ('actual' in error) console.error(JSON.stringify({actual: error.actual, expected: error.expected}));
+    trace.forEach(function (event) { console.error(JSON.stringify(event)); });
+    process.exitCode = 1;
+}).then(async function () {
     if (collector && collector.pushTranslations) collector.pushTranslations.close();
     if (dispatcher) dispatcher.close();
     if (sender) sender.close();
