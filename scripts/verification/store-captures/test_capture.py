@@ -5,12 +5,13 @@ import struct
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 import zlib
 
 from capture import LOCALES, SHELL_OBSERVATION, WIDGET_OBSERVATION, dimensions, expected, fixture, ios_state, verify_receipt, write_receipt
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "client/fastlane"))
-from compose_store_screenshots import LOCALIZED_TEXT
+import compose_store_screenshots as composer
 
 
 class CaptureTest(unittest.TestCase):
@@ -43,7 +44,7 @@ class CaptureTest(unittest.TestCase):
         self.assertEqual(ios_state("ko-KR")["places"][1]["name"], "서울")
 
     def test_german_marketing_frame_uses_the_local_brand(self):
-        self.assertEqual(LOCALIZED_TEXT["de-DE"][1], "HeuteWetter")
+        self.assertEqual(composer.LOCALIZED_TEXT["de-DE"][1], "HeuteWetter")
 
     def test_receipt_rejects_mislabeled_stale_duplicate_and_modified_capture(self):
         with TemporaryDirectory() as temp:
@@ -51,25 +52,25 @@ class CaptureTest(unittest.TestCase):
             source = "a" * 40
             fake_pngs("iphone69", raw)
             write_receipt("iphone69", "ja-JP", raw, source)
-            good = verify_receipt("iphone69", "ja-JP", raw, source, set(), synthetic=True)
+            good = verify_receipt("iphone69", "ja-JP", raw, source, set(), set(), synthetic=True)
             self.assertNotIn("tabs", good)
             self.assertNotIn("observed", good)
             with self.assertRaisesRegex(ValueError, "mode"):
-                verify_receipt("iphone69", "ja-JP", raw, source, set())
+                verify_receipt("iphone69", "ja-JP", raw, source, set(), set())
             with self.assertRaisesRegex(ValueError, "locale"):
-                verify_receipt("iphone69", "de-DE", raw, source, set(), synthetic=True)
+                verify_receipt("iphone69", "de-DE", raw, source, set(), set(), synthetic=True)
             with self.assertRaisesRegex(ValueError, "source"):
-                verify_receipt("iphone69", "ja-JP", raw, "b" * 40, set(), synthetic=True)
+                verify_receipt("iphone69", "ja-JP", raw, "b" * 40, set(), set(), synthetic=True)
             with self.assertRaisesRegex(ValueError, "repeated"):
-                verify_receipt("iphone69", "ja-JP", raw, source, set(good["images"].values()), synthetic=True)
+                verify_receipt("iphone69", "ja-JP", raw, source, set(good["images"].values()), set(), synthetic=True)
             path = raw / "store-01-compare.png"
             data = path.read_bytes()
             path.write_bytes(data[:24])
             with self.assertRaisesRegex(ValueError, "complete"):
-                verify_receipt("iphone69", "ja-JP", raw, source, set(), synthetic=True)
+                verify_receipt("iphone69", "ja-JP", raw, source, set(), set(), synthetic=True)
             path.write_bytes(data[:33] + b"changed" + data[33:])
             with self.assertRaisesRegex(ValueError, "changed"):
-                verify_receipt("iphone69", "ja-JP", raw, source, set(), synthetic=True)
+                verify_receipt("iphone69", "ja-JP", raw, source, set(), set(), synthetic=True)
 
     def test_native_receipt_requires_observed_tabs_and_both_widget_pages(self):
         with TemporaryDirectory() as temp:
@@ -88,21 +89,21 @@ class CaptureTest(unittest.TestCase):
             widgets = raw / WIDGET_OBSERVATION
             widgets.write_text(json.dumps(pages))
             write_receipt("android", locale, raw, source, evidence="device")
-            verified = verify_receipt("android", locale, raw, source, set())
+            verified = verify_receipt("android", locale, raw, source, set(), set())
             self.assertEqual(verified["tabs"], 3)
             self.assertEqual(verified["observed"]["widgetPages"], pages)
             self.assertEqual(len(set(verified["decodedPixels"].values())), 6)
             (raw / SHELL_OBSERVATION).write_text(json.dumps(shell | {"tabs": shell["tabs"] + ["air"]}))
             with self.assertRaisesRegex(ValueError, "wrong observed tabs"):
-                verify_receipt("android", locale, raw, source, set())
+                verify_receipt("android", locale, raw, source, set(), set())
             (raw / SHELL_OBSERVATION).write_text(json.dumps(shell))
             widgets.write_text(json.dumps(pages | {"06-widgets": [forecast, clock]}))
             with self.assertRaisesRegex(ValueError, "wrong observed widgets"):
-                verify_receipt("android", locale, raw, source, set())
+                verify_receipt("android", locale, raw, source, set(), set())
             for wrong in (current | {"city": "서울"}, current | {"reading": "–"}):
                 widgets.write_text(json.dumps(pages | {"06-widgets": [wrong, air]}))
                 with self.assertRaisesRegex(ValueError, "wrong city or missing weather"):
-                    verify_receipt("android", locale, raw, source, set())
+                    verify_receipt("android", locale, raw, source, set(), set())
 
     def test_native_receipt_rejects_repeated_decoded_pixels_despite_metadata(self):
         with TemporaryDirectory() as temp:
@@ -123,22 +124,77 @@ class CaptureTest(unittest.TestCase):
                 write_receipt("android", locale, raw, source, evidence="device")
             fake_pngs("android", raw)
             write_receipt("android", locale, raw, source, evidence="device")
-            self.assertEqual(len(set(verify_receipt("android", locale, raw, source, set())["decodedPixels"].values())), 6)
+            self.assertEqual(len(set(verify_receipt("android", locale, raw, source, set(), set())["decodedPixels"].values())), 6)
             fake_pngs("android", raw, duplicate_pixels=True)
             with self.assertRaisesRegex(ValueError, "repeated decoded pixels"):
-                verify_receipt("android", locale, raw, source, set())
+                verify_receipt("android", locale, raw, source, set(), set())
+
+    def test_composer_rejects_repeated_pixels_across_locales_before_output(self):
+        class RendererReached(Exception):
+            pass
+
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = "a" * 40
+            locales = {tag: LOCALES[tag] for tag in ("de-DE", "fr-FR")}
+
+            def prepare(device, locale, color):
+                city = locales[locale][1]
+                raw = root / device / locale
+                if device != "android":
+                    raw /= "raw"
+                raw.mkdir(parents=True, exist_ok=True)
+                fake_pngs(device, raw, pixel_offset=color, metadata=locale.encode())
+                (raw / SHELL_OBSERVATION).write_text(json.dumps({"tabs": ["search", "forecast", "dailyforecast"], "city": city}))
+
+                def widget(kind):
+                    return {"widget": kind, "city": city, "reading": {"air": "40", "weather": "3°"}.get(kind, "3.3°C")}
+
+                pages = ({"05-widgets": [widget("clock"), widget("forecast")],
+                          "06-widgets": [widget("air"), widget("current")]}
+                         if device == "android" else {"05-widgets": [widget("weather"), widget("weather")]})
+                (raw / WIDGET_OBSERVATION).write_text(json.dumps(pages))
+                write_receipt(device, locale, raw, source, evidence="generated test input")
+                return json.loads((raw / "capture.json").read_text())
+
+            for device in ("android", "ipad13"):
+                prepare(device, "de-DE", 10)
+                prepare(device, "fr-FR", 20)
+            german = prepare("iphone69", "de-DE", 10)
+            french = prepare("iphone69", "fr-FR", 10)
+            self.assertEqual(len(set(german["images"].values()) | set(french["images"].values())), 10)
+            self.assertEqual(len(set(german["decodedPixels"].values()) | set(french["decodedPixels"].values())), 5)
+            (root / "android/device.txt").write_text(
+                "google/device/product:16/build/rev:userdebug/test-keys\n"
+                "Physical size: 1080x1920\nPhysical density: 420\nads: off\n"
+            )
+            output = root / "new-output" / "package"
+            argv = ["compose", "--localized", "--out", str(output), "--android", str(root / "android"),
+                    "--iphone", str(root / "iphone69"), "--ipad", str(root / "ipad13"),
+                    "--chromium", "unused", "--crop-top", "106", "--crop-bottom", "63",
+                    "--commit", source, "--capture-commit", source, "--captured-on", "2026-12-04"]
+            with (patch.object(composer, "LOCALES", locales), patch.object(sys, "argv", argv),
+                  patch.object(composer, "renderer", side_effect=RendererReached) as renderer):
+                with self.assertRaisesRegex(ValueError, "repeated decoded pixels"):
+                    composer.main()
+                renderer.assert_not_called()
+                self.assertFalse(output.parent.exists())
+                prepare("iphone69", "fr-FR", 20)
+                with self.assertRaises(RendererReached):
+                    composer.main()
+                self.assertFalse(output.exists())
 
 
-def fake_pngs(device, raw, *, duplicate_pixels=False):
+def fake_pngs(device, raw, *, duplicate_pixels=False, pixel_offset=0, metadata=b""):
     def chunk(name, data):
         return struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data))
 
     w, h = dimensions(device)
     header = struct.pack(">IIBBBBB", w, h, 8, 0, 0, 0, 0)
     for index, screen in enumerate(expected(device)):
-        pixel = 0 if duplicate_pixels else index
+        pixel = pixel_offset + (0 if duplicate_pixels else index)
         pixels = zlib.compress(bytes([0, pixel]) + bytes((w + 1) * h - 2))
         (raw / f"store-{screen}.png").write_bytes(
-            b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"tEXt", b"proof\0" + screen.encode())
+            b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"tEXt", b"proof\0" + screen.encode() + metadata)
             + chunk(b"IDAT", pixels) + chunk(b"IEND", b"")
         )

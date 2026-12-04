@@ -198,9 +198,15 @@ for pair in $LOCALES; do
     else
         set -- -e weather production
     fi
-    A shell am instrument -w -e ads off -e manual true "$@" -e region "$region" \
-        -e class "$PKG.StoreCaptureTest" "$PKG.test/$PKG.TestRunner" > "$PULL/store.log" 2>&1
-    grep -q '^OK (2 tests)' "$PULL/store.log" || { echo "Capture failed: $locale; see $PULL/store.log" >&2; exit 1; }
+    if ! A shell am instrument -w -e ads off -e manual true "$@" -e region "$region" \
+            -e class "$PKG.StoreCaptureTest" "$PKG.test/$PKG.TestRunner" > "$PULL/store.log" 2>&1 ||
+            ! grep -q '^OK (2 tests)' "$PULL/store.log"; then
+        if [ "$LOCALIZED" = 1 ]; then
+            A logcat -b crash -d -t 200 > "$PULL/crash.log" 2>&1 || true
+        fi
+        echo "Capture failed: $locale; see $PULL/store.log" >&2
+        exit 1
+    fi
     A pull "/sdcard/Android/data/$PKG/files/manual/." "$PULL/" >/dev/null || { echo "Pull failed: $locale" >&2; exit 1; }
     # The six screens, each a PNG at the display size with its record: ads off and the requested language.
     python3 - "$PULL" "$locale" "$(A shell wm size | tr -d '\r' | sed -n 's/.*size: //p' | tail -1)" <<'PY' || exit 1

@@ -56,7 +56,8 @@ composer's `--synthetic-fixture` mode for generated images. That mode writes a
 manifest marked `synthetic-fixture-composition` and carries no device observations.
 Native receipts carry both the original file SHA-256 and a SHA-256 over decoded
 dimensions and RGBA pixels. Re-encoding the same screen with different PNG
-metadata still fails the per-device, per-locale duplicate check.
+metadata still fails the duplicate check, both inside one device/locale set
+and across the entire native package.
 
 ```sh
 python3 client/fastlane/compose_store_screenshots.py --localized \

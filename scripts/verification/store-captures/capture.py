@@ -207,7 +207,7 @@ def write_receipt(device, locale, raw, source, *, evidence=None):
     (raw / "capture.json").write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n")
 
 
-def verify_receipt(device, locale, raw, source, seen, *, synthetic=False):
+def verify_receipt(device, locale, raw, source, seen_files, seen_pixels, *, synthetic=False):
     receipt = json.loads((raw / "capture.json").read_text())
     required = {
         "schema": 3, "source": source, "device": device, "locale": locale,
@@ -226,9 +226,14 @@ def verify_receipt(device, locale, raw, source, seen, *, synthetic=False):
     images, decoded = image_hashes(device, raw, native=not synthetic)
     if not synthetic and receipt.get("decodedPixels") != decoded:
         raise ValueError(f"{raw}: changed decoded pixels")
-    if receipt.get("images") != images or set(images.values()) & seen or len(set(images.values())) != len(images):
+    file_hashes = set(images.values())
+    pixel_hashes = set(decoded.values())
+    if receipt.get("images") != images or file_hashes & seen_files or len(file_hashes) != len(images):
         raise ValueError(f"{raw}: changed or repeated image")
-    seen.update(images.values())
+    if pixel_hashes & seen_pixels:
+        raise ValueError(f"{raw}: repeated decoded pixels across capture sets")
+    seen_files.update(file_hashes)
+    seen_pixels.update(pixel_hashes)
     return receipt
 
 

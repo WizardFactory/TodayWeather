@@ -248,13 +248,15 @@ def main():
     if args.localized:
         if not re.fullmatch(r"[a-f0-9]{40}", args.commit) or args.capture_commit != args.commit:
             parser.error("--localized requires the same full integrated SHA for app and capture tooling")
-        seen = set()
+        seen_files, seen_pixels = set(), set()
         for device, source in (("android", args.android), ("iphone69", args.iphone), ("ipad13", args.ipad)):
             for locale in LOCALES:
                 raw = Path(source) / locale
                 if device != "android":
                     raw /= "raw"
-                args.receipts.append(verify_receipt(device, locale, raw, args.commit, seen, synthetic=args.synthetic_fixture))
+                args.receipts.append(verify_receipt(
+                    device, locale, raw, args.commit, seen_files, seen_pixels, synthetic=args.synthetic_fixture
+                ))
     display, density, release = android_display(Path(args.android) / "device.txt")
     if args.localized and (display != (1080, 1920) or density != 420 or release != "16"):
         parser.error("--localized requires the Play capture profile (Android 16, 1080×1920, 420 dpi)")
