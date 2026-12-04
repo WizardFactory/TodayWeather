@@ -219,7 +219,7 @@ private struct AirHeader: View {
 
     /// `min-height: headerHeight`, or the content with its padding when taller (larger text).
     var height: CGFloat {
-        let width = division.map { $0.x.firstPane.upperBound - $0.x.firstPane.lowerBound } ?? metrics.bodyWidth
+        let width = division.flatMap { $0.isBook ? $0.x.firstPane.upperBound - $0.x.firstPane.lowerBound : nil } ?? metrics.bodyWidth
         let content = page.main.map { AirMainBox.height(main: $0, metrics: metrics, s: s, width: width * 0.8) } ?? 0
         return WeatherMetrics.visibleHeaderHeight(metrics.headerHeight, content: content, bottom: 5, insets: insets)
     }

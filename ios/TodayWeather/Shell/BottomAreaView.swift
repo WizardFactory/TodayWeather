@@ -257,26 +257,23 @@ struct MenuBlock: View {
 
     var body: some View {
         Group {
-            if let division, division.isBook {
-                let x = division.x
-                if let width = x.menuGroupWidth {
-                    HStack(spacing: x.lastPane.lowerBound - x.firstPane.upperBound) {
-                        menu(Array(ShellTab.allCases.prefix(2))).frame(width: width)
-                        menu(Array(ShellTab.allCases.suffix(2))).frame(width: width)
+            if let division {
+                switch division.x.menuPlacement {
+                case .split(let first, let last):
+                    HStack(spacing: last.lowerBound - first.upperBound) {
+                        menu(Array(ShellTab.allCases.prefix(2))).frame(width: first.upperBound - first.lowerBound)
+                        menu(Array(ShellTab.allCases.suffix(2))).frame(width: last.upperBound - last.lowerBound)
                     }
-                    .padding(.leading, x.firstPane.upperBound - width)
+                    .padding(.leading, first.lowerBound)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                } else {
-                    let pane = x.preferredPane(required: .infinity)
+                case .single(let bounds):
                     menu(ShellTab.allCases)
-                        .padding(.horizontal, BottomArea.margin)
-                        .padding(.leading, pane.lowerBound)
-                        .padding(.trailing, division.size.width - pane.upperBound)
+                        .frame(width: bounds.upperBound - bounds.lowerBound)
+                        .padding(.leading, bounds.lowerBound)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
             } else {
                 menu(ShellTab.allCases)
-                    .frame(width: division.map { min(BottomArea.menuMaxWidth,
-                        max(0, $0.size.width - insets.leading - insets.trailing - 2 * BottomArea.margin)) })
                     .padding(.horizontal, BottomArea.margin)
                     .padding(.leading, insets.leading)
                     .padding(.trailing, insets.trailing)

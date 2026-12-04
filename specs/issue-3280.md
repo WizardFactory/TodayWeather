@@ -57,7 +57,7 @@ Revision `b27b44dd4`. Captures and logs are local run output under `reports/sdlc
 
 #### I2 verification on 2026-12-04
 
-On the iOS 27.2 Duo simulator (24B91016s), Device Hub’s Partially Open pose reported the following window-local SwiftUI division. The app hosted its normal shell with fixture data and a filled test banner. The hosted test measured the four tab targets, banner and popup against the division.
+At I2 commit `3b6a123cf` on the iOS 27.2 Duo simulator (24B91016s), Device Hub’s Partially Open pose reported the following window-local SwiftUI division. The app hosted its normal shell with fixture data and a filled test banner. The hosted test measured the four tab targets, banner and popup against the division.
 
 | Device Hub pose | Window and system insets (pt) | Reserved division (pt) | Observed layout |
 | --- | --- | --- | --- |
@@ -66,7 +66,7 @@ On the iOS 27.2 Duo simulator (24B91016s), Device Hub’s Partially Open pose re
 
 A Korean `xxxLarge` fixture journey captured 18 states per pose across W1–W6, including S01–S12, dialogs O01/O10/O12/O14, edit mode and the expanded chart. The W5/W6 run also checked the start field and first shortcut, tabs, dialogs and nationwide maps against the live division. At W6, the initial S10 run put the bottom of a city label at y = 474.3 inside the fold. Measuring the full labeled map before scaling brought the map within the upper pane on the repeat run. [Corrected S10 capture](../docs/evidence/tasks/issue-3280/duo-tabletop-weather-map.png)
 
-The fit checks use `LiveFoldDivisionTests.liveWindowAvoidsItsReportedDivision` with `TEST_RUNNER_TW_FOLD_POSE=W5` or `W6`. Live advertising fill and two apps sharing the inner display (W7) require separate observation. The FD cases below retain their specified inputs for repeatable cross-platform checks.
+The fit checks use `LiveFoldDivisionTests.liveWindowAvoidsItsReportedDivision` with `TEST_RUNNER_TW_FOLD_POSE=W5` or `W6`. In a separate W7 Device Hub session, TodayWeather displayed the hourly forecast beside Files on the inner display and switched to the daily forecast with Files still present. The banner here used fixture fill. The Xcode 26.6 GitHub workflows exercise injected divisions. The live system read requires a build with the iOS 27.1+ APIs and a compatible runtime. The FD cases below retain their specified inputs for repeatable cross-platform checks.
 
 ### Android (emulator `tw_api36_fold`, display overridden to 2448 × 1848 and 1248 × 1972 px at 420 dpi, debug build, production weather)
 

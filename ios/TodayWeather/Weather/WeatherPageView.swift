@@ -263,7 +263,7 @@ private struct HeaderBlock: View {
     /// The block's height: `min-height: headerHeight`, or the content with its padding when taller (larger text). The
     /// main box is 80 % of the page, whose width is the window's (`metrics.bodyWidth`, CODEX-IN08-2).
     var height: CGFloat {
-        let width = division.map { $0.x.firstPane.upperBound - $0.x.firstPane.lowerBound } ?? metrics.bodyWidth
+        let width = division.flatMap { $0.isBook ? $0.x.firstPane.upperBound - $0.x.firstPane.lowerBound : nil } ?? metrics.bodyWidth
         let content = MainBox.height(page: page, metrics: metrics, s: s, width: width * 0.8)
         return WeatherMetrics.visibleHeaderHeight(metrics.headerHeight, content: content, bottom: colors.headerBottom, insets: insets)
     }

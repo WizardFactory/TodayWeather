@@ -62,6 +62,100 @@ struct FoldableContentColumnTests {
         }
     }
 
+    @MainActor @Observable fileprivate final class Pose {
+        var region: CGRect?
+    }
+
+    private struct PopupCounter: View {
+        @State private var count = 0
+        var body: some View {
+            Button("Count \(count)") { count += 1 }.accessibilityIdentifier("popup-counter")
+        }
+    }
+
+    @Test func changingTheFoldKeepsTheActiveFieldAndPopupState() async throws {
+        let pose = Pose()
+        let size = InsetCase.duoOpen.size
+        let insets = InsetCase.duoOpen.insets
+        let fixture = try StartFixture(location: TestLocation(system: .notDetermined))
+        let start = try HostedView(GeometryReader { _ in
+            StartFrame(page: fixture.page, insets: insets, screenHeight: size.height)
+                .environment(\.shellDivision, ShellDivision(size: size, insets: insets, region: pose.region))
+        }.ignoresSafeArea(), size: size)
+        defer { start.close() }
+        start.window.makeKeyAndVisible()
+        try await start.settle()
+        let field = try #require(start.elements().compactMap { $0 as? UITextField }.first)
+        try #require(field.becomeFirstResponder())
+        fixture.page.change("서울")
+        for region in [CGRect(x: 460, y: 0, width: 0, height: size.height), nil] {
+            pose.region = region
+            try await start.settle()
+            #expect(field.window === start.window && field.isFirstResponder)
+            #expect(field.text == "서울")
+        }
+        field.resignFirstResponder()
+        fixture.shell.show(Popup(title: "", lines: [], buttons: [], custom: AnyView(PopupCounter())))
+        try await start.settle()
+        try start.tap("popup-counter")
+        for region in [CGRect(x: 0, y: 330, width: size.width, height: 0), nil] {
+            pose.region = region
+            try await start.settle()
+            #expect(start.element("popup-counter")?.accessibilityLabel == "Count 1")
+        }
+    }
+
+    @Test func bookPlacesAndOverlaysAvoidTheEightPointCreaseClearance() async throws {
+        let size = InsetCase.duoOpen.size
+        let insets = InsetCase.duoOpen.insets
+        let region = CGRect(x: 460, y: 0, width: 0, height: size.height)
+        let fixture = try PlacesFixture(places: [.currentPositionPlaceholder, PlacesFixture.seoul])
+        let host = BannerLayoutTests.Host(model: fixture.shell, banner: nil,
+            content: { fixture.places.content($0) }, fixedInsets: insets, region: region)
+        let hosted = try HostedView(host, size: size)
+        defer { hosted.close() }
+        try await hosted.settle()
+        let title = try #require(hosted.element("shell-title")?.accessibilityFrame)
+        #expect(title.maxX <= 452)
+        fixture.shell.tapTab(.search)
+        fixture.shell.showNotice("Saved")
+        try await hosted.settle()
+        let name = try #require(hosted.element("places-name-1")?.accessibilityFrame)
+        let bell = try #require(hosted.element("places-bell-1")?.accessibilityFrame)
+        let notice = try #require(hosted.element("shell-notice")?.accessibilityFrame)
+        #expect(name.maxX <= 452 && bell.minX >= 468)
+        #expect(notice.minX >= 468)
+        let loading = try HostedView(IonicLoadingView()
+            .environment(\.shellInsets, insets)
+            .environment(\.shellDivision, ShellDivision(size: size, insets: insets, region: region))
+            .ignoresSafeArea(), size: size)
+        defer { loading.close() }
+        try await loading.settle()
+        let spinner = try #require(loading.elements().first { $0.accessibilityLabel == "loading" })
+        #expect(spinner.accessibilityFrame.minX >= 468)
+    }
+
+    @Test func bookSettingsPlacesLongLabelsAndValuesOnOppositeSides() throws {
+        let size = InsetCase.duoOpen.size
+        let division = ShellDivision(size: size, insets: InsetCase.duoOpen.insets,
+                                     region: CGRect(x: 440, y: 0, width: 40, height: size.height))
+        let row = SettingsPageContent.Row(id: "unit", label: String(repeating: "Long label ", count: 12),
+                                           value: String(repeating: "Long value ", count: 14))
+        let rows = SettingsRows(content: .init(title: "Settings", rows: [row]), colors: .menu(.light),
+                                rowText: 16, rowLine: 22, onRow: { _ in })
+            .environment(\.shellDivision, division)
+            .frame(width: size.width - InsetCase.duoOpen.insets.trailing)
+            .fixedSize(horizontal: false, vertical: true)
+        let bitmap = Bitmap(try #require(ImageRenderer(content: rows).cgImage))
+        let height = CGFloat(bitmap.height - 2)
+        func ink(_ x: CGFloat, _ width: CGFloat) -> Int {
+            bitmap.ink(CGRect(x: x, y: 1, width: width, height: height), scale: 1)
+        }
+        #expect(ink(0, 440) > 0)
+        #expect(ink(440, 40) == 0)
+        #expect(ink(480, 391) > 0)
+    }
+
     @Test func bookStartAndNationKeepControlsInTheirPanes() async throws {
         let size = InsetCase.duoOpen.size
         let insets = InsetCase.duoOpen.insets
@@ -238,6 +332,13 @@ struct FoldableContentColumnTests {
         initialScroll.setContentOffset(CGPoint(x: end, y: 0), animated: false)
         try await Task.sleep(for: .milliseconds(200))
 
+        let offset = initialScroll.contentOffset
+        holder.region = CGRect(x: 190, y: 0, width: 0, height: InsetCase.duoClosed.size.height)
+        try await hosted.settle()
+        #expect(Self.chartScroll(in: hosted.host.view) === initialScroll)
+        #expect(initialScroll.contentOffset == offset)
+        #expect(f.server.requests.count == requestsBefore)
+        holder.region = nil
         holder.insets = ShellInsets(statusBar: 0, top: 0, bottom: 21, leading: 20, trailing: 40)
         try #require(await HostedShellTests.AirLiveTests.wait(5) { abs(weather.screenSize.width - 406) <= 0.5 },
                      "updated width \(weather.screenSize.width)")
@@ -902,6 +1003,7 @@ struct FoldableContentColumnTests {
         let model: ShellModel
         let content: (ShellTab) -> TodayWeather.TabContent?
         var insets: ShellInsets
+        var region: CGRect?
 
         init(model: ShellModel, content: @escaping (ShellTab) -> TodayWeather.TabContent?, insets: ShellInsets) {
             self.model = model
@@ -914,7 +1016,7 @@ struct FoldableContentColumnTests {
         let state: DynamicHost
 
         var body: some View {
-            ShellFrame(model: state.model, insets: state.insets, content: state.content)
+            ShellFrame(model: state.model, insets: state.insets, content: state.content, injectedRegion: state.region)
                 .environment(\.locale, Locale(identifier: "ko_KR"))
                 .ignoresSafeArea()
         }

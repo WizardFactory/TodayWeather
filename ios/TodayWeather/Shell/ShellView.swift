@@ -319,8 +319,11 @@ struct ShellFrame: View {
                             .frame(maxWidth: .infinity)
                             .frame(height: BottomArea.stripHeight(banner: strip.height) + BottomArea.menuPadding)
                             .accessibilityHidden(true)
+                        let bounds = division.x.bannerBounds(width: strip.width)
                         BannerStripView(strip: strip, banner: strip.width == stripWidth ? banner : nil, colors: colors)
-                            .padding(.leading, division.x.lastPane.lowerBound).padding(.trailing, insets.trailing)
+                            .frame(width: CGFloat(strip.width))
+                            .padding(.leading, bounds.lowerBound)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     Color.clear.frame(height: max(0, menuBlock - BottomArea.menuPadding) + insets.bottom).allowsHitTesting(false)
                 }
@@ -418,7 +421,7 @@ struct BarFrame<Leading: View, Trailing: View>: View {
     }
 
     var body: some View {
-        let band = division?.x.titleBand(leadingReserved: 48)
+        let band = division?.x.titleBand(leadingReserved: max(titleView == nil ? 48 : 50, titleClearance))
         let start = band.map { max(0, $0.lowerBound - insets.leading) }
         let end = band.map { max(0, (division?.size.width ?? 0) - insets.trailing - $0.upperBound) }
         return ZStack(alignment: .top) {
@@ -681,10 +684,14 @@ struct IonicPopupView: View {
         ZStack {
             Color.black.opacity(0.4).contentShape(Rectangle()).onTapGesture {}
             Group {
-                if division?.isTabletop == true {
-                    ViewThatFits(in: .vertical) {
-                        popupBody.fixedSize(horizontal: false, vertical: true)
-                        ScrollView { popupBody }
+                if scrolls {
+                    GeometryReader { area in
+                        ScrollView {
+                            popupBody
+                                .frame(maxWidth: .infinity)
+                                .frame(minHeight: area.size.height)
+                        }
+                        .scrollBounceBehavior(.basedOnSize)
                     }
                 } else {
                     popupBody

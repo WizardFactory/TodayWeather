@@ -294,7 +294,7 @@ struct IPadFitTests {
                 .ignoresSafeArea(), size: size)
             try await hosted.settle(300)
         }
-        defer { hosted.close() }
+        defer { if hosted !== live { hosted.close() } }
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         let image = UIGraphicsImageRenderer(bounds: hosted.window.bounds, format: format).image { _ in

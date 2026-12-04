@@ -154,23 +154,18 @@ struct StartContent: View {
     @Environment(\.shellDivision) private var division
 
     var body: some View {
-        if let division, division.isBook {
-            HStack(alignment: .top, spacing: division.x.lastPane.lowerBound - division.x.firstPane.upperBound) {
-                controls.frame(width: division.x.firstPane.upperBound - division.x.firstPane.lowerBound)
-                if page.results == nil {
-                    shortcutsView
-                        .padding(.horizontal, StartMetrics.inset)
-                        .padding(.top, StartMetrics.top)
-                        .frame(width: division.x.lastPane.upperBound - division.x.lastPane.lowerBound)
-                } else {
-                    Spacer(minLength: 0)
-                }
+        let book = division.flatMap { $0.isBook ? $0.x : nil }
+        HStack(alignment: .top, spacing: book.map { $0.lastPane.lowerBound - $0.firstPane.upperBound } ?? 0) {
+            controls.frame(width: book.map { $0.firstPane.upperBound - $0.firstPane.lowerBound })
+            if let book, page.results == nil {
+                shortcutsView
+                    .padding(.horizontal, StartMetrics.inset)
+                    .padding(.top, StartMetrics.top)
+                    .frame(width: book.lastPane.upperBound - book.lastPane.lowerBound)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .environment(\.startScale, scale)
-        } else {
-            controls.environment(\.startScale, scale)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .environment(\.startScale, scale)
     }
 
     private var shortcutsView: some View {

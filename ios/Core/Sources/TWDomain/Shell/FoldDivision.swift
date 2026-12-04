@@ -52,6 +52,43 @@ extension FoldDivision {
         return min(296, max(106, narrowest - BottomArea.margin))
     }
 
+    public enum MenuPlacement: Equatable, Sendable {
+        case single(ClosedRange<Double>)
+        case split(ClosedRange<Double>, ClosedRange<Double>)
+    }
+
+    public var menuPlacement: MenuPlacement {
+        if let width = menuGroupWidth {
+            let left = firstPane.upperBound
+            let right = lastPane.lowerBound
+            return .split((left - width)...left, right...(right + width))
+        }
+        let pane = preferredPane(required: .infinity)
+        let width = min(BottomArea.menuMaxWidth, max(0, pane.upperBound - pane.lowerBound - 2 * BottomArea.margin))
+        return .single(Self.centered(width, in: pane))
+    }
+
+    private static func centered(_ width: Double, in pane: ClosedRange<Double>) -> ClosedRange<Double> {
+        let center = (pane.lowerBound + pane.upperBound) / 2
+        return (center - width / 2)...(center + width / 2)
+    }
+
+    public func popupBounds(preferredWidth: Double, widthFraction: Double = 1) -> ClosedRange<Double> {
+        let pane = preferredPane(required: preferredWidth + 32)
+        let width = pane.upperBound - pane.lowerBound
+        return Self.centered(max(0, min(preferredWidth, width * widthFraction, width - 32)), in: pane)
+    }
+
+    public var popupVerticalBounds: ClosedRange<Double> {
+        let pane = preferredPane(required: 200)
+        let margin = min(12, (pane.upperBound - pane.lowerBound) / 2)
+        return (pane.lowerBound + margin)...(pane.upperBound - margin)
+    }
+
+    public func bannerBounds(width: Int) -> ClosedRange<Double> {
+        Self.centered(Double(max(0, width)), in: lastPane)
+    }
+
     /// Width available to the adaptive ad provider, in whole points.
     public func bannerWidth(omitOnFold: Bool = false) -> Int {
         let pane = lastPane

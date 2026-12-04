@@ -74,6 +74,9 @@ struct LiveFoldDivisionTests {
         try await IPadFitTests.walk(app) { state in
             try app.check(state)
             if let region {
+                let division = ShellDivision(size: size, insets: .zero, region: region)
+                let axis = pose == "W5" ? division.x : division.y
+                let gap = axis.firstPane.upperBound..<axis.lastPane.lowerBound
                 let ids: [String]
                 switch state {
                 case "O01", "O10", "O12": ids = ["popup"]
@@ -85,7 +88,10 @@ struct LiveFoldDivisionTests {
                 }
                 for id in ids {
                     let frame = try #require(app.hosted.element(id)?.accessibilityFrame, "\(state): \(id)")
-                    #expect(!frame.intersects(region), "\(pose) \(state) \(id): \(frame) intersects \(region)")
+                    let start = pose == "W5" ? frame.minX : frame.minY
+                    let end = pose == "W5" ? frame.maxX : frame.maxY
+                    #expect(end <= gap.lowerBound || start >= gap.upperBound,
+                            "\(pose) \(state) \(id): \(frame) intersects effective division \(gap)")
                 }
             }
         }

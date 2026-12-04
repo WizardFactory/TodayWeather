@@ -144,6 +144,26 @@ struct BannerLayoutTests {
         #expect(tabs.suffix(2).allSatisfy { $0.minX >= origin + 491 && $0.width >= 48 })
     }
 
+    @Test func closedAndTabletopKeepOneMenuAndOneBanner() async throws {
+        for folded in [false, true] {
+            let size = folded ? CGSize(width: 704, height: 933) : CGSize(width: 466, height: 678)
+            let insets = ShellInsets(statusBar: folded ? 24 : 0, top: 0, bottom: folded ? 56 : 21,
+                                     leading: 0, trailing: folded ? 0 : 80)
+            let banner = Banner(insets: insets)
+            banner.shown = true
+            let region = folded ? CGRect(x: 0, y: 466.5, width: size.width, height: 0) : nil
+            let host = Host(model: ShellFixture.shell(), banner: banner, region: region)
+            let hosted = try HostedView(host, size: size)
+            defer { hosted.close() }
+            try await Self.until(hosted) { hosted.element("test-banner") != nil }
+            let ad = try Self.frame(hosted, "test-banner")
+            let menu = try Self.menuSurface(hosted)
+            #expect(abs(menu.midX - ad.midX) < 0.5)
+            #expect(abs(ad.width - (folded ? 600 : 354)) < 0.5)
+            if folded { #expect(ad.minY >= 474.5 && menu.minY >= 474.5) }
+        }
+    }
+
     @Test func BA_1_theMenuTheGapTheStripAndTheInsetOnce() async throws {
         let banner = Banner()
         banner.shown = true

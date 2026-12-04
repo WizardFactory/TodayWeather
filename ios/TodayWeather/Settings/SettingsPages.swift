@@ -146,7 +146,11 @@ struct SettingsRows: View {
                                 }, alignment: .leading)
                                 // A radio item's label sits in `.item-content` on a 20 pt line, 2/3 pt above S07's.
                                 .offset(y: row.value == nil ? SettingsMetrics.choiceBaseline : 0)
-                            if division?.isBook == true { Spacer(minLength: 0) }
+                            if let division, division.isBook {
+                                // The label ends at the crease. HStack supplies 8 pt on either side of this spacer.
+                                let gap = division.x.lastPane.lowerBound - division.x.firstPane.upperBound
+                                Spacer(minLength: max(0, gap - 16))
+                            }
                             if let value = row.value {
                                 Text(value)
                                     .font(.system(size: rowText))

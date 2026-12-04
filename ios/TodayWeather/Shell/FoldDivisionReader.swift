@@ -47,15 +47,15 @@ extension EnvironmentValues {
 extension ShellDivision {
     func overlayInsets(_ insets: ShellInsets, preferredWidth: CGFloat) -> EdgeInsets {
         let horizontal = x.preferredPane(required: preferredWidth + 32)
-        let vertical = y.preferredPane(required: 200)
-        return EdgeInsets(top: isTabletop ? max(0, vertical.lowerBound - insets.statusBar) + 12 : 0,
+        let vertical = y.popupVerticalBounds
+        return EdgeInsets(top: isTabletop ? max(0, vertical.lowerBound - insets.statusBar) : 0,
                           leading: horizontal.lowerBound,
-                          bottom: isTabletop ? max(0, size.height - vertical.upperBound) + 12 : 0,
+                          bottom: isTabletop ? max(0, size.height - vertical.upperBound) : 0,
                           trailing: max(0, size.width - horizontal.upperBound))
     }
 
     func popupWidth(_ preferred: CGFloat) -> CGFloat {
-        let pane = x.preferredPane(required: preferred + 32)
-        return min(preferred, max(0, pane.upperBound - pane.lowerBound - 32))
+        let bounds = x.popupBounds(preferredWidth: preferred)
+        return bounds.upperBound - bounds.lowerBound
     }
 }
