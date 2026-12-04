@@ -10,6 +10,14 @@ function call(target, method, args) {
         );
     });
 }
+function createWarning(options) {
+    var readiness = options && options.warningStorage &&
+        require('./warningReadiness').reader(options.warningStorage, options.now);
+    return {
+        warning: require('./warningContent').create(readiness ? readiness.read : options && options.readReadyWarningBundle),
+        pollWarningReadiness: readiness && readiness.poll
+    };
+}
 function create(options) {
     var Controller = require('../../controllers/controllerPush');
     var Alert = require('../../controllers/alert.push.controller');
@@ -42,7 +50,7 @@ function create(options) {
             url = new Alert()._makeRequestUrl(r);
         return weatherSource.get(url, locale.fromPush(r).tag, deadline);
     }
-    return {
+    return Object.assign(createWarning(options), {
         resolve: function (loc, record) {
             return require('./region').resolveRegion(require('../../config/config').apiServer.url, loc, record);
         },
@@ -66,7 +74,6 @@ function create(options) {
                 notification: send === 'none' ? null : worker._convertToNotification(settings, info)
             };
         },
-        warning: require('./warningContent').create(options && options.readReadyWarningBundle),
         authorize: function (product) {
             var old = auth.get(product);
             if (old && old.until > Date.now()) return old.promise;
@@ -98,6 +105,6 @@ function create(options) {
         },
         send: transport.send,
         close: transport.close
-    };
+    });
 }
-module.exports = { create: create, call: call };
+module.exports = { create: create, call: call, createWarning: createWarning };

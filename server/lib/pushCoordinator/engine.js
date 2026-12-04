@@ -4,14 +4,7 @@ var hash = require('./registry').hash,
 var zones = require('../kmaWarningZones');
 var mapLimit = require('./storage').mapLimit;
 var safeReason = require('./errors').safeReason;
-function warningDeadline(deadline, event) {
-    var publishedAt = require('./warningFeed').publishedAt;
-    var source = publishedAt(event.tmFc);
-    var end = publishedAt(event.endTime || event.allEndTime);
-    if (Number.isFinite(source)) deadline = Math.min(deadline, source + 300000);
-    if (Number.isFinite(end)) deadline = Math.min(deadline, end);
-    return deadline;
-}
+var feedPolicy = require('./warningFeed');
 function yieldTurn() {
     return new Promise(function (resolve) {
         setImmediate(resolve);
@@ -91,7 +84,7 @@ class Engine {
             var c = await self.storage.get(key);
             if (!c || c.schemaVersion !== 1) throw new Error('Invalid push campaign');
             var savedDeadline = c.deadline;
-            if (c.kind === 'warning') c.deadline = warningDeadline(savedDeadline, c.event);
+            if (c.kind === 'warning') c.deadline = feedPolicy.deadline(c.event, savedDeadline);
             if (c.deadline <= self.now()) return;
             c.jobs = [];
             c.inflight = new Set();
@@ -114,6 +107,7 @@ class Engine {
             var existing = this.campaigns.get(id);
             if (kind === 'warning') {
                 existing.event.zones = Array.from(new Set(existing.event.zones.concat(event.zones)));
+                existing.event.zoneEvents = Object.assign(existing.event.zoneEvents || {}, event.zoneEvents);
                 existing.dirty = true;
                 this.changed = true;
             }
@@ -135,7 +129,7 @@ class Engine {
             inflight: new Set(),
             dirty: true
         };
-        if (kind === 'warning') c.deadline = warningDeadline(c.deadline, event);
+        if (kind === 'warning') c.deadline = feedPolicy.deadline(event, c.deadline);
         var endpoints = new Set(),
             self = this;
         for (var i = 0; i < refs.length; i++) {
@@ -230,10 +224,12 @@ class Engine {
         );
         return this.flushing;
     }
+    zoneEvent(event, zone) {
+        return (event.zoneEvents && event.zoneEvents[zone]) || Object.assign({}, event, {areaCode: zone});
+    }
     warningActive(event, zone) {
-        var active = this.activeZones[zone + '|' + event.warnVar];
-        return active && active.active && active.eventTmFc === event.tmFc &&
-            active.eventTmSeq === event.tmSeq && active.warnStress === event.warnStress;
+        var selected = this.zoneEvent(event, zone);
+        return feedPolicy.activeEvent(this.activeZones, selected) && this.now() < feedPolicy.deadline(selected, Infinity);
     }
     warningZone(event, record) {
         return (event.zones || [event.areaCode]).find((zone) =>
@@ -244,8 +240,6 @@ class Engine {
         var state = this.state[r.ref];
         if (state && state.disabled && state.generation === r.generation) return false;
         if (c.kind === 'warning') {
-            var end = require('./warningFeed').publishedAt(c.event.endTime || c.event.allEndTime);
-            if (Number.isFinite(end) && this.now() >= end) return false;
             if (r.category !== 'alert' || !inside(r, new Date(this.now()))) return false;
             return this.warningZone(c.event, r) !== undefined;
         }
@@ -336,7 +330,9 @@ class Engine {
                     continue;
                 }
                 var areaCode = this.warningZone(c.event, r);
-                warning = this.runtime.warning(Object.assign({}, c.event, {areaCode: areaCode}), r);
+                var selected = this.zoneEvent(c.event, areaCode);
+                var warningId = feedPolicy.eventId(selected);
+                warning = this.runtime.warning(selected, r, warningId);
                 if (!warning) {
                     if (j.reason !== 'waiting-translation') {
                         j.reason = 'waiting-translation';
@@ -354,7 +350,7 @@ class Engine {
             c.inflight.add(i);
             j.status = 'sending';
             c.dirty = true;
-            (function (index, job, record, warning, selectedZone) {
+            (function (index, job, record, warning, selectedZone, selectedId) {
                 var revision = record.deviceRevision;
                 self.dispatcher
                     .enqueue({
@@ -377,7 +373,8 @@ class Engine {
                         guard: function () {
                             var fresh = self.registry.get(job.ref);
                             return fresh && fresh.deviceRevision === revision && self.eligible(c, fresh) &&
-                                (c.kind !== 'warning' || self.warningZone(c.event, fresh) === selectedZone);
+                                (c.kind !== 'warning' || (self.warningZone(c.event, fresh) === selectedZone &&
+                                    feedPolicy.eventId(self.zoneEvent(c.event, selectedZone)) === selectedId));
                         },
                         prepare: async function () {
                             var payload = await self.prepare(c, job, record, warning);
@@ -419,7 +416,7 @@ class Engine {
                             c.dirty = true;
                         }
                     );
-            })(i, j, r, warning, areaCode);
+            })(i, j, r, warning, areaCode, warningId);
             if (i % 256 === 255) await yieldTurn();
         }
     }
@@ -427,13 +424,7 @@ class Engine {
         if (!this.warnings || !this.feed || this.polling) return;
         this.polling = true;
         try {
-            var items = (await this.feed.read()).filter(Boolean).sort(function (a, b) {
-                return (
-                    a.event.tmFc - b.event.tmFc ||
-                    a.event.tmSeq - b.event.tmSeq ||
-                    a.event.rank - b.event.rank
-                );
-            });
+            var items = (await this.feed.read()).filter(Boolean).sort(feedPolicy.compare);
             var retained = new Set(
                 items.map(function (item) {
                     return item.id;
@@ -459,11 +450,13 @@ class Engine {
                     if (!groups.has(key))
                         groups.set(key, {
                             id: key,
-                            event: Object.assign({}, e, { zones: [] }),
+                            event: Object.assign({}, e, {zones: [], zoneEvents: {}}),
                             at: item.observedAt,
                             ids: []
                         });
                     groups.get(key).event.zones.push(e.areaCode);
+                groups.get(key).event.zoneEvents[e.areaCode] = item.sourceHash === undefined ? e :
+                    Object.assign({}, e, {warningSourceHash: item.id === feedPolicy.eventId(e) ? item.sourceHash : null});
                     groups.get(key).ids.push(item.id);
                 } else this.seen.add(item.id);
             }
@@ -574,6 +567,13 @@ class Engine {
                 });
             }, 5000)
         ];
+        if (this.warnings && this.runtime.pollWarningReadiness) {
+            function pollReadiness() {
+                self.runtime.pollWarningReadiness().catch(function () { self.report('warning-readiness-failed'); });
+            }
+            pollReadiness();
+            this.timers.push(setInterval(pollReadiness, 5000));
+        }
     }
     report(event) {
         console.warn(JSON.stringify({ component: 'push-coordinator', event: event }));

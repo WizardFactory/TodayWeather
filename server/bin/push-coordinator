@@ -34,7 +34,8 @@ async function main() {
             return s;
         }
     };
-    var runtime = require('../lib/pushCoordinator/runtime').create();
+    var warnings = process.env.WARNING_PUSH_ENABLED === 'true';
+    var runtime = require('../lib/pushCoordinator/runtime').create({warningStorage: warnings ? storage : null});
     var registry = new Registry({ storage: storage, resolve: runtime.resolve });
     var dispatcher = new Dispatcher({
         send: runtime.send,
@@ -48,7 +49,7 @@ async function main() {
         dispatcher: dispatcher,
         runtime: runtime,
         feed: new Feed({ storage: storage }),
-        warnings: process.env.WARNING_PUSH_ENABLED === 'true'
+        warnings: warnings
     });
     var server = await ipc.listen(socket, registry, dispatcher, () => registry.ready && engine.running);
     var stopping = false;

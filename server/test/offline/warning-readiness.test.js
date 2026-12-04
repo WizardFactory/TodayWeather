@@ -1,0 +1,91 @@
+'use strict';
+
+var assert = require('assert');
+var runner = require('./push-harness').runner();
+var policy = require('../../lib/pushCoordinator/warningFeed');
+var sourceFor = require('../../lib/pushCoordinator/warningContent').source;
+var bundle = require('../../lib/pushCoordinator/warningBundle');
+var readiness = require('../../lib/pushCoordinator/warningReadiness');
+var Feed = require('../../lib/pushCoordinator/warningFeed').Feed;
+var Collector = require('../../lib/kmaWarningCollector');
+var clock = Date.parse('2026-10-01T08:01:00Z');
+var issue = {areaCode: 'L1091430', areaName: '서귀포시동부', warnVar: 2, warnStress: 1,
+    command: '1', tmFc: 202610011700, tmSeq: 20};
+
+runner.test('collector publishes the raw source envelope before building translated readiness', async function () {
+    var data = new Map();
+    var storage = {
+        get: async function (key) { return data.get(key); },
+        put: async function (key, value) { data.set(key, JSON.parse(JSON.stringify(value))); }
+    };
+    var collector = new Collector({requester: {}});
+    collector.pushFeed = new Feed({storage: storage, now: function () { return clock; }});
+    async function publish(rows) {
+        await new Promise(function (resolve, reject) {
+            collector._publishPushFeed(rows, false, function (error) { if (error) reject(error); else resolve(); });
+        });
+    }
+    await publish([]);
+    await publish([issue]);
+    var items = await collector.pushFeed.read();
+    assert.strictEqual(items.length, 1);
+    assert.strictEqual(items[0].notify, true);
+    assert.strictEqual(items[0].sourceLanguage, 'ko');
+    assert.strictEqual(items[0].title, '호우 경보');
+    assert(items[0].sourceHash);
+});
+
+runner.test('readiness polls independently, rejects partial and wrong-event copies, and retries a corrected transport read', async function () {
+    var originals = sourceFor(issue);
+    var id = policy.eventId(issue);
+    var value = bundle.fromResult(originals, 'es', ['Alerta por lluvia intensa', bundle.area]);
+    var now = clock;
+    var association = {eventId: id, bundleId: value.bundleId, target: 'es', sourceHash: originals.sourceHash, expiresAt: clock + 1};
+    var response = {state: 'ready', bundleId: value.bundleId, title: value.title};
+    var reads = 0;
+    var reader = readiness.reader({get: async function (name) {
+        reads++;
+        if (name.endsWith('head.json')) return {schemaVersion: 1, entries: [association]};
+        return response;
+    }}, function () { return now; });
+    await reader.poll();
+    assert.strictEqual(reader.read(originals.sourceHash, 'es', id, originals), null);
+    response = value;
+    await reader.poll();
+    assert.strictEqual(reader.read(originals.sourceHash, 'es', id, originals), value);
+    assert.strictEqual(reader.read(originals.sourceHash, 'es', 'other-event', originals), null);
+    assert.strictEqual(reader.read(originals.sourceHash, 'fr', id, originals), null);
+    assert.strictEqual(reader.read('other-source', 'es', id, originals), null);
+    assert.strictEqual(reads, 4);
+    for (var i = 0; i < 10000; i++) assert.strictEqual(reader.read(originals.sourceHash, 'es', id, originals), value);
+    assert.strictEqual(reads, 4, 'fan-out must not fetch objects per recipient');
+    now++;
+    assert.strictEqual(reader.read(originals.sourceHash, 'es', id, originals), null);
+});
+
+runner.test('all six targets validate the specified hazard and severity while keeping the official area intact', function () {
+    var original = sourceFor(issue);
+    bundle.targets.forEach(function (target) {
+        var title = bundle.terms(original, target).join(' ');
+        var saved = bundle.fromResult(original, target, [title, bundle.area]);
+        assert(saved && saved.body === original.text, target);
+        assert.strictEqual(bundle.fromResult(original, target, [title]), null);
+        assert.strictEqual(bundle.fromResult(original, target, [title, original.text]), null);
+        assert.strictEqual(bundle.fromResult(original, target, [title + ' 주의', bundle.area]), null);
+    });
+    assert.strictEqual(bundle.fromResult(original, 'en', ['Severe warning: Heavy rain', bundle.area]), null);
+});
+
+runner.test('a newly released or superseded source cannot produce a live bundle association', function () {
+    var observed = {event: Object.assign({rank: 1}, issue), notify: true, observedAt: clock};
+    var correction = {event: Object.assign({}, observed.event, {warnStress: 2, command: '6', tmSeq: 21}),
+        notify: true, observedAt: clock};
+    assert.deepStrictEqual(policy.live([observed, correction], clock), [correction]);
+    var release = {event: Object.assign({}, correction.event, {rank: 0, command: '2', tmSeq: 22}),
+        notify: false, observedAt: clock};
+    assert.deepStrictEqual(policy.live([release, correction, observed], clock), []);
+    assert.deepStrictEqual(policy.live([observed], Date.parse('2026-10-01T08:05:00Z')), []);
+});
+
+if (require.main === module)
+    runner.run().then(function (failed) { process.exitCode = failed ? 1 : 0; });
