@@ -68,6 +68,11 @@
       "context": "SC-3 | en-US | Madrid | AEMET fixture; example advisory only."
     },
     {
+      "path": "screenshots/fr-paris-warning.png",
+      "sha256": "53b1e4b011b1efbfd8c5426703bc4e79517ade8dfa6a9c04e9ccd23603d4cbdb",
+      "context": "SC-3 | fr-FR | Paris | Meteo-France example warning, 390 x 844."
+    },
+    {
       "path": "screenshots/warning-expired.png",
       "sha256": "819cad1effe611165a47c799a661fac95ea0ac5477e79f573dacd3ed9546c2bf",
       "context": "SC-4 | en-US | Madrid | forecast after fixture expiry."
@@ -88,14 +93,19 @@
       "context": "SC-6 | en-US | Tokyo | OpenWeather forecast-only fixture."
     },
     {
+      "path": "screenshots/mx-aqi-mixed.png",
+      "sha256": "6d4fe669f9a3d968cce918337347a85f0d014e03b7ccd649ab03707aa642fa69",
+      "context": "SC-6 | en-MX | Mexico City | EPA AQI 135 sample station and OpenWeather forecast, 540 x 1100."
+    },
+    {
       "path": "screenshots/uv-window.png",
       "sha256": "bba725619958a8351218f4f14f3427742c5e05f4253cc3375c8d943952db17b6",
       "context": "SC-7 | international English | Sydney coordinates | 390 x 844."
     },
     {
-      "path": "screenshots/daily-range.png",
-      "sha256": "e4d4c29e44a0a881548abf1a4539269adda3ebb47765da0cb21a0abc231dfacc",
-      "context": "SC-7 | en-US | Tokyo | fixture with a 65% chance and 0.47 in amount."
+      "path": "screenshots/cl-daily-metric.png",
+      "sha256": "4ab6a844f58b4b66a2518253e0090f6216f3e66f07c0fa2b33a5c994a3d561ae",
+      "context": "SC-7 | en-CL | Santiago | fixture with a 3 to 22 C range, 65% chance and 12 mm rain."
     }
   ]
 }

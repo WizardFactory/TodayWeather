@@ -38,6 +38,13 @@
       "expected": "The selected metric stays visible at the tested larger text size."
     },
     {
+      "title": "Read the pollutant forecast",
+      "instruction": "In Hourly, open the Air details from the available air control. Read the model name and units next to the forecast rows.",
+      "screenshot": "screenshots/tokyo-air-forecast-sheet.png",
+      "caption": "SC-6 | en-US | Tokyo | 393 x 852 pt, xxxLarge; forecast-only fixture.",
+      "expected": "The forecast has its own source. Close the sheet to return to Hourly."
+    },
+    {
       "title": "Use Hourly in a wide window",
       "instruction": "Open Hourly and switch metrics. Follow the forecast and controls within each visible panel.",
       "screenshot": "screenshots/three-tabs-book-fold.png",

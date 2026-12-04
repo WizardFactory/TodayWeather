@@ -4,7 +4,7 @@
 | --- | --- | --- | --- |
 | Web desktop and installed PWA | [PDF](web/manual.pdf) | [JSON](web/manual.json) | Integration baseline `afdc4e251` |
 | Android | [PDF](android/manual.pdf) | [JSON](android/manual.json) | Interim Android feature `ee364fd46` |
-| iOS | [PDF](ios/manual.pdf) | [JSON](ios/manual.json) | Interim iOS PR build `acb8d4f89` |
+| iOS | [PDF](ios/manual.pdf) | [JSON](ios/manual.json) | Interim iOS sync build `d3e6b16d` |
 
 A device set to Korea retains Air alongside the other tabs. Elsewhere, open
 air information from the forecast when available. Change the viewed city

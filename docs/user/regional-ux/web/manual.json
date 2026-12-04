@@ -94,6 +94,13 @@
       "expected": "The notice clears after its validity ends or its source becomes stale."
     },
     {
+      "title": "Read a warning for Paris",
+      "instruction": "Open Hourly and select the warning to read its original issuer text and official source.",
+      "screenshot": "screenshots/fr-paris-warning.png",
+      "caption": "SC-3 | fr-FR | Paris | Meteo-France example warning, 390 x 844.",
+      "expected": "The forecast removes the warning when the source becomes stale."
+    },
+    {
       "title": "Find the official warning portal",
       "instruction": "When there is no active notice, find Official warnings at the bottom of the forecast. Open Wind map from the menu for the selected city.",
       "screenshot": "screenshots/warning-expired.png",
@@ -122,6 +129,13 @@
       "expected": "Observed and forecast values appear in separate groups when available. Close returns you to the forecast."
     },
     {
+      "title": "Compare station and model air data",
+      "instruction": "In Mexico City, select the AQI chip above Hourly. Scroll inside the sheet from the station observation to the model forecast.",
+      "screenshot": "screenshots/mx-aqi-mixed.png",
+      "caption": "SC-6 | en-MX | Mexico City | EPA AQI 135 sample station and OpenWeather forecast, 540 x 1100.",
+      "expected": "The observation retains its station attribution. The model forecast has its own source."
+    },
+    {
       "title": "Find the daytime UV window",
       "instruction": "Open Hourly and look for the UV time range when the index reaches 3 or higher.",
       "screenshot": "screenshots/uv-window.png",
@@ -131,8 +145,8 @@
     {
       "title": "Read daily temperatures and rain",
       "instruction": "Open Daily. Read the low and high temperatures across each bar and check the rain chance and amount.",
-      "screenshot": "screenshots/daily-range.png",
-      "caption": "SC-7 | en-US | Tokyo | fixture with a 65% chance and 0.47 in amount.",
+      "screenshot": "screenshots/cl-daily-metric.png",
+      "caption": "SC-7 | en-CL | Santiago | fixture with a 3 to 22 C range, 65% chance and 12 mm rain.",
       "expected": "The amount follows your saved precipitation units. Missing measurements are omitted."
     }
   ]

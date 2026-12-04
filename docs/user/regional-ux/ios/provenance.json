@@ -1,6 +1,6 @@
 {
-  "revision": "acb8d4f89d4934c155aa3075d61dc0f3e570ee44",
-  "execution": "GitHub Actions 47415292630, feature c37847301e45736d74415866f0a4adde7c1828c0, Xcode 26.6, iOS 26.5",
+  "revision": "d3e6b16d179292c1824bf316b339369994af5e60",
+  "execution": "GitHub Actions 47422110025, exact sync candidate, Xcode 26.6, iOS 26.5",
   "screenshots": [
     {
       "path": "screenshots/kr-device-tokyo-four-tabs.png",
@@ -19,13 +19,18 @@
     },
     {
       "path": "screenshots/madrid-warning-details.png",
-      "sha256": "272278a164db67cd19b00ab2c9f2b293b4616f09886b2a05238dd4213e9a55d3",
+      "sha256": "ba08669edba1bd0850275053a89a3d5ea40e15e4addeae3fe02d63444bdc5472",
       "context": "SC-3 | en-US | Madrid | 393 x 852 pt; AEMET fixture, not a current advisory."
     },
     {
       "path": "screenshots/tokyo-hourly-wind-large-type.png",
-      "sha256": "eb81d2b14babc148878f5107fd89433adefc6680f4c6ee8e5f3da8431f34f991",
+      "sha256": "45d2f9788d81f978deaf03fcb602acbde32e9d50a15e2d43a3a1e77e850287be",
       "context": "SC-5 and SC-8 | en-US | Tokyo | 393 x 852 pt, xxxLarge."
+    },
+    {
+      "path": "screenshots/tokyo-air-forecast-sheet.png",
+      "sha256": "e75b86d6d8e1bfcd2e11ac7be7f5df1f3efeaa698a96d7e2c3716ea95b1fa3f7",
+      "context": "SC-6 | en-US | Tokyo | 393 x 852 pt, xxxLarge; forecast-only fixture."
     },
     {
       "path": "screenshots/three-tabs-book-fold.png",
