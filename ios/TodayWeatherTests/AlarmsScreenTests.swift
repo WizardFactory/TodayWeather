@@ -138,7 +138,7 @@ struct AlarmsScreenTests {
         let app = try await f.hosted()
         defer { app.close() }
         #expect(app.element("places-bell-1")?.accessibilityLabel == "날씨알람")
-        #expect(app.element("places-bell-1")?.accessibilityTraits.contains(.isSelected) == false)
+        #expect(app.element("places-bell-1")?.accessibilityTraits.contains(.selected) == false)
         try app.tap("places-bell-1")
         try await f.settle(app)
         #expect(app.element("alarms-row-0") != nil && app.element("alarms-row-1") != nil && app.element("alarms-add") != nil)
@@ -149,7 +149,7 @@ struct AlarmsScreenTests {
         #expect(f.recorded.posts == [1])
         #expect(f.records(1).map { PushRecords.category($0) } == ["alert", "alarm", "alarm"])
         #expect(app.element("places-bell-1")?.accessibilityLabel == "날씨알람")
-        #expect(app.element("places-bell-1")?.accessibilityTraits.contains(.isSelected) == true)
+        #expect(app.element("places-bell-1")?.accessibilityTraits.contains(.selected) == true)
     }
 
     /// O14 from the add row: the arrows turn the time, Set adds the alarm; O12 on the back arrow after an edit, whose Save
