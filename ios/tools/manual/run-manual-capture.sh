@@ -1,6 +1,6 @@
 #!/bin/sh
 # IN-18 part 3 (#2967): the screenshots of the native user manual (docs/user/ios-app) from the running app.
-#   run-manual-capture.sh [--no-ads [--store]] <out-dir> <tw* iPhone or iPad simulator udid>
+#   run-manual-capture.sh [--no-ads [--store [--locale <language-REGION>]]] <out-dir> <tw* iPhone or iPad simulator udid>
 # --no-ads (#3122): the app is built with empty TW_ADMOB_BANNER_IOS and TW_ADMOB_APP_OPEN_IOS, so AdsSettings is nil
 # (#3263: a build serves ads only with the banner unit): no UMP, no Ads SDK start and no ad request; the test then fails
 # any screenshot with a banner. No app code changes.
@@ -21,6 +21,14 @@ if [ "${1:-}" = --no-ads ]; then ADS=off; shift; fi
 STORE=0
 if [ "${1:-}" = --store ]; then STORE=1; shift; fi
 if [ "$STORE" = 1 ] && [ "$ADS" != off ]; then echo "--store needs --no-ads" >&2; exit 2; fi
+LOCALE=ko-KR
+LOCALIZED=0
+if [ "${1:-}" = --locale ]; then
+  [ "$STORE" = 1 ] || { echo "--locale needs --no-ads --store" >&2; exit 2; }
+  LOCALE=${2:?locale is required}
+  LOCALIZED=1
+  shift 2
+fi
 OUT=$1
 UDID=$2
 BUNDLE=net.wizardfactory.todayweather
@@ -30,8 +38,20 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 IOS=$(cd "$HERE/../.." && pwd)
 NAME=$(xcrun simctl list devices | grep "$UDID" | sed 's/ (.*//; s/^ *//')
 case "$NAME" in tw*) ;; *) echo "refusing simulator '$NAME' ($UDID): only tw* simulators of this project" >&2; exit 2 ;; esac
-mkdir -p "$OUT"
+CAPTURE="$IOS/../scripts/verification/store-captures/capture.py"
+if [ "$LOCALIZED" = 1 ]; then
+  case " $(python3 "$CAPTURE" locales) " in *" $LOCALE "*) ;; *) echo "Unsupported locale: $LOCALE" >&2; exit 2 ;; esac
+  SOURCE=$(python3 "$CAPTURE" source)
+  [ ! -e "$IOS/Private.xcconfig" ] || { echo "Use a clean checkout without private inputs for localized store capture" >&2; exit 2; }
+  mkdir -p "$(dirname "$OUT")"
+  mkdir "$OUT"
+else
+  mkdir -p "$OUT"
+fi
 OUT=$(cd "$OUT" && pwd)
+HOST=
+KEY=
+if [ "$LOCALIZED" = 0 ]; then
 PRIVATE="$IOS/Private.xcconfig"
 [ -f "$PRIVATE" ] || { echo "ios/Private.xcconfig is needed (TW_SERVER_URL, TW_PLACES_API_KEY_IOS)" >&2; exit 2; }
 # The private values, parsed with Python (never printed): the server's host and the Places key.
@@ -51,9 +71,14 @@ if not host or not key:
 print(f"HOST={shlex.quote(host)}; KEY={shlex.quote(key)}")
 PY
 )"
+fi
 redact() { python3 -c 'import sys
 host, key = sys.argv[1], sys.argv[2]
-sys.stdout.write(sys.stdin.read().replace(host, "<server>").replace(key, "<places-key>"))' "$HOST" "$KEY"; }
+text = sys.stdin.read()
+for value, replacement in ((host, "<server>"), (key, "<places-key>")):
+    if value:
+        text = text.replace(value, replacement)
+sys.stdout.write(text)' "$HOST" "$KEY"; }
 # --store changes the Home Screen (it removes the other apps' widgets and adds the app's), so it runs on a simulator this
 # run creates (the given simulator's device type and runtime, Korean system language) and deletes on every exit; the
 # given simulator is not booted, shut down or changed. Cleanup deletes only the device this run created (its UDID, or
@@ -61,6 +86,7 @@ sys.stdout.write(sys.stdin.read().replace(host, "<server>").replace(key, "<place
 STORE_DEVICE=tw_store_capture_$(uuidgen | tr -d - | cut -c1-12 | tr 'A-F' 'a-f')
 CREATED=
 CREATING=
+FIXTURE_PID=
 # The created device's UDID; or, when an exit interrupts simctl create, the device found by the run-unique name (only
 # once this run started creating it). A failed lookup is reported with the name, for manual removal.
 created_udids() {
@@ -72,6 +98,7 @@ created_udids() {
 cleanup() {
   status=$?
   set +e
+  if [ -n "$FIXTURE_PID" ]; then kill "$FIXTURE_PID" 2>/dev/null; wait "$FIXTURE_PID" 2>/dev/null; fi
   if [ "$STORE" = 1 ]; then
     UDIDS=$(created_udids) || { [ "$status" -ne 0 ] || status=6; }
     for u in $UDIDS; do
@@ -100,27 +127,55 @@ for runtime, devices in json.load(sys.stdin)["devices"].items():
     for d in devices:
         if d["udid"] == udid:
             print("TYPE=" + shlex.quote(d["deviceTypeIdentifier"]) + "; RUNTIME=" + shlex.quote(runtime))' "$UDID")"
+  if [ "$LOCALIZED" = 1 ]; then
+    case "$TYPE" in
+      com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro-Max) DEVICE=iphone69 ;;
+      com.apple.CoreSimulator.SimDeviceType.iPad-Pro-13-inch-M5*) DEVICE=ipad13 ;;
+      *) echo "Unsupported store simulator type: $TYPE" >&2; exit 2 ;;
+    esac
+  fi
   CREATING=1
   CREATED=$(xcrun simctl create "$STORE_DEVICE" "$TYPE" "$RUNTIME")
   UDID=$CREATED
   xcrun simctl boot "$UDID"
   xcrun simctl bootstatus "$UDID" -b >/dev/null
-  xcrun simctl spawn "$UDID" defaults write -g AppleLanguages -array ko-KR
-  xcrun simctl spawn "$UDID" defaults write -g AppleLocale ko_KR
+  xcrun simctl spawn "$UDID" defaults write -g AppleLanguages -array "$LOCALE"
+  xcrun simctl spawn "$UDID" defaults write -g AppleLocale "${LOCALE%-*}_${LOCALE#*-}"
   xcrun simctl shutdown "$UDID"
 fi
 TCC="$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data/Library/TCC/TCC.db"
+
+DERIVED="$IOS/build/DerivedData"
+STORE_LABELS=
+STORE_CITY=
+if [ "$LOCALIZED" = 1 ]; then
+  DERIVED="$OUT/DerivedData"
+  python3 "$CAPTURE" serve "$LOCALE" "$OUT/fixture-requests.jsonl" "$OUT/fixture-port" &
+  FIXTURE_PID=$!
+  i=0
+  until [ -s "$OUT/fixture-port" ]; do
+    kill -0 "$FIXTURE_PID"
+    i=$((i + 1)); [ "$i" -lt 50 ] || exit 1
+    sleep 0.1
+  done
+  FIXTURE_URL=http://127.0.0.1:$(cat "$OUT/fixture-port")
+  STORE_LABELS=$(python3 "$CAPTURE" labels "$LOCALE")
+  STORE_CITY=$(python3 "$CAPTURE" city "$LOCALE")
+  set -- "TW_SERVER_URL=$FIXTURE_URL" TW_PLACES_API_KEY_IOS=
+else
+  set --
+fi
 
 NO_ADS=
 [ "$ADS" = on ] || NO_ADS="TW_ADMOB_BANNER_IOS= TW_ADMOB_APP_OPEN_IOS="
 # shellcheck disable=SC2086 # NO_ADS is two build settings or nothing.
 xcodebuild -project "$IOS/TodayWeather.xcodeproj" -scheme TodayWeatherUITests -destination "platform=iOS Simulator,id=$UDID" \
-  -derivedDataPath "$IOS/build/DerivedData" CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual CODE_SIGNING_REQUIRED=YES \
-  DEVELOPMENT_TEAM= COMPILER_INDEX_STORE_ENABLE=NO TW_WEATHER_PHOTOS_URL= TW_MAIL_TO= $NO_ADS build-for-testing \
+  -derivedDataPath "$DERIVED" CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual CODE_SIGNING_REQUIRED=YES \
+  DEVELOPMENT_TEAM= "$@" COMPILER_INDEX_STORE_ENABLE=NO TW_WEATHER_PHOTOS_URL= TW_MAIL_TO= $NO_ADS build-for-testing \
   > "$OUT/build.raw.log" 2>&1 || { redact < "$OUT/build.raw.log" > "$OUT/build.log"; rm -f "$OUT/build.raw.log"; echo "build failed" >&2; exit 1; }
 redact < "$OUT/build.raw.log" > "$OUT/build.log"
 rm -f "$OUT/build.raw.log"
-APP="$IOS/build/DerivedData/Build/Products/Debug-iphonesimulator/TodayWeather.app"
+APP="$DERIVED/Build/Products/Debug-iphonesimulator/TodayWeather.app"
 [ ! -e "$APP/GoogleService-Info.plist" ] || { echo "the build holds a Firebase configuration: no push may be possible here" >&2; exit 1; }
 # The ad settings the build carries, each key present: --no-ads keeps the app ID with both units empty; otherwise
 # Google's test app ID and demo units (the Debug values of Support/App.xcconfig). Since #3263 the build has no native or
@@ -145,6 +200,9 @@ elif (banner, app_open) != ("ca-app-pub-3940256099942544/2435281174", "ca-app-pu
     sys.exit("the built app does not carry Google's demo ad units: build again without --no-ads")
 PY
 echo "ads: $ADS" > "$OUT/ads.txt"
+if [ "$LOCALIZED" = 1 ]; then
+  [ "$(/usr/libexec/PlistBuddy -c 'Print :TWServerURL' "$APP/Info.plist")" = "$FIXTURE_URL" ] || exit 1
+fi
 
 xcrun simctl boot "$UDID" 2>/dev/null || true
 xcrun simctl bootstatus "$UDID" -b >/dev/null
@@ -163,8 +221,9 @@ xcrun simctl privacy "$UDID" grant location "$BUNDLE"
 
 STATUS=0
 rm -rf "$OUT/manual.xcresult"
-TEST_RUNNER_TW_MANUAL_UI=1 TEST_RUNNER_TW_MANUAL_ADS=$ADS TEST_RUNNER_TW_STORE_UI=$STORE xcodebuild -project "$IOS/TodayWeather.xcodeproj" -scheme TodayWeatherUITests \
-  -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath "$IOS/build/DerivedData" -resultBundlePath "$OUT/manual.xcresult" \
+TEST_RUNNER_TW_STORE_LOCALE="$LOCALE" TEST_RUNNER_TW_STORE_LABELS="$STORE_LABELS" TEST_RUNNER_TW_STORE_CITY="$STORE_CITY" \
+  TEST_RUNNER_TW_MANUAL_UI=1 TEST_RUNNER_TW_MANUAL_ADS=$ADS TEST_RUNNER_TW_STORE_UI=$STORE xcodebuild -project "$IOS/TodayWeather.xcodeproj" -scheme TodayWeatherUITests \
+  -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath "$DERIVED" -resultBundlePath "$OUT/manual.xcresult" \
   test-without-building -only-testing:"TodayWeatherUITests/ManualUITests/$TEST" > "$OUT/xcodebuild.raw.log" 2>&1 || STATUS=$?
 redact < "$OUT/xcodebuild.raw.log" > "$OUT/xcodebuild.log"
 rm -f "$OUT/xcodebuild.raw.log"
@@ -206,12 +265,18 @@ rm -rf "$OUT/manual.xcresult"   # its logs are not redacted; the redacted log an
 for f in "$OUT"/*.log; do
   python3 -c 'import sys
 text = open(sys.argv[1], encoding="utf-8", errors="replace").read()
-sys.exit(1 if sys.argv[2] in text or sys.argv[3] in text else 0)' "$f" "$HOST" "$KEY" || { echo "a private value in $f" >&2; exit 1; }
+sys.exit(any(value and value in text for value in sys.argv[2:]))' "$f" "$HOST" "$KEY" || { echo "a private value in $f" >&2; exit 1; }
 done
 grep -E "Test Case|passed|failed|skipped|error:" "$OUT/xcodebuild.log" | tail -8
 ls "$OUT/raw" | wc -l
 if ! grep -q "Test Case .*$TEST.* passed" "$OUT/xcodebuild.log"; then
   echo "the manual capture did not pass (or was skipped)" >&2
   [ "$STATUS" -ne 0 ] || STATUS=1
+fi
+if [ "$LOCALIZED" = 1 ] && [ "$STATUS" = 0 ]; then
+  python3 "$CAPTURE" check-requests "$LOCALE" "$OUT/fixture-requests.jsonl"
+  TABS=3
+  [ "$LOCALE" != ko-KR ] || TABS=4
+  python3 "$CAPTURE" receipt "$LOCALE" "$DEVICE" "$OUT/raw" "$TYPE / $RUNTIME / $(xcodebuild -version | tr '\n' ' ')" "$TABS" "$SOURCE"
 fi
 exit "$STATUS"

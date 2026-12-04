@@ -14,6 +14,7 @@ final class ManualUITests: XCTestCase {
     /// An ad-free capture (`--no-ads`, #3122): the app was built without ad units, so no screenshot may show an ad.
     let adsOff = ProcessInfo.processInfo.environment["TW_MANUAL_ADS"] == "off"
     var app: XCUIApplication!
+    var storeLanguage = "ko"
 
     func element(_ identifier: String) -> XCUIElement {
         app.descendants(matching: .any).matching(identifier: identifier).firstMatch
@@ -161,16 +162,31 @@ final class ManualUITests: XCTestCase {
                           "run by ios/tools/manual/run-manual-capture.sh --no-ads --store")
         continueAfterFailure = false
         app = XCUIApplication()
-        app.launchArguments += ["-AppleLanguages", "(ko-KR)", "-AppleLocale", "ko_KR"]
+        let env = ProcessInfo.processInfo.environment
+        let locale = env["TW_STORE_LOCALE"] ?? "ko-KR"
+        storeLanguage = String(locale.prefix(2))
+        let city = env["TW_STORE_CITY"].flatMap { $0.isEmpty ? nil : $0 }
+        app.launchArguments += ["-AppleLanguages", "(\(locale))", "-AppleLocale", locale.replacingOccurrences(of: "-", with: "_")]
         app.launch()
         wait("popup-button-0", 120)
         closePopup(0)
         let seoul = element("start-shortcut-0")
         XCTAssertTrue(seoul.waitForExistence(timeout: 30))
-        XCTAssertEqual(seoul.label, "서울")
+        if city == nil { XCTAssertEqual(seoul.label, "서울") }
         seoul.tap()
-        XCTAssertTrue(waitForTitle({ $0 == "서울" }, 90), "Hourly for Seoul")
+        XCTAssertTrue(waitForTitle({ $0 == (city ?? "서울") }, 90), "Hourly for Seoul")
         wait("forecast-chart")
+        if city != nil {
+            let ids = ["search", "forecast", "dailyforecast"]
+            let raw = Data(try XCTUnwrap(env["TW_STORE_LABELS"]).utf8)
+            let labels = try JSONDecoder().decode([String].self, from: raw)
+            XCTAssertEqual(labels.count, ids.count)
+            for (id, label) in zip(ids, labels) {
+                let tab = element("shell-tab-\(id)")
+                XCTAssertTrue(tab.exists && (tab.label.contains(label) || tab.staticTexts[label].exists), "\(id): \(label)")
+            }
+            XCTAssertEqual(element("shell-tab-air").exists, storeLanguage == "ko")
+        }
         Thread.sleep(forTimeInterval: 3)
         shot("store-01-compare")
         tap("chart-expander")
@@ -180,8 +196,15 @@ final class ManualUITests: XCTestCase {
         tap("shell-tab-dailyforecast")
         wait("forecast-chart")
         shot("store-03-daily")
-        tap("shell-tab-air")
-        wait("air-header")
+        if storeLanguage == "ko" {
+            tap("shell-tab-air")
+            wait("air-header")
+        } else {
+            tap("shell-tab-forecast")
+            tap("forecast-summary-air")
+            wait("regional-air-sheet")
+            XCTAssertFalse(element("shell-tab-air").exists)
+        }
         Thread.sleep(forTimeInterval: 2)
         shot("store-04-air")
 
@@ -197,23 +220,47 @@ final class ManualUITests: XCTestCase {
         // to the top of the page, so the one added last is uppermost.
         removeOtherWidgets(springboard)
         for page in [1, 5] { addWidget(springboard, galleryPage: page) }
-        let done = springboard.buttons.matching(NSPredicate(format: "label == '완료' OR label == 'Done'")).firstMatch
+        let done = widgetButton(springboard, .done)
         XCTAssertTrue(done.waitForExistence(timeout: 10), "Home Screen editing")
         done.tap()
         Thread.sleep(forTimeInterval: 5)
         shot("store-05-widgets")
     }
 
+    private enum WidgetAction: Int { case edit, add, continueTip, done, widget, removeWidget, removeStack, remove }
+
+    // Labels of the OS controls used by the gallery. These belong to SpringBoard, not app catalogs.
+    private func widgetNames(_ action: WidgetAction) -> [String] {
+        let english = ["Edit", "Add Widget", "Continue", "Done", "Widget", "Remove Widget", "Remove Stack", "Remove"]
+        let localized = [
+            "ko": ["편집", "위젯 추가", "계속", "완료", "위젯", "위젯 제거", "스택 제거", "제거"],
+            "ja": ["編集", "ウィジェットを追加", "続ける", "完了", "ウィジェット", "ウィジェットを削除", "スタックを削除", "削除"],
+            "es": ["Editar", "Añadir widget", "Continuar", "OK", "widget", "Eliminar widget", "Eliminar grupo", "Eliminar"],
+            "de": ["Bearbeiten", "Widget hinzufügen", "Fortfahren", "Fertig", "Widget", "Widget entfernen", "Stapel entfernen", "Entfernen"],
+            "pt": ["Editar", "Adicionar Widget", "Continuar", "OK", "Widget", "Remover Widget", "Remover Conjunto", "Remover"],
+            "fr": ["Modifier", "Ajouter un widget", "Continuer", "OK", "widget", "Supprimer le widget", "Supprimer la pile", "Supprimer"],
+        ]
+        let local = (localized[storeLanguage] ?? english)[action.rawValue]
+        return Array(Set([local, english[action.rawValue]]))
+    }
+
+    private func widgetButton(_ springboard: XCUIApplication, _ action: WidgetAction, contains: Bool = false) -> XCUIElement {
+        let format = contains ? "label CONTAINS[c] %@" : "label ==[c] %@"
+        let predicates = widgetNames(action).map { NSPredicate(format: format, $0) }
+        return springboard.buttons.matching(NSCompoundPredicate(orPredicateWithSubpredicates: predicates)).firstMatch
+    }
+
     /// Removes the other apps' widgets (the simulator's default Maps, Calendar, News and Reminders widgets) from the
     /// current Home Screen page through each widget's own menu, so the page shows the app's widgets and app icons.
     func removeOtherWidgets(_ springboard: XCUIApplication) {
-        let others = springboard.icons.matching(NSPredicate(format: "value CONTAINS '위젯' OR value CONTAINS 'Widget'"))
+        let markers = widgetNames(.widget).map { NSPredicate(format: "value CONTAINS[c] %@", $0) }
+        let others = springboard.icons.matching(NSCompoundPredicate(orPredicateWithSubpredicates: markers))
         for _ in 0..<8 {
             guard let widget = others.allElementsBoundByIndex.first(where: { $0.frame.width > 0 && !$0.label.contains("TodayWeather") })
             else { return }
             widget.press(forDuration: 0.8)
-            let remove = springboard.buttons.matching(NSPredicate(
-                format: "label IN {'위젯 제거', '스택 제거', 'Remove Widget', 'Remove Stack'}")).firstMatch
+            let labels = widgetNames(.removeWidget) + widgetNames(.removeStack)
+            let remove = springboard.buttons.matching(NSPredicate(format: "label IN[c] %@", labels)).firstMatch
             guard remove.waitForExistence(timeout: 5) else {
                 let dump = XCTAttachment(string: springboard.debugDescription)
                 dump.name = "springboard-no-remove"
@@ -223,7 +270,7 @@ final class ManualUITests: XCTestCase {
                 return
             }
             remove.tap()
-            let confirm = springboard.buttons.matching(NSPredicate(format: "label == '제거' OR label == 'Remove'")).firstMatch
+            let confirm = widgetButton(springboard, .remove)
             if confirm.waitForExistence(timeout: 5) { confirm.tap() }
             Thread.sleep(forTimeInterval: 1.5)
         }
@@ -231,17 +278,17 @@ final class ManualUITests: XCTestCase {
 
     /// Adds the TodayWeather widget shown on `galleryPage` of SpringBoard's widget gallery to the current page.
     func addWidget(_ springboard: XCUIApplication, galleryPage: Int) {
-        let edit = springboard.buttons.matching(NSPredicate(format: "label == '편집' OR label == 'Edit'")).firstMatch
+        let edit = widgetButton(springboard, .edit)
         if !edit.exists {
             springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72)).press(forDuration: 1.6)
         }
         XCTAssertTrue(edit.waitForExistence(timeout: 10), "Home Screen editing")
         edit.tap()
-        let add = springboard.buttons.matching(NSPredicate(format: "label == '위젯 추가' OR label == 'Add Widget'")).firstMatch
+        let add = widgetButton(springboard, .add)
         XCTAssertTrue(add.waitForExistence(timeout: 10), "the add-widget menu item")
         add.tap()
         // A first keyboard use may show the slide-to-type tip over the gallery.
-        let tip = springboard.buttons.matching(NSPredicate(format: "label == '계속' OR label == 'Continue'")).firstMatch
+        let tip = widgetButton(springboard, .continueTip)
         if tip.waitForExistence(timeout: 3) { tip.tap() }
         let search = springboard.searchFields.firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 10), "the widget search field")
@@ -258,7 +305,7 @@ final class ManualUITests: XCTestCase {
             springboard.swipeLeft()
             Thread.sleep(forTimeInterval: 1.5)
         }
-        let confirm = springboard.buttons.matching(NSPredicate(format: "label CONTAINS '위젯 추가' OR label CONTAINS 'Add Widget'")).firstMatch
+        let confirm = widgetButton(springboard, .add, contains: true)
         XCTAssertTrue(confirm.waitForExistence(timeout: 10), "the gallery's add button")
         confirm.tap()
         Thread.sleep(forTimeInterval: 3)

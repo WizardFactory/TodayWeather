@@ -87,13 +87,17 @@ internal class ManualWalk(val rule: AndroidComposeTestRule<*, MainActivity>) {
     fun launcherAdd() {
         automation.serviceInfo = automation.serviceInfo.apply { flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS }
         val labels = listOf("홈 화면에 추가", "추가", "Add to home screen", "Add automatically", "Add", "ホーム画面に追加", "追加")
+        val localized = listOf("Añadir a la pantalla de inicio", "Añadir automáticamente", "Añadir",
+            "Zum Startbildschirm hinzufügen", "Automatisch hinzufügen", "Hinzufügen",
+            "Adicionar à tela inicial", "Adicionar automaticamente", "Adicionar",
+            "Ajouter à l’écran d’accueil", "Ajouter automatiquement", "Ajouter")
         val deadline = System.currentTimeMillis() + 20_000
         var seen = emptyList<String>()
         while (System.currentTimeMillis() < deadline) {
             val nodes = automation.windows.mapNotNull { it.root }.filter { it.packageName?.toString()?.contains("launcher") == true }
                 .flatMap { root -> generateSequence(listOf(root)) { level -> level.flatMap { n -> (0 until n.childCount).mapNotNull { n.getChild(it) } }.ifEmpty { null } }.flatten() }
             seen = nodes.mapNotNull { n -> n.text?.toString()?.let { "$it|${n.viewIdResourceName}|${n.isClickable}" } }
-            val button = labels.firstNotNullOfOrNull { label -> nodes.firstOrNull { it.isClickable && it.text?.toString() == label } }
+            val button = (labels + localized).firstNotNullOfOrNull { label -> nodes.firstOrNull { it.isClickable && it.text?.toString() == label } }
             if (button != null) {
                 check(button.performAction(AccessibilityNodeInfo.ACTION_CLICK))
                 Thread.sleep(2500)

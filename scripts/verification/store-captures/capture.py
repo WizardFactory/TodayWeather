@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+"""Offline store-capture fixture and receipt contract shared by the device runners and composer."""
+import argparse
+import hashlib
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+from pathlib import Path
+import re
+import struct
+import subprocess
+from urllib.parse import urlsplit
+
+ROOT = Path(__file__).resolve().parents[3]
+CORPUS = ROOT / "android/core-domain/src/test/resources/corpus/inputs"
+LOCALES = {
+    # Device locale: App Store locale, viewed place, example comparison, example air summary.
+    "en-US": ("en-US", "Seoul", "Mostly cloudy, 4° cooler than yesterday", "Air quality is good"),
+    "es-ES": ("es-ES", "Seúl", "Muy nuboso, 2° menos que ayer", "Buena calidad del aire"),
+    "ja-JP": ("ja", "ソウル", "曇り、昨日より2度低め", "空気はきれいです"),
+    "de-DE": ("de-DE", "Seoul", "Stark bewölkt, 2° kühler als gestern", "Die Luftqualität ist gut"),
+    "pt-BR": ("pt-BR", "Seul", "Muitas nuvens, 2° a menos que ontem", "A qualidade do ar está boa"),
+    "fr-FR": ("fr-FR", "Séoul", "Très nuageux, 2° de moins qu’hier", "La qualité de l’air est bonne"),
+    "ko-KR": ("ko", "서울", "어제보다 2° 낮고 구름이 많아요", "대기질이 좋아요"),
+}
+SIZES = {"android": (1080, 1920), "iphone69": (1320, 2868), "ipad13": (2064, 2752)}
+APP_SCREENS = ("01-compare", "02-hourly", "03-daily", "04-air")
+
+
+def dimensions(device):
+    return SIZES[device]
+
+
+def expected(device):
+    widgets = ("05-widgets", "06-widgets") if device == "android" else ("05-widgets",)
+    return APP_SCREENS + widgets
+
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def fixture(locale):
+    _, city, summary, air = LOCALES[locale]
+    name = "kma-seoul-imperial" if locale == "en-US" else "kma-seoul"
+    body = json.loads((CORPUS / f"{name}.json").read_bytes())
+    # Only replace example prose and place labels. The native app still decodes, lays out
+    # and renders the observation, history, hourly/daily comparison and air values.
+    body.update(name=city, address=city)
+    body["current"].update(summaryWeather=summary, summary=summary, summaryAir=air)
+    return body
+
+
+def fixture_bytes(locale):
+    return (json.dumps(fixture(locale), ensure_ascii=False, sort_keys=True) + "\n").encode()
+
+
+def serve(locale, receipt, ready):
+    body = fixture_bytes(locale)
+    geocode = json.loads((ROOT / "ios/TodayWeatherTests/PlacesReference/places-geocode-seoul.input.json").read_bytes())
+    language = locale.split("-")[0]
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            path = urlsplit(self.path).path
+            header = self.headers.get("Accept-Language", "")
+            if re.fullmatch(r"/weather/v000903/coord/[^/]+|/v000903/kma/addr/[^/]+", path):
+                # Refuse English fallback. The UI test independently verifies native tab labels.
+                response = body if re.split(r"[-_,;]", header.lower())[0] == language else None
+                status = 200 if response else 406
+            elif path.startswith("/geocode/v000903/"):
+                response, status = json.dumps(geocode).encode(), 200
+            else:
+                response, status = None, 404
+            with receipt.open("a", encoding="utf-8") as log:
+                log.write(json.dumps({"path": path, "acceptLanguage": header, "status": status}) + "\n")
+            response = response or b"{}"
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(response)))
+            self.end_headers()
+            self.wfile.write(response)
+
+        def log_message(self, *_):
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        ready.write_text(str(server.server_port))
+        server.serve_forever()
+
+
+def write_receipt(device, locale, raw, evidence, tabs, source):
+    size = dimensions(device)
+    images = {}
+    for screen in expected(device):
+        path = raw / f"store-{screen}.png"
+        with path.open("rb") as image:
+            header = image.read(24)
+        if len(header) != 24 or header[:8] != b"\x89PNG\r\n\x1a\n" or struct.unpack(">II", header[16:]) != size:
+            raise ValueError(f"{path}: expected {size[0]}×{size[1]} native PNG")
+        images[path.name] = sha(path)
+    (raw / "capture.json").write_text(json.dumps({
+        "schema": 1, "source": source, "device": device, "deviceEvidence": evidence,
+        "locale": locale, "region": locale.split("-")[1], "tabs": tabs,
+        "mode": "native-offline-fixture", "size": list(size),
+        "fixtureSha256": hashlib.sha256(fixture_bytes(locale)).hexdigest(), "images": images,
+    }, ensure_ascii=False, indent=2) + "\n")
+
+
+def verify_receipt(device, locale, raw, source, seen):
+    receipt = json.loads((raw / "capture.json").read_text())
+    required = {
+        "schema": 1, "source": source, "device": device, "locale": locale, "region": locale.split("-")[1],
+        "tabs": 4 if locale == "ko-KR" else 3, "mode": "native-offline-fixture", "size": list(dimensions(device)),
+        "fixtureSha256": hashlib.sha256(fixture_bytes(locale)).hexdigest(),
+    }
+    for key, value in required.items():
+        if receipt.get(key) != value:
+            raise ValueError(f"{raw}/capture.json: {key} must be {value!r}")
+    images = receipt.get("images", {})
+    if not receipt.get("deviceEvidence") or set(images) != {f"store-{n}.png" for n in expected(device)}:
+        raise ValueError(f"{raw}: incomplete capture evidence")
+    for name, digest in images.items():
+        if sha(raw / name) != digest or digest in seen:
+            raise ValueError(f"{raw / name}: changed or repeated native image")
+        seen.add(digest)
+    return receipt
+
+
+def labels(locale):
+    lang = locale.split("-")[0]
+    catalog = ROOT / "ios/Core/Sources/TWResources/Client"
+
+    def read(code):
+        strings = (catalog / f"{code}.lproj/Localizable.strings").read_text()
+        return dict(re.findall(r'^"([^"]+)" = ("(?:[^"\\]|\\.)*");$', strings, re.M))
+
+    keys = ("LOC_SAVED_LOCATIONS", "LOC_HOURLY_FORECAST", "LOC_DAILY_FORECAST")
+    local, english = read(lang), read("en")
+    resolved = [json.loads(local[key]) for key in keys]
+    if lang != "en" and all(local[key] == english[key] for key in keys):
+        raise ValueError(f"{locale}: English tab labels")
+    return resolved
+
+
+def check_requests(locale, path):
+    weather = [entry for line in path.read_text().splitlines() if
+               (entry := json.loads(line))["path"].startswith(("/weather/v000903/coord/", "/v000903/kma/addr/"))]
+    if not weather or any(entry["status"] != 200 for entry in weather):
+        raise ValueError(f"{locale}: no successful localized weather path or fallback request in {path}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("locales")
+    commands.add_parser("source")
+    for command in ("fixture", "serve", "receipt", "labels", "city", "check-requests"):
+        sub = commands.add_parser(command)
+        sub.add_argument("locale", choices=LOCALES)
+        if command == "check-requests":
+            sub.add_argument("requests", type=Path)
+        elif command == "serve":
+            sub.add_argument("requests", type=Path)
+            sub.add_argument("ready", type=Path)
+        elif command == "receipt":
+            sub.add_argument("device", choices=SIZES)
+            sub.add_argument("raw", type=Path)
+            sub.add_argument("evidence")
+            sub.add_argument("tabs", type=int)
+            sub.add_argument("source")
+    args = parser.parse_args()
+    if args.command == "locales":
+        print(" ".join(LOCALES))
+    elif args.command == "source":
+        subprocess.run(["git", "diff", "--quiet", "HEAD", "--"], cwd=ROOT, check=True)
+        print(subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip())
+    elif args.command == "fixture":
+        import sys
+        sys.stdout.buffer.write(fixture_bytes(args.locale))
+    elif args.command == "labels":
+        print(json.dumps(labels(args.locale), ensure_ascii=False))
+    elif args.command == "city":
+        print(LOCALES[args.locale][1])
+    elif args.command == "check-requests":
+        check_requests(args.locale, args.requests)
+    elif args.command == "serve":
+        serve(args.locale, args.requests, args.ready)
+    else:
+        write_receipt(args.device, args.locale, args.raw, args.evidence, args.tabs, args.source)
+
+
+if __name__ == "__main__":
+    main()

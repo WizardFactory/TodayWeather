@@ -1,0 +1,88 @@
+# Localized native store captures (#2613 step 2)
+
+The store package targets seven representative device locales. Play uses the full
+device tag. App Store Japanese and Korean use `ja` and `ko`; the other App Store
+directories use the full tag. The same saved Seoul example runs on every device.
+The system region controls the app shell and launcher. The Korean set opens the
+Air tab. Other regions open the forecast's air detail sheet with three tabs in the
+shell. The store frames preserve the #3122 layout, display sizes and existing brand
+names. See the [maintained package and capture background](../../../docs/operations/cordova-store-release.md#versioned-listing-drafts).
+
+## Candidate inputs and receipts
+
+Use a clean checkout at the agreed integration SHA, without native private inputs.
+Use a fresh ignored result directory, for example
+`reports/verification/2613-store-captures/<candidate-sha>/`. The real tests use
+the existing native flows, the simulator's Home Screen and the AVD launcher. The
+Seoul corpus is an offline weather example with localized comparison and air
+summary text. It represents the time in the recorded response. The app supplies
+its own in-app text and widget layouts.
+
+- On macOS with Xcode 26.6 and the iOS 26.5 runtime, use unmodified
+  `tw*` template UDIDs for iPhone 17 Pro Max and iPad Pro 13-inch (M5).
+  Run the commands below for each tag printed by `capture.py locales`.
+  Each command owns a fresh simulator and a fresh output directory. The iOS
+  simulator build uses an ad hoc identity for App Group entitlements, without
+  a certificate or provisioning profile.
+- On an Android SDK host, install the API 36 Google APIs system image and SDK
+  emulator. Set `TW_STORE_SYSTEM_IMAGE` for the host ABI if necessary.
+  The store runner owns a disposable Pixel 8 AVD, wipes it for each locale
+  and builds the Debug app and instrumentation APK at the current checkout.
+  The optional `ko-KR:KR` argument selects a single-language smoke.
+- Preserve the raw folders, capture JSON, device records, fixture and logs.
+  Inspect every screen in the native set for correct UI language, chart data,
+  widget content and layout. The runners check app locale and expected tabs.
+  The screenshots still need visual review, particularly the system widget pages.
+
+```sh
+ios/tools/manual/run-manual-capture.sh --no-ads --store --locale "$LOCALE" "$RUN/iphone69/$LOCALE" "$IPHONE_UDID"
+ios/tools/manual/run-manual-capture.sh --no-ads --store --locale "$LOCALE" "$RUN/ipad13/$LOCALE" "$IPAD_UDID"
+android/tools/store/capture.sh --localized "$RUN/android"
+```
+
+With Pillow and headless Chromium, compose the exact integrated candidate.
+The Android crop is measured from the captured viewport on the chosen profile.
+Keep each iOS frame whole. The command accepts only 21 complete capture receipts
+bound to the candidate, with different raw image hashes, and emits 70 App Store
+PNGs plus 42 Play JPEGs and a manifest. Keep the composed package outside Git
+with the raw evidence.
+
+```sh
+python3 client/fastlane/compose_store_screenshots.py --localized \
+  --out "$RUN/package" --android "$RUN/android" \
+  --iphone "$RUN/iphone69" --ipad "$RUN/ipad13" \
+  --crop-top "$STATUS_PX" --crop-bottom "$NAVIGATION_PX" --chromium "$CHROMIUM" \
+  --commit "$SHA" --capture-commit "$SHA" --captured-on "$DATE"
+```
+
+GitHub Actions smoke artifacts include their exact
+workflow SHA and attempt in the artifact name. A Korean smoke checks the capture
+route while native localization is in development.
+
+Run the fixture and receipt checks with
+`python3 -m unittest discover -s scripts/verification/store-captures`.
+
+## Hosted production
+
+When AK identifies the integrated candidate SHA, dispatch the registered
+**Repository artifacts** workflow on the preparation branch (or the integration
+branch once it contains the tools), passing the full candidate SHA. The dispatch
+uses a workflow filename already registered on the default branch. The reusable
+workflow runs from the selected dispatch ref; every job checks out and verifies
+the immutable candidate SHA. The candidate must already contain the capture tools
+and native localization. The dispatch ref does not need a source edit.
+
+```sh
+gh workflow run artifact-policy.yml --repo WizardFactory/TodayWeather \
+  --ref feat/2613-localized-store-captures -f store_capture_sha="$SHA" -f store_capture_mode=full
+```
+
+The explicit dispatch runs 14 iOS captures and seven Play captures, then composes
+the 112-file package. Use the resulting run to download
+`localized-store-package-<SHA>`, `raw-android-<SHA>` and the 14
+`raw-ios-<display>-<locale>-<SHA>` artifacts. The manifest is inside the package
+at `screenshots/manifest.json`. Artifacts are retained for 30 days; download
+the inspected package and raw evidence before they expire. Pushes to the
+preparation branch and dispatches with `store_capture_mode=smoke` only run the
+Korean smoke. Ordinary artifact checks keep
+their existing triggers and scope.

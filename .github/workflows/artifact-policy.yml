@@ -3,6 +3,16 @@ on:
   pull_request:
   push:
   workflow_dispatch:
+    inputs:
+      store_capture_sha:
+        description: Full integrated candidate SHA for an offline localized store capture
+        required: false
+        type: string
+      store_capture_mode:
+        description: Korean smoke or full seven-language package
+        type: choice
+        options: [smoke, full]
+        default: smoke
 concurrency:
   # First attempts of a pull request's runs share a group and cancel older ones. Re-runs,
   # pushes and manual runs get their own group, so a re-run of an older commit can never
@@ -13,6 +23,7 @@ permissions:
   contents: read
 jobs:
   artifact-policy:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.store_capture_sha == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -49,3 +60,9 @@ jobs:
           python3 scripts/verification/check-ci-artifacts.py \
             --event "$EVENT" --base "$BASE" --head "$HEAD" \
             --default-branch "$DEFAULT_BRANCH"
+  localized-store-captures:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.store_capture_sha != '' }}
+    uses: ./.github/workflows/localized-store-capture-smoke.yml
+    with:
+      candidate: ${{ inputs.store_capture_sha }}
+      full: ${{ inputs.store_capture_mode == 'full' }}

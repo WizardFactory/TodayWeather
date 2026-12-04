@@ -1,5 +1,7 @@
 package net.wizardfactory.todayweather
 
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -10,6 +12,7 @@ import net.wizardfactory.todayweather.core.storage.Place
 import net.wizardfactory.todayweather.core.storage.UnitSettings
 import net.wizardfactory.todayweather.ui.chart.EXPANDER_TAG
 import net.wizardfactory.todayweather.ui.shell.ShellTags
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -27,17 +30,40 @@ import org.junit.rules.RuleChain
  */
 class StoreCaptureTest {
     val rule = createAndroidComposeRule<MainActivity>()
+    private val locale get() = TestRunner.args.getString("storeLocale")
+    private val fixture get() = TestRunner.args.getString("weather") == "store-fixture"
+    private val region get() = TestRunner.args.getString("region") ?: "KR"
     private val seoul = Place(false, false, "서울", "대한민국 서울특별시 중구", "KR", Location(37.56, 126.98))
     @get:Rule val chain: RuleChain = RuleChain.outerRule(StateRule {
         it.copy(places = listOf(Place.currentPositionPlaceholder(), seoul), placeIndex = 1,
-            units = UnitSettings.defaults(TestRunner.args.getString("region") ?: "KR"))
+            units = UnitSettings.defaults(region))
     }).around(rule)
     private val walk get() = ManualWalk(rule)
 
     @Before fun ready() {
-        assumeTrue(TestRunner.args.getString("manual") == "true" && TestRunner.args.getString("weather") == "production" && adsOff())
+        assumeTrue(TestRunner.args.getString("manual") == "true" &&
+            (fixture || TestRunner.args.getString("weather") == "production") && adsOff())
         rule.waitUntil(30_000) { walk.app.appState.current() != null }
         walk.tab(Tab.DAILY); walk.tab(Tab.HOURLY); walk.tap(ShellTags.tab(Tab.HOURLY)); walk.weather()
+        if (fixture) assertLocalizedTabs()
+    }
+
+    private fun assertLocalizedTabs() {
+        val requested = java.util.Locale.forLanguageTag(checkNotNull(locale))
+        assertEquals(requested.language, rule.activity.resources.configuration.locales[0].language)
+        assertEquals(region, AppLocale.deviceRegion())
+        val config = android.content.res.Configuration(rule.activity.resources.configuration)
+        config.setLocale(java.util.Locale.ENGLISH)
+        val english = rule.activity.createConfigurationContext(config).resources
+        val tabs = mapOf(Tab.LOCATIONS to R.string.LOC_SAVED_LOCATIONS,
+            Tab.HOURLY to R.string.LOC_HOURLY_FORECAST, Tab.DAILY to R.string.LOC_DAILY_FORECAST)
+        assertTrue("native tab labels must not all fall back to English",
+            requested.language == "en" || tabs.values.any { rule.activity.getString(it) != english.getString(it) })
+        tabs.forEach { (tab, id) ->
+            rule.onNodeWithTag(ShellTags.tab(tab)).assert(hasText(rule.activity.getString(id)))
+        }
+        val air = rule.onNodeWithTag(ShellTags.tab(Tab.AIR))
+        if (region == "KR") air.assertExists() else air.assertDoesNotExist()
     }
 
     /**
@@ -92,7 +118,13 @@ class StoreCaptureTest {
         walk.tab(Tab.DAILY)
         Thread.sleep(1000)
         walk.capture("store-03-daily")
-        walk.tab(Tab.AIR)
+        if (!fixture || region == "KR") {
+            walk.tab(Tab.AIR)
+        } else {
+            walk.tab(Tab.HOURLY)
+            rule.onNodeWithTag("forecast-summary-air").performScrollTo().performClick()
+            rule.onNodeWithTag("regional-air-details", useUnmergedTree = true).assertExists()
+        }
         Thread.sleep(1500)
         walk.capture("store-04-air")
     }

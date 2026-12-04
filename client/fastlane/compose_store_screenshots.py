@@ -13,6 +13,8 @@ Usage (Pillow required; run from the repository root):
   python3 client/fastlane/compose_store_screenshots.py --out <new dir> --android <dir with device.txt, ko-KR/ en-US/ ja-JP/> \
       --crop-top N --crop-bottom N --iphone <raw dir> --ipad <raw dir> --chromium <chrome-headless-shell> \
       --commit <app source sha> --capture-commit <capture tooling sha> --captured-on <date>
+Use --localized for seven native offline-capture sets, with --iphone and --ipad pointing at roots
+containing <device locale>/raw/. See scripts/verification/store-captures/README.md.
 Writes the whole package into --out, which must not exist yet, with the layout of client/fastlane:
 metadata/android/<locale>/images/phoneScreenshots/0N-*.jpg, screenshots/ios/ko/{iphone69,ipad13}-0N-*.png and
 screenshots/manifest.json. It never changes the maintained package: after inspecting the output, copy it over
@@ -25,12 +27,15 @@ import html
 import json
 import re
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
 from PIL import Image
 
 FASTLANE = Path(__file__).resolve().parent
+sys.path.insert(0, str(FASTLANE.parents[1] / "scripts/verification/store-captures"))
+from capture import LOCALES, verify_receipt
 SCREENS = ["01-compare", "02-hourly", "03-daily", "04-air"]
 # Play also shows the launcher page with the forecast and clock widgets and the one with the current and air widgets;
 # the App Store shows one Home Screen with the widgets.
@@ -47,6 +52,27 @@ TEXT = {
                                "予報と時計のウィジェット", "天気と空気質のウィジェット"],
               "表示される情報は地域やデータ提供状況によって異なります。"),
 }
+LOCALIZED_TEXT = TEXT | {
+    "es-ES": ("es", "TodayWeather", ["Compara ayer y hoy", "El tiempo hora a hora", "Previsión diaria",
+                                     "Calidad del aire", "Widgets de previsión y reloj", "Widgets del tiempo y del aire"],
+              "La información varía según la región y la disponibilidad de los datos."),
+    "de-DE": ("de", "TodayWeather", ["Gestern und heute im Vergleich", "Wetter im Stundentakt", "Vorhersage für jeden Tag",
+                                     "Luftqualität im Blick", "Wetter- und Uhr-Widgets", "Widgets für Wetter und Luft"],
+              "Die Informationen hängen von der Region und den verfügbaren Daten ab."),
+    "pt-BR": ("pt", "TodayWeather", ["Compare ontem e hoje", "O tempo hora a hora", "Previsão para cada dia",
+                                     "Qualidade do ar", "Widgets de previsão e relógio", "Widgets do tempo e do ar"],
+              "As informações variam conforme a região e a disponibilidade dos dados."),
+    "fr-FR": ("fr", "TodayWeather", ["Comparez hier et aujourd’hui", "La météo heure par heure", "Prévisions jour par jour",
+                                     "La qualité de l’air", "Widgets de prévisions et d’horloge", "Widgets météo et qualité de l’air"],
+              "Les informations varient selon la région et les données disponibles."),
+}
+IOS_WIDGET_HEADING = {
+    "en-US": "Home Screen weather widgets", "es-ES": "Widgets del tiempo en tu pantalla",
+    "ja-JP": "ホーム画面に天気ウィジェット", "de-DE": "Wetter-Widgets auf dem Home-Bildschirm",
+    "pt-BR": "Widgets do tempo na tela inicial", "fr-FR": "Widgets météo sur l’écran d’accueil",
+    "ko-KR": "홈 화면 날씨 위젯",
+}
+
 # App Store display type, capture and output size, and the frame's unit in pixels (the Play frame is laid out in 1 px
 # units on a 1080 px wide canvas; the iPhone canvas keeps that proportion, the wider iPad canvas uses a smaller one).
 IOS = {"iphone69": ("APP_IPHONE_67", (1320, 2868), 1320 / 1080), "ipad13": ("APP_IPAD_PRO_3GEN_129", (2064, 2752), 1.5)}
@@ -84,7 +110,7 @@ def opaque(shot, size):
 
 def play(args, stage, work, files, display):
     template = (FASTLANE / "screenshot-frame.html").read_text()
-    for locale, (lang, brand, headings, note) in TEXT.items():
+    for locale, (lang, brand, headings, note) in (LOCALIZED_TEXT if args.localized else TEXT).items():
         out_dir = stage / "metadata/android" / locale / "images/phoneScreenshots"
         out_dir.mkdir(parents=True)
         assert len(headings) == len(PLAY_SCREENS), locale
@@ -114,12 +140,23 @@ def play(args, stage, work, files, display):
 
 
 def ios(args, stage, work, files):
+    if args.localized:
+        for locale, (store_locale, *_) in LOCALES.items():
+            lang, brand, headings, note = LOCALIZED_TEXT[locale]
+            sources = (Path(args.iphone) / locale / "raw", Path(args.ipad) / locale / "raw")
+            ios_set(args, stage, work, files, store_locale, sources,
+                    (lang, brand, headings[:4] + [IOS_WIDGET_HEADING[locale]], note))
+    else:
+        ios_set(args, stage, work, files, "ko", (args.iphone, args.ipad), IOS_TEXT)
+
+
+def ios_set(args, stage, work, files, locale, sources, text):
     template = (FASTLANE / "screenshot-frame-ios.html").read_text()
-    lang, brand, headings, note = IOS_TEXT
+    lang, brand, headings, note = text
     assert len(headings) == len(IOS_SCREENS)
-    out_dir = stage / "screenshots/ios/ko"
+    out_dir = stage / "screenshots/ios" / locale
     out_dir.mkdir(parents=True)
-    for prefix, source in (("iphone69", args.iphone), ("ipad13", args.ipad)):
+    for prefix, source in zip(IOS, sources):
         display, size, unit = IOS[prefix]
         for screen, heading in zip(IOS_SCREENS, headings):
             raw = Path(source) / f"store-{screen}.png"
@@ -143,7 +180,7 @@ def ios(args, stage, work, files):
                             f"--window-size={size[0]},{size[1]}", f"--screenshot={shot}", page.as_uri()],
                            check=True, capture_output=True)
             opaque(shot, size).save(out, optimize=True)
-            files.append({"file": str(out.relative_to(stage)), "platform": "ios", "locale": "ko",
+            files.append({"file": str(out.relative_to(stage)), "platform": "ios", "locale": locale,
                           "display_type": display, "width": size[0], "height": size[1], "sha256": sha(out),
                           "raw_source_sha256": sha(raw)})
 
@@ -155,8 +192,22 @@ def main():
         parser.add_argument(name, required=name != "--version")
     parser.add_argument("--crop-top", type=int, required=True)
     parser.add_argument("--crop-bottom", type=int, required=True)
+    parser.add_argument("--localized", action="store_true", help="Require all seven offline native capture receipts")
     args = parser.parse_args()
+    args.receipts = []
+    if args.localized:
+        if not re.fullmatch(r"[a-f0-9]{40}", args.commit) or args.capture_commit != args.commit:
+            parser.error("--localized requires the same full integrated SHA for app and capture tooling")
+        seen = set()
+        for device, source in (("android", args.android), ("iphone69", args.iphone), ("ipad13", args.ipad)):
+            for locale in LOCALES:
+                raw = Path(source) / locale
+                if device != "android":
+                    raw /= "raw"
+                args.receipts.append(verify_receipt(device, locale, raw, args.commit, seen))
     display, density, release = android_display(Path(args.android) / "device.txt")
+    if args.localized and (display != (1080, 1920) or density != 420 or release != "16"):
+        parser.error("--localized requires the Play capture profile (Android 16, 1080×1920, 420 dpi)")
     if args.crop_top < 0 or args.crop_bottom < 0 or args.crop_top + args.crop_bottom >= display[1]:
         raise SystemExit(f"crop {args.crop_top}/{args.crop_bottom} does not fit a {display[0]}x{display[1]} display")
     out = Path(args.out).resolve()
@@ -206,6 +257,19 @@ def write_manifest(args, stage, files, display, density, release):
         "review_limit": "Live weather of the capture time; recapture if the visible UI changes.",
         "files": sorted(files, key=lambda f: f["file"]),
     }
+    if args.localized:
+        manifest.update({
+            "version": args.version or "Localized native capture candidate (#2613)",
+            "source_state": "One integrated checkout for native app, fixture and capture tooling.",
+            "selected_city": "Seoul weather example with localized place labels and comparison prose.",
+            "devices": {key: sorted({r["deviceEvidence"] for r in args.receipts if r["device"] == key})
+                        for key in ("android", "iphone69", "ipad13")},
+            "locale_fallbacks": {},
+            "review_limit": "Offline recorded Seoul weather with localized example prose. Review native UI and launcher "
+                            "widgets on the integrated candidate before using these images.",
+            "locale_captures": args.receipts,
+        })
+        manifest["composition"]["ios"] = manifest["composition"]["ios"].replace("the Korean heading", "a localized heading")
     (stage / "screenshots").mkdir(parents=True, exist_ok=True)
     (stage / "screenshots/manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
 
