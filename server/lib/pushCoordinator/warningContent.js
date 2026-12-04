@@ -3,16 +3,17 @@
 var zones = require('../kmaWarningZones');
 var hash = require('./registry').hash;
 var fromPush = require('../i18n/locale').fromPush;
+var korean = require('../../locales/ko.json');
 
 function source(event) {
     var weather = zones.weatherOf(event.warnVar);
     var level = zones.levelOf(event.warnStress);
-    var title = weather.weatherStr + ' ' + level.levelStr;
+    var title = weather.weather === 0 ? korean.LOC_WARN_ACTIVE : (weather.weatherStr + ' ' + level.levelStr).trim();
     var text = zones.zoneName(event.areaCode) || event.areaName || '';
     return {
         title: title,
         text: text,
-        sourceHash: hash(['ko', weather.weather, level.level, title, text])
+        sourceHash: hash(['ko', weather.weather || ['unmapped', event.warnVar], level.level, title, text])
     };
 }
 

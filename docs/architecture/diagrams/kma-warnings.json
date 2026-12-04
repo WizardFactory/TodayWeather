@@ -293,7 +293,7 @@
       "title": "Localized warning response (#2613)",
       "items": [
         "Seven catalogs format warning type, coded hazard, level and recognized time phrases.",
-        "Free-form KMA prose and place names remain in the source language on a missing translation."
+        "Unmapped active hazards keep source codes and use a neutral label. Free-form KMA prose keeps its original wording."
       ]
     }
   ]

@@ -194,7 +194,7 @@ runner.test('S3 IPC preserves registration locale and units across token rotatio
     var http = app.listen(0, '127.0.0.1');
     try {
         await new Promise((resolve, reject) => http.on('listening', resolve).on('error', reject));
-        var units = {temperatureUnit: 'F', precipitationUnit: 'in', airUnit: 'airnow'};
+        var units = {temperatureUnit: 'F', windSpeedUnit: 'mph', precipitationUnit: 'in', airUnit: 'airnow'};
         var payload = record({units: units, lang: 'ko', region: 'KR'});
         function send(method, url, body, lang) {
             var headers = lang ? {'Accept-Language': lang, Cookie: 'twcookie=ko'} : {};
@@ -206,6 +206,14 @@ runner.test('S3 IPC preserves registration locale and units across token rotatio
         assert.deepEqual([saved().lang, saved().region, saved().country, saved().units], ['es', 'MX', 'KR', units]);
         assert.equal((await send('PUT', '/push', {oldToken: 'token1', newToken: 'renewed'})).status, 200);
         assert.deepEqual([saved().lang, saved().region, saved().fcmToken], ['es', 'MX', 'renewed']);
+        payload.fcmToken = 'renewed';
+        delete payload.units;
+        assert.equal((await send('POST', '/push-list', [payload], 'es-MX')).status, 200);
+        assert.deepEqual(saved().units, units, 'S1-003 same-key POST preserves units');
+        var fresh = record({cityIndex: 2, id: 2, fcmToken: 'renewed'});
+        assert.equal((await send('POST', '/push-list', [fresh], 'es-MX')).status, 200);
+        var created = Array.from(r.records.values()).find(row => row.id === 2);
+        assert.deepEqual(created.units, require('../../lib/unitConverter').initUnits(), 'S1-003 create defaults');
         var restored = await registry(storage);
         var persisted = Array.from(restored.records.values())[0];
         assert.equal(require('../../lib/i18n/locale').fromPush(persisted).tag, 'es-MX');
@@ -459,6 +467,41 @@ runner.test(
         assert.equal(n, 1);
     }
 );
+runner.test('S1-001 legacy warning manifest cannot send after original issue time plus five minutes', async function () {
+    var storage = memory();
+    var now = Date.parse('2026-09-28T08:04:00Z'); // 17:04 KST observation
+    var r = await registry(storage);
+    await r.upsert([record()]);
+    await r.settled();
+    var recipient = Array.from(r.records.values())[0];
+    var warnings = feature('warningFeed');
+    var feed = new warnings.Feed({storage: storage, now: () => now});
+    await feed.publish([], {bootstrap: true});
+    await feed.publish([{areaCode: '37', warnVar: 2, warnStress: 1, command: 1, tmFc: 202609281700, tmSeq: 1}], {});
+    var source = (await feed.read())[0];
+    var event = Object.assign({}, source.event, {zones: ['37']});
+    var id = feature('registry').hash([event.tmFc, event.tmSeq, event.warnVar, event.warnStress, event.command, event.endTime]);
+    var path = 'campaigns/2026-09-28/' + id;
+    await storage.put(path + '/manifest.json', {schemaVersion: 1, id: id, path: path, kind: 'warning',
+        event: event, createdAt: now, deadline: Date.parse('2026-09-28T08:09:00Z'), parts: 1});
+    await storage.put(path + '/parts/0.json', [{ref: recipient.ref, status: 'pending'}]);
+    now = Date.parse('2026-09-28T08:06:00Z'); // 17:06 KST restart
+    var sent = [];
+    var dispatcher = new (feature('dispatcher').Dispatcher)({
+        now: () => now, send: async payload => { sent.push(payload.notification); }
+    });
+    try {
+        var engine = new (feature('engine').Engine)({registry: r, storage: storage, feed: feed,
+            dispatcher: dispatcher, warnings: true, now: () => now,
+            runtime: {warning: feature('warningContent').create()}});
+        await engine.init();
+        await engine.tick();
+        await dispatcher.idle();
+        assert.deepEqual(sent, [], '17:06 restart never sends the 17:00 event');
+        assert.equal(engine.campaigns.has(id), false, 'expired legacy checkpoint was not restored');
+    } finally { dispatcher.close(); }
+});
+
 runner.test('warning readiness admits source and matching saved bundles, expires and cancels pending', async function () {
     var content = feature('warningContent');
     var storage = memory();

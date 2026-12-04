@@ -306,6 +306,27 @@ t.test('push POST stores the header locale and explicit units, while PUT keeps b
     assert.equal(locale.fromPush({lang: 'fr-CA,en;q=0.9'}).tag, 'en');
 });
 
+t.test('S1-003 batch re-registration without units preserves same-key SQLite settings', async function () {
+    var preferred = Object.assign(units(), {temperatureUnit: 'F', windSpeedUnit: 'mph', precipitationUnit: 'in'});
+    var a = Object.assign(alarm('units-omit', 19, 4560), {units: preferred});
+    var b = Object.assign(alert('units-omit', 19, 0, 3600), {units: preferred});
+    var batch = '/v000902/push-list';
+    assert.equal((await send('POST', batch, [a, b])).status, 200);
+    delete a.units;
+    delete b.units;
+    assert.equal((await send('POST', batch, [a, b])).status, 200);
+    for (var table of ['alarms', 'alerts']) {
+        var saved = rows(table).find(row => row.fcmToken === 'units-omit');
+        assert.deepEqual(saved.units, require('../../lib/unitConverter').initUnits({...preferred}));
+    }
+    a.fcmToken = b.fcmToken = 'units-default';
+    assert.equal((await send('POST', batch, [a, b])).status, 200);
+    for (var table of ['alarms', 'alerts']) {
+        var created = rows(table).find(row => row.fcmToken === 'units-default');
+        assert.deepEqual(created.units, require('../../lib/unitConverter').initUnits());
+    }
+});
+
 t.test('Mongo store: token change and FCM disabling use multi; cityIndex 0 narrows removal', function () {
     var run = child.spawnSync(process.execPath, [__filename, 'mongo'], {encoding: 'utf8', timeout: 20000,
         env: Object.assign({}, process.env, {PUSH_STORE: ''})});
@@ -316,8 +337,17 @@ t.test('Mongo store: token change and FCM disabling use multi; cityIndex 0 narro
     updates.forEach(function (c) { assert.strictEqual(c.options && c.options.multi, true, JSON.stringify(c)); });
     var removes = calls.filter(function (c) { return c.op === 'remove'; });
     var registrations = calls.filter(function (c) { return c.op === 'upsert'; });
-    assert.deepStrictEqual(registrations.map(function (c) { return [c.model, c.doc.lang, c.doc.region]; }),
+    assert.deepStrictEqual(registrations.slice(0, 2).map(function (c) { return [c.model, c.doc.lang, c.doc.region]; }),
         [['push', 'es', 'MX'], ['alertpush', 'fr', null]]);
+    var applied = calls.find(function (c) { return c.op === 'unit-fixtures'; });
+    var defaults = require('../../lib/unitConverter').initUnits();
+    var preferred = Object.assign({}, defaults, {temperatureUnit: 'F', windSpeedUnit: 'mph', precipitationUnit: 'in'});
+    for (var model of ['push', 'alertpush']) {
+        assert.deepEqual(applied.records[model], {
+            'preferred': {lang: 'de', units: preferred},
+            'default': {lang: 'de', units: defaults}
+        }, 'S1-003 Mongo ' + model + ' same-key and new POST');
+    }
     updates.slice(0, 3).forEach(function (c) {
         assert.strictEqual(c.set.lang, undefined);
         assert.strictEqual(c.set.region, undefined);
@@ -330,49 +360,101 @@ t.test('Mongo store: token change and FCM disabling use multi; cityIndex 0 narro
 function mongoChild() {
     global.log = h.logger();
     var calls = [];
+    var saved = {push: new Map(), alertpush: new Map()};
     function fakeModel(name) {
-        return {
-            update: function (query, update, options, callback) {
-                if (typeof options === 'function') {
-                    callback = options;
-                    options = undefined;
-                }
-                if ((options && options.upsert) || (update.$set && update.$set.lang)) {
-                    var SchemaModel = realModels[name];
-                    var mongooseQuery = SchemaModel.update(query, update, options);
-                    var doc = mongooseQuery._castUpdate(mongooseQuery._update).$set;
-                    calls.push({model: name, op: 'upsert', doc: doc});
-                } else {
-                    calls.push({model: name, op: 'update', query: query, options: options || null, set: update.$set});
-                }
-                callback(null, {n: 1});
-            },
-            find: function () { return {lean: function () { return this; },
-                exec: function (cb) { cb(null, [{}]); }}; },
-            remove: function (query, callback) {
-                calls.push({model: name, op: 'remove', query: query});
-                callback(null, {n: 1});
+        var documents = saved[name];
+        function key(info) { return JSON.stringify([info.fcmToken, info.type, info.cityIndex, info.id]); }
+        function FakeModel(info) {
+            this.save = function (callback) {
+                var document = new realModels[name](info).toObject();
+                documents.set(key(info), document);
+                calls.push({model: name, op: 'upsert', doc: document});
+                callback(null, document);
+            };
+        }
+        FakeModel.update = function (query, update, options, callback) {
+            if (typeof options === 'function') {
+                callback = options;
+                options = undefined;
             }
+            if ((options && options.upsert) || (update.$set && update.$set.lang)) {
+                var mongooseQuery = realModels[name].update(query, update, options);
+                var cast = mongooseQuery._castUpdate(mongooseQuery._update);
+                var previous = documents.get(key(query));
+                var document = Object.assign({}, previous || cast.$setOnInsert, cast.$set);
+                documents.set(key(query), document);
+                calls.push({model: name, op: 'upsert', doc: document});
+            } else {
+                calls.push({model: name, op: 'update', query: query, options: options || null, set: update.$set});
+            }
+            callback(null, {n: 1});
         };
+        FakeModel.find = function (query) {
+            return {lean: function () { return this; }, exec: function (cb) {
+                var record = documents.get(key(query));
+                cb(null, record ? [record] : []);
+            }};
+        };
+        FakeModel.remove = function (query, callback) {
+            calls.push({model: name, op: 'remove', query: query});
+            callback(null, {n: 1});
+        };
+        return FakeModel;
     }
     var realModels = { push: require('../../models/modelPush'), alertpush: require('../../models/alert.push.model') };
     h.stubModules(h.controllerStubs({
         'models/modelPush.js': fakeModel('push'), 'models/alert.push.model.js': fakeModel('alertpush')}));
     var ControllerPush = require('../../controllers/controllerPush');
     var AlertPush = require('../../controllers/alert.push.controller');
-    var alarm = new ControllerPush();
+    var alarmController = new ControllerPush();
     var alerts = new AlertPush();
     var store = require('../../lib/pushStore').get();
+    var router = require('../../routes/v000902/route.push.update.list');
+    var postBatch = router.stack.find(function (layer) { return layer.route && layer.route.methods.post; }).route.stack[0].handle;
+    function post(rows, lang, callback) {
+        postBatch({body: rows, headers: {'accept-language': lang}}, {
+            send: function () { callback(); },
+            status: function (code) { return {send: function (message) { callback(new Error(code + ': ' + message)); }}; }
+        });
+    }
+    function pair(token, preferred) {
+        var alarmSettings = alarm(token, 21, 4560);
+        var alertSettings = alert(token, 21, 0, 3600);
+        if (preferred) {
+            alarmSettings.units = alertSettings.units = Object.assign(units(),
+                {temperatureUnit: 'F', windSpeedUnit: 'mph', precipitationUnit: 'in'});
+        } else {
+            delete alarmSettings.units;
+            delete alertSettings.units;
+        }
+        return [alarmSettings, alertSettings];
+    }
     var steps = [
         function (cb) { store.upsertAlarm({type: 'ios', fcmToken: 'fake', lang: 'es', region: 'MX'}, cb); },
         function (cb) { store.upsertAlert({type: 'ios', fcmToken: 'fake', lang: 'fr', region: null}, cb); },
-        function (cb) { alarm.updateFcmToken('new', 'old', cb); },
+        function (cb) { alarmController.updateFcmToken('new', 'old', cb); },
         function (cb) { alerts.updateFcmToken('new', 'old', cb); },
-        function (cb) { alarm.updateRegistrationId('newReg', 'oldReg', cb); },
-        function (cb) { alarm.disableByFcm('dead', cb); },
+        function (cb) { alarmController.updateRegistrationId('newReg', 'oldReg', cb); },
+        function (cb) { alarmController.disableByFcm('dead', cb); },
         function (cb) { alerts._disableByFcm('dead', cb); },
-        function (cb) { alarm.removePushInfo({fcmToken: 't0', cityIndex: 0}, cb); },
-        function (cb) { alerts.removeAlertPush({fcmToken: 't0', cityIndex: 0, id: 0}, cb); }
+        function (cb) { alarmController.removePushInfo({fcmToken: 't0', cityIndex: 0}, cb); },
+        function (cb) { alerts.removeAlertPush({fcmToken: 't0', cityIndex: 0, id: 0}, cb); },
+        function (cb) { post(pair('preferred', true), 'fr-CA', cb); },
+        function (cb) { post(pair('preferred', false), 'de', cb); },
+        function (cb) { post(pair('default', false), 'de', cb); },
+        function (cb) {
+            var records = {};
+            Object.keys(saved).forEach(function (name) {
+                records[name] = {};
+                saved[name].forEach(function (doc) {
+                    if (doc.fcmToken === 'preferred' || doc.fcmToken === 'default') {
+                        records[name][doc.fcmToken] = {lang: doc.lang, units: doc.units};
+                    }
+                });
+            });
+            calls.push({op: 'unit-fixtures', records: records});
+            cb();
+        }
     ];
     (function next(i) {
         if (i === steps.length) {

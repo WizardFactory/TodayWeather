@@ -4,6 +4,14 @@ var hash = require('./registry').hash,
 var zones = require('../kmaWarningZones');
 var mapLimit = require('./storage').mapLimit;
 var safeReason = require('./errors').safeReason;
+function warningDeadline(deadline, event) {
+    var publishedAt = require('./warningFeed').publishedAt;
+    var source = publishedAt(event.tmFc);
+    var end = publishedAt(event.endTime || event.allEndTime);
+    if (Number.isFinite(source)) deadline = Math.min(deadline, source + 300000);
+    if (Number.isFinite(end)) deadline = Math.min(deadline, end);
+    return deadline;
+}
 function yieldTurn() {
     return new Promise(function (resolve) {
         setImmediate(resolve);
@@ -82,10 +90,12 @@ class Engine {
         await mapLimit(keys, 8, async function (key) {
             var c = await self.storage.get(key);
             if (!c || c.schemaVersion !== 1) throw new Error('Invalid push campaign');
+            var savedDeadline = c.deadline;
+            if (c.kind === 'warning') c.deadline = warningDeadline(savedDeadline, c.event);
             if (c.deadline <= self.now()) return;
             c.jobs = [];
             c.inflight = new Set();
-            c.dirty = false;
+            c.dirty = c.deadline !== savedDeadline;
             for (var i = 0; i < c.parts; i++) {
                 var part = await self.storage.get(c.path + '/parts/' + i + '.json');
                 if (!part) throw new Error('Incomplete push campaign');
@@ -99,7 +109,7 @@ class Engine {
         // Read releases before re-admitting recovered warning jobs.
         if (this.warnings && this.feed) await this.pollWarnings();
     }
-    async create(id, kind, refs, event, observed, sourceAt) {
+    async create(id, kind, refs, event, observed) {
         if (this.campaigns.has(id)) {
             var existing = this.campaigns.get(id);
             if (kind === 'warning') {
@@ -125,11 +135,7 @@ class Engine {
             inflight: new Set(),
             dirty: true
         };
-        if (kind === 'warning') {
-            var end = require('./warningFeed').publishedAt(event.endTime || event.allEndTime);
-            if (Number.isFinite(end)) c.deadline = Math.min(c.deadline, end);
-            if (Number.isFinite(sourceAt)) c.deadline = Math.min(c.deadline, sourceAt + 300000);
-        }
+        if (kind === 'warning') c.deadline = warningDeadline(c.deadline, event);
         var endpoints = new Set(),
             self = this;
         for (var i = 0; i < refs.length; i++) {
@@ -455,7 +461,6 @@ class Engine {
                             id: key,
                             event: Object.assign({}, e, { zones: [] }),
                             at: item.observedAt,
-                            sourceAt: item.sourceAt,
                             ids: []
                         });
                     groups.get(key).event.zones.push(e.areaCode);
@@ -464,7 +469,7 @@ class Engine {
             }
             for (var group of groups.values()) {
                 var refs = this.registry.warningRefs(group.event.zones, new Date(this.now()));
-                await this.create(group.id, 'warning', refs, group.event, group.at, group.sourceAt);
+                await this.create(group.id, 'warning', refs, group.event, group.at);
                 group.ids.forEach((id) => this.seen.add(id));
             }
         } finally {

@@ -7,17 +7,23 @@ function info(language, region) {
     return {tag: region ? language + '-' + region : language, language: language, region: region, catalog: language};
 }
 
+// language, optional script/region, variants, extensions, then private use.
+var tagPattern = /^([a-z]{2})(?:-[a-z]{4})?(?:-([a-z]{2}|[0-9]{3}))?((?:-(?:[a-z0-9]{5,8}|[0-9][a-z0-9]{3}))*)((?:-[0-9a-wy-z](?:-[a-z0-9]{2,8})+)*)(?:-x(?:-[a-z0-9]{1,8})+)?$/i;
+
+function uniqueParts(parts) {
+    return new Set(parts).size === parts.length;
+}
+
 function parseTag(value) {
     if (typeof value !== 'string') return null;
-    var parts = value.trim().split('-');
-    if (!/^[A-Za-z]{2}$/.test(parts[0]) || !parts.slice(1).every(function (part) {
-        return /^[A-Za-z0-9]{1,8}$/.test(part);
-    })) return null;
-    var language = parts[0].toLowerCase();
+    var match = tagPattern.exec(value.trim());
+    if (!match) return null;
+    var language = match[1].toLowerCase();
     if (catalogs.indexOf(language) === -1) return null;
-    var index = /^[A-Za-z]{4}$/.test(parts[1] || '') ? 2 : 1;
-    var region = regionPattern.test(parts[index] || '') ? parts[index].toUpperCase() : null;
-    return info(language, region);
+    var variants = match[3].toLowerCase().split('-');
+    var singletons = match[4].toLowerCase().split('-').filter(function (part) { return part.length === 1; });
+    if (!uniqueParts(variants) || !uniqueParts(singletons)) return null;
+    return info(language, match[2] ? match[2].toUpperCase() : null);
 }
 
 function resolve(header) {

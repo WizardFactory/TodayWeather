@@ -350,6 +350,7 @@
   "LOC_WARN_LEVEL_2": "Alerte",
   "LOC_WARN_LEVEL_3": "Préalerte",
   "LOC_WARN_LEVEL_4": "Alerte grave",
+  "LOC_WARN_ACTIVE": "Alerte météo",
   "LOC_WARN_NONE": "Aucun",
   "LOC_WARN_NAME": "{level} : {hazard}",
   "LOC_WARN_TIME": "{day}/{month}, {part}",

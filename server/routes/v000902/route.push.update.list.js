@@ -41,7 +41,7 @@ function updatePushInfoList(selected, pushList, callback) {
                     pushInfo.package = 'todayWeather';
                 }
 
-                pushInfo.units = UnitConverter.initUnits(pushInfo.units);
+                if (pushInfo.units !== undefined) pushInfo.units = UnitConverter.initUnits(pushInfo.units);
 
                 log.info('pushInfo : '+ JSON.stringify(pushInfo));
             }

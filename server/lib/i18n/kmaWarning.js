@@ -8,13 +8,14 @@ function words(situation, trans) {
     var weather = situation.weather;
     var level = situation.level;
     return {
-        weatherStr: weather === 0 ? trans.__('LOC_WARN_NONE') :
+        weatherStr: weather === 0 && level === 0 && situation.weatherStr === '없음' ? trans.__('LOC_WARN_NONE') :
             weather >= 1 && weather <= 13 ? trans.__('LOC_WARN_HAZARD_' + weather) : situation.weatherStr,
         levelStr: level >= 1 && level <= 4 ? trans.__('LOC_WARN_LEVEL_' + level) : situation.levelStr
     };
 }
 
 function title(situation, trans) {
+    if (situation.weather === 0 && situation.warnVar > 0) return trans.__('LOC_WARN_ACTIVE');
     if (!shouldLocalize(trans)) return situation.weatherStr + situation.levelStr;
     var labels = words(situation, trans);
     if (!labels.levelStr) return labels.weatherStr;

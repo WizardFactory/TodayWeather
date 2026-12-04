@@ -279,7 +279,7 @@
       "title": "Registration locale (#2613)",
       "items": [
         "POST derives lang and nullable region from Accept-Language. Token-only PUT preserves both fields.",
-        "Stored units and location remain independent. Old tags still resolve for alarms and conditional alerts."
+        "Same-key POST without units preserves them. A new record with omitted units gets defaults."
       ]
     }
   ]

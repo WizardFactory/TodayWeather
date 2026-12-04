@@ -8,6 +8,7 @@
 'use strict';
 
 var sqliteFileStore = require('../sqliteFileStore');
+var UnitConverter = require('../unitConverter');
 
 var SCHEMA_VERSION = 1;
 var TABLE_SQL = ' (' +
@@ -130,6 +131,7 @@ function upsert(db, table, info) {
         write(db, table, existing.id, Object.assign(revive(existing), incoming));
         return {n: 1, nModified: 1, ok: 1};
     }
+    if (incoming.units === undefined) incoming.units = UnitConverter.initUnits();
     write(db, table, null, Object.assign({}, TABLES[table].defaults, incoming));
     return {n: 1, nModified: 0, upserted: 1, ok: 1};
 }

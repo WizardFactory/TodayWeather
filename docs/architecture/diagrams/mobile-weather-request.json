@@ -150,7 +150,7 @@
       "title": "Server1 localization (#2613)",
       "items": [
         "In-process gateway keeps the legacy geocoder language and forwards the canonical language tag to weather.",
-        "Direct route: valid twcookie, then weighted Accept-Language; seven catalogs with English fallback.",
+        "Direct route: valid twcookie, then weighted valid language tags. Seven catalogs with English fallback.",
         "Hourly and daily use summaryWeather or summary, plus summaryAir when present. Locale region affects prose decimals."
       ]
     }

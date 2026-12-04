@@ -4,7 +4,8 @@
 
 The server resolves weighted `Accept-Language` values to one of `en`, `es`, `ja`,
 `de`, `pt`, `fr` and `ko`. An unsupported header, including Chinese, falls
-back to English when it contains no supported preference. A valid `twcookie`
+back to English when it contains no supported preference. Malformed tags with
+incomplete extension or private-use subtags are skipped during negotiation. A valid `twcookie`
 catalog takes precedence on direct versioned routes. Request and response
 translation use the same catalog; `localeInfo` also carries the canonical tag
 and optional region. The region affects decimal separators in display text.
@@ -24,7 +25,8 @@ The hourly and daily headers share the current response. Line one displays
 `summaryWeather` or the legacy `summary` when the split field is empty. Line two
 displays `summaryAir` when usable air data is available. The weather ranking
 and air selection retain their existing priority rules. Foreign-language KMA
-special responses can localize coded warning labels and recognized time phrases.
+special responses can localize coded warning labels and recognized time phrases. An active warning with an unmapped provider code
+uses a neutral local label in the summary and retains the original code.
 Free-form source titles, comments, unknown time phrases and place names remain
 as supplied by KMA until persisted #2612 translations are available.
 

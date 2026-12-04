@@ -353,6 +353,7 @@
   "LOC_WARN_LEVEL_2": "경보",
   "LOC_WARN_LEVEL_3": "예비특보",
   "LOC_WARN_LEVEL_4": "중대경보",
+  "LOC_WARN_ACTIVE": "기상특보",
   "LOC_WARN_NONE": "없음",
   "LOC_WARN_NAME": "{hazard}{level}",
   "LOC_WARN_TIME": "{month}월{day}일{part}",

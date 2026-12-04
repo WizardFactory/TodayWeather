@@ -64,7 +64,9 @@ Sources: [alarm controller](../../server/controllers/controllerPush.js), especia
 Both POST routes derive primary `lang` and nullable `region` from the
 `Accept-Language` header and override same-named body fields. This includes the
 S3 IPC path. A primary-only POST clears the old region. The token-only PUT
-preserves settings. MongoDB and SQLite accept the additive field without a
+preserves settings. Same-key registration without `units` keeps the
+saved settings in all three stores. Defaults are assigned when an omitted
+units object belongs to a new record. MongoDB and SQLite accept the additive field without a
 registration migration or SQLite schema version change. S3 retains the current
 device object version. In historical records an absent `lang` still means
 Korean; unsupported or malformed stored values resolve to English. Stored

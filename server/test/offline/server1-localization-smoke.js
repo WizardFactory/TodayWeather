@@ -157,6 +157,12 @@ async function main() {
         {tag: 'fr-CA', language: 'fr', region: 'CA', catalog: 'fr'});
     assert.deepStrictEqual(locale.resolve('es-419,es;q=0.9'), {tag: 'es-419', language: 'es', region: '419', catalog: 'es'});
     assert.strictEqual(locale.resolve('ko_KR, de-CH;q=1').tag, 'de-CH');
+    assert.strictEqual(locale.resolve('fr-u,de;q=0.9').tag, 'de', 'S1-004 skip incomplete extension');
+    assert.strictEqual(locale.fromPush({lang: 'ko-x'}).tag, 'en', 'S1-004 incomplete private use');
+    assert.strictEqual(locale.resolve('fr-Latn-CA-u-nu-latn-x-test').tag, 'fr-CA');
+    assert.strictEqual(locale.fromPush({lang: 'ko-KR-x-a-b'}).tag, 'ko-KR');
+    assert.strictEqual(locale.resolve('fr-CA-CA,de;q=0.9').tag, 'de', 'reject a duplicate region');
+    assert.strictEqual(locale.resolve('fr-u-ca-gregory-u-nu-latn,de;q=0.9').tag, 'de', 'reject duplicate extensions');
     assert.strictEqual(locale.resolve('ko;q=2, en;q=0, *').tag, 'en');
     for (const [version, responses] of await Promise.all(['1.0', '2.0'].map(async version =>
         [version, await Promise.all(cases.map(([header]) => weather(header, version)))]))) {

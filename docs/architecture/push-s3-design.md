@@ -165,7 +165,11 @@ title/body bundle for the source hash and catalog. The admission path consumes
 an in-memory readiness lookup. It parks a missing bundle before dispatch,
 rechecks releases and the selected zone on the send guard, and keeps the
 deadline bounded by observation, source publication and the known effective
-end. The pending job uses the original campaign and deduplication domain.
+end. Recovery clamps old manifests against the original `tmFc` publication
+time plus five minutes before loading pending jobs. An unmapped active hazard
+keeps its provider code for the source identity and uses a neutral Korean
+warning title. The pending job uses the original campaign and deduplication
+domain.
 
 At the #2613 base, the coordinator sent an English catalog-style title
 immediately to everyone whose stored language was different from literal

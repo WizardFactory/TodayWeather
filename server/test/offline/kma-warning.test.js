@@ -354,6 +354,30 @@ test('specialInfo from active zones (AC6, AC7)', () => {
     assert.deepEqual(jeju, [{weather: 3, weatherStr: '호우', level: 2, levelStr: '경보', locationName: '제주도산지'}], '서귀포 sub-zones do not reach 제주시; the mountain zone does');
 });
 
+test('S1-002 an unmapped active hazard keeps its source code and gets a neutral label', () => {
+    const event = {areaCode: 'L1091430', areaName: '서귀포시동부', warnVar: 999, warnStress: 1, active: true};
+    const [active] = plain(zones.specialInfoFor([event], [event.areaCode]));
+    const title = require('../../lib/i18n/kmaWarning').title;
+    const none = {weather: 0, weatherStr: '없음', level: 0, levelStr: ''};
+    const locale = require('../../lib/i18n/locale');
+    const t = require('../../lib/i18n/translation');
+    const labels = [['en', 'Weather alert'], ['es', 'Aviso meteorológico'], ['de', 'Wetterwarnung'],
+        ['ja', '気象警報・注意報'], ['ko', '기상특보'], ['pt', 'Aviso meteorológico'], ['fr', 'Alerte météo']];
+    for (const [lang, text] of labels) {
+        const trans = t.translator(locale.resolve(lang));
+        assert.equal(title(active, trans), text, lang);
+    }
+    assert.equal(active.warnVar, 999);
+    assert.equal(active.weatherStr, '');
+    assert.equal(title(none, t.translator(locale.resolve('en'))), 'None');
+    const warning = require('../../lib/pushCoordinator/warningContent');
+    const unknownStress = {...event, warnStress: 999};
+    assert.equal(warning.create()(unknownStress, {lang: 'ko'}).title, '기상특보');
+    assert.equal(warning.create()(unknownStress, {lang: 'en'}), null, 'foreign delivery still needs a ready bundle');
+    assert.equal(unknownStress.warnVar, 999);
+    assert.notEqual(warning.source(unknownStress).sourceHash, warning.source({...unknownStress, warnVar: 998}).sourceHash);
+});
+
 // ---------------------------------------------------------------------------------------------
 test('collector: stores types 1-4, applies zone state, skips repeats (AC1, AC2, AC4)', async () => {
     const situations = memoryModel(situationStatics()); const zoneStore = memoryModel();
