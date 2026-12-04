@@ -10,6 +10,38 @@ The WebApp and native clients display the dated summary in the forecast hero for
 
 See the [client flow diagram](diagrams/issue-3050-client.html), [delivery plan](../../plans/issue-3050.md), [calendar operations](../operations/solar-terms.md) and [illustrated forecast guide](../user/solar-terms/manual.pdf).
 
+## Regional forecast consumers (#2613)
+
+Web (PWA and desktop), native Android and native iOS use the viewed coordinate
+and its country for forecast content. Device region controls shell navigation.
+See the [shell rules](service-overview.md#regional-experience-in-maintained-clients)
+and the [specification](../../specs/issue-2613-regional-ux.md). The routes below
+are repository contracts for server1. UI checks use fixtures and the diagram
+describes client behavior rather than production rollout.
+
+| Coordinate weather input | Client behavior |
+| --- | --- |
+| Base weather with optional `hourlyDetails[]` | Join details to the hourly forecast by instant. Available values enable metric controls. Viewed-country priorities and thresholds choose up to two contextual indicators. Daily rows show temperature ranges and available precipitation amounts and chances. A missing metric removes its control and resets a selection whose data disappeared. |
+| `/warnings` and KMA weather-embedded warnings | Live, active warnings surface above the forecast. Selecting a warning opens issuer text, validity and the official source where available. Freshness and end-time checks update the banner, daily marker and open detail. A delayed result for the previous city cannot replace the current one. KMA coverage comes from the KMA weather payload. |
+| `/air-forecast` after `airForecastAvailable` | Keep hourly coordinate forecast values and source distinct from legacy station observations. A non-Korean shell can open the same-place air detail from Hourly; a Korean shell also keeps its Air tab. Missing observations can coexist with a sourced model forecast. Coordinate forecasts have a one-hour freshness limit. |
+| `/pollen-forecast` after `pollenForecastAvailable`, plus embedded KMA grades | Apply the provider's date and unit contract. CAMS Europe uses local date and daily maximum in grains/m³ with attribution. Google uses UTC date and a 0–5 index. KMA grades are 0–3. Omit unsupported, missing and expired coordinate forecasts. The pollen freshness limit is 24 hours. |
+
+A city with no active banner can show its official warning agency link in the
+forecast footer. The international side menu can also route to the viewed
+country's official portal. The external Wind Map centers on the current
+coordinate to two decimal places. With no selected city it opens its root.
+The KR-side domestic menu rows remain controlled by device region. See the
+[warning portal table](../../specs/issue-2613-regional-ux.md#42-verified-official-warning-portal-table-external-link-fallback--banner-citation).
+
+Source entry points include the [Web fetch gates](../../web/src/use-regional-weather.ts),
+[Web presentation](../../web/src/RegionalForecast.tsx),
+[Android forecast loads](../../android/app/src/main/java/net/wizardfactory/todayweather/ui/forecast/RegionalForecastLoads.kt),
+[iOS weather repository](../../ios/Core/Sources/TWData/WeatherRepository.swift)
+and [server coordinate routes](../../server/routes/gateway.js).
+The [regional diagram](diagrams/regional-ux-2613.html) shows the locale and
+viewed-coordinate inputs and the client-side freshness boundary.
+
+
 ## Historical Cordova entry and refresh lifecycle
 
 The main application uses Ionic/Angular controllers and services. `controller.start.js` handles initial location/weather loading; `controller.tabctrl.js` handles existing city refreshes, resume and presentation. Both call `WeatherUtil.getWeatherByGeoInfo()`.

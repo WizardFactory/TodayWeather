@@ -1,0 +1,36 @@
+{
+  "revision": "acb8d4f89d4934c155aa3075d61dc0f3e570ee44",
+  "execution": "GitHub Actions 47415292630, feature c37847301e45736d74415866f0a4adde7c1828c0, Xcode 26.6, iOS 26.5",
+  "screenshots": [
+    {
+      "path": "screenshots/kr-device-tokyo-four-tabs.png",
+      "sha256": "0ee7428c6f99fcd612afe1f9cd62fd3713109bddb5661916ea7630f9564786fb",
+      "context": "SC-1 | ko-KR | Tokyo | iPhone 17 simulated window, 375 x 667 pt."
+    },
+    {
+      "path": "screenshots/non-kr-city-menu-en-US.png",
+      "sha256": "33335b8eebe80333d942fbaaaadcbcc0decd4ae292c24b70e20cc4cb2390eec7",
+      "context": "SC-2 and SC-4 | en-US | Madrid | 375 x 667 pt."
+    },
+    {
+      "path": "screenshots/non-kr-city-menu-ja.png",
+      "sha256": "57dc7c0c7e1037ee1dbf8899f43191ae04d70650bc026cf80771dc8039d55e78",
+      "context": "SC-2 and SC-4 | language-only ja, no region supplied | Madrid | 375 x 667 pt."
+    },
+    {
+      "path": "screenshots/madrid-warning-details.png",
+      "sha256": "272278a164db67cd19b00ab2c9f2b293b4616f09886b2a05238dd4213e9a55d3",
+      "context": "SC-3 | en-US | Madrid | 393 x 852 pt; AEMET fixture, not a current advisory."
+    },
+    {
+      "path": "screenshots/tokyo-hourly-wind-large-type.png",
+      "sha256": "eb81d2b14babc148878f5107fd89433adefc6680f4c6ee8e5f3da8431f34f991",
+      "context": "SC-5 and SC-8 | en-US | Tokyo | 393 x 852 pt, xxxLarge."
+    },
+    {
+      "path": "screenshots/three-tabs-book-fold.png",
+      "sha256": "8c4f5ab2856689bae08d624c53e55fb2404f3e010ff18684ae368c918cb98389",
+      "context": "SC-8 | en-US | Tokyo | 951 x 669 pt, Accessibility 1; simulated 31 pt fold."
+    }
+  ]
+}

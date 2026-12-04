@@ -1,0 +1,26 @@
+{
+  "revision": "ee364fd4619e27895762c57601664a3d647098f1",
+  "execution": "GitHub Actions 47411372133 attempt 2, Android Debug with Debug instrumentation, API 36",
+  "screenshots": [
+    {
+      "path": "screenshots/full-tab-forecast-display.png",
+      "sha256": "6a5e1a24d04d2a6162e8ae0d5699977dca063dd27231d3ae32b80cb7dae3f9eb",
+      "context": "SC-1 | ko-KR | Seoul | Pixel 8, 411 x 914 dp, font scale 1.0."
+    },
+    {
+      "path": "screenshots/full-tab-air-display.png",
+      "sha256": "eea5baad7482467f001b42e728a3c356c850a337a4083962a944c0712d586c99",
+      "context": "SC-1 | ko-KR | Seoul | Pixel 8, 411 x 914 dp, font scale 1.0."
+    },
+    {
+      "path": "screenshots/full-menu-display.png",
+      "sha256": "e286b9c00c86856cf8918c659d0e6c629479f30a209f862a2091bbecd0b86365",
+      "context": "SC-1 and SC-4 | ko-KR | Seoul | Pixel 8, 411 x 914 dp, font scale 1.0."
+    },
+    {
+      "path": "screenshots/natural-main.png",
+      "sha256": "6b0d76e86e7008ee7f2d2d56779a7017b84bf17fd3355763b39a698ba844b3f8",
+      "context": "SC-2 and SC-8 | English UI; full locale tag unrecorded | Pixel Fold, no saved place."
+    }
+  ]
+}

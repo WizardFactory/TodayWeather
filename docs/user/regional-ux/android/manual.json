@@ -1,0 +1,34 @@
+{
+  "title": "TodayWeather regional forecasts on Android",
+  "scenario": "Interim device guide. Open a saved place in TodayWeather. The emulator captures show an offline Seoul fixture or the app's start screen.",
+  "steps": [
+    {
+      "title": "Use the Korean shell",
+      "instruction": "Select Seoul in Locations, then use the floating bar to change views.",
+      "screenshot": "screenshots/full-tab-forecast-display.png",
+      "caption": "SC-1 | ko-KR | Seoul | Pixel 8, 411 x 914 dp, font scale 1.0.",
+      "expected": "Locations, Hourly, Daily and Air are available in the Korean shell."
+    },
+    {
+      "title": "Open air quality",
+      "instruction": "Select Air from the tab bar and choose a pollutant or station if offered.",
+      "screenshot": "screenshots/full-tab-air-display.png",
+      "caption": "SC-1 | ko-KR | Seoul | Pixel 8, 411 x 914 dp, font scale 1.0.",
+      "expected": "The app shows available air data for the viewed place."
+    },
+    {
+      "title": "Open the menu",
+      "instruction": "Open the menu to find Korean nationwide weather and air entries. Use Wind map to open the external map.",
+      "screenshot": "screenshots/full-menu-display.png",
+      "caption": "SC-1 and SC-4 | ko-KR | Seoul | Pixel 8, 411 x 914 dp, font scale 1.0.",
+      "expected": "The wind map follows the location shown in the forecast."
+    },
+    {
+      "title": "Use a three-tab shell",
+      "instruction": "Outside Korea, open Hourly or Daily from the floating tab bar. Add a location when starting with an empty list.",
+      "screenshot": "screenshots/natural-main.png",
+      "caption": "SC-2 and SC-8 | English UI; full locale tag unrecorded | Pixel Fold, no saved place.",
+      "expected": "The international shell has three tabs. A saved Air startup resolves to Hourly."
+    }
+  ]
+}

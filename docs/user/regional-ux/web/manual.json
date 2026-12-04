@@ -1,0 +1,139 @@
+{
+  "title": "TodayWeather regional forecasts on Web",
+  "scenario": "Open a saved place in the browser or PWA. These captures use offline sample conditions. Mobile captures show the responsive layout in Chromium.",
+  "steps": [
+    {
+      "title": "ko-KR forecast tabs",
+      "instruction": "Open Seoul and select Hourly. On a narrow screen, open the menu to switch saved places.",
+      "screenshot": "screenshots/ko-KR-desktop.png",
+      "caption": "SC-1 | ko-KR | Seoul | desktop, 1280 x 900.",
+      "expected": "Hourly, Daily and Overview are available. The Korean shell also includes Air."
+    },
+    {
+      "title": "ko-KR forecast tabs",
+      "instruction": "Open Seoul and select Hourly. On a narrow screen, open the menu to switch saved places.",
+      "screenshot": "screenshots/ko-KR-pwa-layout.png",
+      "caption": "SC-1 | ko-KR | Seoul | mobile PWA layout, 390 x 844.",
+      "expected": "Hourly, Daily and Overview are available. The Korean shell also includes Air."
+    },
+    {
+      "title": "en-US forecast tabs",
+      "instruction": "Open Tokyo and select Hourly. On a narrow screen, open the menu to switch saved places.",
+      "screenshot": "screenshots/en-US-desktop.png",
+      "caption": "SC-2 | en-US | Tokyo | desktop, 1280 x 900.",
+      "expected": "Hourly, Daily and Overview are available."
+    },
+    {
+      "title": "en-US forecast tabs",
+      "instruction": "Open Tokyo and select Hourly. On a narrow screen, open the menu to switch saved places.",
+      "screenshot": "screenshots/en-US-pwa-layout.png",
+      "caption": "SC-2 | en-US | Tokyo | mobile PWA layout, 390 x 844.",
+      "expected": "Hourly, Daily and Overview are available."
+    },
+    {
+      "title": "ja-JP forecast tabs",
+      "instruction": "Open Tokyo and select Hourly. On a narrow screen, open the menu to switch saved places.",
+      "screenshot": "screenshots/ja-JP-desktop.png",
+      "caption": "SC-2 | ja-JP | Tokyo | desktop, 1280 x 900.",
+      "expected": "Hourly, Daily and Overview are available."
+    },
+    {
+      "title": "ja-JP forecast tabs",
+      "instruction": "Open Tokyo and select Hourly. On a narrow screen, open the menu to switch saved places.",
+      "screenshot": "screenshots/ja-JP-pwa-layout.png",
+      "caption": "SC-2 | ja-JP | Tokyo | mobile PWA layout, 390 x 844.",
+      "expected": "Hourly, Daily and Overview are available."
+    },
+    {
+      "title": "fr-FR forecast tabs",
+      "instruction": "Open Paris and select Hourly. On a narrow screen, open the menu to switch saved places.",
+      "screenshot": "screenshots/fr-FR-desktop.png",
+      "caption": "SC-2 | fr-FR | Paris | desktop, 1280 x 900.",
+      "expected": "Hourly, Daily and Overview are available."
+    },
+    {
+      "title": "fr-FR forecast tabs",
+      "instruction": "Open Paris and select Hourly. On a narrow screen, open the menu to switch saved places.",
+      "screenshot": "screenshots/fr-FR-pwa-layout.png",
+      "caption": "SC-2 | fr-FR | Paris | mobile PWA layout, 390 x 844.",
+      "expected": "Hourly, Daily and Overview are available."
+    },
+    {
+      "title": "es-ES forecast tabs",
+      "instruction": "Open Madrid and select Hourly. On a narrow screen, open the menu to switch saved places.",
+      "screenshot": "screenshots/es-ES-desktop.png",
+      "caption": "SC-2 | es-ES | Madrid | desktop, 1280 x 900.",
+      "expected": "Hourly, Daily and Overview are available."
+    },
+    {
+      "title": "es-ES forecast tabs",
+      "instruction": "Open Madrid and select Hourly. On a narrow screen, open the menu to switch saved places.",
+      "screenshot": "screenshots/es-ES-pwa-layout.png",
+      "caption": "SC-2 | es-ES | Madrid | mobile PWA layout, 390 x 844.",
+      "expected": "Hourly, Daily and Overview are available."
+    },
+    {
+      "title": "Keep the Air tab while viewing Tokyo",
+      "instruction": "In the Korean shell, open Tokyo and select the Air tab.",
+      "screenshot": "screenshots/kr-tokyo-air.png",
+      "caption": "SC-1 | ko-KR | Tokyo | desktop; air readings are absent in this forecast fixture.",
+      "expected": "The tab remains available for a Korean device. The page shows available data or an explanation that data is unavailable."
+    },
+    {
+      "title": "Set the startup view",
+      "instruction": "Open Settings and find Startup view. Choose the forecast that should open next time.",
+      "screenshot": "screenshots/us-startup.png",
+      "caption": "SC-2 | en-US | desktop; startup options.",
+      "expected": "Outside Korea, Hourly opens if your saved startup view was Air."
+    },
+    {
+      "title": "Read an active warning",
+      "instruction": "Select the notice above the forecast. Read the issuer, local validity and advice. Select the official source for updates.",
+      "screenshot": "screenshots/warning-detail.png",
+      "caption": "SC-3 | en-US | Madrid | AEMET fixture; example advisory only.",
+      "expected": "The notice clears after its validity ends or its source becomes stale."
+    },
+    {
+      "title": "Find the official warning portal",
+      "instruction": "When there is no active notice, find Official warnings at the bottom of the forecast. Open Wind map from the menu for the selected city.",
+      "screenshot": "screenshots/warning-expired.png",
+      "caption": "SC-4 | en-US | Madrid | forecast after fixture expiry.",
+      "expected": "The links open external websites. The map opens at the selected city's coordinates."
+    },
+    {
+      "title": "Explore the hourly metrics",
+      "instruction": "Select Wind & Gusts above the hourly forecast. Select Feels, UV and Humidity for available heat metrics.",
+      "screenshot": "screenshots/wind-pill.png",
+      "caption": "SC-5 and SC-8 | en-US | Tokyo | offline gust and heat data.",
+      "expected": "The active control changes the displayed measurements. The available controls vary with data."
+    },
+    {
+      "title": "Read pollen units and sources",
+      "instruction": "Select the pollen chip and read the value, date and source. CAMS reports a local-day maximum in grains per cubic metre. Google reports a UTC-date index; KMA uses a separate grade.",
+      "screenshot": "screenshots/cams-pollen.png",
+      "caption": "SC-5 | international English | Berlin | CAMS fixture.",
+      "expected": "The display identifies the source and its units. An expired or unavailable forecast leaves the pollen entry hidden."
+    },
+    {
+      "title": "Open air details in place",
+      "instruction": "Select Air details from Overview or use the air-quality control where available in Hourly. Check the source beside each group of values.",
+      "screenshot": "screenshots/air-detail.png",
+      "caption": "SC-6 | en-US | Tokyo | OpenWeather forecast-only fixture.",
+      "expected": "Observed and forecast values appear in separate groups when available. Close returns you to the forecast."
+    },
+    {
+      "title": "Find the daytime UV window",
+      "instruction": "Open Hourly and look for the UV time range when the index reaches 3 or higher.",
+      "screenshot": "screenshots/uv-window.png",
+      "caption": "SC-7 | international English | Sydney coordinates | 390 x 844.",
+      "expected": "The time range describes the qualifying daytime forecast window."
+    },
+    {
+      "title": "Read daily temperatures and rain",
+      "instruction": "Open Daily. Read the low and high temperatures across each bar and check the rain chance and amount.",
+      "screenshot": "screenshots/daily-range.png",
+      "caption": "SC-7 | en-US | Tokyo | fixture with a 65% chance and 0.47 in amount.",
+      "expected": "The amount follows your saved precipitation units. Missing measurements are omitted."
+    }
+  ]
+}

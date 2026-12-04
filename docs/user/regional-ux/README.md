@@ -1,0 +1,23 @@
+# Regional forecasts in TodayWeather
+
+| Surface | Illustrated guide | Editable source | Capture revision |
+| --- | --- | --- | --- |
+| Web desktop and responsive PWA | [PDF](web/manual.pdf) | [JSON](web/manual.json) | Integration baseline `afdc4e251` |
+| Android | [PDF](android/manual.pdf) | [JSON](android/manual.json) | Interim Android feature `ee364fd46` |
+| iOS | [PDF](ios/manual.pdf) | [JSON](ios/manual.json) | Interim iOS PR build `acb8d4f89` |
+
+A device set to Korea retains Air alongside the other tabs. Elsewhere, open
+air information from the forecast when available. Change the viewed city
+to see its forecast, relevant indicators and official warning source.
+The device region still controls which tabs you see.
+
+Screens show real app controls with offline sample data. The mobile Web
+screens show the responsive PWA layout in Chromium. Some new regional
+labels still use their English fallback in the Japanese, French and Spanish
+Web UI. The native guides illustrate the recorded candidate builds.
+See the [scenario evidence and remaining verification](../../evidence/tasks/3313-regional-ux/README.md).
+
+Each platform directory contains the PDF, editable JSON, the screenshots
+referenced by that JSON, and a capture manifest. Rebuild with the installed
+screenshot-manual skill's `build_manual.py manual.json manual.pdf`, then use
+`render_pages.py manual.pdf <output-directory>` to verify every page.

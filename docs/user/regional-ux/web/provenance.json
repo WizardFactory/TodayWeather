@@ -1,0 +1,101 @@
+{
+  "revision": "afdc4e251b5ada92e598b81f6cb336781ea1a41f",
+  "execution": "Playwright Chromium; offline weather, warning, air and pollen fixtures",
+  "screenshots": [
+    {
+      "path": "screenshots/ko-KR-desktop.png",
+      "sha256": "4a76159ae50fddbac877cf15f9cf5c950b49028160006e8f7d996ecaea0c65e9",
+      "context": "SC-1 | ko-KR | Seoul | desktop, 1280 x 900."
+    },
+    {
+      "path": "screenshots/ko-KR-pwa-layout.png",
+      "sha256": "c310b4121d2655ab78f3fc3d85ea5068200d93d185228fddd04a06ef9182a684",
+      "context": "SC-1 | ko-KR | Seoul | mobile PWA layout, 390 x 844."
+    },
+    {
+      "path": "screenshots/en-US-desktop.png",
+      "sha256": "6f0aec2a61a73a3bb1c128deb946c3965e27cd14cca86495a8a8dd106a3631d0",
+      "context": "SC-2 | en-US | Tokyo | desktop, 1280 x 900."
+    },
+    {
+      "path": "screenshots/en-US-pwa-layout.png",
+      "sha256": "a616358c190ea7c69493f47ae42bfc18fc76112c26b16007a4ef8d2c3c2b6228",
+      "context": "SC-2 | en-US | Tokyo | mobile PWA layout, 390 x 844."
+    },
+    {
+      "path": "screenshots/ja-JP-desktop.png",
+      "sha256": "f1b721eb39b8cb560d8bbbcf5a8496a324ea4a25f450bec1bf83fa7dda6ad60c",
+      "context": "SC-2 | ja-JP | Tokyo | desktop, 1280 x 900."
+    },
+    {
+      "path": "screenshots/ja-JP-pwa-layout.png",
+      "sha256": "ee246e9df26de266f6ae854ece0664286d4bac092ba364968b79db848a0fa292",
+      "context": "SC-2 | ja-JP | Tokyo | mobile PWA layout, 390 x 844."
+    },
+    {
+      "path": "screenshots/fr-FR-desktop.png",
+      "sha256": "f935b0ac19b84083ddc65714745b62f942b7d5690d4c63ae97b75d8d0405c7e0",
+      "context": "SC-2 | fr-FR | Paris | desktop, 1280 x 900."
+    },
+    {
+      "path": "screenshots/fr-FR-pwa-layout.png",
+      "sha256": "4e10c617a63d0603a6bc056142a7ff357ec864a3631df2716ab37be50be6642d",
+      "context": "SC-2 | fr-FR | Paris | mobile PWA layout, 390 x 844."
+    },
+    {
+      "path": "screenshots/es-ES-desktop.png",
+      "sha256": "d7ea536ebf2a114df3531b43342cab30068618d4950fbe400b7079dc487586ee",
+      "context": "SC-2 | es-ES | Madrid | desktop, 1280 x 900."
+    },
+    {
+      "path": "screenshots/es-ES-pwa-layout.png",
+      "sha256": "8f39f7c0bf0ec36cd8d2fe879ee620891ed4d941e1378e805d6bc43858a30859",
+      "context": "SC-2 | es-ES | Madrid | mobile PWA layout, 390 x 844."
+    },
+    {
+      "path": "screenshots/kr-tokyo-air.png",
+      "sha256": "a063f91d8cc029b6ec8db4a9583101257f9ec52ce63885588898aaeb1e7bbbef",
+      "context": "SC-1 | ko-KR | Tokyo | desktop; air readings are absent in this forecast fixture."
+    },
+    {
+      "path": "screenshots/us-startup.png",
+      "sha256": "349af4b93229c720116d28670ded39f824d8bbc896d3d0714bc7a85cc2b0530a",
+      "context": "SC-2 | en-US | desktop; startup options."
+    },
+    {
+      "path": "screenshots/warning-detail.png",
+      "sha256": "af9428ea895a3504b62fdcd0f4914bd55c09de46cb6ea210331835c78092dbba",
+      "context": "SC-3 | en-US | Madrid | AEMET fixture; example advisory only."
+    },
+    {
+      "path": "screenshots/warning-expired.png",
+      "sha256": "819cad1effe611165a47c799a661fac95ea0ac5477e79f573dacd3ed9546c2bf",
+      "context": "SC-4 | en-US | Madrid | forecast after fixture expiry."
+    },
+    {
+      "path": "screenshots/wind-pill.png",
+      "sha256": "33781e71df4ea6ee144dfcfca559fd29de191728ab2d6585ddf6b41afa7d83f4",
+      "context": "SC-5 and SC-8 | en-US | Tokyo | offline gust and heat data."
+    },
+    {
+      "path": "screenshots/cams-pollen.png",
+      "sha256": "125fc938fd5a16f55b4d248d573232a523d54d07b806a92dfb34907a4181c398",
+      "context": "SC-5 | international English | Berlin | CAMS fixture."
+    },
+    {
+      "path": "screenshots/air-detail.png",
+      "sha256": "91577a101e6325a2877d17e149f19fc9d337ff488ef67d25c47f4a8f7f96c957",
+      "context": "SC-6 | en-US | Tokyo | OpenWeather forecast-only fixture."
+    },
+    {
+      "path": "screenshots/uv-window.png",
+      "sha256": "bba725619958a8351218f4f14f3427742c5e05f4253cc3375c8d943952db17b6",
+      "context": "SC-7 | international English | Sydney coordinates | 390 x 844."
+    },
+    {
+      "path": "screenshots/daily-range.png",
+      "sha256": "e4d4c29e44a0a881548abf1a4539269adda3ebb47765da0cb21a0abc231dfacc",
+      "context": "SC-7 | en-US | Tokyo | fixture with a 65% chance and 0.47 in amount."
+    }
+  ]
+}

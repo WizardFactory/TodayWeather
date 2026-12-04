@@ -1,0 +1,48 @@
+{
+  "title": "TodayWeather regional forecasts on iOS",
+  "scenario": "Interim simulator guide. Open a place in a native forecast test window. The screenshots show offline sample conditions.",
+  "steps": [
+    {
+      "title": "Open Air for another country",
+      "instruction": "On a device set to Korea, choose Tokyo and open Air from the floating tab bar.",
+      "screenshot": "screenshots/kr-device-tokyo-four-tabs.png",
+      "caption": "SC-1 | ko-KR | Tokyo | iPhone 17 simulated window, 375 x 667 pt.",
+      "expected": "The Korean shell keeps four tabs for Tokyo. The picture records the four-tab shell and the selected Air tab."
+    },
+    {
+      "title": "Find official links in the menu",
+      "instruction": "Select Madrid, open the menu and choose Official weather warnings or Wind map.",
+      "screenshot": "screenshots/non-kr-city-menu-en-US.png",
+      "caption": "SC-2 and SC-4 | en-US | Madrid | 375 x 667 pt.",
+      "expected": "The international shell provides three tabs. External links follow the viewed city."
+    },
+    {
+      "title": "Recognize the international shell in Japanese",
+      "instruction": "Open Madrid and use the same menu to find links for Spain.",
+      "screenshot": "screenshots/non-kr-city-menu-ja.png",
+      "caption": "SC-2 and SC-4 | language-only ja, no region supplied | Madrid | 375 x 667 pt.",
+      "expected": "The menu shows both external links. Close it to return to the three-tab shell."
+    },
+    {
+      "title": "Open the warning detail",
+      "instruction": "Select the warning above the forecast to see the issuer text and validity. Select the official source for updates.",
+      "screenshot": "screenshots/madrid-warning-details.png",
+      "caption": "SC-3 | en-US | Madrid | 393 x 852 pt; AEMET fixture, not a current advisory.",
+      "expected": "The detail follows the city and closes when the warning expires."
+    },
+    {
+      "title": "Switch to wind",
+      "instruction": "Open Hourly and choose Wind & Gusts above the data list to display the available wind measures.",
+      "screenshot": "screenshots/tokyo-hourly-wind-large-type.png",
+      "caption": "SC-5 and SC-8 | en-US | Tokyo | 393 x 852 pt, xxxLarge.",
+      "expected": "The selected metric stays visible at the tested larger text size."
+    },
+    {
+      "title": "Use Hourly in a wide window",
+      "instruction": "Open Hourly and switch metrics. Follow the forecast and controls within each visible panel.",
+      "screenshot": "screenshots/three-tabs-book-fold.png",
+      "caption": "SC-8 | en-US | Tokyo | 951 x 669 pt, Accessibility 1; simulated 31 pt fold.",
+      "expected": "Controls avoid the simulated fold exclusion area."
+    }
+  ]
+}

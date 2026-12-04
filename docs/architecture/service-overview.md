@@ -34,6 +34,31 @@ The repository contains the Node.js/Express weather backend, the Ionic 1/Angular
 
 Sources: [server entry](../../server/app.js), [server package](../../server/package.json), [Ionic dependency](../../client/bower.json), [build variants](../../client/gulpfile.js), [Cordova build](../../client/package.json).
 
+## Regional experience in maintained clients
+
+The [#2613 regional UX](../../specs/issue-2613-regional-ux.md) has two inputs.
+Resolved device region controls shell availability, including the Korean Air tab
+and nationwide menus. A managed region comes from the device locale tags.
+An absent or unmanaged region uses the international shell. The viewed city's
+country and coordinates control forecast priorities, warning sources and wind
+map centering. A Korean device viewing a city abroad retains its four-tab shell.
+
+The WebApp shares its regional policy and weather adapters with
+[weather-core](../../packages/weather-core/). Android uses
+[core-domain and core-data](../../android/), and iOS uses
+[TWDomain and TWData](../../ios/Core/). Web provides Hourly, Daily and Overview,
+with Air added in Korea. Native provides Locations, Hourly and Daily, with Air
+added in Korea. Outside Korea, app startup resolves a saved Air preference to
+Hourly. Users can inspect available air data in place from the forecast.
+Server1 supplies the base weather and optional regional data through the
+[coordinate contracts](mobile-api.md#regional-forecast-consumers-2613).
+Each client applies freshness and presence rules before rendering optional data.
+Web and Android source evidence is pinned in the diagram. The scoped iOS
+implementation is tracked in [PR #3315](https://github.com/WizardFactory/TodayWeather/pull/3315).
+
+[Regional architecture diagram](diagrams/regional-ux-2613.html) ·
+[Editable diagram](diagrams/regional-ux-2613.json)
+
 ## Runtime modes
 
 In the issue-2563 checkout change, [app.js](../../server/app.js) first loads
