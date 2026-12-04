@@ -390,7 +390,7 @@ struct RegionalWeatherSheet: ViewModifier {
     private func presentable(_ content: Content, screens: WeatherScreens) -> some View {
         @Bindable var state = screens.regional
         let catalog = Catalog(code: screens.shell.locale.catalog)
-        content.sheet(item: $state.sheet) { sheet in
+        return content.sheet(item: $state.sheet) { sheet in
             NavigationStack {
                 ScrollView {
                     if let forecast = state.forecast {
