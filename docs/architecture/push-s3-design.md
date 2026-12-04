@@ -179,15 +179,54 @@ conditional air/precipitation notifications work independently of readiness.
 There is no registration migration. The existing regional warning mode depends
 on `WARNING_PUSH_ENABLED` and the S3 coordinator.
 
-The server1 integration exposes `readReadyWarningBundle(sourceHash, target)`
-for a validated, already-loaded readiness snapshot. The production coordinator
-still has no implementation of that option. #2612 must implement the
-acknowledged DB write for complete immutable bundles, the DB-first publication
-of bundle objects and event/source/catalog associations, and the coordinator's
-bounded read and validation of that readiness feed. Until that is wired,
-foreign-language regional warnings are unavailable when running this
-candidate in the optional warning mode. The same issue owns persisted
-free-form HTTP warning segments and their bounded lookup.
+### Durable warning readiness (#2612)
+
+The [warning collector](../../server/lib/kmaWarningCollector.js) publishes the raw
+source envelope first, then starts the [translation worker](../../server/lib/translation/warningPush.js)
+outside the collection callback. One existing raw-feed writer also owns the
+readiness manifest. On collection cycles with no new rows, startup, and bounded
+retries within a live event's window, it reconciles retained events against the
+current release and correction state.
+
+The [Mongo adapter](../../server/lib/translation/warningPushStore.js) claims one
+bundle per normalized source and target catalog using a 90-second lease. It
+reserves a call in the shared UTC `translation.usage` collection before contacting
+the [Responses API adapter](../../server/lib/openaiTranslator.js). The run is
+limited to two concurrent calls, 12 reservations, and a 60-second selection
+window. The provider receives only the short weather title, glossary, and a
+placeholder for the unchanged official area name. Mongo stores the validated
+title and body in one majority-acknowledged journaled update. A bounded cache
+read phase publishes stored bundles before missing languages occupy the
+provider slots.
+
+After acknowledgement the worker creates the immutable
+`warning-feed/translations/bundles/<bundleId>.json` copy with `If-None-Match: *`
+and publishes the event/source/target association in a separate
+`warning-feed/translations/head.json`. A DB failure keeps the affected language
+pending. The live worker retries the same validated result and reconciles
+ambiguous writes using majority reads. A publication failure uses the committed
+value again, including after restart or with generation disabled. A process
+loss before the DB commits can cause another paid attempt after the lease.
+
+The [coordinator entry point](../../server/bin/push-coordinator) installs an
+independent [readiness poller](../../server/lib/pushCoordinator/warningReadiness.js)
+while regional warnings are enabled. It polls every five seconds with a
+two-second application deadline, at most eight parallel object reads, and a
+bounded manifest and object cache. Admission uses only the resulting in-memory
+snapshot, bound to the exact raw event, active zone, source hash, and catalog.
+Existing checkpoints restore pending jobs and accepted endpoints. The raw feed
+still applies releases and corrections independently. Readiness cannot create
+a campaign or extend its deadline.
+
+The collector uses `PUSH_WARNING_FEED_ENABLED`, the existing Mongo and S3
+settings, and optionally `OPENAI_SECRET_KEY` for generation. The default model
+and effort are `gpt-6-luna` and `none`. Override them using
+`TRANSLATION_LLM_MODEL` and `TRANSLATION_LLM_REASONING_EFFORT`. The daily limit
+`TRANSLATION_LLM_DAILY_LIMIT` defaults to 300. The coordinator uses
+`WARNING_PUSH_ENABLED` and its existing S3 permissions. Foreign recipients
+can still miss a warning if generation or readiness remains unavailable by
+its deadline. Serving persisted free-form HTTP warning segments remains a
+separate #2612 task.
 
 ## 8. Bounded priority dispatch
 

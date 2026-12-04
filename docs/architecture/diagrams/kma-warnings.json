@@ -11,7 +11,7 @@
     "title": "KMA warnings and weather forecast narratives",
     "repository": {
       "url": "https://github.com/WizardFactory/TodayWeather",
-      "revision": "e69b175a6972b878f7d18dadb019caa875b97651",
+      "revision": "718ea36adc00fce6fdb6d55da347f65f8745df81",
       "provider": "github",
       "link_mode": "local-only"
     },
@@ -56,6 +56,9 @@
         },
         {
           "path": "server/lib/kmaScraper.js"
+        },
+        {
+          "path": "server/lib/translation/warningPush.js"
         }
       ]
     },
@@ -294,6 +297,15 @@
       "items": [
         "Seven catalogs format warning type, coded hazard, level and recognized time phrases.",
         "Unmapped active hazards keep source codes and use a neutral label. Free-form KMA prose keeps its original wording."
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Warning push preparation (#2612)",
+      "items": [
+        "The raw warning feed can release Korean delivery immediately.",
+        "A detached collector task saves foreign title and body together in Mongo before publishing S3 readiness.",
+        "Later cycles reconcile ready bundles and retry incomplete work within the original warning window."
       ]
     }
   ]

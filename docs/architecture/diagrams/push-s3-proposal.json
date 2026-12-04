@@ -4,6 +4,12 @@
   "meta": {
     "title": "Push Delivery \u2014 S3 Coordinator",
     "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/WizardFactory/TodayWeather",
+      "revision": "718ea36adc00fce6fdb6d55da347f65f8745df81",
+      "provider": "github",
+      "link_mode": "local-only"
+    },
     "views": [
       {
         "id": "registration",
@@ -83,6 +89,11 @@
       "type": "backend",
       "label": "Coordinator",
       "sublabel": "Latest state + indexes",
+      "sources": [
+        {"path": "server/bin/push-coordinator"},
+        {"path": "server/lib/pushCoordinator/engine.js"},
+        {"path": "server/lib/pushCoordinator/warningReadiness.js"}
+      ],
       "tag": "One active process",
       "pos": [
         490,
@@ -140,6 +151,11 @@
       "type": "backend",
       "label": "KMA adapter",
       "sublabel": "One feed baseline",
+      "sources": [
+        {"path": "server/lib/kmaWarningCollector.js"},
+        {"path": "server/lib/translation/warningPush.js"},
+        {"path": "server/lib/translation/warningPushStore.js"}
+      ],
       "pos": [
         490,
         490
@@ -306,11 +322,12 @@
     },
     {
       "dot": "cyan",
-      "title": "Warning readiness (#2613)",
+      "title": "Source-first regional warnings (#2612)",
       "items": [
-        "Korean warning content can enter dispatch as soon as the campaign is eligible.",
-        "Other languages wait before dispatch for a saved bundle. Legacy recovery clamps expiry to source time plus five minutes.",
-        "The DB-first publisher and readiness feed reader are dependencies of #2612."
+        "The collector publishes the raw KMA event. Korean can enter dispatch from this feed.",
+        "Other languages wait outside dispatch. The collector leases each bundle and reserves daily usage before calling the translator.",
+        "A single acknowledged Mongo write saves title and body. The collector then writes an immutable S3 copy and its readiness association.",
+        "The coordinator polls readiness independently and admits matching live jobs from memory. Replay keeps the original expiry."
       ]
     }
   ]

@@ -154,6 +154,19 @@ steps succeed. During recovery, a socket health probe and valid registration com
 receive HTTP 503. Once ready, the socket returns HTTP 200 to health probes. The fixed-IP,
 geocoder and delivery checks are described in the [operations guide](../operations/push-s3.md#spot-replacement-and-recovery).
 
+### Regional warning languages (#2612)
+
+The opt-in S3 coordinator polls the raw regional warning feed and a separate
+translation readiness manifest. Korean content can enter dispatch as soon as
+the raw campaign is eligible. A foreign-language job waits for an acknowledged
+complete Mongo bundle exported by the collector. The in-memory lookup uses the
+matching event, zone, source hash, and recipient catalog. Readiness does not
+change the deadline or the existing endpoint deduplication domain. The send
+transport applies a 3,584-byte UTF-8 limit to the serialized warning content and
+platform fields before handing the message to FCM.
+[Durable warning readiness](push-s3-design.md#durable-warning-readiness-2612)
+covers publication, recovery and configuration.
+
 ### Scheduled alarm preparation retry (#2677, 2026-10-04)
 
 A rejected weather fetch used to end alarm preparation as a terminal failure although
