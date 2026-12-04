@@ -132,17 +132,17 @@ class WeatherRepository(
 
     /**
      * The ten-minute gate applies to the place's most recent load in the same language and units.
-     * Returning to a fresh cached result also retires a request for the previous settings.
+     * A foreground return to a fresh cached result also retires a request for the previous settings.
      */
     fun canLoad(place: Place, units: UnitSettings, languages: List<String>): Boolean =
-        canLoad(place, RequestSettings(units, WeatherRequests.acceptLanguage(languages)))
+        canLoad(place, RequestSettings(units, WeatherRequests.acceptLanguage(languages)), foreground = true)
 
-    private fun canLoad(place: Place, settings: RequestSettings): Boolean {
+    private fun canLoad(place: Place, settings: RequestSettings, foreground: Boolean): Boolean {
         if (place.disable) return false
         val key = key(place)
         val loaded = synchronized(this) {
             val attempt = latestRequest[key]
-            if (attempt != null && attempt.settings != settings) {
+            if (foreground && attempt != null && attempt.settings != settings) {
                 latestRequest.remove(key)
                 stopLoading(key)
             }
@@ -201,7 +201,8 @@ class WeatherRepository(
         place: Place, units: UnitSettings, languages: List<String>, force: Boolean, reserveWidgetAttempt: (() -> Boolean)?,
     ): LoadResult {
         val settings = RequestSettings(units, WeatherRequests.acceptLanguage(languages))
-        if (place.disable || (!force && !canLoad(place, settings))) return LoadResult.Skipped
+        // Widget admission only checks the cache until the duplicate and budget checks allow it to start.
+        if (place.disable || (!force && !canLoad(place, settings, foreground = reserveWidgetAttempt == null))) return LoadResult.Skipped
         val started = clock()
         val url = WeatherRequests.url(baseUrl, place, units) ?: run {
             fetched("invalid_input", started)

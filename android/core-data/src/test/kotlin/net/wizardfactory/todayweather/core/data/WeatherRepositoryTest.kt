@@ -245,6 +245,56 @@ class WeatherRepositoryTest {
         assertEquals(1, calls)
     }
 
+    @Test
+    fun rejectedWidgetInAnotherLocaleLeavesTheForegroundRequestAndCacheIntact() = runTest {
+        val response = CompletableDeferred<String>()
+        val requested = mutableListOf<Pair<String, String>>()
+        var budgetChecks = 0
+        val cache = Files.createTempDirectory("weather-widget-locale").toFile()
+        val canadian = UnitSettings.defaults("CA")
+        val key = WeatherRepository.key(seoul)
+        val french = listOf("fr-CA")
+        try {
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            val repo = WeatherRepository("https://server.test.invalid", cache, { url, headers ->
+                requested += url to headers.getValue("Accept-Language")
+                response.await()
+            }, { now }, io = dispatcher, compute = dispatcher)
+            val appLoad = async { repo.load(seoul, canadian, french, force = false) }
+            runCurrent()
+            assertNull(repo.cached(seoul))
+            assertEquals(setOf(key), repo.loading.value)
+            val widgetLoad = repo.loadFromWidget(seoul, UnitSettings.defaults("US"), listOf("en-US")) {
+                budgetChecks++
+                false
+            }
+            assertIs<LoadResult.Skipped>(widgetLoad)
+            val loadingAfterWidget = repo.loading.value
+
+            val body = Json.parseToJsonElement(seoulBody).jsonObject
+            val summary = JsonPrimitive("Nuageux à Séoul")
+            val current = body.getValue("current").jsonObject + mapOf(
+                "summary" to summary, "summaryForDate" to JsonPrimitive("2026-11-08"))
+            response.complete(JsonObject(body + ("current" to JsonObject(current))).toString())
+
+            assertIs<LoadResult.Loaded>(appLoad.await())
+            assertEquals(setOf(key), loadingAfterWidget, "the app's spinner remains until its own request completes")
+            assertEquals(0, budgetChecks, "an in-flight duplicate does not reserve a widget attempt")
+            assertEquals(listOf("fr-CA"), requested.map { it.second }, "the skipped widget sends no HTTP request")
+            assertTrue(requested.single().first.contains("temperatureUnit=C&windSpeedUnit=km/h"))
+            assertTrue(repo.loading.value.isEmpty())
+            val stored = repository({ _, _ -> error("offline") }, cache).cached(seoul)
+            val request = WeatherRepository.summaryRequest(seoul, canadian, french)
+            assertEquals("C", stored?.temperatureUnit)
+            assertEquals(request, stored?.summaryRequest)
+            assertEquals(summary, currentOf(stored)["summary"])
+            assertEquals(stored?.weather, repo.cached(seoul)?.weather)
+            assertEquals(request, repo.cached(seoul)?.summaryRequest)
+        } finally {
+            cache.deleteRecursively()
+        }
+    }
+
     /** #3238 AC1: reserveWidgetAttempt runs outside WeatherRepository's monitor so canLoad does not block on it. */
     @Test
     fun canLoadReturnsWhileReserveWidgetAttemptIsBlocked() {
