@@ -54,7 +54,9 @@ This document defines the tiers for all targets. Android and iOS are split as de
 
 ## Android
 
-PR CI runs the JVM suites of every module, the imported-asset, corpus, route-table and reference consistency checks, the release tools' checks (among them `tools/release/test-release-ads.sh`: release packaging needs the app ID, banner and App Open units, with made-up IDs, #3262), and the build without `client/`. It also compiles `:baselineprofile` (one variant; both share its sources), whose variants are release-type only, so `assembleDebug` alone would skip it (#3224); generating the profile needs a device and stays manual ([android/README.md](../../android/README.md#baseline-profile)).
+PR CI runs the JVM suites of every module, the imported-asset, corpus, route-table and reference consistency checks, the release tools' checks (among them `tools/release/test-release-ads.sh`: release packaging needs the app ID, banner and App Open units, with made-up IDs, #3262), and the build without `client/`. Both jobs compile the debug instrumentation test target and `:baselineprofile` (one variant; both share its sources), whose variants are release-type only, so `assembleDebug` alone would skip it (#3224); generating the profile needs a device and stays manual ([android/README.md](../../android/README.md#baseline-profile)).
+
+PR runs of the release workflow check lint and the called PR jobs without starting the emulator matrix.
 
 Release CI is [Android release verification](../../.github/workflows/android-release.yml). It holds no secret, builds debug and test APKs only, and installs them on hosted emulators that stay offline while the app is installed. R8 shrinks only the release build, so neither tier runs it: the operator's release build is the first ([runbook, step 4](../operations/android-release.md#4-build-and-sign)), and the device gate the first run of the shrunk code.
 
@@ -62,7 +64,7 @@ Release CI is [Android release verification](../../.github/workflows/android-rel
 | --- | --- |
 | PR checks on the commit | Both jobs of the PR workflow, on the verified commit |
 | Release lint | `./gradlew lintRelease` for every module |
-| Device suites, phone API 36 | `device-tests`, `parity`, `window-fit` |
+| Device suites, phone API 36 | `device-tests`, `parity`, `window-fit`, `settings-handoffs` |
 | Device suites, phone API 24 | `device-tests` |
 | Device suites, tablet API 36 | `shell-fit`, `window-fit` |
 | Device suites, foldable API 36 | `shell-fit`, `window-fit` with the fold steps |
@@ -75,7 +77,9 @@ Release CI is [Android release verification](../../.github/workflows/android-rel
 | `shell-fit` | `large-screen/run-shell-fit.sh` | `ShellFitDeviceTest` with gesture and three-button navigation, on the tablet and the foldable |
 | `window-fit` | `large-screen/run-window-fit.sh` | `WindowFitDeviceTest`: split screen, rotation, fold, font scale 1.0 and 1.3 |
 
-`release-ci/run-suites.sh` runs a job's suites in turn and reports their results. Every suite reads adb's status and the raw instrumentation status of each test (`instrument` and `instrumentation_passed` in `emulator/offline.sh`): a failed adb, or a failed, crashed, ignored or assumption-skipped test fails it, where the plain `OK (N tests)` line would count a skipped test as run. PR CI checks this with recorded outputs and an adb test double (`emulator/test-instrumentation-passed.sh`, `release-ci/test-runners.sh`).
+`release-ci/run-suites.sh` runs a job's suites in turn and reports their results. The main device, parity and large-screen suites read adb's status and the raw instrumentation status of each test (`instrument` and `instrumentation_passed` in `emulator/offline.sh`): a failed adb, or a failed, crashed, ignored or assumption-skipped test fails it, where the plain `OK (N tests)` line would count a skipped test as run. PR CI checks this with recorded outputs and an adb test double (`emulator/test-instrumentation-passed.sh`, `release-ci/test-runners.sh`).
+
+The API 36 phone job also runs `SettingsHandoffTest` through `emulator/run-settings-handoffs.sh` on its disposable Google APIs image. After the runner confirms the selected emulator is online and booted, it builds a separate APK pair with an empty `TW_SERVER_URL` and `TW_MAIL_TO=feedback@example.com`. It runs offline in `ko-KR` and `en-US`, checks successful instrumentation and both locale captures, and requires a Korean `nullschool.png` or `nullschool-no-browser.png` capture. The existing device archive includes the logs and screenshots.
 
 The `device-tests` runner uses Python 3 to bound adb calls, including cleanup. The default is 60 seconds per call, 120 seconds for an install and 900 seconds for instrumentation. A deadline logs the adb step and returns status 4 after sending TERM and then KILL to the command's process group. A failed or interrupted install can leave work pending inside Android. The runner leaves networking disabled if the install outcome or subsequent package removal is uncertain. The suite driver stops after a supervision or cleanup failure to avoid starting another suite on that emulator. The runner self-test exercises these paths under both `sh` and `dash`. On Ubuntu both commands select dash.
 

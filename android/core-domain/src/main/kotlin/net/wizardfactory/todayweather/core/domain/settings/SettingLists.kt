@@ -1,6 +1,7 @@
 package net.wizardfactory.todayweather.core.domain.settings
 
 import net.wizardfactory.todayweather.core.domain.forecast.ForecastFormat
+import net.wizardfactory.todayweather.core.domain.shell.StartupPage
 
 /**
  * A choice of an S08 list: its [label] (a catalog key, or a text the translate filter shows as it is, such as "mph")
@@ -67,7 +68,7 @@ object SettingLists {
 
     /** The list S08 shows for [name]: a unit (from S07) or one of the menu's settings. */
     fun list(name: String): SettingList = when (name) {
-        "startupPage" -> SettingList(name, "LOC_STARTUP_PAGE", listOf("0", "1", "2", "3").map { Choice(startupPageLabel(it), it) })
+        "startupPage" -> SettingList(name, "LOC_STARTUP_PAGE", StartupPage.values.map { Choice(startupPageLabel(it), it) })
         "refreshInterval" -> SettingList(name, "LOC_REFRESH_INTERVAL", listOf("0", "30", "60", "180", "360", "720").map { Choice(refreshIntervalLabel(it), it) })
         "theme" -> SettingList(name, "LOC_THEME_SETTING", listOf("photo", "light", "dark", "old").map { Choice(themeLabel(it), it) })
         else -> SettingList(name, unitName(name), unitChoices(name))

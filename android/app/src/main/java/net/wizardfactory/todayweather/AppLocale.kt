@@ -24,6 +24,11 @@ object AppLocale {
 
     fun region(tags: List<String> = systemTags()): String = AppLanguage.region(tags)
 
+    fun deviceRegion(): String? {
+        val locales = LocaleList.getDefault()
+        return AppLanguage.detectRegion((0 until locales.size()).map { locales[it].toLanguageTag() })
+    }
+
     fun wrap(base: Context): Context {
         val config = Configuration(base.resources.configuration).apply { setLocale(catalogLocale()) }
         return base.createConfigurationContext(config)

@@ -14,7 +14,7 @@ on:
     # 02:30 Asia/Seoul; skipped unless an input of the Android PR workflow or this workflow changed since the
     # last passed nightly run.
     - cron: "30 17 * * *"
-  # A change of this verification is tried on its own pull request.
+  # A change of this verification runs its device-free checks on its pull request.
   pull_request:
     paths:
       - ".github/workflows/android-release.yml"
@@ -124,7 +124,7 @@ jobs:
   devices:
     name: Device suites (${{ matrix.name }})
     needs: scope
-    if: needs.scope.outputs.run == 'true'
+    if: needs.scope.outputs.run == 'true' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
@@ -136,7 +136,7 @@ jobs:
             api: 36
             profile: pixel_8
             avd: tw_api36_phone
-            suites: device-tests parity window-fit
+            suites: device-tests parity window-fit settings-handoffs
           # API 24: the 32-bit image. The x86_64 images (google_apis and default) stopped answering adb during
           # boot on the hosted runner, with 4 and with 2 cores (runs of 2026-11-23). With 2 cores the 32-bit image
           # once ran so slowly that a test's 10 s wait ran out; it gets the 4 cores of the other jobs.
@@ -179,6 +179,7 @@ jobs:
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         env:
           ANDROID_SERIAL: emulator-5554
+          TW_SETTINGS_HANDOFF_APK_DIR: ${{ runner.temp }}/settings-handoff-apk
         with:
           api-level: ${{ matrix.api }}
           target: google_apis
@@ -190,7 +191,11 @@ jobs:
           disk-size: 6G
           disable-animations: false
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
-          script: sh android/tools/release-ci/run-suites.sh "$RUNNER_TEMP/device-suites" ${{ matrix.suites }}
+          script: >-
+            if [ "${{ matrix.name }}" = phone-api36 ]; then
+            sh android/tools/release-ci/build-settings-handoff-apks.sh android "$TW_SETTINGS_HANDOFF_APK_DIR" || exit $?;
+            fi;
+            sh android/tools/release-ci/run-suites.sh "$RUNNER_TEMP/device-suites" ${{ matrix.suites }}
       - name: Results
         if: always()
         run: |
@@ -216,7 +221,7 @@ jobs:
   verified:
     name: Verified commit
     needs: [scope, pr-checks, lint, devices]
-    if: always() && needs.scope.outputs.run == 'true'
+    if: always() && needs.scope.outputs.run == 'true' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
