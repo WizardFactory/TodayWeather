@@ -1,19 +1,15 @@
 package net.wizardfactory.todayweather.ui.forecast
 
 import java.net.URI
-import java.time.Instant
-import java.time.LocalDate
-import java.time.LocalDateTime
-import java.time.LocalTime
-import java.time.ZoneId
-import java.time.ZoneOffset
-import java.time.format.DateTimeFormatter
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 import kotlin.math.abs
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
@@ -32,6 +28,7 @@ import net.wizardfactory.todayweather.core.domain.RegionalPollen
 import net.wizardfactory.todayweather.core.domain.RegionalWeather
 import net.wizardfactory.todayweather.core.domain.TimeWindow
 import net.wizardfactory.todayweather.core.domain.ViewedCityProfile
+import net.wizardfactory.todayweather.core.domain.Warnings
 import net.wizardfactory.todayweather.core.domain.forecast.ForecastFormat
 import net.wizardfactory.todayweather.core.domain.forecast.PollenRow
 import net.wizardfactory.todayweather.core.domain.nation.BoundHtml
@@ -40,7 +37,8 @@ import net.wizardfactory.todayweather.core.storage.UnitSettings
 internal data class RegionalHour(val metrics: RegionalWeather, val displayWind: Double?)
 internal data class RegionalAirHour(val at: Long, val values: Map<String, Double>)
 internal data class RegionalDay(
-    val date: LocalDate,
+    val date: String,
+    val startMillis: Long,
     val lowC: Double?,
     val highC: Double?,
     val rainChance: Double?,
@@ -75,7 +73,7 @@ internal class RegionalForecast private constructor(
     val observedHours: List<RegionalAirHour>,
     val airSummary: String?,
     val airForecast: CoordinateAirForecast?,
-    val zone: ZoneId,
+    val zone: TimeZone,
     val units: UnitSettings,
     val now: Long,
     val feelsPeak: Double?,
@@ -93,15 +91,14 @@ internal class RegionalForecast private constructor(
             air: CoordinateAirForecast?, pollen: CoordinatePollenForecast?, feedsPending: Boolean = false,
         ): RegionalForecast {
             val weather = entry?.liveWeather ?: entry?.weather
-            val zone = zone(entry?.timeZoneId) ?: when (country) {
-                "KR" -> ZoneId.of("Asia/Seoul")
-                "FR" -> ZoneId.of("Europe/Paris")
-                "ES" -> ZoneId.of("Europe/Madrid")
-                else -> ZoneOffset.UTC
-            }
-            val instant = Instant.ofEpochMilli(now)
-            val date = instant.atZone(zone).toLocalDate()
-            val today = date.window(zone)
+            val zone = zone(entry?.timeZoneId) ?: TimeZone.getTimeZone(when (country) {
+                "KR" -> "Asia/Seoul"
+                "FR" -> "Europe/Paris"
+                "ES" -> "Europe/Madrid"
+                else -> "UTC"
+            })
+            val date = localDate(now, zone)
+            val today = checkNotNull(dayWindow(date, zone))
             val tempUnit = entry?.temperatureUnit ?: units.temperatureUnit
             val windUnit = entry?.windSpeedUnit ?: units.windSpeedUnit
             val precipitationUnit = entry?.precipitationUnit ?: units.precipitationUnit
@@ -144,8 +141,8 @@ internal class RegionalForecast private constructor(
             } else warnings?.current(now)?.warnings.orEmpty().map { it.presentation(country) }
             val pollenPayload = pollen?.takeIf { it.region == country }?.payload()
             val pollenZone = zone(pollen?.timeZone) ?: zone
-            val localPollenDay = instant.atZone(pollenZone).toLocalDate().toString()
-            val utcPollenDay = instant.atZone(ZoneOffset.UTC).toLocalDate().toString()
+            val localPollenDay = localDate(now, pollenZone)
+            val utcPollenDay = localDate(now, UTC)
             val kma = country == "KR"
             val input = RegionalForecastInput(
                 nowMs = now.toDouble(),
@@ -164,18 +161,19 @@ internal class RegionalForecast private constructor(
             val policy = ViewedCityProfile(country).evaluate(input, pollenContext)
             val days = daily.mapNotNull { row ->
                 val day = row.date()?.takeIf { it >= date } ?: return@mapNotNull null
-                val window = day.window(zone)
+                val window = dayWindow(day, zone) ?: return@mapNotNull null
                 val sourceRain = row.nonnegative("precip").takeUnless { kma }
                 val forecastRain = row.nonnegative("r06").takeUnless { row.number("r06Hours") == 0.0 }
-                val displayedRain = if (kma) forecastRain else row.nonnegative("rn1") ?: forecastRain
-                val dayPollen = day.toString()
-                RegionalDay(day, row.temperature("tempMin_c", "tmn", tempUnit), row.temperature("tempMax_c", "tmx", tempUnit),
+                val observedRain = row.nonnegative("rn1").takeUnless { kma }
+                val displayedRain = observedRain ?: forecastRain
+                val rainBasis = row.text("precipitationBasis") ?: "forecast".takeIf { sourceRain == null && observedRain == null && forecastRain != null }
+                RegionalDay(day, window.startMs.toLong(), row.temperature("tempMin_c", "tmn", tempUnit), row.temperature("tempMax_c", "tmx", tempUnit),
                     row.number("pop")?.takeIf { it in 0.0..100.0 },
                     sourceRain ?: displayedRain?.let { if (precipitationUnit == "in") it * 25.4 else it },
-                    row.text("precipitationBasis") ?: "forecast",
+                    rainBasis,
                     row.uv(),
                     active.any { warning -> warning.from?.let { it < window.endMs } == true && warning.end?.let { it > window.startMs } == true },
-                    RegionalPolicy.validateCoordinatePollen(country, now.toDouble(), pollenContext.copy(todayLocal = dayPollen, todayUtc = dayPollen)),
+                    RegionalPolicy.validateCoordinatePollen(country, now.toDouble(), pollenContext.copy(todayLocal = day, todayUtc = day)),
                     kma && row.domesticPollen().isNotEmpty())
             }
             val feelsPeak = (listOfNotNull(currentMetrics) + input.hourly.filter { it.atMs?.let { at -> at in now.toDouble()..(now + 12 * HOUR) } == true })
@@ -196,36 +194,55 @@ internal class RegionalForecast private constructor(
 
 private const val HOUR = 3_600_000.0
 
-private fun zone(value: String?) = value?.let { runCatching { ZoneId.of(it) }.getOrNull() }
-private fun LocalDate.window(zone: ZoneId) = TimeWindow(
-    atStartOfDay(zone).toInstant().toEpochMilli().toDouble(),
-    plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli().toDouble(),
-)
+private val UTC = TimeZone.getTimeZone("UTC")
+private val zones by lazy { TimeZone.getAvailableIDs().toSet() }
+private val basicDate = Regex("[0-9]{8}")
+private val isoDate = Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")
+private val absoluteSuffix = Regex("(Z|[+-][0-9]{2}:[0-9]{2})$")
 
-private fun parseDay(value: String): LocalDate? = runCatching {
-    if (value.length == 8) LocalDate.parse(value, DateTimeFormatter.BASIC_ISO_DATE) else LocalDate.parse(value.take(10))
-}.getOrNull()
+private fun zone(value: String?) = value?.takeIf { it in zones }?.let(TimeZone::getTimeZone)
+private fun dateFormat(pattern: String, zone: TimeZone) = SimpleDateFormat(pattern, Locale.ROOT).apply {
+    timeZone = zone
+    isLenient = false
+}
+private fun localDate(time: Long, zone: TimeZone) = dateFormat("yyyy-MM-dd", zone).format(Date(time))
+
+private fun dayWindow(day: String, zone: TimeZone): TimeWindow? {
+    val midnight = Warnings.jsDate(JsonPrimitive("${day}T00:00"), zone) ?: return null
+    val tomorrow = Calendar.getInstance(zone).apply {
+        timeInMillis = midnight
+        add(Calendar.DAY_OF_MONTH, 1)
+        set(Calendar.HOUR_OF_DAY, 0)
+    }.timeInMillis
+    return TimeWindow(midnight.toDouble(), tomorrow.toDouble())
+}
+
+private fun parseDay(value: String): String? = when {
+    basicDate.matches(value) -> value.take(4) + "-" + value.substring(4, 6) + "-" + value.takeLast(2)
+    else -> value.take(10).takeIf(isoDate::matches)
+}
 
 private fun JsonObject.date() = text("date")?.let(::parseDay)
 private fun JsonObject.warningText(name: String): String? =
     text(name)?.let { BoundHtml.lines(JsonPrimitive(it)).joinToString("\n").takeIf(String::isNotBlank) }
-private fun solarTime(text: String?, day: LocalDate, zone: ZoneId): Double? {
+
+private fun solarTime(text: String?, day: String, zone: TimeZone): Double? {
     if (text.isNullOrBlank()) return null
     if (text.length > 10) return parseInstant(text) ?: localTimestamp(text, zone)
     val time = if (':' in text) text else if (text.length <= 2) text.padStart(2, '0') + ":00" else text.padStart(4, '0').let {
         it.take(2) + ":" + it.takeLast(2)
     }
-    return runCatching {
-        val local = if (time == "24:00") day.plusDays(1).atStartOfDay() else LocalDateTime.of(day, LocalTime.parse(time))
-        local.atZone(zone).toInstant().toEpochMilli().toDouble()
-    }.getOrNull()
+    return Warnings.jsDate(JsonPrimitive("${day}T$time"), zone)?.toDouble()
 }
-private fun localTimestamp(value: String, zone: ZoneId): Double? {
+
+private fun localTimestamp(value: String, zone: TimeZone): Double? {
     val date = value.take(10).replace('.', '-').let(::parseDay) ?: return null
     return solarTime(value.drop(11).take(5), date, zone)
 }
+
 private fun parseInstant(value: String?) = value?.let {
-    runCatching { Instant.parse(it).toEpochMilli().toDouble() }.getOrNull() ?: it.toDoubleOrNull()?.takeIf { n -> n >= 1e12 }
+    if (absoluteSuffix.containsMatchIn(it)) Warnings.jsDate(JsonPrimitive(it))?.toDouble()
+    else it.toDoubleOrNull()?.takeIf { n -> n.isFinite() && n >= 1e12 }
 }
 
 internal fun JsonObject.text(name: String): String? = (this[name] as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank)
@@ -286,7 +303,7 @@ private fun observations(weather: JsonObject?, current: JsonObject?): List<JsonO
 internal val airCodes = listOf("aqi", "khai", "pm25", "pm10", "o3", "no2", "so2", "co")
 private fun hasAirValues(reading: JsonObject) = airCodes.any { reading.nonnegative(it + "Value") != null }
 
-private fun observedHours(weather: JsonObject?, zone: ZoneId): List<RegionalAirHour> {
+private fun observedHours(weather: JsonObject?, zone: TimeZone): List<RegionalAirHour> {
     val station = weather?.objects("airInfoList")?.firstOrNull() ?: weather?.obj("airInfo") ?: return emptyList()
     val reading = station.obj("last") ?: return emptyList()
     fun time(value: String?) = value?.let { parseInstant(it) ?: localTimestamp(it, zone) }?.toLong()
@@ -315,7 +332,7 @@ private fun CoordinatePollenForecast.payload() = buildJsonObject {
     put("source", source)
     put("region", region)
     put("attribution", attribution)
-    put("retrievedAt", Instant.ofEpochMilli(validUntilMillis - 86_400_000L).toString())
+    put("retrievedAt", dateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", UTC).format(Date(validUntilMillis - 86_400_000L)))
     put("days", days)
     timeZone?.let { put("timeZone", it) }
     unit?.let { put("unit", it) }

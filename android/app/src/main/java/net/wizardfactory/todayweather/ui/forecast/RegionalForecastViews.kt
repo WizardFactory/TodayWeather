@@ -35,10 +35,9 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.text.DateFormat
 import java.text.NumberFormat
-import java.time.Instant
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
+import java.util.Date
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -107,7 +106,7 @@ internal fun RegionalHourlyMetrics(
     forecast: RegionalForecast, pill: HourlyPill, colors: ForecastColors, texts: ChartTexts,
     onAir: () -> Unit, onKmaPollen: () -> Unit,
 ) {
-    val clock = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale()).withZone(forecast.zone)
+    val clock = DateFormat.getTimeInstance(DateFormat.SHORT, locale()).apply { timeZone = forecast.zone }
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (pill == HourlyPill.AIR_POLLEN) {
             if (forecast.hasAir) {
@@ -137,7 +136,7 @@ internal fun RegionalHourlyMetrics(
                     metrics.wbgtC?.let { stringResource(R.string.regional_wbgt_value, temperature(it, forecast.units.temperatureUnit)) },
                 )
                 if (lines.isNotEmpty()) {
-                    RegionalText(clock.format(Instant.ofEpochMilli(at.toLong())), colors.text, strong = true)
+                    RegionalText(clock.format(Date(at.toLong())), colors.text, strong = true)
                     RegionalText(lines.joinToString(" · "), colors.text)
                 }
             }
@@ -152,11 +151,11 @@ internal fun RegionalDailyRanges(forecast: RegionalForecast, colors: ForecastCol
     val highs = forecast.days.mapNotNull(RegionalDay::highC)
     val min = lows.minOrNull() ?: 0.0
     val span = max(1.0, (highs.maxOrNull() ?: min) - min)
-    val dates = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale())
+    val dates = DateFormat.getDateInstance(DateFormat.MEDIUM, locale()).apply { timeZone = forecast.zone }
     Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         for (day in forecast.days) {
             Column(Modifier.fillMaxWidth().clip(sectionShape).background(colors.card).padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                RegionalText(dates.format(day.date), colors.text, strong = true)
+                RegionalText(dates.format(Date(day.startMillis)), colors.text, strong = true)
                 val low = day.lowC
                 val high = day.highC
                 if (low != null && high != null && low <= high) {
@@ -178,9 +177,10 @@ internal fun RegionalDailyRanges(forecast: RegionalForecast, colors: ForecastCol
                         "observed" -> R.string.regional_precip_observed
                         "partial" -> R.string.regional_precip_partial
                         "approx" -> R.string.regional_precip_approx
-                        else -> R.string.regional_precip_forecast
+                        "forecast" -> R.string.regional_precip_forecast
+                        else -> null
                     }
-                    stringResource(basis, amount)
+                    basis?.let { label -> stringResource(label, amount) } ?: amount
                 })
                 if (rain.isNotEmpty()) RegionalText(stringResource(R.string.regional_precipitation, rain.joinToString(" · ")), colors.text)
                 day.uv?.takeIf { it >= 6 }?.let { RegionalText(stringResource(R.string.regional_uv_value, number(it)), colors.text) }
@@ -216,7 +216,7 @@ internal fun RegionalAirDetails(forecast: RegionalForecast, code: String, onClos
 
 @Composable
 internal fun RegionalAirContent(forecast: RegionalForecast, code: String, color: Color) {
-    val timeFormat = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT).withLocale(locale()).withZone(forecast.zone)
+    val timeFormat = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, locale()).apply { timeZone = forecast.zone }
     if (forecast.observed.isNotEmpty() || !forecast.airSummary.isNullOrBlank()) {
         val station = forecast.observed.any { !it.text("stationName").isNullOrBlank() }
         val title = if (station) R.string.regional_air_observed else R.string.regional_air_current
@@ -236,7 +236,7 @@ internal fun RegionalAirContent(forecast: RegionalForecast, code: String, color:
         }
         for (row in forecast.observedHours) {
             val values = row.values.map { (key, value) -> "${pollutantLabels[key] ?: key} ${number(value)}" }
-            val time = timeFormat.format(Instant.ofEpochMilli(row.at))
+            val time = timeFormat.format(Date(row.at))
             RegionalText((listOf(time) + values).joinToString(" · "), color)
         }
     }
@@ -248,7 +248,7 @@ internal fun RegionalAirContent(forecast: RegionalForecast, code: String, color:
             val at = row.at() ?: continue
             val values = row.forecastValues(code)
             if (values.isNotEmpty()) {
-                RegionalText(timeFormat.format(Instant.ofEpochMilli(at.toLong())) + " · " + values, color)
+                RegionalText(timeFormat.format(Date(at.toLong())) + " · " + values, color)
             }
         }
         RegionalText(air.attribution, color)
@@ -303,8 +303,8 @@ private fun PollenSummary(pollen: RegionalPollen) {
 private fun RegionalForecast.validity(warning: RegionalWarning): String? {
     val start = warning.from ?: return null
     val end = warning.end ?: return null
-    val format = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT).withLocale(locale()).withZone(zone)
-    return "${format.format(Instant.ofEpochMilli(start))} – ${format.format(Instant.ofEpochMilli(end))}"
+    val format = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, locale()).apply { timeZone = zone }
+    return "${format.format(Date(start))} – ${format.format(Date(end))}"
 }
 
 private fun warningColors(severity: String?): Pair<Color, Color> = when (severity?.lowercase()) {
@@ -326,8 +326,8 @@ private fun RegionalForecast.highlightLabel(key: Tier1Key): String = when (key) 
     Tier1Key.HEAT_FEELS -> feelsPeak?.let { stringResource(R.string.regional_feels_value, temperature(it, units.temperatureUnit)) }
         ?: stringResource(R.string.regional_feels)
     Tier1Key.UV -> policy.uvWindow?.let { window ->
-        val clock = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale()).withZone(zone)
-        val range = "${clock.format(Instant.ofEpochMilli(window.startMs.toLong()))}–${clock.format(Instant.ofEpochMilli(window.endMs.toLong()))}"
+        val clock = DateFormat.getTimeInstance(DateFormat.SHORT, locale()).apply { timeZone = zone }
+        val range = "${clock.format(Date(window.startMs.toLong()))}–${clock.format(Date(window.endMs.toLong()))}"
         stringResource(R.string.regional_uv_window, range) +
             if (window.peak >= 6) " · " + stringResource(R.string.regional_uv_peak, number(window.peak)) else ""
     } ?: stringResource(R.string.regional_uv_value, number(uvPeak ?: 6.0))
