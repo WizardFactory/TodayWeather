@@ -1,4 +1,5 @@
 """Offline behavior checks for the localized capture contract."""
+from http.server import ThreadingHTTPServer
 import json
 from pathlib import Path
 import struct
@@ -8,13 +9,30 @@ import unittest
 from unittest.mock import patch
 import zlib
 
-from capture import LOCALES, SHELL_OBSERVATION, WIDGET_OBSERVATION, dimensions, expected, fixture, ios_state, verify_receipt, write_receipt
+from capture import LOCALES, SHELL_OBSERVATION, WIDGET_OBSERVATION, dimensions, expected, fixture, ios_state, serve, verify_receipt, write_receipt
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "client/fastlane"))
 import compose_store_screenshots as composer
 
 
 class CaptureTest(unittest.TestCase):
+    def test_fixture_publishes_its_loopback_port_without_dns(self):
+        def fake_server_init(server, address, handler):
+            self.assertEqual(address, ("127.0.0.1", 0))
+            server.server_address = ("127.0.0.1", 8123)
+            server.server_bind()
+
+        with TemporaryDirectory() as work:
+            ready = Path(work) / "ready"
+            with (patch.object(ThreadingHTTPServer, "__init__", fake_server_init),
+                  patch.object(ThreadingHTTPServer, "__exit__"),
+                  patch.object(ThreadingHTTPServer, "serve_forever"),
+                  patch("socketserver.TCPServer.server_bind") as bind,
+                  patch("socket.getfqdn", side_effect=AssertionError("loopback fixture attempted name resolution"))):
+                serve("ko-KR", Path(work) / "requests", ready)
+            bind.assert_called_once()
+            self.assertEqual(ready.read_text(), "8123")
+
     def test_device_matrix(self):
         self.assertEqual(list(LOCALES), ["en-US", "es-ES", "ja-JP", "de-DE", "pt-BR", "fr-FR", "ko-KR"])
         self.assertEqual(dimensions("iphone69"), (1320, 2868))

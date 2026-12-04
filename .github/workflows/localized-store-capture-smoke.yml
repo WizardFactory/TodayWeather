@@ -98,32 +98,7 @@ jobs:
           SHA: ${{ needs.candidate.outputs.sha }}
           DEVICE: ${{ matrix.display.type }}
           LOCALE: ${{ matrix.locale }}
-        run: |
-          mkdir -p "$RUNNER_TEMP"
-          (
-            set -e
-            phase=ios/tools/manual/run-simulator-phase.py
-            udid=
-            cleanup() {
-              status=$?
-              if [[ -n "$udid" ]]; then
-                python3 "$phase" template-delete 45 xcrun simctl delete "$udid" || {
-                  if [[ "$status" == 0 ]]; then status=6; fi
-                }
-              fi
-              echo "iOS capture exit status=$status"
-              exit "$status"
-            }
-            trap cleanup EXIT
-            trap 'exit 130' INT TERM
-            test "$(git rev-parse HEAD)" = "$SHA"
-            echo "Source $SHA; device $DEVICE; locale $LOCALE; template runtime iOS 26.5"
-            python3 "$phase" device-types 60 xcrun simctl list devicetypes
-            python3 "$phase" runtimes 60 xcrun simctl list runtimes
-            udid=$(python3 "$phase" template-create 120 --capture xcrun simctl create "tw-store-template-$GITHUB_RUN_ID" "com.apple.CoreSimulator.SimDeviceType.$DEVICE" com.apple.CoreSimulator.SimRuntime.iOS-26-5)
-            echo "Simulator template $udid"
-            ios/tools/manual/run-manual-capture.sh --no-ads --store --locale "$LOCALE" "$RUNNER_TEMP/capture" "$udid"
-          ) 2>&1 | tee "$RUNNER_TEMP/ios-setup.log"
+        run: bash ios/tools/manual/run-hosted-store-capture.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:

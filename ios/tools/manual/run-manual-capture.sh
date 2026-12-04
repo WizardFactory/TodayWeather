@@ -136,7 +136,11 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 if [ "$STORE" = 1 ]; then
-  LIST=$(run_phase simulator-inventory 60 --capture xcrun simctl list devices) || { echo "cannot list simulators" >&2; exit 2; }
+  LIST=$(run_phase simulator-inventory 60 --capture xcrun simctl list devices) || {
+    status=$?
+    echo "cannot list simulators" >&2
+    exit "$status"
+  }
   ! printf '%s\n' "$LIST" | grep -q " $STORE_DEVICE (" || { echo "a simulator named $STORE_DEVICE exists already" >&2; exit 2; }
   DEVICES=$(run_phase template-config 60 --capture xcrun simctl list devices -j)
   CONFIG=$(printf '%s\n' "$DEVICES" | python3 -c 'import json, shlex, sys
@@ -173,15 +177,23 @@ STORE_CITY=
 STORE_TEMPERATURE=
 if [ "$LOCALIZED" = 1 ]; then
   DERIVED="$OUT/DerivedData"
+  echo "phase=fixture-start started timeout=45s"
   python3 "$CAPTURE" serve "$LOCALE" "$OUT/fixture-requests.jsonl" "$OUT/fixture-port" &
   FIXTURE_PID=$!
   i=0
   until [ -s "$OUT/fixture-port" ]; do
-    kill -0 "$FIXTURE_PID" 2>/dev/null || { echo "Offline fixture exited before readiness" >&2; exit 1; }
+    if ! kill -0 "$FIXTURE_PID" 2>/dev/null; then
+      status=1
+      wait "$FIXTURE_PID" || status=$?
+      FIXTURE_PID=
+      echo "phase=fixture-start status=$status: fixture exited before readiness" >&2
+      exit "$status"
+    fi
     i=$((i + 1))
-    [ "$i" -lt 100 ] || { echo "Offline fixture was not ready within 10 seconds" >&2; exit 1; }
-    sleep 0.1
+    [ "$i" -le 45 ] || { echo "phase=fixture-start status=124: offline fixture not ready after 45 seconds" >&2; exit 124; }
+    sleep 1
   done
+  echo "phase=fixture-start status=0"
   FIXTURE_URL=http://127.0.0.1:$(cat "$OUT/fixture-port")
   STORE_LABELS=$(python3 "$CAPTURE" labels "$LOCALE")
   STORE_CITY=$(python3 "$CAPTURE" city "$LOCALE")
@@ -212,9 +224,11 @@ APP="$DERIVED/Build/Products/Debug-iphonesimulator/TodayWeather.app"
 # The ad settings the build carries, each key present: --no-ads keeps the app ID with both units empty; otherwise
 # Google's test app ID and demo units (the Debug values of Support/App.xcconfig). Since #3263 the build has no native or
 # interstitial unit.
-python3 - "$APP/Info.plist" "$ADS" <<'PY' || exit 1
+python3 - "$APP/Info.plist" "$ADS" "${FIXTURE_URL:-}" <<'PY' || exit 1
 import plistlib, sys
 info, ads = plistlib.load(open(sys.argv[1], "rb")), sys.argv[2]
+if sys.argv[3] and info.get("TWServerURL") != sys.argv[3]:
+    sys.exit("the built app does not point to the offline fixture")
 keys = ("GADApplicationIdentifier", "TWAdMobBannerUnit", "TWAdMobAppOpenUnit")
 missing = [k for k in keys if not isinstance(info.get(k), str)]
 if missing:
@@ -232,9 +246,6 @@ elif (banner, app_open) != ("ca-app-pub-3940256099942544/2435281174", "ca-app-pu
     sys.exit("the built app does not carry Google's demo ad units: build again without --no-ads")
 PY
 echo "ads: $ADS" > "$OUT/ads.txt"
-if [ "$LOCALIZED" = 1 ]; then
-  [ "$(/usr/libexec/PlistBuddy -c 'Print :TWServerURL' "$APP/Info.plist")" = "$FIXTURE_URL" ] || exit 1
-fi
 
 if [ "$LOCALIZED" = 0 ]; then
   xcrun simctl boot "$UDID" 2>/dev/null || true
@@ -293,7 +304,10 @@ mkdir -p "$OUT/raw"
 # test's own shot("NN-name") names fails the run. The test's names are not the published ones (publishing renumbers
 # them: the test has no 25 and the shoot-only 27, 28, 32), so the set comes from ManualUITests.swift, not manual.json.
 run_phase export-attachments 120 xcrun xcresulttool export attachments --path "$OUT/manual.xcresult" --output-path "$OUT/raw" > "$OUT/export.log" 2>&1 || {
-  echo "exporting the screenshots failed (export.log)" >&2; [ "$STATUS" -ne 0 ] || STATUS=1; }
+  export_status=$?
+  echo "phase=export-attachments status=$export_status (export.log)" >&2
+  [ "$STATUS" -ne 0 ] || STATUS=$export_status
+}
 python3 - "$OUT/raw" "$IOS/TodayWeatherUITests/ManualUITests.swift" "$STORE" <<'PY' || { [ "$STATUS" -ne 0 ] || STATUS=1; }
 import json, os, re, sys
 d, test_source, store = sys.argv[1], sys.argv[2], sys.argv[3] == "1"

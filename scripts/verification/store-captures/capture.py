@@ -7,8 +7,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
 import re
+from socketserver import TCPServer
 import struct
 import subprocess
+import sys
 from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -116,8 +118,17 @@ def serve(locale, receipt, ready):
         def log_message(self, *_):
             pass
 
-    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+    class LoopbackServer(ThreadingHTTPServer):
+        def server_bind(self):
+            # HTTPServer normally does a hostname lookup after bind. The
+            # offline Simulator fixture uses an IPv4 loopback literal.
+            TCPServer.server_bind(self)
+            self.server_name, self.server_port = self.server_address
+
+    print("Binding the offline fixture to 127.0.0.1", file=sys.stderr, flush=True)
+    with LoopbackServer(("127.0.0.1", 0), Handler) as server:
         ready.write_text(str(server.server_port))
+        print("Offline fixture is listening", file=sys.stderr, flush=True)
         server.serve_forever()
 
 
@@ -286,7 +297,6 @@ def main():
         subprocess.run(["git", "diff", "--quiet", "HEAD", "--"], cwd=ROOT, check=True)
         print(subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip())
     elif args.command == "fixture":
-        import sys
         sys.stdout.buffer.write(fixture_bytes(args.locale))
     elif args.command == "ios-state":
         print(json.dumps(ios_state(args.locale), ensure_ascii=False))

@@ -15,6 +15,59 @@ OWNED = "EEEEEEEE-DDDD-CCCC-BBBB-AAAAAAAAAAAA"
 
 
 class SimulatorSetupTest(unittest.TestCase):
+    def test_hosted_create_failure_cleans_only_its_registered_template(self):
+        source = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+        for mode, status in (("error", 42), ("timeout", 124), ("unregistered", 42)):
+            with self.subTest(mode=mode), TemporaryDirectory() as work:
+                root = Path(work)
+                commands = {
+                    "python3": f'''
+                        if [ "${{2:-}}" = template-create ]; then
+                          target=$1; shift 3
+                          exec {shlex.quote(sys.executable)} "$target" template-create 0.5 "$@"
+                        fi
+                        exec {shlex.quote(sys.executable)} "$@"
+                    ''',
+                    "xcrun": f'''
+                        case "$*" in
+                          "simctl list devices -j")
+                            name=$(cat "$MOCK_DIR/name")
+                            printf '{{"devices":{{"test":['
+                            if [ "$MOCK_TEST" != unregistered ]; then
+                              printf '{{"name":"%s","udid":"{OWNED}"}},' "$name"
+                            fi
+                            printf '{{"name":"%s-old","udid":"{TEMPLATE}"}}]}}}}\n' "$name"
+                            ;;
+                          "simctl create "*)
+                            printf '%s' "$3" > "$MOCK_DIR/name"
+                            if [ "$MOCK_TEST" != unregistered ]; then echo {OWNED}; fi
+                            if [ "$MOCK_TEST" = timeout ]; then sleep 30; fi
+                            exit 42
+                            ;;
+                          "simctl delete "*) echo "$3" >> "$MOCK_DIR/deletes" ;;
+                        esac
+                    ''',
+                }
+                for name, body in commands.items():
+                    path = root / name
+                    path.write_text("#!/bin/sh\n" + body)
+                    path.chmod(0o755)
+                result = subprocess.run(
+                    ["bash", str(TOOLS / "run-hosted-store-capture.sh")], cwd=ROOT,
+                    env={**os.environ, "PATH": f"{root}{os.pathsep}{os.environ['PATH']}",
+                         "RUNNER_TEMP": str(root), "GITHUB_RUN_ID": "42", "GITHUB_RUN_ATTEMPT": "3",
+                         "GITHUB_JOB": "ios", "DEVICE": "iPhone-17-Pro-Max", "LOCALE": "ko-KR",
+                         "SHA": source, "MOCK_DIR": str(root), "MOCK_TEST": mode},
+                    capture_output=True, text=True, timeout=8,
+                )
+                self.assertEqual(result.returncode, status, result.stdout)
+                self.assertEqual((root / "name").read_text(), "tw-store-template-42-3-ios-iPhone-17-Pro-Max-ko-KR")
+                self.assertEqual((root / "ios-setup.log").read_text(), result.stdout)
+                if mode == "unregistered":
+                    self.assertFalse((root / "deletes").exists())
+                else:
+                    self.assertEqual((root / "deletes").read_text().splitlines(), [OWNED])
+
     def run_capture(self, failure):
         with TemporaryDirectory() as work:
             root = Path(work)
@@ -36,12 +89,42 @@ class SimulatorSetupTest(unittest.TestCase):
                       "simctl list devices -j")
                         echo '{{"devices":{{"iOS-test":[{{"udid":"{TEMPLATE}","deviceTypeIdentifier":"com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro-Max"}}]}}}}'
                         ;;
-                      "simctl list devices") echo "    tw-template ({TEMPLATE}) (Shutdown)" ;;
+                      "simctl list devices")
+                        if [ "$CAPTURE_FAILURE" = inventory ] && [ -e "$CAPTURE_CALLS.inventory" ]; then exit 124; fi
+                        touch "$CAPTURE_CALLS.inventory"
+                        echo "    tw-template ({TEMPLATE}) (Shutdown)"
+                        ;;
                       "simctl create "*) echo {OWNED} ;;
                       "simctl bootstatus "*) if [ "$CAPTURE_FAILURE" = boot ]; then echo "Boot watchdog expired"; exit 1; fi ;;
+                      "simctl get_app_container "*) echo "$MOCK_CONTAINER" ;;
+                      "simctl spawn "*" log show "*) echo "Stub simulator crash log" ;;
+                      "xcresulttool export "*) echo "Stub export deadline"; exit 124 ;;
                     esac
                 ''',
-                "xcodebuild": 'echo "Stub compilation failed" >&2; exit 65',
+                "sqlite3": "exit 0",
+                "xcodebuild": f'''
+                    if [ "$CAPTURE_FAILURE" = build ]; then echo "Stub compilation failed" >&2; exit 65; fi
+                    while [ "$#" -gt 0 ]; do
+                      case "$1" in
+                        -derivedDataPath) shift; derived=$1 ;;
+                        TW_SERVER_URL=*) fixture=${{1#TW_SERVER_URL=}} ;;
+                        test-without-building)
+                          if [ "$CAPTURE_FAILURE" = test-export ]; then echo "Stub XCTest failed"; exit 65; fi
+                          echo "Test Case stub testCaptureTheStoreScreens passed."
+                          exit 0
+                          ;;
+                      esac
+                      shift
+                    done
+                    app="$derived/Build/Products/Debug-iphonesimulator/TodayWeather.app"
+                    mkdir -p "$app"
+                    {shlex.quote(sys.executable)} - "$app/Info.plist" "$fixture" <<'PY'
+import plistlib, sys
+with open(sys.argv[1], "wb") as file:
+    plistlib.dump({{"GADApplicationIdentifier": "ca-app-pub-3940256099942544~1458002511",
+                   "TWAdMobBannerUnit": "", "TWAdMobAppOpenUnit": "", "TWServerURL": sys.argv[2]}}, file)
+PY
+                ''',
             }
             for name, body in mocks.items():
                 command = root / name
@@ -52,26 +135,42 @@ class SimulatorSetupTest(unittest.TestCase):
                  str(root / "output"), TEMPLATE],
                 cwd=ROOT, capture_output=True, text=True, timeout=15,
                 env={**os.environ, "PATH": f"{root}{os.pathsep}{os.environ['PATH']}",
-                     "CAPTURE_CALLS": str(root / "calls"), "CAPTURE_FAILURE": failure},
+                     "CAPTURE_CALLS": str(root / "calls"), "CAPTURE_FAILURE": failure,
+                     "MOCK_CONTAINER": str(root / "container")},
             )
-            build = root / "output/build.log"
-            return result, (root / "calls").read_text(), build.read_text() if build.exists() else None
+            logs = {log.name: log.read_text() for log in (root / "output").glob("*.log")}
+            return result, (root / "calls").read_text(), logs
 
     def test_boot_failure_keeps_command_output_status_and_cleans_up(self):
-        result, calls, build = self.run_capture("boot")
+        result, calls, logs = self.run_capture("boot")
         self.assertEqual(result.returncode, 1)
         self.assertIn("Boot watchdog expired", result.stdout)
         self.assertIn("phase=initial-bootstatus status=1", result.stderr)
         self.assertIn(f"simctl delete {OWNED}", calls)
         self.assertNotIn(f"simctl delete {TEMPLATE}", calls)
-        self.assertIsNone(build)
+        self.assertNotIn("build.log", logs)
 
     def test_build_failure_preserves_diagnostics(self):
-        result, calls, build = self.run_capture("build")
+        result, calls, logs = self.run_capture("build")
         self.assertEqual(result.returncode, 65, result.stderr)
         self.assertIn("phase=build-for-testing status=65", result.stderr)
-        self.assertIn("Stub compilation failed", build)
+        self.assertIn("Stub compilation failed", logs["build.log"])
         self.assertIn(f"simctl delete {OWNED}", calls)
+
+    def test_inventory_preserves_its_timeout_status(self):
+        result, calls, _ = self.run_capture("inventory")
+        self.assertEqual(result.returncode, 124, result.stderr)
+        self.assertIn("phase=simulator-inventory status=124", result.stderr)
+        self.assertNotIn("simctl delete", calls)
+
+    def test_export_timeout_and_earlier_xctest_failure_keep_the_original_status(self):
+        for failure, status in (("export", 124), ("test-export", 65)):
+            with self.subTest(failure=failure):
+                result, calls, logs = self.run_capture(failure)
+                self.assertEqual(result.returncode, status, result.stderr)
+                self.assertIn("Stub export deadline", logs["export.log"])
+                self.assertIn("xcresulttool export attachments", calls)
+                self.assertIn(f"simctl delete {OWNED}", calls)
 
     def test_phase_kills_a_stalled_command_and_reports_timeout(self):
         result = subprocess.run(
