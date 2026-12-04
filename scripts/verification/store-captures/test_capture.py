@@ -4,20 +4,71 @@ import json
 from pathlib import Path
 import plistlib
 import struct
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 import zlib
 
-from capture import (LOCALES, SHELL_OBSERVATION, WIDGET_OBSERVATION, check_ios_place, dimensions, expected, fixture,
-                     ios_locale_preferences, ios_state, serve, verify_receipt, write_receipt)
+from capture import (LOCALES, SHELL_OBSERVATION, SPRINGBOARD_ADD_LABELS, SYSTEM_OBSERVATION, WIDGET_OBSERVATION,
+                     check_ios_place, dimensions, expected, fixture, ios_locale_preferences, ios_state, serve,
+                     verify_receipt, write_receipt)
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "client/fastlane"))
 import compose_store_screenshots as composer
 
 
 class CaptureTest(unittest.TestCase):
+    def test_ios_place_cli_bounds_the_integer_index(self):
+        helper = Path(__file__).with_name("capture.py")
+        for locale in ("ko-KR", "fr-FR"):
+            for index in (1, -1, True, 2, 1.0, "1"):
+                with self.subTest(locale=locale, index=index), TemporaryDirectory() as work:
+                    state = ios_state(locale)
+                    state["placeIndex"] = index
+                    path = Path(work) / "app_state.json"
+                    path.write_text(json.dumps(state))
+                    result = subprocess.run([sys.executable, str(helper), "check-ios-place", locale, str(path)],
+                                            capture_output=True, text=True, timeout=5)
+                    if type(index) is int and index == 1:
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                    else:
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertIn("invalid selected place index", result.stderr)
+
+    def test_native_ios_receipt_requires_a_localized_springboard_control(self):
+        with TemporaryDirectory() as work:
+            raw = Path(work)
+            source, locale = "a" * 40, "fr-FR"
+            fake_pngs("iphone69", raw)
+            (raw / SHELL_OBSERVATION).write_text(json.dumps({"tabs": ["search", "forecast", "dailyforecast"], "city": "Séoul"}))
+            widget = {"widget": "weather", "city": "Séoul", "reading": "3°"}
+            (raw / WIDGET_OBSERVATION).write_text(json.dumps({"05-widgets": [widget, widget]}))
+            proof_path = raw / SYSTEM_OBSERVATION
+            proof = {"application": "com.apple.springboard", "control": "add-widget", "label": "Ajouter un widget"}
+
+            with self.assertRaisesRegex(ValueError, "SpringBoard"):
+                write_receipt("iphone69", locale, raw, source, evidence="device")
+            for invalid in (proof | {"label": "Add Widget"}, proof | {"label": "Widget hinzufügen"},
+                            proof | {"application": "net.wizardfactory.todayweather"}):
+                proof_path.write_text(json.dumps(invalid))
+                with self.assertRaisesRegex(ValueError, "SpringBoard"):
+                    write_receipt("iphone69", locale, raw, source, evidence="device")
+
+            proof_path.write_text(json.dumps(proof))
+            write_receipt("iphone69", locale, raw, source, evidence="device")
+            receipt = verify_receipt("iphone69", locale, raw, source, set(), set())
+            self.assertEqual(receipt["observed"]["systemUI"], proof)
+            proof_path.write_text(json.dumps(proof | {"label": "Add Widget"}))
+            with self.assertRaisesRegex(ValueError, "SpringBoard"):
+                verify_receipt("iphone69", locale, raw, source, set(), set())
+            proof_path.write_text(json.dumps(proof))
+            receipt["observed"].pop("systemUI")
+            (raw / "capture.json").write_text(json.dumps(receipt))
+            with self.assertRaisesRegex(ValueError, "receipt differs from observed"):
+                verify_receipt("iphone69", locale, raw, source, set(), set())
+
     def test_simulator_locale_readback_preserves_other_preferences_and_rejects_fallback(self):
         with TemporaryDirectory() as work:
             path = Path(work) / ".GlobalPreferences.plist"
@@ -64,6 +115,8 @@ class CaptureTest(unittest.TestCase):
 
     def test_device_matrix(self):
         self.assertEqual(list(LOCALES), ["en-US", "es-ES", "ja-JP", "de-DE", "pt-BR", "fr-FR", "ko-KR"])
+        self.assertEqual(set(SPRINGBOARD_ADD_LABELS), set(LOCALES) - {"en-US"})
+        self.assertEqual(len({label.casefold() for label in SPRINGBOARD_ADD_LABELS.values()} | {"add widget"}), len(LOCALES))
         self.assertEqual(dimensions("iphone69"), (1320, 2868))
         self.assertEqual(dimensions("ipad13"), (2064, 2752))
         self.assertEqual(sum(len(expected(device)) for device in ("android", "iphone69", "ipad13")) * len(LOCALES), 112)
@@ -201,6 +254,11 @@ class CaptureTest(unittest.TestCase):
                           "06-widgets": [widget("air"), widget("current")]}
                          if device == "android" else {"05-widgets": [widget("weather"), widget("weather")]})
                 (raw / WIDGET_OBSERVATION).write_text(json.dumps(pages))
+                if device != "android":
+                    (raw / SYSTEM_OBSERVATION).write_text(json.dumps({
+                        "application": "com.apple.springboard", "control": "add-widget",
+                        "label": SPRINGBOARD_ADD_LABELS[locale],
+                    }))
                 write_receipt(device, locale, raw, source, evidence="generated test input")
                 return json.loads((raw / "capture.json").read_text())
 

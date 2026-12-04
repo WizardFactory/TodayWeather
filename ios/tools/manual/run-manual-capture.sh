@@ -205,11 +205,13 @@ DERIVED="$IOS/build/DerivedData"
 STORE_LABELS=
 STORE_CITY=
 STORE_TEMPERATURE=
+STORE_SPRINGBOARD_ADD=
 if [ "$LOCALIZED" = 1 ]; then
   DERIVED="$OUT/DerivedData"
   STORE_LABELS=$(python3 "$CAPTURE" labels "$LOCALE")
   STORE_CITY=$(python3 "$CAPTURE" city "$LOCALE")
   STORE_TEMPERATURE=$(python3 "$CAPTURE" temperature "$LOCALE")
+  STORE_SPRINGBOARD_ADD=$(python3 "$CAPTURE" springboard-label "$LOCALE")
   set -- "TW_SERVER_URL=$FIXTURE_URL" TW_PLACES_API_KEY_IOS=
 else
   set --
@@ -301,7 +303,8 @@ if [ "$LOCALIZED" = 1 ]; then
 fi
 rm -rf "$OUT/manual.xcresult"
 TEST_RUNNER_TW_STORE_LOCALE="$LOCALE" TEST_RUNNER_TW_STORE_LABELS="$STORE_LABELS" TEST_RUNNER_TW_STORE_CITY="$STORE_CITY" \
-  TEST_RUNNER_TW_STORE_WIDGET_TEMPERATURE="$STORE_TEMPERATURE" TEST_RUNNER_TW_MANUAL_UI=1 TEST_RUNNER_TW_MANUAL_ADS=$ADS TEST_RUNNER_TW_STORE_UI=$STORE run_phase test-without-building 900 xcodebuild -project "$IOS/TodayWeather.xcodeproj" -scheme TodayWeatherUITests \
+  TEST_RUNNER_TW_STORE_WIDGET_TEMPERATURE="$STORE_TEMPERATURE" TEST_RUNNER_TW_STORE_SPRINGBOARD_ADD="$STORE_SPRINGBOARD_ADD" \
+  TEST_RUNNER_TW_MANUAL_UI=1 TEST_RUNNER_TW_MANUAL_ADS=$ADS TEST_RUNNER_TW_STORE_UI=$STORE run_phase test-without-building 900 xcodebuild -project "$IOS/TodayWeather.xcodeproj" -scheme TodayWeatherUITests \
   -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath "$DERIVED" -resultBundlePath "$OUT/manual.xcresult" \
   "$@" test-without-building -only-testing:"TodayWeatherUITests/ManualUITests/$TEST" > "$OUT/xcodebuild.raw.log" 2>&1 || STATUS=$?
 redact < "$OUT/xcodebuild.raw.log" > "$OUT/xcodebuild.log"
@@ -329,6 +332,8 @@ d, test_source, store = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
 # The manual's shots are NN-name, the store's store-NN-name (testCaptureTheStoreScreens).
 pattern = r'shot\("(store-\d\d-[^"]+)"(?:,|\))' if store else r'shot\("(\d\d-[^"]+)"\)'
 ours = (lambda n: n.startswith("store-")) if store else (lambda n: n[:2].isdigit())
+observations = ("store-shell-observation", "store-widget-observation", "store-system-observation")
+observation_files = {f"{name}.json" for name in observations}
 try:
     manifest = json.load(open(os.path.join(d, "manifest.json")))
 except OSError:
@@ -342,12 +347,12 @@ for test in manifest:
             os.replace(os.path.join(d, file), os.path.join(d, target))
             keep.add(target)
         elif store and file:
-            for proof in ("store-shell-observation", "store-widget-observation"):
+            for proof in observations:
                 if name.startswith(proof):
                     os.replace(os.path.join(d, file), os.path.join(d, proof + ".json"))
                     break
 for f in os.listdir(d):
-    if f not in keep and f not in ("store-shell-observation.json", "store-widget-observation.json"):
+    if f not in keep and f not in observation_files:
         os.remove(os.path.join(d, f))
 expected = {name + ".png" for name in re.findall(pattern, open(test_source).read())}
 if not expected or keep != expected:

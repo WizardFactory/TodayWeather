@@ -233,7 +233,14 @@ final class ManualUITests: XCTestCase {
         // Gallery pages: Classic Color, Morning Sky and Temperature Curve, each small then medium. A new widget goes
         // to the top of the page, so the one added last is uppermost.
         removeOtherWidgets(springboard)
-        for page in [1, 5] { addWidget(springboard, galleryPage: page) }
+        let systemLabel: String?
+        if city != nil && storeLanguage != "en" {
+            systemLabel = try XCTUnwrap(env["TW_STORE_SPRINGBOARD_ADD"], "expected OS Add Widget label")
+        } else {
+            systemLabel = nil
+        }
+        addWidget(springboard, galleryPage: 1, expectedSystemLabel: systemLabel)
+        addWidget(springboard, galleryPage: 5)
         let done = widgetButton(springboard, .done)
         XCTAssertTrue(done.waitForExistence(timeout: 10), "Home Screen editing")
         done.tap()
@@ -361,7 +368,7 @@ final class ManualUITests: XCTestCase {
     }
 
     /// Adds the TodayWeather widget shown on `galleryPage` of SpringBoard's widget gallery to the current page.
-    func addWidget(_ springboard: XCUIApplication, galleryPage: Int) {
+    func addWidget(_ springboard: XCUIApplication, galleryPage: Int, expectedSystemLabel: String? = nil) {
         let edit = widgetButton(springboard, .edit)
         if !edit.exists {
             springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72)).press(forDuration: 1.6)
@@ -370,6 +377,15 @@ final class ManualUITests: XCTestCase {
         edit.tap()
         let add = widgetButton(springboard, .add)
         XCTAssertTrue(add.waitForExistence(timeout: 10), "the add-widget menu item")
+        if let expectedSystemLabel {
+            XCTAssertTrue(springboard.state == .runningForeground && add.isHittable, "SpringBoard's Add Widget menu is visible")
+            let observedLabel = add.label
+            XCTAssertEqual(observedLabel.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare(expectedSystemLabel),
+                           .orderedSame, "SpringBoard Add Widget label: \(observedLabel)")
+            addStoreObservation("store-system-observation", [
+                "application": "com.apple.springboard", "control": "add-widget", "label": observedLabel
+            ])
+        }
         add.tap()
         // A first keyboard use may show the slide-to-type tip over the gallery.
         let tip = widgetButton(springboard, .continueTip)

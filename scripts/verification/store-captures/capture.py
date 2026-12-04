@@ -12,6 +12,7 @@ from socketserver import TCPServer
 import struct
 import subprocess
 import sys
+import unicodedata
 from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -40,6 +41,14 @@ SAMPLE_PROSE = {
 }
 SIZES = {"android": (1080, 1920), "iphone69": (1320, 2868), "ipad13": (2064, 2752)}
 APP_SCREENS = ("01-compare", "02-hourly", "03-daily", "04-air")
+SPRINGBOARD_ADD_LABELS = {
+    "es-ES": "Añadir widget",
+    "ja-JP": "ウィジェットを追加",
+    "de-DE": "Widget hinzufügen",
+    "pt-BR": "Adicionar Widget",
+    "fr-FR": "Ajouter un widget",
+    "ko-KR": "위젯 추가",
+}
 
 
 def dimensions(device):
@@ -92,7 +101,11 @@ def ios_state(locale):
 
 def check_ios_place(locale, state_path):
     state = json.loads(state_path.read_text())
-    place = state["places"][state["placeIndex"]]
+    places = state["places"]
+    index = state.get("placeIndex")
+    if type(index) is not int or not 0 <= index < len(places):
+        raise ValueError(f"{locale}: invalid selected place index")
+    place = places[index]
     weather = fixture(locale)
     if (place["disable"] or place["currentPosition"] or place["name"] != weather["name"]
             or place["country"] != "KR" or place["location"] != weather["location"]):
@@ -165,6 +178,7 @@ def serve(locale, receipt, ready):
 
 SHELL_OBSERVATION = "store-shell-observation.json"
 WIDGET_OBSERVATION = "store-widget-observation.json"
+SYSTEM_OBSERVATION = "store-system-observation.json"
 
 
 def temperature(locale):
@@ -199,7 +213,21 @@ def observations(device, locale, raw):
             )
             if item.get("city") != city or not valid_weather:
                 raise ValueError(f"{raw}: wrong city or missing weather on {page}")
-    return {"tabs": tabs, "widgetPages": pages}
+    observed = {"tabs": tabs, "widgetPages": pages}
+    if device != "android" and locale in SPRINGBOARD_ADD_LABELS:
+        path = raw / SYSTEM_OBSERVATION
+        if not path.is_file():
+            raise ValueError(f"{raw}: missing SpringBoard locale observation")
+        proof = json.loads(path.read_text())
+        if not isinstance(proof, dict):
+            raise ValueError(f"{raw}: malformed SpringBoard locale observation")
+        label = proof.get("label")
+        if (proof.get("application") != "com.apple.springboard" or proof.get("control") != "add-widget"
+                or not isinstance(label, str)
+                or unicodedata.normalize("NFC", label.strip()).casefold() != SPRINGBOARD_ADD_LABELS[locale].casefold()):
+            raise ValueError(f"{raw}: wrong SpringBoard Add Widget label for {locale}: {label!r}")
+        observed["systemUI"] = proof
+    return observed
 
 
 def image_hashes(device, raw, *, native):
@@ -307,7 +335,7 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("locales")
     commands.add_parser("source")
-    for command in ("fixture", "serve", "receipt", "synthetic-receipt", "labels", "city", "temperature",
+    for command in ("fixture", "serve", "receipt", "synthetic-receipt", "labels", "city", "temperature", "springboard-label",
                     "ios-state", "ios-locale", "check-ios-place", "check-requests"):
         sub = commands.add_parser(command)
         sub.add_argument("locale", choices=LOCALES)
@@ -343,6 +371,8 @@ def main():
         print(LOCALES[args.locale][1])
     elif args.command == "temperature":
         print(temperature(args.locale))
+    elif args.command == "springboard-label":
+        print(SPRINGBOARD_ADD_LABELS.get(args.locale, "Add Widget"))
     elif args.command == "check-requests":
         check_requests(args.locale, args.requests)
     elif args.command == "check-ios-place":
