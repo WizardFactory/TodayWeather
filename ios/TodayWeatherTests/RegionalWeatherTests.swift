@@ -112,7 +112,7 @@ struct RegionalWeatherTests {
         let tab = try #require(hosted.element("shell-tab-forecast"))
         let wind = try #require(hosted.element("regional-pill-wind"))
         #expect(tab.accessibilityFrame.width >= 48 && tab.accessibilityFrame.height >= 48)
-        #expect(wind.accessibilityFrame.width >= 44 && wind.accessibilityFrame.height >= 44)
+        #expect(wind.accessibilityFrame.width >= 44 && wind.accessibilityFrame.height >= 44, "Wind target: \(wind.accessibilityFrame)")
         #expect(tab.accessibilityTraits.contains(.selected))
         let requests = f.server.requests.count
         try hosted.tap("regional-pill-wind")

@@ -181,8 +181,8 @@ struct HourlyMetricPicker: View {
                     Button { presentation.state.choosePill(pill) } label: {
                         Text(presentation.catalog(label(pill)))
                             .font(.subheadline.weight(selected ? .semibold : .regular))
-                            .fixedSize(horizontal: true, vertical: false)
-                            .frame(minWidth: 44, minHeight: 44)
+                            .fixedSize()
+                            .frame(minWidth: 48, minHeight: 48)
                             .padding(.horizontal, 12)
                             .background(.secondary.opacity(selected ? 0.22 : 0.08), in: Capsule())
                             .overlay { Capsule().strokeBorder(.primary.opacity(contrast == .increased && selected ? 1 : 0), lineWidth: 2) }
