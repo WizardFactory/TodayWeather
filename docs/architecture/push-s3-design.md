@@ -214,6 +214,13 @@ ambiguous writes using majority reads. A publication failure uses the committed
 value again, including after restart or with generation disabled. A process
 loss before the DB commits can cause another paid attempt after the lease.
 
+The issued-title format uses a separate bundle identity from older free-form
+results. A legacy Mongo ready row can seed the new key only if its title and
+body already meet the issued-title contract. That copy uses the same durable
+write and publication order without a provider call. The worker claims a new
+key for other live legacy content and reserves its normal generation budget.
+Legacy Mongo rows and immutable S3 objects retain their original bytes.
+
 The [coordinator entry point](../../server/bin/push-coordinator) installs an
 independent [readiness poller](../../server/lib/pushCoordinator/warningReadiness.js)
 while regional warnings are enabled. It polls every five seconds with a
@@ -222,6 +229,23 @@ bounded manifest and object cache. Admission uses only the resulting in-memory
 snapshot, bound to the exact raw event, active zone, source hash, and catalog.
 A fetched object must match the manifest's catalog and source before entering
 the cache. A mismatched response remains eligible for a later fetch.
+When several live zones match a registration, the coordinator selects one
+whose bundle is ready for its catalog. It may also select another matching
+saved place on the same endpoint with that catalog. The send guard pins the
+selected zone and revision. The coordinator caches each immutable zone event's
+ID and deadline, and rechecks the live zone and registration after authorization.
+If the selected zone expires before submission, an eligible place for the same
+endpoint and catalog can keep the job pending within the original campaign
+window. The checkpoint records both the chosen place and its catalog. A
+restored in-flight job uses the original registration when it still provides
+current settings for the endpoint. If that registration is gone, it uses the
+checkpoint catalog. An older job with neither a saved catalog nor its original
+registration stays pending as `waiting-catalog` through the original deadline.
+The remaining saved places cannot establish the missing language, even when
+only one remains. An English job stays parked until its own bundle or the
+original campaign cutoff when only French is ready. A release or correction
+can still cancel a job with known warning content.
+Endpoint deduplication covers all places and zones in the campaign.
 Existing checkpoints restore pending jobs and accepted endpoints. The raw feed
 still applies releases and corrections independently. Readiness cannot create
 a campaign or extend its deadline.

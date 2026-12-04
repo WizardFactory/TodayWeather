@@ -11,7 +11,7 @@
     "title": "KMA warnings and weather forecast narratives",
     "repository": {
       "url": "https://github.com/WizardFactory/TodayWeather",
-      "revision": "e8428c5ad42eb593767b494b943960c250ec212d",
+      "revision": "dba20a1f8060d85738dec2cde758dce562d975df",
       "provider": "github",
       "link_mode": "local-only"
     },
@@ -305,7 +305,8 @@
       "items": [
         "The raw warning feed can release Korean delivery immediately.",
         "The detached task checks the reviewed issued title and official area, then saves them in Mongo before S3 readiness.",
-        "Later cycles reconcile ready bundles within each zone's validity and the original warning window."
+        "Later cycles reconcile ready bundles within each zone's validity and the original warning window.",
+        "A new immutable key allows recovery from older ready rows and S3 copies."
       ]
     }
   ]

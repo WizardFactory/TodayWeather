@@ -6,7 +6,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/WizardFactory/TodayWeather",
-      "revision": "e8428c5ad42eb593767b494b943960c250ec212d",
+      "revision": "dba20a1f8060d85738dec2cde758dce562d975df",
       "provider": "github",
       "link_mode": "local-only"
     },
@@ -327,7 +327,8 @@
         "The collector publishes the raw KMA event. Korean can enter dispatch from this feed.",
         "Other languages wait outside dispatch. The collector leases each bundle and reserves daily usage before calling the translator.",
         "The collector verifies the issued title against the catalog and saves title and body together in Mongo before S3 publication.",
-        "The independent reader checks source and catalog before caching. Each zone expires within the original campaign window."
+        "The reader checks source and catalog before caching. A ready matching zone can release one send per endpoint.",
+        "Recovered jobs can switch places only with a verified catalog. Unknown legacy jobs wait until expiry."
       ]
     }
   ]
