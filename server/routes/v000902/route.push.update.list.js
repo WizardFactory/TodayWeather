@@ -3,6 +3,7 @@
  */
 
 var async = require('async');
+var locale = require('../../lib/i18n/locale');
 var express = require('express');
 var router = express.Router();
 // S3 mode forwards the complete mutation to its single state owner before legacy controllers run.
@@ -14,7 +15,7 @@ var ControllerPush = require('../../controllers/controllerPush');
 var AlertPushController = require('../../controllers/alert.push.controller');
 var UnitConverter = require('../../lib/unitConverter');
 
-function updatePushInfoList(language, pushList, callback) {
+function updatePushInfoList(selected, pushList, callback) {
     if (!Array.isArray(pushList)) {
         var err = new Error('Invalid push info list');
         err.statusCode = 403;
@@ -24,7 +25,7 @@ function updatePushInfoList(language, pushList, callback) {
     async.map(pushList,
         function (pushInfo, callback) {
             try {
-                pushInfo.lang = language;
+                locale.setRegistrationLocale(pushInfo, selected);
                 if (pushInfo.location && pushInfo.location.hasOwnProperty('lat')) {
                     pushInfo.geo = [pushInfo.location.long, pushInfo.location.lat];
                 }
@@ -81,28 +82,7 @@ router.post('/', function(req, res) {
     log.info('post : '+ JSON.stringify(req.body));
     log.info('accept-language:'+req.headers['accept-language']);
 
-    var language = req.headers['accept-language'] || req.headers['Accept-Language'];
-
-    if (language == undefined) {
-        log.warn("accept-language is undefined");
-        language = 'en';
-    }
-    else {
-        language = language.split(',')[0];
-        if (language) {
-            if ( language.indexOf('ko') >= 0 ||
-                language.indexOf('en') >= 0 ||
-                language.indexOf('ja') >= 0 ||
-                language.indexOf('de') >= 0 )
-            {
-                language = language.substr(0, 2);
-            }
-        }
-        else {
-            log.error("Fail to parse language="+req.headers['accept-language']);
-            language = 'en';
-        }
-    }
+    var selected = locale.fromRequest(req);
 
     var pushList = req.body;
     try {
@@ -135,7 +115,7 @@ router.post('/', function(req, res) {
         return res.status(403).send(err.message);
     }
 
-    updatePushInfoList(language, pushList, function (err, result) {
+    updatePushInfoList(selected, pushList, function (err, result) {
         if (err) {
             log.error(err.message);
             log.error(err);

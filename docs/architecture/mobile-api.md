@@ -1,5 +1,33 @@
 # Mobile application and API calls
 
+## Server1 locale handoff (#2613 step 2)
+
+The server resolves weighted `Accept-Language` values to one of `en`, `es`, `ja`,
+`de`, `pt`, `fr` and `ko`. An unsupported header, including Chinese, falls
+back to English when it contains no supported preference. A valid `twcookie`
+catalog takes precedence on direct versioned routes. Request and response
+translation use the same catalog; `localeInfo` also carries the canonical tag
+and optional region. The region affects decimal separators in display text.
+Weather coordinates, JSON numbers, unit queries, and the geocoded country keep
+their existing contracts. For example, a French Canadian request for Seoul
+receives French text and Korean weather while retaining its explicit units.
+
+The in-process gateway sends the canonical tag to the weather backend. For
+geocoder selection and cache keys it retains the existing Lambda-compatible
+header value (D5, #2612). The legacy v000903 geocode redirect now forwards the
+incoming language header to that geocoder. Nation forwards the incoming header
+to its child weather calls, with the established child version and without the
+parent cookie. The external Lambda is separately owned. If it sends only the
+primary subtag, regional weather prose uses that language's default separator.
+
+The hourly and daily headers share the current response. Line one displays
+`summaryWeather` or the legacy `summary` when the split field is empty. Line two
+displays `summaryAir` when usable air data is available. The weather ranking
+and air selection retain their existing priority rules. Foreign-language KMA
+special responses can localize coded warning labels and recognized time phrases.
+Free-form source titles, comments, unknown time phrases and place names remain
+as supplied by KMA until persisted #2612 translations are available.
+
 ## Korean daily summary and annual solar terms
 
 For a supported Korean location, the normal v000903 forecast can return a ranked, plain-text `current.summary` and its Korean civil date in `current.summaryForDate` (`YYYY-MM-DD`). The server selects up to two messages. Distinct warnings and health risks take precedence. The bare Korean name (for example, 입춘) can occupy one slot according to the [KR grouping](../../server/config/solar-terms/kr.json). The place determines eligibility and Asia/Seoul determines the date. A Korean-language setting alone does not qualify an overseas place.

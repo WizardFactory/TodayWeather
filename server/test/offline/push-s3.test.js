@@ -171,6 +171,59 @@ runner.test('warning audience respects enabled regional alerts and their time wi
     assert.equal(r.warningRefs(['37'], new Date('2026-09-28T01:30:00Z')).length, 1);
     assert.equal(r.warningRefs(['37'], new Date('2026-09-28T03:00:00Z')).length, 0);
 });
+runner.test('S3 IPC preserves registration locale and units across token rotation', async function () {
+    var fs = require('fs');
+    var path = require('path');
+    var h = require('./push-harness');
+    var ipc = feature('ipc');
+    var storage = memory();
+    var r = await registry(storage, async function () {
+        return { country: 'KR', weatherKey: 'Seoul', zones: ['37'] };
+    });
+    var directory = fs.mkdtempSync(path.join(require('os').tmpdir(), 'tw-locale-'));
+    var socket = path.join(directory, 'push.sock');
+    var previousStore = process.env.PUSH_STORE;
+    var previousSocket = process.env.PUSH_SOCKET_PATH;
+    process.env.PUSH_STORE = 's3';
+    process.env.PUSH_SOCKET_PATH = socket;
+    var server = await ipc.listen(socket, r);
+    var app = require('express')();
+    app.use(require('body-parser').json());
+    app.use('/push-list', ipc.middleware(true));
+    app.use('/push', ipc.middleware(false));
+    var http = app.listen(0, '127.0.0.1');
+    try {
+        await new Promise((resolve, reject) => http.on('listening', resolve).on('error', reject));
+        var units = {temperatureUnit: 'F', precipitationUnit: 'in', airUnit: 'airnow'};
+        var payload = record({units: units, lang: 'ko', region: 'KR'});
+        function send(method, url, body, lang) {
+            var headers = lang ? {'Accept-Language': lang, Cookie: 'twcookie=ko'} : {};
+            return h.send(http.address().port, method, url, body, headers);
+        }
+        assert.equal((await send('POST', '/push-list', [payload], 'es-MX')).status, 200);
+        await r.settled();
+        var saved = () => Array.from(r.records.values())[0];
+        assert.deepEqual([saved().lang, saved().region, saved().country, saved().units], ['es', 'MX', 'KR', units]);
+        assert.equal((await send('PUT', '/push', {oldToken: 'token1', newToken: 'renewed'})).status, 200);
+        assert.deepEqual([saved().lang, saved().region, saved().fcmToken], ['es', 'MX', 'renewed']);
+        var restored = await registry(storage);
+        var persisted = Array.from(restored.records.values())[0];
+        assert.equal(require('../../lib/i18n/locale').fromPush(persisted).tag, 'es-MX');
+        assert.deepEqual(persisted.units, units);
+        payload.fcmToken = 'renewed';
+        assert.equal((await send('POST', '/push', payload, 'pt')).status, 200);
+        assert.deepEqual([saved().lang, saved().region], ['pt', null]);
+    } finally {
+        await new Promise(resolve => http.close(resolve));
+        await new Promise(resolve => server.close(resolve));
+        fs.rmdirSync(directory);
+        for (var pair of [['PUSH_STORE', previousStore], ['PUSH_SOCKET_PATH', previousSocket]]) {
+            if (pair[1] === undefined) delete process.env[pair[0]];
+            else process.env[pair[0]] = pair[1];
+        }
+    }
+});
+
 runner.test(
     'priority sender admits warnings before normal queue drains, with bounded concurrency',
     async function () {
@@ -406,6 +459,93 @@ runner.test(
         assert.equal(n, 1);
     }
 );
+runner.test('warning readiness admits source and matching saved bundles, expires and cancels pending', async function () {
+    var content = feature('warningContent');
+    var storage = memory();
+    var now = Date.parse('2026-09-28T08:01:00Z');
+    var r = await registry(storage);
+    var bundle;
+    var sent = [];
+    var dispatcher = new (feature('dispatcher').Dispatcher)({
+        now: () => now,
+        send: async function (payload) {
+            sent.push([payload.record.lang, payload.notification, payload.urgent]);
+        }
+    });
+    var feed = new (feature('warningFeed').Feed)({storage: storage, now: () => now});
+    var engine = new (feature('engine').Engine)({
+        registry: r, storage: storage, dispatcher: dispatcher, warnings: true, feed: feed, now: () => now,
+        runtime: {
+            warning: content.create((sourceHash, target) => bundle),
+            authorize: async function () { return {projectId: 'fixture', token: 'fixture'}; }
+        }
+    });
+    var event = {areaCode: '37', warnVar: 2, warnStress: 1, command: 1, tmFc: 202609281701, tmSeq: 1};
+    var source = content.source(event);
+    try {
+        await r.upsert([
+            record({uuid: 'ko', fcmToken: 'ko', lang: 'ko-KR'}),
+            record({uuid: 'es', fcmToken: 'es', lang: 'es', region: 'MX'}),
+            record({uuid: 'fr', fcmToken: 'fr', lang: 'fr-CA'}),
+            record({uuid: 'en', fcmToken: 'en', lang: 'en'})
+        ]);
+        await r.settled();
+        await feed.publish([], {bootstrap: true});
+        await engine.init();
+        await feed.publish([event], {});
+        await engine.pollWarnings();
+        await engine.tick();
+        await dispatcher.idle();
+        var campaign = Array.from(engine.campaigns.values()).find(c => c.kind === 'warning');
+        assert.equal(campaign.jobs.filter(j => j.reason === 'waiting-translation').length, 3);
+        assert.deepEqual(sent, [['ko-KR', {title: source.title, text: source.text}, true]]);
+        assert.equal(source.title, '호우 경보');
+
+        // Incorrect source, wrong-language and partial records cannot unblock the send.
+        bundle = {state: 'ready', target: 'es', sourceHash: 'wrong', title: 'Alerta por lluvia intensa', body: 'Zona afectada'};
+        await engine.tick();
+        await dispatcher.idle();
+        assert.equal(sent.length, 1);
+        bundle.sourceHash = source.sourceHash;
+        delete bundle.body;
+        await engine.tick();
+        await dispatcher.idle();
+        assert.equal(sent.length, 1);
+
+        bundle.body = source.text || 'Zona afectada';
+        await engine.tick();
+        await dispatcher.idle();
+        assert.deepEqual(sent[1], ['es', {title: bundle.title, text: bundle.body}, true]);
+        assert.equal(sent.length, 2, 'the Spanish bundle did not authorize French or English');
+        var expiresAt = campaign.deadline;
+        now = expiresAt;
+        await engine.tick();
+        assert.equal(campaign.jobs.filter(j => j.status === 'expired' && j.reason === 'waiting-translation').length, 2);
+
+        // A later warning can be released while waiting. A matching bundle after the release
+        // does not reopen that campaign.
+        now += 60000;
+        var next = Object.assign({}, event, {tmFc: 202609281707, tmSeq: 2, warnStress: 0});
+        bundle = null;
+        await feed.publish([next], {});
+        await engine.pollWarnings();
+        await engine.tick();
+        await dispatcher.idle();
+        var second = Array.from(engine.campaigns.values()).find(c => c.kind === 'warning' && c !== campaign);
+        assert(second.jobs.some(j => j.reason === 'waiting-translation'));
+        await feed.publish([Object.assign({}, next, {command: 2, tmSeq: 3})], {});
+        await engine.pollWarnings();
+        var afterRelease = sent.length;
+        bundle = {state: 'ready', target: 'es', sourceHash: content.source(next).sourceHash, title: 'Aviso', body: 'Zona'};
+        await engine.tick();
+        await dispatcher.idle();
+        assert.equal(sent.length, afterRelease);
+        assert(second.jobs.some(j => j.status === 'cancelled'));
+    } finally {
+        dispatcher.close();
+    }
+});
+
 runner.test(
     'warning campaign uses latest matching city, persists completion, and honors release on recovery',
     async function () {

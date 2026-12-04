@@ -1,0 +1,40 @@
+'use strict';
+
+var zones = require('../kmaWarningZones');
+var hash = require('./registry').hash;
+var fromPush = require('../i18n/locale').fromPush;
+
+function source(event) {
+    var weather = zones.weatherOf(event.warnVar);
+    var level = zones.levelOf(event.warnStress);
+    var title = weather.weatherStr + ' ' + level.levelStr;
+    var text = zones.zoneName(event.areaCode) || event.areaName || '';
+    return {
+        title: title,
+        text: text,
+        sourceHash: hash(['ko', weather.weather, level.level, title, text])
+    };
+}
+
+function create(readReadyBundle) {
+    return function (event, record) {
+        var original = source(event);
+        var target = fromPush(record).language;
+        if (target === 'ko') return {title: original.title, text: original.text};
+        // Read a shared, already-loaded readiness index. The #2612 publisher must only
+        // expose ready entries after the durable title and body commit is acknowledged.
+        var bundle;
+        try {
+            bundle = readReadyBundle && readReadyBundle(original.sourceHash, target);
+        } catch (error) {
+            // An unreadable snapshot is equivalent to unavailable content for this catalog.
+            return null;
+        }
+        if (!bundle || bundle.state !== 'ready' || bundle.sourceHash !== original.sourceHash ||
+            bundle.target !== target || typeof bundle.title !== 'string' || !bundle.title.trim() ||
+            typeof bundle.body !== 'string' || !bundle.body.trim()) return null;
+        return {title: bundle.title, text: bundle.body};
+    };
+}
+
+module.exports = {source: source, create: create};

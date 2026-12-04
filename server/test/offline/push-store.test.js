@@ -18,7 +18,7 @@ var file = path.join(tmp, 'push.sqlite');
 process.env.PUSH_STORE = 'sqlite';
 process.env.PUSH_DB_PATH = file;
 global.log = h.logger();
-h.stubModules(h.controllerStubs({i18n: {configure: function () {}}}));
+h.stubModules(h.controllerStubs({'config/config.js': {push: {}, serviceServer: {url: 'https://weather.fixture.invalid'}}}));
 
 var express = require('express');
 var bodyParser = require('body-parser');
@@ -245,6 +245,67 @@ t.test('a file with another user_version is refused', function () {
     });
 });
 
+t.test('push POST stores the header locale and explicit units, while PUT keeps both', async function () {
+    var payload = alarm('locale-token', 7, 12360);
+    payload.lang = 'ko';
+    payload.region = 'KR';
+    payload.units = {temperatureUnit: 'F', windSpeedUnit: 'mph', pressureUnit: 'inHg',
+        distanceUnit: 'mi', precipitationUnit: 'in', airUnit: 'airnow'};
+    var path = '/v000902/push';
+    var batch = '/v000902/push-list';
+    var locale = require('../../lib/i18n/locale');
+    var loaded = () => rows('alarms').find(row => row.fcmToken === 'locale-token' || row.fcmToken === 'locale-new');
+    function post(url, body, header) {
+        return h.send(port, 'POST', url, body, {'Accept-Language': header, Cookie: 'twcookie=ko'});
+    }
+    assert.equal((await post(path, payload, 'fr-CA')).status, 200);
+    assert.deepStrictEqual([loaded().lang, loaded().region, loaded().units], ['fr', 'CA', payload.units]);
+    assert.deepStrictEqual(loaded().geo, [127, 37.5], 'location is independent of locale');
+    assert.equal((await h.send(port, 'PUT', path, {oldToken: 'locale-token', newToken: 'locale-new'})).status, 200);
+    assert.strictEqual(loaded().fcmToken, 'locale-new');
+    assert.strictEqual(locale.fromPush(loaded()).tag, 'fr-CA');
+    assert.deepStrictEqual(loaded().units, payload.units);
+    payload.fcmToken = 'locale-new';
+    assert.equal((await post(batch, [payload], 'es')).status, 200);
+    assert.deepStrictEqual([loaded().lang, loaded().region], ['es', null]);
+    assert.equal((await post(batch, [payload], 'zh-TW')).status, 200);
+    assert.deepStrictEqual([loaded().lang, loaded().region], ['en', null]);
+    var Alert = require('../../controllers/alert.push.controller');
+    var alert = new Alert();
+    var weather = {weather: {pty: 1, dateObj: '2026-09-24T11:00:00Z'}};
+    var expected = [
+        ['en-US', 'It is raining'], ['es-ES', 'Está lloviendo'], ['es-MX', 'Está lloviendo'],
+        ['ja-JP', '雨が降っています。'], ['de-DE', 'Es regnet.'], ['pt-BR', 'Está chovendo'],
+        ['fr-CA', 'Il pleut'], ['ko-KR', '비가 내리고 있습니다.']
+    ];
+    expected.forEach(function (entry) {
+        var rendered = alert._convertToNotification(Object.assign({}, payload, {lang: entry[0], region: undefined}), weather);
+        assert.strictEqual(rendered.text, entry[1]);
+    });
+    var Controller = require('../../controllers/controllerPush');
+    var controller = new Controller();
+    function forecast() {
+        return {thisTime: [{}, {dateObj: '2026-09-24T11:00:00Z', pty: 1, t1h: 72.5, rn1: 0.5}],
+            daily: [{dateObj: '2026-09-24T11:00:00Z'}, {dateObj: '2026-09-25T11:00:00Z'}]};
+    }
+    var record = Object.assign({}, loaded(), {lang: 'es', region: 'MX', source: 'VC'});
+    var url = new URL(alert._makeRequestUrl(record));
+    Object.keys(payload.units).forEach(function (key) {
+        assert.strictEqual(url.searchParams.get(key), payload.units[key]);
+    });
+    assert(controller._makeDsfPushMessage(record, forecast()).title.includes('72.5˚,Precipitación 0.5in'));
+    record.region = 'ES';
+    assert(controller._makeDsfPushMessage(record, forecast()).title.includes('72,5˚,Precipitación 0,5in'));
+    assert.equal(locale.fromPush({}).tag, 'ko');
+    assert.equal(locale.fromPush({lang: 'pt-BR'}).tag, 'pt-BR');
+    assert.equal(locale.fromPush({lang: 'pt-BR', region: null}).tag, 'pt');
+    assert.equal(locale.fromPush({lang: 'de-DE', region: 'CH'}).tag, 'de-CH');
+    assert.equal(locale.fromPush({lang: 'en-US', region: 'invalid'}).tag, 'en');
+    assert.equal(locale.fromPush({lang: null, region: 'MX'}).tag, 'en');
+    assert.equal(locale.fromPush({lang: 'zh-CN'}).tag, 'en');
+    assert.equal(locale.fromPush({lang: 'fr-CA,en;q=0.9'}).tag, 'en');
+});
+
 t.test('Mongo store: token change and FCM disabling use multi; cityIndex 0 narrows removal', function () {
     var run = child.spawnSync(process.execPath, [__filename, 'mongo'], {encoding: 'utf8', timeout: 20000,
         env: Object.assign({}, process.env, {PUSH_STORE: ''})});
@@ -254,6 +315,13 @@ t.test('Mongo store: token change and FCM disabling use multi; cityIndex 0 narro
     assert.strictEqual(updates.length, 5, JSON.stringify(calls));
     updates.forEach(function (c) { assert.strictEqual(c.options && c.options.multi, true, JSON.stringify(c)); });
     var removes = calls.filter(function (c) { return c.op === 'remove'; });
+    var registrations = calls.filter(function (c) { return c.op === 'upsert'; });
+    assert.deepStrictEqual(registrations.map(function (c) { return [c.model, c.doc.lang, c.doc.region]; }),
+        [['push', 'es', 'MX'], ['alertpush', 'fr', null]]);
+    updates.slice(0, 3).forEach(function (c) {
+        assert.strictEqual(c.set.lang, undefined);
+        assert.strictEqual(c.set.region, undefined);
+    });
     assert.deepStrictEqual(removes.map(function (c) { return [c.model, c.query]; }), [
         ['push', {fcmToken: 't0', cityIndex: 0}],
         ['alertpush', {fcmToken: 't0', cityIndex: 0, id: 0}]]);
@@ -269,22 +337,35 @@ function mongoChild() {
                     callback = options;
                     options = undefined;
                 }
-                calls.push({model: name, op: 'update', query: query, options: options || null});
+                if ((options && options.upsert) || (update.$set && update.$set.lang)) {
+                    var SchemaModel = realModels[name];
+                    var mongooseQuery = SchemaModel.update(query, update, options);
+                    var doc = mongooseQuery._castUpdate(mongooseQuery._update).$set;
+                    calls.push({model: name, op: 'upsert', doc: doc});
+                } else {
+                    calls.push({model: name, op: 'update', query: query, options: options || null, set: update.$set});
+                }
                 callback(null, {n: 1});
             },
+            find: function () { return {lean: function () { return this; },
+                exec: function (cb) { cb(null, [{}]); }}; },
             remove: function (query, callback) {
                 calls.push({model: name, op: 'remove', query: query});
                 callback(null, {n: 1});
             }
         };
     }
-    h.stubModules(h.controllerStubs({i18n: {configure: function () {}},
+    var realModels = { push: require('../../models/modelPush'), alertpush: require('../../models/alert.push.model') };
+    h.stubModules(h.controllerStubs({
         'models/modelPush.js': fakeModel('push'), 'models/alert.push.model.js': fakeModel('alertpush')}));
     var ControllerPush = require('../../controllers/controllerPush');
     var AlertPush = require('../../controllers/alert.push.controller');
     var alarm = new ControllerPush();
     var alerts = new AlertPush();
+    var store = require('../../lib/pushStore').get();
     var steps = [
+        function (cb) { store.upsertAlarm({type: 'ios', fcmToken: 'fake', lang: 'es', region: 'MX'}, cb); },
+        function (cb) { store.upsertAlert({type: 'ios', fcmToken: 'fake', lang: 'fr', region: null}, cb); },
         function (cb) { alarm.updateFcmToken('new', 'old', cb); },
         function (cb) { alerts.updateFcmToken('new', 'old', cb); },
         function (cb) { alarm.updateRegistrationId('newReg', 'oldReg', cb); },

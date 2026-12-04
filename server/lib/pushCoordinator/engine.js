@@ -99,7 +99,7 @@ class Engine {
         // Read releases before re-admitting recovered warning jobs.
         if (this.warnings && this.feed) await this.pollWarnings();
     }
-    async create(id, kind, refs, event, observed) {
+    async create(id, kind, refs, event, observed, sourceAt) {
         if (this.campaigns.has(id)) {
             var existing = this.campaigns.get(id);
             if (kind === 'warning') {
@@ -125,6 +125,11 @@ class Engine {
             inflight: new Set(),
             dirty: true
         };
+        if (kind === 'warning') {
+            var end = require('./warningFeed').publishedAt(event.endTime || event.allEndTime);
+            if (Number.isFinite(end)) c.deadline = Math.min(c.deadline, end);
+            if (Number.isFinite(sourceAt)) c.deadline = Math.min(c.deadline, sourceAt + 300000);
+        }
         var endpoints = new Set(),
             self = this;
         for (var i = 0; i < refs.length; i++) {
@@ -219,6 +224,15 @@ class Engine {
         );
         return this.flushing;
     }
+    warningActive(event, zone) {
+        var active = this.activeZones[zone + '|' + event.warnVar];
+        return active && active.active && active.eventTmFc === event.tmFc &&
+            active.eventTmSeq === event.tmSeq && active.warnStress === event.warnStress;
+    }
+    warningZone(event, record) {
+        return (event.zones || [event.areaCode]).find((zone) =>
+            record.zoneIds.indexOf(zone) >= 0 && this.warningActive(event, zone));
+    }
     eligible(c, r) {
         if (!r) return false;
         var state = this.state[r.ref];
@@ -227,17 +241,7 @@ class Engine {
             var end = require('./warningFeed').publishedAt(c.event.endTime || c.event.allEndTime);
             if (Number.isFinite(end) && this.now() >= end) return false;
             if (r.category !== 'alert' || !inside(r, new Date(this.now()))) return false;
-            return (c.event.zones || [c.event.areaCode]).some((z) => {
-                var active = this.activeZones[z + '|' + c.event.warnVar];
-                return (
-                    r.zoneIds.indexOf(z) >= 0 &&
-                    active &&
-                    active.active &&
-                    active.eventTmFc === c.event.tmFc &&
-                    active.eventTmSeq === c.event.tmSeq &&
-                    active.warnStress === c.event.warnStress
-                );
-            });
+            return this.warningZone(c.event, r) !== undefined;
         }
         if (c.kind === 'alarm') {
             if (r.category !== 'alarm') return false;
@@ -248,7 +252,7 @@ class Engine {
         }
         return r.category === 'alert' && inside(r, new Date(this.now()));
     }
-    async prepare(c, j, r) {
+    async prepare(c, j, r, warning) {
         if (c.kind === 'alarm')
             return {
                 notification: await this.runtime.alarm(r, { deadline: c.deadline }),
@@ -256,7 +260,7 @@ class Engine {
                 eventId: c.id
             };
         if (c.kind === 'warning')
-            return { notification: this.runtime.warning(c.event, r), record: r, eventId: c.id };
+            return { notification: warning, record: r, eventId: c.id };
         var current = this.state[r.ref];
         if (current && current.generation !== r.generation) current = null;
         // Preserve the legacy store's coupled prefilter; severe warnings do not use it.
@@ -310,8 +314,14 @@ class Engine {
                 if (r) j.ref = r.ref;
             }
             if (!this.eligible(c, r)) {
+                if (j.reason === 'waiting-translation' && !(c.event.zones || [c.event.areaCode]).some(
+                    (zone) => this.warningActive(c.event, zone))) {
+                    j.status = 'cancelled';
+                    c.dirty = true;
+                }
                 continue;
             }
+            var warning;
             if (c.kind === 'warning') {
                 var endpoint = hash([r.package, r.fcmToken]);
                 if (admitted.has(endpoint)) {
@@ -319,6 +329,17 @@ class Engine {
                     c.dirty = true;
                     continue;
                 }
+                var areaCode = this.warningZone(c.event, r);
+                warning = this.runtime.warning(Object.assign({}, c.event, {areaCode: areaCode}), r);
+                if (!warning) {
+                    if (j.reason !== 'waiting-translation') {
+                        j.reason = 'waiting-translation';
+                        c.dirty = true;
+                    }
+                    if (i % 256 === 255) await yieldTurn();
+                    continue;
+                }
+                delete j.reason;
                 j.endpoint = endpoint;
                 j.deviceKey = r.deviceKey;
                 admitted.add(endpoint);
@@ -327,7 +348,7 @@ class Engine {
             c.inflight.add(i);
             j.status = 'sending';
             c.dirty = true;
-            (function (index, job, record) {
+            (function (index, job, record, warning, selectedZone) {
                 var revision = record.deviceRevision;
                 self.dispatcher
                     .enqueue({
@@ -349,10 +370,11 @@ class Engine {
                         generation: record.generation,
                         guard: function () {
                             var fresh = self.registry.get(job.ref);
-                            return fresh && fresh.deviceRevision === revision && self.eligible(c, fresh);
+                            return fresh && fresh.deviceRevision === revision && self.eligible(c, fresh) &&
+                                (c.kind !== 'warning' || self.warningZone(c.event, fresh) === selectedZone);
                         },
                         prepare: async function () {
-                            var payload = await self.prepare(c, job, record);
+                            var payload = await self.prepare(c, job, record, warning);
                             if (payload && self.runtime.authorize) {
                                 payload.authorization = await self.runtime.authorize(record.package);
                                 payload.urgent = c.kind === 'warning';
@@ -391,7 +413,7 @@ class Engine {
                             c.dirty = true;
                         }
                     );
-            })(i, j, r);
+            })(i, j, r, warning, areaCode);
             if (i % 256 === 255) await yieldTurn();
         }
     }
@@ -433,6 +455,7 @@ class Engine {
                             id: key,
                             event: Object.assign({}, e, { zones: [] }),
                             at: item.observedAt,
+                            sourceAt: item.sourceAt,
                             ids: []
                         });
                     groups.get(key).event.zones.push(e.areaCode);
@@ -441,7 +464,7 @@ class Engine {
             }
             for (var group of groups.values()) {
                 var refs = this.registry.warningRefs(group.event.zones, new Date(this.now()));
-                await this.create(group.id, 'warning', refs, group.event, group.at);
+                await this.create(group.id, 'warning', refs, group.event, group.at, group.sourceAt);
                 group.ids.forEach((id) => this.seen.add(id));
             }
         } finally {

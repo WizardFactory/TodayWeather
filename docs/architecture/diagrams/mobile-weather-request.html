@@ -5607,6 +5607,18 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <li>First use, hot reuse and lean reload share numeric coordinates; makeResult retains v000901+ three-decimal location rounding. Invalid/out-of-area paths remain uncached and unsaved.</li>
         </ul>
       </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div class="card-dot cyan"></div>
+          <h3>Server1 localization (#2613)</h3>
+        </div>
+        <ul>
+          <li>In-process gateway keeps the legacy geocoder language and forwards the canonical language tag to weather.</li>
+          <li>Direct route: valid twcookie, then weighted Accept-Language; seven catalogs with English fallback.</li>
+          <li>Hourly and daily use summaryWeather or summary, plus summaryAir when present. Locale region affects prose decimals.</li>
+        </ul>
+      </div>
     </div>
     <nav class="node-outline no-print" id="node-outline" hidden aria-labelledby="node-outline-title">
       <div class="node-outline-head">

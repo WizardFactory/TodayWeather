@@ -303,6 +303,15 @@
         "Registration readiness does not imply transport readiness",
         "Authentication or exhausted probes require operator recovery"
       ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Warning readiness (#2613)",
+      "items": [
+        "Korean warning content can enter dispatch as soon as the campaign is eligible.",
+        "Other languages wait before dispatch for a matching saved title/body bundle. Releases and deadlines still apply.",
+        "The DB-first publisher and readiness feed reader are dependencies of #2612."
+      ]
     }
   ]
 }

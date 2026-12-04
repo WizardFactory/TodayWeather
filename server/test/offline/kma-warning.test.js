@@ -26,6 +26,11 @@ const REJECTED = pad('REJECTED%2FKEY');
 
 function Stub() {}
 function load(relative, dependencies = {}, clock = Date) {
+    dependencies = Object.assign({
+        '../lib/i18n/locale': require('../../lib/i18n/locale'),
+        '../lib/i18n/kmaWarning': require('../../lib/i18n/kmaWarning'),
+        '../lib/i18n/translation': require('../../lib/i18n/translation')
+    }, dependencies);
     const module = {exports: {}};
     const sandbox = {process: {env: {}}, module, exports: module.exports, console, log, Date: clock, setTimeout, clearTimeout, setImmediate, __dirname: path.dirname(path.join(root, relative)),
         require: name => /kmaForecastNarrative$/.test(name) ? function () { this.gather = cb => cb(null, false); } : /(?:^|\/)dataGoKrKeys$/.test(name) ? require('../../lib/dataGoKrKeys') : /(?:^|\/)dataGoKrRejection$/.test(name) ? require('../../lib/dataGoKrRejection') : Object.prototype.hasOwnProperty.call(dependencies, name) ? dependencies[name] : Stub};

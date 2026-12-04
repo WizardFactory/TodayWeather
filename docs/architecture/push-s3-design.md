@@ -155,6 +155,36 @@ One notification per `(product, endpoint generation, campaign revision)` across 
 
 Measure `sourcePublishedAt -> collectorObservedAt -> coordinatorDetectedAt -> FCM acceptedAt -> deviceReceivedAt` separately. The provisional 30-second fan-out target starts at coordinator detection; the existing three-minute collector cannot guarantee 30 seconds from publication. A faster 30-second status poll is only an optional rollout change after checking provider quota and isolating it from slow collector tasks. At that interval status polling alone is 2,880 requests/day, versus 480 at three minutes; detail requests are additional. Existing event readiness and source publication delay remain outside a send-worker optimization.
 
+### Localized warning admission (#2613)
+
+The coordinator selects the currently active matching zone before formatting.
+Korean recipients, including records with a legacy regional Korean tag or
+missing language, use the existing Korean title and zone text immediately
+under normal admission. A foreign-language recipient needs a matching ready
+title/body bundle for the source hash and catalog. The admission path consumes
+an in-memory readiness lookup. It parks a missing bundle before dispatch,
+rechecks releases and the selected zone on the send guard, and keeps the
+deadline bounded by observation, source publication and the known effective
+end. The pending job uses the original campaign and deduplication domain.
+
+At the #2613 base, the coordinator sent an English catalog-style title
+immediately to everyone whose stored language was different from literal
+`ko`. With source-first admission those recipients wait for their own bundle
+and expire if none arrives. Existing Korean source alerts, weather alarms, and
+conditional air/precipitation notifications work independently of readiness.
+There is no registration migration. The existing regional warning mode depends
+on `WARNING_PUSH_ENABLED` and the S3 coordinator.
+
+The server1 integration exposes `readReadyWarningBundle(sourceHash, target)`
+for a validated, already-loaded readiness snapshot. The production coordinator
+still has no implementation of that option. #2612 must implement the
+acknowledged DB write for complete immutable bundles, the DB-first publication
+of bundle objects and event/source/catalog associations, and the coordinator's
+bounded read and validation of that readiness feed. Until that is wired,
+foreign-language regional warnings are unavailable when running this
+candidate in the optional warning mode. The same issue owns persisted
+free-form HTTP warning segments and their bounded lookup.
+
 ## 8. Bounded priority dispatch
 
 One coordinator has three logical admission queues: urgent warnings, scheduled alarms, conditional alerts. It chunks reference iteration (initial candidate: 256 references per event-loop slice), yields between slices, and never pre-materializes all full payloads for a million recipients. Weather preparation also has its own bounded concurrency. Jobs carry references, campaign ID, expected revision and attempt metadata.

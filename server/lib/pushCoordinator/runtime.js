@@ -1,5 +1,4 @@
 'use strict';
-var zones = require('../kmaWarningZones');
 function call(target, method, args) {
     return new Promise(function (resolve, reject) {
         target[method].apply(
@@ -29,9 +28,9 @@ function create(options) {
     var transport = require('./transport').create({
         concurrency: Number(process.env.PUSH_SEND_CONCURRENCY) || 128
     });
+    var locale = require('../i18n/locale');
     function normalized(record) {
         var r = JSON.parse(JSON.stringify(record));
-        r.lang = r.lang || 'ko';
         r.units = require('../unitConverter').initUnits(r.units);
         r.source = r.country === 'KR' ? 'KMA' : r.country ? 'VC' : r.source || 'KMA';
         // Domestic requests share a resolved town; overseas requests keep exact coordinates.
@@ -41,7 +40,7 @@ function create(options) {
     function weather(record, deadline) {
         var r = normalized(record),
             url = new Alert()._makeRequestUrl(r);
-        return weatherSource.get(url, r.lang, deadline);
+        return weatherSource.get(url, locale.fromPush(r).tag, deadline);
     }
     return {
         resolve: function (loc, record) {
@@ -67,35 +66,7 @@ function create(options) {
                 notification: send === 'none' ? null : worker._convertToNotification(settings, info)
             };
         },
-        warning: function (event, r) {
-            var weather = zones.weatherOf(event.warnVar),
-                level = zones.levelOf(event.warnStress);
-            var area =
-                (event.zones || [event.areaCode]).find(function (z) {
-                    return r.zoneIds.indexOf(z) >= 0;
-                }) || event.areaCode;
-            var name = zones.zoneName(area) || event.areaName || '';
-            var english = {
-                1: 'Strong wind',
-                2: 'Heavy rain',
-                3: 'Cold wave',
-                4: 'Dry weather',
-                5: 'Storm surge',
-                6: 'High waves',
-                7: 'Typhoon',
-                8: 'Heavy snow',
-                9: 'Asian dust',
-                12: 'Extreme heat',
-                13: 'Tropical night'
-            };
-            var title =
-                r.lang === 'ko'
-                    ? weather.weatherStr + ' ' + level.levelStr
-                    : (english[event.warnVar] || 'Severe weather') +
-                      ' ' +
-                      (event.warnStress === 0 ? 'advisory' : 'warning');
-            return { title: title, text: name };
-        },
+        warning: require('./warningContent').create(options && options.readReadyWarningBundle),
         authorize: function (product) {
             var old = auth.get(product);
             if (old && old.until > Date.now()) return old.promise;

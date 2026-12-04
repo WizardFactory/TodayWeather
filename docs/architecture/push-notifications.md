@@ -59,6 +59,24 @@ Text assembly, alert parse/send rules and worked examples: [server push text and
 
 Sources: [alarm controller](../../server/controllers/controllerPush.js), especially `getPushByTime`, `requestDailySummary`, `_filterByDayOfWeek`, `sendPush` and `start`; [alert controller](../../server/controllers/alert.push.controller.js), especially `_makeRequestUrl`, `_getAlertPushByTime`, `_compareWithLastInfo`, `_sendAlertPush` and `start`.
 
+### Registration and formatting locale (#2613 step 2)
+
+Both POST routes derive primary `lang` and nullable `region` from the
+`Accept-Language` header and override same-named body fields. This includes the
+S3 IPC path. A primary-only POST clears the old region. The token-only PUT
+preserves settings. MongoDB and SQLite accept the additive field without a
+registration migration or SQLite schema version change. S3 retains the current
+device object version. In historical records an absent `lang` still means
+Korean; unsupported or malformed stored values resolve to English. Stored
+primary and regional tags are both accepted. Units stay in registration
+settings and location/provider selection stays independent of locale region.
+Alarm and conditional workers send the reconstructed tag and unit queries to
+weather and format notifications with a per-recipient catalog.
+
+For the optional regional KMA warning campaign, see the
+[source-first admission and dependency](push-s3-design.md#localized-warning-admission-2613)
+in the S3 design.
+
 ## SQLite store on tw-svc
 
 Issue [#2626](https://github.com/WizardFactory/TodayWeather/issues/2626). With `PUSH_STORE=sqlite` and `PUSH_DB_PATH`, the push routes and workers use a SQLite file on tw-svc instead of MongoDB. The default (unset) stays MongoDB and is the rollback path. [Store selection](../../server/lib/pushStore/index.js) is resolved on first use.

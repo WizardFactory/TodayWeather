@@ -12,6 +12,8 @@
 
 'use strict';
 
+var locale = require('../lib/i18n/locale');
+
 var http = require('http');
 var express = require('express');
 var format = require('../lib/geocoder/format');
@@ -337,11 +339,13 @@ function createGatewayRouter(deps) {
             var version = req.params.version || defaultVersion;
             ctx.info.version = version;
             var loc = parseLoc(req.params.loc);
-            var lang = format.languageFromHeader(req.headers['accept-language']);
+            var header = req.headers['accept-language'];
+            var lang = format.languageFromHeader(header);
+            var backendLang = locale.resolve(header).tag;
             var query = buildQuery(req.originalUrl);
             return getGeocoder().coord(loc, lang, {signal: ctx.signal}).then(function (geo) {
                 noteGeo(ctx, geo);
-                return fetchBackend(backendPath(version, geo) + query, lang, ctx).then(function (body) {
+                return fetchBackend(backendPath(version, geo) + query, backendLang, ctx).then(function (body) {
                     var merged = format.mergeIntoWeather(body, geo);
                     if (airForecast && version === 'v000903' && geo.country !== 'KR') {
                         merged.airForecastAvailable = true;

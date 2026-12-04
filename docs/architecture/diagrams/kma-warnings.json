@@ -287,6 +287,14 @@
         "DB-only read ≤2s; age <24h; cache lifetime ends at expiry.",
         "No new endpoint or client edits; mobile display/localization is #2803."
       ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Localized warning response (#2613)",
+      "items": [
+        "Seven catalogs format warning type, coded hazard, level and recognized time phrases.",
+        "Free-form KMA prose and place names remain in the source language on a missing translation."
+      ]
     }
   ]
 }
