@@ -841,6 +841,61 @@ runner.test('grouped warning waiting jobs honor each zone end in either feed ord
         } finally { dispatch.close(); }
     }
 });
+runner.test('overlapping recipients use a ready matching zone in either order and send once', async function () {
+    var bundles = feature('warningBundle');
+    var source = feature('warningContent').source;
+    for (var reverse of [false, true]) {
+        var storage = memory();
+        var now = Date.parse('2026-09-28T08:01:00Z');
+        var feed = new (feature('warningFeed').Feed)({storage: storage, now: () => now});
+        var runtime = feature('runtime').createWarning({warningStorage: storage, now: () => now});
+        var r = await registry(storage, async function (loc) {
+            return {weatherKey: String(loc.lat), zones: loc.lat === 39 ? ['37', '38'] : [String(loc.lat)]};
+        });
+        await r.upsert([
+            record({uuid: 'a', fcmToken: 'a', lang: 'en', location: {lat: 37, long: 127}}),
+            record({uuid: 'b', fcmToken: 'b', lang: 'en', location: {lat: 38, long: 127}}),
+            record({uuid: 'both', fcmToken: 'both', lang: 'en', location: {lat: 39, long: 127}}),
+            record({uuid: 'split', fcmToken: 'split', lang: 'en', location: {lat: 37, long: 127}}),
+            record({uuid: 'split', fcmToken: 'split', cityIndex: 1, lang: 'en', location: {lat: 38, long: 127}}),
+            record({uuid: 'other-language', fcmToken: 'other-language', lang: 'fr', location: {lat: 39, long: 127}})
+        ]);
+        await r.settled();
+        var sent = [];
+        var dispatch = new (feature('dispatcher').Dispatcher)({now: () => now,
+            send: async function (payload) { sent.push([payload.record.fcmToken, payload.notification.text]); }});
+        var engine = new (feature('engine').Engine)({registry: r, storage: storage, dispatcher: dispatch, warnings: true,
+            feed: feed, runtime: runtime, now: () => now});
+        try {
+            await feed.publish([]);
+            var a = {areaCode: '37', areaName: '구역 가', warnVar: 2, warnStress: 1, command: 1,
+                tmFc: 202609281700, tmSeq: 20};
+            var b = Object.assign({}, a, {areaCode: '38', areaName: '구역 나'});
+            await feed.publish(reverse ? [b, a] : [a, b]);
+            await engine.init();
+            await engine.tick();
+            assert.deepStrictEqual(sent, []);
+
+            var items = await feed.read();
+            var associations = [];
+            for (var area of ['38', '37']) {
+                var item = items.find(row => row.event.areaCode === area);
+                var original = source(item.event);
+                var saved = bundles.fromResult(original, 'en', ['Warning: Heavy rain', bundles.area]);
+                await storage.put('warning-feed/translations/bundles/' + saved.bundleId + '.json', saved);
+                associations.push({eventId: item.id, sourceHash: original.sourceHash, target: 'en',
+                    bundleId: saved.bundleId, expiresAt: now + 60000});
+                await storage.put('warning-feed/translations/head.json', {schemaVersion: 1, entries: associations});
+                await runtime.pollWarningReadiness();
+                await engine.tick();
+                await dispatch.idle();
+                var expected = [['b', '구역 나'], ['both', '구역 나'], ['split', '구역 나']];
+                if (area === '37') expected.unshift(['a', '구역 가']);
+                assert.deepStrictEqual(sent.slice().sort(), expected, 'feed reversed ' + reverse + ', ready zone ' + area);
+            }
+        } finally { dispatch.close(); }
+    }
+});
 runner.test('review R2: continuing backfill does not reset the durable feed baseline', async function () {
     var f = new (feature('warningFeed').Feed)({
         storage: memory(),

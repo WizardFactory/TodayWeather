@@ -21,6 +21,7 @@ var calls = new Map();
 var sends = [];
 var objects = new Map();
 var failHead = true;
+var legacyPhase = false;
 var blockedReadiness;
 var issue = {areaCode: 'L1091430', areaName: '서귀포시동부', warnVar: 2, warnStress: 1,
     command: '1', tmFc: 202610011700, tmSeq: 20};
@@ -87,12 +88,15 @@ var peer = http.createServer(function (req, res) {
                 assert.strictEqual(job.segments[1], bundle.area);
                 assert(!body.input.includes(issue.areaName), 'only the placeholder may reach the translator');
                 assert(objects.has(rawHead) && JSON.parse(objects.get(rawHead)).events.length > 0);
-                var usage = await db.collection('translation.usage').findOne({_id: '2026-10-01'});
-                assert(usage.calls > requested(), 'reserve a durable slot before every provider request');
-                trace.push(['provider', job.target]);
+                var day = new Date(clock).toISOString().slice(0, 10);
+                var usage = await db.collection('translation.usage').findOne({_id: day});
+                assert(usage.calls > trace.filter(function (event) { return event[0] === 'provider' && event[2] === day; }).length,
+                    'reserve a durable slot before every provider request');
+                trace.push(['provider', job.target, day]);
                 calls.set(job.target, (calls.get(job.target) || 0) + 1);
-                if (job.target === 'fr') { res.statusCode = 503; return res.end('{}'); }
-                var translations = [job.target === 'en' ? 'Heavy rain warning has been cancelled' : job.issuedTitle, job.segments[1]];
+                if (!legacyPhase && job.target === 'fr') { res.statusCode = 503; return res.end('{}'); }
+                var translations = [!legacyPhase && job.target === 'en' ? 'Heavy rain warning has been cancelled' :
+                    job.issuedTitle, job.segments[1]];
                 return res.end(JSON.stringify({status: 'completed', output: [{content: [
                     {type: 'output_text', text: JSON.stringify({translations: translations})}
                 ]}]}));
@@ -141,6 +145,64 @@ function makeEngine(registry, storage, feed, endpoint) {
         runtime: warning, now: now});
 }
 async function tick() { await engine.tick(); await dispatcher.idle(); }
+async function legacyRecovery(registry, storage, endpoint, store, provider) {
+    legacyPhase = true;
+    clock = Date.parse('2026-10-02T08:01:00Z');
+    var event = Object.assign({}, issue, {warnVar: 8, tmFc: 202610021700, tmSeq: 30});
+    var original = sourceFor(event);
+    var feed = new Feed({storage: storage, now: now});
+    await feed.publish([event]);
+    var item = (await feed.read()).find(function (entry) { return entry.event.tmFc === event.tmFc; });
+    var old = [];
+    var entries = [];
+    var hash = require('../../lib/pushCoordinator/registry').hash;
+    for (var target of bundle.targets) {
+        var catalog = require('../../locales/' + target + '.json');
+        var title = catalog.LOC_WARN_HAZARD_4 + ' ' + catalog.LOC_WARN_LEVEL_2;
+        var id = hash(['warning-push', 'ko', target, original.hazard, original.level, original.title, original.text]);
+        var value = {state: 'ready', bundleId: id, sourceHash: original.sourceHash, target: target, title: title, body: original.text};
+        await db.collection('warning.push.translations').insertOne(Object.assign({_id: id}, value), {w: 'majority', j: true});
+        await storage.put('warning-feed/translations/bundles/' + id + '.json', value, {immutable: true});
+        old.push(value);
+        entries.push({eventId: item.id, sourceHash: original.sourceHash, target: target, bundleId: id, expiresAt: clock + 60000});
+    }
+    await storage.put('warning-feed/translations/head.json', {schemaVersion: 1, entries: entries});
+    await registry.upsert(bundle.targets.map(function (target) {
+        return fixture.record({uuid: 'legacy-' + target, fcmToken: 'legacy-' + target, lang: target});
+    }));
+    await registry.settled();
+    dispatcher.close();
+    sender.close();
+    engine = makeEngine(registry, storage, feed, endpoint);
+    await engine.init();
+    await engine.runtime.pollWarningReadiness();
+    await tick();
+    function migratedSends() { return sends.filter(function (message) { return message.token.indexOf('legacy-') === 0; }); }
+    assert.strictEqual(migratedSends().length, 0, 'old readiness cannot admit rejected titles');
+    var before = requested();
+    collector.pushTranslations.close();
+    collector = makeCollector(feed, store, provider, 12);
+    rows = [event];
+    await gather();
+    await waitTurn();
+    await collector.pushTranslations.run();
+    assert.strictEqual(requested() - before, 6, 'all mismatched ready rows use the new key and reserve a fresh result');
+    await engine.runtime.pollWarningReadiness();
+    await tick();
+    assert.strictEqual(migratedSends().length, 6);
+    for (var value of old) {
+        var stored = await store.read(value.bundleId);
+        assert.strictEqual(stored.title, value.title);
+        var object = objects.get('push/v2/warning-feed/translations/bundles/' + value.bundleId + '.json');
+        assert.deepStrictEqual(JSON.parse(object), value);
+        var ready = await store.read(bundle.id(original, value.target));
+        assert.notStrictEqual(ready.bundleId, value.bundleId);
+        assert.strictEqual(ready.title, bundle.issuedTitle(original, value.target));
+        assert.deepStrictEqual(migratedSends().find(function (message) {
+            return message.token === 'legacy-' + value.target;
+        }).notification, {title: ready.title, body: original.text});
+    }
+}
 async function main() {
     var mongo = /^mongodb:\/\/127\.0\.0\.1:(\d+)\/warning_readiness_fixture$/.exec(process.env.WARNING_FIXTURE_MONGO || '');
     assert(mongo, 'Start a disposable local Mongo and pass WARNING_FIXTURE_MONGO with the fixture database');
@@ -270,6 +332,7 @@ async function main() {
             campaign.jobs.filter(function (job) { return job.status === 'expired' && job.reason === 'waiting-translation'; }).length === 2;
     }));
     assert.strictEqual(sends.length, 3);
+    await legacyRecovery(registry, storage, endpoint, realStore, provider);
     assert.deepStrictEqual(reports, []);
     trace.forEach(function (event) { console.log(JSON.stringify(event)); });
     console.log('warning readiness smoke passed');

@@ -7,9 +7,15 @@ var area = '__KMA_AREA__';
 var hex = /^[a-f0-9]{64}$/;
 var unsafe = /[<>\x00-\x1f\x7f]/;
 
-function id(source, target) {
-    return hash(['warning-push', source.sourceLanguage, target, source.hazard, source.level,
+function versionedId(format, source, target) {
+    return hash([format, source.sourceLanguage, target, source.hazard, source.level,
         source.title.normalize('NFC').trim(), source.text.normalize('NFC').trim()]);
+}
+function id(source, target) {
+    return versionedId('warning-push-issued-v2', source, target);
+}
+function legacyId(source, target) {
+    return versionedId('warning-push', source, target);
 }
 
 function issuedTitle(source, target) {
@@ -44,4 +50,12 @@ function fromResult(source, target, result) {
     return valid(value, source, target) ? value : null;
 }
 
-module.exports = {targets: targets, id: id, issuedTitle: issuedTitle, fromResult: fromResult, valid: valid, area: area, hex: hex};
+function fromLegacy(source, target, old) {
+    if (!old || old.bundleId !== legacyId(source, target)) return null;
+    var value = {state: old.state, bundleId: id(source, target), target: old.target,
+        sourceHash: old.sourceHash, title: old.title, body: old.body, migratedFrom: old.bundleId};
+    return valid(value, source, target) ? value : null;
+}
+
+module.exports = {targets: targets, id: id, legacyId: legacyId, issuedTitle: issuedTitle,
+    fromLegacy: fromLegacy, fromResult: fromResult, valid: valid, area: area, hex: hex};

@@ -168,5 +168,67 @@ runner.test('a stored language publishes while the two provider slots are blocke
     }
 });
 
+runner.test('legacy ready rows get a new immutable key, reusing only an already approved title', async function () {
+    var objects = new Map();
+    var data = new Map();
+    var storage = {
+        get: async function (name) { return objects.get(name); },
+        put: async function (name, value, options) {
+            if (options && options.immutable && objects.has(name)) throw new Error('Already committed');
+            objects.set(name, value);
+        }
+    };
+    var feed = new Feed({storage: storage, now: function () { return clock; }});
+    await feed.publish([]);
+    await feed.publish([issue]);
+    var original = sourceFor(issue);
+    var item = (await feed.read())[0];
+    var hash = require('../../lib/pushCoordinator/registry').hash;
+    var reviewed = {en: 'Warning: Heavy rain', es: 'Alerta: Lluvia intensa', ja: '大雨警報',
+        de: 'Warnung: Starkregen', pt: 'Alerta: Chuva forte', fr: 'Alerte : Fortes pluies'};
+    var old = [];
+    var manifest = [];
+    bundle.targets.forEach(function (target) {
+        var id = hash(['warning-push', 'ko', target, original.hazard, original.level, original.title, original.text]);
+        var value = {state: 'ready', bundleId: id, target: target, sourceHash: original.sourceHash,
+            title: target === 'ja' ? reviewed.ja : reviewed[target] + ' (legacy wording)', body: original.text};
+        data.set(id, value);
+        objects.set('warning-feed/translations/bundles/' + id + '.json', value);
+        old.push(value);
+        manifest.push({eventId: item.id, bundleId: id, target: target,
+            sourceHash: original.sourceHash, expiresAt: clock + 1});
+    });
+    objects.set('warning-feed/translations/head.json', {schemaVersion: 1, entries: manifest});
+    var reader = readiness.reader(storage, function () { return clock; });
+    await reader.poll();
+    assert.strictEqual(reader.read(original.sourceHash, 'en', item.id, original), null);
+    var paid = [];
+    var worker = require('../../lib/translation/warningPush').create(feed, {
+        retry: false,
+        store: {
+            read: async function (id) { return data.get(id); },
+            claim: async function (id) { assert(!data.has(id)); return {_id: id, attempts: 0}; },
+            reserve: async function () { return true; },
+            save: async function (id, owner, value) { data.set(id, value); return true; }
+        },
+        provider: {translate: async function (job) {
+            paid.push(job.target);
+            return [reviewed[job.target], bundle.area];
+        }}
+    });
+    await worker.run();
+    worker.close();
+    assert.deepStrictEqual(paid.sort(), ['de', 'en', 'es', 'fr', 'pt']);
+    await reader.poll();
+    old.forEach(function (value) {
+        var ready = reader.read(original.sourceHash, value.target, item.id, original);
+        assert(ready, value.target);
+        assert.notStrictEqual(ready.bundleId, value.bundleId);
+        assert.strictEqual(ready.title, reviewed[value.target]);
+        assert.strictEqual(data.get(value.bundleId), value);
+        assert.strictEqual(objects.get('warning-feed/translations/bundles/' + value.bundleId + '.json'), value);
+    });
+});
+
 if (require.main === module)
     runner.run().then(function (failed) { process.exitCode = failed ? 1 : 0; });

@@ -132,8 +132,12 @@ function create(feed, options) {
         // Reconcile ambiguous acknowledgements with a majority read before retrying the same bytes.
         for (var attempt = 0; attempt < 2; attempt++) {
             try {
-                if (await db.save(id, owner, value, {model: provider && provider.model || '',
-                    effort: provider && provider.effort || '', instructionsRev: 2}, now())) {
+                var metadata = {instructionsRev: 2};
+                if (!value.migratedFrom) {
+                    metadata.model = provider && provider.model || '';
+                    metadata.effort = provider && provider.effort || '';
+                }
+                if (await db.save(id, owner, value, metadata, now())) {
                     saved = value;
                     break;
                 }
@@ -178,6 +182,13 @@ function create(feed, options) {
                 var existing = ready.get(task.id) || await database().read(task.id);
                 if (remember(task, existing)) return null;
                 if (existing && existing.state === 'ready') { report('invalid-stored-bundle'); return null; }
+                if (!memory.has(task.id)) {
+                    // Copy only an old DB result that already meets the stricter
+                    // issued-title contract. Never update a legacy ready row.
+                    var old = await database().read(bundle.legacyId(task.source, task.target));
+                    var approved = bundle.fromLegacy(task.source, task.target, old);
+                    if (approved) memory.set(task.id, approved);
+                }
                 return task;
             } catch (error) {
                 report('database-read-failed');

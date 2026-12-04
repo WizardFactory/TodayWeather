@@ -5,6 +5,7 @@ var zones = require('../kmaWarningZones');
 var mapLimit = require('./storage').mapLimit;
 var safeReason = require('./errors').safeReason;
 var feedPolicy = require('./warningFeed');
+var fromPush = require('../i18n/locale').fromPush;
 function campaignWarningDeadline(event, observed) {
     var latest = Object.values(event.zoneEvents || {}).reduce(function (time, zone) {
         return Number.isFinite(zone.observedAt) ? Math.max(time, zone.observedAt) : time;
@@ -246,9 +247,22 @@ class Engine {
         var selected = this.zoneEvent(event, zone);
         return feedPolicy.activeEvent(this.activeZones, selected) && this.now() < zoneWarningDeadline(selected);
     }
+    warningMatches(event, record, zone) {
+        return record.zoneIds.indexOf(zone) >= 0 && this.warningActive(event, zone);
+    }
     warningZone(event, record) {
         return (event.zones || [event.areaCode]).find((zone) =>
-            record.zoneIds.indexOf(zone) >= 0 && this.warningActive(event, zone));
+            this.warningMatches(event, record, zone));
+    }
+    readyWarning(event, record) {
+        for (var zone of event.zones || [event.areaCode]) {
+            if (!this.warningMatches(event, record, zone)) continue;
+            var selected = this.zoneEvent(event, zone);
+            var id = feedPolicy.eventId(selected);
+            var notification = this.runtime.warning(selected, record, id);
+            if (notification) return {zone: zone, id: id, notification: notification, deadline: zoneWarningDeadline(selected)};
+        }
+        return null;
     }
     eligible(c, r) {
         if (!r) return false;
@@ -336,7 +350,7 @@ class Engine {
                 }
                 continue;
             }
-            var warning, dispatchDeadline = c.deadline;
+            var selection;
             if (c.kind === 'warning') {
                 var endpoint = hash([r.package, r.fcmToken]);
                 if (admitted.has(endpoint)) {
@@ -344,12 +358,20 @@ class Engine {
                     c.dirty = true;
                     continue;
                 }
-                var areaCode = this.warningZone(c.event, r);
-                var selected = this.zoneEvent(c.event, areaCode);
-                dispatchDeadline = Math.min(c.deadline, zoneWarningDeadline(selected));
-                var warningId = feedPolicy.eventId(selected);
-                warning = this.runtime.warning(selected, r, warningId);
-                if (!warning) {
+                selection = this.readyWarning(c.event, r);
+                if (!selection) {
+                    // Multiple saved places can share one endpoint. An alternate
+                    // eligible place may have a ready bundle for the same catalog.
+                    var catalog = fromPush(r).catalog;
+                    for (var member of this.registry.members.get(r.deviceKey) || []) {
+                        if (member === r.ref) continue;
+                        var alternate = this.registry.get(member);
+                        if (!this.eligible(c, alternate) || fromPush(alternate).catalog !== catalog) continue;
+                        selection = this.readyWarning(c.event, alternate);
+                        if (selection) { r = alternate; break; }
+                    }
+                }
+                if (!selection) {
                     if (j.reason !== 'waiting-translation') {
                         j.reason = 'waiting-translation';
                         c.dirty = true;
@@ -358,6 +380,7 @@ class Engine {
                     continue;
                 }
                 delete j.reason;
+                j.ref = r.ref;
                 j.endpoint = endpoint;
                 j.deviceKey = r.deviceKey;
                 admitted.add(endpoint);
@@ -366,13 +389,13 @@ class Engine {
             c.inflight.add(i);
             j.status = 'sending';
             c.dirty = true;
-            (function (index, job, record, warning, selectedZone, selectedId, deadline) {
+            (function (index, job, record, selected) {
                 var revision = record.deviceRevision;
                 self.dispatcher
                     .enqueue({
                         project: record.package,
                         priority: c.kind === 'warning' ? 'warning' : 'normal',
-                        deadline: deadline,
+                        deadline: selected ? Math.min(c.deadline, selected.deadline) : c.deadline,
                         preparationAttempts: job.preparationAttempts || 0,
                         preparationFailures: job.preparationFailures || 0,
                         onPreparationFailure: function (n) {
@@ -389,11 +412,11 @@ class Engine {
                         guard: function () {
                             var fresh = self.registry.get(job.ref);
                             return fresh && fresh.deviceRevision === revision && self.eligible(c, fresh) &&
-                                (c.kind !== 'warning' || (self.warningZone(c.event, fresh) === selectedZone &&
-                                    feedPolicy.eventId(self.zoneEvent(c.event, selectedZone)) === selectedId));
+                                (!selected || (self.warningMatches(c.event, fresh, selected.zone) &&
+                                    feedPolicy.eventId(self.zoneEvent(c.event, selected.zone)) === selected.id));
                         },
                         prepare: async function () {
-                            var payload = await self.prepare(c, job, record, warning);
+                            var payload = await self.prepare(c, job, record, selected && selected.notification);
                             if (payload && self.runtime.authorize) {
                                 payload.authorization = await self.runtime.authorize(record.package);
                                 payload.urgent = c.kind === 'warning';
@@ -405,8 +428,8 @@ class Engine {
                         function (result) {
                             recordResult(job, result);
                             var fresh = self.registry.get(record.ref);
-                            if (result.status === 'expired' && c.kind === 'warning' && c.deadline > self.now() &&
-                                self.eligible(c, fresh) && self.warningZone(c.event, fresh) !== selectedZone) {
+                            if (result.status === 'expired' && selected && c.deadline > self.now() &&
+                                self.eligible(c, fresh) && self.warningZone(c.event, fresh) !== selected.zone) {
                                 job.status = 'pending';
                                 delete job.stage;
                                 delete job.reason;
@@ -438,7 +461,7 @@ class Engine {
                             c.dirty = true;
                         }
                     );
-            })(i, j, r, warning, areaCode, warningId, dispatchDeadline);
+            })(i, j, r, selection);
             if (i % 256 === 255) await yieldTurn();
         }
     }
