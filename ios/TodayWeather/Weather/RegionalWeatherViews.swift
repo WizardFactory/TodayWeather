@@ -379,10 +379,15 @@ struct RegionalDailyRows: View {
     }
 }
 
+/// The sheet is anchored in the shell so changing the tab or forecast page identity cannot detach it.
 struct RegionalWeatherSheet: ViewModifier {
-    let screens: WeatherScreens
+    let screens: WeatherScreens?
 
     func body(content: Content) -> some View {
+        if let screens { presentable(content, screens: screens) } else { content }
+    }
+
+    private func presentable(_ content: Content, screens: WeatherScreens) -> some View {
         @Bindable var state = screens.regional
         let catalog = Catalog(code: screens.shell.locale.catalog)
         content.sheet(item: $state.sheet) { sheet in
@@ -394,6 +399,7 @@ struct RegionalWeatherSheet: ViewModifier {
                             WarningDetails(forecast: forecast, catalog: catalog, openURL: screens.openURL)
                         case .air:
                             RegionalAirDetails(forecast: forecast, catalog: catalog, pollutant: state.preferredPollutant)
+                                .accessibilityElement(children: .contain)
                                 .accessibilityIdentifier("regional-air-sheet")
                         }
                     }
@@ -441,6 +447,7 @@ private struct WarningDetails: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding()
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("regional-warning-sheet")
     }
 
@@ -515,6 +522,7 @@ struct AirForecastRows: View {
         if let air = forecast.air, !forecast.airHours.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
                 Text(catalog("LOC_REGIONAL_FORECAST")).font(.headline)
+                    .accessibilityIdentifier("regional-air-forecast-heading")
                 Text(air.attribution).font(.caption)
                 ForEach(Array(forecast.airHours.prefix(limit).enumerated()), id: \.offset) { _, row in
                     VStack(alignment: .leading, spacing: 3) {
@@ -527,7 +535,9 @@ struct AirForecastRows: View {
                     .font(.subheadline)
                     .accessibilityElement(children: .combine)
                 }
-            }.accessibilityIdentifier("regional-air-forecast")
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("regional-air-forecast")
         }
     }
 }

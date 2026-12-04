@@ -235,7 +235,9 @@ public final class WeatherRepository {
             let updated = Self.updatePlace(place, city)
             let country = city["country"]?.stringValue ?? (city["source"]?.stringValue == "KMA" ? "KR" : place.country)
             let marked = country == "KR" && city["currentWeather"]?.objectValue?.contains("summaryForDate") == true
-            let entry = WeatherEntry(weather: Self.merge(cached(place)?.weather, city), loadedAt: clock.now,
+            // The current-position slot survives a move. Omitted fields of the next city must not inherit its air or forecast.
+            let previous = place.currentPosition ? regionalEntry(updated)?.weather : cached(place)?.weather
+            let entry = WeatherEntry(weather: Self.merge(previous, city), loadedAt: clock.now,
                                      coordinateAirForecastAvailable: airForecastAvailable,
                                      coordinatePollenForecastAvailable: pollenForecastAvailable, timeZoneId: timeZoneId,
                                      summaryRequest: marked ? Self.summaryRequest(updated, units, acceptLanguage) : nil,

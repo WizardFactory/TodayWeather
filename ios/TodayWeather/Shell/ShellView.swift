@@ -115,6 +115,7 @@ struct RootView: View {
                 case .tab: ShellView(model: shell, content: { launch.tabContent($0) },
                                      banner: Monetization.shared.shellBanner(for: window),
                                      page: launch.pageView)
+                    .modifier(RegionalWeatherSheet(screens: launch.weather))
                 }
             } else {
                 SplashView()

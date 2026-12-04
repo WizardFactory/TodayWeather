@@ -187,7 +187,7 @@ final class WeatherScreens {
     /// A link's tab (#3097): Hourly, Daily, or Air on its pollutant as a new visit (`goAirInfoPage(code)`).
     func openLinkTab(_ tab: ShellTab, pollutant: String?) {
         if tab == .air && !shell.capabilities.hasAirTab {
-            shell.select(.forecast)
+            if shell.selected != .forecast { shell.select(.forecast) }
             update()
             regional.openAir(pollutant: pollutant, fromLink: true)
             return
@@ -576,7 +576,6 @@ private struct WeatherTabHostView: View {
                         screens.windowChanged(size, for: windowID)
                     })
                     .accessibilityIdentifier("forecast-page-\(tab.rawValue)")
-                    .modifier(RegionalWeatherSheet(screens: screens))
             }
         }
         .onDisappear { screens.windowClosed(windowID) }

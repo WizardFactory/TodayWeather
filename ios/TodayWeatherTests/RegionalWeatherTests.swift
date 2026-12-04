@@ -58,21 +58,26 @@ struct RegionalWeatherTests {
 
     @Test func SC_3_SC_4_warningExpiresAndRevealsAgencyLink() async throws {
         let start = Date()
-        let warning = Self.warning(start, expires: 5)
+        let warning = Self.warning(start, expires: 10)
         let f = fixture(places: [Self.madrid], tag: "en-US") { url in
             url.path.hasSuffix("/warnings") ? .answer(0.01, warning) : .answer(0.01, Self.weather(start, country: "ES"))
         }
-        let hosted = try HostedView(ShellView(model: f.shell, content: f.screens.content), size: CGSize(width: 393, height: 852))
+        let hosted = try HostedView(ShellView(model: f.shell, content: f.screens.content)
+                                        .modifier(RegionalWeatherSheet(screens: f.screens)), size: CGSize(width: 393, height: 852))
         defer { hosted.close() }
         f.screens.handle(.launch)
         try await wait(hosted, "regional-warning")
         #expect(f.screens.regional.forecast?.warnings.first?.endsAt == nil)
         #expect(f.screens.regional.officialFooter == nil)
+        var opened: URL?
+        f.screens.openURL = { opened = $0 }
+        try capture(hosted, "madrid-warning-banner")
         try hosted.tap("regional-warning")
-        try await wait(hosted, "regional-warning-sheet")
-        #expect(hosted.element("regional-warning-source") != nil)
+        try await wait(hosted, "regional-warning-source")
         try capture(hosted, "madrid-warning-details")
-        #expect(await AirLiveTests.wait(10) { f.screens.regional.sheet == nil && f.screens.regional.forecast?.hasWarning == false })
+        try hosted.tap("regional-warning-source")
+        #expect(opened?.absoluteString == "https://www.aemet.es/es/eltiempo/prediccion/avisos")
+        #expect(await AirLiveTests.wait(15) { f.screens.regional.sheet == nil && f.screens.regional.forecast?.hasWarning == false })
         #expect(f.screens.regional.officialFooter?.host == "www.aemet.es")
     }
 
@@ -96,7 +101,8 @@ struct RegionalWeatherTests {
             if url.path.hasSuffix("/air-forecast") { return .answer(0.03, Self.air(now)) }
             return .answer(0.01, Self.weather(now, country: "JP", air: true))
         }
-        let hosted = try HostedView(ShellView(model: f.shell, content: f.screens.content),
+        let hosted = try HostedView(ShellView(model: f.shell, content: f.screens.content)
+                                        .modifier(RegionalWeatherSheet(screens: f.screens)),
                                     size: CGSize(width: 393, height: 852), dynamicType: .xxxLarge)
         defer { hosted.close() }
         f.screens.handle(.launch)
@@ -113,14 +119,18 @@ struct RegionalWeatherTests {
         try await wait(hosted, "regional-hourly-wind")
         #expect(f.screens.regional.pill == .wind && f.server.requests.count == requests)
         try capture(hosted, "tokyo-hourly-wind-large-type")
+        f.shell.select(.dailyforecast)
+        try await hosted.settle()
         f.screens.openLinkTab(.air, pollutant: "pm25")
-        try await wait(hosted, "regional-air-forecast")
+        #expect(f.screens.regional.sheet == .air)
+        try await wait(hosted, "regional-air-forecast-heading")
         #expect(f.shell.selected == .forecast)
         #expect(f.screens.regional.preferredPollutant == "pm25")
         #expect(f.screens.regional.forecast?.air?.attribution == "OpenWeather")
         try capture(hosted, "tokyo-air-forecast-sheet")
-        f.screens.regional.sheet = nil
-        try await hosted.settle()
+        try hosted.tap("regional-sheet-close")
+        try await hosted.settle(450)
+        #expect(f.screens.regional.sheet == nil)
         f.shell.select(.dailyforecast)
         try await wait(hosted, "regional-daily-ranges")
         #expect(f.server.requests.count == requests)

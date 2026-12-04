@@ -24,5 +24,27 @@
     "\"kma-seoul-daily\", \"375x667\"",
     "\"kma-seoul-daily\", \"393x852\"",
     "\"kma-seoul-daily\", \"440x956\""
-  ]
+  ],
+  "ShellLocaleTests/rawTagsRemainSeparateFromWebLanguage(_:region:web:)": [
+    "[\"de-AT\"], \"AT\", \"de-DE\"",
+    "[\"en-KR\"], \"KR\", \"en-US\"",
+    "[\"en-SG\", \"en-GB\"], nil, \"en-US\"",
+    "[\"ja-JP\"], \"JP\", \"ja\"",
+    "[\"ja\"], nil, \"ja\"",
+    "[\"ko-KR\", \"en-US\"], \"KR\", \"ko-KR\""
+  ],
+  "ShellLocaleTests/TB_2_TB_3_nonKoreanStartupPreservesAirPreference(_:)": [
+    "\"de-AT\"",
+    "\"en-US\"",
+    "\"ja\""
+  ],
+  "HostedShellTests/RegionalWeatherTests/SC_1_SC_2_SC_4_crossedCitiesAndStartup()": [],
+  "HostedShellTests/RegionalWeatherTests/SC_3_SC_4_warningExpiresAndRevealsAgencyLink()": [],
+  "HostedShellTests/RegionalWeatherTests/MN_8_lateWarningCannotFollowCitySwitch()": [],
+  "HostedShellTests/RegionalWeatherTests/SC_5_SC_6_SC_7_SC_8_forecastSwitchingAndAirSheet()": [],
+  "HostedShellTests/RegionalWeatherTests/SC_8_threeTabsAndPickerAvoidInjectedBookFold()": [],
+  "RegionalForecastTests/FC_3_FC_9_detailsAreCurrentAndUseCanonicalWeatherValues()": [],
+  "RegionalForecastTests/SC_7_FC_4_uvWindowUsesViewedCityDaylight()": [],
+  "RegionalForecastTests/PL_1_PL_2_PL_4_sourceControlsDateScaleAndExpiry()": [],
+  "RegionalForecastTests/PL_3_domesticPollenDoesNotDependOnForecastFlags()": []
 }
