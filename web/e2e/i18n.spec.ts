@@ -45,6 +45,9 @@ test.describe("unsupported browser language", () => {
 test("the language setting switches, persists and is sent to the API", async ({
   page,
 }) => {
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, "languages", { get: () => ["ko-KR"] }),
+  );
   const languages: string[] = [];
   page.on("request", (r) => {
     if (r.url().startsWith(API + "/weather/"))
@@ -52,7 +55,7 @@ test("the language setting switches, persists and is sent to the API", async ({
   });
   await page.goto("/weather/seoul/hourly");
   await expect(page.locator(".temperature")).toBeVisible();
-  expect(languages.at(-1)).toBe("ko");
+  expect(languages.at(-1)).toBe("ko-KR");
   await page.goto("/settings");
   await page
     .getByRole("combobox", { name: "언어", exact: true })
@@ -67,7 +70,7 @@ test("the language setting switches, persists and is sent to the API", async ({
   ).toBeVisible();
   await page.goto("/weather/seoul/hourly");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(/Seoul/);
-  await expect.poll(() => languages.at(-1)).toBe("en");
+  await expect.poll(() => languages.at(-1)).toBe("en-KR");
 });
 
 test("search matches localized, Korean and id city names", async ({ page }) => {

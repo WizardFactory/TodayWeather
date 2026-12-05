@@ -1,8 +1,8 @@
 import { type CoordinateAirForecast, type CoordinatePollenForecast, type CoordinateWarnings, type Place, type Units, type Weather } from "@todayweather/core";
-import { readSnapshot, weatherKey, writeSnapshot } from "./state";
+import { readLatestSnapshotVariant, readSnapshot, weatherKey, writeSnapshot } from "./state";
 import { directApi } from "./direct-api";
 import { readTransportSettings } from "./transport-config";
-import { LANGUAGES, t } from "./i18n";
+import { t } from "./i18n";
 const settings = readTransportSettings(import.meta.env);
 export async function api<T>(
   path: string,
@@ -119,38 +119,14 @@ export async function readStoredWeather(key: string): Promise<Weather | null> {
   return (await readAnySnapshot(key)) ?? null;
 }
 /**
- * The snapshot for this language, else the newest of the same place and units
- * saved in another UI language (only server text differs), so switching
- * language offline keeps the stored weather.
+ * Prefer the current request locale. Other locale variants can still display
+ * the forecast while offline or waiting for the server in the new locale.
  */
-export async function readAnySnapshot(
-  key: string,
-  read: (key: string) => Promise<Weather | undefined> = readSnapshot,
-): Promise<Weather | undefined> {
-  const own = await read(key);
+export async function readAnySnapshot(key: string): Promise<Weather | undefined> {
+  const own = await readSnapshot(key);
   if (own) return own;
-  let parts: unknown[];
-  try {
-    parts = JSON.parse(key);
-  } catch {
-    return;
-  }
-  const at = parts.length - 2; // [..., language, normalization revision]
-  // The newest snapshot of the same place and units in another language.
-  let newest: Weather | undefined,
-    newestAt = -Infinity;
-  for (const other of LANGUAGES) {
-    if (other === parts[at]) continue;
-    const found = await read(
-      JSON.stringify([...parts.slice(0, at), other, ...parts.slice(at + 1)]),
-    );
-    const time = found ? Date.parse(found.fetchedAt) : NaN;
-    if (found && (!newest || time > newestAt)) {
-      newest = found;
-      newestAt = Number.isNaN(time) ? -Infinity : time;
-    }
-  }
-  return newest && withoutDaySummary(newest);
+  const other = await readLatestSnapshotVariant(key);
+  return other && withoutDaySummary(other);
 }
 /**
  * Weather of one language shown under another: the localized day summary is dropped, the rest is server data in any
