@@ -100,27 +100,46 @@ public struct AirChart: Sendable, Equatable {
 
     /// The labels the chart can draw whole and apart (IOS-HOURLY-KO-02): the Cordova chart labels every third hour,
     /// whatever its width. A label is centered on its tick; one whose extent would leave the chart (`0...width`) is not
-    /// drawn, and the step grows from 3 to 6, 12 and 24 hours (midnight, which carries the date, always stays a step)
-    /// until every two neighbouring labels are at least `minimumLabelGap` apart. Dates follow the edge rule alone: they
-    /// are a day apart. The ticks themselves stay.
+    /// drawn. The rest are kept when every two neighbours are at least `minimumLabelGap` apart; otherwise the step grows
+    /// from 3 to 6 and 12 hours. At each step, every phase is tried (IOS-AIRAXIS-02): the one through midnight first, as
+    /// the Cordova steps run, else the one keeping the most labels; a step is taken only when it keeps at least two
+    /// labels. Where no step does, the first and last labels are drawn if they are apart, else the one label nearest the
+    /// middle (midnight first), so a chart with room for a label always has one. A date sits under its midnight label
+    /// and is drawn only with it, and only when it fits the chart too (IOS-AIRAXIS-01). The ticks themselves stay.
     static func fitLabels(_ ticks: [Tick], hours: [Double], width: Double, labelWidth: (String) -> Double) -> [Tick] {
         func inside(_ text: String, _ x: Double) -> Bool {
             let half = labelWidth(text) / 2
             return x - half >= 0 && x + half <= width
         }
-        var kept: [Int] = []
-        for step in [3.0, 6, 12, 24] {
-            kept = ticks.indices.filter { i in
-                !ticks[i].label.isEmpty && hours[i].truncatingRemainder(dividingBy: step) == 0 && inside(ticks[i].label, ticks[i].x)
-            }
-            let apart = zip(kept, kept.dropFirst()).allSatisfy { a, b in
+        func apart(_ kept: [Int]) -> Bool {
+            zip(kept, kept.dropFirst()).allSatisfy { a, b in
                 (ticks[b].x - labelWidth(ticks[b].label) / 2) - (ticks[a].x + labelWidth(ticks[a].label) / 2) >= minimumLabelGap
             }
-            if apart { break }
         }
+        let candidates = ticks.indices.filter { !ticks[$0].label.isEmpty && inside(ticks[$0].label, ticks[$0].x) }
+        var kept: [Int]?
+        for step in [3.0, 6, 12] where kept == nil {
+            let phases = stride(from: 0.0, to: step, by: 3).map { phase in
+                (phase, candidates.filter { (hours[$0] - phase).truncatingRemainder(dividingBy: step) == 0 })
+            }.filter { $0.1.count >= 2 && apart($0.1) }
+            // The Cordova phase (through midnight) when it works, else the most labels (the earlier phase on a tie).
+            kept = (phases.first { $0.0 == 0 } ?? phases.max { $0.1.count < $1.1.count })?.1
+        }
+        if kept == nil, let first = candidates.first, let last = candidates.last {
+            if first != last && apart([first, last]) {
+                kept = [first, last]
+            } else {
+                let middle = candidates.min { a, b in
+                    (hours[a] == 0 ? 0 : 1, abs(ticks[a].x - width / 2)) < (hours[b] == 0 ? 0 : 1, abs(ticks[b].x - width / 2))
+                }
+                kept = middle.map { [$0] }
+            }
+        }
+        let labeled = Set(kept ?? [])
         return ticks.enumerated().map { i, tick in
-            Tick(x: tick.x, label: kept.contains(i) ? tick.label : "",
-                 date: tick.date.flatMap { inside($0, tick.x) ? $0 : nil }, current: tick.current)
+            let drawn = labeled.contains(i)
+            return Tick(x: tick.x, label: drawn ? tick.label : "",
+                        date: drawn ? tick.date.flatMap { inside($0, tick.x) ? $0 : nil } : nil, current: tick.current)
         }
     }
 
