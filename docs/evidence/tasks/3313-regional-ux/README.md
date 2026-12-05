@@ -11,14 +11,177 @@ screens retain their original source revisions.
 
 | Scenario | Web evidence | Android evidence | iOS evidence |
 | --- | --- | --- | --- |
-| SC-1 | Four Korean tabs, Korean menu, Seoul Air and Tokyo keeps Air, JMA footer and city-centered map. | API 36 Seoul four-tab shell, menu and Air. Korean abroad PNG pending. | Korean device showing Tokyo with four tabs and Air selected. Korean iPhone and iPad preparation captures also show four tabs for Seoul in both Hourly and Air. |
-| SC-2 | Three tabs across en-US, ja-JP, fr-FR and es-ES in desktop and installed PWA layouts. Stored Air opens Hourly, is omitted from the chooser and stays stored. Direct/shared Air routes redirect to Hourly and retain the link marker. The detail opens automatically with eligible air data and stays closed when both observation and coordinate forecast data are absent. Automatic opening with forecast data alone remains unverified. | The shared capture records the three-tab en-US shell on API 36. The API 24 runtime test records tab labels for en-US and ja-JP. The API 36 supplement measures es-ES, fr-FR, de-DE and pt-BR at 1.3. The other integrated locale and persisted-startup pictures remain open. | The shared capture records three tabs in all six non-Korean locales. A separate crossed-city test exercises the saved Air preference, and the exact-source pilot shows the corrected Japanese startup guide. |
-| SC-3 | Madrid AEMET fixture, detail and expiry of the detail, banner and daily marker. Switching from Madrid to London rejects a delayed result. Paris Météo-France detail retains issuer French and clears when the source becomes stale, with `endsAt` omitted. | Instrumented fixture warning color, expiry and detail tests. Matching images and final rerun pending. | The Madrid AEMET fixture shows localized controls and dates. The pilot also exercises expiry and a late response from a previous city. Paris warning UI and final rerun pending. |
-| SC-4 | JMA, AEMET and Met Office target attributes, signed coordinates and map root checked. Footer reappears after expiry. | Korean menu and JVM/device handoff checks. International location cases pending. | Madrid official portal and wind map rows in menu. Final mixed locale and country sweep pending. |
-| SC-5 | Tokyo WBGT, wind pills and units. Berlin CAMS 85 grains/m³, attribution and stale-pollen omission. Google UTC date is asserted separately. | JVM presentation evidence. Matching pollen, wind and WBGT device images pending. | Tokyo Wind & Gusts at xxxLarge and Madrid expanded Hourly with 8,5 m/s in fr-CA. CAMS and Google adapter evidence. Representative pollen provider views are pending. |
-| SC-6 | Tokyo forecast-only OpenWeather sheet, distinct station/model rows tested separately, and Escape restores focus. An en-MX Mexico City journey opens the AQI 135 chip, shows station and forecast groups, restores focus, and omits the chip after both feeds are removed. | Instrumented distinct air rows, with exact AQI journey and missing data variants pending. | Tokyo forecast-only sheet in the sync simulator. Exact Mexico City/Santiago elevated-AQI and missing-data variants remain pending. |
-| SC-7 | Sydney coordinate UV window and separate Daily range with 65% and 0.47 in sample. The Santiago case verifies no nighttime UV chip and a 3–22°C range with 65% and 12 mm of rain. | JVM range/precipitation presentation evidence. Sydney and Santiago on-device journeys pending. | The sync simulator checked Madrid daily metrics with missing temperature ranges. Sydney and Santiago UI journeys remain pending. |
-| SC-8 | Arrow-key selection, focus restoration, regional Wind control height >=44 CSS px, and axe scoped to Hourly. At 130% app text size, German and Brazilian Portuguese forecast tabs and metric controls fit. After #3326 the hourly labels also stay separated at both narrow PWA widths. | Phone split/rotation, Fold and Tablet. API 24 recorded native tab bounds and a French Canadian widget label at enlarged type. The #3329 Android Launcher case shows the full fr-FR daily ranges at 1.3. Spoken TalkBack is pending. | The later exact iPhone pilot passed the Air accessibility-tree case for seven languages. #3327 adds xxxLarge German and Brazilian Portuguese menu and startup evidence. The fr-CA widget results are hosted WidgetKit. The shared run includes iPad portrait originals at Dynamic Type Large. Spoken VoiceOver and integrated iPad split-window evidence remain open. |
+| SC-1 | Korean shell, Seoul Air, and Tokyo with four tabs, a JMA footer and city-centered map. | The Seoul originals cover the Korean shell and Air. The device Compose fixture verifies four tabs and selected Air for a Korean device viewing Japan and checks international menu rows after changing the region. | The hosted Korean/Tokyo original shows four tabs and selected Air. Its model assertion verifies the Korean national menu. The shared Seoul originals show four tabs on iPhone and iPad. |
+| SC-2 | Saved Air resolves to Hourly, stays stored and is omitted from Settings. Shared routes retain the link marker and avoid ads. Focused Chromium checks verify automatic detail opening with a coordinate forecast alone and correct omission with neither feed. | API 36 shared en-US three-tab original, API 24 locale runtime and API 36 larger-text checks. The domain parity suite covers region and startup resolution. | `ShellLocaleTests` and the hosted startup test cover bare Japanese, Austrian German and the saved preference. The shared app originals show three tabs in the six non-Korean locales. |
+| SC-3 | Madrid warning, timed clearing of banner, sheet and daily marker, and rejection of a delayed warning on switching to London. Paris without `endsAt` clears on freshness expiry and retains the French bulletin. | API 36 `RegionalShellDeviceTest` verifies Paris banner/detail expiry and AEMET warning severity in both surfaces. The JVM forecast test rejects stale metadata at changed coordinates. | The exact iPhone suite opens the AEMET source and clears the Madrid banner and open detail without `endsAt`. It discards a late warning after switching Madrid to Tokyo. |
+| SC-4 | Browser checks for JMA, AEMET and Met Office links, signed Wind Map coordinates, the map root and footer return. The shared portal table covers NWS and SMN AR. | The Settings handoff test asserts the actual Wind Map root browser intent. Device and domain fixtures cover menu eligibility, portal targets and signed URL construction. | The hosted tests exercise the Madrid menu, AEMET source and footer return, and record the no-city Wind Map root opener. |
+| SC-5 | Tokyo WBGT, wind controls and units, Berlin CAMS 85 grains/m³ with attribution and expiry, and Google UTC labeling. | The device Compose fixture exercises metric controls. The JVM presentation suite covers CAMS/Google scales and stale omission. | The exact iPhone suite checks Tokyo WBGT and Wind at xxxLarge. The Madrid CAMS Daily original shows pollen alongside separate UV, warning and precipitation rows. |
+| SC-6 | Mexico City AQI 135 opens the in-place sheet. Mixed and forecast-only labels have distinct attribution, closing restores focus, and removing both feeds hides the chip. | The device Compose fixture shows separate Tokyo observations and forecast values from the station series at the same hour. JVM coverage checks the separate coordinate forecast source. | The exact iPhone suite opens Tokyo forecast-only Air through the link handler and checks OpenWeather attribution, close and Hourly selection. Separate hosted cases exercise source separation and removing expired rows. |
+| SC-7 | Sydney UV window. Santiago shows no nighttime UV chip and displays the 3–22°C range with 65% and 12 mm rain. | JVM presentation and shared policy fixtures cover UV and Daily metrics. | The exact iPhone Madrid fixture verifies 70% and 5 mm together with missing temperatures. The Tokyo fixture reaches Daily range UI. |
+| SC-8 | Keyboard navigation, focus restoration, scoped axe and measured Wind control height. German and Brazilian Portuguese labels stay separated at both narrow PWA widths at 130%. | Compose selected semantics, 48 dp tab and Feels targets, stable banner strip, and real API 36 full/split windows. | Selected accessibility traits, forecast tab and Wind targets, banner strip and injected fold exclusion. Shared iPad originals record portrait at Dynamic Type Large. See [the SC-8 evidence matrix](#sc-8-accessibility-and-window-evidence). |
+
+### Scenario evidence at integration `60bd266d`
+
+- Web's [reviewed #3342 build](#reviewed-web-regional-wording-and-request-locales-2026-12-05)
+  has unchanged Web source and build inputs at `60bd266d`. Its broader
+  Chromium execution passed 46 cases, including all 12
+  [regional UX cases](../../../../web/e2e/regional-ux.spec.ts). The
+  [portal and wind parity tests](../../../../packages/weather-core/test/regional-policy.test.ts)
+  consume the shared golden tables. The earlier named-city checks and the
+  separate ads execution below retain their own build provenance.
+  Two targeted Chromium cases passed against a clean ad-free build with
+  `60bd266d` in `release.json`. A saved `/air/s_…` and saved/catalog
+  shared URLs redirected to Hourly, preserving the shared marker where
+  present. With only a fresh OpenWeather coordinate forecast, they opened
+  the detail automatically and showed Forecast and OpenWeather. With
+  neither feed, the action and dialog were absent. Startup alone retained
+  the saved preference and opened three-tab Hourly with the sheet closed.
+  A separate local Chromium check on the source-equivalent `1e3573df`
+  artifact additionally verified automatic opening on the shared
+  `/place/tokyo?view=air` and `/loc?lat=35.69&lon=139.692&view=air&from=link`
+  entry forms with forecast-only data. Both exercises used the isolated
+  network namespace. The separate ads build verifies zero ad script
+  requests and pushes on shared redirects. A clean Air redirect retains
+  the normal Hourly consent-controlled ad behavior.
+- Android's [API 36 device run](https://github.com/WizardFactory/TodayWeather/actions/runs/47411372133/attempts/2)
+  has four passing `RegionalShellDeviceTest` cases at `ee364fd4`.
+  The class is unchanged at `60bd266d`. The app and runtime changed
+  in between, so that is fixture-level evidence from the original build.
+  The later `3ab48403d` run covers the same regional class and the actual
+  locale runtime on [API 36](https://github.com/WizardFactory/TodayWeather/actions/runs/47466227111/artifacts/15909857997)
+  and [API 24](https://github.com/WizardFactory/TodayWeather/actions/runs/47466227111/artifacts/15910009518).
+  The regional class mounts production Compose in a ComponentActivity
+  with injected models and clock. The Settings handoff records the root
+  browser intent on API 36. Foreground app, core-data, core-domain and
+  build wiring match `60bd266d`. The widget renderer changed separately
+  and has its own verified
+  [Launcher run](https://github.com/WizardFactory/TodayWeather/actions/runs/47491050660/artifacts/15920199043).
+  At product-equivalent `e1927375`, the Pixel 8/API 36
+  [Android scenario supplement](https://github.com/WizardFactory/TodayWeather/actions/runs/47501611063/artifacts/15924269524)
+  has 13 original 945 × 1680 px PNG files with matching runner hashes
+  and 12 distinct rasters. The Tokyo menu and Wind Map intent checkpoint
+  share the same raster. Four tests passed. MainActivity shows Korean
+  Tokyo Air and its national menu,
+  intercepts JMA and centered Wind Map intents, and launches Hourly with
+  a saved Air preference for en-US, bare ja and de-AT. The Settings picker
+  omits Air and the saved value remains `3`. The process was already
+  running for instrumentation. Separate production Compose fixtures pass
+  Mexico City's mixed, forecast-only sheet and neither-feed states, plus
+  Sydney daylight and the Santiago nighttime/Daily case. The fifth test
+  recorded Berlin CAMS 85 grains/m³ and then stopped when a generic WBGT
+  matcher found both the chip and panel text. The Tokyo wind assertions
+  in that test did not run. The Tokyo Air fixture supplies Korean-shell
+  selection evidence and contains synthetic legacy air values. The test
+  host's forecast screenshots supply fixture evidence. MainActivity
+  safe-area conclusions use the separate window-fit run. The
+  [Android bounds, wind and signed-link follow-up](https://github.com/WizardFactory/TodayWeather/actions/runs/47502511962/artifacts/15925731548)
+  passes six of six at product-equivalent `f5cd4ef8`, with 17 verified
+  original files and 15 distinct hashes. MainActivity intercepts the
+  Met Office handoff and centered London map (`-0.13,51.51`) as well as
+  Tokyo (`139.76,35.68`). The device Compose fixture verifies WBGT 28 °C,
+  UV 8, sustained wind 9 m/s and gust 12 m/s. The run repeats the earlier
+  AQI and daylight cases successfully and records the SC-8 targets below.
+  The [exact shared capture](#shared-integration-capture) supplies the
+  accepted en-US Seoul originals. The
+  [Android policy tests](../../../../android/core-domain/src/test/kotlin/net/wizardfactory/todayweather/core/domain/RegionalPolicyTest.kt)
+  cover the shared portal, startup, Wind Map and UV cases.
+- The iOS [exact full test result](https://github.com/WizardFactory/TodayWeather/actions/runs/47479484799/artifacts/15917494156)
+  and [selected simulator originals](https://github.com/WizardFactory/TodayWeather/actions/runs/47479520318/artifacts/15917045068)
+  come from `4ee3fc5a` with iPhone 17/iOS 26.5. The product iOS sources
+  are unchanged at `60bd266d`. The comparison found only test and capture
+  harness changes under `ios/`. The Madrid fixture extraction preserves
+  the assertions and inputs used in the original run. The pilot has the
+  Korean/Tokyo four-tab original and Japanese startup originals. The full
+  result also covers seven-language Air accessibility and compact
+  portrait, landscape and split/Stage Manager frame injection.
+  The [iOS scenario supplement](https://github.com/WizardFactory/TodayWeather/actions/runs/47501582632/artifacts/15924944790)
+  at product-equivalent `42da31f2` uses iPhone 17/iOS 26.5 and a 393 × 852
+  pt hosted view at Dynamic Type Large. Four selectors with nine
+  parameterized cases passed. Chicago and Buenos Aires open intercepted
+  NWS/SMN portal URLs and signed Wind Map coordinates. Berlin CAMS 85
+  grains/m³ and Google 4/5 retain their respective attribution and date
+  formats. The Mexico City AQI 135 chip, Santiago forecast-only chip and
+  neither-feed state distinguish observed and coordinate data and close
+  back to Hourly. Sydney shows a UV window; Santiago omits it at night and
+  shows 3–22°C with 65% and 12 mm. The Paris selector stopped after the
+  banner and initial Daily marker, waiting for the source link. The
+  fixture supplied `METEOFRANCE` where the product expects the canonical
+  `meteo-france` issuer key. The diagnostic remains, and Paris
+  detail and expiry need the corrected fixture result.
+
+The [FR iPhone recovery receipt](https://github.com/WizardFactory/TodayWeather/actions/runs/47497922050/artifacts/15924460094)
+at `613d0a468` and the `224a737d` recovery receipts for
+[JA iPhone](https://github.com/WizardFactory/TodayWeather/actions/runs/47498054782/artifacts/15924510388),
+[EN iPad](https://github.com/WizardFactory/TodayWeather/actions/runs/47498054782/artifacts/15924676047),
+[JA iPad](https://github.com/WizardFactory/TodayWeather/actions/runs/47498054782/artifacts/15923868513)
+and [ES iPad](https://github.com/WizardFactory/TodayWeather/actions/runs/47498054782/artifacts/15923449108)
+verify actual first-page Home widgets with Seoul fixtures. These
+capture-tool revisions have matching iOS product inputs and retain
+separate original receipts. The shared-run total below counts only the
+approved shared integration capture.
+
+[RX-5](../../../../plans/issue-2613-regional-ux.md#rx-5--architecture-docs-user-manuals--final-gate)
+calls for representative actual three-tab and four-tab manual images.
+The [spec's platform checks](../../../../specs/issue-2613-regional-ux.md#8-verification-approach)
+also accept fixture-driven UI and unit results. The rows below identify
+the behavior still missing direct proof. A focused execution can supply
+assertions and selected originals. Final manual and store intake still
+requires the complete shared set of 112 accepted originals (42 Android,
+35 iPhone and 35 iPad). The earlier shared run below supplied 41 accepted
+originals and 20 separately inspected iOS app-only frames.
+
+| Area | Focused evidence still needed | Existing route and owner |
+| --- | --- | --- |
+| SC-1 / SC-4 · Native links | Android covers Tokyo JMA/Wind Map and London signed coordinates. iOS covers Chicago/NWS, Buenos Aires/SMN and signed coordinates. For iOS, verify Tokyo JMA and the Tokyo weather or unavailable state from the Korean shell. Check the unknown-country omission wherever proof is still limited to policy tests. | API 36 Pixel 8 and `SettingsHandoffTest` [handoff runner](../../../../android/tools/emulator/run-settings-handoffs.sh), [RX-3](https://github.com/WizardFactory/TodayWeather/issues/3311). iPhone 17/iOS 26.5, `RegionalWeatherTests` and the [forecast pilot](../../../../.github/workflows/ios-forecast-header-pilot.yml), [RX-4](https://github.com/WizardFactory/TodayWeather/issues/3312). Capture the opened URL through the existing test opener. |
+| SC-2 · Android startup | The three requested locale cases pass with the real Settings chooser and preseeded DataStore. A full process cold restart and independent readback remain unmeasured. | API 36 Pixel 8, extend the supplemental MainActivity case with a process relaunch and readback. [Device runner](../../../../android/tools/release-ci/run-device-tests.sh), [RX-3](https://github.com/WizardFactory/TodayWeather/issues/3311). |
+| SC-3 · Native warning lifecycle | Android: switch city during a deferred Madrid result and observe the destination view. On both platforms, hold a Daily marker through the Paris or Madrid expiry boundary and verify it clears. For iOS, use a Paris source fixture to verify the French issuer detail. The Madrid expiry and stale-city handling already passed in the iPhone host. | Pixel 8/API 36 `RegionalShellDeviceTest` and iPhone 17 `RegionalWeatherTests`; reuse the existing delayed-response and test-clock fixtures. RX-3 / RX-4. |
+| SC-5 · Native forecast edge | The named Berlin/Tokyo forecasts are recorded, as are both SC-7 UV/Daily results. Exercise calm/no Tier 1, missing gust and resetting the active pill after switching to a city without backing data. | Pixel 8/API 36 `RegionalScenarioEvidenceDeviceTest` and iPhone 17 `RegionalWeatherTests`; reuse the offline forecast fixtures and shared golden cases. RX-3 / RX-4. |
+| SC-6 · Android forecast-only entry | The Android mixed-feed AQI 135 click, separate sources, dismissal and neither-feed omission passed. The forecast-only sheet was opened by fixture state, so the forecast-only user action and Hourly focus return still need direct proof. The iOS supplemental cases clicked the mixed and forecast-only chips and verified dismissal to Hourly. | Pixel 8/API 36 `RegionalScenarioEvidenceDeviceTest`, extend the existing forecast fixture through the real entry action. RX-3. |
+| SC-8 · Target and semantics gaps | The Android follow-up measures bottom tabs, sampled Tier 1 and Tier 2 targets and the warning. The separate wide-window check is simulated. On iOS verify remaining three-tab selected states and dimensions, Tier 1/2 targets and selected pills, and even distribution at ≤600 pt. Check remaining unit-bearing metric accessibility names against FC-10. | RX-4 is running the focused iPhone app-hosted [bounds and semantics check](https://github.com/WizardFactory/TodayWeather/actions/runs/47502437172). Existing Android measurements came from RX-3's Pixel 8/API 36 and Robolectric runs below. |
+
+### SC-8 accessibility and window evidence
+
+The [scenario and verification plan](../../../../specs/issue-2613-regional-ux.md#7-user-scenarios-sc-1sc-8)
+require 48 × 48 dp/pt bottom targets, 48 × 48 dp Android, 44 × 44 pt iOS
+and 44 × 44 CSS px Web inline targets, selected semantics and preservation
+of the warning, reserved banner strip and safe area. The records below
+identify the controls and dimensions the executed assertions cover.
+
+| Observable | Android | iOS | Web |
+| --- | --- | --- | --- |
+| Bottom-tab selection and targets | `RegionalShellDeviceTest`, `3ab48403d` on API 24/36, asserts selected Air in the four-tab shell and selected Hourly after switching to three tabs. Locations, Hourly and Daily each pass width and height ≥48 dp. The [API 36 supplementary tab run](https://github.com/WizardFactory/TodayWeather/actions/runs/47488076455/artifacts/15918898945) measures Hourly/Daily click areas of 276 × 133 px (about 105 × 51 dp) for ES, FR, DE and PT at 1.3. | `BannerLayoutTests/BA_8_voiceOverReadsTheSelectedTab`, exact `4ee3fc5a`, checks each Korean four-tab button's selected trait, label, order and center accessibility hit. The Korean hosted book-fold test checks tab widths ≥48 pt. The international `SC_5_SC_6_SC_7_SC_8_forecastSwitchingAndAirSheet` measures only the selected Hourly target ≥48 × 48 pt at xxxLarge. | Chromium `1e3573df` exercises the three-tab shell and keyboard/focus. The native bottom-menu size applies to the native shells. |
+| Tier 1 and Tier 2 | `sc3_sc5_sc8_warningAndMetricControlsRenderAndRespondOnDevice` verifies Tier 2 Feels ≥48 × 48 dp, taps it and observes selected semantics. The later `f5cd4ef8` emulator run adds both dimensions for four Tier 1 chips, four Tier 2 pills, and Tier 2 activation/selection. | `SC_5_SC_6_SC_7_SC_8_forecastSwitchingAndAirSheet` verifies Tier 2 Wind ≥44 × 44 pt, activates it and checks the selected pill and rendered panel. `localizedRegionalScenes` repeats the Wind measurement across its locale fixtures. The Air coordinate row separately verifies pollutant labels and ppm / µg/m³ units. | The [Chromium forecast case](../../../../web/e2e/regional-ux.spec.ts) asserts selected Wind and ArrowRight switching. The two-case, isolated `1e3573df` follow-up measured Tokyo pollen and WBGT at 104 × 44 and 325 × 44 CSS px. Weather, Wind, Feels and Air pills were 92, 120, 169 and 104 CSS px wide, all 44 CSS px high. The WBGT button text includes the metric and °F. |
+| Warning and reserved banner strip | The Paris warning target passes height ≥48 dp, opens the detail and disappears on expiry in `RegionalShellDeviceTest`. A separate case asserts identical strip bounds when the shell changes from four tabs to three. | Madrid and Jeju checks cover warning activation and accessible warning text. The localized Madrid result measures the detail source control. `BannerLayoutTests` checks the 361 × 56 pt stand-in banner, 8 pt gap, injected 34 pt bottom inset, unchanged tab positions during fill/failure, and reevaluation under injected rotation. | The isolated `1e3573df` follow-up measures the active Madrid warning at 964 × 96.39 CSS px, opens its detail and observes timed dismissal. The Web layout has no native reserved strip. |
+| Safe area and actual window geometry | API 36 `ee364fd4` `WindowFitDeviceTest` read actual system insets and full and split app bounds at 1.3. Full/split configurations in dp were Pixel 8 411 × 914 / 411 × 452, Fold 841 × 701 / 416 × 701, and Tablet 1280 × 800 / 635 × 800. The suite also exercised rotation. | The `4ee3fc5a` iPhone Simulator host checks the banner, three tabs and Weather/Wind pills outside a 31 pt injected fold in a 951 × 669 pt frame. Banner tests also inject compact and landscape geometry. Actual iPad M5 Simulator originals from `4cfb175c` are 2064 × 2752 px portrait at Dynamic Type Large. No actual iPad landscape or system split-window geometry was collected. | The installed PWA evidence records actual 390 and 320 CSS px wide viewports at 130% and the focused chart label inside the measured viewport. |
+
+In the six-case `f5cd4ef8` emulator run, the three international
+MainActivity tabs measure 105.5, 105.1 and 105.1 dp wide, each 48 dp high,
+with Hourly alone selected. The four Korean tabs measure about 78.5 × 48
+dp, with Air alone selected in the recorded state. The Compose fixture
+measures visible targets at 420 dpi. Tier 1 AQI, pollen, UV and WBGT measure
+432, 249, 782 and 773 × 126 px. Tier 2 Weather, Wind, Feels after scrolling
+and Air/Pollen measure 208, 286, 470 and 258 × 126 px. Each pill reports
+selected after activation. The warning measures 881 × 158 px and opens
+and closes. All measured visible targets meet 48 dp in both dimensions.
+MainActivity safe-area geometry uses the separate window-fit results.
+
+Android's local `BroadRegionalAccessibilityEvidenceTest` passed two
+Robolectric Compose cases with the `f5cd4ef8` product source. In the
+simulated 1024 × 768 dp en-US window, the centered bottom menu measures
+600 × 56 dp. It has three 196 × 48 dp tabs with 2 dp gaps, Tab roles
+and only Hourly selected. Two Tier 1 buttons expose the semantic text
+`WBGT · 24h peak 28 °C · Severe warning` and `Wind gusts 12 m/s`.
+The archived actual tablet case uses four Korean tabs. The wide
+international measurement is from Robolectric.
+
+The current platform UI results measure semantics, activation and geometry.
+Spoken TalkBack, spoken VoiceOver and physical-device observations were
+unmeasured. The [iPadOS system rotation check](https://github.com/WizardFactory/TodayWeather/actions/runs/47502048496)
+is running separately on the Simulator. The
+[shared-run legend overlaps](#shared-integration-capture)
+remain in the authentic originals. They affect chart readability at the
+marked points. The existing observations establish no SC-8 target,
+semantics or safe-area failure.
 
 ## Executions and provenance
 
@@ -266,10 +429,10 @@ The shared capture provides iOS app examples for all seven locales and
 accepted iOS Home Screen examples for five locales. The French and
 Japanese Home Screen rows still need accepted originals. The Apple
 device-level gaps and six incomplete Android rows are listed above.
-The smaller, larger-text app and widget suites below retain their own
-revisions. Wider type coverage and the native warning, pollen and AQI
-cases listed in the scenario matrix remain open. Real warning-provider
-availability remains unverified.
+The [targeted scenario checks](#scenario-evidence-at-integration-60bd266d) use
+the existing fixture suites. The smaller larger-text app and widget
+suites below retain their own revisions. Live provider availability
+remains outside the offline fixture results.
 
 ### German and Brazilian Portuguese interim checks
 
