@@ -40,6 +40,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import net.wizardfactory.todayweather.core.domain.shell.BannerStrip
+import net.wizardfactory.todayweather.core.domain.shell.FullScreenPresentation
 import net.wizardfactory.todayweather.core.domain.shell.Strip
 
 /**
@@ -60,6 +61,8 @@ class ShellBanner(
      * moment the strip's reservation decides; a read in composition also follows its changes.
      */
     val presented: () -> Boolean = { false },
+    /** The full-screen ad's presentation, delivered as it starts and ends (#3297); null: none. */
+    val presentation: FullScreenPresentation? = null,
     val content: @Composable () -> Unit,
 )
 
@@ -74,7 +77,14 @@ internal class StripReservation(
     initial: Strip? = null,
     /** Whether a full-screen ad is presented over the app now, read at the moment of each decision (#3297). */
     private val presented: () -> Boolean = { false },
-) {
+) : FullScreenPresentation.Listener {
+    override fun presentationStarted() {}
+
+    override fun presentationEnded() {}
+
+    /** A presentation began before this reservation (a recreation under the ad). */
+    fun presentationOngoing() {}
+
     private val machine = BannerStrip(initial) { protecting() }
     private var quietJob: Job? = null
 

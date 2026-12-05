@@ -11,6 +11,7 @@ import net.wizardfactory.todayweather.analytics.RemoteBannerConfig
 import net.wizardfactory.todayweather.core.domain.ads.BannerGate
 import net.wizardfactory.todayweather.core.domain.ads.BannerInputs
 import net.wizardfactory.todayweather.core.domain.shell.BannerDecision
+import net.wizardfactory.todayweather.core.domain.shell.FullScreenPresentation
 import net.wizardfactory.todayweather.core.domain.shell.Strip
 
 /** One banner of the current activity (the AdMob plugin's banner view). */
@@ -47,7 +48,7 @@ class TwAds(
     private val config: RemoteBannerConfig,
     private val track: (String, Map<String, Any?>) -> Boolean,
     private val clock: () -> Long,
-) {
+) : FullScreenPresentation {
     private val sessionStart = clock()
     private var ready = false
     private var enableAds: Boolean? = null
@@ -88,6 +89,18 @@ class TwAds(
 
     /** A full-screen ad is presented over the app now: from its presentation to its dismissal or failure. */
     val presented: StateFlow<Boolean> = presentedFlow.asStateFlow()
+
+    private var presentationListener: FullScreenPresentation.Listener? = null
+
+    override val presenting: Boolean get() = presentedFlow.value
+
+    override fun addListener(listener: FullScreenPresentation.Listener) {
+        presentationListener = listener
+    }
+
+    override fun removeListener(listener: FullScreenPresentation.Listener) {
+        if (presentationListener === listener) presentationListener = null
+    }
 
     /** The full-screen ad was dismissed or failed: it no longer covers the app; the hold lasts until the next interaction. */
     fun fullScreenEnded() {
