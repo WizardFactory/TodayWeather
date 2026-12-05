@@ -123,6 +123,17 @@ internal object LocaleWeatherFixture : HttpGet {
     override suspend fun get(url: String, headers: Map<String, String>): String {
         if ("/coord/" !in url || "temperatureUnit=" !in url) return "{}"
         requests += Request(url, headers.getValue("Accept-Language"))
+        if (TestRunner.args.getString("regionalManual") == "true" && "/coord/35.68,139.76?" in url) {
+            val assets = InstrumentationRegistry.getInstrumentation().context.assets
+            val input = assets.open("corpus/inputs/vc-london.json").bufferedReader().use { it.readText() }
+            val body = kotlinx.serialization.json.Json.parseToJsonElement(input) as kotlinx.serialization.json.JsonObject
+            val location = kotlinx.serialization.json.Json.parseToJsonElement("""{"lat":35.68,"long":139.76}""")
+            return kotlinx.serialization.json.JsonObject(body + mapOf(
+                "name" to kotlinx.serialization.json.JsonPrimitive("Tokyo"),
+                "country" to kotlinx.serialization.json.JsonPrimitive("JP"),
+                "location" to location,
+            )).toString()
+        }
         val fixture = when {
             "51.51" in url -> "vc-london.json"
             "temperatureUnit=F" in url -> "kma-seoul-f.json"
