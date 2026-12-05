@@ -2,6 +2,17 @@ package net.wizardfactory.todayweather.ui.shell
 
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.Dp
+import org.junit.Assert.assertFalse
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -68,30 +79,63 @@ class ShellScrollOffsetTest {
     }
 
     /** A new window with a status bar and [navigation], then the shell with a long page in it. */
-    private fun show(navigation: String) {
+    private fun show(navigation: String, strip: Boolean = true) {
         systemUi.set(RobolectricSystemUi.STANDARD_STATUS_BAR, navigation)
         rule.activityRule.scenario.recreate()
         setContent()
         quiet()
-        assertTrue("the strip is reserved", exists(ShellTags.BANNER_STRIP))
+        assertEquals("the strip", strip, exists(ShellTags.BANNER_STRIP))
     }
+
+    /** The shell's height (null: the window's), as a window resized while the ad shows (CODEX-3348-3). */
+    private var height by mutableStateOf<Dp?>(null)
 
     private fun setContent() {
         rule.activityRule.scenario.onActivity { activity ->
             activity.enableShellSystemBars()
             activity.setContent {
-                TodayWeatherShell(ShellState(Theme.LIGHT, "KR", Tab.HOURLY, "2.2.0"), onRefresh = {}, onMenuRow = {}, onExit = {},
-                    banner = banner.host()) {
-                    TabContent(refreshing = false, page = {
-                        val scroll = rememberScrollState()
-                        Column(Modifier.fillMaxSize().scrollOwner(scroll).verticalScroll(scroll).testTag(LONG_PAGE)) {
-                            repeat(ROWS) { i -> Text("row $i", Modifier.fillMaxWidth().height(48.dp)) }
-                        }
-                    })
+                val h = height
+                Box(if (h != null) Modifier.height(h) else Modifier) {
+                    TodayWeatherShell(ShellState(Theme.LIGHT, "KR", Tab.HOURLY, "2.2.0"), onRefresh = {}, onMenuRow = {}, onExit = {},
+                        banner = banner.host()) {
+                        TabContent(refreshing = false, page = {
+                            val scroll = rememberScrollState()
+                            Column(Modifier.fillMaxSize().scrollOwner(scroll).verticalScroll(scroll).testTag(LONG_PAGE)) {
+                                repeat(ROWS) { i -> Text("row $i", Modifier.fillMaxWidth().height(48.dp)) }
+                            }
+                        })
+                    }
                 }
             }
         }
         rule.waitForIdle()
+    }
+
+    private fun node(tag: String) = rule.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode()
+    private fun viewportBottom() = node(ShellTags.PAGE_VIEWPORT).boundsInRoot.bottom
+    private fun stripTop() = node(ShellTags.BANNER_STRIP).boundsInRoot.top
+
+    /** App Open is presented: TwAds holds the banner and no longer wants its strip (PR-4). */
+    private fun present() {
+        banner.held = true
+        banner.wanted = false
+        rule.waitForIdle()
+    }
+
+    /** The next interaction ends the hold: the banner wants its strip again. */
+    private fun endHold() {
+        banner.held = false
+        banner.wanted = true
+        rule.waitForIdle()
+        quiet()
+    }
+
+    /** CODEX-3348-7: the strip stays reserved and empty, and the viewport ends where it ended. */
+    private fun assertEmptyStripAt(where: String, viewport: Float, strip: Float) {
+        assertTrue("$where: the strip is reserved", exists(ShellTags.BANNER_STRIP))
+        assertFalse("$where: the banner is hidden", exists(ShellTags.BANNER))
+        assertEquals("$where: the strip's top", strip, stripTop(), 0.5f)
+        assertEquals("$where: the viewport's end", viewport, viewportBottom(), 0.5f)
     }
 
     private fun quiet() {
@@ -127,20 +171,18 @@ class ShellScrollOffsetTest {
         scrollBy(-fromEnd)
         val before = offset()
         assertEquals("the page starts $fromEnd px from its end", fromEnd, end() - before, 0.5f)
+        val viewport = viewportBottom()
+        val strip = stripTop()
         // Presented: TwAds holds the banner and no longer wants its strip; the ad's activity hides the system bars.
-        banner.held = true
-        banner.wanted = false
-        rule.waitForIdle()
+        present()
         systemBars(shown = false)
         assertEquals("under the ad", before, offset(), 0.5f)
+        assertEmptyStripAt("under the ad", viewport, strip)
         // Dismissed: the bars come back; the banner stays hidden until the next interaction.
         systemBars(shown = true)
         assertEquals("after the dismissal", before, offset(), 0.5f)
-        // The next interaction ends the hold and the banner wants its strip again.
-        banner.held = false
-        banner.wanted = true
-        rule.waitForIdle()
-        quiet()
+        assertEmptyStripAt("after the dismissal", viewport, strip)
+        endHold()
         assertEquals("after the hold", before, offset(), 0.5f)
         assertTrue(exists(ShellTags.BANNER))
     }
@@ -181,6 +223,92 @@ class ShellScrollOffsetTest {
         assertTrue("the strip is still reserved", exists(ShellTags.BANNER_STRIP))
         assertEquals("the same end", end, end(), 0.5f)
         assertEquals("still at the end", end, offset(), 0.5f)
+    }
+
+    /** CODEX-3348-1: the activity is recreated while the ad hides the system bars; after it the page is where it was. */
+    @Test
+    fun aRecreationUnderTheAdKeepsTheOffset() {
+        show(RobolectricSystemUi.THREE_BUTTON_NAVIGATION)
+        scrollBy(1_000_000f)
+        scrollBy(-150f)
+        val before = offset()
+        present()
+        systemBars(shown = false)
+        rule.activityRule.scenario.recreate()
+        setContent()
+        // The new window: the ad still shows over it and hides the bars.
+        systemBars(shown = false)
+        assertEquals("recreated under the ad", before, offset(), 0.5f)
+        systemBars(shown = true)
+        assertEquals("after the dismissal", before, offset(), 0.5f)
+        endHold()
+        assertEquals("after the hold", before, offset(), 0.5f)
+    }
+
+    /** CODEX-3348-2: the side menu scrolled to its end keeps its offset while the ad hides the system bars. */
+    @Test
+    @Config(qualifiers = "ko-rKR-w384dp-h480dp-xhdpi")
+    fun theSideMenuAtItsEndKeepsItsOffsetUnderTheAd() {
+        show(RobolectricSystemUi.THREE_BUTTON_NAVIGATION, strip = false)
+        rule.onNodeWithTag(ShellTags.MENU_BUTTON).performClick()
+        rule.waitForIdle()
+        quiet()
+        val list = rule.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange) and hasAnyAncestor(hasTestTag(ShellTags.MENU)))
+        fun menuRange() = list.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+        list.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 1_000_000f) }
+        rule.waitForIdle()
+        val end = menuRange().value()
+        assertTrue("the menu scrolls", end > 0f)
+        present()
+        systemBars(shown = false)
+        assertEquals("under the ad", end, menuRange().value(), 0.5f)
+        systemBars(shown = true)
+        assertEquals("after the dismissal", end, menuRange().value(), 0.5f)
+    }
+
+    /**
+     * CODEX-3348-3: the window shrinks while the ad shows, so short that BA-7 omits the banner: the strip goes at once,
+     * and does not come back after the hold.
+     */
+    @Test
+    fun aWindowThatShrinksUnderTheAdDropsTheStripAtOnce() {
+        show(RobolectricSystemUi.THREE_BUTTON_NAVIGATION)
+        present()
+        systemBars(shown = false)
+        height = 400.dp
+        rule.waitForIdle()
+        assertFalse("omitted in the new window at once", exists(ShellTags.BANNER_STRIP))
+        assertEquals(null, banner.slot)
+        systemBars(shown = true)
+        assertFalse("still omitted after the dismissal", exists(ShellTags.BANNER_STRIP))
+        endHold()
+        assertFalse("and after the hold", exists(ShellTags.BANNER_STRIP))
+    }
+
+    /** CODEX-3348-4: a release queued by a lift before the presentation does not run during the hold. */
+    @Test
+    fun aReleaseQueuedBeforeThePresentationDoesNotRunDuringTheHold() {
+        show(RobolectricSystemUi.THREE_BUTTON_NAVIGATION)
+        scrollBy(1_000_000f)
+        scrollBy(-150f)
+        val before = offset()
+        val viewport = viewportBottom()
+        val strip = stripTop()
+        rule.onNodeWithTag(ShellTags.page(Tab.HOURLY)).performTouchInput { down(center) }
+        // TwAds stops wanting the strip while the finger is down; the lift queues the release for the quiet moment.
+        banner.wanted = false
+        rule.waitForIdle()
+        rule.onNodeWithTag(ShellTags.page(Tab.HOURLY)).performTouchInput { up() }
+        rule.waitForIdle()
+        banner.held = true
+        rule.waitForIdle()
+        quiet()
+        assertEmptyStripAt("the quiet moment during the hold", viewport, strip)
+        assertEquals(before, offset(), 0.5f)
+        systemBars(shown = false)
+        systemBars(shown = true)
+        assertEmptyStripAt("after the dismissal", viewport, strip)
+        assertEquals(before, offset(), 0.5f)
     }
 
     @Test

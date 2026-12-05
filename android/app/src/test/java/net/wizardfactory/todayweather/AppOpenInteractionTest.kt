@@ -117,6 +117,55 @@ class AppOpenInteractionTest {
         assertTrue("the body's tab change releases the hold", interactions > before)
     }
 
+    /**
+     * CODEX-3348-5: the share button clicked by an accessibility service (TalkBack's double tap, through the real node
+     * provider) makes no touch, no tab change and no scroll; the action itself ends the hold. The share sheet's own cover
+     * (BA-6) stays apart: it ends when the app is resumed.
+     */
+    @Test fun PR_4_anAccessibilityShareClickIsADeliberateInteraction() {
+        val seoul = Place(false, false, "회현동", "대한민국 서울특별시 중구 회현동", "KR", Location(37.56, 126.98))
+        val body = java.io.File(java.io.File(System.getProperty("tw.projectDir")!!), "../core-domain/src/test/resources/corpus/inputs/kma-seoul.json")
+            .readText()
+        val memory = object : StateAccess {
+            val flow = kotlinx.coroutines.flow.MutableStateFlow(AppState(places = listOf(seoul), placeIndex = 0,
+                units = net.wizardfactory.todayweather.core.storage.UnitSettings.defaults("KR"),
+                settings = net.wizardfactory.todayweather.core.storage.Settings(startupPage = "0")).closeStart())
+            override fun current() = flow.value
+            override fun change(update: (AppState) -> AppState) { flow.value = update(flow.value) }
+        }
+        val repository = WeatherRepository("https://server.test.invalid", null, HttpGet { _, _ -> body },
+            io = Dispatchers.Unconfined, compute = Dispatchers.Unconfined)
+        val session = WeatherSession(repository, scope, memory, { listOf("ko-KR") }, { null })
+        var interactions = 0
+        var shares = 0
+        rule.setContent {
+            val state by memory.flow.collectAsState()
+            val entries by repository.weather.collectAsState()
+            val loading by repository.loading.collectAsState()
+            val host = WeatherTabHost(forecastTexts(rule.activity), PhotoLoader(rule.activity), { repository.cached(it) }, {}, {}, {})
+            AppContent(state, entries, loading, false, session, host, "test", onExit = {}, onInteraction = { interactions++ },
+                share = { _, _ -> shares++; true })
+        }
+        session.reload(WeatherSession.Sender.INIT)
+        rule.waitForIdle()
+        rule.runOnUiThread { observeAccessibilityActions(rule.activity.findViewById(android.R.id.content)) { interactions++ } }
+        org.robolectric.Shadows.shadowOf(rule.activity.getSystemService(android.view.accessibility.AccessibilityManager::class.java)).apply {
+            setEnabled(true)
+            setTouchExplorationEnabled(true)
+        }
+        rule.waitForIdle()
+        val before = interactions
+        val share = rule.onNodeWithTag(net.wizardfactory.todayweather.ui.forecast.WeatherTabTags.SHARE).fetchSemanticsNode().id
+        rule.runOnUiThread {
+            val compose = (rule.activity.findViewById<android.view.ViewGroup>(android.R.id.content).getChildAt(0) as android.view.ViewGroup).getChildAt(0)
+            val provider = compose.accessibilityNodeProvider ?: error("no accessibility node provider")
+            assertTrue(provider.performAction(share, android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK, null))
+        }
+        rule.waitForIdle()
+        assertEquals("the share ran", 1, shares)
+        assertTrue("the accessibility share click releases the hold", interactions > before)
+    }
+
     @Test fun PR_4_aScrollIsADeliberateInteraction() {
         var interactions = 0
         rule.setContent {

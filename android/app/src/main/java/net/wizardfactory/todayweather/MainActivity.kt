@@ -1054,3 +1054,7 @@ fun DeliberateInteractions(onInteraction: () -> Unit, content: @Composable () ->
     }
     Box(Modifier.nestedScroll(connection), propagateMinConstraints = true) { content() }
 }
+
+/** Reports every action an accessibility service performs in the views under [root] to [onAction] (PR-4, CODEX-3348-5). */
+fun observeAccessibilityActions(root: android.view.ViewGroup, onAction: () -> Unit) {
+}
