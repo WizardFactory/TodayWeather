@@ -45,6 +45,34 @@
       "expected": "Locations, Hourly and Daily are available. The orange banner contains sample AEMET alert text in English."
     },
     {
+      "title": "Open the hourly forecast (de-DE)",
+      "instruction": "Choose Madrid and select Stündlich. Swipe the metric row and select Wind und Böen to see wind values.",
+      "screenshot": "screenshots/localized-hourly-madrid-de-DE.png",
+      "caption": "SC-2 and SC-8 | de-DE | Madrid | 375 x 667 pt, Large.",
+      "expected": "The three tab and visible metric labels use the selected language. The AEMET sample title remains in English and the validity wraps across two lines."
+    },
+    {
+      "title": "Find the official warning link (de-DE)",
+      "instruction": "Open the menu from Madrid and choose Amtliche Wetterwarnungen to visit the viewed city's agency.",
+      "screenshot": "screenshots/localized-menu-madrid-de-DE.png",
+      "caption": "SC-4 and SC-8 | de-DE | Madrid | 375 x 667 pt, Large.",
+      "expected": "The official link occupies one line. The Startseite row shows Stündlich as the saved startup view."
+    },
+    {
+      "title": "Open the hourly forecast (pt-BR)",
+      "instruction": "Choose Madrid and select Por hora. Swipe the metric row and select Vento e rajadas to see wind values.",
+      "screenshot": "screenshots/localized-hourly-madrid-pt-BR.png",
+      "caption": "SC-2 and SC-8 | pt-BR | Madrid | 375 x 667 pt, Large.",
+      "expected": "The three tab and visible metric labels use the selected language. The AEMET sample title remains in English and the validity wraps across two lines."
+    },
+    {
+      "title": "Find the official warning link (pt-BR)",
+      "instruction": "Open the menu from Madrid and choose Alertas meteorológicos oficiais to visit the viewed city's agency.",
+      "screenshot": "screenshots/localized-menu-madrid-pt-BR.png",
+      "caption": "SC-4 and SC-8 | pt-BR | Madrid | 375 x 667 pt, Large.",
+      "expected": "The official link occupies one line. The Página inicial row shows Por hora as the saved startup view."
+    },
+    {
       "title": "Find the official warning link in Spanish",
       "instruction": "Open the menu from Madrid. Choose Avisos meteorológicos oficiales to visit the agency for the viewed city.",
       "screenshot": "screenshots/localized-menu-madrid-es-ES.png",

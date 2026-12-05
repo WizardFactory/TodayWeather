@@ -88,10 +88,11 @@ runtime for all three clients.
   remains attributable to its PR merge checkout `acb8d4f89`.
   The [`b6a26d76d` runtime pilot](https://github.com/WizardFactory/TodayWeather/actions/runs/47436302861)
   provides [44 original PNGs and test results](https://github.com/WizardFactory/TodayWeather/actions/runs/47436302861/artifacts/15897931939).
-  All 44 local PNG hashes match the extraction inventory. The five requested
-  locales have native Madrid Hourly, warning, Air and menu captures, plus app
-  startup samples. The French and Spanish Madrid views use xxxLarge. The
-  Korean, English and Japanese Madrid views use Large. The warning preview
+  All 44 local PNG hashes match the extraction inventory. The seven locales
+  have native Madrid Hourly, warning, Air and menu captures. Startup samples
+  cover the original five locales. The French and Spanish Madrid views use
+  xxxLarge. Korean, English, Japanese, German and Brazilian Portuguese Madrid
+  views use Large. The warning preview
   retains the offline issuer's English event copy. The selected expanded chart,
   regional scenes, startup slot checks and Canadian French widget render passed.
   The pilot failed its Air chart accessibility-tree assertion.
@@ -100,7 +101,7 @@ runtime for all three clients.
   artifact check and live Chromium interaction passed. The separate visual
   run covered both themes at 1440 x 900 and 2048 x 1320.
 - The Android and iOS manuals use selected, visually screened fixture images
-  and were rebuilt and visually checked (six Android and 16 iOS pages). The
+  and were rebuilt and visually checked (six Android and 20 iOS pages). The
   25-page Web manual adds German and Brazilian Portuguese desktop and installed
   PWA pages from the same Web baseline. The five detailed regional journeys
   remain in the guide.
@@ -147,9 +148,17 @@ their scroll widths matched their client widths at normal type.
 
 | Locale | Offline example | Visible tabs | Native evidence available before integration |
 | --- | --- | --- | --- |
-| de-DE | Berlin, Sonnig | Stündlich, Täglich, Überblick | Android API 24 recorded `8.11.` and `0,5 mm` in the forecast fixture. An app and widget capture plus wrapping measurements are pending for both native platforms. |
-| pt-BR | São Paulo, Ensolarado | Por hora, Por dia, Resumo | App and widget captures and wrapping measurements are pending for both native platforms. |
+| de-DE | Berlin, Sonnig | Stündlich, Täglich, Überblick | iOS Madrid pilot shows Stündlich, Wind und Böen and Amtliche Wetterwarnungen. Android API 24 recorded `8.11.` and `0,5 mm` in the forecast fixture. |
+| pt-BR | São Paulo, Ensolarado | Por hora, Por dia, Resumo | iOS Madrid pilot shows Por hora, Vento e rajadas and Alertas meteorológicos oficiais. Android API 24 recorded Por hora and Por dia in region BR, with a 321 x 126 px Hourly hit box. |
 
 At 390 CSS px the hourly metric controls wrap onto two rows. The German
 hour labels sit close together under the chart. The mobile and desktop
 metric controls still show English fallback wording in both locales.
+
+The [iOS Madrid pilot originals and slot measurements](https://github.com/WizardFactory/TodayWeather/actions/runs/47436302861/artifacts/15897931939)
+are from `b6a26d76d`. Each locale has four app originals at 375 x 667 pt,
+Large Dynamic Type. In both, the warning validity wraps to two lines.
+The hourly tab and official-warning menu label each occupy one line.
+The [iOS guide](../../../user/regional-ux/ios/manual.pdf) includes the
+Hourly and menu states. Startup chooser and widget originals, larger-type
+checks and final integrated app captures for both locales are pending.

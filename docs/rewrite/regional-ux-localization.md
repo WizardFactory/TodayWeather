@@ -193,8 +193,9 @@ two rows while the localized tab labels each occupy one line.
 The [iOS runtime pilot at `b6a26d76d`](https://github.com/WizardFactory/TodayWeather/actions/runs/47436302861/artifacts/15897931939)
 recorded accessibility frames in points from the original measurement TSVs.
 The Hourly, Wind, warning and menu slots use native Madrid views at 375 x
-667 pt. The first three rows use Large and the last two use xxxLarge. The
-startup location and search frames all use xxxLarge at the same window size.
+667 pt. The French and Spanish rows use xxxLarge and the other rows use
+Large. The reported startup location and search frames use xxxLarge at the
+same window size.
 Korean measures the nationwide special-weather row. The others measure the
 official-warning link.
 
@@ -205,9 +206,13 @@ official-warning link.
 | ja-JP / JP | 110.3 x 48 | 83 x 48 | 208.7 x 44 | 375 x 55 | 179 x 62.7 | 259 x 23 |
 | fr-FR / FR | 110.3 x 48 | 154.3 x 48 | 208 x 44 | 375 x 62 | 306 x 62.7 | 259 x 23 |
 | es-ES / ES | 110.3 x 48 | 164.7 x 48 | 263 x 44 | 375 x 62 | 252.3 x 62.7 | 259 x 23 |
+| de-DE / DE | 110.3 x 48 | 128.7 x 48 | 232 x 44 | 375 x 55 | Pending | Pending |
+| pt-BR / BR | 110.3 x 48 | 130 x 48 | 258 x 44 | 375 x 55 | Pending | Pending |
 
 French and Spanish warning source actions and official-warning menu labels
-each occupy one visible line. The measurements record accessibility frames.
+each occupy one visible line. The German and Brazilian Portuguese hourly
+tab and official-warning menu label also occupy one line. The validity
+wraps to two lines in both. The measurements record accessibility frames.
 The startup search measurement covers the field content, so it does not
 establish a touch target size. The startup guide from this revision still
 shows English copy on ja-JP. The fr-CA WidgetKit Medium family is 338 x
@@ -216,7 +221,7 @@ hosted render. Small is 158 x 158 pt.
 
 The [Android API 24 phone suite at `56bf1b169`](https://github.com/WizardFactory/TodayWeather/actions/runs/47439942949)
 logged an Hourly hit box of 240 x 126 px for ko-KR and 321 x 126 px for
-en-US, ja-JP, fr-CA and es-MX. Its widget at 130 x 100 dp and font scale
+en-US, ja-JP, fr-CA, es-MX and pt-BR. Its widget at 130 x 100 dp and font scale
 1.3 reported a 144 px, two-line label for `Aujourd’hui`. The forecast
 recorded dates `8.11.` in de-DE and `08/11` in fr-FR, with `0,5 mm`
 in both. The device report contains measurements and no screenshots.

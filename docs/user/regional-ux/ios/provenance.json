@@ -89,6 +89,50 @@
       ]
     },
     {
+      "path": "screenshots/localized-hourly-madrid-de-DE.png",
+      "sha256": "650a4277ae65501c882020058cfb7bdbe916d117f4fd179a193beccca5063e65",
+      "context": "SC-2 and SC-8 | de-DE | Madrid | 375 x 667 pt, Large.",
+      "source": "locale-runtime",
+      "original": "localized-hourly-madrid-de-DE.png",
+      "pixels": [
+        1125,
+        2001
+      ]
+    },
+    {
+      "path": "screenshots/localized-menu-madrid-de-DE.png",
+      "sha256": "d9c1404cf95e65cb0ed5d411593c2c772d31de39d394ba43a2981f149298db0e",
+      "context": "SC-4 and SC-8 | de-DE | Madrid | 375 x 667 pt, Large.",
+      "source": "locale-runtime",
+      "original": "localized-menu-madrid-de-DE.png",
+      "pixels": [
+        1125,
+        2001
+      ]
+    },
+    {
+      "path": "screenshots/localized-hourly-madrid-pt-BR.png",
+      "sha256": "f9bb4fda8c8b46b745a5b3528410ecb59ad466613b277d7ba83328cbe7fb6ecf",
+      "context": "SC-2 and SC-8 | pt-BR | Madrid | 375 x 667 pt, Large.",
+      "source": "locale-runtime",
+      "original": "localized-hourly-madrid-pt-BR.png",
+      "pixels": [
+        1125,
+        2001
+      ]
+    },
+    {
+      "path": "screenshots/localized-menu-madrid-pt-BR.png",
+      "sha256": "8a0cf20e7f010e3837fed8c0d4901700d2e0fe00bddf88b3a955f3ba4b281e7a",
+      "context": "SC-4 and SC-8 | pt-BR | Madrid | 375 x 667 pt, Large.",
+      "source": "locale-runtime",
+      "original": "localized-menu-madrid-pt-BR.png",
+      "pixels": [
+        1125,
+        2001
+      ]
+    },
+    {
       "path": "screenshots/localized-menu-madrid-es-ES.png",
       "sha256": "e52c4412bf8b66dbc2c884772b73343b00b02073ec0f43e3e59c17a6627c1170",
       "context": "SC-4 | es-ES | Madrid | 375 x 667 pt, xxxLarge.",
