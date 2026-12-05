@@ -10,10 +10,10 @@
 # catalog applied through the WatchConnectivity inbox and a todayweather-watch:// route passed to the URL handler.
 # watchOS Simulators cannot open the app's URL scheme with `simctl openurl` and take no touch input, so each screen is
 # a fresh launch. A location grant takes effect after a reboot of the simulator, so the run reboots it twice.
-# Screenshots go to <out-dir>/raw/<name>.png, with the applied shift in <out-dir>/shift.json and the requests (paths
-# without coordinates) in <out-dir>/requests.json. watchOS runtimes refuse `simctl ui content_size`, so the larger text
-# is the UIKit text size preference, read at boot. At the end the app is uninstalled, the location grant and the
-# simulated position are cleared and the text size preference is put back as it was.
+# Screenshots go to <out-dir>/raw/<name>.png, with the applied shift in <out-dir>/shift.json and the requests (route
+# names and statuses only, no path or coordinate) in <out-dir>/requests.json. watchOS runtimes refuse
+# `simctl ui content_size`, so the larger text is the UIKit text size preference, read at boot. At the end the app is
+# uninstalled, the location grant and the simulated position are cleared and the text size preference is put back.
 set -eu
 OUT=$1
 UDID=$2
@@ -58,11 +58,18 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# The server writes shift.json only once it listens on 127.0.0.1:$PORT; a server that exits first (the port taken by
+# another process, for example) stops the capture before any screen.
 start_server() {
-  python3 "$HERE/fixture_server.py" "$PORT" "$OUT/requests.json" > "$OUT/shift.json" &
+  rm -f "$OUT/shift.json"
+  python3 "$HERE/fixture_server.py" "$PORT" "$OUT/requests.json" "$OUT/shift.json" &
   SERVER_PID=$!
   i=0
-  until [ -s "$OUT/shift.json" ]; do i=$((i + 1)); [ $i -lt 50 ] || { echo "fixture server did not start" >&2; exit 1; }; sleep 0.2; done
+  until [ -s "$OUT/shift.json" ]; do
+    kill -0 "$SERVER_PID" 2>/dev/null || { SERVER_PID=; echo "fixture server exited before listening on port $PORT" >&2; exit 1; }
+    i=$((i + 1)); [ $i -lt 100 ] || { echo "fixture server did not get ready" >&2; exit 1; }
+    sleep 0.2
+  done
 }
 reboot() {
   xcrun simctl shutdown "$UDID" 2>/dev/null || true

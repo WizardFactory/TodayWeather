@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-import TWWatch
+@testable import TWWatch
 
 struct WatchStoreAndRefreshTests {
     private func makeIsolatedDefaults() -> (UserDefaults, String) {
@@ -119,11 +119,15 @@ struct WatchStoreAndRefreshTests {
             airUnit: "airnow"
         )
 
+        let metricStarted = AsyncSignal()
+        let metricReleased = AsyncSignal()
         let transport = RecordingWatchTransport { request in
             let url = request.url!
             let isMetric = url.absoluteString.contains("temperatureUnit=C")
             if isMetric {
-                try await Task.sleep(for: .milliseconds(120))
+                // The metric response arrives only after the imperial refresh finished.
+                await metricStarted.signal()
+                await metricReleased.wait()
             }
             let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
             return (isMetric ? seoulData : imperialData, response)
@@ -139,7 +143,7 @@ struct WatchStoreAndRefreshTests {
                 units: .mobileDefault
             )
         }
-        try await Task.sleep(for: .milliseconds(20))
+        #expect(await metricStarted.wait(atLeast: 1, within: .seconds(60)), "the metric request is in flight")
 
         // Switch units to F while metric request is still in flight.
         store.saveUnits(imperialUnits)
@@ -148,6 +152,7 @@ struct WatchStoreAndRefreshTests {
             coordinate: WatchCoordinate(lat: 37.56, long: 126.98),
             units: imperialUnits
         ))
+        await metricReleased.signal()
         _ = try? await slowMetricTask.value
 
         // The late metric response must NOT overwrite the newer imperial snapshot in the store.
@@ -164,8 +169,9 @@ struct WatchStoreAndRefreshTests {
         let now = WatchTestCorpus.kstDate(year: 2026, month: 11, day: 8, hour: 0, minute: 45)
         let seoulData = try WatchTestCorpus.readData("inputs/kma-seoul.json")
 
+        let released = AsyncSignal()
         let transport = RecordingWatchTransport { request in
-            try await Task.sleep(for: .milliseconds(80))
+            await released.wait()
             let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
             return (seoulData, response)
         }
@@ -182,6 +188,9 @@ struct WatchStoreAndRefreshTests {
             coordinate: WatchCoordinate(lat: 37.56, long: 126.98),
             units: .mobileDefault
         )
+        // Answer only once the second caller joined the first one's request.
+        #expect(await TransportGate.waitUntil { await coordinator.joinedWaiterCount == 1 })
+        await released.signal()
         let (s1, s2) = try await (first, second)
         #expect(s1 != nil)
         #expect(s1 == s2)

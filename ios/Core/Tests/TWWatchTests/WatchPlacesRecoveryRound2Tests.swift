@@ -25,9 +25,9 @@ struct WatchPlacesRecoveryRound2Tests {
         }
     }
 
-    /// Waits (bounded) until `signal` reached `target`, so a regression fails instead of hanging.
+    /// Resumes when `signal` reaches `target`; bounded only so a regression fails instead of hanging.
     private static func reached(_ signal: AsyncSignal, _ target: Int) async -> Bool {
-        await TransportGate.waitUntil(limit: .seconds(5)) { await signal.value >= target }
+        await signal.wait(atLeast: target, within: .seconds(60))
     }
 
     private static func query(_ request: URLRequest) -> String {
@@ -484,7 +484,7 @@ struct WatchPlacesRecoveryRound2Tests {
 
         // Control: a retry that is still current runs.
         session.perform(.retry)
-        let ran = await TransportGate.waitUntil(limit: .seconds(5)) { await transport.recordedRequests().count == 2 }
+        let ran = await TransportGate.waitUntil { await transport.recordedRequests().count == 2 }
         #expect(ran)
         #expect(await transport.recordedRequests().last?.url?.absoluteString.contains("35.179") == true)
     }

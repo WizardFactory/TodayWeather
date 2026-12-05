@@ -36,6 +36,7 @@ on:
       - "ios/TodayWeatherWatchWidget/**"
       - "ios/TodayWeather.xcodeproj/xcshareddata/xcschemes/TodayWeatherWatch.xcscheme"
       - "ios/tools/watch-simulator.py"
+      - "ios/tools/watch_test_summary.py"
 permissions:
   contents: read
 concurrency:
@@ -223,7 +224,8 @@ jobs:
           xcodebuild -version >> "$GITHUB_STEP_SUMMARY"
           grep -E '^(name|os|created)=' "$GITHUB_OUTPUT" >> "$GITHUB_STEP_SUMMARY"
       # The TodayWeatherWatch scheme's test action is the TWWatchTests package suite. The app and the complication
-      # extension build with it; no signing, no secret, no network.
+      # extension build with it; no signing and no secret. The tests read bundled offline fixtures and make no
+      # weather request; Xcode may still fetch Swift packages when it resolves the project.
       - name: Watch tests (watchOS Simulator)
         id: test
         working-directory: ios
@@ -243,13 +245,10 @@ jobs:
           if [ -d "$bundle" ] || [ "$WATCH_RESULT" = success ]; then
             xcrun xcresulttool get test-results tests --path "$bundle" > "$RUNNER_TEMP/watch-tests.json"
             xcrun xcresulttool get test-results summary --path "$bundle" > "$RUNNER_TEMP/watch-summary.json"
-            # A passed run must have executed tests: an empty test action would otherwise pass.
-            python3 -c 'import json, sys
-          s = json.load(open(sys.argv[1]))
-          keys = ("totalTestCount", "passedTests", "failedTests", "skippedTests")
-          print("TWWatchTests " + ", ".join("%s=%s" % (k, s.get(k)) for k in keys))
-          sys.exit(0 if s.get("totalTestCount", 0) > 0 and s.get("failedTests", 1) == 0 else 1)' \
-              "$RUNNER_TEMP/watch-summary.json" > "$RUNNER_TEMP/watch-count.txt" || status=$?
+            # Passes only with at least one passed test and none failed or skipped (an empty or all-skipped
+            # test action would otherwise pass).
+            python3 ios/tools/watch_test_summary.py "$RUNNER_TEMP/watch-summary.json" \
+              > "$RUNNER_TEMP/watch-count.txt" || status=$?
             cat "$RUNNER_TEMP/watch-count.txt" >> "$GITHUB_STEP_SUMMARY"
             exit "${status:-0}"
           fi

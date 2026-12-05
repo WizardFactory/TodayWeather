@@ -1,10 +1,18 @@
 #!/usr/bin/env python3
-"""Cases of the Watch manual fixture server's time shift (#3340). Standard library only; seconds, no simulator.
+"""Cases of the Watch manual fixture server (#3340): time shift, readiness and request log. Standard library only;
+seconds, no simulator. The server cases start it on 127.0.0.1 only.
 
     python3 ios/tools/watch-manual/test_fixture_server.py
 """
+import json
+import socket
+import subprocess
 import sys
+import tempfile
+import time
 import unittest
+import urllib.error
+import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -59,6 +67,106 @@ class ShiftTests(unittest.TestCase):
         original = fs.load("kma-seoul")
         for key in ("location", "name", "address", "units", "country"):
             self.assertEqual(self.seoul.get(key), original.get(key), key)
+
+
+class DaylightSavingTests(unittest.TestCase):
+    """2027-06-01 is in British Summer Time; the corpus was captured in GMT (CODEX-E-5)."""
+    NOW = datetime(2027, 6, 1, 0, 50, tzinfo=timezone.utc)
+
+    def test_london_local_stamps_follow_the_summer_offset(self):
+        london, hours, days = fs.shifted(fs.load("vc-london"), self.NOW)
+        self.assertEqual((hours, days), (4929, 206))
+        self.assertEqual(london["pubDate"]["VC"], "2027-06-01T00:41:38.000Z")
+        latest = london["thisTime"][-1]
+        # 00:41 UTC is 01:41 BST: the local observation stamp moves with the UTC fetch time.
+        self.assertEqual((latest["date"], latest["stnDateTime"], latest["mTime"]),
+                         ("20270601", "2027.06.01 01:41", "2027-06-01 01:00"))
+        self.assertEqual(london["shortest"][0]["dateObj"], "2027.06.01 02:00")
+        today = next(d for d in london["daily"] if d["date"] == "20270601")
+        self.assertEqual((today["sunrise"], today["dateObj"]), ("2027.06.01 07:04", "2027.06.01 00:00"))
+
+    def test_seoul_has_no_offset_change(self):
+        seoul, hours, days = fs.shifted(fs.load("kma-seoul"), self.NOW)
+        self.assertEqual((hours, days), (4929, 205))
+        current = seoul["current"]
+        self.assertEqual((current["stnDateTime"], current["liveTime"], current["date"], current["time"]),
+                         ("2027.06.01.09:39", "0939", "20270601", 9))
+
+
+class RequestLogTests(unittest.TestCase):
+    BODIES = {"kma-seoul": b"seoul", "vc-london": b"london"}
+
+    def test_coordinate_route(self):
+        self.assertEqual(fs.answer("/weather/v000903/coord/37.5,127.0?temperatureUnit=C", self.BODIES),
+                         (200, b"seoul", {"method": "GET", "route": "weather-coord", "status": 200}))
+        self.assertEqual(fs.answer("/weather/v000903/coord/51.5,-0.1", self.BODIES)[:2], (200, b"london"))
+
+    def test_trailing_slash_and_other_paths_are_404_and_logged_without_the_path(self):
+        for target in ("/weather/v000903/coord/37.5,127.0/", "/weather/v000903/coord/37.5,127.0/extra",
+                       "/geocode/v000903/37.5,127.0", "/weather/coord/37.5,127.0", "/"):
+            status, _, entry = fs.answer(target, self.BODIES)
+            self.assertEqual((status, entry), (404, {"method": "GET", "route": "unknown", "status": 404}), target)
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+class ServerTests(unittest.TestCase):
+    SERVER = str(Path(__file__).resolve().parent / "fixture_server.py")
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.log, self.ready = Path(self.dir.name, "requests.json"), Path(self.dir.name, "shift.json")
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def test_a_taken_port_ends_the_server_without_a_ready_file(self):
+        with socket.socket() as taken:
+            taken.bind(("127.0.0.1", 0))
+            taken.listen()
+            port = taken.getsockname()[1]
+            self.ready.write_text("stale")
+            run = subprocess.run([sys.executable, self.SERVER, str(port), str(self.log), str(self.ready)],
+                                 capture_output=True, text=True, timeout=60)
+        self.assertEqual(run.returncode, 2)
+        self.assertIn("cannot listen", run.stderr)
+        self.assertFalse(self.ready.exists(), "a stale ready file is removed and none is written")
+
+    def test_ready_after_listening_and_the_log_holds_no_path(self):
+        port = free_port()
+        server = subprocess.Popen([sys.executable, self.SERVER, str(port), str(self.log), str(self.ready)],
+                                  stderr=subprocess.PIPE, text=True)
+        try:
+            deadline = time.monotonic() + 60
+            while not self.ready.exists():
+                self.assertIsNone(server.poll(), server.stderr.read() if server.poll() is not None else "")
+                self.assertLess(time.monotonic(), deadline, "the server did not get ready")
+                time.sleep(0.05)
+            self.assertEqual(set(json.loads(self.ready.read_text())), {"kma-seoul", "vc-london"})
+            # Ready means listening: the first request is answered.
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/weather/v000903/coord/37.5,127.0?x=1") as r:
+                self.assertEqual(r.status, 200)
+            for target in ("/weather/v000903/coord/37.5,127.0/", "/private/37.5,127.0"):
+                with self.assertRaises(urllib.error.HTTPError) as error:
+                    urllib.request.urlopen(f"http://127.0.0.1:{port}{target}")
+                self.assertEqual(error.exception.code, 404)
+            log = self.log.read_text()
+            self.assertEqual(json.loads(log)["requests"], [
+                {"method": "GET", "route": "weather-coord", "status": 200},
+                {"method": "GET", "route": "unknown", "status": 404},
+                {"method": "GET", "route": "unknown", "status": 404},
+            ])
+            self.assertNotIn("37.5", log)
+            self.assertNotIn("127.0", log)
+            self.assertNotIn("private", log)
+        finally:
+            server.terminate()
+            server.wait(timeout=30)
+            server.stderr.close()
 
 
 if __name__ == "__main__":

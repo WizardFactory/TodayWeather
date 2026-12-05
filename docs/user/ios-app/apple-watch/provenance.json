@@ -11,11 +11,11 @@
   "capture": "ios/tools/watch-manual/run-watch-capture.sh: Debug Watch app, ad hoc signed, TW_SERVER_URL=http://127.0.0.1:18463 (ios/tools/watch-manual/fixture_server.py). Each screen is a fresh launch with the Debug-only launch arguments -TWWatchCaptureCatalog (a schema-2 phone catalog applied through WatchPhoneSyncInbox) and -TWWatchCaptureRoute (a todayweather-watch:// route passed to WatchAppSession.handleURL). Screenshots with xcrun simctl io screenshot; no status bar override.",
   "data": {
     "weather": "Corpus responses kma-seoul and vc-london from ios/Core/Tests/TWWatchTests/Corpus/inputs (2026-11-08 captures), every timestamp moved forward by a whole number of hours so the anchor is within the hour before the server started (2026-12-05T20:39:53Z): kma-seoul 677 h (daily rows 28 days), vc-london 676 h (28 days). Values, places and units unchanged.",
-    "position": "simctl location 37.5663,126.9779 (Seoul City Hall, public landmark); the fixture response names the area 회현동",
-    "saved_places": "fictional catalog entries 광화문 (37.5759,126.9768) and 런던 (51.5074,-0.1278); revision 2 removes 광화문",
+    "position": "a simulated position at Seoul City Hall, a public landmark (set in run-watch-capture.sh); the served corpus response kma-seoul names the area 회현동",
+    "saved_places": "fictional catalog entries 광화문 (served kma-seoul) and 런던 (served vc-london); revision 2 removes 광화문",
     "requests": "11 GET /weather/v000903/coord/<coord> to the local server, all 200 (app and complication extension); no other host"
   },
-  "privacy": "No account, advertising, Firebase, private input or personal location. The server log records paths without coordinates.",
+  "privacy": "No account, advertising, Firebase, private input or personal location. No coordinate is recorded here. The capture-time server log replaced the coordinates in each path; the server now logs only a route name and the status.",
   "not_captured": [
     "Watch face complications (F1-F3) and their taps: the watchOS Simulator takes no touch input for face editing",
     "Content below the first screen (W1 observation time, low/high, rows): no scroll input on the simulator",
