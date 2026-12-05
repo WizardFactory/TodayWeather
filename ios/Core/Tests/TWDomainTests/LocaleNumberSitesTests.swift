@@ -92,7 +92,8 @@ struct LocaleNumberSitesTests {
         let plain = try Self.forecastValues(city, Self.texts(tag, formatted: false))
         #expect(plain.contains { $0.contains("1.5˚") } && plain.contains { $0.contains("(2.5)") })
         #expect(plain.contains { $0.contains("0.600ppm") } && plain.contains { $0.contains("63.5%") })
-        #expect(try Self.forecastValues(city, Self.texts(tag, formatted: true)) == Self.swap(plain, separator), "\(tag)")
+        let formatted = try Self.forecastValues(city, Self.texts(tag, formatted: true))
+        #expect(formatted == Self.swap(plain, separator), "\(tag): \(formatted)")
     }
 
     /// The Air tab for ozone (gauge bounds ~ 0.03, the value 0.013 and the stations' values), its pollutant cells (CO
@@ -110,6 +111,7 @@ struct LocaleNumberSitesTests {
     func airValuesUseTheLocaleSeparator(_ tag: String, _ separator: String) throws {
         let plain = try Self.airValues(Self.texts(tag, formatted: false))
         #expect(plain.contains("~ 0.03") && plain.contains("0.013") && plain.contains("0.4") && plain.last?.hasSuffix(" 3.3") == true, "\(plain)")
-        #expect(try Self.airValues(Self.texts(tag, formatted: true)) == Self.swap(plain, separator), "\(tag)")
+        let formatted = try Self.airValues(Self.texts(tag, formatted: true))
+        #expect(formatted == Self.swap(plain, separator), "\(tag): \(formatted)")
     }
 }
