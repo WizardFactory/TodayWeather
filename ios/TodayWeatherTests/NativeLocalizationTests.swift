@@ -13,8 +13,7 @@ extension HostedShellTests {
     @MainActor
     struct NativeLocalizationTests {
         @Test func widgetUsesShippingResourcesAndFrenchDecimalTemperatures() throws {
-            let extensions = try #require(Bundle.main.builtInPlugInsURL)
-            let bundle = try #require(Bundle(url: extensions.appendingPathComponent("WeatherWidget.appex")))
+            let bundle = try Self.shippingWidgetBundle()
             for language in NativeLocale.catalogs {
                 let resource = try #require(bundle.url(forResource: "Localizable", withExtension: "strings",
                                                        subdirectory: nil, localization: language))
@@ -22,14 +21,7 @@ extension HostedShellTests {
                 #expect(table.count == 12)
                 #expect(table["Open TodayWeather to check the weather for this place."]?.isEmpty == false)
             }
-            let at = try #require(NativeLocale.wallClock(date: "20261204", hour: 5))
-            let row = WidgetForecast(label: "12/4", temperature: "16.5°/9.2°", symbol: "sun.max.fill", wallTime: at)
-            let weather = WidgetWeather(date: at.addingTimeInterval(-3600), temperature: "12.5°", symbol: "sun.max.fill",
-                                        high: "16.5°", low: "9.2°", air: "Qualité de l’air modérée",
-                                        daily: Array(repeating: row, count: 6), hourly: [], airGrade: 2,
-                                        timeZoneId: "America/Montreal", requestLanguage: "fr-CA")
-            let entry = WeatherWidgetEntry(date: at, placeID: nil, content: .weather("Montréal", weather, .daily))
-            let locale = NativeLocale(preferredLanguages: ["fr-CA"])
+            let (entry, weather, row, locale) = try Self.frenchWidgetFixture()
             let small = WeatherWidgetView(entry: entry, design: .classic, locale: locale, bundle: bundle, family: .systemSmall)
             let medium = WeatherWidgetView(entry: entry, design: .classic, locale: locale, bundle: bundle, family: .systemMedium)
             let update = small.updateLabel(weather)
@@ -46,9 +38,26 @@ extension HostedShellTests {
             #expect(medium.forecastItems(weather, mode: .daily).first?.label != row.label)
             try render(small, size: CGSize(width: 158, height: 158), name: "widget-small-fr-CA")
             try render(medium, size: CGSize(width: 338, height: 158), name: "widget-medium-fr-CA")
-            let empty = WeatherWidgetEntry(date: at, placeID: nil, content: .unavailable)
+            let empty = WeatherWidgetEntry(date: entry.date, placeID: nil, content: .unavailable)
             let unavailable = WeatherWidgetView(entry: empty, design: .classic, locale: locale, bundle: bundle, family: .systemSmall)
             try render(unavailable, size: CGSize(width: 158, height: 158), name: "widget-unavailable-fr-CA")
+        }
+
+        static func shippingWidgetBundle() throws -> Bundle {
+            let extensions = try #require(Bundle.main.builtInPlugInsURL)
+            return try #require(Bundle(url: extensions.appendingPathComponent("WeatherWidget.appex")))
+        }
+
+        static func frenchWidgetFixture() throws -> (WeatherWidgetEntry, WidgetWeather, WidgetForecast, NativeLocale) {
+            let at = try #require(NativeLocale.wallClock(date: "20261204", hour: 5))
+            let row = WidgetForecast(label: "12/4", temperature: "16.5°/9.2°", symbol: "sun.max.fill", wallTime: at)
+            let weather = WidgetWeather(date: at.addingTimeInterval(-3600), temperature: "12.5°", symbol: "sun.max.fill",
+                                        high: "16.5°", low: "9.2°", air: "Qualité de l’air modérée",
+                                        daily: Array(repeating: row, count: 6), hourly: [], airGrade: 2,
+                                        timeZoneId: "America/Montreal", requestLanguage: "fr-CA")
+            let entry = WeatherWidgetEntry(date: at, placeID: nil, content: .weather("Montréal", weather, .daily))
+            let locale = NativeLocale(preferredLanguages: ["fr-CA"])
+            return (entry, weather, row, locale)
         }
 
         @Test func unitPickerMakesAutomaticValueExplicitBeforeRegionChange() async throws {
@@ -222,13 +231,7 @@ extension HostedShellTests {
 
         @Test func startupLocationAndSearchFitTheSmallViewport() async throws {
             for tag in ["ko-KR", "en-US", "ja-JP", "fr-FR", "es-ES", "de-DE"] {
-                let app = AppLaunch(store: MemoryStore(),
-                                    environment: .init(preferredLanguages: [tag], photosURL: nil, version: "test"),
-                                    weatherCache: nil, placeSearch: { nil })
-                app.migrationFinished(ShellFixture.state(startVersion: nil))
-                let page = try #require(app.startPage)
-                let hosted = try HostedView(StartView(page: page),
-                                            size: CGSize(width: 375, height: 667), dynamicType: .xxxLarge)
+                let (app, hosted) = try Self.hostedStartup(tag)
                 defer { hosted.close() }
                 try await hosted.settle()
                 if tag == "ja-JP" || tag == "de-DE" {
@@ -246,6 +249,19 @@ extension HostedShellTests {
                     + "search\t\(input.accessibilityFrame.width)\t\(input.accessibilityFrame.height)\n"
                 Attachment.record(Data(report.utf8), named: "localized-start-slots-\(tag).tsv")
             }
+        }
+
+        static func hostedStartup(_ tag: String,
+                                  location: @escaping @MainActor () -> any AppLocation = { CoreLocationAccess() })
+            throws -> (AppLaunch, HostedView) {
+            let app = AppLaunch(store: MemoryStore(),
+                                environment: .init(preferredLanguages: [tag], photosURL: nil, version: "test"),
+                                weatherCache: nil, location: location, placeSearch: { nil })
+            app.migrationFinished(ShellFixture.state(startVersion: nil))
+            let page = try #require(app.startPage)
+            let hosted = try HostedView(StartView(page: page),
+                                        size: CGSize(width: 375, height: 667), dynamicType: .xxxLarge)
+            return (app, hosted)
         }
 
         private func renderWindow(_ hosted: HostedView, name: String) throws {

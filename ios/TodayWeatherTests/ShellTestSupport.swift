@@ -54,12 +54,15 @@ final class HostedView {
         return true
     }()
 
-    init<V: View>(_ view: V, size: CGSize, dynamicType: DynamicTypeSize = .large) throws {
+    init<V: View>(_ view: V, size: CGSize, dynamicType: DynamicTypeSize = .large,
+                  safeAreaRegions: SafeAreaRegions = .all) throws {
         #expect(Self.accessibility, "accessibility automation")
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         window = UIWindow(windowScene: scene)
         window.frame = CGRect(origin: .zero, size: size)
-        host = UIHostingController(rootView: view.environment(\.dynamicTypeSize, dynamicType))
+        let controller = UIHostingController(rootView: view.environment(\.dynamicTypeSize, dynamicType))
+        controller.safeAreaRegions = safeAreaRegions
+        host = controller
         window.rootViewController = host
         window.isHidden = false
         host.view.layoutIfNeeded()
