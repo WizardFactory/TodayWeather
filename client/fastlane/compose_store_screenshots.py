@@ -315,11 +315,11 @@ def write_manifest(args, stage, files, display, density, release):
             "artifact_kind": "synthetic-fixture-composition" if args.synthetic_fixture else "native-localized-capture-package",
             "version": args.version or "Localized native capture candidate (#2613)",
             "source_state": "One integrated checkout for native app, fixture and capture tooling.",
-            "selected_city": "Seoul weather example with localized place labels and comparison prose.",
+            "selected_city": "Seoul weather example with localized place labels and server1 strings.",
             "devices": {key: sorted({r.get("deviceEvidence", "synthetic") for r in args.receipts if r["device"] == key})
                         for key in ("android", "iphone69", "ipad13")},
             "locale_fallbacks": {},
-            "review_limit": "Offline recorded Seoul weather with localized example prose. Review native UI and launcher "
+            "review_limit": "Offline recorded Seoul weather with server1 strings for each language. Review native UI and launcher "
                             "widgets on the integrated candidate before using these images.",
             "locale_captures": args.receipts,
         })
