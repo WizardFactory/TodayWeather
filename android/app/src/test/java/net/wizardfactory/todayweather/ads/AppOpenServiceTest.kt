@@ -152,6 +152,29 @@ class AppOpenServiceTest {
     }
 
     /** AO-7: the presenter's privacy form closes the gate; a pending load's answer is dropped. */
+    /**
+     * AO-9 (#3349) with the reader's start: the stored activation (chance 30) starts a load; the fetched one sets the
+     * chance to 0 before it answers, so its late answer is dropped and nothing is requested again or shown; a later
+     * activation of 100 loads, and the next opportunity shows.
+     */
+    @Test fun AO_9_aFetchedChanceOfZeroAfterTheStoredValuesDropsTheLoadAndALaterPositiveOneLoads() {
+        val owner = Owner()
+        owner.reader.activated(pair + appOpenOn + ("tw_app_open_chance" to "30"))
+        owner.service.sdkReady()
+        owner.warm()
+        assertEquals(1, owner.requests)
+        owner.reader.activated(pair + appOpenOn + ("tw_app_open_chance" to "0"))
+        owner.pending.single()(Ad())
+        owner.service.entry(owner.presenter, opportunity = true, cold = false)
+        assertTrue(owner.presenter.shown.isEmpty())
+        assertEquals(1, owner.requests)
+        owner.reader.activated(pair + appOpenOn)
+        assertEquals(2, owner.requests)
+        owner.pending.last()(Ad())
+        owner.service.entry(owner.presenter, opportunity = true, cold = false)
+        assertEquals(1, owner.presenter.shown.size)
+    }
+
     @Test fun AO_7_thePresentersPrivacyFormDropsThePendingLoad() {
         val owner = Owner()
         owner.reader.activated(pair + appOpenOn)

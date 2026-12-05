@@ -97,6 +97,7 @@ At the evaluation the client checks, in this order, and stops at the first failu
 | AO-6c | The process is running and backgrounded; the activity is recreated on return, then an ad loads | Evaluated as a background return (AO-4): no present call |
 | AO-7 | Consent revoked, a switch turned off or the privacy form opened while a load is pending | The load result is discarded; no presentation from a stale callback |
 | AO-8 | One opportunity | At most one draw and one presentation |
+| AO-9 | An activated `tw_app_open_chance` of 0 (#3349, AK 2026-12-05; Android and iOS) | No App Open request and no loaded ad; an ad loaded or a load pending when the chance becomes 0 is discarded, as in RC-15; a positive chance starts a new load |
 
 ### Allowance
 
