@@ -14,7 +14,7 @@ OUT=$1
 UDID=$2
 BUNDLE=net.wizardfactory.todayweather
 PORT=18470
-TEST=testEveryScreenTurnsAtTheLargestTextSize
+TEST=${TW_IPAD_UI_CASE:-testEveryScreenTurnsAtTheLargestTextSize}
 HERE=$(cd "$(dirname "$0")" && pwd)
 IOS=$(cd "$HERE/../.." && pwd)
 NAME=$(xcrun simctl list devices | grep "$UDID" | sed 's/ (.*//; s/^ *//')
@@ -31,10 +31,14 @@ cleanup() {
 }
 trap cleanup EXIT
 
+set --
+if [ "$TEST" = testRegionalShellRotatesAtLargestTextSize ]; then
+  set -- TW_ADMOB_BANNER_IOS= TW_ADMOB_APP_OPEN_IOS=
+fi
 xcodebuild -project "$IOS/TodayWeather.xcodeproj" -scheme TodayWeatherUITests -destination "platform=iOS Simulator,id=$UDID" \
   -derivedDataPath "$IOS/build/DerivedData" CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual CODE_SIGNING_REQUIRED=YES \
   DEVELOPMENT_TEAM= COMPILER_INDEX_STORE_ENABLE=NO TW_SERVER_URL="http://127.0.0.1:$PORT" TW_PLACES_API_KEY_IOS= \
-  TW_WEATHER_PHOTOS_URL= TW_MAIL_TO= build-for-testing > "$OUT/build.log" 2>&1 || { echo "build failed" >&2; exit 1; }
+  TW_WEATHER_PHOTOS_URL= TW_MAIL_TO= "$@" build-for-testing > "$OUT/build.log" 2>&1 || { echo "build failed" >&2; exit 1; }
 APP="$IOS/build/DerivedData/Build/Products/Debug-iphonesimulator/TodayWeather.app"
 /usr/libexec/PlistBuddy -c "Print :TWServerURL" "$APP/Info.plist" | grep -q "^http://127.0.0.1:$PORT$" || { echo "the build does not use the local server" >&2; exit 1; }
 [ ! -e "$APP/GoogleService-Info.plist" ] || { echo "the build holds a Firebase configuration: no push may be possible here" >&2; exit 1; }
@@ -77,7 +81,7 @@ for f in os.listdir(d):
     if f not in keep:
         os.remove(os.path.join(d, f))
 PY
-rm -rf "$OUT/ipad.xcresult"
+if [ "${TW_IPAD_RETAIN_RESULTS:-0}" != 1 ]; then rm -rf "$OUT/ipad.xcresult"; fi
 grep -E "Test Case|passed|failed|skipped|error:" "$OUT/xcodebuild.log" | tail -8
 if ! grep -q "Test Case .*$TEST.* passed" "$OUT/xcodebuild.log"; then
   echo "the iPad UI test did not pass (or was skipped)" >&2

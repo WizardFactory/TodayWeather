@@ -11,6 +11,8 @@ permissions:
 env:
   DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
   IPAD_TYPE: com.apple.CoreSimulator.SimDeviceType.iPad-Pro-13-inch-M5-12GB
+  TW_IPAD_UI_CASE: testRegionalShellRotatesAtLargestTextSize
+  TW_IPAD_RETAIN_RESULTS: "1"
   IOS_RUNTIME: com.apple.CoreSimulator.SimRuntime.iOS-26-5
 
 jobs:
@@ -22,17 +24,17 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 2
+          fetch-depth: 3
           persist-credentials: false
       - name: Record unchanged iOS tree and run the existing device rotation test
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = 60bd266dd2c90277b6c2802f68bb6f52828b0987
-          git diff --exit-code HEAD^ HEAD -- ios client/www/locales client/resources/ios
+          test "$(git rev-parse HEAD~2)" = 60bd266dd2c90277b6c2802f68bb6f52828b0987
+          git diff --exit-code HEAD~2 HEAD -- ios/TodayWeather ios/WeatherWidget ios/WidgetRefresh ios/WidgetShared ios/Core ios/Support ios/provenance ios/TodayWeather.xcodeproj client/www/locales client/resources/ios
           out="$RUNNER_TEMP/manual-ipad-orientation"
           mkdir -p "$out"
           {
-            git rev-parse HEAD HEAD^ HEAD:ios
+            git rev-parse HEAD HEAD~2 HEAD:ios
             xcodebuild -version
             echo "$IPAD_TYPE / $IOS_RUNTIME"
           } | tee "$out/source.txt" >> "$GITHUB_STEP_SUMMARY"

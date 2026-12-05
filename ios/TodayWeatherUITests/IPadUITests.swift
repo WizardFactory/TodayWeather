@@ -256,6 +256,65 @@ final class IPadUITests: XCTestCase {
         XCTAssertEqual(checked.count, 17 * 2, "\(checked)")
     }
 
+    /// SC-8 evidence from the running iPad Simulator's actual app window and orientation.
+    func testRegionalShellRotatesAtLargestTextSize() throws {
+        try XCTSkipUnless(enabled, "run by ios/tools/ipad/run-ipad-check.sh")
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "an iPad simulator")
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        app = XCUIApplication()
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXXL",
+                                "-AppleLanguages", "(en-US)", "-AppleLocale", "en_US"]
+        app.launch()
+        let launch = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        launch.name = "sc8-ipad-launch"
+        launch.lifetime = .keepAlways
+        add(launch)
+        let confirmation = app.buttons.matching(identifier: "popup-button-0").firstMatch
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 45))
+        confirmation.tap()
+        let seoul = app.buttons.matching(identifier: "start-shortcut-0").firstMatch
+        XCTAssertTrue(seoul.waitForExistence(timeout: 30))
+        seoul.tap()
+        let hourly = app.buttons.matching(identifier: "shell-tab-forecast").firstMatch
+        XCTAssertTrue(hourly.waitForExistence(timeout: 60))
+
+        var rows = ["orientation\twindow_width_pt\twindow_height_pt\ttab\tx_pt\ty_pt\twidth_pt\theight_pt\tselected"]
+        defer {
+            let receipt = XCTAttachment(string: rows.joined(separator: "\n"))
+            receipt.name = "sc8-ipad-geometry"
+            receipt.lifetime = .keepAlways
+            add(receipt)
+        }
+        let orientations: [(String, UIDeviceOrientation)] = [
+            ("portrait", .portrait), ("landscape", .landscapeLeft), ("portrait-return", .portrait)
+        ]
+        for (name, orientation) in orientations {
+            XCUIDevice.shared.orientation = orientation
+            Thread.sleep(forTimeInterval: 3)
+            XCTAssertEqual(XCUIDevice.shared.orientation, orientation)
+            let slab = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            slab.name = "sc8-ipad-\(name)"
+            slab.lifetime = .keepAlways
+            add(slab)
+            let window = app.windows.firstMatch.frame
+            XCTAssertFalse(window.isEmpty)
+            XCTAssertEqual(window.width > window.height, orientation.isLandscape)
+            XCTAssertFalse(app.buttons.matching(identifier: "shell-tab-air").firstMatch.exists)
+            for id in ["shell-tab-search", "shell-tab-forecast", "shell-tab-dailyforecast"] {
+                let tab = app.buttons.matching(identifier: id).firstMatch
+                let frame = tab.frame
+                let selected = tab.isSelected
+                rows.append("\(name)\t\(window.width)\t\(window.height)\t\(id)\t\(frame.minX)\t\(frame.minY)\t\(frame.width)\t\(frame.height)\t\(selected)")
+                XCTAssertTrue(tab.isHittable)
+                XCTAssertGreaterThanOrEqual(frame.width, 48)
+                XCTAssertGreaterThanOrEqual(frame.height, 48)
+                XCTAssertTrue(window.insetBy(dx: -0.5, dy: -0.5).contains(frame))
+                XCTAssertEqual(selected, id == "shell-tab-forecast")
+            }
+        }
+    }
+
     /// #3261 iPad captures: turns the iPad simulator to `TEST_RUNNER_TW_IPAD_TURN` (`portrait` or `landscape`) and
     /// leaves it there, so `BottomAreaCaptureTests` (app-hosted, which cannot turn its own scene on iPadOS 26.5) launches
     /// in that orientation.
