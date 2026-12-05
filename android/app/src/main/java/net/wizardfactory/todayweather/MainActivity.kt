@@ -294,11 +294,11 @@ class MainActivity : ComponentActivity() {
                 }
                 val bannerWanted by opened.ads.wanted.collectAsState()
                 val bannerShown by opened.ads.shown.collectAsState()
-                val adPresented by opened.ads.presented.collectAsState()
                 // #3259, #3270: the shell reserves the banner's strip directly above the menu and tells TwAds what it reserved;
-                // While App Open's ad is presented the shell reserves or releases no strip but for a new window (#3297).
+                // App Open's presentation reaches the shell's strip as it starts and ends, at once: while the ad covers the
+                // window no strip is reserved or released (#3297).
                 val shellBanner = ShellBanner(bannerWanted, bannerShown, heightDp = banner::heightDp, place = opened.ads::place,
-                    presented = { adPresented || opened.ads.presented.value }) { BannerSlot(banner) }
+                    presentation = opened.ads) { BannerSlot(banner) }
                 AppContent(s, entries, loading, retry, session, host, BuildConfig.VERSION_NAME, onExit = ::finish, settings = opened.settings,
                     handoffs = handoffs, nation = opened.nation, privacy = privacy, banner = shellBanner,
                     onScreen = app.analytics::screen, startTab = if (afterStart) Tab.HOURLY else null,

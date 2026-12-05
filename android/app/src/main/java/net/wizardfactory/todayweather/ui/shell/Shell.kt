@@ -285,9 +285,15 @@ fun TodayWeatherShell(
     BackHandler(enabled = !menuOpen && !exitAsked) { exitAsked = true }
 
     val covers = remember { BannerCovers() }
-    val latestBanner by rememberUpdatedState(banner)
-    // The reservation reads App Open's presentation when it decides (#3297, CODEX-3348-4).
-    val reservation = rememberStripReservation { latestBanner?.presented?.invoke() == true }
+    val reservation = rememberStripReservation()
+    // App Open's presentation reaches the reservation as it starts and ends, at once (#3297); a shell created under it
+    // (a recreation) starts from its state now.
+    val presentation = banner?.presentation
+    DisposableEffect(reservation, presentation) {
+        presentation?.addListener(reservation)
+        if (presentation?.presenting == true) reservation.presentationOngoing()
+        onDispose { presentation?.removeListener(reservation) }
+    }
     val density = LocalDensity.current
     var windowPx by remember { mutableStateOf(IntSize.Zero) }
     // Kept across the activity's recreation, with the reserved strip (rememberStripReservation): the restored page ends
@@ -304,6 +310,7 @@ fun TodayWeatherShell(
     val imeDp = maxOf(WindowInsets.ime.getBottom(density), windowKeyboard).dp()
     val strip = reservation.reserved
     val report = remember(reservation) { StripReport(reservation) }
+    val latestBanner by rememberUpdatedState(banner)
     DisposableEffect(reservation) { onDispose { latestBanner?.place?.invoke(null, null, false) } }
 
     val modalFocus = remember { ModalFocusStack() }
@@ -331,15 +338,13 @@ fun TodayWeatherShell(
         else BottomArea.plan(window, menuBlock, { bannerHeight }, wanted = banner.wanted, hidden = hidden, density = density.density)
         // Nothing is planned before the window and the menu are measured: a restored strip stays until then.
         val measured = windowPx != IntSize.Zero && menuBlockPx > 0
-        // Read in composition too, so a presentation's start and end bring a plan (its end applies a queued change).
-        banner?.presented?.invoke()
         SideEffect {
             report.banner = banner
             report.slot = plan.slot
             report.hidden = hidden
             if (measured) {
                 // App Open's hold only hides the banner's view (TwAds), so its strip stays planned and reserved, empty; while
-                // the ad is presented nothing is reserved or released but for a new window (#3297 design F, BA-4, BA-5).
+                // the ad is presented over this window nothing is reserved or released (#3297 design F, BA-4, BA-5).
                 reservation.target(plan.target, Triple(window, menuBlockPx, bannerHeight))
                 // The banner hears of a strip once it is laid out with the pages' padding (BannerStripBox), so a request
                 // waits for a strip on screen (BA-3, CODEX-3271-2); a release needs no layout and is heard at once.

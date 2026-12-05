@@ -86,9 +86,7 @@ class ShellTwAdsTest {
         rule.setContent {
             val wanted by ads.wanted.collectAsState()
             val shown by ads.shown.collectAsState()
-            val presented by ads.presented.collectAsState()
-            val banner = ShellBanner(wanted, shown, heightDp = { 50 }, place = ads::place, presented = { presented || ads.presented.value },
-                presentation = ads) { Box(Modifier.fillMaxSize()) }
+            val banner = ShellBanner(wanted, shown, heightDp = { 50 }, place = ads::place, presentation = ads) { Box(Modifier.fillMaxSize()) }
             Box(Modifier.width(width)) {
                 TodayWeatherShell(ShellState(Theme.LIGHT, "KR", Tab.HOURLY, "2.2.0"), onRefresh = {}, onMenuRow = {}, onExit = {}, banner = banner) {
                     TabContent(refreshing = false, page = {

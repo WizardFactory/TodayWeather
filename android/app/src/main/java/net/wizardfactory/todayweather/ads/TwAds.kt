@@ -102,9 +102,14 @@ class TwAds(
         if (presentationListener === listener) presentationListener = null
     }
 
-    /** The full-screen ad was dismissed or failed: it no longer covers the app; the hold lasts until the next interaction. */
+    /**
+     * The full-screen ad was dismissed or failed: it no longer covers the app; the hold lasts until the next interaction.
+     * The shell's listener hears it at once.
+     */
     fun fullScreenEnded() {
+        if (!presentedFlow.value) return
         presentedFlow.value = false
+        presentationListener?.presentationEnded()
     }
 
     init {
@@ -176,7 +181,11 @@ class TwAds(
      * [releaseFullScreenHold]; its strip stays planned (#3297). The ad covers the app until [fullScreenEnded].
      */
     fun holdForFullScreen() {
-        presentedFlow.value = true
+        if (!presentedFlow.value) {
+            presentedFlow.value = true
+            // At once, before any frame: a quiet timer about to fire must not release the strip under the ad (#3297).
+            presentationListener?.presentationStarted()
+        }
         if (held) return
         held = true
         evaluate()
