@@ -579,8 +579,8 @@ extension HostedShellTests {
             let uri = "https://vigilance.meteofrance.fr/fr"
             let reply = Data("""
                 {"location":{"lat":48.86,"lon":2.35},"checkedAt":"\(RegionalWeatherTests.iso(now))",
-                 "sources":[{"issuer":"METEOFRANCE","state":"current","asOf":"\(from)","freshUntil":"\(fresh)"}],
-                 "warnings":[{"id":"fr-red","issuer":"METEOFRANCE","issuerLabel":"Météo-France",
+                 "sources":[{"issuer":"meteo-france","state":"current","asOf":"\(from)","freshUntil":"\(fresh)"}],
+                 "warnings":[{"id":"fr-red","issuer":"meteo-france","issuerLabel":"Météo-France",
                    "event":"Vent violent","level":"rouge","description":"Restez à l’abri.",
                    "effectiveAt":"\(from)","expiresAt":"\(expires)","sourceUrl":"\(uri)"}]}
                 """.utf8)
