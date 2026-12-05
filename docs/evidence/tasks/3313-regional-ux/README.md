@@ -19,7 +19,7 @@ runtime for all three clients.
 | SC-5 | Tokyo WBGT, wind pills and units. Berlin CAMS 85 grains/m³, attribution and stale-pollen omission. Google UTC date is asserted separately. | JVM presentation evidence. Matching pollen, wind and WBGT device images pending. | Tokyo Wind & Gusts at xxxLarge and Madrid expanded Hourly with 8,5 m/s in fr-CA. CAMS and Google adapter evidence. Representative pollen provider views are pending. |
 | SC-6 | Tokyo forecast-only OpenWeather sheet, distinct station/model rows tested separately, and Escape restores focus. An en-MX Mexico City journey opens the AQI 135 chip, shows station and forecast groups, restores focus, and omits the chip after both feeds are removed. | Instrumented distinct air rows, with exact AQI journey and missing data variants pending. | Tokyo forecast-only sheet in the sync simulator. Exact Mexico City/Santiago elevated-AQI and missing-data variants remain pending. |
 | SC-7 | Sydney coordinate UV window and separate Daily range with 65% and 0.47 in sample. The Santiago case verifies no nighttime UV chip and a 3–22°C range with 65% and 12 mm of rain. | JVM range/precipitation presentation evidence. Sydney and Santiago on-device journeys pending. | The sync simulator checked Madrid daily metrics with missing temperature ranges. Sydney and Santiago UI journeys remain pending. |
-| SC-8 | Arrow-key selection, focus restoration, regional Wind control height >=44 CSS px, and axe scoped to Hourly. At 130% app text size, German and Brazilian Portuguese forecast tabs and metric controls fit, but German chart-hour labels overlap in the narrow installed PWA. | Phone split/rotation, Fold and Tablet. API 24 recorded native tab bounds and a French Canadian widget label at enlarged type. The Korean Home Screen preparation captures add four real widget layouts. Spoken TalkBack is pending. | iPhone and simulated fold sizes, larger text and measured native accessibility frames. Korean iPhone and iPad preparation uses default type. The Canadian French pilot used hosted WidgetKit views. The Korean iPhone Home Screen widget check has a native preparation receipt at `8cbb33d7`. The Air chart accessibility-tree test failed in the runtime pilot. Spoken VoiceOver and integrated iPad/window evidence remain open. |
+| SC-8 | Arrow-key selection, focus restoration, regional Wind control height >=44 CSS px, and axe scoped to Hourly. At 130% app text size, German and Brazilian Portuguese forecast tabs and metric controls fit. After #3326 the hourly labels also stay separated at both narrow PWA widths. | Phone split/rotation, Fold and Tablet. API 24 recorded native tab bounds and a French Canadian widget label at enlarged type. The Korean Home Screen preparation captures add four real widget layouts. Spoken TalkBack is pending. | iPhone and simulated fold sizes, larger text and measured native accessibility frames. Korean iPhone and iPad preparation uses default type. The Canadian French pilot used hosted WidgetKit views. The Korean iPhone Home Screen widget check has a native preparation receipt at `8cbb33d7`. The Air chart accessibility-tree test failed in the runtime pilot. Spoken VoiceOver and integrated iPad/window evidence remain open. |
 
 ## Executions and provenance
 
@@ -92,6 +92,12 @@ runtime for all three clients.
   The iPhone 17 Pro Max simulator used ad-free Debug on iOS 26.5 with
   the offline Seoul fixture and unmeasured default type. The paired iPad
   material from this revision is app-only.
+- Separately, [Korean iPad preparation artifact 15916474450](https://github.com/WizardFactory/TodayWeather/actions/runs/47481309669/artifacts/15916474450)
+  has five original 2064 x 2752 px images and a native receipt at
+  `0b150677bfff84e5d38407d81468988d00f40c4b`. The iPad Pro 13-inch M5
+  simulator on iOS 26.5 shows two Seoul widgets reading 3° on the first
+  Home Screen page. It uses unmeasured default type and the offline Seoul
+  fixture. The seven-locale integrated iPad capture remains pending.
 - iOS reused the exact [#3315 sync simulator run](https://github.com/WizardFactory/TodayWeather/actions/runs/47422110025)
   and its [PNG originals and xcresult](https://github.com/WizardFactory/TodayWeather/actions/runs/47422110025/artifacts/15890922671).
   Xcode 26.6 built TodayWeather without code signing and ran iPhone 17 with
@@ -116,9 +122,9 @@ runtime for all three clients.
   run covered both themes at 1440 x 900 and 2048 x 1320.
 - The Android and iOS manuals use selected, visually screened fixture images
   and were rebuilt and visually checked (six Android and 21 iOS pages). The
-  25-page Web manual adds German and Brazilian Portuguese desktop and installed
-  PWA pages from the same Web baseline. The five detailed regional journeys
-  remain in the guide.
+  27-page Web manual retains the five detailed regional journeys. The
+  German default-size desktop and installed PWA images use the #3326
+  build. The guide adds two larger-text PWA examples after the fix.
   PDF text, page count, screenshot paths and PNG hashes were checked.
   The [mobile catalog check](../../../../scripts/verification/mobile-catalogs.py)
   passed all seven shared catalogs, 328 keys and the 33 existing length
@@ -178,7 +184,7 @@ The [iOS guide](../../../user/regional-ux/ios/manual.pdf) includes the
 Hourly and menu states. Startup chooser and widget originals, larger-type
 checks and final integrated app captures for both locales are pending.
 
-### Web verification on the combined candidate
+### Web verification before the hourly chart fix, 2026-12-05
 
 The original illustrated journeys retain Web capture SHA `afdc4e251b5ada92e598b81f6cb336781ea1a41f`.
 The combined candidate Git tree is `9926afb69abe8bfc5eeed5298f3f580c3c594d45`.
@@ -211,8 +217,36 @@ The longest control wraps to two lines at 320 CSS px.
 | de-DE | 25.28 px | -2.92 px | -15.92 px | [Berlin chart](de-DE-pwa-320-1.3-chart.png) |
 | pt-BR | 46.14 px | 19.89 px | 6.56 px | [São Paulo chart](pt-BR-pwa-320-1.3-chart.png) |
 
-Negative gaps mean adjacent text bounds overlap. The German hours remain
-a layout issue on the narrow PWA. The chart samples use the selected
+Negative gaps mean adjacent text bounds overlap. The German labels
+overlapped in the narrow PWA before the fix. The chart samples use the selected
 Weather metric and offline localized conditions. This check covers the app's
 text-size setting in Chromium. Browser zoom, other engines and live
 provider behaviour remain unverified in this pass.
+
+### Web verification after the hourly chart fix, 2026-12-05
+
+[#3326](https://github.com/WizardFactory/TodayWeather/pull/3326) was checked
+at `dcb757e9a61ed9b9808c6155d4f8a93fb2fe3b86` and merged into integration
+as `7a3062b887d3187930b7b3c1309e3aa3697f7ca7`. Both have Git tree
+`450aded4bb48ee6af0a19070624d1a944753aaf3`. One local Chromium batch on
+the clean, exact ad-free build captured the replacement German desktop
+(1280 x 900) and installed PWA (390 x 844) at 100% app text. The original
+Portuguese default-size images remain valid. Their desktop and 390 CSS px
+chart spacing and text size matched before and after the change.
+
+The Web owner's measured build and the exact reviewed build have identical
+browser assets. The two large-text pages reuse original installed PWA
+captures from that measurement. The Chromium fixture used the Weather
+metric at 130% app text, with Berlin and São Paulo held constant.
+
+| Locale | Minimum adjacent hour-label gap on desktop | PWA at 390 CSS px | PWA at 320 CSS px | Result at 320 CSS px |
+| --- | ---: | ---: | ---: | --- |
+| de-DE | 25.28 px | 5.78 px | 5.78 px | [End-key capture](../../../user/regional-ux/web/screenshots/de-DE-large-type-hourly.png) |
+| pt-BR | 46.14 px | 19.89 px | 6.88 px | [São Paulo chart](../../../user/regional-ux/web/screenshots/pt-BR-large-type-hourly.png) |
+
+Forecast tab navigation and metric keyboard selection passed at all three
+widths for both locales. In the 320 CSS px German PWA, pressing End
+scrolls the chart to show the last hour completely. The
+[exact-head Web job](https://github.com/WizardFactory/TodayWeather/actions/runs/47484188863/job/145561907128)
+also passed the hosted browser checks. The previous captures and
+measurements above preserve the reproduction.

@@ -55,12 +55,22 @@
     {
       "path": "screenshots/de-DE-desktop.png",
       "sha256": "b6af4314c5e08171d1e493d52157c87b1682a397cb8c84e1b456d0291b808306",
-      "context": "SC-2 | de-DE | Berlin | desktop, 1280 x 900."
+      "context": "SC-2 | de-DE | Berlin | desktop, 1280 x 900, 100% app text.",
+      "source": "hour-label-fix",
+      "pixels": [
+        1280,
+        900
+      ]
     },
     {
       "path": "screenshots/de-DE-installed-pwa.png",
-      "sha256": "e1823985622e6e4b5dec9f957c88c07b84791391bbb7128d121fed1ace8ec57c",
-      "context": "SC-2 | de-DE | Berlin | installed Chromium PWA, 390 x 844."
+      "sha256": "e3813c6bd3e918ce6991c9bf5bfd8321bcb7cb00347c2297994b8dd1444588f9",
+      "context": "SC-2 | de-DE | Berlin | installed Chromium PWA, 390 x 844, 100% app text.",
+      "source": "hour-label-fix",
+      "pixels": [
+        390,
+        844
+      ]
     },
     {
       "path": "screenshots/pt-BR-desktop.png",
@@ -71,6 +81,28 @@
       "path": "screenshots/pt-BR-installed-pwa.png",
       "sha256": "f4c28f68d93db1b1754b3027d8c8190057bb27e33fa8bfcaf4136da88f1a56c9",
       "context": "SC-2 | pt-BR | São Paulo | installed Chromium PWA, 390 x 844."
+    },
+    {
+      "path": "screenshots/de-DE-large-type-hourly.png",
+      "sha256": "86783d765bd8ea96967be795c5b371b6613926fcfba43ff3451ee54182d71d63",
+      "context": "SC-8 | de-DE | Berlin | installed Chromium PWA, 320 x 844, 130% app text.",
+      "source": "hour-label-large-type",
+      "original": "de-DE-pwa-320-1.3-end.png",
+      "pixels": [
+        320,
+        844
+      ]
+    },
+    {
+      "path": "screenshots/pt-BR-large-type-hourly.png",
+      "sha256": "f5a99a1ca9e3b7d3a152f82d0a274e780d9c3df6512419e1626a71be8b536bc1",
+      "context": "SC-8 | pt-BR | São Paulo | installed Chromium PWA, 320 x 844, 130% app text.",
+      "source": "hour-label-large-type",
+      "original": "pt-BR-pwa-320-1.3-chart.png",
+      "pixels": [
+        320,
+        844
+      ]
     },
     {
       "path": "screenshots/kr-tokyo-air.png",
@@ -127,5 +159,22 @@
       "sha256": "4ab6a844f58b4b66a2518253e0090f6216f3e66f07c0fa2b33a5c994a3d561ae",
       "context": "SC-7 | en-CL | Santiago | fixture with a 3 to 22 C range, 65% chance and 12 mm rain."
     }
-  ]
+  ],
+  "sources": {
+    "hour-label-fix": {
+      "revision": "dcb757e9a61ed9b9808c6155d4f8a93fb2fe3b86",
+      "integrationRevision": "7a3062b887d3187930b7b3c1309e3aa3697f7ca7",
+      "tree": "450aded4bb48ee6af0a19070624d1a944753aaf3",
+      "execution": "Playwright Chromium, default 100% app text size, browser desktop and installed standalone PWA, offline Berlin.",
+      "pullRequest": "https://github.com/WizardFactory/TodayWeather/pull/3326"
+    },
+    "hour-label-large-type": {
+      "revision": "dcb757e9a61ed9b9808c6155d4f8a93fb2fe3b86",
+      "integrationRevision": "7a3062b887d3187930b7b3c1309e3aa3697f7ca7",
+      "tree": "450aded4bb48ee6af0a19070624d1a944753aaf3",
+      "execution": "Web owner’s Chromium fixture capture at 130% app text, installed standalone PWA. The measured candidate browser assets match the reviewed head byte-for-byte; the capture build metadata records the earlier working build.",
+      "capturedReleaseCommit": "d02ca9f1166eff0f9c01ae139087a13bae226faf-dirty",
+      "pullRequest": "https://github.com/WizardFactory/TodayWeather/pull/3326"
+    }
+  }
 }

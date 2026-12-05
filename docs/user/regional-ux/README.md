@@ -2,7 +2,7 @@
 
 | Surface | Illustrated guide | Editable source | Capture revision |
 | --- | --- | --- | --- |
-| Web desktop and installed PWA | [PDF](web/manual.pdf) | [JSON](web/manual.json) | Integration baseline `afdc4e251` |
+| Web desktop and installed PWA | [PDF](web/manual.pdf) | [JSON](web/manual.json) | Baseline `afdc4e251` and #3326 hourly-chart fix `dcb757e9` |
 | Android | [PDF](android/manual.pdf) | [JSON](android/manual.json) | Feature `ee364fd46` and capture preparation `8cbb33d7` |
 | iOS | [PDF](ios/manual.pdf) | [JSON](ios/manual.json) | Sync build `d3e6b16d`, runtime pilot `b6a26d76` and Korean preparation `f7f5670a` and `8cbb33d7` |
 
@@ -20,7 +20,8 @@ Madrid warning uses sample English agency text alongside localized controls
 and dates. The Canadian French iOS widget uses a hosted WidgetKit view.
 Korean widget examples come from the iPhone simulator and Android emulator
 Home Screens.
-At 130% app text size, German hour labels can overlap in narrow PWA windows.
+The Web guide shows the larger-text hourly chart in German and Brazilian
+Portuguese after the chart label spacing fix.
 See the [scenario evidence and remaining verification](../../evidence/tasks/3313-regional-ux/README.md).
 
 Each platform directory contains the PDF, editable JSON, the screenshots

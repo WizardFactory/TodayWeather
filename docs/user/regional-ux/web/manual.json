@@ -76,14 +76,14 @@
       "title": "de-DE forecast tabs",
       "instruction": "Open Berlin and select Stündlich.",
       "screenshot": "screenshots/de-DE-desktop.png",
-      "caption": "SC-2 | de-DE | Berlin | desktop, 1280 x 900.",
+      "caption": "SC-2 | de-DE | Berlin | desktop, 1280 x 900, 100% app text.",
       "expected": "The tabs read Stündlich, Täglich, Überblick. The offline current condition reads Sonnig."
     },
     {
       "title": "de-DE forecast tabs",
       "instruction": "Open Berlin and select Stündlich.",
       "screenshot": "screenshots/de-DE-installed-pwa.png",
-      "caption": "SC-2 | de-DE | Berlin | installed Chromium PWA, 390 x 844.",
+      "caption": "SC-2 | de-DE | Berlin | installed Chromium PWA, 390 x 844, 100% app text.",
       "expected": "The tabs read Stündlich, Täglich, Überblick. The offline current condition reads Sonnig."
     },
     {
@@ -99,6 +99,20 @@
       "screenshot": "screenshots/pt-BR-installed-pwa.png",
       "caption": "SC-2 | pt-BR | São Paulo | installed Chromium PWA, 390 x 844.",
       "expected": "The tabs read Por hora, Por dia, Resumo. The offline current condition reads Ensolarado."
+    },
+    {
+      "title": "Read hourly times at larger text size (de-DE)",
+      "instruction": "In Settings, set text size to 130%. Open the hourly forecast for Berlin, focus the chart and press End.",
+      "screenshot": "screenshots/de-DE-large-type-hourly.png",
+      "caption": "SC-8 | de-DE | Berlin | installed Chromium PWA, 320 x 844, 130% app text.",
+      "expected": "The chart scrolls to the last hour. The localized time labels remain separated."
+    },
+    {
+      "title": "Read hourly times at larger text size (pt-BR)",
+      "instruction": "In Settings, set text size to 130%. Open the São Paulo hourly forecast and scroll down to the chart.",
+      "screenshot": "screenshots/pt-BR-large-type-hourly.png",
+      "caption": "SC-8 | pt-BR | São Paulo | installed Chromium PWA, 320 x 844, 130% app text.",
+      "expected": "The time labels remain separated, and the metric buttons flow onto separate rows."
     },
     {
       "title": "Keep the Air tab while viewing Tokyo",
