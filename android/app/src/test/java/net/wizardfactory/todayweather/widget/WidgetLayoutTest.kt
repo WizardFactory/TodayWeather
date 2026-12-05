@@ -168,6 +168,77 @@ class WidgetLayoutTest {
         }
     }
 
+    @Test
+    @Config(qualifiers = "ko-rKR-420dpi")
+    fun koreanForecastShowsAllFourCompleteHourLabelsAtTheDefaultLauncherSize() {
+        val tags = listOf("ko-KR")
+        val localized = AppLocale.wrap(context, tags)
+        val hourly = hourlyFixture(tags)
+        val summary = display.copy(title = "서울", readings = hourly)
+        // The 768 × 458 px launcher card selects the 245 × 150 dp Glance layout.
+        val host = render("ko-kr-hourly-forecast", Kind.FORECAST, summary, 293, 174,
+            localized, DpSize(245.dp, 150.dp))
+        val expected = listOf("오전 3시", "오전 6시", "오전 9시", "오후 12시")
+        for (text in expected) assertCompleteHour(host.labels().single { it.text.toString() == text })
+        assertEquals(expected, hourly.hours.take(4).map { it.label })
+    }
+
+    @Test
+    @Config(qualifiers = "ko-rKR-420dpi")
+    fun localizedHourlyForecastKeepsNaturalCompleteLabelsAtDefaultAndLargeText() {
+        val expectedNoon = mapOf("ko-KR" to "오후 12시", "en-US" to "12 PM", "ja-JP" to "12時", "fr-FR" to "12 h",
+            "es-ES" to "12", "de-DE" to "12 Uhr", "pt-BR" to "12")
+        for ((tag, noon) in expectedNoon) {
+            val tags = listOf(tag)
+            val hourly = hourlyFixture(tags)
+            val expected = hourly.hours.take(4).map { it.label }
+            assertEquals("$tag native default hour convention", noon, expected.last().replace('\u202f', ' ').replace('\u00a0', ' '))
+            for (scale in listOf(1f, 1.3f)) {
+                val config = Configuration(context.resources.configuration).apply { fontScale = scale }
+                val localized = AppLocale.wrap(context.createConfigurationContext(config), tags)
+                val host = render("localized-hourly-$tag-$scale", Kind.FORECAST,
+                    display.copy(title = "Seoul", readings = hourly), 293, 174, localized, DpSize(245.dp, 150.dp))
+                val hours = host.labels().filter { it.text.toString() in expected }
+                val seen = hours.map { it.text.toString() }
+                assertEquals("$tag $scale keeps consecutive forecast hours", expected.take(seen.size), seen)
+                if (scale == 1f) assertEquals("$tag default size keeps four hours", expected, seen)
+                else assertTrue("$tag large text keeps a forecast row", hours.size >= 2)
+                hours.forEach(::assertCompleteHour)
+            }
+        }
+    }
+
+    private fun assertCompleteHour(view: TextView) {
+        val text = view.text
+        val layout = view.layout
+        assertEquals("$text is on one line", 1, layout.lineCount)
+        assertEquals("$text has no drawn ellipsis", 0, layout.getEllipsisCount(0))
+        assertEquals("$text reaches the last character", text.length, layout.getLineEnd(0))
+        val visible = Rect()
+        assertTrue("$text has a visible text line", view.getLocalVisibleRect(visible))
+        val drawn = Rect(
+            view.compoundPaddingLeft + floor(layout.getLineLeft(0)).toInt(),
+            view.totalPaddingTop,
+            view.compoundPaddingLeft + ceil(layout.getLineRight(0)).toInt(),
+            view.totalPaddingTop + layout.height,
+        )
+        assertTrue("$text fits its column: visible=$visible drawn=$drawn", visible.contains(drawn))
+    }
+
+    private fun hourlyFixture(tags: List<String>): WidgetReadings {
+        val weather = Json.parseToJsonElement("""{
+            "currentWeather":{"date":"20261205","time":0,"t1h":3.3},
+            "timeTable":[
+                {"date":"20261205","time":3,"t3h":3},
+                {"date":"20261205","time":6,"t3h":2},
+                {"date":"20261205","time":9,"t3h":4},
+                {"date":"20261205","time":12,"t3h":8},
+                {"date":"20261205","time":15,"t3h":9}
+            ]}
+        """).jsonObject
+        return WidgetReadings(weather, "C", YesterdayText("", ""), DeviceWeatherFormats(tags))
+    }
+
     @Test fun frenchForecastShowsTheFirstTwoDayLabelsAndRangesTogetherAtLargeText() {
         val french = listOf("fr-FR")
         val body = File(project, "../core-domain/src/test/resources/corpus/inputs/kma-seoul.json").readText()

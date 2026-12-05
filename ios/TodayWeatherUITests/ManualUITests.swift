@@ -257,7 +257,7 @@ final class ManualUITests: XCTestCase {
             try addStoreWidgetGalleries(systemLabel: systemLabel, beginEditing: {
                 try beginStoreHomeEditing(springboard)
             }) { edit, page, label in
-                addWidget(springboard, galleryPage: page, expectedSystemLabel: label, editControl: edit)
+                try addWidget(springboard, galleryPage: page, expectedSystemLabel: label, editControl: edit)
             }
             try finishStoreHomeEditing(springboard)
             let temperature = try XCTUnwrap(env["TW_STORE_WIDGET_TEMPERATURE"])
@@ -265,8 +265,8 @@ final class ManualUITests: XCTestCase {
             addStoreObservation("store-widget-observation", ["05-widgets": observed])
             shot("store-05-widgets", screenshot: screenshot)
         } else {
-            addWidget(springboard, galleryPage: 1)
-            addWidget(springboard, galleryPage: 5)
+            try addWidget(springboard, galleryPage: 1)
+            try addWidget(springboard, galleryPage: 5)
             let done = widgetButton(springboard, .done)
             XCTAssertTrue(done.waitForExistence(timeout: 10), "Home Screen editing")
             done.tap()
@@ -316,7 +316,7 @@ final class ManualUITests: XCTestCase {
 
     private enum StoreObservationError: Error {
         case chartDidNotExpand, missingHomePage, homeEditingUnavailable
-        case missingRecognitionLanguage, missingWidgets
+        case missingRecognitionLanguage, missingWidgets, missingGalleryConfirmation
         case defaultWidgetsRemain([String])
     }
 
@@ -396,8 +396,7 @@ final class ManualUITests: XCTestCase {
     private func finishStoreHomeEditing(_ springboard: XCUIApplication) throws {
         let edit = widgetButton(springboard, .edit)
         let done = widgetButton(springboard, .done)
-        let deadline = Date().addingTimeInterval(10)
-        let homeSettled = waitForStableStoreHome(hasTime: { Date() < deadline }, observe: {
+        let homeSettled = waitForStableStoreHome(now: { ProcessInfo.processInfo.systemUptime }, observe: {
             let doneVisible = done.exists
             let editorVisible = doneVisible || edit.exists
             let firstPage = !editorVisible && springboard.state == .runningForeground && isStoreHomePage(springboard)
@@ -409,19 +408,31 @@ final class ManualUITests: XCTestCase {
     }
 
     private func waitForStableStoreHome(
-        hasTime: () -> Bool, observe: () -> (firstPage: Bool, editorVisible: Bool, doneHittable: Bool),
+        now: () -> TimeInterval, observe: () -> (firstPage: Bool, editorVisible: Bool, doneHittable: Bool),
         finishEditing: () -> Void, pause: () -> Void
     ) -> Bool {
+        let start = now()
+        let limit = start + 28
+        var deadline = start + 10
         var tappedDone = false
+        var startedConfirmation = false
         var previousWasPlainHome = false
-        while hasTime() {
+        while now() < deadline {
             let observation = observe()
+            let completedAt = now()
+            guard completedAt < limit else { return false }
             if observation.doneHittable && !tappedDone {
                 finishEditing()
                 tappedDone = true
+                deadline = min(now() + 10, limit)
             }
             let plainHome = observation.firstPage && !observation.editorVisible
             if previousWasPlainHome && plainHome { return true }
+            if plainHome && !startedConfirmation {
+                // A slow AX lookup can spend the transition budget before confirming the first sample.
+                deadline = min(max(deadline, completedAt + 8), limit)
+                startedConfirmation = true
+            }
             previousWasPlainHome = plainHome
             pause()
         }
@@ -462,15 +473,14 @@ final class ManualUITests: XCTestCase {
     func testStoreHomeExitWaitsThroughEditingAndRejectsAnUnsettledPage() {
         func check(_ states: [(Bool, Bool, Bool)], expected: Bool, taps: Int) {
             var samples = states.makeIterator()
-            var used = 0
+            var elapsed: TimeInterval = 0
             var actualTaps = 0
-            let result = waitForStableStoreHome(hasTime: { used < states.count }, observe: {
-                used += 1
+            let result = waitForStableStoreHome(now: { elapsed }, observe: {
                 return samples.next() ?? (false, true, false)
-            }, finishEditing: { actualTaps += 1 }, pause: {})
+            }, finishEditing: { actualTaps += 1 }, pause: { elapsed += 1 })
             XCTAssertEqual(result, expected)
-            XCTAssertEqual(used, states.count)
             XCTAssertEqual(actualTaps, taps)
+            XCTAssertLessThanOrEqual(elapsed, 28)
         }
         let editing = (true, true, false)
         let done = (true, true, true)
@@ -480,6 +490,29 @@ final class ManualUITests: XCTestCase {
         check([editing, done, plain, done], expected: false, taps: 1)
         check([editing, editing], expected: false, taps: 0)
         check([wrongPage, wrongPage], expected: false, taps: 0)
+    }
+
+    func testStoreHomeExitConfirmsAfterSlowAccessibilitySamples() {
+        let done = (true, true, true)
+        let plain = (true, false, false)
+        let wrongPage = (false, false, false)
+        func check(_ terminal: (Bool, Bool, Bool), terminalTime: TimeInterval, expected: Bool) {
+            var elapsed: TimeInterval = 0
+            var samples = [(1.0, done), (11.8, plain), (terminalTime, terminal)].makeIterator()
+            var taps = 0
+            let settled = waitForStableStoreHome(now: { elapsed }, observe: {
+                if let (duration, state) = samples.next() {
+                    elapsed = duration
+                    return state
+                }
+                return wrongPage
+            }, finishEditing: { elapsed = 2.4; taps += 1 }, pause: { elapsed += 0.5 })
+            XCTAssertEqual(settled, expected)
+            XCTAssertEqual(taps, 1)
+        }
+        check(plain, terminalTime: 15.0, expected: true)
+        check(wrongPage, terminalTime: 15.0, expected: false)
+        check(plain, terminalTime: 28.1, expected: false)
     }
 
     private func storeEditingPoints(screen: CGRect, icons: [CGRect]) -> [CGVector] {
@@ -529,6 +562,8 @@ final class ManualUITests: XCTestCase {
     private func waitForStoreWidgets(_ springboard: XCUIApplication, locale: String, city: String, temperature: String)
         throws -> (XCUIScreenshot, [[String: String]]) {
         let request = try storeTextRequest(locale: locale)
+        let cityRequest = try storeTextRequest(locale: locale)
+        cityRequest.minimumTextHeight = 0.25
         let currentReadingRequest = try storeTextRequest(locale: locale)
         currentReadingRequest.minimumTextHeight = 0.25
         let deadline = Date().addingTimeInterval(60)
@@ -543,9 +578,12 @@ final class ManualUITests: XCTestCase {
                 let words = try storeScreenText(screenshot, request: request)
                 lastText = words.map { $0.text }
                 lastReadings = []
-                let cities = words.filter { $0.text.trimmingCharacters(in: .whitespaces) == city }
-                if cities.count == 2, screen.width > 0, screen.height > 0, isStoreHomePage(springboard),
-                   let image = screenshot.image.cgImage {
+                if screen.width > 0, screen.height > 0, let image = screenshot.image.cgImage {
+                    let cities = try observedStoreWidgetCities(city, in: words, image: image, screen: screen, request: cityRequest)
+                    guard cities.count == 2, isStoreHomePage(springboard) else {
+                        Thread.sleep(forTimeInterval: 2)
+                        continue
+                    }
                     let regions = cities.map { currentReadingRegion(city: $0.box, screen: screen, image: image) }
                     if !regions[0].intersects(regions[1]) {
                         lastReadings = try regions.map { try recognizeCurrentReading(image, region: $0, request: currentReadingRequest) }
@@ -566,6 +604,65 @@ final class ManualUITests: XCTestCase {
         }
         XCTFail("Expected two \(city) widgets on the first Home Screen page with \(temperature). Current readings: \(lastReadings); visible text: \(lastText)")
         throw StoreObservationError.missingWidgets
+    }
+
+    private func observedStoreWidgetCities(
+        _ city: String, in words: [(text: String, box: CGRect)], image: CGImage, screen: CGSize,
+        request: VNRecognizeTextRequest
+    ) throws -> [(text: String, box: CGRect)] {
+        let exact = words.filter { $0.text.trimmingCharacters(in: .whitespaces) == city }
+        if exact.count == 2 { return exact }
+
+        // A whole-screen observation may miss an accent. Its text can locate the region,
+        // but only the exact text read from each city crop counts as evidence.
+        let locator = city.folding(options: .diacriticInsensitive, locale: nil)
+        let candidates = words.filter {
+            $0.text.trimmingCharacters(in: .whitespaces).folding(options: .diacriticInsensitive, locale: nil) == locator
+        }
+        guard candidates.count == 2, !candidates[0].box.intersects(candidates[1].box) else { return [] }
+        let width = CGFloat(image.width)
+        let height = CGFloat(image.height)
+        return try candidates.compactMap { candidate in
+            let box = candidate.box
+            let region = CGRect(x: box.minX * width, y: (1 - box.maxY) * height,
+                                width: box.width * width, height: box.height * height)
+                .insetBy(dx: -3 * width / screen.width, dy: -4 * height / screen.height).integral
+            guard let crop = image.cropping(to: region), let ink = readingInk(crop),
+                  let normalized = normalizedReadingImage(ink, width: crop.width, height: crop.height),
+                  let text = try readingText(normalized, request: request), text == city else { return nil }
+            return (text, box)
+        }
+    }
+
+    func testStoreSpanishWidgetCitiesFromRetainedHomePixels() throws {
+        let env = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(env["TW_STORE_SPANISH_WIDGET_REFERENCE"] != nil, "requires the original fixture pixels")
+        let supplied = try XCTUnwrap(env["TW_STORE_SPANISH_WIDGET_REFERENCE"])
+        let data = try XCTUnwrap(Data(base64Encoded: supplied))
+        let image = try XCTUnwrap(UIImage(data: data)?.cgImage)
+        XCTAssertEqual(image.width, 318)
+        XCTAssertEqual(image.height, 276)
+        let width = CGFloat(image.width)
+        let height = CGFloat(image.height)
+        let screen = CGSize(width: width / 2, height: height / 2)
+        // Coordinates in the lossless crop of the two headers from the original iPad screen.
+        func box(y: CGFloat) -> CGRect {
+            CGRect(x: 6 / width, y: 1 - (y + 27) / height, width: 65 / width, height: 27 / height)
+        }
+        let words = [(text: "Seúl", box: box(y: 8)), (text: "Seul", box: box(y: 146))]
+        XCTAssertEqual(words.filter { $0.text == "Seúl" }.count, 1, "The original whole-screen OCR missed an accent")
+        let city = try storeTextRequest(locale: "es-ES")
+        city.minimumTextHeight = 0.25
+        let fixed = try observedStoreWidgetCities("Seúl", in: words, image: image, screen: screen, request: city)
+        XCTAssertEqual(fixed.map { $0.text }, ["Seúl", "Seúl"])
+        XCTAssertTrue(try observedStoreWidgetCities("Seul", in: words, image: image, screen: screen, request: city).isEmpty)
+        let temperature = try storeTextRequest(locale: "es-ES")
+        temperature.minimumTextHeight = 0.25
+        let readings = try fixed.map {
+            try recognizeCurrentReading(image, region: currentReadingRegion(city: $0.box, screen: screen, image: image),
+                                        request: temperature)
+        }
+        XCTAssertEqual(readings, ["3,3°", "3,3°"])
     }
 
     /// The large current reading sits below the city and to the right of the weather glyph on both medium designs.
@@ -733,6 +830,21 @@ final class ManualUITests: XCTestCase {
         return springboard.buttons.matching(NSCompoundPredicate(orPredicateWithSubpredicates: predicates)).firstMatch
     }
 
+    private func frenchStoreGalleryConfirmation() -> NSPredicate {
+        // SpringBoard includes a leading space in the accessibility label next to the plus icon.
+        NSPredicate(format: "label MATCHES[c] %@", #"\s*Ajouter le widget\s*"#)
+    }
+
+    func testStoreFrenchGalleryConfirmationIsDistinctFromTheMenu() {
+        let query = frenchStoreGalleryConfirmation()
+        XCTAssertTrue(query.evaluate(with: ["label": "Ajouter le widget"]))
+        XCTAssertTrue(query.evaluate(with: ["label": " Ajouter le widget"]))
+        XCTAssertTrue(query.evaluate(with: ["label": "\u{00A0}Ajouter le widget "]))
+        XCTAssertFalse(query.evaluate(with: ["label": "Ajouter un widget"]))
+        XCTAssertFalse(query.evaluate(with: ["label": "Add Widget"]))
+        XCTAssertFalse(query.evaluate(with: ["label": "Ne pas ajouter le widget"]))
+    }
+
     /// Removes the other apps' widgets (the simulator's default Maps, Calendar, News and Reminders widgets) from the
     /// current Home Screen page through each widget's own menu, so the page shows the app's widgets and app icons.
     func removeOtherWidgets(_ springboard: XCUIApplication, localizedStoreLocale: String? = nil) throws {
@@ -872,28 +984,33 @@ final class ManualUITests: XCTestCase {
 
     /// Adds the TodayWeather widget shown on `galleryPage` of SpringBoard's widget gallery to the current page.
     func addWidget(_ springboard: XCUIApplication, galleryPage: Int, expectedSystemLabel: String? = nil,
-                   editControl: XCUIElement? = nil) {
+                   editControl: XCUIElement? = nil) throws {
         let edit = editControl ?? widgetButton(springboard, .edit)
         if editControl == nil && !edit.exists {
             springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72)).press(forDuration: 1.6)
         }
         XCTAssertTrue(edit.waitForExistence(timeout: 10), "Home Screen editing")
         edit.tap()
-        let add = widgetButton(springboard, .add)
-        XCTAssertTrue(add.waitForExistence(timeout: 10), "the add-widget menu item")
+        let menuAdd = widgetButton(springboard, .add)
+        XCTAssertTrue(menuAdd.waitForExistence(timeout: 10), "the add-widget menu item")
         if let expectedSystemLabel {
-            XCTAssertTrue(springboard.state == .runningForeground && add.isHittable, "SpringBoard's Add Widget menu is visible")
-            let observedLabel = add.label
+            XCTAssertTrue(springboard.state == .runningForeground && menuAdd.isHittable, "SpringBoard's Add Widget menu is visible")
+            let observedLabel = menuAdd.label
             XCTAssertEqual(observedLabel.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare(expectedSystemLabel),
                            .orderedSame, "SpringBoard Add Widget label: \(observedLabel)")
             addStoreObservation("store-system-observation", [
                 "application": "com.apple.springboard", "control": "add-widget", "label": observedLabel
             ])
         }
-        add.tap()
+        menuAdd.tap()
         // A first keyboard use may show the slide-to-type tip over the gallery.
         let tip = widgetButton(springboard, .continueTip)
-        if tip.waitForExistence(timeout: 3) { tip.tap() }
+        if editControl != nil && UIDevice.current.userInterfaceIdiom == .pad {
+            // An absent optional control can make XCTest collect a full SpringBoard snapshot before search.
+            if tip.exists && tip.isHittable { tip.tap() }
+        } else if tip.waitForExistence(timeout: 3) {
+            tip.tap()
+        }
         let search = springboard.searchFields.firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 10), "the widget search field")
         search.tap()
@@ -909,8 +1026,30 @@ final class ManualUITests: XCTestCase {
             springboard.swipeLeft()
             Thread.sleep(forTimeInterval: 1.5)
         }
-        let confirm = widgetButton(springboard, .add, contains: true)
-        XCTAssertTrue(confirm.waitForExistence(timeout: 10), "the gallery's add button")
+        let confirm: XCUIElement
+        if editControl != nil && storeLanguage == "fr" {
+            confirm = springboard.buttons.matching(frenchStoreGalleryConfirmation()).firstMatch
+        } else {
+            confirm = widgetButton(springboard, .add, contains: true)
+        }
+        let exists = confirm.waitForExistence(timeout: 10)
+        if editControl != nil {
+            guard exists && confirm.isHittable && springboard.state == .runningForeground else {
+                let reason = "The SpringBoard gallery confirmation for TodayWeather page \(galleryPage) was not visible"
+                attachStoreDiagnosticImage("springboard-gallery-observation-failed", screenshot: XCUIScreen.main.screenshot())
+                let hierarchy = XCTAttachment(string: "\(reason)\n\n\(springboard.debugDescription)")
+                hierarchy.name = "springboard-gallery-hierarchy"
+                hierarchy.lifetime = .keepAlways
+                add(hierarchy)
+                XCTFail(reason)
+                throw StoreObservationError.missingGalleryConfirmation
+            }
+            addStoreObservation("store-gallery-page-\(galleryPage)-observation", [
+                "application": "com.apple.springboard", "page": galleryPage, "confirmationLabel": confirm.label
+            ])
+        } else {
+            XCTAssertTrue(exists, "the gallery's add button")
+        }
         confirm.tap()
         Thread.sleep(forTimeInterval: 3)
     }

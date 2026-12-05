@@ -278,8 +278,14 @@ if [ "$LOCALIZED" = 0 ]; then
   run_phase status-bar 45 xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3
 fi
 # The app installed first and location granted while in use; xcodebuild installs it again over it (data and grants kept).
-run_phase app-install 120 xcrun simctl install "$UDID" "$APP"
 if [ "$LOCALIZED" = 1 ]; then
+  # A child that refuses the timeout signal must not keep the hosted setup pipe open.
+  run_phase app-install 120 xcrun simctl install "$UDID" "$APP" > "$OUT/install.log" 2>&1 || {
+    install_status=$?
+    cat "$OUT/install.log" >&2
+    exit "$install_status"
+  }
+  cat "$OUT/install.log"
   # On a cold hosted boot, bootstatus can finish while preferences and location are still starting.
   run_phase check-system-locale 90 python3 "$CAPTURE" ios-locale "$LOCALE" "$GLOBAL_PREFS" --verify
   run_phase set-location 90 xcrun simctl location "$UDID" set 37.5662952,126.9779451
@@ -291,6 +297,8 @@ if [ "$LOCALIZED" = 1 ]; then
         echo "Dynamic Type readback unavailable (exit $?)"
     } > "$TW_STORE_LAYOUT_EVIDENCE_DIR/device.txt" 2>&1 || echo "Could not save Dynamic Type readback" >&2
   fi
+else
+  run_phase app-install 120 xcrun simctl install "$UDID" "$APP"
 fi
 run_phase location-permission 45 xcrun simctl privacy "$UDID" grant location "$BUNDLE"
 
@@ -302,10 +310,17 @@ if [ "$LOCALIZED" = 1 ]; then
   set -- -parallel-testing-enabled NO -only-testing:TodayWeatherUITests/ManualUITests/testDefaultWidgetRemovalBudget \
     -only-testing:TodayWeatherUITests/ManualUITests/testStoreHomePageRecoversForegroundBeforeNavigation \
     -only-testing:TodayWeatherUITests/ManualUITests/testStoreHomeEditingSkipsOccupiedPressPoints \
+    -only-testing:TodayWeatherUITests/ManualUITests/testStoreFrenchGalleryConfirmationIsDistinctFromTheMenu \
     -only-testing:TodayWeatherUITests/ManualUITests/testStoreWidgetGalleryReacquiresEditAfterFirstAddition \
     -only-testing:TodayWeatherUITests/ManualUITests/testStoreHomeExitWaitsThroughEditingAndRejectsAnUnsettledPage \
+    -only-testing:TodayWeatherUITests/ManualUITests/testStoreHomeExitConfirmsAfterSlowAccessibilitySamples \
     -only-testing:TodayWeatherUITests/ManualUITests/testStoreIPadRemovalConfirmationNeedsOneWholeLabel \
     -only-testing:TodayWeatherUITests/ManualUITests/testStoreWidgetOCRPreservesTheCompleteLocalizedCurrentReading
+  if [ -n "${TW_STORE_SPANISH_WIDGET_REFERENCE_FILE:-}" ]; then
+    set -- "$@" -only-testing:TodayWeatherUITests/ManualUITests/testStoreSpanishWidgetCitiesFromRetainedHomePixels
+    TEST_RUNNER_TW_STORE_SPANISH_WIDGET_REFERENCE=$(cat "$TW_STORE_SPANISH_WIDGET_REFERENCE_FILE")
+    export TEST_RUNNER_TW_STORE_SPANISH_WIDGET_REFERENCE
+  fi
   STATE_FILE='Library/Application Support/TodayWeather/app_state.json'
   DATA=$(run_phase app-container 45 --capture xcrun simctl get_app_container "$UDID" "$BUNDLE" data)
   STATE="$DATA/$STATE_FILE"
@@ -320,6 +335,7 @@ TEST_RUNNER_TW_STORE_LOCALE="$LOCALE" TEST_RUNNER_TW_STORE_LABELS="$STORE_LABELS
   TEST_RUNNER_TW_MANUAL_UI=1 TEST_RUNNER_TW_MANUAL_ADS=$ADS TEST_RUNNER_TW_STORE_UI=$STORE run_phase test-without-building 900 xcodebuild -project "$IOS/TodayWeather.xcodeproj" -scheme TodayWeatherUITests \
   -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath "$DERIVED" -resultBundlePath "$OUT/manual.xcresult" \
   "$@" test-without-building -only-testing:"TodayWeatherUITests/ManualUITests/$TEST" > "$OUT/xcodebuild.raw.log" 2>&1 || STATUS=$?
+unset TEST_RUNNER_TW_STORE_SPANISH_WIDGET_REFERENCE
 redact < "$OUT/xcodebuild.raw.log" > "$OUT/xcodebuild.log"
 rm -f "$OUT/xcodebuild.raw.log"
 if [ "$LOCALIZED" = 1 ] && [ "$STATUS" != 0 ]; then
@@ -345,11 +361,13 @@ d, test_source, store = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
 # The manual's shots are NN-name, the store's store-NN-name (testCaptureTheStoreScreens).
 pattern = r'shot\("(store-\d\d-[^"]+)"(?:,|\))' if store else r'shot\("(\d\d-[^"]+)"\)'
 ours = (lambda n: n.startswith("store-")) if store else (lambda n: n[:2].isdigit())
-observations = ("store-shell-observation", "store-widget-observation", "store-system-observation")
+observations = ("store-shell-observation", "store-widget-observation", "store-system-observation",
+                "store-gallery-page-1-observation", "store-gallery-page-5-observation")
 observation_files = {f"{name}.json" for name in observations}
 diagnostic_images = {"app-chart-observation-failed", "app-title-observation-failed",
                      "springboard-home-observation-failed", "springboard-widget-observation-failed",
-                     "springboard-removal-confirmation", "springboard-removal-observation-failed"}
+                     "springboard-removal-confirmation", "springboard-removal-observation-failed",
+                     "springboard-gallery-observation-failed"}
 try:
     manifest = json.load(open(os.path.join(d, "manifest.json")))
 except OSError:
@@ -365,6 +383,8 @@ for test in manifest:
             keep.add(target)
         elif store and file and name.startswith("springboard-no-remove"):
             os.replace(os.path.join(d, file), os.path.join(os.path.dirname(d), "springboard.log"))
+        elif store and file and stem == "springboard-gallery-hierarchy":
+            os.replace(os.path.join(d, file), os.path.join(os.path.dirname(d), "springboard-gallery.log"))
         elif store and file.endswith(".png") and stem in diagnostic_images:
             os.replace(os.path.join(d, file), os.path.join(os.path.dirname(d), stem + ".png"))
         elif store and file:
@@ -390,6 +410,11 @@ grep -E "Test Case|passed|failed|skipped|error:" "$OUT/xcodebuild.log" | tail -8
 ls "$OUT/raw" | wc -l
 if ! grep -q "Test Case .*$TEST.* passed" "$OUT/xcodebuild.log"; then
   echo "the manual capture did not pass (or was skipped)" >&2
+  [ "$STATUS" -ne 0 ] || STATUS=1
+fi
+if [ -n "${TW_STORE_SPANISH_WIDGET_REFERENCE_FILE:-}" ] &&
+   ! grep -q 'Test Case .*testStoreSpanishWidgetCitiesFromRetainedHomePixels.* passed' "$OUT/xcodebuild.log"; then
+  echo "the Spanish WidgetKit original-pixel regression did not pass" >&2
   [ "$STATUS" -ne 0 ] || STATUS=1
 fi
 if [ "$LOCALIZED" = 1 ] && [ "$STATUS" = 0 ]; then

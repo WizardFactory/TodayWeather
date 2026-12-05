@@ -1,12 +1,16 @@
 """Device-free regression checks for the offline Simulator runner."""
+import contextlib
+import io
 import json
 import os
 from pathlib import Path
+import runpy
 import shlex
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import Mock, patch
 
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -135,6 +139,9 @@ class SimulatorSetupTest(unittest.TestCase):
                         ;;
                       "simctl create "*) echo {OWNED} ;;
                       "simctl bootstatus "*) if [ "$CAPTURE_FAILURE" = boot ]; then echo "Boot watchdog expired"; exit 1; fi ;;
+                      "simctl install "*)
+                        if [ "$CAPTURE_FAILURE" = install-timeout ]; then echo "Stub install timed out"; exit 124; fi
+                        ;;
                       "simctl location "*)
                         if [ "$CAPTURE_FAILURE" = location ]; then echo "Location service did not respond"; exit 124; fi
                         ;;
@@ -156,8 +163,13 @@ raw = Path(sys.argv[1])
 files = ["store-01-compare", "store-02-hourly", "store-03-daily", "store-04-air", "store-05-widgets"]
 for name in files:
     (raw / (name + ".png")).write_text("Shell fixture only")
-(raw / "manifest.json").write_text(json.dumps([{{"attachments": [
-    {{"suggestedHumanReadableName": name, "exportedFileName": name + ".png"}} for name in files]}}]))
+attachments = [{{"suggestedHumanReadableName": name, "exportedFileName": name + ".png"}} for name in files]
+for page in (1, 5):
+    name = f"store-gallery-page-{{page}}-observation"
+    filename = f"gallery-{{page}}.json"
+    (raw / filename).write_text(json.dumps({{"page": page, "confirmationLabel": "Offline fixture label"}}))
+    attachments.append({{"suggestedHumanReadableName": name + "_1.json", "exportedFileName": filename}})
+(raw / "manifest.json").write_text(json.dumps([{{"attachments": attachments}}]))
 PY
                             exit 0
                             ;;
@@ -172,7 +184,9 @@ PY
                           printf 'Offline title attachment fixture' > "$7"/title.png
                           printf 'Offline Home Screen attachment fixture' > "$7"/home.png
                           printf 'Offline removal alert attachment fixture' > "$7"/removal.png
-                          printf '[{{"attachments":[{{"suggestedHumanReadableName":"springboard-widget-observation-failed_1.png","exportedFileName":"widget.png"}},{{"suggestedHumanReadableName":"app-title-observation-failed_1.png","exportedFileName":"title.png"}},{{"suggestedHumanReadableName":"springboard-home-observation-failed_1.png","exportedFileName":"home.png"}},{{"suggestedHumanReadableName":"springboard-removal-observation-failed_1.png","exportedFileName":"removal.png"}}]}}]' > "$7"/manifest.json
+                          printf 'Offline gallery attachment fixture' > "$7"/gallery.png
+                          printf 'SpringBoard gallery hierarchy fixture\n' > "$7"/gallery.txt
+                          printf '[{{"attachments":[{{"suggestedHumanReadableName":"springboard-widget-observation-failed_1.png","exportedFileName":"widget.png"}},{{"suggestedHumanReadableName":"app-title-observation-failed_1.png","exportedFileName":"title.png"}},{{"suggestedHumanReadableName":"springboard-home-observation-failed_1.png","exportedFileName":"home.png"}},{{"suggestedHumanReadableName":"springboard-removal-observation-failed_1.png","exportedFileName":"removal.png"}},{{"suggestedHumanReadableName":"springboard-gallery-observation-failed_1.png","exportedFileName":"gallery.png"}},{{"suggestedHumanReadableName":"springboard-gallery-hierarchy_1.txt","exportedFileName":"gallery.txt"}}]}}]' > "$7"/manifest.json
                           exit 0
                         fi
                         echo "Stub export deadline"; exit 124
@@ -240,6 +254,8 @@ PY
                 diagnostics[str(path.relative_to(root))] = path.read_text()
             for path in (root / "output").rglob("*.png"):
                 diagnostics[str(path.relative_to(root / "output"))] = path.read_bytes()
+            for path in (root / "output").rglob("store-gallery-page-*-observation.json"):
+                diagnostics[str(path.relative_to(root / "output"))] = json.loads(path.read_text())
             observed = root / "output" / "observed-state.json"
             if observed.exists():
                 diagnostics[observed.name] = json.loads(observed.read_text())
@@ -298,6 +314,16 @@ PY
                 self.assertNotIn("xcodebuild.log", logs)
                 self.assertNotIn("verify native receipt", calls)
 
+    def test_install_timeout_keeps_setup_and_install_logs_and_cleans_the_device(self):
+        result, calls, logs = self.run_capture("install-timeout")
+        self.assertEqual(result.returncode, 124, result.stderr)
+        self.assertIn("phase=app-install status=124", result.stderr)
+        self.assertIn("Stub install timed out", logs["install.log"])
+        self.assertIn(f"simctl delete {OWNED}", calls)
+        self.assertNotIn(f"simctl delete {TEMPLATE}", calls)
+        self.assertNotIn("test-without-building", calls)
+        self.assertNotIn("verify native receipt", calls)
+
     def test_export_timeout_and_earlier_xctest_failure_keep_the_original_status(self):
         for failure, status in (("export", 124), ("test-export", 65)):
             with self.subTest(failure=failure):
@@ -346,6 +372,8 @@ PY
         self.assertEqual(diagnostics.get("app-title-observation-failed.png"), b"Offline title attachment fixture")
         self.assertEqual(diagnostics.get("springboard-home-observation-failed.png"), b"Offline Home Screen attachment fixture")
         self.assertEqual(diagnostics.get("springboard-removal-observation-failed.png"), b"Offline removal alert attachment fixture")
+        self.assertEqual(diagnostics.get("springboard-gallery-observation-failed.png"), b"Offline gallery attachment fixture")
+        self.assertEqual(diagnostics.get("springboard-gallery.log"), "SpringBoard gallery hierarchy fixture\n")
         self.assertNotIn("raw/store-01-compare.png", diagnostics)
         self.assertNotIn("raw/store-05-widgets.png", diagnostics)
 
@@ -355,6 +383,9 @@ PY
         self.assertEqual(calls.count(f"simctl get_app_container {OWNED}"), 2)
         self.assertIn("verify native receipt", calls)
         self.assertEqual(diagnostics["observed-state.json"]["places"][1]["name"], "서울")
+        for page in (1, 5):
+            self.assertEqual(diagnostics[f"raw/store-gallery-page-{page}-observation.json"],
+                             {"page": page, "confirmationLabel": "Offline fixture label"})
 
         result, calls, diagnostics = self.run_capture("invalid-relocated-container")
         self.assertNotEqual(result.returncode, 0)
@@ -371,6 +402,30 @@ PY
         self.assertEqual(result.returncode, 124)
         self.assertIn("waiting", result.stdout)
         self.assertIn("phase=bootstatus status=124 timeout=0.5s", result.stderr)
+
+    def test_phase_preserves_install_timeout_when_group_kill_is_denied(self):
+        run = runpy.run_path(str(TOOLS / "run-simulator-phase.py"))["main"]
+        command = ["xcrun", "simctl", "install", OWNED, "/tmp/test.app"]
+        for direct_kill_denied in (False, True):
+            with self.subTest(direct_kill_denied=direct_kill_denied):
+                child = Mock(pid=42)
+                child.communicate.side_effect = subprocess.TimeoutExpired(command, 120)
+                if direct_kill_denied:
+                    child.kill.side_effect = PermissionError(1, "Operation not permitted")
+                    child.wait.side_effect = subprocess.TimeoutExpired(command, 5)
+                diagnostic = io.StringIO()
+                with (patch.object(sys, "argv", ["phase.py", "app-install", "120", *command]),
+                      patch("signal.signal"),
+                      patch("subprocess.Popen", return_value=child),
+                      patch("os.killpg", side_effect=PermissionError(1, "Operation not permitted")),
+                      contextlib.redirect_stderr(diagnostic)):
+                    self.assertEqual(run(), 124)
+                child.kill.assert_called_once_with()
+                child.wait.assert_called_once_with(timeout=5)
+                self.assertIn("phase=app-install status=124 timeout=120s", diagnostic.getvalue())
+                self.assertIn("could not stop the process group", diagnostic.getvalue())
+                if direct_kill_denied:
+                    self.assertIn("did not exit within 5s", diagnostic.getvalue())
 
     def test_create_output_is_data_on_success_and_a_diagnostic_on_failure(self):
         for code in (0, 42):
