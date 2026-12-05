@@ -11,7 +11,7 @@ permissions:
 
 env:
   DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
-  INTEGRATION: "f1da91e2c7959d63a98e40aaf59e05552b660cd4"
+  INTEGRATION: "8d2df01cce97b1f4c208c63809ec81fc152d48ba"
   IOS_RUNTIME: com.apple.CoreSimulator.SimRuntime.iOS-26-5
 
 jobs:
