@@ -165,7 +165,7 @@ struct NationTests {
         let paths = f.server.requests.map { $0.0.path }
         #expect((2...6).contains(paths.filter { $0 == "/v000903/nation/KR" }.count), "\(paths)")
         #expect(paths.last == "/v000903/kma/special" && paths.filter { $0 == "/v000903/kma/special" }.count == 1, "\(paths)")
-        #expect(f.server.requests.allSatisfy { $0.1 == ["Accept-Language": "ko-KR,ko;q=0.9"] })
+        #expect(f.server.requests.allSatisfy { $0.1 == ["Accept-Language": "ko-KR"] })
         // The stored units (the fixture's state), in `Units.getAllUnits()` order.
         let units = try #require(f.shell.holder.state?.units)
         let expected = NationSource.nationURL(base: "https://server.test.invalid", region: "KR", units: units)

@@ -186,10 +186,10 @@ struct SettingsTests {
 
     /// At the largest text size (`xxxLarge`, #2948) in every catalog on the 375 pt iPhone SE: S07 and every S08 list keep
     /// their rows inside the window's width (labels and values wrap; the list scrolls).
-    @Test(arguments: ["ko", "en", "de", "ja", "zh-CN", "zh-TW"])
-    func pagesFitTheLargestTextSize(catalog: String) async throws {
-        let languages = ["ko": "ko-KR", "en": "en-US", "de": "de-DE", "ja": "ja-JP", "zh-CN": "zh-CN", "zh-TW": "zh-TW"]
-        let f = Fixture(languages: [try #require(languages[catalog])])
+    @Test(arguments: ["ko-KR", "en-US", "de-DE", "ja-JP", "fr-FR", "es-ES", "pt-BR", "zh-CN", "zh-TW"])
+    func pagesFitTheLargestTextSize(language: String) async throws {
+        let f = Fixture(languages: [language])
+        let catalog = language.hasPrefix("zh") ? "en" : String(language.prefix(2))
         #expect(f.shell.locale.catalog == catalog)
         let hosted = try HostedView(f.view(), size: CGSize(width: 375, height: 667), dynamicType: .xxxLarge)
         defer { hosted.close() }

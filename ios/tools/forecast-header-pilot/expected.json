@@ -84,6 +84,19 @@
   "HostedShellTests/NativeLocalizationTests/frenchPlacesAndWeatherActionsUseCompleteVoiceOverLabels()": [],
   "HostedShellTests/RegionalWeatherTests/weatherDetailsAndHourlyAQIUseTheResolvedFormat()": [],
   "HostedShellTests/RegionalWeatherTests/untaggedLegacyAirDoesNotInheritTheNewResponseLanguage()": [],
+  "HostedShellTests/AlarmsScreenTests/savingTheDefaultsRegistersThemOnce()": [],
+  "HostedShellTests/PlacesScreenTests/theListShowsThePlacesAndARowOpensTheStartupPage()": [],
+  "HostedShellTests/FoldableContentColumnTests/bookPlacesAndOverlaysAvoidTheEightPointCreaseClearance()": [],
+  "HostedShellTests/FoldableContentColumnTests/popupsNoticeAndLoadingOverlaysCenterInContentColumn(_:)": [
+    "Duo W1 (466x678, trailing 80)",
+    "Duo W3 (951x669, trailing 80)"
+  ],
+  "HostedShellTests/NationTests/theRowsOpenTheirPagesWithTheirAnswers()": [],
+  "HostedShellTests/ShellTests/menuRowsAndValues()": [],
+  "WidgetWeatherIntegrationTests/rendersFutureForecastsFromNativeResponses(_:)": [
+    "\"kma-seoul\"",
+    "\"vc-london\""
+  ],
   "HostedShellTests/NativeLocalizationTests/loadingAndAirChartVoiceOverUseAllSevenLanguages(_:_:_:_:)": [
     "\"en\", \"en-US\", \"Loading\", \"Air quality chart\"",
     "\"es\", \"es-ES\", \"Cargando\", \"Gráfico de calidad del aire\"",

@@ -125,13 +125,14 @@ struct FoldableContentColumnTests {
         let notice = try #require(hosted.element("shell-notice")?.accessibilityFrame)
         #expect(name.maxX <= 452 && bell.minX >= 468)
         #expect(notice.minX >= 468)
-        let loading = try HostedView(IonicLoadingView()
+        let label = Catalog(code: "en")("LOC_NATIVE_LOADING")
+        let loading = try HostedView(IonicLoadingView(label: label)
             .environment(\.shellInsets, insets)
             .environment(\.shellDivision, ShellDivision(size: size, insets: insets, region: region))
             .ignoresSafeArea(), size: size)
         defer { loading.close() }
         try await loading.settle()
-        let spinner = try #require(loading.elements().first { $0.accessibilityLabel == "loading" })
+        let spinner = try #require(loading.elements().first { $0.accessibilityLabel == label })
         #expect(spinner.accessibilityFrame.minX >= 468)
     }
 
@@ -408,7 +409,8 @@ struct FoldableContentColumnTests {
         })
         try await hostedStart.settle()
         let startSpinner = try #require(
-            hostedStart.elements().first { $0.accessibilityLabel == "loading" && !$0.accessibilityFrame.isEmpty }?.accessibilityFrame,
+            hostedStart.elements().first { $0.accessibilityLabel == Catalog(locale: f.shell.locale)("LOC_NATIVE_LOADING") &&
+                !$0.accessibilityFrame.isEmpty }?.accessibilityFrame,
             "\(testCase.name): start loading spinner"
         )
         #expect(abs(startSpinner.midX - testCase.contentMidX) <= 2,
