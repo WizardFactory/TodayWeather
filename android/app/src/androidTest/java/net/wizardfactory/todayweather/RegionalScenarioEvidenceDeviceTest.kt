@@ -16,8 +16,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -37,6 +41,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import net.wizardfactory.todayweather.core.data.CoordinateAirForecast
 import net.wizardfactory.todayweather.core.data.CoordinatePollenForecast
+import net.wizardfactory.todayweather.core.data.CoordinateWarnings
 import net.wizardfactory.todayweather.core.data.WeatherEntry
 import net.wizardfactory.todayweather.core.domain.HourlyPill
 import net.wizardfactory.todayweather.core.data.WeatherRepository
@@ -52,6 +57,8 @@ import net.wizardfactory.todayweather.ui.forecast.RegionalDailyRanges
 import net.wizardfactory.todayweather.ui.forecast.RegionalForecast
 import net.wizardfactory.todayweather.ui.forecast.RegionalHighlights
 import net.wizardfactory.todayweather.ui.forecast.RegionalHourlyMetrics
+import net.wizardfactory.todayweather.ui.forecast.RegionalMetricTabs
+import net.wizardfactory.todayweather.ui.forecast.RegionalWarningDetails
 import net.wizardfactory.todayweather.ui.forecast.forecastTexts
 import net.wizardfactory.todayweather.ui.settings.SettingsTags
 import net.wizardfactory.todayweather.ui.shell.MenuRow
@@ -91,6 +98,9 @@ class RegionalScenarioEvidenceDeviceTest {
                 }
                 assertEquals("KR", AppLocale.deviceRegion())
                 compose.onNodeWithTag(ShellTags.tab(Tab.AIR)).performClick().assertIsSelected()
+                listOf(Tab.LOCATIONS, Tab.HOURLY, Tab.DAILY, Tab.AIR).forEach { tab ->
+                    measure("bottom four-tab", ShellTags.tab(tab), selected = tab == Tab.AIR)
+                }
                 record("SC-1", "ko-KR, fixture Tokyo country JP, four-tab Air selected", "sc1-ko-kr-tokyo-air")
                 compose.onNodeWithTag(ShellTags.tab(Tab.HOURLY)).performClick().assertIsSelected()
                 compose.onNodeWithTag("regional-warning-footer").performScrollTo()
@@ -103,9 +113,27 @@ class RegionalScenarioEvidenceDeviceTest {
                 record("SC-1", "Korean nationwide menus with a Tokyo-centered Wind Map", "sc1-ko-kr-tokyo-menu")
                 compose.onNodeWithTag(ShellTags.row(MenuRow.NULLSCHOOL_WIND)).performClick()
                 Intents.intended(allOf(hasAction(Intent.ACTION_VIEW), hasData(Uri.parse(
-                    net.wizardfactory.todayweather.core.domain.RegionalPolicy.nullschoolUrl(35.68, 139.76)))))
+                    "https://earth.nullschool.net/#current/wind/surface/level/orthographic=139.76,35.68,3000"))))
                 record("SC-4", "Android ACTION_VIEW captured for JMA and centered Tokyo Wind Map. External browser result intercepted.",
                     "sc4-tokyo-wind-link")
+            }
+            val london = Place(false, false, "London", "London", "GB", Location(51.51, -0.13))
+            runBlocking {
+                app.appState.dataStore.updateData { it.copy(places = listOf(it.places.first(), london), placeIndex = 1) }
+            }
+            ActivityScenario.launch(MainActivity::class.java).use {
+                compose.waitUntil(20_000) {
+                    app.weather.weather.value[WeatherRepository.key(london)]?.responseCountry == "GB"
+                }
+                compose.onNodeWithTag(ShellTags.tab(Tab.HOURLY)).performClick().assertIsSelected()
+                compose.onNodeWithTag("regional-warning-footer").performScrollTo().performClick()
+                Intents.intended(allOf(hasAction(Intent.ACTION_VIEW), hasData(Uri.parse(
+                    "https://weather.metoffice.gov.uk/warnings-and-advice/uk-warnings"))))
+                compose.onNodeWithTag(ShellTags.MENU_BUTTON).performClick()
+                compose.onNodeWithTag(ShellTags.row(MenuRow.NULLSCHOOL_WIND)).performScrollTo().performClick()
+                Intents.intended(allOf(hasAction(Intent.ACTION_VIEW), hasData(Uri.parse(
+                    "https://earth.nullschool.net/#current/wind/surface/level/orthographic=-0.13,51.51,3000"))))
+                record("SC-4", "Android ACTION_VIEW captured for Met Office and London Wind Map at negative longitude", "sc4-london-wind-link")
             }
         } finally {
             localeManager.applicationLocales = before
@@ -132,6 +160,9 @@ class RegionalScenarioEvidenceDeviceTest {
                 ActivityScenario.launch(MainActivity::class.java).use {
                     compose.onNodeWithTag(ShellTags.tab(Tab.HOURLY)).assertIsSelected()
                     compose.onNodeWithTag(ShellTags.tab(Tab.AIR)).assertDoesNotExist()
+                    if (tag == "en-US") listOf(Tab.LOCATIONS, Tab.HOURLY, Tab.DAILY).forEach { tab ->
+                        measure("bottom three-tab", ShellTags.tab(tab), selected = tab == Tab.HOURLY)
+                    }
                     assertEquals(region, AppLocale.deviceRegion())
                     compose.onNodeWithTag(ShellTags.MENU_BUTTON).performClick()
                     compose.onNodeWithTag(ShellTags.row(MenuRow.STARTUP_PAGE)).performClick()
@@ -171,13 +202,15 @@ class RegionalScenarioEvidenceDeviceTest {
                 RegionalHourlyMetrics(model.value, pill.value, colors, forecastTexts(app), {}, {})
             }
         }.use {
-            compose.onNodeWithTag("regional-highlight-pollen").assertHeightIsAtLeast(48.dp).performClick()
+            measure("tier 1", "regional-highlight-pollen")
+            compose.onNodeWithTag("regional-highlight-pollen").performClick()
             compose.onNodeWithText("85 grains/m³", substring = true).assertExists()
             compose.onNodeWithText("Copernicus Atmosphere Monitoring Service", substring = true).assertExists()
             record("SC-5", "Berlin CAMS BIRCH 85 grains/m³ and CAMS attribution", "sc5-berlin-pollen")
             compose.runOnIdle { model.value = tokyo; pill.value = HourlyPill.FEELS }
-            compose.onNodeWithText("WBGT", substring = true).assertExists()
-            compose.onNodeWithText("UV 8", substring = true).assertExists()
+            measure("tier 1", "regional-highlight-wbgt_heat")
+            compose.onNodeWithText("WBGT · 24h peak 28 °C · Severe warning").assertExists()
+            compose.onNodeWithText("UV 8 · WBGT 28 °C").assertExists()
             record("SC-5", "Tokyo WBGT 28°C and UV 8 in metric rows", "sc5-tokyo-heat")
             compose.runOnIdle { pill.value = HourlyPill.WIND }
             compose.onNodeWithText("12 m/s", substring = true).assertExists()
@@ -199,7 +232,8 @@ class RegionalScenarioEvidenceDeviceTest {
             RegionalHighlights(model.value, colors, {}, { dialog.value = true }, {})
             if (dialog.value) RegionalAirDetails(model.value, "aqi") { dialog.value = false }
         }.use {
-            compose.onNodeWithTag("regional-highlight-aqi").assertHeightIsAtLeast(48.dp).performClick()
+            measure("tier 1", "regional-highlight-aqi")
+            compose.onNodeWithTag("regional-highlight-aqi").performClick()
             compose.onNodeWithText("AQI 135", substring = true).assertExists()
             compose.onNodeWithText("Station fixture attribution", substring = true).assertExists()
             compose.onNodeWithText("OpenWeather fixture attribution").assertExists()
@@ -232,7 +266,7 @@ class RegionalScenarioEvidenceDeviceTest {
                 RegionalDailyRanges(model.value, colors)
             }
         }.use {
-            compose.onNodeWithTag("regional-highlight-uv").assertExists()
+            measure("tier 1", "regional-highlight-uv")
             compose.onNodeWithText("UV ≥ 3", substring = true).assertExists()
             record("SC-7", "Sydney single daytime UV protection window", "sc7-sydney-uv")
             compose.runOnIdle { model.value = night }
@@ -243,6 +277,52 @@ class RegionalScenarioEvidenceDeviceTest {
             compose.onNodeWithText("65% · 12 mm", substring = true).assertExists()
             record("SC-7", "Santiago nighttime omits UV; Daily range 3–22°C with 65% and 12 mm", "sc7-santiago-daily")
         }
+    }
+
+    @Test
+    fun warningAndMetricTabsExposeMeasuredTouchableSemantics() {
+        val end = now + hour
+        val source = CoordinateWarnings.Source("aemet", CoordinateWarnings.State.Current, now, end, json("{}"))
+        val warning = CoordinateWarnings.Warning("aemet", "wind", "Strong wind", now, end, null, json("""{"level":"rojo"}"""))
+        val warnings = CoordinateWarnings(40.42, -3.70, now, listOf(source), listOf(warning))
+        val open = mutableStateOf(false)
+        val selected = mutableStateOf(HourlyPill.WEATHER)
+        val pills = listOf(HourlyPill.WEATHER, HourlyPill.WIND, HourlyPill.FEELS, HourlyPill.AIR_POLLEN)
+        val forecast = RegionalForecast.of(null, "ES", UnitSettings.defaults("ES"), now, true, warnings, null, null)
+        display {
+            Column {
+                RegionalHighlights(forecast, colors, { open.value = true }, {}, { selected.value = it })
+                RegionalMetricTabs(pills, selected.value, colors) { selected.value = it }
+            }
+            if (open.value) RegionalWarningDetails(forecast, { open.value = false }, {})
+        }.use {
+            measure("warning", "regional-warning")
+            compose.onNodeWithTag("regional-warning").performClick()
+            compose.onNodeWithTag("regional-warning-details").assertExists()
+            compose.onNodeWithText(app.getString(R.string.LOC_CLOSE)).performClick()
+            for (pill in pills) {
+                val tag = "regional-metric-${pill.id}"
+                val button = compose.onNodeWithTag(tag).performScrollTo()
+                button.performClick().assertIsSelected()
+                measure("tier 2", tag, selected = true)
+            }
+            record("SC-8", "warning opens and closes; four Tier 2 selectors expose selected semantics", "sc8-warning-metric-tabs")
+        }
+    }
+
+    private fun measure(kind: String, tag: String, selected: Boolean? = null) {
+        val node = compose.onNodeWithTag(tag).assertHasClickAction().assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+        if (selected == true) node.assertIsSelected()
+        if (selected == false) node.assertIsNotSelected()
+        val full = node.getUnclippedBoundsInRoot()
+        val visible = node.fetchSemanticsNode().boundsInRoot
+        val density = app.resources.displayMetrics.density
+        check(visible.width >= 48 * density && visible.height >= 48 * density) {
+            "$tag is clipped below 48 dp: full=$full visible=$visible density=$density"
+        }
+        instrumentation.sendStatus(2, Bundle().apply {
+            putString("SC-8-bounds", "$kind $tag ${full.right - full.left} × ${full.bottom - full.top}; visiblePx=$visible selected=$selected")
+        })
     }
 
     private fun display(content: @Composable () -> Unit): ActivityScenario<ComponentActivity> {
