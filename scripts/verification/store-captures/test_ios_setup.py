@@ -1,4 +1,5 @@
 """Device-free regression checks for the offline Simulator runner."""
+import json
 import os
 from pathlib import Path
 import shlex
@@ -77,6 +78,7 @@ class SimulatorSetupTest(unittest.TestCase):
                     case "$1:${{2:-}}" in
                       */capture.py:serve)
                         if [ "$CAPTURE_FAILURE" = fixture ]; then exit 73; fi
+                        printf '{{"path":"/weather/v000903/coord/37.56,126.98","status":200}}\n' > "$4"
                         echo 12345 > "$5"
                         exec {shlex.quote(sys.executable)} -c "import time; time.sleep(60)"
                         ;;
@@ -85,7 +87,10 @@ class SimulatorSetupTest(unittest.TestCase):
                         target=$1; language=$3; shift 4
                         exec {shlex.quote(sys.executable)} "$target" ios-locale "$language" "$MOCK_CONTAINER/preferences.plist" "$@"
                         ;;
-                      */capture.py:receipt) echo "verify native receipt" >> "$CAPTURE_CALLS" ;;
+                      */capture.py:receipt)
+                        echo "verify native receipt" >> "$CAPTURE_CALLS"
+                        if [ "$CAPTURE_FAILURE" = relocated-container ]; then exit 0; fi
+                        ;;
                     esac
                     exec {shlex.quote(sys.executable)} "$@"
                 ''',
@@ -103,9 +108,26 @@ class SimulatorSetupTest(unittest.TestCase):
                         ;;
                       "simctl create "*) echo {OWNED} ;;
                       "simctl bootstatus "*) if [ "$CAPTURE_FAILURE" = boot ]; then echo "Boot watchdog expired"; exit 1; fi ;;
-                      "simctl get_app_container "*) echo "$MOCK_CONTAINER" ;;
+                      "simctl get_app_container "*)
+                        if [ -d "$MOCK_CONTAINER.reinstalled" ]; then echo "$MOCK_CONTAINER.reinstalled"; else echo "$MOCK_CONTAINER"; fi
+                        ;;
                       "simctl spawn "*" log show "*) echo "Stub simulator crash log" ;;
                       "xcresulttool export "*)
+                        case "$CAPTURE_FAILURE" in
+                          relocated-container|invalid-relocated-container)
+                            {shlex.quote(sys.executable)} - "$7" <<'PY'
+import json, sys
+from pathlib import Path
+raw = Path(sys.argv[1])
+files = ["store-01-compare", "store-02-hourly", "store-03-daily", "store-04-air", "store-05-widgets"]
+for name in files:
+    (raw / (name + ".png")).write_text("Shell fixture only")
+(raw / "manifest.json").write_text(json.dumps([{{"attachments": [
+    {{"suggestedHumanReadableName": name, "exportedFileName": name + ".png"}} for name in files]}}]))
+PY
+                            exit 0
+                            ;;
+                        esac
                         if [ "$CAPTURE_FAILURE" = springboard-export ]; then
                           printf 'Removal limit reached: Maps, Calendar\n\nSpringBoard failure snapshot\n' > "$7"/snapshot.txt
                           printf '[{{"attachments":[{{"suggestedHumanReadableName":"springboard-no-remove","exportedFileName":"snapshot.txt"}}]}}]' > "$7"/manifest.json
@@ -132,6 +154,23 @@ class SimulatorSetupTest(unittest.TestCase):
                         TW_SERVER_URL=*) fixture=${{1#TW_SERVER_URL=}} ;;
                         test-without-building)
                           case "$CAPTURE_FAILURE" in test-export|springboard-export|widget-observation) echo "Stub XCTest failed"; exit 65 ;; esac
+                          case "$CAPTURE_FAILURE" in
+                            relocated-container|invalid-relocated-container)
+                              mkdir "$MOCK_CONTAINER.reinstalled"
+                              mv "$MOCK_CONTAINER/Library" "$MOCK_CONTAINER.reinstalled/"
+                              if [ "$CAPTURE_FAILURE" = invalid-relocated-container ]; then
+                                state="$MOCK_CONTAINER.reinstalled/Library/Application Support/TodayWeather/app_state.json"
+                                {shlex.quote(sys.executable)} - "$state" <<'PY'
+import json, sys
+from pathlib import Path
+path = Path(sys.argv[1])
+state = json.loads(path.read_text())
+state["placeIndex"] = -1
+path.write_text(json.dumps(state))
+PY
+                              fi
+                              ;;
+                          esac
                           echo "Test Case stub testCaptureTheStoreScreens passed."
                           exit 0
                           ;;
@@ -163,6 +202,9 @@ PY
             diagnostics = {log.name: log.read_text() for log in (root / "output").glob("*.log")}
             for path in (root / "output").rglob("*.png"):
                 diagnostics[str(path.relative_to(root / "output"))] = path.read_bytes()
+            observed = root / "output" / "observed-state.json"
+            if observed.exists():
+                diagnostics[observed.name] = json.loads(observed.read_text())
             return result, (root / "calls").read_text(), diagnostics
 
     def test_boot_failure_keeps_command_output_status_and_cleans_up(self):
@@ -234,6 +276,19 @@ PY
         self.assertEqual(diagnostics.get("springboard-home-observation-failed.png"), b"Offline Home Screen attachment fixture")
         self.assertNotIn("raw/store-01-compare.png", diagnostics)
         self.assertNotIn("raw/store-05-widgets.png", diagnostics)
+
+    def test_receipt_reads_the_container_relocated_by_xctest(self):
+        result, calls, diagnostics = self.run_capture("relocated-container")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(calls.count(f"simctl get_app_container {OWNED}"), 2)
+        self.assertIn("verify native receipt", calls)
+        self.assertEqual(diagnostics["observed-state.json"]["places"][1]["name"], "서울")
+
+        result, calls, diagnostics = self.run_capture("invalid-relocated-container")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("invalid selected place index", result.stderr)
+        self.assertNotIn("verify native receipt", calls)
+        self.assertNotIn("observed-state.json", diagnostics)
 
     def test_phase_kills_a_stalled_command_and_reports_timeout(self):
         result = subprocess.run(

@@ -288,8 +288,9 @@ if [ "$LOCALIZED" = 1 ]; then
   # The capture already owns the booted device. Test on it directly so that
   # XCTest sees its language, grants and Home Screen instead of a clone.
   set -- -parallel-testing-enabled NO -only-testing:TodayWeatherUITests/ManualUITests/testDefaultWidgetRemovalBudget
+  STATE_FILE='Library/Application Support/TodayWeather/app_state.json'
   DATA=$(run_phase app-container 45 --capture xcrun simctl get_app_container "$UDID" "$BUNDLE" data)
-  STATE="$DATA/Library/Application Support/TodayWeather/app_state.json"
+  STATE="$DATA/$STATE_FILE"
   mkdir -p "$(dirname "$STATE")"
   python3 "$CAPTURE" ios-state "$LOCALE" > "$OUT/seeded-state.json"
   (set -C; cat "$OUT/seeded-state.json" > "$STATE")
@@ -373,8 +374,11 @@ if ! grep -q "Test Case .*$TEST.* passed" "$OUT/xcodebuild.log"; then
   [ "$STATUS" -ne 0 ] || STATUS=1
 fi
 if [ "$LOCALIZED" = 1 ] && [ "$STATUS" = 0 ]; then
-  # Read back the selected place from the app container after the native journey.
+  # XCTest can reinstall the app and relocate its data container.
+  DATA=$(run_phase app-container-readback 45 --capture xcrun simctl get_app_container "$UDID" "$BUNDLE" data)
+  STATE="$DATA/$STATE_FILE"
   python3 "$CAPTURE" check-ios-place "$LOCALE" "$STATE"
+  cp "$STATE" "$OUT/observed-state.json"
   python3 "$CAPTURE" check-requests "$LOCALE" "$OUT/fixture-requests.jsonl"
   python3 "$CAPTURE" receipt "$LOCALE" "$DEVICE" "$OUT/raw" "$SOURCE" "$TYPE / $RUNTIME / $(xcodebuild -version | tr '\n' ' ')"
 fi

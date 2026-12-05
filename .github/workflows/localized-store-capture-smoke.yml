@@ -117,6 +117,7 @@ jobs:
             ${{ runner.temp }}/capture/springboard-*-observation-failed.png
             ${{ runner.temp }}/capture/fixture-requests.jsonl
             ${{ runner.temp }}/capture/seeded-state.json
+            ${{ runner.temp }}/capture/observed-state.json
           retention-days: 30
 
   android:
