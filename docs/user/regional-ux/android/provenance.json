@@ -15,6 +15,15 @@
       "execution": "Focused #3329 native launcher checks, Pixel 8 API 36 Google APIs emulator, 420 dpi, system font scale 1.3, offline Seoul.",
       "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47491050660/artifacts/15920199043",
       "scope": "Actual Android Home Screen Daily Forecast widget at fr-FR. Production Android paths match integration 50f7d96c."
+    },
+    "integrated-android-en-US": {
+      "revision": "4cfb175ce292276252cf31d1621427edc2fa4a24",
+      "captureRun": "47493253247",
+      "execution": "Pixel 8 emulator, default-device matrix, offline Seoul fixture, font scale 1.0",
+      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/artifacts/15921613770",
+      "layoutArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/artifacts/15921453485",
+      "receipt": "verified",
+      "fixtureSha256": "af7f847b0504ebcb04ee78c53bea96327ae11cf189b9f53fcc6697ae63bb0b0d"
     }
   },
   "screenshots": [
@@ -89,6 +98,61 @@
       "pixels": [
         945,
         1680
+      ]
+    },
+    {
+      "path": "screenshots/integrated-android-en-US-02-hourly.png",
+      "sha256": "282839cccbf4bd54e1688dbf484c8d8f55531dec4699bc9e4f581a5ceea18dbd",
+      "context": "SC-2 | en-US | Seoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
+      "source": "integrated-android-en-US",
+      "original": "en-US/store-02-hourly.png",
+      "pixels": [
+        1080,
+        1920
+      ]
+    },
+    {
+      "path": "screenshots/integrated-android-en-US-03-daily.png",
+      "sha256": "92d7e8f14963c217b0c997dda9b07093b2dfd995e6afa763efba7d34a7cadaf3",
+      "context": "SC-7 | en-US | Seoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
+      "source": "integrated-android-en-US",
+      "original": "en-US/store-03-daily.png",
+      "pixels": [
+        1080,
+        1920
+      ]
+    },
+    {
+      "path": "screenshots/integrated-android-en-US-04-air.png",
+      "sha256": "9068efcdb3bfc714099436552a3abe0a79779bf8e3a270178161946fff0bfefb",
+      "context": "SC-6 | en-US | Seoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
+      "source": "integrated-android-en-US",
+      "original": "en-US/store-04-air.png",
+      "pixels": [
+        1080,
+        1920
+      ]
+    },
+    {
+      "path": "screenshots/integrated-android-en-US-05-widgets.png",
+      "sha256": "ab7631506ce3c3272b532ae78ac7aef7242de3867c17c9d324eda1996e5ccf71",
+      "context": "SC-8 | en-US | Seoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
+      "source": "integrated-android-en-US",
+      "original": "en-US/store-05-widgets.png",
+      "pixels": [
+        1080,
+        1920
+      ]
+    },
+    {
+      "path": "screenshots/integrated-android-en-US-06-widgets.png",
+      "sha256": "66a5e80db5d72c5194d4fce444425bec0137fed8b833c794031c92540c2b73ce",
+      "context": "SC-8 | en-US | Seoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
+      "source": "integrated-android-en-US",
+      "original": "en-US/store-06-widgets.png",
+      "pixels": [
+        1080,
+        1920
       ]
     }
   ]

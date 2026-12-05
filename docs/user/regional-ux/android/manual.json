@@ -50,6 +50,41 @@
       "screenshot": "screenshots/fr-FR-daily-widget-large.png",
       "caption": "SC-8 | fr-FR | Seoul | Pixel 8 emulator, API 36, 945 x 1680 px, 1.3 font scale.",
       "expected": "Both columns show their full ranges, 2/8° for Aujourd’hui and 4/11° for Demain."
+    },
+    {
+      "title": "Read the hourly forecast (en-US)",
+      "instruction": "Choose Seoul and select the hourly forecast. Expand the chart to see additional details.",
+      "screenshot": "screenshots/integrated-android-en-US-02-hourly.png",
+      "caption": "SC-2 | en-US | Seoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
+      "expected": "The forecast shows three tabs. Air details can be opened from the forecast when available."
+    },
+    {
+      "title": "Read daily temperature ranges (en-US)",
+      "instruction": "Choose Seoul and tap Daily in the forecast tab bar.",
+      "screenshot": "screenshots/integrated-android-en-US-03-daily.png",
+      "caption": "SC-7 | en-US | Seoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
+      "expected": "The chart shows each day's minimum and maximum, with precipitation shown when available."
+    },
+    {
+      "title": "Read air-quality observations (en-US)",
+      "instruction": "From Hourly, tap Air & pollen and open the air-quality details.",
+      "screenshot": "screenshots/integrated-android-en-US-04-air.png",
+      "caption": "SC-6 | en-US | Seoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
+      "expected": "The sheet shows the Seoul station observations and pollutant concentrations."
+    },
+    {
+      "title": "Read the Forecast and Clock widgets (en-US)",
+      "instruction": "On the Home Screen, find the TodayWeather Forecast or Clock widget for your saved city.",
+      "screenshot": "screenshots/integrated-android-en-US-05-widgets.png",
+      "caption": "SC-8 | en-US | Seoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
+      "expected": "Both widgets show Seoul and the fixture temperature 37°F."
+    },
+    {
+      "title": "Check current weather and air quality (en-US)",
+      "instruction": "On the Home Screen, look for the Current Weather and Air widgets.",
+      "screenshot": "screenshots/integrated-android-en-US-06-widgets.png",
+      "caption": "SC-8 | en-US | Seoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
+      "expected": "The fixture shows the current temperature 37°F for Seoul and AQI 50 with pollutant concentrations."
     }
   ]
 }

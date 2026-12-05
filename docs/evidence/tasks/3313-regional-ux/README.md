@@ -1,10 +1,9 @@
 # #3313 regional UX verification
 
 **Status, 2026-12-05:** Work candidate. Initial integration baseline
-`afdc4e251b5ada92e598b81f6cb336781ea1a41f`. Native screenshots below are
-interim and have their own source revisions. Final signoff requires rechecking
-against the integration commit that contains the regional UX and locale
-runtime for all three clients.
+`afdc4e251b5ada92e598b81f6cb336781ea1a41f`. The shared native capture used
+`4cfb175ce292276252cf31d1621427edc2fa4a24`. Earlier scenario and larger-text
+screens retain their original source revisions.
 
 [SC-1 through SC-8](../../../../specs/issue-2613-regional-ux.md#7-user-scenarios-sc-1sc-8) ·
 [Manuals](../../../user/regional-ux/README.md) ·
@@ -144,7 +143,33 @@ runtime for all three clients.
   renders and raw test/Archify output are kept in the task's ignored evidence
   directory. Published manifest hashes correspond to the retained files.
 
-## Final integration check
+## Shared integration capture
+
+The [#3318 shared run](https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247)
+used the clean `integration/2613-localization` commit
+`4cfb175ce292276252cf31d1621427edc2fa4a24` with offline Seoul weather.
+The [Android job](https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/job/145590845893)
+produced six accepted en-US originals. The file and decoded-pixel SHA-256
+hashes matched the exact-SHA native receipt for all six distinct files. The
+Pixel 8 emulator reports Android 16/API 36 x86_64, 1080 × 1920 px, 420 dpi and
+font scale 1.0. Its forecast has three tabs. On the first launcher page,
+Forecast and Clock show Seoul and 37°F. On the second, Current shows 37°F
+and Air shows AQI 50. [Raw PNGs and receipt](https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/artifacts/15921613770) ·
+[Device settings](https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/artifacts/15921453485)
+
+The same Android job reached es-ES at font scale 1.0, then failed to find the
+expected launcher button. It published device settings for es-ES. The
+other five Android locales did not run in that job. Their earlier scenario
+and larger-text captures retain their original sources. The Apple jobs
+are still running.
+
+The Web source and build inputs used for the illustrated guides are
+identical between `7a3062b887d3187930b7b3c1309e3aa3697f7ca7` and the
+shared capture commit. The comparison covered `web/`, `packages/weather-core/`,
+root package manifests, toolchain pins and shared action definitions.
+The existing Web PDF and the dated chart-overlap reproduction are retained.
+
+### Remaining integration checks
 
 Keep the five detailed regional journeys for ko-KR, en-US, ja-JP, fr-FR and
 es-ES. Add de-DE and pt-BR coverage for the same integrated revision. The
@@ -164,12 +189,7 @@ Record line count, available width and overflow at normal and larger type.
 For each retained image record the product revision, source artifact, raw
 locale, resolved region, viewport/type settings, city, fixture state and
 observed result in the manual provenance.
-The Web build and browser checks for the combined candidate are recorded
-below. Compare the Web inputs again if the final integrated revision changes
-them. Rebuild and render each changed PDF. Record the exact head/base and
-verification results for independent PR review. The evidence here is offline
-fixture verification.
-The installed PWA check used local fixtures. Real warning-provider
+The evidence here uses offline fixtures. Real warning-provider
 availability remains unverified.
 
 ### German and Brazilian Portuguese interim checks
