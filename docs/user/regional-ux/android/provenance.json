@@ -1,10 +1,5 @@
 {
   "sources": {
-    "earlier-feature": {
-      "revision": "ee364fd4619e27895762c57601664a3d647098f1",
-      "execution": "GitHub Actions 47411372133 attempt 2, Android Debug with Debug instrumentation, API 36",
-      "productEquivalence": "Not equivalent: Android activity, shell language, regional strings and forecast views differ from f1da91e2c7959d63a98e40aaf59e05552b660cd4. Kept as the earlier build until a f1da91e2c7959d63a98e40aaf59e05552b660cd4 Fold shell-fit original replaces it."
-    },
     "large-text-verification": {
       "revision": "91f9bda0e3c992fe1c18dbb128d9d83011f93ad8",
       "execution": "Focused #3329 native launcher checks, Pixel 8 API 36 Google APIs emulator, 420 dpi, system font scale 1.3, offline Seoul.",
@@ -102,6 +97,16 @@
       "execution": "Pixel 8 API 36 Google APIs emulator, 945 x 1680 px at 420 dpi, font scale 1.0, gestural navigation, app language ko-KR, device region KR, offline Tokyo fixture; RegionalScenarioEvidenceDeviceTest",
       "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47501611063/artifacts/15924269524",
       "productEquivalence": "Android app, core and resource sources match f1da91e2c7959d63a98e40aaf59e05552b660cd4 except widget/WeatherWidgets.kt (#3345). The menu shown here is unchanged at the final integration fd1e43005c00964edb6b8a8feab2ebe2b1e09900."
+    },
+    "release-fold-fd1e4300": {
+      "revision": "fd1e43005c00964edb6b8a8feab2ebe2b1e09900",
+      "captureRun": "47576449634",
+      "attempt": 1,
+      "job": "Device suites (fold-api36), job 145850866574, success",
+      "execution": "Android release verification, Pixel Fold API 36 Google APIs emulator (tw_api36_fold), shell-fit suite in gestural navigation; natural state 841 x 701 dp.",
+      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47576449634/artifacts/15956781866",
+      "artifactId": 15956781866,
+      "note": "Byte-identical to the earlier ee364fd4 original from run 47411372133 attempt 2. The run's overall failure came from the phone-api24 leg timing out while installing the APK, before any test ran."
     }
   },
   "screenshots": [
@@ -144,11 +149,12 @@
       "path": "screenshots/natural-main.png",
       "sha256": "6b0d76e86e7008ee7f2d2d56779a7017b84bf17fd3355763b39a698ba844b3f8",
       "context": "SC-2 and SC-8 | English UI; full locale tag unrecorded | Pixel Fold, no saved place.",
-      "source": "earlier-feature",
+      "source": "release-fold-fd1e4300",
       "pixels": [
         2208,
         1840
-      ]
+      ],
+      "original": "device-suites-fold-api36.tar.gz: device-suites/shell-fit/gestural/shell-fit/natural-main.png"
     },
     {
       "path": "screenshots/ko-KR-forecast-clock-widgets.png",

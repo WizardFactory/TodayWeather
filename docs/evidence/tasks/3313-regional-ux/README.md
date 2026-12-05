@@ -45,10 +45,14 @@ integrated revision.
 Daily Forecast widget's cells are unchanged. Android app screens and the
 `91f9bda0` Daily widget page therefore carry forward. Hourly Forecast
 widget pages wait for launcher originals at `f1da91e2`. The Android
-guide's Pixel Fold page remains an `ee364fd4` original. That revision
+guide's Pixel Fold page was an `ee364fd4` original. That revision
 differs in the activity, shell language, regional strings and forecast
-views that render it, so it shows the earlier build until a
-Fold shell-fit original from the final revision replaces it.
+views that render it. The Fold shell-fit original from
+[release run 47576449634, attempt 1](https://github.com/WizardFactory/TodayWeather/actions/runs/47576449634/artifacts/15956781866)
+at the final revision is byte-identical to it (SHA-256 `6b0d76e8…`),
+so the page now cites the final run. That run's overall failure came
+from the phone API 24 leg timing out while installing the APK, before
+any test ran. The Fold job passed shell-fit and window-fit.
 
 Integration `264023ef1bb54c34f0dc4a4bad1a85d3795c5370` adds #3351, #3352,
 #3354, #3355, #3356 and #3357 to `f1da91e2`. Web product paths are
@@ -73,7 +77,7 @@ comparison, which the Daily Forecast widget page does not show.
 | Guide | Pages equivalent at `fd1e4300` | Pages that show earlier Forecast, Hourly, Air, widget or German tab rendering and wait for the final capture |
 | --- | --- | --- |
 | iOS | 2, 8, 10–16, 18, 21, 22, 31–36, 38, 39 | 1, 3–7, 9, 17, 19, 20, 23–30, 37, 40 |
-| Android | 3, 7 | 1, 2, 5, 6, 8–23; page 4 waits for its Fold original |
+| Android | 3, 7; 4 re-sourced from the final Fold run | 1, 2, 5, 6, 8–23 |
 | Web | All 27 | None |
 
 ### Scenario evidence at integration `60bd266d`
