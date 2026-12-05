@@ -4,11 +4,13 @@ import android.app.LocaleManager
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Rect
 import android.graphics.Typeface
 import android.os.Bundle
 import android.os.LocaleList
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import android.text.TextPaint
 import android.util.TypedValue
 import android.util.SizeF
@@ -100,20 +102,20 @@ class ForecastWidgetFitDeviceTest {
         automation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)
         automation.waitForIdle(500, 5_000)
         val metrics = app.resources.displayMetrics
-        repeat(3) { page ->
-            val labels = launcherNodes().filter { it.isVisibleToUser }
+        val pages = listOf(1, 2, 3, 2, 1)
+        for ((step, page) in pages.withIndex()) {
+            val labels = awaitDailyLabels()
             val city = labels.firstOrNull { it.text?.toString() == "Séoul" }
             val today = labels.firstOrNull { it.text?.toString() == "Aujourd’hui" }
             if (city != null && today != null) {
-                val image = checkNotNull(automation.takeScreenshot())
+                val image = capture("fr-FR-daily-forecast-$scale.png")
                 try {
-                    save(image, "fr-FR-daily-forecast-$scale.png")
                     val card = cardBounds(image, city.bounds)
                     val options = manager.getAppWidgetOptions(id)
                     val minWidth = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
                     val minHeight = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)
                     val sizes = options.getParcelableArrayList(AppWidgetManager.OPTION_APPWIDGET_SIZES, SizeF::class.java)
-                    report("launcher-card", "font=$scale; page=${page + 1}; cardPx=$card; " +
+                    report("launcher-card", "font=$scale; page=$page; cardPx=$card; " +
                         "cardDp=${card.width() / metrics.density}×${card.height() / metrics.density}; " +
                         "optionsMinDp=${minWidth}×$minHeight; optionsSizesDp=$sizes")
                     val dateNodes = listOf(today, labels.single { it.text?.toString() == "Demain" })
@@ -141,17 +143,30 @@ class ForecastWidgetFitDeviceTest {
                 }
                 return
             }
-            if (page < 2) {
-                shell("input swipe ${metrics.widthPixels * 4 / 5} ${metrics.heightPixels / 2} " +
-                    "${metrics.widthPixels / 5} ${metrics.heightPixels / 2} 450")
+            if (step < pages.lastIndex) {
+                val left = metrics.widthPixels / 5
+                val right = metrics.widthPixels * 4 / 5
+                val y = metrics.heightPixels / 2
+                val (from, to) = if (pages[step + 1] > page) right to left else left to right
+                shell("input swipe $from $y $to $y 450")
                 automation.waitForIdle(500, 5_000)
             }
         }
-        checkNotNull(automation.takeScreenshot()).also { image ->
-            save(image, "fr-FR-daily-forecast-$scale-missing.png")
-            image.recycle()
-        }
+        capture("fr-FR-daily-forecast-$scale-missing.png").recycle()
         error("The French daily Forecast widget is missing in the launcher pages.")
+    }
+
+    private fun awaitDailyLabels(): List<AccessibilityNodeInfo> {
+        val deadline = SystemClock.elapsedRealtime() + 6_000
+        do {
+            val visible = launcherNodes().filter { it.isVisibleToUser }
+            if (listOf("Séoul", "Aujourd’hui", "Demain").all { label ->
+                visible.any { it.text?.toString() == label }
+            }) return visible
+            // Pinning and refreshing RemoteViews complete asynchronously on the launcher.
+            SystemClock.sleep(350)
+        } while (SystemClock.elapsedRealtime() < deadline)
+        return emptyList()
     }
 
     /** Measure the connected card-colored region behind the title in the exact captured pixels. */
@@ -196,10 +211,12 @@ class ForecastWidgetFitDeviceTest {
                 }.flatten().toList()
             }
 
-    private fun save(image: Bitmap, name: String) {
-        val (output, input) = automation.executeShellCommandRw("cat > /data/local/tmp/tw-3313-layout/$name")
-        ParcelFileDescriptor.AutoCloseOutputStream(input).use { check(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
-        ParcelFileDescriptor.AutoCloseInputStream(output).use { it.readBytes() }
+    private fun capture(name: String): Bitmap {
+        val path = "/data/local/tmp/tw-3313-layout/$name"
+        shell("screencap -p $path")
+        return ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand("cat $path")).use { stream ->
+            checkNotNull(BitmapFactory.decodeStream(stream)) { "Launcher screenshot is missing or invalid: $name" }
+        }
     }
 
     private fun shell(command: String) {

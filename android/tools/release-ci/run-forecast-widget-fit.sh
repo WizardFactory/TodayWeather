@@ -35,5 +35,11 @@ for scale in 1.0 1.3; do
   bash "$here/run-device-tests.sh" "$out" "ForecastWidgetFitDeviceTest:weather=locale-reopen,ads=off,manual=true,font=$scale" || status=$?
 done
 adb pull "$device_output/." "$out"
+for scale in 1.0 1.3; do
+  if [ ! -s "$out/fr-FR-daily-forecast-$scale.png" ]; then
+    echo "Missing or empty French Forecast launcher PNG for font scale $scale" >&2
+    status=1
+  fi
+done
 find "$out" -maxdepth 1 -name '*.png' -print0 | sort -z | xargs -0 -r sha256sum > "$out/png.sha256"
 exit "$status"
