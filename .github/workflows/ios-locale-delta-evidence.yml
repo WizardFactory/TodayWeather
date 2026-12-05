@@ -1,0 +1,67 @@
+name: iOS locale delta evidence
+run-name: iOS locale delta evidence ${{ github.sha }}
+
+on:
+  # Verification-only evidence for IOS-NUM-01 (#2613 step 2) at the exact pushed head, on an iPad simulator.
+  push:
+    branches: [test/2613-ios-locale-delta-evidence]
+
+permissions:
+  contents: read
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+  INTEGRATION: "f1da91e2c7959d63a98e40aaf59e05552b660cd4"
+  IOS_RUNTIME: com.apple.CoreSimulator.SimRuntime.iOS-26-5
+
+jobs:
+  focused:
+    if: github.repository == 'WizardFactory/TodayWeather'
+    runs-on: macos-26
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Record product source and simulator
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir -p "$RUNNER_TEMP/locale-delta"
+          {
+            echo "Test commit $GITHUB_SHA"
+            echo "Product changes against integration $INTEGRATION:"
+            git diff --stat "$INTEGRATION" HEAD -- ios/TodayWeather ios/WeatherWidget ios/WidgetShared ios/WidgetRefresh ios/Core/Sources ios/Support ios/provenance ios/TodayWeather.xcodeproj client/www/locales client/resources/ios
+            xcodebuild -version
+            xcrun simctl list devicetypes | grep "iPad Pro 13-inch"
+          } | tee "$RUNNER_TEMP/locale-delta/source.txt" >> "$GITHUB_STEP_SUMMARY"
+      - name: From-yesterday difference and German iPad details (app-hosted, iPad Pro 13-inch)
+        working-directory: ios
+        run: |
+          output="$RUNNER_TEMP/locale-delta"
+          type=$(xcrun simctl list devicetypes | sed -n 's/^iPad Pro 13-inch (M5.*(\(com\.apple[^)]*\))$/\1/p' | head -n 1)
+          test -n "$type"
+          device=$(xcrun simctl create tw_2613_locale_delta "$type" "$IOS_RUNTIME")
+          trap 'xcrun simctl shutdown "$device" >/dev/null 2>&1 || true; xcrun simctl delete "$device" >/dev/null 2>&1 || true' EXIT
+          echo "device type $type, simulator $device" | tee -a "$output/source.txt"
+          status=0
+          xcodebuild -project TodayWeather.xcodeproj -scheme TodayWeather -destination "platform=iOS Simulator,id=$device" \
+            -derivedDataPath "$output/DerivedData" -resultBundlePath "$output/locale-delta.xcresult" \
+            CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO \
+            '-only-testing:TodayWeatherTests/HostedShellTests/YesterdayDeltaLocaleTests' \
+            test > "$output/xcodebuild.log" 2>&1 || status=$?
+          tail -n 120 "$output/xcodebuild.log"
+          if [[ -d "$output/locale-delta.xcresult" ]]; then
+            xcrun xcresulttool get test-results tests --path "$output/locale-delta.xcresult" > "$output/test-results.json" || true
+            mkdir -p "$output/attachments"
+            xcrun xcresulttool export attachments --path "$output/locale-delta.xcresult" --output-path "$output/attachments" > "$output/export.log" 2>&1 || true
+          fi
+          rm -rf "$output/DerivedData"
+          exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-locale-delta-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/locale-delta
+          retention-days: 30
