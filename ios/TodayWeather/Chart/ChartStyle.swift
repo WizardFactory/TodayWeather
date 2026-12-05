@@ -120,6 +120,9 @@ enum CssText {
 
     static func width(_ line: CTLine) -> Double { CTLineGetTypographicBounds(line, nil, nil, nil) }
 
+    /// The width of an hour label of the hourly chart (`HourlyChartContent` draws it at `title`).
+    static func hourLabelWidth(_ text: String) -> Double { width(line([(text, title)], color: CssColor(0))) }
+
     /// Ascent and descent of the line box (`line-height: normal`), over the fonts the text uses.
     static func metrics(_ text: String, size: Double) -> (ascent: Double, descent: Double) {
         var ascent = ceil(CTFontGetAscent(font(size)))

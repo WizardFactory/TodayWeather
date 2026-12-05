@@ -25,10 +25,12 @@ public struct ChartTexts: Sendable {
         return localization.timestamp(date, zone: .gmt, style: .shortDate)
     }
 
+    /// A number as the response or `toFixed` wrote it, in the app's number format: the same digits (trailing zeros
+    /// included, as `0.600`), with the locale's separator. Anything but a finite number stays as it is.
     func decimal(_ raw: String) -> String {
         guard let localization, let value = Double(raw), value.isFinite else { return raw }
-        let digits = raw.split(separator: ".", maxSplits: 1).dropFirst().first?.count ?? 0
-        return localization.number(value, maximumFractionDigits: min(8, digits))
+        let digits = min(8, raw.split(separator: ".", maxSplits: 1).dropFirst().first?.count ?? 0)
+        return localization.number(value, minimumFractionDigits: digits, maximumFractionDigits: digits)
     }
 
     public subscript(key: String) -> String { strings[key] ?? key }
@@ -68,12 +70,18 @@ public struct HourlyChart: Sendable {
     /// Builds the chart for a converted place (WeatherConverter: `timeTable`, `timeChart`, `currentWeather`), with the
     /// unit labels of the units settings. Nil when the place has no `timeChart` with a today series (the Cordova
     /// directive throws there and draws nothing).
+    ///
+    /// `hourLabelWidth` measures an hour label as the app draws it; with it, columns too narrow for the widest label
+    /// widen to fit it (``fittedColumnWidth(_:bodyWidth:labels:labelWidth:)``). Nil keeps the Cordova column.
     public static func build(place: JSONObject, metrics: ChartMetrics, texts: ChartTexts, precipUnit: String,
-                             windUnit: String) -> HourlyChart? {
+                             windUnit: String, hourLabelWidth: ((String) -> Double)? = nil) -> HourlyChart? {
         let timeTable = place["timeTable"]?.arrayValue ?? []
         guard let timeChart = place["timeChart"]?.arrayValue, timeChart.count > 1 else { return nil }
         let current = place["currentWeather"]?.objectValue ?? JSONObject()
-        let c = metrics.columnWidth
+        // Angular's `value.time + strHour` drops an undefined operand.
+        let hourLabels = timeTable.map(texts.hour)
+        let c = fittedColumnWidth(metrics.columnWidth, bodyWidth: metrics.bodyWidth, labels: hourLabels,
+                                  labelWidth: hourLabelWidth)
         let width = c * Double(timeTable.count)
         let today = timeChart[1].objectValue ?? JSONObject()
         let dic = Js.number(today["displayItemCount"])
@@ -81,13 +89,35 @@ public struct HourlyChart: Sendable {
             columnWidth: c,
             width: width,
             dayLabels: dayLabels(timeTable, c, texts),
-            // Angular's `value.time + strHour` drops an undefined operand.
-            hourLabels: timeTable.map(texts.hour),
+            hourLabels: hourLabels,
             chart: chart(timeChart, current, metrics, width, metrics.hourlyChartHeight(dic), precipUnit, texts),
             detail: detail(timeChart, metrics, width, metrics.detailChartHeight, windUnit, texts),
             legendToday: texts["LOC_THIS_DAY_TEMP"],
             legendYesterday: texts["LOC_PREVIOUS_DAY_TEMP"],
-            openingOffset: ChartPosition.todayOffset("short", bodyWidth: metrics.bodyWidth, city: place))
+            openingOffset: ChartPosition.todayOffset("short", bodyWidth: metrics.bodyWidth, city: place, columnWidth: c))
+    }
+
+    /// The narrowest gap between neighbouring hour labels, in points (the Web chart's `rem / 4`, dcb757e9a).
+    public static let minimumHourLabelGap = 4.0
+
+    /// IOS-HOURLY-KO-01 (#2613): the locale's hour pattern (CLDR `j`) can be wider than the Cordova column, such as
+    /// `오후 12시` at 17 pt in a 56 pt column. The columns then widen so that each is at least the widest label plus
+    /// ``minimumHourLabelGap``, and the chart scrolls further; text size, pattern and data stay as they are. A column
+    /// that already fits keeps its width.
+    ///
+    /// IOS-HOURLY-KO-03: a widened column is `bodyWidth` (the visible chart) divided by the whole number of such columns
+    /// that fit in it, as the Android chart does (4dbf2d8d), so the opening scroll, a whole number of columns, shows whole
+    /// columns and no label is cut at either edge. Only a body narrower than one such column takes the needed width.
+    /// Unlike Android, a column that fits is not snapped: above 420 pt the Cordova column stays 60 pt and its partial
+    /// trailing column with it, so locales whose labels fit keep the Cordova chart exactly.
+    public static func fittedColumnWidth(_ column: Double, bodyWidth: Double, labels: [String],
+                                         labelWidth: ((String) -> Double)?) -> Double {
+        guard let labelWidth, let widest = labels.map(labelWidth).max(), widest + minimumHourLabelGap > column else {
+            return column
+        }
+        let needed = widest + minimumHourLabelGap
+        let columns = (bodyWidth / needed + 1e-9).rounded(.down)
+        return columns >= 1 ? bodyWidth / columns : needed
     }
 
     /// `isNextDay` and `getDayPosition` (controller.forecastctrl.js), not in the last two columns.

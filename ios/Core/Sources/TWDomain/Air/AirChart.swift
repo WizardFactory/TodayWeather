@@ -40,9 +40,13 @@ public struct AirChart: Sendable, Equatable {
     static let marginBottom = 35.0
     static let marginTop = -5.0
 
-    /// The chart of `series` with the colors of `standard`; `hour` is `LOC_HOUR` (`strHour`).
+    /// The narrowest blank between two axis labels in points, as between the Hourly chart's hour labels.
+    public static let minimumLabelGap = 4.0
+
+    /// The chart of `series` with the colors of `standard`; `hour` is `LOC_HOUR` (`strHour`). With `labelWidth` (the
+    /// drawn width of a 13 pt label), the labels fit the chart: see `fitLabels`.
     public static func build(_ series: AirSeries, standard: AirStandard?, hour: String, width: Double, height: Double = 100,
-                             localization: NativeLocale? = nil) -> AirChart {
+                             localization: NativeLocale? = nil, labelWidth: ((String) -> Double)? = nil) -> AirChart {
         let bottom = height - marginBottom
         let slots = series.data
         if slots.contains(where: { $0 == nil || $0 == .null }) {
@@ -63,7 +67,8 @@ public struct AirChart: Sendable, Equatable {
         var domain: [String] = []
         for d in dates where !domain.contains(where: { JSString.equal($0, d) }) { domain.append(d) }
         let band = D3.band(side, width - side, domain.count)
-        let ticks = domain.enumerated().map { i, date -> Tick in
+        let hours = domain.map { parseInt(substring($0, 11, 13)) }
+        let cordovaTicks = domain.enumerated().map { i, date -> Tick in
             let hourOfDay = parseInt(substring(date, 11, 13))
             let shown = hourOfDay == 0 || (!hourOfDay.isNaN && hourOfDay.truncatingRemainder(dividingBy: 3) == 0)
             let at = localization == nil ? nil : NativeLocale.wallClock(dateTime: date)
@@ -76,6 +81,7 @@ public struct AirChart: Sendable, Equatable {
                         date: hourOfDay == 0 ? displayDay : nil,
                         current: i == 12)
         }
+        let ticks = labelWidth.map { fitLabels(cordovaTicks, hours: hours, width: width, labelWidth: $0) } ?? cordovaTicks
         let bars = slots.enumerated().map { i, slot -> Bar in
             let row = slot?.objectValue
             let v = row?["val"]
@@ -90,6 +96,51 @@ public struct AirChart: Sendable, Equatable {
         }
         return AirChart(width: width, height: height, bottom: bottom, ticks: ticks, domainStart: side, domainEnd: width - side,
                         bars: bars)
+    }
+
+    /// The labels the chart can draw whole and apart (IOS-HOURLY-KO-02): the Cordova chart labels every third hour,
+    /// whatever its width. A label is centered on its tick; one whose extent would leave the chart (`0...width`) is not
+    /// drawn. The rest are kept when every two neighbours are at least `minimumLabelGap` apart; otherwise the step grows
+    /// from 3 to 6 and 12 hours. At each step, every phase is tried (IOS-AIRAXIS-02): the one through midnight first, as
+    /// the Cordova steps run, else the one keeping the most labels; a step is taken only when it keeps at least two
+    /// labels. Where no step does, the first and last labels are drawn if they are apart, else the one label nearest the
+    /// middle (midnight first), so a chart with room for a label always has one. A date sits under its midnight label
+    /// and is drawn only with it, and only when it fits the chart too (IOS-AIRAXIS-01). The ticks themselves stay.
+    static func fitLabels(_ ticks: [Tick], hours: [Double], width: Double, labelWidth: (String) -> Double) -> [Tick] {
+        func inside(_ text: String, _ x: Double) -> Bool {
+            let half = labelWidth(text) / 2
+            return x - half >= 0 && x + half <= width
+        }
+        func apart(_ kept: [Int]) -> Bool {
+            zip(kept, kept.dropFirst()).allSatisfy { a, b in
+                (ticks[b].x - labelWidth(ticks[b].label) / 2) - (ticks[a].x + labelWidth(ticks[a].label) / 2) >= minimumLabelGap
+            }
+        }
+        let candidates = ticks.indices.filter { !ticks[$0].label.isEmpty && inside(ticks[$0].label, ticks[$0].x) }
+        var kept: [Int]?
+        for step in [3.0, 6, 12] where kept == nil {
+            let phases = stride(from: 0.0, to: step, by: 3).map { phase in
+                (phase, candidates.filter { (hours[$0] - phase).truncatingRemainder(dividingBy: step) == 0 })
+            }.filter { $0.1.count >= 2 && apart($0.1) }
+            // The Cordova phase (through midnight) when it works, else the most labels (the earlier phase on a tie).
+            kept = (phases.first { $0.0 == 0 } ?? phases.max { $0.1.count < $1.1.count })?.1
+        }
+        if kept == nil, let first = candidates.first, let last = candidates.last {
+            if first != last && apart([first, last]) {
+                kept = [first, last]
+            } else {
+                let middle = candidates.min { a, b in
+                    (hours[a] == 0 ? 0 : 1, abs(ticks[a].x - width / 2)) < (hours[b] == 0 ? 0 : 1, abs(ticks[b].x - width / 2))
+                }
+                kept = middle.map { [$0] }
+            }
+        }
+        let labeled = Set(kept ?? [])
+        return ticks.enumerated().map { i, tick in
+            let drawn = labeled.contains(i)
+            return Tick(x: tick.x, label: drawn ? tick.label : "",
+                        date: drawn ? tick.date.flatMap { inside($0, tick.x) ? $0 : nil } : nil, current: tick.current)
+        }
     }
 
     /// `d.val` as the arithmetic reads it (the server sends numbers): NaN for undefined, 0 for null.

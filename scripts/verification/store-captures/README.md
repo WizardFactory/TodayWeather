@@ -15,9 +15,12 @@ Install Pillow in the Python environment used to write and validate native
 receipts. Use a fresh ignored result directory, for example
 `reports/verification/2613-store-captures/<candidate-sha>/`. The real tests use
 the existing native flows, the simulator's Home Screen and the AVD launcher. The
-Seoul corpus is an offline weather example with localized comparison and air
-summary text. It represents the time in the recorded response. The app supplies
-its own in-app text and widget layouts.
+Seoul corpus is an offline recording of server1's Korean response. For each
+language the fixture returns what server1 returns: the same catalog key, chosen
+from the recorded grade, in that language (`server-strings.json`, copied from
+`server/locales`). Station, address and KMA/KECO source text stay Korean, as in
+server1. It represents the time in the recorded response. The app supplies its
+own in-app text and widget layouts.
 
 - On macOS with Xcode 26.6 and the iOS 26.5 runtime, use unmodified
   `tw*` template UDIDs for iPhone 17 Pro Max and iPad Pro 13-inch (M5).

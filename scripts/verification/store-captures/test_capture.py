@@ -14,7 +14,7 @@ from unittest.mock import patch
 import zlib
 
 from capture import (LOCALES, SHELL_OBSERVATION, SPRINGBOARD_ADD_LABELS, SYSTEM_OBSERVATION, WIDGET_OBSERVATION,
-                     check_ios_place, dimensions, expected, fixture, ios_locale_preferences, ios_matrix, ios_state, serve,
+                     check_ios_place, dimensions, expected, fixture, fixture_string, ios_locale_preferences, ios_matrix, ios_state, serve,
                      verify_receipt, write_receipt)
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "client/fastlane"))
@@ -265,8 +265,77 @@ class CaptureTest(unittest.TestCase):
         self.assertTrue(all(d["units"]["temperatureUnit"] == "C" for d in metric))
         self.assertTrue(all(d["current"]["yesterday"]["comparisonAvailable"] for d in bodies))
         self.assertEqual(fixture("fr-FR")["current"]["arpltn"]["aqiStr"], "Bonne")
-        self.assertEqual(fixture("fr-FR")["current"]["ultrvStr"], "Modéré")
+        self.assertEqual(fixture("fr-FR")["current"]["ultrvStr"], "Normal")
         self.assertEqual(fixture("ko-KR")["current"]["arpltn"]["aqiStr"], "좋음")
+
+    def test_server_strings_equal_server1_catalogs(self):
+        strings = json.loads((Path(__file__).with_name("server-strings.json")).read_text(encoding="utf-8"))["strings"]
+        locales = Path(__file__).resolve().parents[3] / "server/locales"
+        for language in ("en", "es", "ja", "de", "pt", "fr", "ko"):
+            catalog = json.loads((locales / f"{language}.json").read_text(encoding="utf-8"))
+            for key, values in strings.items():
+                self.assertEqual(values[language], catalog[key], f"{language} {key}")
+
+    def test_fixture_returns_server1_strings_for_each_request_language(self):
+        # Server1's own output for the recorded grades in each catalog language (CAP-FIX-01).
+        cases = {
+            "en-US": ("ENE", "Good", "Moderate", "Normal", "Light wind", "Attention", "Precipitation", "Mostly cloudy",
+                      "No worries about outdoor activities", "-5˚ from yesterday, Mostly cloudy", "Air quality is good"),
+            "es-ES": ("N", "Buena", "Buena", "Normal", "Viento flojo", "Atención", "Precipitación", "Mayormente nublado",
+                      "Puedes hacer actividades al aire libre.", "-2° respecto a ayer, Mayormente nublado",
+                      "Aire de buena calidad"),
+            "ja-JP": ("北", "よい", "よい", "普通", "弱い風", "関心", "降水量", "雲の多い", "屋外活動心配ありません。",
+                      "昨日より -2˚, 雲の多い", "大気の状態が良いです"),
+            "de-DE": ("N", "Gut", "Gut", "Normal", "Wind, leicht", "Interesse", "Niederschlag", "Viel Wolken",
+                      "Keine Sorgen über Outdoor-Aktivitäten.", "-2˚ als gestern, Viel Wolken",
+                      "Die Luftqualität wird als gut bewertet"),
+            "pt-BR": ("N", "Boa", "Boa", "Normal", "Vento fraco", "Atenção", "Precipitação", "Predomínio de nuvens",
+                      "Você pode fazer atividades ao ar livre.", "-2° em relação a ontem, Predomínio de nuvens",
+                      "Qualidade do ar boa"),
+            "fr-FR": ("N", "Bonne", "Bonne", "Normal", "Vent faible", "Attention", "Précipitations", "Très nuageux",
+                      "Vous pouvez pratiquer des activités en plein air.", "-2° par rapport à hier, Très nuageux",
+                      "Bonne qualité de l’air"),
+            "ko-KR": ("북", "좋음", "좋음", "보통", "바람약함", "관심", "강수량", "구름많음", "실외활동 걱정 없어요",
+                      "어제보다 -2˚, 구름많음", "대기상태가 좋아요"),
+        }
+        for locale, (wdd, good, hourly_peak, uv, wind, fsn, pty, weather, guide, summary, air) in cases.items():
+            body = fixture(locale)
+            current, station = body["current"], body["airInfoList"][0]
+            hourly = [item["str"] for item in station["pollutants"]["aqi"]["hourly"] if "grade" in item]
+            peak = max(hourly, key=lambda text: text != good)
+            self.assertEqual((current["wdd"], current["arpltn"]["aqiStr"], peak, current["ultrvStr"], current["wsdStr"]),
+                             (wdd, good, hourly_peak, uv, wind), locale)
+            self.assertEqual({item["str"] for item in station["pollutants"]["pm25"]["daily"] if "str" in item}, {good})
+            self.assertEqual({day["fsnStr"] for day in body["midData"]["dailyData"] if "fsnStr" in day}, {fsn})
+            self.assertEqual({item["ptyStr"] for item in body["short"] if "ptyStr" in item}, {pty})
+            self.assertEqual((current["weather"], station["last"]["aqiActionGuide"]), (weather, guide), locale)
+            self.assertEqual((current["summaryWeather"], current["summary"], current["summaryAir"]),
+                             (summary, summary, air), locale)
+            self.assertEqual({item["dsplsStr"] for item in body["short"]},
+                             {fixture_string("LOC_LOW", locale.split("-")[0])})
+
+    def test_fixture_keeps_only_korean_that_server1_returns_untranslated(self):
+        # Station, address and KMA/KECO source text are Korean in every server1 response.
+        untranslated = {
+            ".airInfoList[].last.mangName", ".airInfoList[].last.stationName", ".cityName", ".current.addr",
+            ".current.arpltn.mangName", ".current.arpltn.stationName", ".current.cityHourAws.stnName",
+            ".current.cityHourAws.weather", ".current.cityMinAws.addr", ".current.cityMinAws.stnName",
+            ".current.nearStnName", ".current.stnName", ".historyStatus.mapping.stationName",
+            ".midData.dailyData[].dustForecast.pm10Str", ".midData.dailyData[].dustForecast.pm25Str",
+            ".midData.dailyData[].dustForecast.sido", ".midData.dailyData[].locationName", ".midData.dailyData[].wfAm",
+            ".midData.dailyData[].wfPm", ".midData.forecast.wfsv", ".regionName", ".townName",
+        }
+
+        def korean(value, path=""):
+            if isinstance(value, dict):
+                return set().union(*(korean(item, f"{path}.{key}") for key, item in value.items()))
+            if isinstance(value, list):
+                return set().union(*(korean(item, path + "[]") for item in value))
+            return {path} if isinstance(value, str) and any("가" <= char <= "힣" for char in value) else set()
+
+        for locale in LOCALES:
+            if locale != "ko-KR":
+                self.assertEqual(korean(fixture(locale)), untranslated, locale)
 
     def test_french_ios_fixture_saves_the_localized_city_before_launch(self):
         state = ios_state("fr-FR")
