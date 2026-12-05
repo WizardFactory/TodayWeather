@@ -142,6 +142,7 @@ struct WatchStoreAndRefreshTests {
         try await Task.sleep(for: .milliseconds(20))
 
         // Switch units to F while metric request is still in flight.
+        store.saveUnits(imperialUnits)
         let fastImperial = try #require(try await coordinator.refresh(
             selection: .currentLocation,
             coordinate: WatchCoordinate(lat: 37.56, long: 126.98),

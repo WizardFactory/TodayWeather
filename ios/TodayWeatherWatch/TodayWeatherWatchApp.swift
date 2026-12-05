@@ -7,9 +7,9 @@ struct TodayWeatherWatchApp: App {
 
     var body: some Scene {
         WindowGroup {
-            TodayWatchView(model: model)
+            TodayWatchView(session: model.session)
                 .onOpenURL { url in
-                    model.handleURL(url)
+                    model.session.handleURL(url)
                 }
         }
     }

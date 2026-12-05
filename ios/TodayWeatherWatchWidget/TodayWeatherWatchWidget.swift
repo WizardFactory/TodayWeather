@@ -29,6 +29,26 @@ struct WatchDepartureEntry: TimelineEntry {
     }
 }
 
+/// Shared per-server coordinator cache so consecutive WidgetKit timeline reloads reuse one actor
+/// rather than allocating an isolated `WatchRefreshCoordinator` on every reload.
+private final class WatchWidgetCoordinatorCache: @unchecked Sendable {
+    static let shared = WatchWidgetCoordinatorCache()
+
+    private let lock = NSLock()
+    private var coordinators: [String: WatchRefreshCoordinator] = [:]
+
+    func coordinator(for baseURL: String, store: WatchSnapshotStore) -> WatchRefreshCoordinator {
+        lock.withLock {
+            if let existing = coordinators[baseURL] {
+                return existing
+            }
+            let created = WatchRefreshCoordinator(client: WatchWeatherClient(baseURL: baseURL), store: store)
+            coordinators[baseURL] = created
+            return created
+        }
+    }
+}
+
 /// WidgetKit AppIntentTimelineProvider for F1 Departure complications.
 /// Reads shared Watch App Group snapshots (`TWWatch`) without any phone-visit gate.
 /// For `.currentLocation`, renders the Watch-local cached snapshot with freshness transitions
@@ -38,6 +58,8 @@ struct WatchDepartureProvider: AppIntentTimelineProvider {
 
     func placeholder(in context: Context) -> WatchDepartureEntry {
         let sampleNow = Date()
+        let kst = TimeZone(identifier: "Asia/Seoul") ?? .gmt
+        let sampleCivilDate = WatchDepartureFormatter.civilDateString(for: sampleNow, timeZone: kst)
         let sampleSnapshot = WatchWeatherSnapshot(
             placeID: WatchPlaceSelection.currentLocationID,
             selection: .currentLocation,
@@ -63,7 +85,7 @@ struct WatchDepartureProvider: AppIntentTimelineProvider {
                     yesterdayDate: "2026-11-07",
                     yesterdayHour: 8
                 ),
-                dailyRange: WatchDailyTemperatureRange(low: 4, high: 12),
+                dailyRange: WatchDailyTemperatureRange(low: 4, high: 12, civilDate: sampleCivilDate),
                 skyIcon: "sun",
                 weatherSummary: "맑음"
             )
@@ -102,7 +124,7 @@ struct WatchDepartureProvider: AppIntentTimelineProvider {
     func timeline(for configuration: WatchDepartureConfiguration, in context: Context) async -> Timeline<WatchDepartureEntry> {
         let baseURL = WatchWeatherClient.serverURL(in: .main)
         let coordinator = baseURL.map { url in
-            WatchRefreshCoordinator(client: WatchWeatherClient(baseURL: url), store: store)
+            WatchWidgetCoordinatorCache.shared.coordinator(for: url, store: store)
         }
         let planned = await WatchTimelinePlanner.buildTimeline(
             store: store,

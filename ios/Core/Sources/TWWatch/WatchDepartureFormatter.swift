@@ -82,8 +82,16 @@ public enum WatchDepartureFormatter {
         let comparisonText = snapshot.departure.yesterdayComparison.map(formatComparison(_:))
         let spokenComparisonText = snapshot.departure.yesterdayComparison.map(formatSpokenComparison(_:))
         let obsTimeText = snapshot.departure.temperatureObservedAt.map { formatObservationTime($0, timeZone: timeZone) } ?? "시각 미상"
-        let rangeText = snapshot.departure.dailyRange.flatMap { formatDailyRange($0, isFahrenheit: isFahrenheit) }
-        let spokenRangeText = snapshot.departure.dailyRange.flatMap { formatSpokenDailyRange($0, isFahrenheit: isFahrenheit) }
+        let nowCivilDate = civilDateString(for: now, timeZone: timeZone)
+        let validDailyRange: WatchDailyTemperatureRange? = if let range = snapshot.departure.dailyRange,
+                                                              let rangeDate = range.civilDate,
+                                                              rangeDate == nowCivilDate {
+            range
+        } else {
+            nil
+        }
+        let rangeText = validDailyRange.flatMap { formatDailyRange($0, isFahrenheit: isFahrenheit) }
+        let spokenRangeText = validDailyRange.flatMap { formatSpokenDailyRange($0, isFahrenheit: isFahrenheit) }
 
         switch freshness {
         case .normal:
@@ -146,13 +154,14 @@ public enum WatchDepartureFormatter {
 
         case .dated:
             guard let tempText, let tempNumberText else {
-                var detailParts = [placeName, "이전 관측", "갱신 필요"]
+                let faceParts = [placeName, "기온 자료 없음", obsTimeText, "이전 관측", "갱신 필요"]
+                var detailParts = faceParts
                 if let spokenRangeText { detailParts.append(spokenRangeText) }
                 return WatchDeparturePresentation(
                     freshness: freshness,
                     placeName: placeName,
                     rectangularPrimary: "갱신 필요",
-                    rectangularSecondary: "\(placeName) · 이전 관측",
+                    rectangularSecondary: "\(placeName) · 이전 관측 · \(obsTimeText)",
                     suppressesLiveValue: true,
                     comparisonDirection: nil,
                     compactCircular: WatchCompactCircularPresentation(
@@ -163,9 +172,9 @@ public enum WatchDepartureFormatter {
                     ),
                     detailTemperatureText: nil,
                     detailComparisonText: nil,
-                    detailObservationTimeText: obsTimeText,
+                    detailObservationTimeText: "\(obsTimeText) (이전 관측)",
                     detailRangeText: rangeText,
-                    voiceOverText: "\(placeName), 이전 관측, 갱신 필요.",
+                    voiceOverText: faceParts.joined(separator: ", ") + ".",
                     detailVoiceOverText: detailParts.joined(separator: ", ") + ".",
                     route: route
                 )
@@ -342,5 +351,12 @@ public enum WatchDepartureFormatter {
             return "\(period) \(hour12)시 관측"
         }
         return "\(period) \(hour12)시 \(minute)분 관측"
+    }
+
+    public static func civilDateString(for date: Date, timeZone: TimeZone) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let comps = calendar.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", comps.year ?? 0, comps.month ?? 0, comps.day ?? 0)
     }
 }

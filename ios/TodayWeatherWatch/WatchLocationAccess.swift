@@ -41,6 +41,11 @@ final class WatchLocationAccess: NSObject, WatchLocationDriver {
         manager.requestLocation()
     }
 
+    var onLateAuthorizationGranted: (@MainActor () -> Void)? {
+        get { session.onLateAuthorizationGranted }
+        set { session.onLateAuthorizationGranted = newValue }
+    }
+
     func requestCurrentCoordinate() async -> Result<WatchCoordinate, WatchLocationError> {
         await session.requestCurrentCoordinate()
     }

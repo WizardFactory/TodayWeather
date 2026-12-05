@@ -133,8 +133,9 @@ public struct WatchWeatherClient: Sendable {
     }
 }
 
-/// Coordinates Watch weather refreshes with in-flight deduplication and generation-based staleness rejection.
-/// Never checks any iPhone visit timestamp or 120-hour gate.
+/// Coordinates Watch weather refreshes with in-flight deduplication, cross-process lease suppression,
+/// and generation-based staleness rejection.
+/// Never checks any phone-visit timestamp or 120-hour gate.
 public actor WatchRefreshCoordinator {
     private let client: WatchWeatherClient
     private let store: WatchSnapshotStore
@@ -142,7 +143,7 @@ public actor WatchRefreshCoordinator {
 
     private struct InFlightRequest {
         let generation: UInt64
-        let task: Task<WatchWeatherSnapshot, Error>
+        let task: Task<WatchWeatherSnapshot?, Error>
     }
 
     private var generations: [String: UInt64] = [:]
@@ -159,34 +160,44 @@ public actor WatchRefreshCoordinator {
     }
 
     /// Refreshes weather for `selection` + `units`.
-    /// Returns `nil` when superseded by a newer refresh for the same `placeID` so stale snapshots are never applied.
+    /// - Returns `nil` when `respectCrossProcessLease` is true and another process already holds an
+    ///   active in-flight lease for the same place + identity.
+    /// - Coalesces concurrent calls ONLY when `inFlight[identity]` belongs to the current latest
+    ///   generation for `placeID` (preventing `A -> B -> A` from joining stale `A1`).
+    /// - Returns `nil` when superseded by a newer generation OR when `store.saveSnapshot` rejects the write.
     public func refresh(
         selection: WatchPlaceSelection,
         coordinate: WatchCoordinate?,
-        units: WatchUnits
+        units: WatchUnits,
+        respectCrossProcessLease: Bool = false
     ) async throws -> WatchWeatherSnapshot? {
         let placeID = selection.id
         let identity = selection.requestIdentity(resolvedFix: coordinate, units: units)
 
-        // Coalesce simultaneous requests for the exact same place + location + units identity.
-        if let existing = inFlight[identity] {
-            let snapshot = try await existing.task.value
-            guard generations[placeID] == existing.generation else { return nil }
-            return snapshot
+        // Coalesce ONLY onto an in-flight request belonging to the current latest generation for `placeID`.
+        if let existing = inFlight[identity], existing.generation == generations[placeID] {
+            return try await existing.task.value
+        }
+
+        if respectCrossProcessLease,
+           store.hasActiveInFlightLease(for: placeID, identity: identity, now: now()) {
+            return nil
         }
 
         let nextGeneration = (generations[placeID] ?? 0) &+ 1
         generations[placeID] = nextGeneration
 
+        let leaseToken = store.beginInFlightLease(for: placeID, identity: identity, now: now())
         let client = self.client
         let nowProvider = self.now
-        let task = Task<WatchWeatherSnapshot, Error> {
-            try await client.fetch(
+        let task = Task<WatchWeatherSnapshot?, Error> {
+            let fetched = try await client.fetch(
                 selection: selection,
                 coordinate: coordinate,
                 units: units,
                 now: nowProvider()
             )
+            return self.commitFetchedSnapshot(fetched, placeID: placeID, generation: nextGeneration)
         }
         inFlight[identity] = InFlightRequest(generation: nextGeneration, task: task)
 
@@ -194,15 +205,23 @@ public actor WatchRefreshCoordinator {
             if inFlight[identity]?.generation == nextGeneration {
                 inFlight[identity] = nil
             }
+            store.endInFlightLease(for: placeID, token: leaseToken)
         }
 
-        let snapshot = try await task.value
+        return try await task.value
+    }
 
-        // Only persist and return if no newer selection/units refresh superseded this generation.
-        guard generations[placeID] == nextGeneration else {
+    private func commitFetchedSnapshot(
+        _ snapshot: WatchWeatherSnapshot,
+        placeID: String,
+        generation: UInt64
+    ) -> WatchWeatherSnapshot? {
+        guard generations[placeID] == generation else {
             return nil
         }
-        store.saveSnapshot(snapshot)
+        guard store.saveSnapshot(snapshot) else {
+            return nil
+        }
         return snapshot
     }
 }

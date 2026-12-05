@@ -29,7 +29,7 @@ struct WatchSnapshotProjectorTests {
         #expect(snapshot.departure.temperatureObservedAt == WatchTestCorpus.kstDate(year: 2026, month: 11, day: 8, hour: 0, minute: 39))
         #expect(snapshot.departure.observationSource == "KMA_STATION_LIVE")
         #expect(snapshot.departure.observationStationID == "108")
-        #expect(snapshot.departure.dailyRange == WatchDailyTemperatureRange(low: 2, high: 8))
+        #expect(snapshot.departure.dailyRange == WatchDailyTemperatureRange(low: 2, high: 8, civilDate: "2026-11-08"))
 
         let comparison = try #require(snapshot.departure.yesterdayComparison)
         #expect(comparison.delta == -2.3)
@@ -260,7 +260,7 @@ struct WatchSnapshotProjectorTests {
         #expect(snapshot.departure.temperatureUnit == "F")
         #expect(snapshot.departure.yesterdayComparison?.delta == -5)
         #expect(snapshot.departure.yesterdayComparison?.direction == .colder)
-        #expect(snapshot.departure.dailyRange == WatchDailyTemperatureRange(low: 35, high: 46))
+        #expect(snapshot.departure.dailyRange == WatchDailyTemperatureRange(low: 35, high: 46, civilDate: "2026-11-08"))
 
         #expect(throws: WatchProjectionError.unitMismatch(expected: .mobileDefault, actual: imperialUnits)) {
             _ = try WatchSnapshotProjector.project(
@@ -293,7 +293,7 @@ struct WatchSnapshotProjectorTests {
         #expect(snapshot.departure.currentTemperature == 9.7)
         #expect(snapshot.departure.yesterdayComparison?.delta == -1.2)
         #expect(snapshot.departure.yesterdayComparison?.direction == .colder)
-        #expect(snapshot.departure.dailyRange == WatchDailyTemperatureRange(low: 4.7, high: 10.3))
+        #expect(snapshot.departure.dailyRange == WatchDailyTemperatureRange(low: 4.7, high: 10.3, civilDate: "2026-11-07"))
     }
 
     @Test func kmaMissingFieldObservationsKeepsObservationTimeUnknown() throws {
@@ -368,7 +368,7 @@ struct WatchSnapshotProjectorTests {
             requestIdentity: "id-daily-sentinel",
             fetchedAt: fetchedAt
         )
-        #expect(rangeSnapshot.departure.dailyRange == WatchDailyTemperatureRange(low: nil, high: 8))
+        #expect(rangeSnapshot.departure.dailyRange == WatchDailyTemperatureRange(low: nil, high: 8, civilDate: "2026-11-08"))
     }
 
     private func mutateKmaCurrent(_ raw: JSONValue, _ mutate: (inout JSONObject) -> Void) -> JSONValue {

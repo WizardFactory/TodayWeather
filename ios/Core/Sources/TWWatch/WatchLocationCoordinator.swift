@@ -64,6 +64,8 @@ public final class WatchLocationSession {
     private var fixToken: UUID?
     private var fixTimeoutTask: Task<Void, Never>?
 
+    public var onLateAuthorizationGranted: (@MainActor () -> Void)?
+
     public init(
         driver: any WatchLocationDriver,
         now: @escaping @Sendable () -> Date = { Date() },
@@ -155,8 +157,12 @@ public final class WatchLocationSession {
     }
 
     public func handleAuthorizationChange(_ status: WatchLocationAuthorization) {
-        guard status != .notDetermined, let token = authToken else { return }
-        finishAuthorization(status, expectedToken: token)
+        guard status != .notDetermined else { return }
+        if let token = authToken {
+            finishAuthorization(status, expectedToken: token)
+        } else if status == .authorized {
+            onLateAuthorizationGranted?()
+        }
     }
 
     public func handleLocations(_ samples: [WatchLocationFixSample]) {

@@ -307,6 +307,7 @@ struct WatchReviewRegressionTests {
         }
         try await Task.sleep(for: .milliseconds(20))
 
+        store.saveUnits(imperialUnits)
         let newer = try await coordinator.refresh(
             selection: .currentLocation,
             coordinate: WatchCoordinate(lat: 37.56, long: 126.98),
@@ -319,6 +320,7 @@ struct WatchReviewRegressionTests {
         #expect(staleResult == nil)
 
         // Cross-process store monotonicity: refuse to overwrite same place+units with older fetchedAt.
+        store.saveUnits(.mobileDefault)
         let raw = try WatchTestCorpus.read("inputs/kma-seoul.json")
         let newerSnap = try WatchSnapshotProjector.project(
             raw: raw,
@@ -448,6 +450,7 @@ struct WatchReviewRegressionTests {
         #expect(kmaPres.detailVoiceOverText.contains("최고 8도"))
 
         // Overseas VC unknownTime: F1 voiceOver suppresses temp, while W1 detailVoiceOverText speaks visible temp, comparison, 관측 시각 미상, and daily range.
+        // Note: London 2026-11-07 15:39 GMT == 2026-11-08 00:39 KST (matching vc-london today civilDate 2026-11-07).
         let vcRaw = try WatchTestCorpus.read("inputs/vc-london.json")
         let vcSnap = try WatchSnapshotProjector.project(
             raw: vcRaw,

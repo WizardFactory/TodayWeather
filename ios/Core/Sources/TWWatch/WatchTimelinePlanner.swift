@@ -79,9 +79,12 @@ public enum WatchTimelinePlanner {
             if let refreshed = try? await coordinator.refresh(
                 selection: selection,
                 coordinate: selection.savedCoordinate,
-                units: units
+                units: units,
+                respectCrossProcessLease: true
             ) {
                 snapshot = refreshed
+            } else {
+                snapshot = store.snapshot(for: selection.id)
             }
         }
 

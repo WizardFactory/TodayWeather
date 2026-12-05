@@ -145,7 +145,7 @@ struct WatchFreshnessAndFormattingTests {
                 observationSource: observedAt == nil ? nil : "KMA_STATION_LIVE",
                 observationStationID: observedAt == nil ? nil : "108",
                 yesterdayComparison: comparison,
-                dailyRange: WatchDailyTemperatureRange(low: 4, high: 12),
+                dailyRange: WatchDailyTemperatureRange(low: 4, high: 12, civilDate: "2026-11-08"),
                 skyIcon: "sun",
                 weatherSummary: "맑음"
             )

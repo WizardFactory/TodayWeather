@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 
 public enum WatchAppDestination: Hashable, Sendable {
     case rain
@@ -56,9 +57,15 @@ public enum WatchAppFailureState: Equatable, Sendable {
     }
 }
 
-/// Pure MainActor session state for W1/W4/W5 navigation, route handling, freshness re-evaluation,
-/// and overlapping refresh token safety.
+/// Single source of truth for Watch W1/W4/W5 state, navigation, refresh orchestration,
+/// freshness & local-midnight boundary scheduling, and late-authorization recovery.
+///
+/// Navigation invariant: ONLY explicit route handling (`handleRoute(_:)`) and explicit
+/// place selection (`selectPlace(_:)`) may mutate `navigationPath` or `showPlaces`.
+/// Background/foreground refreshes, `sceneDidBecomeActive()`, and boundary timers never
+/// dismiss user navigation.
 @MainActor
+@Observable
 public final class WatchAppSession {
     public var selection: WatchPlaceSelection
     public var savedPlaces: [WatchSavedPlace]
@@ -68,38 +75,87 @@ public final class WatchAppSession {
     public var failure: WatchAppFailureState?
     public var activeRoute: WatchRoute?
     public var navigationPath: [WatchAppDestination] = []
-    public var showPlaces = false
+    public var showPlaces = false {
+        didSet {
+            if !showPlaces {
+                unknownPlaceNotice = nil
+            }
+        }
+    }
     public var unknownPlaceNotice: String?
     public var now: Date
 
-    private let store: WatchSnapshotStore
-    private let nowProvider: @Sendable () -> Date
-    private var activeRefreshID: UUID?
-    private var hasInitiatedStartupRefresh = false
+    @ObservationIgnored private let store: WatchSnapshotStore
+    @ObservationIgnored private let nowProvider: @Sendable () -> Date
+    @ObservationIgnored private let sleep: @Sendable (Duration) async throws -> Void
+    @ObservationIgnored private let locationProvider: (@MainActor () async -> Result<WatchCoordinate, WatchLocationError>)?
+    @ObservationIgnored private let coordinator: WatchRefreshCoordinator?
+    @ObservationIgnored private let serverConfigured: Bool
+    @ObservationIgnored private let onReloadWidgets: (@MainActor () -> Void)?
+    @ObservationIgnored private var activeRefreshID: UUID?
+    @ObservationIgnored private var hasInitiatedStartupRefresh = false
+    @ObservationIgnored private var displayBoundaryTask: Task<Void, Never>?
+    @ObservationIgnored public private(set) var lastScheduledBoundaryDate: Date?
+    @ObservationIgnored public private(set) var lastScheduledBoundaryDelay: TimeInterval?
 
     public init(
         store: WatchSnapshotStore,
-        now: @escaping @Sendable () -> Date = { Date() }
+        now: @escaping @Sendable () -> Date = { Date() },
+        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+        locationProvider: (@MainActor () async -> Result<WatchCoordinate, WatchLocationError>)? = nil,
+        coordinator: WatchRefreshCoordinator? = nil,
+        serverConfigured: Bool = false,
+        onReloadWidgets: (@MainActor () -> Void)? = nil
     ) {
         self.store = store
         self.nowProvider = now
+        self.sleep = sleep
+        self.locationProvider = locationProvider
+        self.coordinator = coordinator
+        self.serverConfigured = serverConfigured
+        self.onReloadWidgets = onReloadWidgets
+
         let initial = store.selectedPlace()
         self.selection = initial
         self.savedPlaces = store.savedPlaces()
         self.units = store.units()
         self.snapshot = store.snapshot(for: initial.id)
         self.now = now()
+        scheduleDisplayBoundaryCheck()
     }
 
     public var presentation: WatchDeparturePresentation? {
         snapshot.map { WatchDepartureFormatter.format(snapshot: $0, now: now) }
     }
 
-    public var nextFreshnessTransition: Date? {
-        WatchFreshness.nextTransition(
+    public var isInitialLoading: Bool {
+        isRefreshing && snapshot == nil && failure == nil
+    }
+
+    /// True when the active selection is `.currentLocation` and refresh failed,
+    /// so any displayed cached snapshot explicitly labels the last resolved area as a previous location.
+    public var showsPreviousLocationLabel: Bool {
+        selection.isCurrentLocation && failure != nil && snapshot != nil
+    }
+
+    /// Earliest upcoming display boundary between freshness degradation and next local midnight
+    /// (when today's daily range is currently displayed).
+    public var nextDisplayTransition: Date? {
+        let freshnessTransition = WatchFreshness.nextTransition(
             observedAt: snapshot?.departure.temperatureObservedAt,
             now: now
         )
+        let midnightTransition = nextLocalMidnightTransition()
+        switch (freshnessTransition, midnightTransition) {
+        case (let a?, let b?): return min(a, b)
+        case (let a?, nil): return a
+        case (nil, let b?): return b
+        case (nil, nil): return nil
+        }
+    }
+
+    public var nextFreshnessTransition: Date? {
+        nextDisplayTransition
     }
 
     /// True if startup `.task` should kick off an initial refresh (returns false if `.onOpenURL` already started one).
@@ -107,6 +163,11 @@ public final class WatchAppSession {
         guard !hasInitiatedStartupRefresh else { return false }
         hasInitiatedStartupRefresh = true
         return true
+    }
+
+    public func startIfNeeded() async {
+        guard consumeStartupRefreshEligibility() else { return }
+        await refresh()
     }
 
     /// Handles an incoming `WatchRoute` (e.g., tapping F1 complication).
@@ -143,6 +204,16 @@ public final class WatchAppSession {
         }
     }
 
+    public func handleURL(_ url: URL) {
+        guard let route = WatchRoute(url: url) else { return }
+        let shouldRefresh = handleRoute(route)
+        scheduleDisplayBoundaryCheck()
+        if shouldRefresh {
+            onReloadWidgets?()
+            Task { await refresh() }
+        }
+    }
+
     public func selectPlace(_ newSelection: WatchPlaceSelection) {
         selection = newSelection
         store.saveSelectedPlace(newSelection)
@@ -152,21 +223,149 @@ public final class WatchAppSession {
         showPlaces = false
         navigationPath = []
         now = nowProvider()
+        scheduleDisplayBoundaryCheck()
     }
 
-    /// Re-evaluates freshness on boundary crossing while W1 remains visible.
+    public func selectPlaceAndRefresh(_ newSelection: WatchPlaceSelection) {
+        selectPlace(newSelection)
+        onReloadWidgets?()
+        Task { await refresh() }
+    }
+
+    /// Re-evaluates freshness and daily-range date on boundary crossing without touching user navigation.
     public func recheckFreshness() {
         now = nowProvider()
     }
 
     /// Called when the Watch app returns to `.active` scene phase.
-    /// Advances the clock and returns `true` to trigger a foreground refresh.
+    /// Advances the clock and reloads catalog/units without touching user navigation.
     @discardableResult
     public func sceneDidBecomeActive() -> Bool {
         now = nowProvider()
         savedPlaces = store.savedPlaces()
         units = store.units()
+        scheduleDisplayBoundaryCheck()
         return true
+    }
+
+    public func handleScenePhaseActive() {
+        let shouldRefresh = sceneDidBecomeActive()
+        if shouldRefresh && !isRefreshing {
+            Task { await refresh() }
+        }
+    }
+
+    /// Triggered when Watch location authorization transitions to `.authorized` outside an active prompt
+    /// (for example after the 30s authorization timeout or returning from Watch Settings).
+    @discardableResult
+    public func handleLateLocationAuthorizationGranted() -> Bool {
+        guard selection.isCurrentLocation,
+              !isRefreshing,
+              failure == .locationAuthorizationTimedOut || failure == .locationDenied else {
+            return false
+        }
+        Task { @MainActor [weak self] in
+            await self?.refresh()
+        }
+        return true
+    }
+
+    /// Refreshes the currently selected place without modifying user navigation state.
+    /// Advances `now` at both start and completion (success or failure) before rescheduling display boundaries.
+    public func refresh() async {
+        let token = beginRefreshToken()
+        now = nowProvider()
+        savedPlaces = store.savedPlaces()
+        units = store.units()
+        failure = nil
+
+        defer {
+            now = nowProvider()
+            finishRefreshToken(token)
+            scheduleDisplayBoundaryCheck()
+        }
+
+        let targetSelection = selection
+        let targetUnits = units
+
+        var resolvedCoordinate: WatchCoordinate? = targetSelection.savedCoordinate
+        if targetSelection.isCurrentLocation {
+            guard let locationProvider else {
+                guard isCurrentRefreshToken(token), selection == targetSelection else { return }
+                failure = .locationNoFix
+                return
+            }
+            let fixResult = await locationProvider()
+            switch fixResult {
+            case .success(let coordinate):
+                resolvedCoordinate = coordinate
+            case .failure(let error):
+                guard isCurrentRefreshToken(token), selection == targetSelection else { return }
+                failure = WatchAppFailureState.from(error)
+                return
+            }
+        }
+
+        guard serverConfigured, let coordinator else {
+            guard isCurrentRefreshToken(token), selection == targetSelection else { return }
+            failure = .unconfiguredServer
+            return
+        }
+
+        let expectedIdentity = targetSelection.requestIdentity(resolvedFix: resolvedCoordinate, units: targetUnits)
+        do {
+            let result = try await coordinator.refresh(
+                selection: targetSelection,
+                coordinate: resolvedCoordinate,
+                units: targetUnits,
+                respectCrossProcessLease: false
+            )
+            guard let fresh = result,
+                  shouldApplySnapshot(
+                    fresh,
+                    expectedSelection: targetSelection,
+                    expectedUnits: targetUnits,
+                    expectedIdentity: expectedIdentity,
+                    token: token
+                  ) else {
+                return
+            }
+            snapshot = fresh
+            now = nowProvider()
+            failure = nil
+            onReloadWidgets?()
+        } catch let error as WatchWeatherClientError {
+            guard isCurrentRefreshToken(token), selection == targetSelection else { return }
+            switch error {
+            case .missingServerURL:
+                failure = .unconfiguredServer
+            default:
+                failure = .networkUnavailable
+            }
+        } catch {
+            guard isCurrentRefreshToken(token), selection == targetSelection else { return }
+            failure = .networkUnavailable
+        }
+    }
+
+    public func scheduleDisplayBoundaryCheck() {
+        displayBoundaryTask?.cancel()
+        displayBoundaryTask = nil
+        lastScheduledBoundaryDate = nil
+        lastScheduledBoundaryDelay = nil
+
+        guard let nextTransition = nextDisplayTransition else { return }
+        let delay = max(0.05, nextTransition.timeIntervalSince(now))
+        lastScheduledBoundaryDate = nextTransition
+        lastScheduledBoundaryDelay = delay
+
+        let sleepFn = sleep
+        displayBoundaryTask = Task { @MainActor [weak self] in
+            guard (try? await sleepFn(.seconds(delay))) != nil, !Task.isCancelled else { return }
+            guard let self else { return }
+            self.recheckFreshness()
+            self.scheduleDisplayBoundaryCheck()
+        }
     }
 
     public func beginRefreshToken() -> UUID {
@@ -197,5 +396,25 @@ public final class WatchAppSession {
             && selection == expectedSelection
             && units == expectedUnits
             && candidate.requestIdentity == expectedIdentity
+    }
+
+    private func nextLocalMidnightTransition() -> Date? {
+        guard let snapshot,
+              let range = snapshot.departure.dailyRange,
+              let rangeDate = range.civilDate else {
+            return nil
+        }
+        let timeZone = TimeZone(identifier: snapshot.timeZoneID) ?? TimeZone(identifier: "Asia/Seoul") ?? .gmt
+        let nowCivilDate = WatchDepartureFormatter.civilDateString(for: now, timeZone: timeZone)
+        guard rangeDate == nowCivilDate else { return nil }
+
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let startOfToday = calendar.startOfDay(for: now)
+        guard let nextMidnight = calendar.date(byAdding: .day, value: 1, to: startOfToday),
+              nextMidnight > now else {
+            return nil
+        }
+        return nextMidnight
     }
 }

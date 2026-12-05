@@ -37,10 +37,12 @@ public struct WatchYesterdayComparison: Codable, Hashable, Sendable {
 public struct WatchDailyTemperatureRange: Codable, Hashable, Sendable {
     public let low: Double?
     public let high: Double?
+    public let civilDate: String?
 
-    public init(low: Double?, high: Double?) {
+    public init(low: Double?, high: Double?, civilDate: String? = nil) {
         self.low = low
         self.high = high
+        self.civilDate = civilDate
     }
 }
 
