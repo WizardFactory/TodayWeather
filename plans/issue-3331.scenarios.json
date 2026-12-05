@@ -1,0 +1,55 @@
+{
+  "scenarios": [
+    {
+      "id": "S1",
+      "user": "Korean mobile commuter arriving from the December glove ad",
+      "goal": "Understand the glove decision at a glance and open TodayWeather or the store",
+      "prerequisites": "Mobile viewport (360x800 and 390x844, light and dark mode) opening landing/ko/index.html",
+      "steps": [
+        "Load landing/ko/index.html with winter UTM query (?utm_source=google&utm_medium=cpc&utm_campaign=winter_2026_12&utm_content=gloves)",
+        "Inspect hero headline, supporting copy, and winter-hourly.webp chart",
+        "Inspect primary CTA (https://link.todayweather.ai/open), chart link, and App Store / Google Play links"
+      ],
+      "expected": "Hero displays '어제도 손이 시렸는데, 오늘은 장갑 챙길까?' and supporting line; both series (당일/전일), hour labels, and legend are clear; zero horizontal overflow; all CTAs resolve cleanly.",
+      "failure": "Text wraps off-screen, missing glyph falls back visibly, chart series/labels unreadable, or CTA broken/clipped.",
+      "criteria": [
+        "AC1",
+        "AC3"
+      ]
+    },
+    {
+      "id": "S2",
+      "user": "Consented visitor arriving from any of the three winter ads",
+      "goal": "Measure winter campaign UTM parameters without leaking unrelated query parameters",
+      "prerequisites": "Packaged preview rendered via landing/src/analytics/render.mjs with LANDING_GA_ID set",
+      "steps": [
+        "Visit preview with ?utm_source=google&utm_medium=cpc&utm_campaign=winter_2026_12&utm_content=gloves&gclid=test123",
+        "Verify no Google tag loads before consent",
+        "Grant consent via #analytics-grant, inspect cleaned URL/page_location and cta_click events, then withdraw via #analytics-deny"
+      ],
+      "expected": "No gtag request before grant; after grant, page_location keeps utm_source, utm_medium, utm_campaign=winter_2026_12, utm_content=gloves and drops gclid; withdrawal stops measurement and clears _ga cookies.",
+      "failure": "Google tag fires before consent, winter utm_campaign/utm_content is stripped, or gclid/private param leaks.",
+      "criteria": [
+        "AC2",
+        "AC4"
+      ]
+    },
+    {
+      "id": "S3",
+      "user": "Low-vision / desktop user at 200% zoom and operator checking reversion",
+      "goal": "Read page at 200% zoom and confirm evergreen reversion assets remain intact",
+      "prerequisites": "Desktop (1280x800) and mobile (390x844) at 200% browser zoom; clean repository checkout",
+      "steps": [
+        "Render page at 200% zoom in light and dark modes",
+        "Run npm run test:landing, vitest link-preview test, and python3 scripts/check-artifact-policy.py --staged"
+      ],
+      "expected": "Zero horizontal overflow or overlapping controls at 200% zoom; landing-page, link-preview, and artifact-policy checks pass; ios-hourly.webp and og:image remain unchanged.",
+      "failure": "Overflow or clipped CTA at 200% zoom, broken font subset, link-preview mismatch, or missing evergreen asset.",
+      "criteria": [
+        "AC1",
+        "AC3",
+        "AC4"
+      ]
+    }
+  ]
+}

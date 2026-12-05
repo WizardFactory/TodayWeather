@@ -253,3 +253,12 @@ test('each landing platform action has a stable analytics target and placement',
     ['app_store', 'platforms'], ['google_play', 'platforms'], ['open', 'closing'],
   ]);
 });
+
+test('the Korean landing hero shows the December winter glove campaign while retaining evergreen assets', () => {
+  const html = readFileSync(join(landing, 'ko/index.html'), 'utf8');
+  assert.match(html, /<h1[^>]*>어제도 손이 시렸는데,\s*<br>\s*오늘은 장갑 챙길까\?<\/h1>/);
+  assert.match(html, /어제 같은 시각과 오늘 아침 기온을 나란히 보세요\./);
+  assert.match(html, /src="\.\.\/assets\/winter-hourly\.webp"/);
+  assert.ok(existsSync(join(landing, 'assets/winter-hourly.webp')), 'winter-hourly.webp exists');
+  assert.ok(existsSync(join(landing, 'assets/ios-hourly.webp')), 'evergreen ios-hourly.webp retained for seasonal reversion');
+});

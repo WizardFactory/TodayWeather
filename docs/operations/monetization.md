@@ -286,8 +286,8 @@ received after it counts as after the release.
 | Platform | Version | Production release (KST) | Source |
 | --- | --- | --- | --- |
 | Android | 2.0.0 | 2026-11-20 17:00 | Play Console production release history (read 2026-11-24) |
-| Android | 2.0.1 | 2026-11-24 13:39 | Play Console publishing overview ([GTM log](../../gtm/log.md)) |
-| iOS | 2.0.1 | 2026-11-21 (day only, from 00:00) | Apple lookup API release date ([GTM log](../../gtm/log.md)) |
+| Android | 2.0.1 | 2026-11-24 13:39 | Play Console publishing overview ([dated release record](https://github.com/WizardFactory/TodayWeather/blob/7afcd55cea873b97650c2ee861ef2cf23a48d95d/gtm/log.md)) |
+| iOS | 2.0.1 | 2026-11-21 (day only, from 00:00) | Apple lookup API release date ([dated release record](https://github.com/WizardFactory/TodayWeather/blob/7afcd55cea873b97650c2ee861ef2cf23a48d95d/gtm/log.md)) |
 | iOS | 2.0.2 | 2026-11-24 (day only, from 00:00) | App Store install of 2.0.2 in the GA4 export at 00:08 KST on 2026-11-24, the version's first day there; the GTM log's 10:48 KST is the phased-release start, not availability |
 | iOS | 2.0.3 | 2026-11-25 00:05:47 | Apple lookup API `currentVersionReleaseDate` 2026-11-24T15:05:47Z (read 2026-11-27) |
 | iOS | 2.0.4 | not released | TestFlight builds only; builds (2) and later hold unmerged #3228 code and must not ship |
