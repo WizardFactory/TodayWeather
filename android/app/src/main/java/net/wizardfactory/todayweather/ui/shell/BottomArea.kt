@@ -4,8 +4,8 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.isImeVisible
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
+import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -76,6 +76,33 @@ internal class StripReservation(private val scope: CoroutineScope, initial: Stri
         reserved = machine.target(strip)
     }
 
+    /** The window and the strip pinned for App Open's hold; null: no hold. */
+    private var pin: Pair<Any, Strip?>? = null
+
+    /**
+     * App Open's hold (PR-4, #3297): its first call pins the reserved strip, empty, and cancels a change queued before it
+     * (CODEX-3348-4). The strip stays while [window] (the real window: its size, insets and menu) stays; a new window
+     * reserves at once what it can host, [slot] (BA-7: null, omitted), if a strip was pinned (CODEX-3348-3).
+     */
+    fun hold(window: Any, slot: Strip?) {
+        val current = pin
+        if (current == null) {
+            pin = window to reserved
+            reserved = machine.force(reserved)
+        } else if (current.first != window) {
+            val strip = if (current.second != null) slot else null
+            pin = window to strip
+            reserved = machine.force(strip)
+        }
+    }
+
+    /** The hold ended, at an interaction: the layout's plan applies at the next stable transition, as after a scroll. */
+    fun endHold() {
+        if (pin == null) return
+        pin = null
+        scrolled()
+    }
+
     fun touchDown() {
         quietJob?.cancel()
         machine.touchDown()
@@ -141,39 +168,32 @@ internal fun rememberStripReservation(): StripReservation {
 internal data class ShellBars(val top: Int, val bottom: Int, val left: Int, val right: Int)
 
 /**
- * The [ShellBars] (#3297): the window's insets now, except where they would change a page's viewport for nothing the page
- * shows, and so clamp its scroll offset.
- * - Compose reports a new activity's insets only after its first composition. After a recreation that composition takes
- *   the bars saved before it, as the menu's height and the reserved strip are: the restored page ends where it ended, and
- *   its reading position at the end is not cut short. The next composition has the window's own.
- * - While a full-screen ad holds the banner ([held], PR-4) it hides the system bars and their insets drop to 0: the bars
- *   from before the hold stay until it ends at the next interaction, when the window has them again.
+ * The [ShellBars] (#3297): the system bars' insets ignoring their visibility, so a window whose bars are hidden (a
+ * full-screen ad over the app hides them) lays out as with them shown, while a real change (rotation, navigation mode,
+ * a resize) applies at once. Compose reports a new activity's insets only after its first composition: after a
+ * recreation that one composition takes the bars saved before it, as the menu's height and the reserved strip are, so the
+ * restored page ends where it ended and its reading position at the end is not cut short.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun rememberShellBars(held: Boolean): ShellBars {
+internal fun rememberShellBars(): ShellBars {
     val density = LocalDensity.current
     val direction = LocalLayoutDirection.current
     val sides = WindowInsets.sides
-    val now = ShellBars(WindowInsets.statusBars.getTop(density), WindowInsets.navigationBars.getBottom(density),
+    val now = ShellBars(WindowInsets.statusBarsIgnoringVisibility.getTop(density), WindowInsets.navigationBarsIgnoringVisibility.getBottom(density),
         sides.getLeft(density, direction), sides.getRight(density, direction))
     val kept = rememberSaveable(saver = KeptBars.Saver) { KeptBars(restored = null) }
-    val bars = kept.bars(now, held)
-    SideEffect { kept.composed(bars, now, held) }
+    val bars = kept.restored ?: now
+    SideEffect {
+        kept.restored = null
+        kept.used = bars
+    }
     return bars
 }
 
-/** What [rememberShellBars] keeps: the bars saved before a recreation, those of the last composition without a hold and the last used. */
-private class KeptBars(private var restored: ShellBars?) {
-    private var beforeHold: ShellBars? = null
-    private var used: ShellBars? = null
-
-    fun bars(now: ShellBars, held: Boolean): ShellBars = restored ?: if (held) beforeHold ?: now else now
-
-    fun composed(bars: ShellBars, now: ShellBars, held: Boolean) {
-        if (restored == null && !held) beforeHold = now
-        restored = null
-        used = bars
-    }
+/** What [rememberShellBars] keeps: the bars saved before a recreation, for its first composition, and the last used. */
+private class KeptBars(var restored: ShellBars?) {
+    var used: ShellBars? = null
 
     companion object {
         val Saver: Saver<KeptBars, IntArray> = Saver(

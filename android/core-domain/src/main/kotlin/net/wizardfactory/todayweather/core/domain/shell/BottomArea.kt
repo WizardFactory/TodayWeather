@@ -187,6 +187,16 @@ class BannerStrip(initial: Strip? = null) {
         moving = true
     }
 
+    /**
+     * Reserves [strip] now, whatever is in progress, and makes it the target too, so nothing queued changes it: a
+     * full-screen ad's hold pins the strip, and a new window during it reserves what the window hosts (#3297).
+     */
+    fun force(strip: Strip?): Strip? {
+        reserved = strip
+        wanted = strip
+        return reserved
+    }
+
     /** The quiet period after the last lift or scroll has passed; returns the reservation. */
     fun quiet(): Strip? {
         moving = false

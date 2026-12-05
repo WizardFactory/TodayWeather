@@ -13,6 +13,10 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
+import androidx.compose.foundation.focusable
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -149,7 +153,9 @@ class AppOpenInteractionTest {
         session.reload(WeatherSession.Sender.INIT)
         rule.waitForIdle()
         rule.runOnUiThread { observeAccessibilityActions(rule.activity.findViewById(android.R.id.content)) { interactions++ } }
+        // A screen reader is on: Compose reports its actions only while a service is enabled.
         org.robolectric.Shadows.shadowOf(rule.activity.getSystemService(android.view.accessibility.AccessibilityManager::class.java)).apply {
+            setEnabledAccessibilityServiceList(listOf(android.accessibilityservice.AccessibilityServiceInfo()))
             setEnabled(true)
             setTouchExplorationEnabled(true)
         }
@@ -164,6 +170,23 @@ class AppOpenInteractionTest {
         rule.waitForIdle()
         assertEquals("the share ran", 1, shares)
         assertTrue("the accessibility share click releases the hold", interactions > before)
+    }
+
+    /** CODEX-3348-5: a key pressed on a keyboard is a deliberate interaction, whatever element takes it. */
+    @Test fun PR_4_aKeyIsADeliberateInteraction() {
+        var interactions = 0
+        rule.setContent {
+            DeliberateInteractions(onInteraction = { interactions++ }) {
+                androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().focusable().testTag("target"))
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag("target").requestFocus()
+        rule.waitForIdle()
+        assertEquals(0, interactions)
+        rule.onNodeWithTag("target").performKeyInput { pressKey(androidx.compose.ui.input.key.Key.DirectionDown) }
+        rule.waitForIdle()
+        assertTrue("a key", interactions >= 1)
     }
 
     @Test fun PR_4_aScrollIsADeliberateInteraction() {

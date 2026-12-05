@@ -6,7 +6,13 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.ScrollAxisRange
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import android.app.UiAutomation
+import android.content.res.Configuration
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.onRoot
+import androidx.core.graphics.Insets
+import net.wizardfactory.todayweather.core.data.WeatherRepository
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -61,15 +67,18 @@ class ScrollOffsetDeviceTest {
         compose.onNodeWithTag(ForecastTags.PAGE).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 1_000_000f) }
         compose.waitForIdle()
         val end = pageRange()
-        assertEquals("at the end", end.maxValue(), end.value(), 0.5f)
+        val before = diagnosis()
+        assertEquals("at the end; $before", end.maxValue(), end.value(), 0.5f)
 
         // E-4 and #3297: the recreated activity's first frame keeps the bars, so the restored offset is not clamped.
         instrumentation.runOnMainSync { main.recreate() }
         val recreated = device.await("the activity was recreated") { device.resumed<MainActivity>()?.takeIf { it !== main } }
         compose.waitForIdle()
         compose.onNodeWithTag(ShellTags.tab(Tab.DAILY)).assertIsSelected()
-        assertEquals("the end after the recreation", end.value(), pageRange().value(), 0.5f)
-        assertEquals("still the end", pageRange().maxValue(), pageRange().value(), 0.5f)
+        assertEquals("the end after the recreation; before: $before; after: ${diagnosis()}", end.value(), pageRange().value(), 0.5f)
+        assertEquals("still the end; ${diagnosis()}", pageRange().maxValue(), pageRange().value(), 0.5f)
+        val viewportEnd = viewportBottom()
+        val bars = systemBars(recreated)
 
         // PR-3 and #3297: the ad hides the system bars over the app; its close finds the page where it was.
         val presented = FixtureAppOpen.presentations
@@ -90,13 +99,64 @@ class ScrollOffsetDeviceTest {
                 bottom == 0
             }
             settle()
+            // The shell reads the bars ignoring their visibility: the same values as before (#3297, design A). The app's
+            // window under the ad is not the resumed one, so its layout is read after the close.
+            assertEquals("the bars ignoring visibility under the ad", bars, systemBars(recreated))
         }
         instrumentation.runOnMainSync { FixtureAppOpen.dismiss(ad) }
         assertSame(recreated, device.await("back to the app") { device.resumed<MainActivity>() })
         settle()
         compose.waitForIdle()
         compose.onNodeWithTag(ShellTags.tab(Tab.DAILY)).assertIsSelected()
-        assertEquals("the end after the ad's close", end.value(), pageRange().value(), 0.5f)
+        assertEquals("the end after the ad's close; ${diagnosis()}", end.value(), pageRange().value(), 0.5f)
+        assertEquals("the viewport's end after the ad's close", viewportEnd, viewportBottom(), 0.5f)
+
+        // A real change applies at once: in landscape the navigation bar of a phone lies at the side (or the bottom
+        // inset changes), and the shell lays out with the new bars.
+        try {
+            instrumentation.uiAutomation.setRotation(UiAutomation.ROTATION_FREEZE_90)
+            val rotated = device.await("the activity was recreated in landscape") {
+                device.resumed<MainActivity>()?.takeIf { it !== recreated && it.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE }
+            }
+            settle()
+            compose.waitForIdle()
+            // A phone's three-button bar moves to the side (API 24 here); a gesture handle stays at the bottom.
+            val turned = systemBars(rotated)
+            android.util.Log.i("ScrollOffsetDeviceTest", "bars: portrait $bars, landscape $turned")
+            val page = compose.onNodeWithTag(ShellTags.page(Tab.DAILY)).fetchSemanticsNode().boundsInRoot
+            val width = compose.onRoot().fetchSemanticsNode().size.width
+            assertEquals("the page clears the side bars", turned.left.toFloat(), page.left, 1f)
+            assertEquals("the page clears the side bars", (width - turned.right).toFloat(), page.right, 1f)
+        } finally {
+            instrumentation.uiAutomation.setRotation(UiAutomation.ROTATION_FREEZE_0)
+        }
+    }
+
+    /** The window's system bars ignoring their visibility, with the cutout, as the shell reads them (pixels). */
+    private fun systemBars(activity: Activity): Insets {
+        var insets = Insets.NONE
+        instrumentation.runOnMainSync {
+            // As the shell's sides: the bars and a camera cutout at the side in landscape.
+            ViewCompat.getRootWindowInsets(activity.window.decorView)?.let {
+                insets = Insets.max(it.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.systemBars()), it.getInsets(WindowInsetsCompat.Type.displayCutout()))
+            }
+        }
+        return insets
+    }
+
+    private fun viewportBottom(): Float = compose.onNodeWithTag(ShellTags.PAGE_VIEWPORT, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.bottom
+
+    /**
+     * What decides the page's scroll range, for a failure's message (the API 24 release CI run 47531990432 lost 842 px of
+     * offset on a page 1487 px shorter than an emulator's): the range, each block's height, the viewport and the weather.
+     */
+    private fun diagnosis(): String {
+        val blocks = (0..9).mapNotNull { i ->
+            compose.onAllNodes(hasTestTag(ForecastTags.block(i)), useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()?.let { "$i=${it.size.height}" }
+        }
+        val key = WeatherRepository.key(device.place)
+        return "range ${pageRange().value()}/${pageRange().maxValue()}, blocks $blocks, viewport ${viewportBottom()}, " +
+            "weather ${key in device.app.weather.weather.value}, loading ${key in device.app.weather.loading.value}"
     }
 
     private fun pageRange(): ScrollAxisRange =

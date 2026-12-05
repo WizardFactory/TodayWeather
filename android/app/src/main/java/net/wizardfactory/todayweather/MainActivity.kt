@@ -78,6 +78,8 @@ import net.wizardfactory.todayweather.ads.AdMobBanner
 import net.wizardfactory.todayweather.ads.BannerSlot
 import net.wizardfactory.todayweather.ads.TwAds
 import android.content.IntentSender
+import android.view.KeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import android.view.MotionEvent
 import java.util.Calendar
 import java.util.GregorianCalendar
@@ -310,6 +312,8 @@ class MainActivity : ComponentActivity() {
                     share = weatherShare::share, onInteraction = ::interacted)
             }
         }
+        // An accessibility service's action makes no touch and no key event here (PR-4, CODEX-3348-5).
+        observeAccessibilityActions(findViewById(android.R.id.content), ::interacted)
     }
 
     /** The banner (its own switch and delay in TwAds) and App Open read the consent and privacy-form gate again. */
@@ -356,7 +360,13 @@ class MainActivity : ComponentActivity() {
         return super.dispatchTouchEvent(ev)
     }
 
-    /** A deliberate interaction: a cold launch's App Open window ends and a banner held for App Open returns (PR-4). */
+    /**
+     * A deliberate interaction, the one point every user action reaches (PR-4, CODEX-3348-5): a touch or mouse button,
+     * an accessibility service's click or long click ([observeAccessibilityActions]), and a key, a tab selected and a
+     * scroll by any input ([AppContent]'s `onInteraction`, [DeliberateInteractions]). Every action of the shell (share, menu, place switch, the pages and
+     * popups the user opens) comes by one of these. A cover the app opens itself (a retry prompt, a message) is none.
+     * A cold launch's App Open window ends and a banner held for App Open returns.
+     */
     private fun interacted() {
         app.appOpen.endColdWindow()
         opened.ads.releaseFullScreenHold()
@@ -1052,9 +1062,29 @@ fun DeliberateInteractions(onInteraction: () -> Unit, content: @Composable () ->
             }
         }
     }
-    Box(Modifier.nestedScroll(connection), propagateMinConstraints = true) { content() }
+    // A key the user presses on a keyboard or a remote, seen before any element handles it (CODEX-3348-5), Back and Menu
+    // included; not the volume, power or media keys.
+    Box(Modifier.nestedScroll(connection).onPreviewKeyEvent { event ->
+        val key = event.nativeKeyEvent
+        if (key.action == KeyEvent.ACTION_DOWN && (!key.isSystem || key.keyCode == KeyEvent.KEYCODE_BACK || key.keyCode == KeyEvent.KEYCODE_MENU)) report()
+        false
+    }, propagateMinConstraints = true) { content() }
 }
 
-/** Reports every action an accessibility service performs in the views under [root] to [onAction] (PR-4, CODEX-3348-5). */
+/**
+ * Reports every click and long click an accessibility service performs in the views under [root] to [onAction] (PR-4,
+ * CODEX-3348-5): the view (Compose's node provider for its nodes) reports the action it performed as a clicked event,
+ * which passes [root] on its way to the window. Such an action makes no touch and no key event in the activity.
+ */
 fun observeAccessibilityActions(root: android.view.ViewGroup, onAction: () -> Unit) {
+    root.accessibilityDelegate = object : android.view.View.AccessibilityDelegate() {
+        override fun onRequestSendAccessibilityEvent(host: android.view.ViewGroup, child: android.view.View,
+            event: android.view.accessibility.AccessibilityEvent): Boolean {
+            when (event.eventType) {
+                android.view.accessibility.AccessibilityEvent.TYPE_VIEW_CLICKED,
+                android.view.accessibility.AccessibilityEvent.TYPE_VIEW_LONG_CLICKED -> onAction()
+            }
+            return super.onRequestSendAccessibilityEvent(host, child, event)
+        }
+    }
 }

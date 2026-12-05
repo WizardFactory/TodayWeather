@@ -54,6 +54,9 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
@@ -289,10 +292,10 @@ fun TodayWeatherShell(
     // with the same padding at its first frame, so its saved reading position is not cut short (#3270).
     var menuBlockPx by rememberSaveable { mutableIntStateOf(0) }
     fun Int.dp() = this / density.density
-    // The system bars the whole layout uses (#3297): a recreated activity's first frame has those from before, and a
-    // full-screen ad's hold (PR-4) keeps them, so the page's viewport changes for neither.
+    // The system bars the whole layout uses, the side menu's too (#3297): ignoring their visibility, so a full-screen ad
+    // that hides them changes nothing, and for a recreated activity's first frame those from before.
     val held = banner?.held == true
-    val bars = rememberShellBars(held)
+    val bars = rememberShellBars()
     val window = WindowSize(windowPx.width.dp(), windowPx.height.dp(), bars.top.dp(), bars.bottom.dp(), (bars.left + bars.right).dp())
     // Compose's keyboard insets, or the window's where Compose does not report them (API 24 to 29).
     val windowKeyboard = rememberWindowKeyboardPx()
@@ -333,10 +336,15 @@ fun TodayWeatherShell(
             report.slot = plan.slot
             report.hidden = hidden
             if (measured) {
-                // A full-screen ad's hold keeps the strip, empty, until the next interaction (#3297): its release and
-                // return around the ad would clamp the offset of a page near its end. Then the strip follows the plan
-                // at the stable transition after that interaction (BA-4, BA-5).
-                if (!held) reservation.target(plan.target)
+                // App Open's hold keeps the strip reserved and empty until the next interaction, except in a new window,
+                // which gets what it can host at once (#3297): a release and return around the ad would clamp the offset
+                // of a page near its end. After it the plan applies at the next stable transition (BA-4, BA-5).
+                if (held) {
+                    reservation.hold(Triple(window, menuBlockPx, bannerHeight), plan.slot)
+                } else {
+                    reservation.endHold()
+                    reservation.target(plan.target)
+                }
                 // The banner hears of a strip once it is laid out with the pages' padding (BannerStripBox), so a request
                 // waits for a strip on screen (BA-3, CODEX-3271-2); a release needs no layout and is heard at once.
                 report.send()
@@ -437,7 +445,7 @@ fun TodayWeatherShell(
                 }
             }
         }
-        MenuPanel(state, navigation, viewport, shellFocus, modalFocus, focusManager, onMenuRow)
+        MenuPanel(state, bars, navigation, viewport, shellFocus, modalFocus, focusManager, onMenuRow)
         tab.popups(this)
         popups()
         if (exitAsked) {
@@ -757,6 +765,7 @@ private val TabShape = RoundedCornerShape(24.dp)
 @Composable
 private fun MenuPanel(
     state: ShellState,
+    bars: ShellBars,
     navigation: ShellNavigation,
     viewport: PageViewport,
     shellFocus: ShellFocus,
@@ -779,7 +788,7 @@ private fun MenuPanel(
                 .focusRequester(shellFocus.menu)
                 .blockCoveredFocus { !navigation.menuOpen || modalFocus.hasShellModal },
         ) {
-            SideMenu(state, scrollFocus = shellFocus.menuScroll) { row ->
+            SideMenu(state, scrollFocus = shellFocus.menuScroll, bars = bars) { row ->
                 if (row == null) navigation.menuOpen = false else onMenuRow(row)
             }
         }
@@ -789,17 +798,20 @@ private fun MenuPanel(
 /**
  * The full-screen side menu (S06): the theme's header with the back arrow and the app name, then the rows. Plain
  * rows (`.item`) share 1 dp borders; the analytics, ad privacy, policy and terms rows are blocks
- * (`.item.button.button-block`) with 9 to 10 dp around them. [onRow] null means close.
+ * (`.item.button.button-block`) with 9 to 10 dp around them. [onRow] null means close. It lays out with the shell's
+ * [bars] (#3297, CODEX-3348-2), not the window's live insets: a full-screen ad that hides the system bars moves nothing.
  */
 @Composable
-fun SideMenu(state: ShellState, scrollFocus: FocusRequester? = null, onRow: (MenuRow?) -> Unit) {
+internal fun SideMenu(state: ShellState, scrollFocus: FocusRequester? = null, bars: ShellBars = rememberShellBars(), onRow: (MenuRow?) -> Unit) {
     val colors = ShellColors.menu(state.theme)
-    Column(Modifier.fillMaxSize().background(colors.menuList).testTag(ShellTags.MENU)) {
-        Spacer(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(ShellColors.statusBar))
-        PlainHeader(stringResource(R.string.LOC_TODAYWEATHER), colors, { onRow(null) }, Modifier.windowInsetsPadding(WindowInsets.sides), ShellTags.MENU_BACK)
+    val density = LocalDensity.current
+    val sidePadding = with(density) { Modifier.absolutePadding(left = bars.left.toDp(), right = bars.right.toDp()) }
+    Column(Modifier.fillMaxSize().background(colors.menuList).testTag(ShellTags.MENU).consumeWindowInsets(WindowInsets.sides)) {
+        Spacer(Modifier.fillMaxWidth().height(with(density) { bars.top.toDp() }).background(ShellColors.statusBar))
+        PlainHeader(stringResource(R.string.LOC_TODAYWEATHER), colors, { onRow(null) }, sidePadding, ShellTags.MENU_BACK)
         val rows = MenuRow.entries.filter { !it.krOnly || state.region == "KR" }
         val scrollModifier = if (scrollFocus != null) Modifier.focusRequester(scrollFocus) else Modifier
-        Column(Modifier.fillMaxWidth().weight(1f).windowInsetsPadding(WindowInsets.sides).then(scrollModifier).verticalScroll(rememberScrollState())) {
+        Column(Modifier.fillMaxWidth().weight(1f).then(sidePadding).then(scrollModifier).verticalScroll(rememberScrollState())) {
             // Chrome puts each box edge on the device pixel nearest its fractional position; so does this list.
             val px = LocalDensity.current.density
             var y = 0f
@@ -835,7 +847,7 @@ fun SideMenu(state: ShellState, scrollFocus: FocusRequester? = null, onRow: (Men
         }
         // .menu: a 1 dp border at the bottom of the panel, above the navigation bar.
         Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFD2D2D2)))
-        Spacer(Modifier.fillMaxWidth().windowInsetsBottomHeight(WindowInsets.navigationBars))
+        Spacer(Modifier.fillMaxWidth().height(with(density) { bars.bottom.toDp() }))
     }
 }
 
@@ -852,8 +864,9 @@ internal fun PlainHeader(title: String, colors: ShellColors, onBack: () -> Unit,
 }
 
 /** The side insets the shell keeps clear of: a navigation bar or a camera cutout at the side in landscape. */
+@OptIn(ExperimentalLayoutApi::class)
 internal val WindowInsets.Companion.sides: WindowInsets
-    @Composable get() = safeDrawing.only(WindowInsetsSides.Horizontal)
+    @Composable get() = systemBarsIgnoringVisibility.union(displayCutout).only(WindowInsetsSides.Horizontal)
 
 /** `.item`: a border above, 16 dp padding around a 16 sp line of 22.85 dp, and the value or a chevron at the right. */
 @Composable
