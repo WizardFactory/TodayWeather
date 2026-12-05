@@ -13,6 +13,10 @@ source "$here/../emulator/offline.sh"
 adb() { command adb -s "$ANDROID_SERIAL" "$@"; }
 emulator_guard
 mkdir -p "$out"
+if [ "$variant" = ko-hourly ]; then
+  transport_helper="$here/../../../scripts/verification/store-captures/android_transport.py"
+  python3 "$transport_helper" ready-serial "$ANDROID_SERIAL" "$out" ko-KR
+fi
 device_output=/data/local/tmp/tw-3313-layout
 adb shell mkdir -p "$device_output"
 adb shell wm size "$viewport"
@@ -51,6 +55,8 @@ if [ "$variant" = ko-hourly ]; then
   adb shell wm dismiss-keyguard
   adb install "$here/../../app/build/outputs/apk/debug/app-debug.apk"
   adb install "$here/../../app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"
+  adb shell cmd locale set-app-locales "$PKG" --locales ko-KR
+  python3 "$transport_helper" ready-serial "$ANDROID_SERIAL" "$out" ko-KR --package "$PKG"
   python3 "$here/../../../scripts/verification/store-captures/capture.py" fixture ko-KR > "$out/fixture.json"
   adb shell run-as "$PKG" mkdir -p files
   adb shell -T "run-as $PKG sh -c 'cat > files/store-fixture.json'" < "$out/fixture.json"
