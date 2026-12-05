@@ -204,8 +204,12 @@ final class ManualUITests: XCTestCase {
         }
         Thread.sleep(forTimeInterval: 3)
         shot("store-01-compare")
-        tap("chart-expander")
-        Thread.sleep(forTimeInterval: 1.5)
+        if city != nil {
+            try expandStoreChart()
+        } else {
+            tap("chart-expander")
+            Thread.sleep(forTimeInterval: 1.5)
+        }
         shot("store-02-hourly")
         tap("chart-expander")
         tap("shell-tab-dailyforecast")
@@ -278,7 +282,28 @@ final class ManualUITests: XCTestCase {
         add(attachment)
     }
 
-    private enum StoreWidgetObservationError: Error {
+    private func expandStoreChart() throws {
+        let chart = element("forecast-chart")
+        let expander = element("chart-expander")
+        let collapsedHeight = chart.frame.height
+        // The visible chart grows by the height of the weather detail rows when the tap is applied.
+        for _ in 0..<2 {
+            if chart.frame.height >= collapsedHeight + 20 { return }
+            guard collapsedHeight > 0 && expander.isHittable else { break }
+            expander.tap()
+            let deadline = Date().addingTimeInterval(6)
+            while Date() < deadline {
+                if chart.frame.height >= collapsedHeight + 20 { return }
+                Thread.sleep(forTimeInterval: 0.25)
+            }
+        }
+        attachStoreFailureImage("app-chart-observation-failed", screenshot: XCUIScreen.main.screenshot())
+        XCTFail("Hourly chart did not expand: \(collapsedHeight) to \(chart.frame.height) pt")
+        throw StoreObservationError.chartDidNotExpand
+    }
+
+    private enum StoreObservationError: Error {
+        case chartDidNotExpand
         case missingRecognitionLanguage, missingWidgets
         case defaultWidgetsRemain([String])
     }
@@ -295,7 +320,7 @@ final class ManualUITests: XCTestCase {
         let language = String(locale.prefix(2))
         guard let recognitionLanguage = supported.first(where: { $0 == locale || $0 == language || $0.hasPrefix(language + "-") }) else {
             XCTFail("No Vision text recognition language for \(locale)")
-            throw StoreWidgetObservationError.missingRecognitionLanguage
+            throw StoreObservationError.missingRecognitionLanguage
         }
         request.recognitionLanguages = [recognitionLanguage]
         let deadline = Date().addingTimeInterval(60)
@@ -334,7 +359,7 @@ final class ManualUITests: XCTestCase {
             attachStoreFailureImage("springboard-widget-observation-failed", screenshot: lastHomeScreen)
         }
         XCTFail("Expected both \(city) Home Screen widgets with \(temperature). Visible text: \(lastText)")
-        throw StoreWidgetObservationError.missingWidgets
+        throw StoreObservationError.missingWidgets
     }
 
     private enum WidgetAction: Int { case edit, add, continueTip, done, widget, removeWidget, removeStack, remove }
@@ -405,7 +430,7 @@ final class ManualUITests: XCTestCase {
         return current()
     }
 
-    private func widgetRemovalFailure(_ springboard: XCUIApplication, names: [String], reason: String) -> StoreWidgetObservationError {
+    private func widgetRemovalFailure(_ springboard: XCUIApplication, names: [String], reason: String) -> StoreObservationError {
         let dump = XCTAttachment(string: "\(reason): \(names.joined(separator: ", "))\n\n\(springboard.debugDescription)")
         dump.name = "springboard-no-remove"
         dump.lifetime = .keepAlways
