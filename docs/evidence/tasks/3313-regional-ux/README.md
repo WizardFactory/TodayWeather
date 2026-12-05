@@ -442,6 +442,19 @@ The current intake verifies 82 originals across 15 accepted device/locale receip
   against their editable copy, source file hashes and embedded pixels.
   The en-US Hourly image on page 9 still shows the legend crossing the
   blue `39` label. The source PNG and rendered page match.
+  Pages 1 and 2 now use the `ko-KR/store-01-compare.png` and
+  `store-04-air.png` originals from this capture. Page 3 uses the Korean
+  Tokyo menu original from the `e1927375` scenario supplement. Both
+  revisions match `f1da91e2` in Android app, core and resource sources
+  except the #3345 widget renderer, which these screens do not use.
+- Observation **AND-HOURLY-KO-01** (product, not fixed here): in the
+  ko-KR app Hourly chart, adjacent hour labels overlap. In
+  `ko-KR/store-01-compare.png` and `store-02-hourly.png`, the `시` of
+  `오후 9시` runs into the following `오전` at 1080 px width and font
+  scale 1.0. The other six locales' labels (`21時`, `9 PM`, `21 h`,
+  `21`, `21 Uhr`, `21`) keep visible gaps. The app chart sources are
+  unchanged between `110f1691e` and `f1da91e2`, so the integrated
+  revision carries the same layout. Guide pages 1 and 8 show it.
 - Accepted Apple rows capture the actual first Home Screen with two
   populated widgets and four distinct forecast app screens on iOS 26.5.
   Verified Apple device samples recorded Dynamic Type Large. The iPhone

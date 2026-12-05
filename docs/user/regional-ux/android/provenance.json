@@ -19,7 +19,8 @@
       "receipt": "verified",
       "fixtureSha256": "433807f9ddfaecd320ec8c57ddda03f232cdd0529586ed5b61c79360674d979a",
       "locale": "ko-KR",
-      "resolvedRegion": "KR"
+      "resolvedRegion": "KR",
+      "productEquivalence": "Android app, core and resource sources match f1da91e2c7959d63a98e40aaf59e05552b660cd4 except widget/WeatherWidgets.kt (#3345); app screens are unaffected, widget pages wait for the final capture."
     },
     "integrated-android-en-US": {
       "revision": "110f1691eebf59b8fdf58f1d86b440febc8d943c",
@@ -86,37 +87,49 @@
       "fixtureSha256": "747e2518982f68efa38d022d0a3bf51952920644c75ef68b43e04e7773ec9a33",
       "locale": "pt-BR",
       "resolvedRegion": "BR"
+    },
+    "scenario-supplement-e1927375": {
+      "revision": "e192737513dd7e1b803e041ec5b5aad0bf09688d",
+      "captureRun": "47501611063",
+      "execution": "Pixel 8 API 36 Google APIs emulator, 945 x 1680 px at 420 dpi, font scale 1.0, gestural navigation, app language ko-KR, device region KR, offline Tokyo fixture; RegionalScenarioEvidenceDeviceTest",
+      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47501611063/artifacts/15924269524",
+      "productEquivalence": "Android app, core and resource sources match f1da91e2c7959d63a98e40aaf59e05552b660cd4 except widget/WeatherWidgets.kt (#3345), which this screen does not render."
     }
   },
   "screenshots": [
     {
-      "path": "screenshots/full-tab-forecast-display.png",
-      "sha256": "6a5e1a24d04d2a6162e8ae0d5699977dca063dd27231d3ae32b80cb7dae3f9eb",
-      "context": "SC-1 | ko-KR | Seoul | Pixel 8, 411 x 914 dp, font scale 1.0.",
-      "source": "earlier-feature",
+      "path": "screenshots/integrated-android-ko-KR-01-compare.png",
+      "sha256": "0dd1dbbe9009d51d1028a237c28d0b5e8299ba6aaf4ffb0005892602824564b2",
+      "context": "SC-1 | ko-KR | Seoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
+      "source": "integrated-android-ko-KR",
+      "original": "ko-KR/store-01-compare.png",
       "pixels": [
         1080,
-        2400
-      ]
+        1920
+      ],
+      "observedCity": "서울"
     },
     {
-      "path": "screenshots/full-tab-air-display.png",
-      "sha256": "eea5baad7482467f001b42e728a3c356c850a337a4083962a944c0712d586c99",
-      "context": "SC-1 | ko-KR | Seoul | Pixel 8, 411 x 914 dp, font scale 1.0.",
-      "source": "earlier-feature",
+      "path": "screenshots/integrated-android-ko-KR-04-air.png",
+      "sha256": "374c351ab49d1d11f532de97cfa1d7987d98bd3b82fc8615ded7bcb49c0c500e",
+      "context": "SC-1 | ko-KR | Seoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
+      "source": "integrated-android-ko-KR",
+      "original": "ko-KR/store-04-air.png",
       "pixels": [
         1080,
-        2400
-      ]
+        1920
+      ],
+      "observedCity": "서울"
     },
     {
-      "path": "screenshots/full-menu-display.png",
-      "sha256": "e286b9c00c86856cf8918c659d0e6c629479f30a209f862a2091bbecd0b86365",
-      "context": "SC-1 and SC-4 | ko-KR | Seoul | Pixel 8, 411 x 914 dp, font scale 1.0.",
-      "source": "earlier-feature",
+      "path": "screenshots/ko-KR-tokyo-menu.png",
+      "sha256": "2371fb72dacd66352c6b0ec423eeb01a2e5ea835a7ace76c9acecfc607f6057d",
+      "context": "SC-1 and SC-4 | ko-KR | Tokyo | Pixel 8 emulator, 945 x 1680 px, font scale 1.0.",
+      "source": "scenario-supplement-e1927375",
+      "original": "sc1-ko-kr-tokyo-menu.png",
       "pixels": [
-        1080,
-        2400
+        945,
+        1680
       ]
     },
     {
