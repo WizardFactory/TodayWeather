@@ -761,6 +761,113 @@ extension HostedShellTests {
             try fixtures.capture(hosted, "localized-sc7-\(country)-daily")
         }
 
+        @Test func koreanTokyoFooterAndWindResetAfterSavedCityChange() async throws {
+            let at = Date()
+            let tokyo = Self.place("Tokyo", "JP", 35.68, 139.69)
+            let london = Self.place("London", "GB", 51.507, -0.128)
+            let hour = RegionalWeatherTests.iso(at.addingTimeInterval(3600))
+            var japanese = try Self.weather(at, country: "JP", timezone: "Asia/Tokyo")
+            japanese["hourlyDetails"] = [["at": hour, "uvIndex": 0]]
+            let tokyoBody = try JSONSerialization.data(withJSONObject: japanese, options: [.sortedKeys])
+            let calm: [String: Any] = ["at": hour, "time": 14, "fromToday": 0, "skyIcon": "sun",
+                                      "t1h": 16, "t3h": 16, "temp_c": 16, "ftemp_c": 16, "uvIndex": 0]
+            let londonBody = try JSONSerialization.data(withJSONObject: [
+                "country": "GB", "timezone": ["timezoneId": "Europe/London"], "thisTime": [calm, calm],
+                "hourly": Array(repeating: calm, count: 10),
+                "daily": [["at": hour, "fromToday": 0, "skyIcon": "sun", "tmn": 9, "tmx": 17, "uvIndex": 0]],
+                "air": [], "airForecastAvailable": false
+            ], options: [.sortedKeys])
+            let server = WeatherTabTests.Server { url in
+                if url.lastPathComponent == "warnings" { return .fail(0.01, 404) }
+                if url.path.contains("35.68,139.69") { return .answer(0.01, tokyoBody) }
+                if url.path.contains("51.507,-0.128") { return .answer(0.01, londonBody) }
+                return .fail(0.01, 404)
+            }
+            Attachment.record(tokyoBody, named: "localized-edge-tokyo-fixture.json")
+            Attachment.record(londonBody, named: "localized-edge-london-fixture.json")
+            var opened: URL?
+            defer {
+                let requests = server.requests.map { "\($0.0.absoluteString)\t\($0.1["Accept-Language"] ?? "")" }
+                let lines = ["request_url\taccept_language"] + requests + ["handoff\t\(opened?.absoluteString ?? "")"]
+                Attachment.record(Data(lines.joined(separator: "\n").utf8), named: "localized-edge-requests.tsv")
+            }
+            let app = AppLaunch(store: MemoryStore(),
+                                environment: .init(preferredLanguages: ["ko-KR"], photosURL: nil, version: "test",
+                                                   serverURL: "https://offline-fixture.test"),
+                                weatherHTTP: server, weatherCache: nil,
+                                location: { TestLocation(system: .denied) }, placeSearch: { nil })
+            var state = ShellFixture.state()
+            state.places = [.currentPositionPlaceholder, tokyo, london]
+            app.migrationFinished(state)
+            let shell = try #require(app.shell)
+            let screens = try #require(app.weather)
+            screens.openURL = { opened = $0 }
+            let hosted = try HostedView(ShellView(model: shell, content: app.tabContent)
+                .modifier(RegionalWeatherSheet(screens: screens)), size: CGSize(width: 393, height: 852))
+            defer { hosted.close() }
+            screens.handle(.launch)
+            try await fixtures.wait(hosted, "forecast-hero-temperature")
+            let raw = try #require(screens.regional.forecast)
+            #expect(raw.country == "JP")
+            #expect(label(hosted, containing: "Tokyo"))
+            #expect(hosted.element("forecast-hero-temperature")?.accessibilityLabel?.contains("24") == true)
+            #expect(ShellTab.allCases.allSatisfy { hosted.element("shell-tab-\($0.rawValue)") != nil })
+            #expect(hosted.element("regional-warning") == nil)
+            try fixtures.capture(hosted, "localized-edge-ko-tokyo-hourly")
+
+            var views = [hosted.host.view!]
+            var scrolls: [UIScrollView] = []
+            while let view = views.popLast() {
+                if let scroll = view as? UIScrollView, scroll.contentSize.height > scroll.bounds.height {
+                    scrolls.append(scroll)
+                }
+                views.append(contentsOf: view.subviews)
+            }
+            let scroll = try #require(scrolls.max { $0.contentSize.height < $1.contentSize.height })
+            let start = scroll.contentOffset
+            let end = scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom
+            scroll.setContentOffset(CGPoint(x: start.x, y: end), animated: false)
+            try await hosted.settle()
+            let footer = try #require(hosted.element("regional-warning-portal"))
+            let tab = try #require(hosted.element("shell-tab-forecast"))
+            #expect(hosted.window.frame.contains(footer.accessibilityFrame))
+            #expect(footer.accessibilityFrame.maxY <= tab.accessibilityFrame.minY)
+            try hosted.tap("regional-warning-portal")
+            #expect(opened?.absoluteString == "https://www.jma.go.jp/bosai/warning/")
+            try fixtures.capture(hosted, "localized-edge-ko-tokyo-jma-footer")
+            scroll.setContentOffset(start, animated: false)
+            try await hosted.settle()
+            try hosted.tap("regional-pill-wind")
+            try await fixtures.wait(hosted, "regional-hourly-wind")
+            let windText = try #require(hosted.elements().compactMap(\.accessibilityLabel).first {
+                $0.contains("풍속") && $0.contains("8 m/s")
+            })
+            #expect(!windText.contains("돌풍"))
+            #expect(raw.hours.contains { $0.sample.windMps == 8 })
+            #expect(raw.hours.allSatisfy { $0.sample.windGustMps == nil })
+            #expect(hosted.element("regional-pill-wind")?.accessibilityTraits.contains(.selected) == true)
+            try fixtures.capture(hosted, "localized-edge-ko-tokyo-wind-without-gust")
+
+            try hosted.tap("shell-tab-search")
+            try await fixtures.wait(hosted, "places-name-2")
+            try hosted.tap("places-name-2")
+            try #require(await AirLiveTests.wait(10) {
+                shell.selected == .forecast && screens.regional.forecast?.country == "GB"
+            })
+            try await fixtures.wait(hosted, "regional-pill-weather")
+            let next = try #require(screens.regional.forecast)
+            #expect(shell.viewedPlace?.name == "London")
+            #expect(next.policy.tier1Keys.isEmpty)
+            #expect(!next.policy.pills.contains(.wind))
+            #expect(hosted.element("regional-pill-wind") == nil)
+            #expect(hosted.element("regional-hourly-wind") == nil)
+            #expect(screens.regional.pill == .weather)
+            #expect(hosted.element("regional-pill-weather")?.accessibilityTraits.contains(.selected) == true)
+            #expect(server.requests.contains { $0.0.path.contains("51.507,-0.128") })
+            #expect(server.requests.allSatisfy { $0.1["Accept-Language"] == "ko-KR" })
+            try fixtures.capture(hosted, "localized-edge-ko-london-weather-reset")
+        }
+
         private func host(_ f: RegionalWeatherTests.Fixture) throws -> HostedView {
             let hosted = try HostedView(ShellView(model: f.shell, content: f.screens.content)
                 .modifier(RegionalWeatherSheet(screens: f.screens))

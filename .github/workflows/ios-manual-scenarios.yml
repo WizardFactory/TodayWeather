@@ -45,7 +45,7 @@ jobs:
           xcodebuild -project TodayWeather.xcodeproj -scheme TodayWeather -destination "$SIMULATOR" \
             -derivedDataPath "$output/DerivedData" -resultBundlePath "$output/selected.xcresult" \
             CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO \
-            '-only-testing:TodayWeatherTests/HostedShellTests/ManualScenarioTests/parisWarningExpiresAtSourceFreshness()' \
+            '-only-testing:TodayWeatherTests/HostedShellTests/ManualScenarioTests/koreanTokyoFooterAndWindResetAfterSavedCityChange()' \
             test > "$output/xcodebuild.log" 2>&1 || status=$?
           tail -n 100 "$output/xcodebuild.log"
           if [[ -d "$output/selected.xcresult" ]]; then
