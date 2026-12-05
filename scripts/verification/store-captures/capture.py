@@ -187,6 +187,17 @@ def temperature(locale):
     return f"{int(value + (0.5 if value >= 0 else -0.5))}°"
 
 
+def android_widget_readings(locale):
+    weather = fixture(locale)
+    # The fixture already carries the requested units. The launcher uses the device's decimal separator.
+    degrees = str(weather["current"]["t1h"])
+    if locale in {"es-ES", "de-DE", "pt-BR", "fr-FR"}:
+        degrees = degrees.replace(".", ",")
+    unit = weather["units"]["temperatureUnit"]
+    station = weather["airInfoList"][0]["last"]
+    return f"{degrees}°{unit}", str(station["aqiValue"])
+
+
 def observations(device, locale, raw):
     shell = json.loads((raw / SHELL_OBSERVATION).read_text())
     pages = json.loads((raw / WIDGET_OBSERVATION).read_text())
@@ -199,6 +210,7 @@ def observations(device, locale, raw):
         raise ValueError(f"{raw}: wrong observed tabs or city")
     expected_widgets = ({"05-widgets": ["clock", "forecast"], "06-widgets": ["air", "current"]}
                         if device == "android" else {"05-widgets": ["weather", "weather"]})
+    degrees, air_index = android_widget_readings(locale) if device == "android" else (temperature(locale), None)
     if set(pages) != set(expected_widgets):
         raise ValueError(f"{raw}: wrong observed widget pages")
     for page, kinds in expected_widgets.items():
@@ -206,12 +218,8 @@ def observations(device, locale, raw):
         if sorted(item["widget"] for item in widgets) != kinds:
             raise ValueError(f"{raw}: wrong observed widgets on {page}")
         for item in widgets:
-            reading = item["reading"]
-            valid_weather = (
-                re.search(r"\d", reading) and ("°" in reading or item["widget"] == "air")
-                if device == "android" else reading == temperature(locale)
-            )
-            if item.get("city") != city or not valid_weather:
+            expected_reading = air_index if item["widget"] == "air" else degrees
+            if item.get("city") != city or item.get("reading") != expected_reading:
                 raise ValueError(f"{raw}: wrong city or missing weather on {page}")
     observed = {"tabs": tabs, "widgetPages": pages}
     if device != "android" and locale in SPRINGBOARD_ADD_LABELS:
@@ -335,7 +343,8 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("locales")
     commands.add_parser("source")
-    for command in ("fixture", "serve", "receipt", "synthetic-receipt", "labels", "city", "temperature", "springboard-label",
+    for command in ("fixture", "serve", "receipt", "synthetic-receipt", "labels", "city", "temperature",
+                    "android-widget-readings", "springboard-label",
                     "ios-state", "ios-locale", "check-ios-place", "check-requests"):
         sub = commands.add_parser(command)
         sub.add_argument("locale", choices=LOCALES)
@@ -371,6 +380,8 @@ def main():
         print(LOCALES[args.locale][1])
     elif args.command == "temperature":
         print(temperature(args.locale))
+    elif args.command == "android-widget-readings":
+        print(*android_widget_readings(args.locale))
     elif args.command == "springboard-label":
         print(SPRINGBOARD_ADD_LABELS.get(args.locale, "Add Widget"))
     elif args.command == "check-requests":

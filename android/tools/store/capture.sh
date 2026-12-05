@@ -194,7 +194,9 @@ for pair in $LOCALES; do
         A shell run-as "$PKG" mkdir -p files
         A shell -T "run-as $PKG sh -c 'cat > files/store-fixture.json'" < "$PULL/fixture.json"
         city=$(python3 "$CAPTURE" city "$locale")
-        set -- -e weather store-fixture -e storeLocale "$locale" -e storeCity "$city"
+        readings=$(python3 "$CAPTURE" android-widget-readings "$locale")
+        set -- -e weather store-fixture -e storeLocale "$locale" -e storeCity "$city" \
+            -e storeTemperature "${readings% *}" -e storeAirIndex "${readings#* }"
     else
         set -- -e weather production
     fi

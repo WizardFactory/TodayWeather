@@ -10,15 +10,12 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import net.wizardfactory.todayweather.core.data.WeatherRepository
-import net.wizardfactory.todayweather.core.domain.YesterdayText
 import net.wizardfactory.todayweather.core.domain.shell.Tab
 import net.wizardfactory.todayweather.core.storage.Location
 import net.wizardfactory.todayweather.core.storage.Place
 import net.wizardfactory.todayweather.core.storage.UnitSettings
 import net.wizardfactory.todayweather.ui.chart.EXPANDER_TAG
 import net.wizardfactory.todayweather.ui.shell.ShellTags
-import net.wizardfactory.todayweather.widget.WidgetReadings
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -140,10 +137,8 @@ class StoreCaptureTest {
         walk.automation.serviceInfo = walk.automation.serviceInfo.apply {
             flags = flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
         }
-        val state = checkNotNull(walk.app.appState.current())
-        val place = state.places[state.placeIndex]
-        val entry = walk.app.weather.weather.value.getValue(WeatherRepository.key(place))
-        val readings = WidgetReadings(entry.weather, entry.temperatureUnit, YesterdayText("", ""))
+        val temperature = checkNotNull(TestRunner.args.getString("storeTemperature"))
+        val airIndex = checkNotNull(TestRunner.args.getString("storeAirIndex"))
         val pages = JSONObject()
         var lastText = emptyList<String>()
         // Pin confirmation can leave the launcher on different pages on consecutive boots.
@@ -155,8 +150,8 @@ class StoreCaptureTest {
             while (SystemClock.elapsedRealtime() < deadline) {
                 val nodes = visibleLauncherNodes()
                 lastText = nodes.map { it.text }
-                val wide = widgetPage(nodes, readings, widePage = true)
-                val details = widgetPage(nodes, readings, widePage = false)
+                val wide = widgetPage(nodes, temperature, temperature, widePage = true)
+                val details = widgetPage(nodes, temperature, airIndex, widePage = false)
                 if (wide != null && !pages.has("05-widgets")) {
                     pages.put("05-widgets", wide)
                     walk.capture("store-05-widgets", system = true)
@@ -196,7 +191,7 @@ class StoreCaptureTest {
         }
     }
 
-    private fun widgetPage(nodes: List<VisibleNode>, readings: WidgetReadings, widePage: Boolean): JSONArray? {
+    private fun widgetPage(nodes: List<VisibleNode>, firstValue: String, secondValue: String, widePage: Boolean): JSONArray? {
         val axis: (Rect) -> Int = if (widePage) { b -> b.top } else { b -> b.left }
         val cities = nodes.filter { it.text == city }.distinctBy { it.bounds }.sortedBy { axis(it.bounds) }
         if (cities.size != 2 || axis(cities[1].bounds) - axis(cities[0].bounds) <= 100) return null
@@ -205,9 +200,9 @@ class StoreCaptureTest {
         val (first, second) = nodes.partition { axis(it.bounds) < boundary }
         val expectedPage = if (widePage) second.any { it.clock } && first.none { it.clock }
             else second.any { it.text == "PM2.5" } && second.any { it.text == "PM10" } && first.none { it.clock }
-        if (!expectedPage || readings.degrees.isEmpty()) return null
-        val firstReading = first.firstOrNull { it.text == readings.degrees } ?: return null
-        val secondReading = second.firstOrNull { it.text == if (widePage) readings.degrees else readings.airIndex } ?: return null
+        if (!expectedPage) return null
+        val firstReading = first.firstOrNull { it.text == firstValue } ?: return null
+        val secondReading = second.firstOrNull { it.text == secondValue } ?: return null
 
         fun observed(role: String, name: VisibleNode, reading: VisibleNode) =
             JSONObject().put("widget", role).put("city", name.text).put("reading", reading.text)

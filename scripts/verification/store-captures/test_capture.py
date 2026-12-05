@@ -18,8 +18,58 @@ from capture import (LOCALES, SHELL_OBSERVATION, SPRINGBOARD_ADD_LABELS, SYSTEM_
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "client/fastlane"))
 import compose_store_screenshots as composer
 
+ANDROID_WIDGET_ORACLE = {
+    "en-US": ("Seoul", "37°F", "50"),
+    "es-ES": ("Seúl", "3,3°C", "40"),
+    "ja-JP": ("ソウル", "3.3°C", "40"),
+    "de-DE": ("Seoul", "3,3°C", "40"),
+    "pt-BR": ("Seul", "3,3°C", "40"),
+    "fr-FR": ("Séoul", "3,3°C", "40"),
+    "ko-KR": ("서울", "3.3°C", "40"),
+}
+
 
 class CaptureTest(unittest.TestCase):
+    def test_android_widget_reading_cli_and_native_receipt_match_seven_locale_oracle(self):
+        self.assertEqual(set(ANDROID_WIDGET_ORACLE), set(LOCALES))
+        helper = Path(__file__).with_name("capture.py")
+        for locale, (city, temperature, aqi) in ANDROID_WIDGET_ORACLE.items():
+            with self.subTest(locale=locale), TemporaryDirectory() as work:
+                result = subprocess.run([sys.executable, str(helper), "android-widget-readings", locale],
+                                        capture_output=True, text=True, timeout=5)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.strip(), f"{temperature} {aqi}")
+                raw, source = Path(work), "a" * 40
+                fake_pngs("android", raw)
+                tabs = ["search", "forecast", "dailyforecast"] + (["air"] if locale == "ko-KR" else [])
+                (raw / SHELL_OBSERVATION).write_text(json.dumps({"tabs": tabs, "city": city}))
+                pages = {"05-widgets": [{"widget": role, "city": city, "reading": temperature}
+                                        for role in ("forecast", "clock")],
+                         "06-widgets": [{"widget": "current", "city": city, "reading": temperature},
+                                        {"widget": "air", "city": city, "reading": aqi}]}
+                widgets = raw / WIDGET_OBSERVATION
+                widgets.write_text(json.dumps(pages))
+                write_receipt("android", locale, raw, source, evidence="device")
+                observed = verify_receipt("android", locale, raw, source, set(), set())["observed"]
+                self.assertEqual(observed["widgetPages"], pages)
+
+                wrong_separator = temperature.translate(str.maketrans(".,", ",.")) if locale != "en-US" else "37,0°F"
+                for page, index, field, invalid in (
+                    ("05-widgets", 0, "reading", wrong_separator),
+                    ("05-widgets", 1, "reading", "1" + temperature),
+                    ("06-widgets", 0, "reading", temperature[:-1] + ("C" if locale == "en-US" else "F")),
+                    ("06-widgets", 1, "reading", aqi + "0"),
+                    ("06-widgets", 0, "city", city + "?")
+                ):
+                    with self.subTest(page=page, index=index, invalid=invalid):
+                        tampered = json.loads(json.dumps(pages))
+                        tampered[page][index][field] = invalid
+                        widgets.write_text(json.dumps(tampered))
+                        with self.assertRaisesRegex(ValueError, "wrong city or missing weather"):
+                            write_receipt("android", locale, raw, source, evidence="device")
+                        with self.assertRaisesRegex(ValueError, "wrong city or missing weather"):
+                            verify_receipt("android", locale, raw, source, set(), set())
+
     def test_ios_place_cli_bounds_the_integer_index(self):
         helper = Path(__file__).with_name("capture.py")
         for locale in ("ko-KR", "fr-FR"):
@@ -181,7 +231,7 @@ class CaptureTest(unittest.TestCase):
                 write_receipt("android", locale, raw, source, evidence="device")
             shell = {"tabs": ["search", "forecast", "dailyforecast"], "city": "Séoul"}
             forecast, clock, current, air = [
-                {"widget": kind, "city": "Séoul", "reading": "40" if kind == "air" else "3.3°C"}
+                {"widget": kind, "city": "Séoul", "reading": "40" if kind == "air" else "3,3°C"}
                 for kind in ("forecast", "clock", "current", "air")
             ]
             pages = {"05-widgets": [forecast, clock], "06-widgets": [current, air]}
@@ -214,7 +264,7 @@ class CaptureTest(unittest.TestCase):
             (raw / SHELL_OBSERVATION).write_text(json.dumps({"tabs": ["search", "forecast", "dailyforecast"], "city": "Séoul"}))
 
             def widget(kind):
-                return {"widget": kind, "city": "Séoul", "reading": "40" if kind == "air" else "3.3°C"}
+                return {"widget": kind, "city": "Séoul", "reading": "40" if kind == "air" else "3,3°C"}
 
             (raw / WIDGET_OBSERVATION).write_text(json.dumps({
                 "05-widgets": [widget("forecast"), widget("clock")],
@@ -248,7 +298,7 @@ class CaptureTest(unittest.TestCase):
                 (raw / SHELL_OBSERVATION).write_text(json.dumps({"tabs": ["search", "forecast", "dailyforecast"], "city": city}))
 
                 def widget(kind):
-                    return {"widget": kind, "city": city, "reading": {"air": "40", "weather": "3°"}.get(kind, "3.3°C")}
+                    return {"widget": kind, "city": city, "reading": {"air": "40", "weather": "3°"}.get(kind, "3,3°C")}
 
                 pages = ({"05-widgets": [widget("clock"), widget("forecast")],
                           "06-widgets": [widget("air"), widget("current")]}
