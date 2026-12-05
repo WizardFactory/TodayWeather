@@ -18,8 +18,8 @@ final class HourlyLabelCaptureUITests: XCTestCase {
         XCTAssertTrue(app.buttons["shell-tab-forecast"].isSelected)
         Thread.sleep(forTimeInterval: 2)
         let window = app.windows.firstMatch.frame
-        var frames: [String: Any] = ["window": [window.minX, window.minY, window.width, window.height],
-                                     "scale": XCUIScreen.main.scale]
+        // Points; the screenshot's pixel size over the window width gives the scale.
+        var frames: [String: Any] = ["window": [window.minX, window.minY, window.width, window.height]]
         func record(_ name: String) {
             let f = chart.frame
             frames[name] = [f.minX, f.minY, f.width, f.height]
