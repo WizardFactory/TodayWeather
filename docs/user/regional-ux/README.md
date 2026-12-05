@@ -3,8 +3,8 @@
 | Surface | Illustrated guide | Editable source | Capture revision |
 | --- | --- | --- | --- |
 | Web desktop and installed PWA | [PDF](web/manual.pdf) | [JSON](web/manual.json) | Integration baseline `afdc4e251` |
-| Android | [PDF](android/manual.pdf) | [JSON](android/manual.json) | Feature `ee364fd46` and capture preparation `f7f5670a` |
-| iOS | [PDF](ios/manual.pdf) | [JSON](ios/manual.json) | Sync build `d3e6b16d`, runtime pilot `b6a26d76` and Korean iPhone/iPad preparation `f7f5670a` |
+| Android | [PDF](android/manual.pdf) | [JSON](android/manual.json) | Feature `ee364fd46` and capture preparation `49d50981` |
+| iOS | [PDF](ios/manual.pdf) | [JSON](ios/manual.json) | Sync build `d3e6b16d`, runtime pilot `b6a26d76` and Korean preparation `f7f5670a` and `d5d6d834` |
 
 A device set to Korea retains Air alongside the other tabs. Elsewhere, open
 air information from the forecast when available. Change the viewed city
@@ -17,8 +17,9 @@ labels still use their English fallback in the Japanese, French, Spanish,
 German and Brazilian Portuguese Web UI. The native guides illustrate the
 recorded candidate builds. The iOS
 Madrid warning uses sample English agency text alongside localized controls
-and dates. The iOS widget is a hosted WidgetKit view and the Android widgets
-appear on the emulator's Home Screen.
+and dates. The Canadian French iOS widget uses a hosted WidgetKit view.
+Korean widget examples come from the iPhone simulator and Android emulator
+Home Screens.
 See the [scenario evidence and remaining verification](../../evidence/tasks/3313-regional-ux/README.md).
 
 Each platform directory contains the PDF, editable JSON, the screenshots

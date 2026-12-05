@@ -129,6 +129,13 @@
       "expected": "The widget shows 12,5° and a 16,5° / 9,2° range. The view was captured outside the Home Screen."
     },
     {
+      "title": "Read Seoul weather on the iPhone Home Screen",
+      "instruction": "Find the TodayWeather widgets on the first Home Screen page. Read the current temperature beside the weather icon and the daily ranges below it.",
+      "screenshot": "screenshots/iphone-ko-KR-seoul-home-widgets.png",
+      "caption": "SC-8 | ko-KR | Seoul | iPhone 17 Pro Max simulator, 1320 x 2868 px, default type.",
+      "expected": "Both widgets show 3° for Seoul. One shows daily temperature lines and the other lists days with weather icons."
+    },
+    {
       "title": "Expand the Seoul hourly forecast on iPhone",
       "instruction": "On an iPhone set to Korea, choose Seoul and open Hourly. Expand the chart to see more conditions for each hour.",
       "screenshot": "screenshots/iphone-ko-KR-seoul-expanded-hourly.png",

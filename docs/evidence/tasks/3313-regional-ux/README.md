@@ -19,7 +19,7 @@ runtime for all three clients.
 | SC-5 | Tokyo WBGT, wind pills and units. Berlin CAMS 85 grains/m³, attribution and stale-pollen omission. Google UTC date is asserted separately. | JVM presentation evidence. Matching pollen, wind and WBGT device images pending. | Tokyo Wind & Gusts at xxxLarge and Madrid expanded Hourly with 8,5 m/s in fr-CA. CAMS and Google adapter evidence. Representative pollen provider views are pending. |
 | SC-6 | Tokyo forecast-only OpenWeather sheet, distinct station/model rows tested separately, and Escape restores focus. An en-MX Mexico City journey opens the AQI 135 chip, shows station and forecast groups, restores focus, and omits the chip after both feeds are removed. | Instrumented distinct air rows, with exact AQI journey and missing data variants pending. | Tokyo forecast-only sheet in the sync simulator. Exact Mexico City/Santiago elevated-AQI and missing-data variants remain pending. |
 | SC-7 | Sydney coordinate UV window and separate Daily range with 65% and 0.47 in sample. The Santiago case verifies no nighttime UV chip and a 3–22°C range with 65% and 12 mm of rain. | JVM range/precipitation presentation evidence. Sydney and Santiago on-device journeys pending. | The sync simulator checked Madrid daily metrics with missing temperature ranges. Sydney and Santiago UI journeys remain pending. |
-| SC-8 | Arrow-key selection, focus restoration, regional Wind control height >=44 CSS px, and axe scoped to Hourly. Browser viewport sizes are 1280 x 900 and 390 x 844 for locale tabs. | Phone split/rotation, Fold and Tablet. API 24 recorded native tab bounds and a French Canadian widget label at enlarged type. The Korean Home Screen preparation captures add four real widget layouts. Spoken TalkBack is pending. | iPhone and simulated fold sizes, larger text and measured native accessibility frames. The Korean iPhone and iPad preparation captures use default type. The WidgetKit pilot used hosted views. Korean SpringBoard diagnostics show both widgets and have no accepted receipt. The Air chart accessibility-tree test failed in the runtime pilot. Spoken VoiceOver and integrated iPad/window evidence remain open. |
+| SC-8 | Arrow-key selection, focus restoration, regional Wind control height >=44 CSS px, and axe scoped to Hourly. Browser viewport sizes are 1280 x 900 and 390 x 844 for locale tabs. | Phone split/rotation, Fold and Tablet. API 24 recorded native tab bounds and a French Canadian widget label at enlarged type. The Korean Home Screen preparation captures add four real widget layouts. Spoken TalkBack is pending. | iPhone and simulated fold sizes, larger text and measured native accessibility frames. Korean iPhone and iPad preparation uses default type. The Canadian French pilot used hosted WidgetKit views. XCTest verified the Korean iPhone SpringBoard widgets. Final receipt generation failed after XCTest. The Air chart accessibility-tree test failed in the runtime pilot. Spoken VoiceOver and integrated iPad/window evidence remain open. |
 
 ## Executions and provenance
 
@@ -64,20 +64,26 @@ runtime for all three clients.
   [`cccae24ad` exact run](https://github.com/WizardFactory/TodayWeather/actions/runs/47442733274)
   passed JVM, lint and API 24/36 phones, Fold and Tablet. Each run belongs to
   its feature revision.
-- The [Korean Android preparation artifact](https://github.com/WizardFactory/TodayWeather/actions/runs/47465213845/artifacts/15908876891)
-  comes from `f7f5670a262fcc3dafcf477011c5e131d6aa2fac` with the offline Seoul
+- The [Korean Android preparation artifact](https://github.com/WizardFactory/TodayWeather/actions/runs/47470529060/artifacts/15911743023)
+  comes from `49d5098192ab3af188c463660a21a668567e5e42` with the offline Seoul
   fixture. Its exact-revision native receipt covers six originals, including
   the Home Screen Forecast, Clock, Current Weather and Air widgets. Android
   font scale was unmeasured.
-- The same preparation revision has [Korean iPhone app originals](https://github.com/WizardFactory/TodayWeather/actions/runs/47465213845/artifacts/15909417316)
+- The earlier preparation revision `f7f5670a` has [Korean iPhone app originals](https://github.com/WizardFactory/TodayWeather/actions/runs/47465213845/artifacts/15909417316)
   at 1320 x 2868 px and [Korean iPad app originals](https://github.com/WizardFactory/TodayWeather/actions/runs/47465213845/artifacts/15910071384)
   at 2064 x 2752 px. Each set has four distinct frames: comparison, expanded
   Hourly, Daily and Air. Both used the offline Seoul fixture and unmeasured
   default type. In the separate `springboard-widget-observation-failed.png`
   in each artifact, both Seoul widgets visibly show 3°. The whole-screen
   OCR check missed the dark widget's 3° reading and the iPad image shows
-  Home Screen page two. The diagnostic originals remain in the artifacts while the iOS
-  widget receipt is pending.
+  Home Screen page two. Both diagnostic originals remain in those artifacts.
+- The [later Korean iPhone preparation artifact](https://github.com/WizardFactory/TodayWeather/actions/runs/47467744422/artifacts/15913086693)
+  at `d5d6d8340c92418dcfd62dd507844a04c560b459` contains five distinct
+  1320 x 2868 px originals. Both XCTest cases passed.
+  `raw/store-widget-observation.json` recorded Seoul and 3° for both widgets
+  shown on the first Home Screen page. The manual uses the original
+  `raw/store-05-widgets.png`. The post-XCTest saved-state container lookup
+  failed before the workflow could issue an acceptance receipt.
 - iOS reused the exact [#3315 sync simulator run](https://github.com/WizardFactory/TodayWeather/actions/runs/47422110025)
   and its [PNG originals and xcresult](https://github.com/WizardFactory/TodayWeather/actions/runs/47422110025/artifacts/15890922671).
   Xcode 26.6 built TodayWeather without code signing and ran iPhone 17 with
@@ -101,7 +107,7 @@ runtime for all three clients.
   artifact check and live Chromium interaction passed. The separate visual
   run covered both themes at 1440 x 900 and 2048 x 1320.
 - The Android and iOS manuals use selected, visually screened fixture images
-  and were rebuilt and visually checked (six Android and 20 iOS pages). The
+  and were rebuilt and visually checked (six Android and 21 iOS pages). The
   25-page Web manual adds German and Brazilian Portuguese desktop and installed
   PWA pages from the same Web baseline. The five detailed regional journeys
   remain in the guide.
