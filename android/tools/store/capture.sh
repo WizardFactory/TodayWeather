@@ -17,6 +17,7 @@ PKG=net.wizardfactory.todayweather
 LOCALIZED=0
 if [ "${1:-}" = --localized ]; then LOCALIZED=1; shift; fi
 CAPTURE="$HERE/../../../scripts/verification/store-captures/capture.py"
+ADB_CAPTURE="$HERE/../../../scripts/verification/store-captures/android_transport.py"
 OUT=${1:?output directory required}
 shift
 if [ "$LOCALIZED" = 1 ]; then
@@ -193,6 +194,11 @@ for pair in $LOCALES; do
         python3 "$CAPTURE" fixture "$locale" > "$PULL/fixture.json"
         A shell run-as "$PKG" mkdir -p files
         A shell -T "run-as $PKG sh -c 'cat > files/store-fixture.json'" < "$PULL/fixture.json"
+        python3 "$ADB_CAPTURE" ready "$TRANSPORT" "$PULL" "$locale" "$PKG" || {
+            status=$?
+            python3 "$ADB_CAPTURE" diagnostics "$TRANSPORT" "$PULL" || true
+            exit "$status"
+        }
         city=$(python3 "$CAPTURE" city "$locale")
         readings=$(python3 "$CAPTURE" android-widget-readings "$locale")
         set -- -e weather store-fixture -e storeLocale "$locale" -e storeCity "$city" \
@@ -204,12 +210,22 @@ for pair in $LOCALES; do
             -e class "$PKG.StoreCaptureTest" "$PKG.test/$PKG.TestRunner" > "$PULL/store.log" 2>&1 ||
             ! grep -q '^OK (2 tests)' "$PULL/store.log"; then
         if [ "$LOCALIZED" = 1 ]; then
-            A logcat -b crash -d -t 200 > "$PULL/crash.log" 2>&1 || true
+            python3 "$ADB_CAPTURE" diagnostics "$TRANSPORT" "$PULL" || true
         fi
         echo "Capture failed: $locale; see $PULL/store.log" >&2
         exit 1
     fi
-    A pull "/sdcard/Android/data/$PKG/files/manual/." "$PULL/" >/dev/null || { echo "Pull failed: $locale" >&2; exit 1; }
+    remote="/sdcard/Android/data/$PKG/files/manual/."
+    if [ "$LOCALIZED" = 1 ]; then
+        python3 "$ADB_CAPTURE" pull "$TRANSPORT" "$PULL" "$remote" || {
+            status=$?
+            echo "Pull failed: $locale" >&2
+            python3 "$ADB_CAPTURE" diagnostics "$TRANSPORT" "$PULL" || true
+            exit "$status"
+        }
+    else
+        A pull "$remote" "$PULL/" >/dev/null || { echo "Pull failed: $locale" >&2; exit 1; }
+    fi
     # The six screens, each a PNG at the display size with its record: ads off and the requested language.
     python3 - "$PULL" "$locale" "$(A shell wm size | tr -d '\r' | sed -n 's/.*size: //p' | tail -1)" <<'PY' || exit 1
 import json, struct, sys
