@@ -42,10 +42,23 @@ extension HostedShellTests {
             expectVisible(search, inside: viewport)
             measurements += [measurement("search", search), measurement("location-before-scroll", initialLocation)]
             try capture(hosted, "localized-large-start-\(tag)")
-            let location = try await hosted.visibleElement("start-location")
+            let scroll = try #require(scrollViews(in: hosted.host.view).first { $0.contentSize.height > $0.bounds.height })
+            let startingOffset = scroll.contentOffset.y
+            let endOffset = scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom
+            scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: endOffset), animated: false)
+            try await hosted.settle()
+
+            #expect(scroll.contentOffset.y > startingOffset)
+            #expect(abs(scroll.contentOffset.y - endOffset) < 1)
+            let location = try #require(hosted.element("start-location"))
             #expect(location.accessibilityLabel == catalog("LOC_USE_YOUR_CURRENT_LOCATION"))
-            expectVisible(location, inside: viewport)
-            measurements.append(measurement("location-after-scroll", location))
+            let visible = scroll.convert(scroll.bounds, to: hosted.window).intersection(viewport)
+            expectVisible(location, inside: visible)
+            #expect(visible.contains(location.accessibilityActivationPoint))
+            measurements += [
+                measurement("scroll-viewport", frame: visible, label: "offset y \(startingOffset) → \(scroll.contentOffset.y)"),
+                measurement("location-after-scroll", location)
+            ]
             try capture(hosted, "localized-large-start-scrolled-\(tag)")
             #expect(deviceLocation.prompts == 0)
             try hosted.tap("start-location")
