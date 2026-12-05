@@ -74,10 +74,15 @@ private final class UnitsObserverToken: @unchecked Sendable {
 /// Single source of truth for Watch W1/W4/W5 state, navigation, refresh orchestration,
 /// freshness & local-midnight boundary scheduling, and late-authorization recovery.
 ///
-/// Navigation invariant: ONLY explicit route handling (`handleRoute(_:)`) and explicit
-/// place selection (`selectPlace(_:)`) may mutate `navigationPath` or `showPlaces`.
-/// Background/foreground refreshes, `sceneDidBecomeActive()`, and boundary timers never
-/// dismiss user navigation.
+/// Navigation invariant: ONLY explicit route handling (`handleRoute(_:)`), explicit place selection
+/// (`selectPlace(_:)`) and explicit recovery actions (`perform(_:)`) may mutate `navigationPath` or
+/// `showPlaces`. Background/foreground refreshes, `sceneDidBecomeActive()`, phone catalog updates,
+/// connectivity recovery and boundary timers never dismiss user navigation, so a retry or reconnection
+/// returns the wearer to the same metric (W1/W2/W3) and place.
+///
+/// Context invariant: `contextGeneration` advances on every place switch, units/air-standard change
+/// and catalog change affecting the selection. A refresh captures it at start and discards any late
+/// GPS fix, HTTP response or failure produced under an older generation.
 @MainActor
 @Observable
 public final class WatchAppSession {
@@ -102,6 +107,9 @@ public final class WatchAppSession {
         }
     }
     public var unknownPlaceNotice: String?
+    /// The phone catalog no longer lists the Watch-selected saved place. The selection is kept and
+    /// `recovery` offers 현재 위치 사용 / 장소 선택 instead of silently switching places.
+    public private(set) var isSelectionRemoved = false
     public var now: Date
 
     @ObservationIgnored private let store: WatchSnapshotStore
@@ -116,6 +124,12 @@ public final class WatchAppSession {
     @ObservationIgnored private var pendingLateAuthorizationRecovery = false
     @ObservationIgnored private var displayBoundaryTask: Task<Void, Never>?
     @ObservationIgnored private var unitsObserver: UnitsObserverToken?
+    @ObservationIgnored private var catalogObserver: UnitsObserverToken?
+    /// Store units decoded once and reused by every render tick; invalidated by
+    /// `unitsDidChangeNotification`, phone catalog sync and explicit refresh reconciliation.
+    @ObservationIgnored private var liveUnitsCache: WatchUnits?
+    /// See the context invariant above.
+    @ObservationIgnored public private(set) var contextGeneration: UInt64 = 0
     @ObservationIgnored public private(set) var lastScheduledBoundaryDate: Date?
     @ObservationIgnored public private(set) var lastScheduledBoundaryDelay: TimeInterval?
 
@@ -136,31 +150,47 @@ public final class WatchAppSession {
         self.serverConfigured = serverConfigured
         self.onReloadWidgets = onReloadWidgets
 
-        let initial = store.selectedPlace()
-        self.selection = initial
-        self.savedPlaces = store.savedPlaces()
-        self.units = store.units()
-        self.snapshot = store.snapshot(for: initial.id)
+        let initialState = store.selectionState()
+        let initialUnits = store.unitsIfAccessible()
+        self.selection = initialState.selection
+        self.savedPlaces = initialState.savedPlaces
+        self.isSelectionRemoved = initialState.isSelectionRemoved
+        self.liveUnitsCache = initialUnits
+        self.units = initialUnits ?? .mobileDefault
+        self.snapshot = initialState.isSelectionRemoved ? nil : store.snapshot(for: initialState.selection.id)
         self.now = now()
         reconcileSnapshotWithActiveUnits()
         scheduleDisplayBoundaryCheck()
 
-        let observer = NotificationCenter.default.addObserver(
-            forName: WatchSnapshotStore.unitsDidChangeNotification,
-            object: nil,
-            queue: nil
-        ) { [weak self] _ in
+        self.unitsObserver = Self.observe(WatchSnapshotStore.unitsDidChangeNotification, store: store, owner: self) { session in
+            session.handleStoreUnitsChanged()
+        }
+        self.catalogObserver = Self.observe(WatchSnapshotStore.catalogDidChangeNotification, store: store, owner: self) { session in
+            session.handleCatalogChanged()
+        }
+    }
+
+    private static func observe(
+        _ name: Notification.Name,
+        store: WatchSnapshotStore,
+        owner: WatchAppSession,
+        handler: @escaping @MainActor (WatchAppSession) -> Void
+    ) -> UnitsObserverToken {
+        let token = NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { [weak owner, weak store] note in
+            // Only posts about this session's backing storage (or object-less posts) concern it.
+            if let sender = note.object as? WatchSnapshotStore,
+               let store, sender !== store, sender.storageIdentity != store.storageIdentity { return }
             if Thread.isMainThread {
                 MainActor.assumeIsolated {
-                    self?.handleStoreUnitsChanged()
+                    if let owner { handler(owner) }
                 }
             } else {
-                Task { @MainActor [weak self] in
-                    self?.handleStoreUnitsChanged()
+                Task { @MainActor [weak owner] in
+                    if let owner { handler(owner) }
                 }
             }
         }
-        self.unitsObserver = UnitsObserverToken(observer)
+        return UnitsObserverToken(token)
     }
 
     public var presentation: WatchDeparturePresentation? {
@@ -185,11 +215,54 @@ public final class WatchAppSession {
         return WatchAirFormatter.format(snapshot: snapshot, primaryPollutant: primaryPollutant, now: now)
     }
 
-    /// The snapshot only when it matches both the session units and the store's live units.
+    /// The snapshot only when it belongs to the selected place and matches both the session units and
+    /// the store's live units (which include the air standard). Reads the cached store units, so render
+    /// ticks never decode them.
     private var unitConsistentSnapshot: WatchWeatherSnapshot? {
-        let liveUnits = store.unitsIfAccessible() ?? units
-        guard let snapshot, snapshot.units == units, snapshot.units == liveUnits else { return nil }
+        guard !isSelectionRemoved,
+              let snapshot,
+              Self.snapshot(snapshot, belongsTo: selection),
+              snapshot.units == units,
+              snapshot.units == liveStoreUnits() else { return nil }
         return snapshot
+    }
+
+    /// A current-location cache serves `.currentLocation`; a saved cache serves only the same saved
+    /// entry (same identifier and request data).
+    nonisolated static func snapshot(_ snapshot: WatchWeatherSnapshot, belongsTo selection: WatchPlaceSelection) -> Bool {
+        guard snapshot.placeID == selection.id else { return false }
+        return selection.isCurrentLocation ? snapshot.selection.isCurrentLocation : snapshot.selection == selection
+    }
+
+    /// The cached-or-read store units; `nil` only while the shared store lock is unavailable.
+    private func liveStoreUnitsIfAccessible() -> WatchUnits? {
+        if let liveUnitsCache { return liveUnitsCache }
+        let read = store.unitsIfAccessible()
+        liveUnitsCache = read
+        return read
+    }
+
+    private func liveStoreUnits() -> WatchUnits {
+        liveStoreUnitsIfAccessible() ?? units
+    }
+
+    /// Re-reads the store units, replacing the render cache.
+    private func reloadStoreUnits() -> WatchUnits? {
+        liveUnitsCache = store.unitsIfAccessible()
+        return liveUnitsCache
+    }
+
+    /// W5 recovery state for the selected place, or `nil` when the selection is healthy.
+    public var recovery: WatchRecoveryPresentation? {
+        WatchRecoveryPlanner.make(
+            selection: selection,
+            isSelectionRemoved: isSelectionRemoved,
+            savedPlaces: savedPlaces,
+            failure: failure,
+            snapshot: unitConsistentSnapshot,
+            fromPersistedCache: snapshotLoadedFromCache,
+            now: now
+        )
     }
 
     public var isInitialLoading: Bool {
@@ -199,8 +272,7 @@ public final class WatchAppSession {
     /// True when the active selection is `.currentLocation` and refresh failed,
     /// so any displayed cached snapshot explicitly labels the last resolved area as a previous location.
     public var showsPreviousLocationLabel: Bool {
-        let liveUnits = store.unitsIfAccessible() ?? units
-        guard let snapshot, snapshot.units == units, snapshot.units == liveUnits else { return false }
+        guard unitConsistentSnapshot != nil else { return false }
         return selection.isCurrentLocation && failure != nil
     }
 
@@ -209,7 +281,7 @@ public final class WatchAppSession {
     public var nextDisplayTransition: Date? {
         guard let snapshot = unitConsistentSnapshot else { return nil }
         let candidates: [Date?] = [
-            WatchFreshness.nextTransition(observedAt: snapshot.departure.temperatureObservedAt, now: now),
+            snapshot.nextFreshnessTransition(after: now),
             nextLocalMidnightTransition(),
             WatchRainFormatter.nextTransition(snapshot: snapshot, now: now, fromPersistedCache: snapshotLoadedFromCache),
             WatchAirFormatter.nextTransition(snapshot: snapshot, primaryPollutant: .pm25, now: now),
@@ -244,7 +316,7 @@ public final class WatchAppSession {
     public func handleRoute(_ route: WatchRoute) -> Bool {
         activeRoute = route
         hasInitiatedStartupRefresh = true
-        savedPlaces = store.savedPlaces()
+        reloadCatalogState()
         reconcileSnapshotWithActiveUnits()
         now = nowProvider()
         navigationPath = []
@@ -273,7 +345,11 @@ public final class WatchAppSession {
                 return true
             }
             // Unknown or removed saved place: direct the wearer to W4 per spec rule 1.
-            unknownPlaceNotice = "선택한 장소를 찾을 수 없습니다. 장소를 다시 선택하세요."
+            if isSelectionRemoved, route.placeID == selection.id {
+                unknownPlaceNotice = "선택한 장소 ‘\(selection.displayName)’이(가) iPhone 장소 목록에서 삭제되었습니다. 장소를 다시 선택하세요."
+            } else {
+                unknownPlaceNotice = "선택한 장소를 찾을 수 없습니다. 장소를 다시 선택하세요."
+            }
             showPlaces = true
             return false
         }
@@ -291,8 +367,10 @@ public final class WatchAppSession {
 
     public func selectPlace(_ newSelection: WatchPlaceSelection) {
         selection = newSelection
+        isSelectionRemoved = false
+        advanceContext()
         store.saveSelectedPlace(newSelection)
-        units = store.units()
+        units = liveStoreUnits()
         snapshot = store.snapshot(for: newSelection.id)
         snapshotLoadedFromCache = true
         reconcileSnapshotWithActiveUnits()
@@ -310,6 +388,33 @@ public final class WatchAppSession {
         Task { await refresh() }
     }
 
+    /// W5 `현재 위치 사용`: selects the Watch's own location (requesting permission when needed).
+    public func useCurrentLocation() {
+        selectPlaceAndRefresh(.currentLocation)
+    }
+
+    /// Performs a W5 recovery action. `.retry` keeps the current navigation, so the wearer stays on the
+    /// metric and place being viewed.
+    public func perform(_ action: WatchRecoveryAction) {
+        switch action {
+        case .retry:
+            Task { await refresh() }
+        case .choosePlace:
+            showPlaces = true
+        case .useCurrentLocation:
+            useCurrentLocation()
+        }
+    }
+
+    /// Network connectivity came back. Retries a refresh that failed for lack of network, keeping the
+    /// selected place and the metric being viewed. Returns `true` when a refresh was started.
+    @discardableResult
+    public func handleConnectivityRestored() -> Bool {
+        guard failure == .networkUnavailable, !isRefreshing, !isSelectionRemoved else { return false }
+        Task { await refresh() }
+        return true
+    }
+
     /// Re-evaluates freshness and daily-range date on boundary crossing without touching user navigation.
     public func recheckFreshness() {
         now = nowProvider()
@@ -321,8 +426,8 @@ public final class WatchAppSession {
     @discardableResult
     public func sceneDidBecomeActive() -> Bool {
         now = nowProvider()
-        savedPlaces = store.savedPlaces()
-        reconcileSnapshotWithActiveUnits()
+        reloadCatalogState()
+        reconcileSnapshotWithActiveUnits(forceReload: true)
         scheduleDisplayBoundaryCheck()
         return true
     }
@@ -358,17 +463,20 @@ public final class WatchAppSession {
 
     /// Refreshes the currently selected place without modifying user navigation state.
     /// Advances `now` at both start and completion (success or failure) before rescheduling display boundaries.
+    ///
+    /// Every result produced after an `await` (location fix, HTTP response, failure) is applied only
+    /// while the refresh token and the captured `contextGeneration` are both still current.
     public func refresh() async {
         let token = beginRefreshToken()
         pendingLateAuthorizationRecovery = false
         now = nowProvider()
-        savedPlaces = store.savedPlaces()
-        reconcileSnapshotWithActiveUnits()
+        reloadCatalogState()
+        reconcileSnapshotWithActiveUnits(forceReload: true)
         failure = nil
 
         defer {
             now = nowProvider()
-            reconcileSnapshotWithActiveUnits()
+            reconcileSnapshotWithActiveUnits(forceReload: true)
             let wasCurrentToken = isCurrentRefreshToken(token)
             finishRefreshToken(token)
             scheduleDisplayBoundaryCheck()
@@ -386,29 +494,38 @@ public final class WatchAppSession {
             }
         }
 
+        // A removed saved place is never fetched; `recovery` offers 현재 위치 사용 / 장소 선택.
+        guard !isSelectionRemoved else { return }
+
         let targetSelection = selection
         let targetUnits = units
+        let context = contextGeneration
+        func stillCurrent() -> Bool {
+            isCurrentRefreshToken(token) && contextGeneration == context && selection == targetSelection
+        }
 
         var resolvedCoordinate: WatchCoordinate? = targetSelection.savedCoordinate
         if targetSelection.isCurrentLocation {
             guard let locationProvider else {
-                guard isCurrentRefreshToken(token), selection == targetSelection else { return }
+                guard stillCurrent() else { return }
                 failure = .locationNoFix
                 return
             }
             let fixResult = await locationProvider()
+            // A fix (or failure) that arrives after a place, units or catalog change is discarded
+            // before any request is sent for it.
+            guard stillCurrent() else { return }
             switch fixResult {
             case .success(let coordinate):
                 resolvedCoordinate = coordinate
             case .failure(let error):
-                guard isCurrentRefreshToken(token), selection == targetSelection else { return }
                 failure = WatchAppFailureState.from(error)
                 return
             }
         }
 
         guard serverConfigured, let coordinator else {
-            guard isCurrentRefreshToken(token), selection == targetSelection else { return }
+            guard stillCurrent() else { return }
             failure = .unconfiguredServer
             return
         }
@@ -421,13 +538,14 @@ public final class WatchAppSession {
                 coordinate: resolvedCoordinate,
                 units: targetUnits,
                 respectCrossProcessLease: true,
-                retryAfterPeerFailure: true
+                retryAfterPeerFailure: true,
+                contextToken: context
             )
-            guard isCurrentRefreshToken(token), selection == targetSelection else {
+            guard stillCurrent() else {
                 return
             }
             if let fresh = result {
-                if let latestUnits = store.unitsIfAccessible() {
+                if let latestUnits = reloadStoreUnits() {
                     units = latestUnits
                 }
                 if shouldApplySnapshot(
@@ -450,7 +568,7 @@ public final class WatchAppSession {
 
             // Coordinator returned `nil` (peer already saved a newer matching snapshot, units switched
             // mid-flight, peer wait timed out, or shared store lock failed).
-            guard let latestUnits = store.unitsIfAccessible(),
+            guard let latestUnits = reloadStoreUnits(),
                   let preSeq = preRefreshSequence,
                   let pollState = store.peerPollState(
                     for: targetSelection.id,
@@ -477,7 +595,7 @@ public final class WatchAppSession {
                 failure = .networkUnavailable
             }
         } catch let error as WatchWeatherClientError {
-            guard isCurrentRefreshToken(token), selection == targetSelection else { return }
+            guard stillCurrent() else { return }
             switch error {
             case .missingServerURL:
                 failure = .unconfiguredServer
@@ -485,7 +603,7 @@ public final class WatchAppSession {
                 failure = .networkUnavailable
             }
         } catch {
-            guard isCurrentRefreshToken(token), selection == targetSelection else { return }
+            guard stillCurrent() else { return }
             failure = .networkUnavailable
         }
     }
@@ -538,24 +656,82 @@ public final class WatchAppSession {
             && selection == expectedSelection
             && units == expectedUnits
             && candidate.requestIdentity == expectedIdentity
+            && !isSelectionRemoved
+    }
+
+    /// Advances the context token and supersedes in-flight coordinator work from older contexts.
+    private func advanceContext() {
+        contextGeneration &+= 1
+        let token = contextGeneration
+        if let coordinator {
+            Task { await coordinator.advanceContext(to: token) }
+        }
     }
 
     private func handleStoreUnitsChanged() {
         let previousUnits = units
         let previousSnapshot = snapshot
-        reconcileSnapshotWithActiveUnits()
+        reconcileSnapshotWithActiveUnits(forceReload: true)
+        if units != previousUnits {
+            advanceContext()
+        }
         if units != previousUnits || snapshot != previousSnapshot {
             scheduleDisplayBoundaryCheck()
         }
     }
 
-    private func reconcileSnapshotWithActiveUnits() {
-        guard let latestUnits = store.unitsIfAccessible() else {
+    /// A phone catalog was applied: refresh the list, adopt updated request data for the selected
+    /// place, and surface removal without switching places.
+    private func handleCatalogChanged() {
+        let previousSelection = selection
+        let wasRemoved = isSelectionRemoved
+        reloadCatalogState()
+        reconcileSnapshotWithActiveUnits(forceReload: true)
+        let selectionChanged = selection != previousSelection
+        if selectionChanged || isSelectionRemoved != wasRemoved {
+            advanceContext()
+            snapshot = isSelectionRemoved ? nil : store.snapshot(for: selection.id)
+            snapshotLoadedFromCache = true
+            if isSelectionRemoved {
+                failure = nil
+            }
+        } else if snapshot != nil, store.snapshot(for: selection.id) == nil {
+            // The catalog invalidated the cache of the selected place.
+            snapshot = nil
+            snapshotLoadedFromCache = true
+        }
+        now = nowProvider()
+        scheduleDisplayBoundaryCheck()
+        if selectionChanged, !isSelectionRemoved, !isRefreshing {
+            Task { await refresh() }
+        }
+    }
+
+    /// Reloads the synced catalog and the availability of the selected place. Adopts the stored
+    /// selection only when it is the same place with updated request data.
+    private func reloadCatalogState() {
+        let state = store.selectionState()
+        savedPlaces = state.savedPlaces
+        if state.selection.id == selection.id {
+            if state.selection != selection {
+                selection = state.selection
+            }
+            isSelectionRemoved = state.isSelectionRemoved
+        } else {
+            isSelectionRemoved = false
+        }
+    }
+
+    /// Aligns `units` and `snapshot` with the store units. Render ticks use the cached store units;
+    /// `forceReload` re-reads them (refresh, scene activation, store notifications).
+    private func reconcileSnapshotWithActiveUnits(forceReload: Bool = false) {
+        let latest = forceReload ? reloadStoreUnits() : liveStoreUnitsIfAccessible()
+        guard let latestUnits = latest else {
             return
         }
         units = latestUnits
         if snapshot?.units != units {
-            snapshot = store.snapshot(for: selection.id)
+            snapshot = isSelectionRemoved ? nil : store.snapshot(for: selection.id)
             snapshotLoadedFromCache = true
         }
     }

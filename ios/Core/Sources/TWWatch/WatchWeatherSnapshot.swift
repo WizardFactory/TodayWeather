@@ -447,8 +447,15 @@ public struct WatchWeatherSnapshot: Codable, Hashable, Sendable {
         )
     }
 
+    /// Current-temperature freshness. An unknown observation time expires once the fetch is older
+    /// than three hours (`WatchFreshness.evaluate(observedAt:fetchedAt:now:)`).
     public func freshness(at now: Date) -> WatchFreshness {
-        WatchFreshness.evaluate(observedAt: departure.temperatureObservedAt, now: now)
+        WatchFreshness.evaluate(observedAt: departure.temperatureObservedAt, fetchedAt: fetchedAt, now: now)
+    }
+
+    /// The next current-temperature freshness transition after `now`.
+    public func nextFreshnessTransition(after now: Date) -> Date? {
+        WatchFreshness.nextTransition(observedAt: departure.temperatureObservedAt, fetchedAt: fetchedAt, now: now)
     }
 
     /// The validated IANA zone recorded at projection time.

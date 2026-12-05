@@ -13,12 +13,21 @@ struct WatchDepartureEntry: TimelineEntry {
     let selection: WatchPlaceSelection
     let presentation: WatchDeparturePresentation?
     let route: WatchRoute
+    /// The selected saved place was removed by the phone catalog; the tap opens W4.
+    let placeRemoved: Bool
 
-    init(date: Date, selection: WatchPlaceSelection, presentation: WatchDeparturePresentation?, route: WatchRoute) {
+    init(
+        date: Date,
+        selection: WatchPlaceSelection,
+        presentation: WatchDeparturePresentation?,
+        route: WatchRoute,
+        placeRemoved: Bool = false
+    ) {
         self.date = date
         self.selection = selection
         self.presentation = presentation
         self.route = route
+        self.placeRemoved = placeRemoved
     }
 
     init(_ data: WatchWidgetTimelineEntryData) {
@@ -26,6 +35,7 @@ struct WatchDepartureEntry: TimelineEntry {
         self.selection = data.selection
         self.presentation = data.presentation
         self.route = data.route
+        self.placeRemoved = data.placeRemoved
     }
 }
 
@@ -118,6 +128,8 @@ struct WatchDepartureProvider: AppIntentTimelineProvider {
                 presentation: nil,
                 route: route
             )
+        case .placeRemoved(let selection, let route):
+            return WatchDepartureEntry(date: now, selection: selection, presentation: nil, route: route, placeRemoved: true)
         }
     }
 
@@ -152,13 +164,17 @@ struct WatchDepartureComplicationView: View {
 
     var body: some View {
         Group {
-            switch family {
-            case .accessoryRectangular:
-                rectangularView
-            case .accessoryCircular:
-                circularView
-            default:
-                rectangularView
+            if entry.placeRemoved {
+                WatchPlaceRemovedComplication(placeName: entry.selection.displayName)
+            } else {
+                switch family {
+                case .accessoryRectangular:
+                    rectangularView
+                case .accessoryCircular:
+                    circularView
+                default:
+                    rectangularView
+                }
             }
         }
         .widgetURL(entry.route.url)

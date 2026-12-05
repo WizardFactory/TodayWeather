@@ -24,6 +24,23 @@ public enum WatchFreshness: String, Codable, Hashable, Sendable {
         return .expired
     }
 
+    /// Freshness of a cached current reading whose observation time may be unknown (overseas VC).
+    ///
+    /// A reading cannot be observed after it was fetched, so `fetchedAt` bounds an unknown observation
+    /// time: once the fetch itself is more than `datedMaxAge` old the reading is `.expired` (suppressed
+    /// offline) even though its own observation time stays unknown. Known times follow `evaluate`.
+    public static func evaluate(observedAt: Date?, fetchedAt: Date, now: Date) -> WatchFreshness {
+        guard observedAt == nil else { return evaluate(observedAt: observedAt, now: now) }
+        return now.timeIntervalSince(fetchedAt) > datedMaxAge ? .expired : .unknownTime
+    }
+
+    /// The next degradation instant matching `evaluate(observedAt:fetchedAt:now:)`.
+    public static func nextTransition(observedAt: Date?, fetchedAt: Date, now: Date) -> Date? {
+        guard observedAt == nil else { return nextTransition(observedAt: observedAt, now: now) }
+        let boundary = fetchedAt.addingTimeInterval(datedMaxAge + 1)
+        return boundary > now ? boundary : nil
+    }
+
     /// The next instant where freshness transitions to a more degraded tier, for WidgetKit timeline scheduling.
     public static func nextTransition(observedAt: Date?, now: Date) -> Date? {
         guard let observedAt else { return nil }

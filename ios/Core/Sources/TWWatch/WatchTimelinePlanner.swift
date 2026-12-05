@@ -4,18 +4,24 @@ public enum WatchWidgetSnapshotDecision: Equatable, Sendable {
     case snapshot(WatchDeparturePresentation, WatchPlaceSelection)
     case previewPlaceholder
     case emptyNeedsRefresh(WatchPlaceSelection, WatchRoute)
+    /// The Watch-selected saved place was removed by the phone catalog; the tap opens W4.
+    case placeRemoved(WatchPlaceSelection, WatchRoute)
 }
 
 public enum WatchRainWidgetSnapshotDecision: Equatable, Sendable {
     case snapshot(WatchRainPresentation, WatchPlaceSelection)
     case previewPlaceholder
     case emptyNeedsRefresh(WatchPlaceSelection, WatchRoute)
+    /// The Watch-selected saved place was removed by the phone catalog; the tap opens W4.
+    case placeRemoved(WatchPlaceSelection, WatchRoute)
 }
 
 public enum WatchAirWidgetSnapshotDecision: Equatable, Sendable {
     case snapshot(WatchAirPresentation, WatchPlaceSelection)
     case previewPlaceholder
     case emptyNeedsRefresh(WatchPlaceSelection, WatchRoute)
+    /// The Watch-selected saved place was removed by the phone catalog; the tap opens W4.
+    case placeRemoved(WatchPlaceSelection, WatchRoute)
 }
 
 public struct WatchWidgetTimelineEntryData: Equatable, Sendable {
@@ -23,17 +29,21 @@ public struct WatchWidgetTimelineEntryData: Equatable, Sendable {
     public let selection: WatchPlaceSelection
     public let presentation: WatchDeparturePresentation?
     public let route: WatchRoute
+    /// The selected saved place was removed by the phone catalog (no data shown, tap opens W4).
+    public let placeRemoved: Bool
 
     public init(
         date: Date,
         selection: WatchPlaceSelection,
         presentation: WatchDeparturePresentation?,
-        route: WatchRoute
+        route: WatchRoute,
+        placeRemoved: Bool = false
     ) {
         self.date = date
         self.selection = selection
         self.presentation = presentation
         self.route = route
+        self.placeRemoved = placeRemoved
     }
 }
 
@@ -42,12 +52,20 @@ public struct WatchRainTimelineEntryData: Equatable, Sendable {
     public let selection: WatchPlaceSelection
     public let presentation: WatchRainPresentation?
     public let route: WatchRoute
+    public let placeRemoved: Bool
 
-    public init(date: Date, selection: WatchPlaceSelection, presentation: WatchRainPresentation?, route: WatchRoute) {
+    public init(
+        date: Date,
+        selection: WatchPlaceSelection,
+        presentation: WatchRainPresentation?,
+        route: WatchRoute,
+        placeRemoved: Bool = false
+    ) {
         self.date = date
         self.selection = selection
         self.presentation = presentation
         self.route = route
+        self.placeRemoved = placeRemoved
     }
 }
 
@@ -57,19 +75,22 @@ public struct WatchAirTimelineEntryData: Equatable, Sendable {
     public let pollutant: WatchPollutant
     public let presentation: WatchAirPresentation?
     public let route: WatchRoute
+    public let placeRemoved: Bool
 
     public init(
         date: Date,
         selection: WatchPlaceSelection,
         pollutant: WatchPollutant,
         presentation: WatchAirPresentation?,
-        route: WatchRoute
+        route: WatchRoute,
+        placeRemoved: Bool = false
     ) {
         self.date = date
         self.selection = selection
         self.pollutant = pollutant
         self.presentation = presentation
         self.route = route
+        self.placeRemoved = placeRemoved
     }
 }
 
@@ -102,12 +123,23 @@ public enum WatchTimelinePlanner {
         return candidate.requestIdentity == expectedIdentity
     }
 
-    /// The cached snapshot for the active selection when it matches the active units and identity.
-    private static func cachedValidSnapshot(store: WatchSnapshotStore) -> (WatchPlaceSelection, WatchWeatherSnapshot?) {
-        let selection = store.selectedPlace()
+    /// The cached snapshot for the active selection when it matches the active units (including the
+    /// air standard) and identity. A selection the phone catalog removed never yields a snapshot.
+    private static func cachedValidSnapshot(
+        store: WatchSnapshotStore
+    ) -> (selection: WatchPlaceSelection, snapshot: WatchWeatherSnapshot?, removed: Bool) {
+        let state = store.selectionState()
+        if state.isSelectionRemoved {
+            return (state.selection, nil, true)
+        }
         let activeUnits = store.units()
-        let cached = store.snapshot(for: selection.id)
-        return (selection, isValidSnapshot(cached, for: selection, units: activeUnits) ? cached : nil)
+        let cached = store.snapshot(for: state.selection.id)
+        return (state.selection, isValidSnapshot(cached, for: state.selection, units: activeUnits) ? cached : nil, false)
+    }
+
+    /// W4 route for a removed selection.
+    public static func placesRoute(for selection: WatchPlaceSelection) -> WatchRoute {
+        WatchRoute(screen: .places, placeID: selection.id)
     }
 
     /// Non-preview empty caches return `.emptyNeedsRefresh` (`갱신 필요`);
@@ -117,7 +149,10 @@ public enum WatchTimelinePlanner {
         isPreview: Bool,
         now: Date
     ) -> WatchWidgetSnapshotDecision {
-        let (selection, cached) = cachedValidSnapshot(store: store)
+        let (selection, cached, removed) = cachedValidSnapshot(store: store)
+        if removed {
+            return .placeRemoved(selection, placesRoute(for: selection))
+        }
         if let cached {
             return .snapshot(WatchDepartureFormatter.format(snapshot: cached, now: now), selection)
         }
@@ -132,7 +167,10 @@ public enum WatchTimelinePlanner {
         isPreview: Bool,
         now: Date
     ) -> WatchRainWidgetSnapshotDecision {
-        let (selection, cached) = cachedValidSnapshot(store: store)
+        let (selection, cached, removed) = cachedValidSnapshot(store: store)
+        if removed {
+            return .placeRemoved(selection, placesRoute(for: selection))
+        }
         if let cached {
             // A widget snapshot always renders a stored copy.
             return .snapshot(WatchRainFormatter.format(snapshot: cached, now: now, fromPersistedCache: true), selection)
@@ -149,7 +187,10 @@ public enum WatchTimelinePlanner {
         isPreview: Bool,
         now: Date
     ) -> WatchAirWidgetSnapshotDecision {
-        let (selection, cached) = cachedValidSnapshot(store: store)
+        let (selection, cached, removed) = cachedValidSnapshot(store: store)
+        if removed {
+            return .placeRemoved(selection, placesRoute(for: selection))
+        }
         if let cached {
             return .snapshot(WatchAirFormatter.format(snapshot: cached, primaryPollutant: pollutant, now: now), selection)
         }
@@ -187,13 +228,16 @@ public enum WatchTimelinePlanner {
         store: WatchSnapshotStore,
         coordinator: WatchRefreshCoordinator?,
         serverURL: String?
-    ) async -> (selection: WatchPlaceSelection, snapshot: WatchWeatherSnapshot?, fromPersistedCache: Bool) {
-        let selection = store.selectedPlace()
+    ) async -> (selection: WatchPlaceSelection, snapshot: WatchWeatherSnapshot?, fromPersistedCache: Bool, removed: Bool) {
+        let initialState = store.selectionState()
+        let selection = initialState.selection
         let units = store.units()
-        var snapshot = store.snapshot(for: selection.id)
+        var snapshot = initialState.isSelectionRemoved ? nil : store.snapshot(for: selection.id)
         var fromPersistedCache = true
 
-        if shouldRefreshInWidget(selection: selection, serverURL: serverURL),
+        // A removed saved place is never fetched.
+        if !initialState.isSelectionRemoved,
+           shouldRefreshInWidget(selection: selection, serverURL: serverURL),
            let coordinator {
             if let refreshed = try? await coordinator.refresh(
                 selection: selection,
@@ -209,14 +253,18 @@ public enum WatchTimelinePlanner {
             }
         }
 
-        let latestSelection = store.selectedPlace()
+        let latestState = store.selectionState()
+        let latestSelection = latestState.selection
+        if latestState.isSelectionRemoved {
+            return (latestSelection, nil, true, true)
+        }
         let latestUnits = store.units()
         if !isValidSnapshot(snapshot, for: latestSelection, units: latestUnits) {
             let reloaded = store.snapshot(for: latestSelection.id)
             snapshot = isValidSnapshot(reloaded, for: latestSelection, units: latestUnits) ? reloaded : nil
             fromPersistedCache = true
         }
-        return (latestSelection, snapshot, fromPersistedCache)
+        return (latestSelection, snapshot, fromPersistedCache, false)
     }
 
     // MARK: - F1 departure
@@ -228,6 +276,15 @@ public enum WatchTimelinePlanner {
         now: @Sendable () -> Date = { Date() }
     ) async -> [WatchWidgetTimelineEntryData] {
         let loaded = await loadValidSnapshot(store: store, coordinator: coordinator, serverURL: serverURL)
+        if loaded.removed {
+            return [WatchWidgetTimelineEntryData(
+                date: now(),
+                selection: loaded.selection,
+                presentation: nil,
+                route: placesRoute(for: loaded.selection),
+                placeRemoved: true
+            )]
+        }
         return entries(selection: loaded.selection, snapshot: loaded.snapshot, now: now())
     }
 
@@ -242,7 +299,7 @@ public enum WatchTimelinePlanner {
         }
 
         let dates = transitionDates(from: now) { cursor in
-            WatchFreshness.nextTransition(observedAt: snapshot.departure.temperatureObservedAt, now: cursor)
+            snapshot.nextFreshnessTransition(after: cursor)
         }
         return dates.map { entryDate in
             let presentation = WatchDepartureFormatter.format(snapshot: snapshot, now: entryDate)
@@ -264,6 +321,15 @@ public enum WatchTimelinePlanner {
         now: @Sendable () -> Date = { Date() }
     ) async -> [WatchRainTimelineEntryData] {
         let loaded = await loadValidSnapshot(store: store, coordinator: coordinator, serverURL: serverURL)
+        if loaded.removed {
+            return [WatchRainTimelineEntryData(
+                date: now(),
+                selection: loaded.selection,
+                presentation: nil,
+                route: placesRoute(for: loaded.selection),
+                placeRemoved: true
+            )]
+        }
         return rainEntries(
             selection: loaded.selection,
             snapshot: loaded.snapshot,
@@ -311,6 +377,16 @@ public enum WatchTimelinePlanner {
         now: @Sendable () -> Date = { Date() }
     ) async -> [WatchAirTimelineEntryData] {
         let loaded = await loadValidSnapshot(store: store, coordinator: coordinator, serverURL: serverURL)
+        if loaded.removed {
+            return [WatchAirTimelineEntryData(
+                date: now(),
+                selection: loaded.selection,
+                pollutant: pollutant,
+                presentation: nil,
+                route: placesRoute(for: loaded.selection),
+                placeRemoved: true
+            )]
+        }
         return airEntries(selection: loaded.selection, snapshot: loaded.snapshot, pollutant: pollutant, now: now())
     }
 

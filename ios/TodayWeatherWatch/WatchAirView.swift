@@ -15,9 +15,9 @@ struct WatchAirView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
                 WatchPlaceHeader(session: session, placeName: presentation?.placeName)
-                WatchRecoveryBanner(session: session)
+                WatchRecoveryCard(session: session)
                 content
-                if session.failure == nil {
+                if session.recovery == nil {
                     WatchRefreshRow(session: session)
                 }
             }

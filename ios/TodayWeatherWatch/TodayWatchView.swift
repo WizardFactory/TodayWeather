@@ -10,11 +10,9 @@ struct TodayWatchView: View {
         NavigationStack(path: $session.navigationPath) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
-                    headerSection
+                    WatchPlaceHeader(session: session, placeName: session.presentation?.placeName)
+                    WatchRecoveryCard(session: session)
                     primaryReadingSection
-                    if let failure = session.failure {
-                        recoverySection(failure)
-                    }
                     navigationRowsSection
                 }
                 .padding(.horizontal, 4)
@@ -40,23 +38,6 @@ struct TodayWatchView: View {
                 }
             }
         }
-    }
-
-    private var headerSection: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 4) {
-                Image(systemName: session.selection.isCurrentLocation ? "location.fill" : "mappin.and.ellipse")
-                    .font(.caption2)
-                    .accessibilityHidden(true)
-                Text(session.showsPreviousLocationLabel ? "이전 위치" : (session.selection.isCurrentLocation ? "현재 위치" : "저장된 장소"))
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-            Text(displayPlaceName)
-                .font(.headline)
-                .lineLimit(2)
-        }
-        .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder
@@ -118,7 +99,7 @@ struct TodayWatchView: View {
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
             .accessibilityElement(children: .combine)
             .accessibilityLabel(presentation.detailVoiceOverText)
-        } else if session.failure == nil {
+        } else if session.recovery == nil {
             VStack(alignment: .leading, spacing: 6) {
                 Text("자료 없음")
                     .font(.headline)
@@ -130,32 +111,6 @@ struct TodayWatchView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
         }
-    }
-
-    private func recoverySection(_ failure: WatchAppFailureState) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Label(failure.title, systemImage: "exclamationmark.triangle")
-                .font(.footnote.weight(.semibold))
-            Text(failure.detail)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-            HStack(spacing: 6) {
-                Button("다시 시도") {
-                    Task { await session.refresh() }
-                }
-                .buttonStyle(.borderedProminent)
-                .font(.caption2)
-
-                Button("장소 선택") {
-                    session.showPlaces = true
-                }
-                .buttonStyle(.bordered)
-                .font(.caption2)
-            }
-        }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12))
     }
 
     private var navigationRowsSection: some View {
@@ -195,13 +150,6 @@ struct TodayWatchView: View {
         }
     }
 
-    private var displayPlaceName: String {
-        if let name = session.snapshot?.resolvedName, !name.isEmpty {
-            return name
-        }
-        return session.selection.displayName
-    }
-
     @ViewBuilder
     private func comparisonIcon(_ direction: WatchTemperatureDirection?) -> some View {
         switch direction {
@@ -223,13 +171,15 @@ struct TodayWatchView: View {
     }
 }
 
-/// W4 Place selector allowing switch between Current Location and synced saved places.
+/// W4 place selector: 현재 위치 and the synced saved places, marking the active selection. A selected
+/// place the phone removed is named explicitly and never marked active; an empty catalog explains how
+/// to add places on the iPhone.
 private struct WatchPlacesView: View {
     @Bindable var session: WatchAppSession
 
     var body: some View {
         List {
-            if let notice = session.unknownPlaceNotice {
+            if let notice = noticeText {
                 Section {
                     Label(notice, systemImage: "exclamationmark.circle")
                         .font(.caption2)
@@ -242,7 +192,14 @@ private struct WatchPlacesView: View {
                     session.selectPlaceAndRefresh(.currentLocation)
                 } label: {
                     HStack {
-                        Label("현재 위치", systemImage: "location.fill")
+                        VStack(alignment: .leading, spacing: 2) {
+                            Label("현재 위치", systemImage: "location.fill")
+                            if let locationNote {
+                                Text(locationNote)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
                         Spacer()
                         if session.selection.isCurrentLocation {
                             Image(systemName: "checkmark")
@@ -254,7 +211,7 @@ private struct WatchPlacesView: View {
 
             Section("저장된 장소") {
                 if session.savedPlaces.isEmpty {
-                    Text("동기화된 장소가 없습니다. 현재 위치를 사용하거나 iPhone 오늘날씨에서 장소를 동기화하세요.")
+                    Text("동기화된 장소가 없습니다. 현재 위치를 사용하거나 iPhone 오늘날씨 앱에서 장소를 추가하세요.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 } else {
@@ -265,7 +222,7 @@ private struct WatchPlacesView: View {
                             HStack {
                                 Text(place.name)
                                 Spacer()
-                                if session.selection.id == place.id {
+                                if !session.isSelectionRemoved && session.selection.id == place.id {
                                     Image(systemName: "checkmark")
                                         .accessibilityLabel("선택됨")
                                 }
@@ -276,5 +233,24 @@ private struct WatchPlacesView: View {
             }
         }
         .navigationTitle("장소 선택")
+    }
+
+    private var noticeText: String? {
+        if let notice = session.unknownPlaceNotice { return notice }
+        if session.isSelectionRemoved {
+            return "선택한 장소 ‘\(session.selection.displayName)’이(가) iPhone 장소 목록에서 삭제되었습니다. 다른 장소를 선택하세요."
+        }
+        return nil
+    }
+
+    /// Explains a current-location failure beside the row that would retry it.
+    private var locationNote: String? {
+        guard session.selection.isCurrentLocation, let failure = session.failure else { return nil }
+        switch failure {
+        case .locationDenied, .locationRestricted, .locationServicesDisabled, .locationAuthorizationTimedOut, .locationNoFix:
+            return failure.title
+        case .networkUnavailable, .unconfiguredServer:
+            return nil
+        }
     }
 }

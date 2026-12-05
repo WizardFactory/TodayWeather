@@ -151,10 +151,14 @@ public actor WatchRefreshCoordinator {
     private struct InFlightRequest {
         let generation: UInt64
         let task: Task<WatchWeatherSnapshot?, Error>
+        /// Newest app context that wants this result (`nil` for context-free callers such as widgets).
+        var contextToken: UInt64?
     }
 
     private var generations: [String: UInt64] = [:]
     private var inFlight: [String: InFlightRequest] = [:]
+    /// Highest caller context token seen (see `advanceContext(to:)`).
+    private(set) var latestContextToken: UInt64 = 0
     /// Callers currently awaiting an in-flight request they joined. Lets tests confirm a join
     /// deterministically before releasing a held response.
     private(set) var joinedWaiterCount = 0
@@ -175,6 +179,16 @@ public actor WatchRefreshCoordinator {
         self.maxPeerWaitAttempts = max(0, maxPeerWaitAttempts)
     }
 
+    /// Records a caller context change (place switch, units/standard change, catalog deletion).
+    ///
+    /// In-flight requests started under an older context are superseded: their late responses are not
+    /// committed to the shared cache unless a caller of the newer context joined them (same identity).
+    /// Older tokens are ignored.
+    public func advanceContext(to token: UInt64) {
+        guard token > latestContextToken else { return }
+        latestContextToken = token
+    }
+
     /// Refreshes weather for `selection` + `units`.
     /// - Coalesces concurrent same-process calls ONLY when `inFlight[identity]` belongs to the
     ///   current latest generation for `placeID` (preventing `A -> B -> A` from joining stale `A1`).
@@ -182,18 +196,29 @@ public actor WatchRefreshCoordinator {
     ///   for the peer process to commit a newer snapshot sequence without issuing a duplicate HTTP call.
     /// - Fails closed (`nil`, 0 HTTP requests) if the shared store lock is unavailable.
     /// - Returns `nil` when superseded by a newer generation OR when `store.saveSnapshot` rejects the write.
+    /// - `contextToken` (app callers): a token older than one already seen returns `nil` without any
+    ///   request; a newer one supersedes in-flight work from older contexts (see `advanceContext(to:)`).
     public func refresh(
         selection: WatchPlaceSelection,
         coordinate: WatchCoordinate?,
         units: WatchUnits,
         respectCrossProcessLease: Bool = true,
-        retryAfterPeerFailure: Bool = true
+        retryAfterPeerFailure: Bool = true,
+        contextToken: UInt64? = nil
     ) async throws -> WatchWeatherSnapshot? {
+        if let contextToken {
+            guard contextToken >= latestContextToken else { return nil }
+            advanceContext(to: contextToken)
+        }
         let placeID = selection.id
         let identity = selection.requestIdentity(resolvedFix: coordinate, units: units)
 
         // Coalesce ONLY onto an in-flight request belonging to the current latest generation for `placeID`.
         if let existing = inFlight[identity], existing.generation == generations[placeID] {
+            // The joining context now wants this result: it stays committable for that context.
+            if let contextToken, (existing.contextToken ?? 0) < contextToken {
+                inFlight[identity]?.contextToken = contextToken
+            }
             joinedWaiterCount += 1
             defer { joinedWaiterCount -= 1 }
             return try await existing.task.value
@@ -214,7 +239,8 @@ public actor WatchRefreshCoordinator {
                     placeID: placeID,
                     identity: identity,
                     generation: nextGeneration,
-                    leaseToken: leaseToken
+                    leaseToken: leaseToken,
+                    contextToken: contextToken
                 )
             case .heldByOther(let priorSequence, _):
                 let task = Task<WatchWeatherSnapshot?, Error> {
@@ -229,7 +255,7 @@ public actor WatchRefreshCoordinator {
                         retryAfterPeerFailure: retryAfterPeerFailure
                     )
                 }
-                inFlight[identity] = InFlightRequest(generation: nextGeneration, task: task)
+                inFlight[identity] = InFlightRequest(generation: nextGeneration, task: task, contextToken: contextToken)
                 defer {
                     if inFlight[identity]?.generation == nextGeneration {
                         inFlight[identity] = nil
@@ -254,7 +280,8 @@ public actor WatchRefreshCoordinator {
                 placeID: placeID,
                 identity: identity,
                 generation: nextGeneration,
-                leaseToken: leaseToken
+                leaseToken: leaseToken,
+                contextToken: contextToken
             )
         }
     }
@@ -266,7 +293,8 @@ public actor WatchRefreshCoordinator {
         placeID: String,
         identity: String,
         generation: UInt64,
-        leaseToken: String?
+        leaseToken: String?,
+        contextToken: UInt64?
     ) async throws -> WatchWeatherSnapshot? {
         let task = Task<WatchWeatherSnapshot?, Error> {
             try await self.executeFetch(
@@ -274,11 +302,12 @@ public actor WatchRefreshCoordinator {
                 coordinate: coordinate,
                 units: units,
                 placeID: placeID,
+                identity: identity,
                 generation: generation,
                 leaseToken: leaseToken
             )
         }
-        inFlight[identity] = InFlightRequest(generation: generation, task: task)
+        inFlight[identity] = InFlightRequest(generation: generation, task: task, contextToken: contextToken)
         defer {
             if inFlight[identity]?.generation == generation {
                 inFlight[identity] = nil
@@ -292,6 +321,7 @@ public actor WatchRefreshCoordinator {
         coordinate: WatchCoordinate?,
         units: WatchUnits,
         placeID: String,
+        identity: String,
         generation: UInt64,
         leaseToken: String?
     ) async throws -> WatchWeatherSnapshot? {
@@ -306,7 +336,7 @@ public actor WatchRefreshCoordinator {
             units: units,
             now: now()
         )
-        return commitFetchedSnapshot(fetched, placeID: placeID, generation: generation)
+        return commitFetchedSnapshot(fetched, placeID: placeID, identity: identity, generation: generation)
     }
 
     private func waitForPeerAndMaybeRetry(
@@ -379,6 +409,7 @@ public actor WatchRefreshCoordinator {
                 coordinate: coordinate,
                 units: units,
                 placeID: placeID,
+                identity: identity,
                 generation: generation,
                 leaseToken: leaseToken
             )
@@ -390,9 +421,15 @@ public actor WatchRefreshCoordinator {
     private func commitFetchedSnapshot(
         _ snapshot: WatchWeatherSnapshot,
         placeID: String,
+        identity: String,
         generation: UInt64
     ) -> WatchWeatherSnapshot? {
         guard generations[placeID] == generation else {
+            return nil
+        }
+        // Superseded app context: a late response never overwrites newer state.
+        if let request = inFlight[identity], request.generation == generation,
+           let token = request.contextToken, token < latestContextToken {
             return nil
         }
         guard store.saveSnapshot(snapshot) else {

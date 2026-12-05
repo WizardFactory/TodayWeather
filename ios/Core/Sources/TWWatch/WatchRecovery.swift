@@ -1,0 +1,284 @@
+import Foundation
+
+/// One-tap recovery actions offered by W5 recovery states.
+public enum WatchRecoveryAction: String, Equatable, Sendable {
+    /// 다시 시도: refresh the selected place.
+    case retry
+    /// 장소 선택: open W4.
+    case choosePlace
+    /// 현재 위치 사용: select the Watch's own location and refresh.
+    case useCurrentLocation
+
+    public var title: String {
+        switch self {
+        case .retry: "다시 시도"
+        case .choosePlace: "장소 선택"
+        case .useCurrentLocation: "현재 위치 사용"
+        }
+    }
+}
+
+/// W5 recovery state. Offline, denied, no-fix and unknown failures stay distinct.
+public enum WatchRecoveryKind: Equatable, Sendable {
+    /// The Watch-selected saved place was removed by a phone catalog update.
+    case placeRemoved
+    case locationDenied
+    case locationRestricted
+    case locationServicesDisabled
+    case locationAuthorizationTimedOut
+    case locationNoFix
+    /// Refresh failed; a same-place cache still has at least one valid metric.
+    case offlineCached
+    /// Refresh failed; the same-place cache has no metric left within its validity.
+    case offlineExpired
+    /// Refresh failed and there is no cache for the selected place.
+    case offlineNoCache
+    case unconfiguredServer
+}
+
+/// Whether a same-place cache can still display anything.
+public enum WatchCacheValidity: Equatable, Sendable {
+    case none
+    /// At least one metric is within its own validity (current reading ≤ 3 h, an unexpired forecast
+    /// row, or a pollutant reading ≤ 3 h).
+    case valid
+    case expired
+}
+
+public struct WatchRecoveryPresentation: Equatable, Sendable {
+    public let kind: WatchRecoveryKind
+    public let title: String
+    public let detail: String
+    /// The actual place the shown data belongs to (`이전 위치 · 성수동`), when there is cached data.
+    public let placeLine: String?
+    /// Source and reference time of the cached data (`기상청 · 오전 8시 관측 · 오전 8시 12분 저장`).
+    public let sourceTimeLine: String?
+    /// Extra guidance when no recovery action fits (empty catalog, settings path).
+    public let guidance: String?
+    public let primaryAction: WatchRecoveryAction
+    public let secondaryActions: [WatchRecoveryAction]
+    public let voiceOverText: String
+
+    public var actions: [WatchRecoveryAction] { [primaryAction] + secondaryActions }
+}
+
+/// Pure derivation of the W5 recovery state from the session state.
+public enum WatchRecoveryPlanner {
+    public static let emptyCatalogGuidance = "iPhone 오늘날씨 앱에서 장소를 추가하면 워치에 동기화됩니다."
+
+    /// - Parameters:
+    ///   - selection: the explicit Watch selection.
+    ///   - isSelectionRemoved: the phone catalog no longer lists `selection`.
+    ///   - savedPlaces: the synced catalog (W4 list).
+    ///   - failure: the last refresh failure, if any.
+    ///   - snapshot: the cache for `selection`, already checked against place, units and air standard.
+    public static func make(
+        selection: WatchPlaceSelection,
+        isSelectionRemoved: Bool,
+        savedPlaces: [WatchSavedPlace],
+        failure: WatchAppFailureState?,
+        snapshot: WatchWeatherSnapshot?,
+        fromPersistedCache: Bool,
+        now: Date
+    ) -> WatchRecoveryPresentation? {
+        let hasSavedPlaces = !savedPlaces.isEmpty
+        if isSelectionRemoved {
+            let otherPlaces = savedPlaces.contains { $0.id != selection.id }
+            let detail = "선택한 장소 ‘\(selection.displayName)’이(가) iPhone 장소 목록에서 삭제되었습니다. 현재 위치를 사용하거나 다른 장소를 선택하세요."
+            return presentation(
+                kind: .placeRemoved,
+                title: "선택한 장소 삭제됨",
+                detail: otherPlaces ? detail : "선택한 장소 ‘\(selection.displayName)’이(가) iPhone 장소 목록에서 삭제되었습니다. 현재 위치를 사용하세요.",
+                placeLine: nil,
+                sourceTimeLine: nil,
+                guidance: otherPlaces ? nil : emptyCatalogGuidance,
+                primary: .useCurrentLocation,
+                secondary: otherPlaces ? [.choosePlace] : []
+            )
+        }
+        guard let failure else { return nil }
+
+        switch failure {
+        case .locationDenied, .locationRestricted, .locationServicesDisabled, .locationAuthorizationTimedOut:
+            let kind: WatchRecoveryKind = switch failure {
+            case .locationDenied: .locationDenied
+            case .locationRestricted: .locationRestricted
+            case .locationServicesDisabled: .locationServicesDisabled
+            default: .locationAuthorizationTimedOut
+            }
+            let cache = cacheLines(selection: selection, snapshot: snapshot, fromPersistedCache: fromPersistedCache, now: now)
+            return presentation(
+                kind: kind,
+                title: failure.title,
+                detail: failure.detail,
+                placeLine: cache.placeLine,
+                sourceTimeLine: cache.sourceTimeLine,
+                guidance: hasSavedPlaces ? nil : emptyCatalogGuidance,
+                primary: hasSavedPlaces ? .choosePlace : .retry,
+                secondary: hasSavedPlaces ? [.retry] : []
+            )
+        case .locationNoFix:
+            let cache = cacheLines(selection: selection, snapshot: snapshot, fromPersistedCache: fromPersistedCache, now: now)
+            return presentation(
+                kind: .locationNoFix,
+                title: failure.title,
+                detail: failure.detail,
+                placeLine: cache.placeLine,
+                sourceTimeLine: cache.sourceTimeLine,
+                guidance: hasSavedPlaces ? nil : emptyCatalogGuidance,
+                primary: .retry,
+                secondary: hasSavedPlaces ? [.choosePlace] : []
+            )
+        case .unconfiguredServer:
+            return presentation(
+                kind: .unconfiguredServer,
+                title: failure.title,
+                detail: failure.detail,
+                placeLine: nil,
+                sourceTimeLine: nil,
+                guidance: nil,
+                primary: .retry,
+                secondary: [.choosePlace]
+            )
+        case .networkUnavailable:
+            let validity = cacheValidity(snapshot: snapshot, fromPersistedCache: fromPersistedCache, now: now)
+            let cache = cacheLines(selection: selection, snapshot: snapshot, fromPersistedCache: fromPersistedCache, now: now)
+            switch validity {
+            case .valid:
+                return presentation(
+                    kind: .offlineCached,
+                    title: "저장된 날씨",
+                    detail: "연결할 수 없어 저장된 자료를 표시합니다. 유효기간이 지난 값은 숨깁니다.",
+                    placeLine: cache.placeLine,
+                    sourceTimeLine: cache.sourceTimeLine,
+                    guidance: nil,
+                    primary: .retry,
+                    secondary: [.choosePlace]
+                )
+            case .expired:
+                return presentation(
+                    kind: .offlineExpired,
+                    title: "갱신 필요",
+                    detail: "저장된 자료의 유효기간이 지났습니다. 연결을 확인한 뒤 다시 시도하세요.",
+                    placeLine: cache.placeLine,
+                    sourceTimeLine: cache.sourceTimeLine,
+                    guidance: nil,
+                    primary: .retry,
+                    secondary: [.choosePlace]
+                )
+            case .none:
+                return presentation(
+                    kind: .offlineNoCache,
+                    title: failure.title,
+                    detail: "저장된 자료가 없습니다. 연결 상태를 확인한 뒤 다시 시도하세요.",
+                    placeLine: nil,
+                    sourceTimeLine: nil,
+                    guidance: nil,
+                    primary: .retry,
+                    secondary: [.choosePlace]
+                )
+            }
+        }
+    }
+
+    /// Whether any metric of `snapshot` is still within its own validity at `now`.
+    public static func cacheValidity(
+        snapshot: WatchWeatherSnapshot?,
+        fromPersistedCache: Bool,
+        now: Date
+    ) -> WatchCacheValidity {
+        guard let snapshot else { return .none }
+        let departure = snapshot.freshness(at: now)
+        let departureValid = snapshot.departure.currentTemperature != nil && departure != .expired
+        let rainValid = WatchRainFormatter.format(
+            snapshot: snapshot,
+            now: now,
+            fromPersistedCache: fromPersistedCache
+        ).status == .normal
+        let airValid = WatchPollutant.allCases.contains { pollutant in
+            guard let reading = snapshot.air?.reading(for: pollutant),
+                  reading.grade != nil || reading.concentration != nil else { return false }
+            return WatchFreshness.evaluate(observedAt: reading.observedAt, fetchedAt: snapshot.fetchedAt, now: now) != .expired
+        }
+        return departureValid || rainValid || airValid ? .valid : .expired
+    }
+
+    /// `이전 위치 · 성수동` for a current-location cache, `저장된 장소 · 합정동` for a saved one.
+    public static func placeLine(selection: WatchPlaceSelection, snapshot: WatchWeatherSnapshot) -> String {
+        let name = snapshot.resolvedName.isEmpty ? selection.displayName : snapshot.resolvedName
+        return selection.isCurrentLocation ? "이전 위치 · \(name)" : "저장된 장소 · \(name)"
+    }
+
+    /// Source and reference times: the observation time when known (시각 미상 otherwise) and the
+    /// last successful transfer, which is never presented as an observation time.
+    public static func sourceTimeLine(snapshot: WatchWeatherSnapshot, now: Date) -> String {
+        let zone = snapshot.placeTimeZone
+        var parts: [String] = []
+        if let source = sourceName(snapshot.source) { parts.append(source) }
+        if let observed = snapshot.departure.temperatureObservedAt {
+            parts.append("\(clockText(observed, now: now, timeZone: zone)) 관측")
+        } else {
+            parts.append("관측 시각 미상")
+        }
+        parts.append("\(clockText(snapshot.fetchedAt, now: now, timeZone: zone)) 저장")
+        return parts.joined(separator: " · ")
+    }
+
+    public static func sourceName(_ source: WatchWeatherSource) -> String? {
+        switch source {
+        case .kma: "기상청"
+        case .vc: "해외 예보"
+        case .unknown: nil
+        }
+    }
+
+    /// `오전 8시 12분`, prefixed with `12월 4일 ` when not on `now`'s civil date in `timeZone`.
+    public static func clockText(_ date: Date, now: Date, timeZone: TimeZone) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let comps = calendar.dateComponents([.month, .day, .hour, .minute], from: date)
+        let hour24 = comps.hour ?? 0
+        let minute = comps.minute ?? 0
+        let period = hour24 < 12 ? "오전" : "오후"
+        let hour12 = hour24 == 0 ? 12 : (hour24 > 12 ? hour24 - 12 : hour24)
+        var text = minute == 0 ? "\(period) \(hour12)시" : "\(period) \(hour12)시 \(minute)분"
+        if !calendar.isDate(date, inSameDayAs: now) {
+            text = "\(comps.month ?? 0)월 \(comps.day ?? 0)일 " + text
+        }
+        return text
+    }
+
+    private static func cacheLines(
+        selection: WatchPlaceSelection,
+        snapshot: WatchWeatherSnapshot?,
+        fromPersistedCache: Bool,
+        now: Date
+    ) -> (placeLine: String?, sourceTimeLine: String?) {
+        guard let snapshot else { return (nil, nil) }
+        return (placeLine(selection: selection, snapshot: snapshot), sourceTimeLine(snapshot: snapshot, now: now))
+    }
+
+    private static func presentation(
+        kind: WatchRecoveryKind,
+        title: String,
+        detail: String,
+        placeLine: String?,
+        sourceTimeLine: String?,
+        guidance: String?,
+        primary: WatchRecoveryAction,
+        secondary: [WatchRecoveryAction]
+    ) -> WatchRecoveryPresentation {
+        let spoken = [title, placeLine, sourceTimeLine, detail, guidance].compactMap { $0 }
+        return WatchRecoveryPresentation(
+            kind: kind,
+            title: title,
+            detail: detail,
+            placeLine: placeLine,
+            sourceTimeLine: sourceTimeLine,
+            guidance: guidance,
+            primaryAction: primary,
+            secondaryActions: secondary,
+            voiceOverText: spoken.joined(separator: ", ")
+        )
+    }
+}
