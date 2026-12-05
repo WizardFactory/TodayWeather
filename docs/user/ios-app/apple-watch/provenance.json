@@ -1,0 +1,196 @@
+{
+  "product": "TodayWeather native Apple Watch app (TodayWeatherWatch), #3340",
+  "date": "2026-12-06",
+  "captured_at": "2026-12-06 05:40-05:43 Asia/Seoul",
+  "device": "Apple Watch SE 3 (40mm) simulator FF2B21E1-1543-442A-AF24-AA2705ED5FE2, watchOS 27.2 (24S118), Korean (ko-KR), Xcode 27.2 (27B52)",
+  "source": {
+    "base": "f0084e6eed661b29ef62cb7e449dccc1e76adf32",
+    "app_commit": "821b5026203c3a9845a164e7ea9b37da1ca55409",
+    "note": "The Debug capture build was made from the working tree that was then committed unchanged as app_commit (Korean location reason and the Debug-only capture launch arguments on top of base)."
+  },
+  "capture": "ios/tools/watch-manual/run-watch-capture.sh: Debug Watch app, ad hoc signed, TW_SERVER_URL=http://127.0.0.1:18463 (ios/tools/watch-manual/fixture_server.py). Each screen is a fresh launch with the Debug-only launch arguments -TWWatchCaptureCatalog (a schema-2 phone catalog applied through WatchPhoneSyncInbox) and -TWWatchCaptureRoute (a todayweather-watch:// route passed to WatchAppSession.handleURL). Screenshots with xcrun simctl io screenshot; no status bar override.",
+  "data": {
+    "weather": "Corpus responses kma-seoul and vc-london from ios/Core/Tests/TWWatchTests/Corpus/inputs (2026-11-08 captures), every timestamp moved forward by a whole number of hours so the anchor is within the hour before the server started (2026-12-05T20:39:53Z): kma-seoul 677 h (daily rows 28 days), vc-london 676 h (28 days). Values, places and units unchanged.",
+    "position": "simctl location 37.5663,126.9779 (Seoul City Hall, public landmark); the fixture response names the area 회현동",
+    "saved_places": "fictional catalog entries 광화문 (37.5759,126.9768) and 런던 (51.5074,-0.1278); revision 2 removes 광화문",
+    "requests": "11 GET /weather/v000903/coord/<coord> to the local server, all 200 (app and complication extension); no other host"
+  },
+  "privacy": "No account, advertising, Firebase, private input or personal location. The server log records paths without coordinates.",
+  "not_captured": [
+    "Watch face complications (F1-F3) and their taps: the watchOS Simulator takes no touch input for face editing",
+    "Content below the first screen (W1 observation time, low/high, rows): no scroll input on the simulator",
+    "VoiceOver speech, Always On, monochrome tint, physical hardware, cellular and GPS-only use"
+  ],
+  "restored": "The run uninstalled the app, reset its location permission, cleared the simulated position and removed the text size preference it had set (it was unset before).",
+  "screenshots": {
+    "screenshots/permission-prompt.png": {
+      "screen": "first use",
+      "state": "system location prompt with the Watch app's Korean reason",
+      "captured_pixels": [
+        324,
+        394
+      ],
+      "size": [
+        324,
+        394
+      ],
+      "sha256": "90e3868d7d30f6e851490629800cfefa285d3c0c5cb00afab24cba0af8314b32"
+    },
+    "screenshots/w1-current.png": {
+      "screen": "W1",
+      "state": "departure, current position, KMA",
+      "captured_pixels": [
+        324,
+        394
+      ],
+      "size": [
+        324,
+        394
+      ],
+      "sha256": "01a577e5758260706932a7bf4c6543f639200021545b324e98c33c6f4b4667ce"
+    },
+    "screenshots/w2-rain.png": {
+      "screen": "W2",
+      "state": "next six hours, current position, KMA, routed without an interval",
+      "captured_pixels": [
+        324,
+        394
+      ],
+      "size": [
+        324,
+        394
+      ],
+      "sha256": "10c98455937b4f5c940849853b332230d95e64f6eb6623c8dd31b59ef82fb4d1"
+    },
+    "screenshots/w3-air-pm25.png": {
+      "screen": "W3",
+      "state": "air, PM2.5 first",
+      "captured_pixels": [
+        324,
+        394
+      ],
+      "size": [
+        324,
+        394
+      ],
+      "sha256": "420c4b98af2f04811db6929b682f0de7c5a9422ed4da53fbf9692af599b13960"
+    },
+    "screenshots/w3-air-pm10.png": {
+      "screen": "W3",
+      "state": "air, PM10 first (F3 configured for PM10)",
+      "captured_pixels": [
+        324,
+        394
+      ],
+      "size": [
+        324,
+        394
+      ],
+      "sha256": "761717ebf0451ef594e4ff3d459178b7f58cb824acf05a47e233bd97ec38bd0d"
+    },
+    "screenshots/w4-places.png": {
+      "screen": "W4",
+      "state": "place list with the synced catalog",
+      "captured_pixels": [
+        324,
+        394
+      ],
+      "size": [
+        324,
+        394
+      ],
+      "sha256": "06da13c0257c2bce84bd11a9e5900a181c5d8607df723408bc702fcd86581815"
+    },
+    "screenshots/w1-london.png": {
+      "screen": "W1",
+      "state": "saved overseas place, VC (observation time unknown)",
+      "captured_pixels": [
+        324,
+        394
+      ],
+      "size": [
+        324,
+        394
+      ],
+      "sha256": "ff0769c52b3f2bf8715ced8186ce13b16fb84f82739bc3116134f4d9c30f588f"
+    },
+    "screenshots/w2-london.png": {
+      "screen": "W2",
+      "state": "saved overseas place, VC (issue time unknown)",
+      "captured_pixels": [
+        324,
+        394
+      ],
+      "size": [
+        324,
+        394
+      ],
+      "sha256": "a98581a13ad38e71c2838a5469483c2c0dfc4c75b44115cfb734aedb87cca020"
+    },
+    "screenshots/w1-current-large.png": {
+      "screen": "W1",
+      "state": "UIKit text size AccessibilityL",
+      "captured_pixels": [
+        324,
+        394
+      ],
+      "size": [
+        324,
+        394
+      ],
+      "sha256": "5eab58cfec5b4a576f0196d62fc7a6aa5ca84f76cb21cb47593ea63669660f77"
+    },
+    "screenshots/w5-offline.png": {
+      "screen": "W5",
+      "state": "server unreachable, valid cache of the current position",
+      "captured_pixels": [
+        324,
+        394
+      ],
+      "size": [
+        324,
+        394
+      ],
+      "sha256": "5f5ac24b98188d1bbb10118d7dd6e6047f6566ff34ef6fcf3030682be047d293"
+    },
+    "screenshots/w5-denied.png": {
+      "screen": "W5",
+      "state": "location permission revoked, cache of the previous position",
+      "captured_pixels": [
+        324,
+        394
+      ],
+      "size": [
+        324,
+        394
+      ],
+      "sha256": "f6f6a3aeb463931ff7a9494fe502fa3d58abad2bdf7a9c4e825a6653a042d798"
+    },
+    "screenshots/w5-removed.png": {
+      "screen": "W5",
+      "state": "selected saved place removed by a newer phone catalog",
+      "captured_pixels": [
+        324,
+        394
+      ],
+      "size": [
+        324,
+        394
+      ],
+      "sha256": "3d31d368393e759804490046fd48b5fe1d8115773cb173816658d76fd322b989"
+    },
+    "screenshots/w4-removed.png": {
+      "screen": "W4",
+      "state": "place list with the removed-place notice",
+      "captured_pixels": [
+        324,
+        394
+      ],
+      "size": [
+        324,
+        394
+      ],
+      "sha256": "a5bd3b5eb9f0b1fd90acaf9fc15e7b89ffec6805b971d61a3aeb6d1e3d71796a"
+    }
+  }
+}
