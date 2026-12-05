@@ -3,11 +3,14 @@ import TWModel
 import TWWatch
 
 enum WatchTestCorpus {
+    /// The test bundle's own copy of the corpus subset (`resources: [.copy("Corpus")]`), written by
+    /// ios/tools/import_corpus.py. Reading the bundle rather than the source tree keeps the tests runnable on a
+    /// watchOS Simulator, where the source checkout is not part of the installed test bundle.
     static var root: URL {
-        URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent() // TWWatchTests
-            .deletingLastPathComponent() // Tests
-            .appendingPathComponent("TWDomainTests/Corpus", isDirectory: true)
+        guard let url = Bundle.module.url(forResource: "Corpus", withExtension: nil) else {
+            fatalError("TWWatchTests bundle has no Corpus folder; run python3 ios/tools/import_corpus.py")
+        }
+        return url
     }
 
     static func read(_ relativePath: String) throws -> JSONValue {
