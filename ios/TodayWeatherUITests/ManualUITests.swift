@@ -246,7 +246,6 @@ final class ManualUITests: XCTestCase {
         try removeOtherWidgets(springboard, localizedStoreLocale: city == nil ? nil : locale)
         if city != nil {
             try selectStoreHomePage(springboard)
-            try beginStoreHomeEditing(springboard)
         }
         let systemLabel: String?
         if city != nil && storeLanguage != "en" {
@@ -254,17 +253,23 @@ final class ManualUITests: XCTestCase {
         } else {
             systemLabel = nil
         }
-        addWidget(springboard, galleryPage: 1, expectedSystemLabel: systemLabel)
-        addWidget(springboard, galleryPage: 5)
-        let done = widgetButton(springboard, .done)
-        XCTAssertTrue(done.waitForExistence(timeout: 10), "Home Screen editing")
-        done.tap()
         if let city {
+            try addStoreWidgetGalleries(systemLabel: systemLabel, beginEditing: {
+                try beginStoreHomeEditing(springboard)
+            }) { edit, page, label in
+                addWidget(springboard, galleryPage: page, expectedSystemLabel: label, editControl: edit)
+            }
+            try finishStoreHomeEditing(springboard)
             let temperature = try XCTUnwrap(env["TW_STORE_WIDGET_TEMPERATURE"])
             let (screenshot, observed) = try waitForStoreWidgets(springboard, locale: locale, city: city, temperature: temperature)
             addStoreObservation("store-widget-observation", ["05-widgets": observed])
             shot("store-05-widgets", screenshot: screenshot)
         } else {
+            addWidget(springboard, galleryPage: 1)
+            addWidget(springboard, galleryPage: 5)
+            let done = widgetButton(springboard, .done)
+            XCTAssertTrue(done.waitForExistence(timeout: 10), "Home Screen editing")
+            done.tap()
             Thread.sleep(forTimeInterval: 5)
             shot("store-05-widgets")
         }
@@ -343,18 +348,105 @@ final class ManualUITests: XCTestCase {
         throw StoreObservationError.missingHomePage
     }
 
-    private func beginStoreHomeEditing(_ springboard: XCUIApplication) throws {
+    private func beginStoreHomeEditing(_ springboard: XCUIApplication) throws -> XCUIElement {
         let edit = widgetButton(springboard, .edit)
-        if edit.exists { return }
+        if edit.exists && edit.isHittable { return edit }
         let screen = springboard.frame
         let icons = springboard.icons.allElementsBoundByIndex.map(\.frame).filter { !$0.isEmpty }
         for offset in storeEditingPoints(screen: screen, icons: icons).prefix(2) {
             springboard.coordinate(withNormalizedOffset: offset).press(forDuration: 1.6)
-            if edit.waitForExistence(timeout: 8) { return }
+            if edit.waitForExistence(timeout: 8), edit.isHittable { return edit }
         }
+        throw storeHomeEditingFailure(springboard, reason: "First Home Screen page did not enter editing")
+    }
+
+    private func finishStoreHomeEditing(_ springboard: XCUIApplication) throws {
+        let edit = widgetButton(springboard, .edit)
+        let done = widgetButton(springboard, .done)
+        let deadline = Date().addingTimeInterval(10)
+        let homeSettled = waitForStableStoreHome(hasTime: { Date() < deadline }, observe: {
+            let doneVisible = done.exists
+            let editorVisible = doneVisible || edit.exists
+            let firstPage = !editorVisible && springboard.state == .runningForeground && isStoreHomePage(springboard)
+            return (firstPage, editorVisible, doneVisible && done.isHittable)
+        }, finishEditing: { done.tap() }, pause: { Thread.sleep(forTimeInterval: 0.5) })
+        guard homeSettled else {
+            throw storeHomeEditingFailure(springboard, reason: "First Home Screen page did not leave editing")
+        }
+    }
+
+    private func waitForStableStoreHome(
+        hasTime: () -> Bool, observe: () -> (firstPage: Bool, editorVisible: Bool, doneHittable: Bool),
+        finishEditing: () -> Void, pause: () -> Void
+    ) -> Bool {
+        var tappedDone = false
+        var previousWasPlainHome = false
+        while hasTime() {
+            let observation = observe()
+            if observation.doneHittable && !tappedDone {
+                finishEditing()
+                tappedDone = true
+            }
+            let plainHome = observation.firstPage && !observation.editorVisible
+            if previousWasPlainHome && plainHome { return true }
+            previousWasPlainHome = plainHome
+            pause()
+        }
+        return false
+    }
+
+    private func storeHomeEditingFailure(_ springboard: XCUIApplication, reason: String) -> StoreObservationError {
         attachStoreDiagnosticImage("springboard-home-observation-failed", screenshot: XCUIScreen.main.screenshot())
-        XCTFail("First Home Screen page did not enter editing: \(springboard.debugDescription)")
-        throw StoreObservationError.homeEditingUnavailable
+        XCTFail("\(reason): \(springboard.debugDescription)")
+        return .homeEditingUnavailable
+    }
+
+    private func addStoreWidgetGalleries<EditControl>(systemLabel: String?, beginEditing: () throws -> EditControl,
+                                                      add: (EditControl, Int, String?) throws -> Void) rethrows {
+        try add(try beginEditing(), 1, systemLabel)
+        try add(try beginEditing(), 5, nil)
+    }
+
+    func testStoreWidgetGalleryReacquiresEditAfterFirstAddition() throws {
+        var control: Int?
+        var acquisitionCount = 0
+        var pages: [Int] = []
+        try addStoreWidgetGalleries(systemLabel: "위젯 추가", beginEditing: {
+            XCTAssertNil(control)
+            acquisitionCount += 1
+            control = acquisitionCount
+            return try XCTUnwrap(control)
+        }) { edit, page, label in
+            XCTAssertEqual(edit, pages.count + 1)
+            XCTAssertEqual(label, pages.isEmpty ? "위젯 추가" : nil)
+            pages.append(page)
+            control = nil
+        }
+        XCTAssertEqual(pages, [1, 5])
+        XCTAssertEqual(acquisitionCount, 2)
+    }
+
+    func testStoreHomeExitWaitsThroughEditingAndRejectsAnUnsettledPage() {
+        func check(_ states: [(Bool, Bool, Bool)], expected: Bool, taps: Int) {
+            var samples = states.makeIterator()
+            var used = 0
+            var actualTaps = 0
+            let result = waitForStableStoreHome(hasTime: { used < states.count }, observe: {
+                used += 1
+                return samples.next() ?? (false, true, false)
+            }, finishEditing: { actualTaps += 1 }, pause: {})
+            XCTAssertEqual(result, expected)
+            XCTAssertEqual(used, states.count)
+            XCTAssertEqual(actualTaps, taps)
+        }
+        let editing = (true, true, false)
+        let done = (true, true, true)
+        let plain = (true, false, false)
+        let wrongPage = (false, false, false)
+        check([editing, done, done, plain, editing, plain, plain], expected: true, taps: 1)
+        check([editing, done, plain, done], expected: false, taps: 1)
+        check([editing, editing], expected: false, taps: 0)
+        check([wrongPage, wrongPage], expected: false, taps: 0)
     }
 
     private func storeEditingPoints(screen: CGRect, icons: [CGRect]) -> [CGVector] {
@@ -500,13 +592,15 @@ final class ManualUITests: XCTestCase {
             }
         }
         let editToRemove = localizedStoreLocale != nil && UIDevice.current.userInterfaceIdiom == .pad
+        var enteredEditing = false
         let leftovers = try remainingDefaultWidgets(current: current) { entry in
             let (widget, name) = entry
             let target = others.matching(NSPredicate(format: "label == %@", name)).firstMatch
             if editToRemove {
                 // Opening News's context menu can leave its remote widget process unresponsive.
                 // Edit the Home Screen first, then tap SpringBoard's removal badge at the widget's top-left corner.
-                try beginStoreHomeEditing(springboard)
+                _ = try beginStoreHomeEditing(springboard)
+                enteredEditing = true
                 guard target.exists else { return }
                 target.coordinate(withNormalizedOffset: .zero).tap()
             } else {
@@ -540,10 +634,8 @@ final class ManualUITests: XCTestCase {
         if !leftovers.isEmpty {
             throw widgetRemovalFailure(springboard, names: leftovers.map { $0.name }, reason: "Removal limit reached")
         }
-        if editToRemove {
-            let done = widgetButton(springboard, .done)
-            if done.exists { done.tap() }
-            try selectStoreHomePage(springboard)
+        if enteredEditing {
+            try finishStoreHomeEditing(springboard)
             let remaining = current()
             if !remaining.isEmpty {
                 throw widgetRemovalFailure(springboard, names: remaining.map { $0.name }, reason: "Default widgets remain after editing")
@@ -625,9 +717,10 @@ final class ManualUITests: XCTestCase {
     }
 
     /// Adds the TodayWeather widget shown on `galleryPage` of SpringBoard's widget gallery to the current page.
-    func addWidget(_ springboard: XCUIApplication, galleryPage: Int, expectedSystemLabel: String? = nil) {
-        let edit = widgetButton(springboard, .edit)
-        if !edit.exists {
+    func addWidget(_ springboard: XCUIApplication, galleryPage: Int, expectedSystemLabel: String? = nil,
+                   editControl: XCUIElement? = nil) {
+        let edit = editControl ?? widgetButton(springboard, .edit)
+        if editControl == nil && !edit.exists {
             springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72)).press(forDuration: 1.6)
         }
         XCTAssertTrue(edit.waitForExistence(timeout: 10), "Home Screen editing")
