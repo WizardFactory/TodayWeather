@@ -677,7 +677,9 @@ extension HostedShellTests {
             f.screens.openURL = { opener.open($0) }
             let hosted = try host(f)
             defer { hosted.close() }
-            try await fixtures.wait(hosted, "forecast-hero-temperature")
+            // Run 47548900280: the second case's response loaded 9.6 s after its request while the host loaded its
+            // accessibility bundles, past the shared 8 s wait.
+            try #require(await AirLiveTests.wait(30) { hosted.element("forecast-hero-temperature") != nil })
             try #require(await AirLiveTests.wait(10) { f.screens.regional.forecast != nil })
             #expect(f.screens.regional.forecast?.country == country)
             // The mapped control waits for its footer; the unmapped city gets the same time to (not) show one.
