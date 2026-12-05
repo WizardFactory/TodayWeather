@@ -134,6 +134,9 @@ Run from the repository root:
 
 ## #2613 mobile catalog length checks
 
+See the [regional UX handoff](regional-ux-localization.md) for new EN/KO
+keys and the rendered slot checks for Web, Android and iOS.
+
 Run `python3 scripts/verification/mobile-catalogs.py` from the repository root.
 It checks the seven source, Android and iOS catalogs, including the
 [per-key character ceilings](../../client/resources/mobile-catalog-lengths.json).

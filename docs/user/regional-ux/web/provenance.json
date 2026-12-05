@@ -1,0 +1,661 @@
+{
+  "revision": "f1da91e2c7959d63a98e40aaf59e05552b660cd4",
+  "execution": "Playwright Chromium; desktop, installed standalone PWA, and offline weather, warning, air and pollen fixtures. Each screenshot names its source.",
+  "screenshots": [
+    {
+      "path": "screenshots/ko-KR-desktop.png",
+      "sha256": "4a76159ae50fddbac877cf15f9cf5c950b49028160006e8f7d996ecaea0c65e9",
+      "context": "SC-1 | ko-KR | Seoul | desktop, 1280 x 900.",
+      "source": "integration-f1da91e2",
+      "pixels": [
+        1280,
+        900
+      ],
+      "recaptureIdentical": true
+    },
+    {
+      "path": "screenshots/ko-KR-installed-pwa.png",
+      "sha256": "4755ebedad83eb5dce3f482ee7a79cc145c4b0b1aa52b9ae9712c2878352e37d",
+      "context": "SC-1 | ko-KR | Seoul | installed Chromium PWA, 390 x 844.",
+      "source": "integration-f1da91e2",
+      "pixels": [
+        390,
+        844
+      ],
+      "recaptureIdentical": true
+    },
+    {
+      "path": "screenshots/en-US-desktop.png",
+      "sha256": "6f0aec2a61a73a3bb1c128deb946c3965e27cd14cca86495a8a8dd106a3631d0",
+      "context": "SC-2 | en-US | Tokyo | desktop, 1280 x 900.",
+      "source": "integration-f1da91e2",
+      "pixels": [
+        1280,
+        900
+      ],
+      "recaptureIdentical": true
+    },
+    {
+      "path": "screenshots/en-US-installed-pwa.png",
+      "sha256": "b05b78555de0709d58b5eaa62c4f78cb023d518d297a3126cf16eceb541e7a7a",
+      "context": "SC-2 | en-US | Tokyo | installed Chromium PWA, 390 x 844.",
+      "source": "integration-f1da91e2",
+      "pixels": [
+        390,
+        844
+      ],
+      "recaptureIdentical": true
+    },
+    {
+      "path": "screenshots/ja-JP-desktop.png",
+      "sha256": "116e42e6b3763cf1f179c0ad5aa5906e5821192360e7feb3a479b8b225d0af1a",
+      "context": "SC-2 | ja-JP | Tokyo | desktop Chromium, 1280 x 900, 100% app text.",
+      "source": "regional-locale-fix",
+      "pixels": [
+        1280,
+        900
+      ],
+      "original": "ja-JP-desktop-1280-1.png",
+      "locale": "ja-JP",
+      "requestLocale": "ja-JP",
+      "viewport": {
+        "width": 1280,
+        "height": 900
+      },
+      "appTextScale": 1.0,
+      "fixture": {
+        "name": "Tokyo",
+        "country": "JP",
+        "lat": 35.69,
+        "lon": 139.69,
+        "tz": "Asia/Tokyo",
+        "condition": "晴れ",
+        "date": "20261205",
+        "hours": [
+          10,
+          11,
+          12,
+          13,
+          14
+        ]
+      },
+      "observedMetricLabels": [
+        "天気",
+        "風と突風",
+        "体感温度・紫外線・湿度"
+      ]
+    },
+    {
+      "path": "screenshots/ja-JP-installed-pwa.png",
+      "sha256": "8871cf378e356776104bfe89820d5886cc5d00fff23888d0fdec605f0a963851",
+      "context": "SC-2 | ja-JP | Tokyo | installed Chromium PWA, 390 x 844, 100% app text.",
+      "source": "regional-locale-fix",
+      "pixels": [
+        390,
+        844
+      ],
+      "original": "ja-JP-installed-390-1.png",
+      "locale": "ja-JP",
+      "requestLocale": "ja-JP",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "appTextScale": 1.0,
+      "fixture": {
+        "name": "Tokyo",
+        "country": "JP",
+        "lat": 35.69,
+        "lon": 139.69,
+        "tz": "Asia/Tokyo",
+        "condition": "晴れ",
+        "date": "20261205",
+        "hours": [
+          10,
+          11,
+          12,
+          13,
+          14
+        ]
+      },
+      "observedMetricLabels": [
+        "天気",
+        "風と突風",
+        "体感温度・紫外線・湿度"
+      ]
+    },
+    {
+      "path": "screenshots/fr-FR-desktop.png",
+      "sha256": "bb49540d97fc76d17db5325630e1fc57e11649fdcb190cd996c5bb7c646f7683",
+      "context": "SC-2 | fr-FR | Paris | desktop Chromium, 1280 x 900, 100% app text.",
+      "source": "regional-locale-fix",
+      "pixels": [
+        1280,
+        900
+      ],
+      "original": "fr-FR-desktop-1280-1.png",
+      "locale": "fr-FR",
+      "requestLocale": "fr-FR",
+      "viewport": {
+        "width": 1280,
+        "height": 900
+      },
+      "appTextScale": 1.0,
+      "fixture": {
+        "name": "Paris",
+        "country": "FR",
+        "lat": 48.857,
+        "lon": 2.352,
+        "tz": "Europe/Paris",
+        "condition": "Ensoleillé",
+        "date": "20261205",
+        "hours": [
+          10,
+          11,
+          12,
+          13,
+          14
+        ]
+      },
+      "observedMetricLabels": [
+        "Météo",
+        "Vent et rafales",
+        "Ressenti · UV · Humidité"
+      ]
+    },
+    {
+      "path": "screenshots/fr-FR-installed-pwa.png",
+      "sha256": "f346f1ba8a6d1b0dc955fbadce175f26423f5ebf205bfbeb0f2d045447c86cdd",
+      "context": "SC-2 | fr-FR | Paris | installed Chromium PWA, 390 x 844, 100% app text.",
+      "source": "regional-locale-fix",
+      "pixels": [
+        390,
+        844
+      ],
+      "original": "fr-FR-installed-390-1.png",
+      "locale": "fr-FR",
+      "requestLocale": "fr-FR",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "appTextScale": 1.0,
+      "fixture": {
+        "name": "Paris",
+        "country": "FR",
+        "lat": 48.857,
+        "lon": 2.352,
+        "tz": "Europe/Paris",
+        "condition": "Ensoleillé",
+        "date": "20261205",
+        "hours": [
+          10,
+          11,
+          12,
+          13,
+          14
+        ]
+      },
+      "observedMetricLabels": [
+        "Météo",
+        "Vent et rafales",
+        "Ressenti · UV · Humidité"
+      ]
+    },
+    {
+      "path": "screenshots/es-ES-desktop.png",
+      "sha256": "08774a942639f937f98646dfba7b8ae8f9f5ae0e550d81090212eca6b80e507a",
+      "context": "SC-2 | es-ES | Madrid | desktop Chromium, 1280 x 900, 100% app text.",
+      "source": "regional-locale-fix",
+      "pixels": [
+        1280,
+        900
+      ],
+      "original": "es-ES-desktop-1280-1.png",
+      "locale": "es-ES",
+      "requestLocale": "es-ES",
+      "viewport": {
+        "width": 1280,
+        "height": 900
+      },
+      "appTextScale": 1.0,
+      "fixture": {
+        "name": "Madrid",
+        "country": "ES",
+        "lat": 40.417,
+        "lon": -3.704,
+        "tz": "Europe/Madrid",
+        "condition": "Soleado",
+        "date": "20261205",
+        "hours": [
+          10,
+          11,
+          12,
+          13,
+          14
+        ]
+      },
+      "observedMetricLabels": [
+        "Tiempo",
+        "Viento y rachas",
+        "Sensación térmica · UV · Humedad"
+      ]
+    },
+    {
+      "path": "screenshots/es-ES-installed-pwa.png",
+      "sha256": "09be290e7c96ad2190281fa2ee96e35d176197cb011cbc229de3f2a963298ac9",
+      "context": "SC-2 | es-ES | Madrid | installed Chromium PWA, 390 x 844, 100% app text.",
+      "source": "regional-locale-fix",
+      "pixels": [
+        390,
+        844
+      ],
+      "original": "es-ES-installed-390-1.png",
+      "locale": "es-ES",
+      "requestLocale": "es-ES",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "appTextScale": 1.0,
+      "fixture": {
+        "name": "Madrid",
+        "country": "ES",
+        "lat": 40.417,
+        "lon": -3.704,
+        "tz": "Europe/Madrid",
+        "condition": "Soleado",
+        "date": "20261205",
+        "hours": [
+          10,
+          11,
+          12,
+          13,
+          14
+        ]
+      },
+      "observedMetricLabels": [
+        "Tiempo",
+        "Viento y rachas",
+        "Sensación térmica · UV · Humedad"
+      ]
+    },
+    {
+      "path": "screenshots/de-DE-desktop.png",
+      "sha256": "39920ffb63b313d80dc07286d7ee397f85db36caaed81b8efa70c2497d30506f",
+      "context": "SC-2 | de-DE | Berlin | desktop Chromium, 1280 x 900, 100% app text.",
+      "source": "regional-locale-fix",
+      "pixels": [
+        1280,
+        900
+      ],
+      "original": "de-DE-desktop-1280-1.png",
+      "locale": "de-DE",
+      "requestLocale": "de-DE",
+      "viewport": {
+        "width": 1280,
+        "height": 900
+      },
+      "appTextScale": 1.0,
+      "fixture": {
+        "name": "Berlin",
+        "country": "DE",
+        "lat": 52.52,
+        "lon": 13.405,
+        "tz": "Europe/Berlin",
+        "condition": "Sonnig",
+        "date": "20261205",
+        "hours": [
+          10,
+          11,
+          12,
+          13,
+          14
+        ]
+      },
+      "observedMetricLabels": [
+        "Wetter",
+        "Wind und Böen",
+        "Gefühlt · UV · Luftfeuchte"
+      ]
+    },
+    {
+      "path": "screenshots/de-DE-installed-pwa.png",
+      "sha256": "c3a7c1087a2c8d899697b46bf3765e2e1b808c2f1c82a383ddab9f3ef94cca86",
+      "context": "SC-2 | de-DE | Berlin | installed Chromium PWA, 390 x 844, 100% app text.",
+      "source": "regional-locale-fix",
+      "pixels": [
+        390,
+        844
+      ],
+      "original": "de-DE-installed-390-1.png",
+      "locale": "de-DE",
+      "requestLocale": "de-DE",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "appTextScale": 1.0,
+      "fixture": {
+        "name": "Berlin",
+        "country": "DE",
+        "lat": 52.52,
+        "lon": 13.405,
+        "tz": "Europe/Berlin",
+        "condition": "Sonnig",
+        "date": "20261205",
+        "hours": [
+          10,
+          11,
+          12,
+          13,
+          14
+        ]
+      },
+      "observedMetricLabels": [
+        "Wetter",
+        "Wind und Böen",
+        "Gefühlt · UV · Luftfeuchte"
+      ]
+    },
+    {
+      "path": "screenshots/pt-BR-desktop.png",
+      "sha256": "0be8f00331dc009508f7e1e6f1203768bb882a0958ebae01272c5096ee01ac64",
+      "context": "SC-2 | pt-BR | São Paulo | desktop Chromium, 1280 x 900, 100% app text.",
+      "source": "regional-locale-fix",
+      "pixels": [
+        1280,
+        900
+      ],
+      "original": "pt-BR-desktop-1280-1.png",
+      "locale": "pt-BR",
+      "requestLocale": "pt-BR",
+      "viewport": {
+        "width": 1280,
+        "height": 900
+      },
+      "appTextScale": 1.0,
+      "fixture": {
+        "name": "São Paulo",
+        "country": "BR",
+        "lat": -23.55,
+        "lon": -46.633,
+        "tz": "America/Sao_Paulo",
+        "condition": "Ensolarado",
+        "date": "20261205",
+        "hours": [
+          10,
+          11,
+          12,
+          13,
+          14
+        ]
+      },
+      "observedMetricLabels": [
+        "Tempo",
+        "Vento e rajadas",
+        "Sensação térmica · UV · Umidade"
+      ]
+    },
+    {
+      "path": "screenshots/pt-BR-installed-pwa.png",
+      "sha256": "9d1fb2e935af3d0ed3b1af4a8900324b5fd2e2e97a38bb412222c9d11cc99b63",
+      "context": "SC-2 | pt-BR | São Paulo | installed Chromium PWA, 390 x 844, 100% app text.",
+      "source": "regional-locale-fix",
+      "pixels": [
+        390,
+        844
+      ],
+      "original": "pt-BR-installed-390-1.png",
+      "locale": "pt-BR",
+      "requestLocale": "pt-BR",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "appTextScale": 1.0,
+      "fixture": {
+        "name": "São Paulo",
+        "country": "BR",
+        "lat": -23.55,
+        "lon": -46.633,
+        "tz": "America/Sao_Paulo",
+        "condition": "Ensolarado",
+        "date": "20261205",
+        "hours": [
+          10,
+          11,
+          12,
+          13,
+          14
+        ]
+      },
+      "observedMetricLabels": [
+        "Tempo",
+        "Vento e rajadas",
+        "Sensação térmica · UV · Umidade"
+      ]
+    },
+    {
+      "path": "screenshots/de-DE-large-type-hourly.png",
+      "sha256": "037b4724ac6065d19b08b6389e746eb59f3358fe1d8d71abea4799175bd3c553",
+      "context": "SC-8 | de-DE | Berlin | installed Chromium PWA, 320 x 844, 130% app text.",
+      "source": "regional-locale-fix",
+      "pixels": [
+        320,
+        844
+      ],
+      "original": "de-DE-installed-320-1.3-end.png",
+      "locale": "de-DE",
+      "requestLocale": "de-DE",
+      "viewport": {
+        "width": 320,
+        "height": 844
+      },
+      "appTextScale": 1.3,
+      "fixture": {
+        "name": "Berlin",
+        "country": "DE",
+        "lat": 52.52,
+        "lon": 13.405,
+        "tz": "Europe/Berlin",
+        "condition": "Sonnig",
+        "date": "20261205",
+        "hours": [
+          10,
+          11,
+          12,
+          13,
+          14
+        ]
+      }
+    },
+    {
+      "path": "screenshots/pt-BR-large-type-hourly.png",
+      "sha256": "3f6c46edf1a5fa37de0be761e01778187c3d6c0b76dbc1b51d725c582162624f",
+      "context": "SC-8 | pt-BR | São Paulo | installed Chromium PWA, 320 x 844, 130% app text.",
+      "source": "regional-locale-fix",
+      "pixels": [
+        320,
+        844
+      ],
+      "original": "pt-BR-installed-320-1.3-chart.png",
+      "locale": "pt-BR",
+      "requestLocale": "pt-BR",
+      "viewport": {
+        "width": 320,
+        "height": 844
+      },
+      "appTextScale": 1.3,
+      "fixture": {
+        "name": "São Paulo",
+        "country": "BR",
+        "lat": -23.55,
+        "lon": -46.633,
+        "tz": "America/Sao_Paulo",
+        "condition": "Ensolarado",
+        "date": "20261205",
+        "hours": [
+          10,
+          11,
+          12,
+          13,
+          14
+        ]
+      },
+      "observedMetricLabels": [
+        "Tempo",
+        "Vento e rajadas",
+        "Sensação térmica · UV · Umidade"
+      ]
+    },
+    {
+      "path": "screenshots/kr-tokyo-air.png",
+      "sha256": "a063f91d8cc029b6ec8db4a9583101257f9ec52ce63885588898aaeb1e7bbbef",
+      "context": "SC-1 | ko-KR | Tokyo | desktop; air readings are absent in this forecast fixture.",
+      "source": "integration-f1da91e2",
+      "pixels": [
+        1280,
+        720
+      ],
+      "recaptureIdentical": true
+    },
+    {
+      "path": "screenshots/us-startup.png",
+      "sha256": "349af4b93229c720116d28670ded39f824d8bbc896d3d0714bc7a85cc2b0530a",
+      "context": "SC-2 | en-US | desktop; startup options.",
+      "source": "integration-f1da91e2",
+      "pixels": [
+        1280,
+        720
+      ],
+      "recaptureIdentical": true
+    },
+    {
+      "path": "screenshots/warning-detail.png",
+      "sha256": "96eb1d62cb19bd64b1c11a93e6e4031a1b58fedcc0bcaa9ce9f9024672055f37",
+      "context": "SC-3 | en-US | Madrid | AEMET fixture; example advisory only.",
+      "source": "integration-f1da91e2",
+      "pixels": [
+        1280,
+        720
+      ],
+      "recaptureIdentical": false
+    },
+    {
+      "path": "screenshots/fr-paris-warning.png",
+      "sha256": "023482be414d57b612b18b6eb063f600d1a93ee4f665f2fa534cd2f6c88a019c",
+      "context": "SC-3 | fr-FR | Paris | Météo-France thunderstorm fixture | installed Chromium PWA, 390 x 844.",
+      "source": "regional-locale-fix",
+      "pixels": [
+        390,
+        844
+      ],
+      "original": "fr-FR-installed-paris-warning.png",
+      "locale": "fr-FR",
+      "requestLocale": "fr-FR",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "appTextScale": 1.0,
+      "fixture": "Paris Orages / Rouge / Météo-France"
+    },
+    {
+      "path": "screenshots/warning-expired.png",
+      "sha256": "819cad1effe611165a47c799a661fac95ea0ac5477e79f573dacd3ed9546c2bf",
+      "context": "SC-4 | en-US | Madrid | forecast after fixture expiry.",
+      "source": "integration-f1da91e2",
+      "pixels": [
+        1280,
+        720
+      ],
+      "recaptureIdentical": true
+    },
+    {
+      "path": "screenshots/wind-pill.png",
+      "sha256": "33781e71df4ea6ee144dfcfca559fd29de191728ab2d6585ddf6b41afa7d83f4",
+      "context": "SC-5 and SC-8 | en-US | Tokyo | offline gust and heat data.",
+      "source": "integration-f1da91e2",
+      "pixels": [
+        1280,
+        720
+      ],
+      "recaptureIdentical": true
+    },
+    {
+      "path": "screenshots/cams-pollen.png",
+      "sha256": "125fc938fd5a16f55b4d248d573232a523d54d07b806a92dfb34907a4181c398",
+      "context": "SC-5 | international English | Berlin | CAMS fixture.",
+      "source": "integration-f1da91e2",
+      "pixels": [
+        390,
+        844
+      ],
+      "recaptureIdentical": true
+    },
+    {
+      "path": "screenshots/air-detail.png",
+      "sha256": "91577a101e6325a2877d17e149f19fc9d337ff488ef67d25c47f4a8f7f96c957",
+      "context": "SC-6 | en-US | Tokyo | OpenWeather forecast-only fixture.",
+      "source": "integration-f1da91e2",
+      "pixels": [
+        1280,
+        720
+      ],
+      "recaptureIdentical": true
+    },
+    {
+      "path": "screenshots/mx-aqi-mixed.png",
+      "sha256": "6d4fe669f9a3d968cce918337347a85f0d014e03b7ccd649ab03707aa642fa69",
+      "context": "SC-6 | en-MX | Mexico City | EPA AQI 135 sample station and OpenWeather forecast, 540 x 1100.",
+      "source": "integration-f1da91e2",
+      "pixels": [
+        540,
+        1100
+      ],
+      "recaptureIdentical": true
+    },
+    {
+      "path": "screenshots/uv-window.png",
+      "sha256": "bba725619958a8351218f4f14f3427742c5e05f4253cc3375c8d943952db17b6",
+      "context": "SC-7 | international English | Sydney coordinates | 390 x 844.",
+      "source": "integration-f1da91e2",
+      "pixels": [
+        390,
+        844
+      ],
+      "recaptureIdentical": true
+    },
+    {
+      "path": "screenshots/cl-daily-metric.png",
+      "sha256": "4ab6a844f58b4b66a2518253e0090f6216f3e66f07c0fa2b33a5c994a3d561ae",
+      "context": "SC-7 | en-CL | Santiago | fixture with a 3 to 22 C range, 65% chance and 12 mm rain.",
+      "source": "integration-f1da91e2",
+      "pixels": [
+        390,
+        844
+      ],
+      "recaptureIdentical": true
+    }
+  ],
+  "sources": {
+    "regional-locale-fix": {
+      "revision": "1e3573df0b54dbe98b4c9b4b2b4584ee1eb814e4",
+      "integrationRevision": "92ee73fd27a75d42592d68ce55d511848c0a3ac2",
+      "webTree": "470503d75691cfc7284b7c26ceed75a139de98f7",
+      "pullRequest": "https://github.com/WizardFactory/TodayWeather/pull/3342",
+      "execution": "Offline fixture responses, desktop Chromium and installed standalone Chromium PWA. The measured browser assets and static shell are byte-identical to the clean ad-free build.",
+      "capturedReleaseCommit": "4cfb175ce292276252cf31d1621427edc2fa4a24-dirty"
+    },
+    "integration-f1da91e2": {
+      "revision": "f1da91e2c7959d63a98e40aaf59e05552b660cd4",
+      "webTree": "470503d75691cfc7284b7c26ceed75a139de98f7",
+      "weatherCoreTree": "7c9dc11080694dc51ce626bf344c4208657cf00d",
+      "build": "Clean worktree; npm ci --ignore-scripts (offline cache, lockfile-checked); env -u VITE_ADSENSE_CLIENT -u VITE_ADSENSE_UNITS SOURCE_DATE_EPOCH=1796428800 npm run build; release.json commit f1da91e2, ads false. Node 22.23.3, npm 10.9.9.",
+      "execution": "Local Playwright 1.63.0 with Chromium 1243 (Chrome for Testing 153.0.8010.12) under scripts/web-e2e-offline.sh, 2026-12-05. The original named-capture spec and installed standalone PWA script, offline weather, warning, air and pollen fixtures; PWA clock pinned to the original capture moments.",
+      "originalCapture": "afdc4e251b5ada92e598b81f6cb336781ea1a41f",
+      "result": "13 of 14 recaptured pages are byte-identical to the afdc4e251 originals and keep those files. warning-detail differs only in the page scrolled behind the dialog; an afdc4e251 rebuild reproduces the new image byte for byte, so the earlier frame reflects capture timing, not source. The new image replaces it."
+    }
+  }
+}

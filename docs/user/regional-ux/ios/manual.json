@@ -1,0 +1,286 @@
+{
+  "title": "TodayWeather regional forecasts on iOS",
+  "scenario": "Open a saved place in TodayWeather. The app and widget views show offline examples from iOS simulator builds.",
+  "steps": [
+    {
+      "title": "Open Air for another country",
+      "instruction": "On a device set to Korea, choose Tokyo and open Air from the floating tab bar.",
+      "screenshot": "screenshots/kr-device-tokyo-four-tabs.png",
+      "caption": "SC-1 | ko-KR | Tokyo | iPhone 17 simulated window, 375 x 667 pt.",
+      "expected": "The Korean shell keeps four tabs for Tokyo. The picture records the four-tab shell and the selected Air tab."
+    },
+    {
+      "title": "Find official links in the menu",
+      "instruction": "Select Madrid, open the menu and choose Official weather warnings or Wind map.",
+      "screenshot": "screenshots/non-kr-city-menu-en-US.png",
+      "caption": "SC-2 and SC-4 | en-US | Madrid | 375 x 667 pt.",
+      "expected": "The international shell provides three tabs. External links follow the viewed city."
+    },
+    {
+      "title": "Open the hourly forecast (en-US)",
+      "instruction": "Choose Madrid, then choose Hourly in the tab bar. Swipe the row above the chart to find more metrics.",
+      "screenshot": "screenshots/localized-hourly-madrid-en-US.png",
+      "caption": "SC-2 and SC-8 | en-US | Madrid | 375 x 667 pt, Large.",
+      "expected": "Locations, Hourly and Daily are available. The orange banner contains sample AEMET alert text in English."
+    },
+    {
+      "title": "Open the hourly forecast (ja-JP)",
+      "instruction": "Choose Madrid, then choose the clock tab in the tab bar. Swipe the row above the chart to find more metrics.",
+      "screenshot": "screenshots/localized-hourly-madrid-ja-JP.png",
+      "caption": "SC-2 and SC-8 | ja-JP | Madrid | 375 x 667 pt, Large.",
+      "expected": "Locations, Hourly and Daily are available. The orange banner contains sample AEMET alert text in English."
+    },
+    {
+      "title": "Open the hourly forecast (fr-FR)",
+      "instruction": "Choose Madrid, then choose Par heure in the tab bar. Swipe the row above the chart to find more metrics.",
+      "screenshot": "screenshots/localized-hourly-madrid-fr-FR.png",
+      "caption": "SC-2 and SC-8 | fr-FR | Madrid | 375 x 667 pt, xxxLarge.",
+      "expected": "Locations, Hourly and Daily are available. The orange banner contains sample AEMET alert text in English."
+    },
+    {
+      "title": "Open the hourly forecast (es-ES)",
+      "instruction": "Choose Madrid, then choose Por hora in the tab bar. Swipe the row above the chart to find more metrics.",
+      "screenshot": "screenshots/localized-hourly-madrid-es-ES.png",
+      "caption": "SC-2 and SC-8 | es-ES | Madrid | 375 x 667 pt, xxxLarge.",
+      "expected": "Locations, Hourly and Daily are available. The orange banner contains sample AEMET alert text in English."
+    },
+    {
+      "title": "Open the hourly forecast (de-DE)",
+      "instruction": "Choose Madrid and select Stündlich. Swipe the metric row and select Wind und Böen to see wind values.",
+      "screenshot": "screenshots/localized-hourly-madrid-de-DE.png",
+      "caption": "SC-2 and SC-8 | de-DE | Madrid | 375 x 667 pt, Large.",
+      "expected": "The three tab and visible metric labels use the selected language. The AEMET sample title remains in English and the validity wraps across two lines."
+    },
+    {
+      "title": "Find the official warning link (de-DE)",
+      "instruction": "Open the menu from Madrid and choose Amtliche Wetterwarnungen to visit the viewed city's agency.",
+      "screenshot": "screenshots/localized-menu-madrid-de-DE.png",
+      "caption": "SC-4 and SC-8 | de-DE | Madrid | 375 x 667 pt, Large.",
+      "expected": "The official link occupies one line. The Startseite row shows Stündlich as the saved startup view."
+    },
+    {
+      "title": "Open the hourly forecast (pt-BR)",
+      "instruction": "Choose Madrid and select Por hora. Swipe the metric row and select Vento e rajadas to see wind values.",
+      "screenshot": "screenshots/localized-hourly-madrid-pt-BR.png",
+      "caption": "SC-2 and SC-8 | pt-BR | Madrid | 375 x 667 pt, Large.",
+      "expected": "The three tab and visible metric labels use the selected language. The AEMET sample title remains in English and the validity wraps across two lines."
+    },
+    {
+      "title": "Find the official warning link (pt-BR)",
+      "instruction": "Open the menu from Madrid and choose Alertas meteorológicos oficiais to visit the viewed city's agency.",
+      "screenshot": "screenshots/localized-menu-madrid-pt-BR.png",
+      "caption": "SC-4 and SC-8 | pt-BR | Madrid | 375 x 667 pt, Large.",
+      "expected": "The official link occupies one line. The Página inicial row shows Por hora as the saved startup view."
+    },
+    {
+      "title": "Read the German menu at larger text size",
+      "instruction": "With larger text enabled, open the menu from Madrid and scroll to the bottom to reach the privacy and terms links.",
+      "screenshot": "screenshots/de-DE-menu-xxxlarge.png",
+      "caption": "SC-8 | de-DE | Madrid | 375 x 667 pt, xxxLarge.",
+      "expected": "The menu scrolls through all 14 rows. Theme setting, Light theme, Ad privacy choices, Privacy policy and Terms of use are the English values in the German catalog."
+    },
+    {
+      "title": "Find privacy and terms at larger text size",
+      "instruction": "With larger text enabled, open the menu from Madrid and scroll down to Política de privacidade and Termos de uso.",
+      "screenshot": "screenshots/pt-BR-menu-xxxlarge.png",
+      "caption": "SC-8 | pt-BR | Madrid | 375 x 667 pt, xxxLarge.",
+      "expected": "The menu scrolls through all 14 rows, and both links stay on one line."
+    },
+    {
+      "title": "Find current location when starting in Portuguese",
+      "instruction": "Dismiss the permission guide. On the first screen, scroll below the city choices and select Usar sua localização atual.",
+      "screenshot": "screenshots/pt-BR-start-xxxlarge.png",
+      "caption": "SC-2 and SC-8 | pt-BR | first launch | 375 x 667 pt, xxxLarge.",
+      "expected": "The full location button comes into view. Its label stays on one line."
+    },
+    {
+      "title": "Find the official warning link in Spanish",
+      "instruction": "Open the menu from Madrid. Choose Avisos meteorológicos oficiales to visit the agency for the viewed city.",
+      "screenshot": "screenshots/localized-menu-madrid-es-ES.png",
+      "caption": "SC-4 | es-ES | Madrid | 375 x 667 pt, xxxLarge.",
+      "expected": "The menu displays the official warning and Wind Map links on separate rows."
+    },
+    {
+      "title": "Open the warning detail",
+      "instruction": "Select the warning above the forecast to see the issuer text and validity. Select the official source for updates.",
+      "screenshot": "screenshots/madrid-warning-details.png",
+      "caption": "SC-3 | en-US | Madrid | 393 x 852 pt; AEMET fixture, not a current advisory.",
+      "expected": "The detail follows the city and closes when the warning expires."
+    },
+    {
+      "title": "Read an official warning with French controls",
+      "instruction": "Open the orange warning above the hourly forecast. Check the date range and choose Alertes météo officielles for the source.",
+      "screenshot": "screenshots/localized-warning-madrid-fr-FR.png",
+      "caption": "SC-3 and SC-4 | fr-FR | Madrid | 375 x 667 pt, xxxLarge; AEMET fixture.",
+      "expected": "The controls and date format follow French. The sample warning wording is English and the AEMET severity is naranja."
+    },
+    {
+      "title": "Switch to wind",
+      "instruction": "Open Hourly and choose Wind & Gusts above the data list to display the available wind measures.",
+      "screenshot": "screenshots/tokyo-hourly-wind-large-type.png",
+      "caption": "SC-5 and SC-8 | en-US | Tokyo | 393 x 852 pt, xxxLarge.",
+      "expected": "The selected metric stays visible at the tested larger text size."
+    },
+    {
+      "title": "Read the pollutant forecast",
+      "instruction": "In Hourly, open the Air details from the available air control. Read the model name and units next to the forecast rows.",
+      "screenshot": "screenshots/tokyo-air-forecast-sheet.png",
+      "caption": "SC-6 | en-US | Tokyo | 393 x 852 pt, xxxLarge; forecast-only fixture.",
+      "expected": "The forecast has its own source. Close the sheet to return to Hourly."
+    },
+    {
+      "title": "Use Hourly in a wide window",
+      "instruction": "Open Hourly and switch metrics. Follow the forecast and controls within each visible panel.",
+      "screenshot": "screenshots/three-tabs-book-fold.png",
+      "caption": "SC-8 | en-US | Tokyo | 951 x 669 pt, Accessibility 1; simulated 31 pt fold.",
+      "expected": "Controls avoid the simulated fold exclusion area."
+    },
+    {
+      "title": "Read decimals in the expanded chart",
+      "instruction": "Open Hourly and use the chart's expand control. Read the wind values beneath the temperature chart.",
+      "screenshot": "screenshots/localized-expanded-hourly-madrid-fr-CA.png",
+      "caption": "SC-5 | fr-CA | Madrid | 375 x 667 pt, default type.",
+      "expected": "The expanded chart uses a decimal comma, as in 8,5 m/s."
+    },
+    {
+      "title": "Read the temperature in a small widget",
+      "instruction": "Read the current temperature beside the weather icon. Use the high and low values for the daily range.",
+      "screenshot": "screenshots/widget-small-fr-CA.png",
+      "caption": "fr-CA | Montreal | Small WidgetKit view, 158 x 158 pt; hosted render.",
+      "expected": "The widget shows 12,5° and a 16,5° / 9,2° range. The view was captured outside the Home Screen."
+    },
+    {
+      "title": "Read the Home Screen weather widgets (ko-KR)",
+      "instruction": "Find the TodayWeather widgets on your Home Screen and read the temperature beside the weather icon.",
+      "screenshot": "screenshots/iphone-ko-KR-seoul-home-widgets.png",
+      "caption": "SC-8 | ko-KR | Seoul | iPhone 17 Pro Max simulator, 1320 x 2868 px, Dynamic Type large.",
+      "expected": "Both widgets show Seoul and the fixture temperature 3.3°. One displays temperature lines and the other lists days with weather icons."
+    },
+    {
+      "title": "Read the hourly forecast (ko-KR)",
+      "instruction": "Choose Seoul and select the hourly forecast. Expand the chart to see additional details.",
+      "screenshot": "screenshots/iphone-ko-KR-seoul-expanded-hourly.png",
+      "caption": "SC-1 | ko-KR | Seoul | iPhone 17 Pro Max simulator, 1320 x 2868 px, Dynamic Type large.",
+      "expected": "The forecast shows four tabs, including Air."
+    },
+    {
+      "title": "Read Seoul air quality on iPad",
+      "instruction": "On an iPad set to Korea, choose Seoul and open the Air tab.",
+      "screenshot": "screenshots/ipad-ko-KR-seoul-air.png",
+      "caption": "SC-1 and SC-8 | ko-KR | Seoul | iPad Pro 13-inch M5 simulator, 2064 x 2752 px, Dynamic Type large.",
+      "expected": "The wider portrait view keeps four tabs and shows the available Seoul station readings."
+    },
+    {
+      "title": "Read the hourly forecast (en-US)",
+      "instruction": "Choose Seoul and select the hourly forecast. Expand the chart to see additional details.",
+      "screenshot": "screenshots/integrated-iphone69-en-US-02-hourly.png",
+      "caption": "SC-2 | en-US | Seoul | iPhone 17 Pro Max simulator, 1320 x 2868 px, Dynamic Type Large.",
+      "expected": "The forecast shows three tabs. Air details can be opened from the forecast when available."
+    },
+    {
+      "title": "Read the hourly forecast (ja-JP)",
+      "instruction": "Choose Seoul and select the hourly forecast. Expand the chart to see additional details.",
+      "screenshot": "screenshots/integrated-iphone69-ja-JP-02-hourly.png",
+      "caption": "SC-2 | ja-JP | Seoul | iPhone 17 Pro Max simulator, 1320 x 2868 px, Dynamic Type large.",
+      "expected": "The forecast shows three tabs. Air details can be opened from the forecast when available."
+    },
+    {
+      "title": "Read the hourly forecast (fr-FR)",
+      "instruction": "Choose Séoul and select the hourly forecast. Expand the chart to see additional details.",
+      "screenshot": "screenshots/integrated-iphone69-fr-FR-02-hourly.png",
+      "caption": "SC-2 | fr-FR | Séoul | iPhone 17 Pro Max simulator, 1320 x 2868 px, Dynamic Type Large.",
+      "expected": "The forecast shows three tabs. Air details can be opened from the forecast when available."
+    },
+    {
+      "title": "Read the hourly forecast (es-ES)",
+      "instruction": "Choose Seúl and select the hourly forecast. Expand the chart to see additional details.",
+      "screenshot": "screenshots/integrated-iphone69-es-ES-02-hourly.png",
+      "caption": "SC-2 | es-ES | Seúl | iPhone 17 Pro Max simulator, 1320 x 2868 px, Dynamic Type Large.",
+      "expected": "The forecast shows three tabs. Air details can be opened from the forecast when available."
+    },
+    {
+      "title": "Read the hourly forecast (de-DE)",
+      "instruction": "Choose Seoul and select the hourly forecast. Expand the chart to see additional details.",
+      "screenshot": "screenshots/integrated-iphone69-de-DE-02-hourly.png",
+      "caption": "SC-2 | de-DE | Seoul | iPhone 17 Pro Max simulator, 1320 x 2868 px, Dynamic Type Large.",
+      "expected": "The forecast shows three tabs. Air details can be opened from the forecast when available."
+    },
+    {
+      "title": "Read the hourly forecast (pt-BR)",
+      "instruction": "Choose Seul and select the hourly forecast. Expand the chart to see additional details.",
+      "screenshot": "screenshots/integrated-iphone69-pt-BR-02-hourly.png",
+      "caption": "SC-2 | pt-BR | Seul | iPhone 17 Pro Max simulator, 1320 x 2868 px, Dynamic Type Large.",
+      "expected": "The forecast shows three tabs. Air details can be opened from the forecast when available."
+    },
+    {
+      "title": "Read the Home Screen weather widgets (en-US)",
+      "instruction": "Find the TodayWeather widgets on your Home Screen and read the temperature beside the weather icon.",
+      "screenshot": "screenshots/integrated-iphone69-en-US-05-widgets.png",
+      "caption": "SC-8 | en-US | Seoul | iPhone 17 Pro Max simulator, 1320 x 2868 px, Dynamic Type Large.",
+      "expected": "Both widgets show Seoul and the fixture temperature 37°. One displays temperature lines and the other lists days with weather icons."
+    },
+    {
+      "title": "Read the Home Screen weather widgets (es-ES)",
+      "instruction": "Find the TodayWeather widgets on your Home Screen and read the temperature beside the weather icon.",
+      "screenshot": "screenshots/integrated-iphone69-es-ES-05-widgets.png",
+      "caption": "SC-8 | es-ES | Seúl | iPhone 17 Pro Max simulator, 1320 x 2868 px, Dynamic Type Large.",
+      "expected": "Both widgets show Seúl and the fixture temperature 3,3°. One displays temperature lines and the other lists days with weather icons."
+    },
+    {
+      "title": "Read the Home Screen weather widgets (de-DE)",
+      "instruction": "Find the TodayWeather widgets on your Home Screen and read the temperature beside the weather icon.",
+      "screenshot": "screenshots/integrated-iphone69-de-DE-05-widgets.png",
+      "caption": "SC-8 | de-DE | Seoul | iPhone 17 Pro Max simulator, 1320 x 2868 px, Dynamic Type Large.",
+      "expected": "Both widgets show Seoul and the fixture temperature 3,3°. One displays temperature lines and the other lists days with weather icons."
+    },
+    {
+      "title": "Read the Home Screen weather widgets (pt-BR)",
+      "instruction": "Find the TodayWeather widgets on your Home Screen and read the temperature beside the weather icon.",
+      "screenshot": "screenshots/integrated-iphone69-pt-BR-05-widgets.png",
+      "caption": "SC-8 | pt-BR | Seul | iPhone 17 Pro Max simulator, 1320 x 2868 px, Dynamic Type Large.",
+      "expected": "Both widgets show Seul and the fixture temperature 3,3°. One displays temperature lines and the other lists days with weather icons."
+    },
+    {
+      "title": "Read Seoul weather on the iPad Home Screen",
+      "instruction": "Find the TodayWeather widgets on the iPad Home Screen and read the current temperature and daily ranges.",
+      "screenshot": "screenshots/integrated-ipad13-ko-KR-05-widgets.png",
+      "caption": "SC-8 | ko-KR | Seoul | iPad Pro 13-inch M5 simulator, 2064 x 2752 px, Dynamic Type large.",
+      "expected": "The widgets on the iPad show Seoul and the sample temperature 3.3°."
+    },
+    {
+      "title": "Read German weather widgets on iPad",
+      "instruction": "On the iPad Home Screen, find the two TodayWeather widgets for Seoul.",
+      "screenshot": "screenshots/integrated-ipad13-de-DE-05-widgets.png",
+      "caption": "SC-8 | de-DE | Seoul | iPad Pro 13-inch M5 simulator, 2064 x 2752 px, Dynamic Type large.",
+      "expected": "Both widgets show 3,3°. The wider layout keeps the chart and daily ranges visible."
+    },
+    {
+      "title": "Read air-quality observations on iPad (fr-FR)",
+      "instruction": "Open Hourly for Séoul and select the air-quality summary.",
+      "screenshot": "screenshots/integrated-ipad13-fr-FR-04-air.png",
+      "caption": "SC-6 | fr-FR | Séoul | iPad Pro 13-inch M5 simulator, 2064 x 2752 px, Dynamic Type Large.",
+      "expected": "The sheet shows the station observations and pollutant concentrations. Tap Fermer to return to the forecast."
+    },
+    {
+      "title": "Read the Home Screen weather widgets (ja-JP)",
+      "instruction": "Find the TodayWeather widgets on the Home Screen and read the temperature beside the weather icon.",
+      "screenshot": "screenshots/shared-ipad13-ja-JP-05-widgets.png",
+      "caption": "SC-8 | ja-JP | Seoul | iPad Pro 13-inch M5 simulator, 2064 x 2752 px, Dynamic Type Large.",
+      "expected": "Both widgets show Seoul and the fixture temperature 3.3°."
+    },
+    {
+      "title": "Read the Home Screen weather widgets (fr-FR)",
+      "instruction": "Find the TodayWeather widgets on the Home Screen and read the temperature beside the weather icon.",
+      "screenshot": "screenshots/shared-ipad13-fr-FR-05-widgets.png",
+      "caption": "SC-8 | fr-FR | Séoul | iPad Pro 13-inch M5 simulator, 2064 x 2752 px, Dynamic Type Large.",
+      "expected": "Both widgets show Séoul and the fixture temperature 3,3°."
+    },
+    {
+      "title": "Find the official warning source for Tokyo",
+      "instruction": "On an iPhone set to Korea, choose Tokyo, open Hourly and select Wind & Gusts. The official warning link is below the weather details.",
+      "screenshot": "screenshots/ko-KR-tokyo-wind-jma.png",
+      "caption": "SC-1, SC-4 and SC-5 | ko-KR | Tokyo | iPhone 17 app host, 393 x 852 pt, offline fixture.",
+      "expected": "The four Korean tabs remain available. Tokyo shows sustained wind at 8 m/s with no gust reading. The external link points to the Japan Meteorological Agency."
+    }
+  ]
+}
