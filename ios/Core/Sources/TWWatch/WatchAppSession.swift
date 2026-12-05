@@ -432,8 +432,21 @@ public final class WatchAppSession {
             return true
         }
         guard failure == .networkUnavailable else { return false }
-        Task { await refresh() }
+        startRetry(expectedContext: contextGeneration, expectedSelection: selection, isConnectivityRetry: false)
         return true
+    }
+
+    /// Starts a retry for the context and place it was decided for. When the task starts, a place
+    /// switch, catalog or units change or a removal since then cancels it: a retry never requests a
+    /// place it was not decided for.
+    private func startRetry(expectedContext: UInt64, expectedSelection: WatchPlaceSelection, isConnectivityRetry: Bool) {
+        Task { @MainActor [weak self] in
+            guard let self,
+                  self.contextGeneration == expectedContext,
+                  self.selection == expectedSelection,
+                  !self.isSelectionRemoved else { return }
+            await self.performRefresh(isConnectivityRetry: isConnectivityRetry)
+        }
     }
 
     /// Re-evaluates freshness and daily-range date on boundary crossing without touching user navigation.
@@ -532,10 +545,8 @@ public final class WatchAppSession {
                     Task { @MainActor [weak self] in
                         await self?.refresh()
                     }
-                } else if shouldRetryAfterReconnect {
-                    Task { @MainActor [weak self] in
-                        await self?.performRefresh(isConnectivityRetry: true)
-                    }
+                } else if shouldRetryAfterReconnect, let requestedContext, let requestedSelection {
+                    startRetry(expectedContext: requestedContext, expectedSelection: requestedSelection, isConnectivityRetry: true)
                 }
             }
         }

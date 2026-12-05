@@ -103,8 +103,12 @@ public enum WatchSyncCatalog {
 /// 2. otherwise, when exactly one registered place disappeared in this update at the same coordinates
 ///    (within `coordinateTolerance` degrees) and no other new place matches it, the place is that one
 ///    with an edited address or name, and keeps its Watch identity under the new phone identity;
-/// 3. anything else is a new place: it gets its phone identity, or a fresh identifier when that one
-///    is already a Watch identity, so a deleted place's identifier is never handed to a different place.
+/// 3. anything else is a new place: it gets its phone identity, or a fresh identifier when that one is
+///    in use or retired.
+///
+/// A Watch identity that leaves the catalog (deleted, disabled, lost its coordinates) is retired for
+/// good: a Watch still selecting it keeps reporting the place as removed, and no later place, even one
+/// with the same name and address, is ever given it.
 public struct WatchPlaceIdentityRegistry: Codable, Equatable, Sendable {
     public struct Entry: Codable, Equatable, Sendable {
         public let watchID: String
@@ -125,9 +129,22 @@ public struct WatchPlaceIdentityRegistry: Codable, Equatable, Sendable {
 
     /// The currently synced places in catalog order.
     public private(set) var entries: [Entry]
+    /// Watch identities that left the catalog; never assigned again.
+    public private(set) var retiredIDs: Set<String>
 
-    public init(entries: [Entry] = []) {
+    public init(entries: [Entry] = [], retiredIDs: Set<String> = []) {
         self.entries = entries
+        self.retiredIDs = retiredIDs
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case entries, retiredIDs
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        entries = try container.decode([Entry].self, forKey: .entries)
+        retiredIDs = try container.decodeIfPresent(Set<String>.self, forKey: .retiredIDs) ?? []
     }
 
     /// Replaces the identifier of each syncable place (enabled, not the current position, finite
@@ -173,7 +190,7 @@ public struct WatchPlaceIdentityRegistry: Codable, Equatable, Sendable {
         }
 
         // 3. New places.
-        var used = Set(prior.map(\.watchID)).union(watchIDs.compactMap { $0 })
+        var used = retiredIDs.union(prior.map(\.watchID)).union(watchIDs.compactMap { $0 })
         for index in syncable.indices where watchIDs[index] == nil {
             var id = syncable[index].id
             while used.contains(id) { id = makeID() }
@@ -196,6 +213,8 @@ public struct WatchPlaceIdentityRegistry: Codable, Equatable, Sendable {
                 isDisabled: place.isDisabled
             ))
         }
+        let kept = Set(nextEntries.map(\.watchID))
+        retiredIDs.formUnion(prior.map(\.watchID).filter { !kept.contains($0) })
         entries = nextEntries
         return result
     }

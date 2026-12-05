@@ -315,6 +315,34 @@ struct WatchSharingTests {
         #expect(withNewcomer[2] != WidgetSharing.id(Self.seoul) && withNewcomer[2] != WidgetSharing.id(Self.busan))
     }
 
+    @Test func aDeletedPlacesWatchIdentityIsNeverReissuedAfterRelaunch() throws {
+        let (defaults, suite) = Self.defaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let transport = FakeTransport()
+        transport.set(activated: true, paired: true, installed: true)
+        let clock = Clock(Date(timeIntervalSince1970: 1_800_000_000))
+        let seoulID = WidgetSharing.id(Self.seoul)
+        let sync = WatchPhoneSync(transport: transport, defaults: defaults, now: { clock.now })
+        sync.publish(Self.state([Self.seoul]))
+        #expect(try Self.deliveredIDs(transport) == [seoulID])
+        // Deleted: the empty catalog is delivered.
+        sync.publish(Self.state([]))
+        #expect(try Self.deliveredIDs(transport).isEmpty)
+
+        // After a relaunch, a place with the same name and address is added at other coordinates, then
+        // replaced by one at the original coordinates: the Watch never sees the deleted identity again.
+        var elsewhere = Self.seoul
+        elsewhere.location = Location(lat: 37.4, long: 127.1)
+        #expect(WidgetSharing.id(elsewhere) == seoulID)
+        let relaunched = WatchPhoneSync(transport: transport, defaults: defaults, now: { clock.now })
+        relaunched.publish(Self.state([elsewhere]))
+        let readded = try Self.deliveredIDs(transport)
+        #expect(readded.count == 1 && readded[0] != seoulID)
+        relaunched.publish(Self.state([Self.seoul]))
+        let restored = try Self.deliveredIDs(transport)
+        #expect(restored.count == 1 && restored[0] != seoulID)
+    }
+
     @Test func unsupportedSessionSendsNothing() {
         let (defaults, suite) = Self.defaults()
         defer { defaults.removePersistentDomain(forName: suite) }

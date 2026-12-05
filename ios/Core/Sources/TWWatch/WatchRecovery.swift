@@ -31,13 +31,15 @@ public enum WatchRecoveryKind: Equatable, Sendable {
     case offlineCached
     /// Refresh failed; the same-place cache has no metric left within its validity.
     case offlineExpired
-    /// Refresh failed and there is no cache for the selected place.
+    /// Refresh failed and there is no cache for the selected place (or, per metric, the cache never
+    /// carried that metric's record).
     case offlineNoCache
     case unconfiguredServer
 }
 
 /// Whether a same-place cache can still display anything.
 public enum WatchCacheValidity: Equatable, Sendable {
+    /// No cache, or no record of the metric in it (never received, not expired).
     case none
     /// At least one metric is within its own validity (current reading ≤ 3 h, an unexpired forecast
     /// row, or a pollutant reading ≤ 3 h).
@@ -195,21 +197,22 @@ public enum WatchRecoveryPlanner {
         }
     }
 
-    /// Whether any metric of `snapshot` is still within its own validity at `now`.
+    /// Whether any metric of `snapshot` is still within its own validity at `now`: `.valid` when one
+    /// is, `.expired` when records exist but all have expired, `.none` when there is no record at all.
     public static func cacheValidity(
         snapshot: WatchWeatherSnapshot?,
         fromPersistedCache: Bool,
         now: Date
     ) -> WatchCacheValidity {
-        guard let snapshot else { return .none }
         let metrics: [WatchRecoveryMetric] = [.departure, .rain] + WatchPollutant.allCases.map { .air($0) }
-        let anyValid = metrics.contains {
-            isValid(snapshot: snapshot, metric: $0, fromPersistedCache: fromPersistedCache, now: now)
-        }
-        return anyValid ? .valid : .expired
+        let each = metrics.map { cacheValidity(snapshot: snapshot, metric: $0, fromPersistedCache: fromPersistedCache, now: now) }
+        if each.contains(.valid) { return .valid }
+        return each.contains(.expired) ? .expired : .none
     }
 
-    /// Whether `metric`'s own record in `snapshot` is still within its validity at `now`.
+    /// `metric`'s own record in `snapshot`: `.none` when the snapshot never carried it (no current
+    /// temperature; no rain rows; no grade or concentration for the pollutant), otherwise `.valid` or
+    /// `.expired` by that record's validity at `now`.
     public static func cacheValidity(
         snapshot: WatchWeatherSnapshot?,
         metric: WatchRecoveryMetric,
@@ -217,28 +220,21 @@ public enum WatchRecoveryPlanner {
         now: Date
     ) -> WatchCacheValidity {
         guard let snapshot else { return .none }
-        return isValid(snapshot: snapshot, metric: metric, fromPersistedCache: fromPersistedCache, now: now) ? .valid : .expired
-    }
-
-    private static func isValid(
-        snapshot: WatchWeatherSnapshot,
-        metric: WatchRecoveryMetric,
-        fromPersistedCache: Bool,
-        now: Date
-    ) -> Bool {
         switch metric {
         case .departure:
-            return snapshot.departure.currentTemperature != nil && snapshot.freshness(at: now) != .expired
+            guard snapshot.departure.currentTemperature != nil else { return .none }
+            return snapshot.freshness(at: now) == .expired ? .expired : .valid
         case .rain:
-            return WatchRainFormatter.format(
-                snapshot: snapshot,
-                now: now,
-                fromPersistedCache: fromPersistedCache
-            ).status == .normal
+            switch WatchRainFormatter.format(snapshot: snapshot, now: now, fromPersistedCache: fromPersistedCache).status {
+            case .empty: return .none
+            case .normal: return .valid
+            case .expired, .outOfCoverage: return .expired
+            }
         case .air(let pollutant):
             guard let reading = snapshot.air?.reading(for: pollutant),
-                  reading.grade != nil || reading.concentration != nil else { return false }
-            return WatchFreshness.evaluate(observedAt: reading.observedAt, fetchedAt: snapshot.fetchedAt, now: now) != .expired
+                  reading.grade != nil || reading.concentration != nil else { return .none }
+            let freshness = WatchFreshness.evaluate(observedAt: reading.observedAt, fetchedAt: snapshot.fetchedAt, now: now)
+            return freshness == .expired ? .expired : .valid
         }
     }
 
@@ -253,7 +249,8 @@ public enum WatchRecoveryPlanner {
     /// - `.departure`: the provider and the temperature observation time (관측 시각 미상 otherwise);
     /// - `.rain`: the provider and the W2 rain issue line (`05시 발표`, `일부 발표 시각 미상 · 05시 발표`,
     ///   발표 시각 미상);
-    /// - `.air`: the air-quality source and the selected pollutant's observation time.
+    /// - `.air`: the air-quality source (출처 미상 when the air record names none; the weather provider
+    ///   is never substituted) and the selected pollutant's observation time.
     public static func sourceTimeLine(
         snapshot: WatchWeatherSnapshot,
         metric: WatchRecoveryMetric = .departure,
@@ -274,8 +271,7 @@ public enum WatchRecoveryPlanner {
                 fromPersistedCache: fromPersistedCache
             ).detailIssueTimeText)
         case .air(let pollutant):
-            let airSource = WatchAirFormatter.format(snapshot: snapshot, primaryPollutant: pollutant, now: now).sourceText
-            if let source = airSource ?? sourceName(snapshot.source) { parts.append(source) }
+            parts.append(WatchAirFormatter.format(snapshot: snapshot, primaryPollutant: pollutant, now: now).sourceText ?? "출처 미상")
             parts.append(observationText(snapshot.air?.reading(for: pollutant)?.observedAt, now: now, timeZone: zone))
         }
         parts.append("\(clockText(snapshot.fetchedAt, now: now, timeZone: zone)) 저장")
@@ -317,7 +313,11 @@ public enum WatchRecoveryPlanner {
         fromPersistedCache: Bool,
         now: Date
     ) -> (placeLine: String?, sourceTimeLine: String?) {
-        guard let snapshot else { return (nil, nil) }
+        // A metric the cache never carried has no place, source or time to state.
+        guard let snapshot,
+              cacheValidity(snapshot: snapshot, metric: metric, fromPersistedCache: fromPersistedCache, now: now) != .none else {
+            return (nil, nil)
+        }
         return (
             placeLine(selection: selection, snapshot: snapshot),
             sourceTimeLine(snapshot: snapshot, metric: metric, fromPersistedCache: fromPersistedCache, now: now)

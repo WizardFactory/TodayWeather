@@ -151,12 +151,19 @@ public actor WatchRefreshCoordinator {
     private struct InFlightRequest {
         let generation: UInt64
         let task: Task<WatchWeatherSnapshot?, Error>
+        /// What the result is stored as: a caller with another selection (e.g. a renamed place with the
+        /// same URL) or other units never joins, because the store would reject the result for it.
+        let selection: WatchPlaceSelection
+        let units: WatchUnits
         /// Newest app context that wants this result (`nil` for context-free callers such as widgets).
         var contextToken: UInt64?
     }
 
     private var generations: [String: UInt64] = [:]
     private var inFlight: [String: InFlightRequest] = [:]
+    /// Cross-process leases this coordinator holds. A new request never waits on one of them: any
+    /// older request of this coordinator for the place is superseded by the new generation.
+    private var ownedLeaseTokens: Set<String> = []
     /// Highest caller context token seen (see `advanceContext(to:)`).
     private(set) var latestContextToken: UInt64 = 0
     /// Callers currently awaiting an in-flight request they joined. Lets tests confirm a join
@@ -213,11 +220,13 @@ public actor WatchRefreshCoordinator {
         let placeID = selection.id
         let identity = selection.requestIdentity(resolvedFix: coordinate, units: units)
 
-        // Coalesce ONLY onto an in-flight request belonging to the current latest generation for `placeID`.
-        // A context-free caller never joins a flight whose app context was superseded (its result will
-        // be discarded); it starts a fresh request instead. A current app context may join it: the same
-        // identity makes the result valid for that context, which keeps it committable.
+        // Coalesce ONLY onto an in-flight request belonging to the current latest generation for `placeID`
+        // whose result the store would keep for this caller (same selection and units). A context-free
+        // caller never joins a flight whose app context was superseded (its result will be discarded);
+        // it starts a fresh request instead. A current app context may join it: the same identity makes
+        // the result valid for that context, which keeps it committable.
         if let existing = inFlight[identity], existing.generation == generations[placeID],
+           existing.selection == selection, existing.units == units,
            contextToken != nil || !isSuperseded(existing.contextToken) {
             if let contextToken, (existing.contextToken ?? 0) < contextToken {
                 inFlight[identity]?.contextToken = contextToken
@@ -231,7 +240,7 @@ public actor WatchRefreshCoordinator {
         generations[placeID] = nextGeneration
 
         if respectCrossProcessLease {
-            switch store.tryAcquireInFlightLease(for: placeID, identity: identity, now: now()) {
+            switch acquireLease(placeID: placeID, identity: identity) {
             case .lockUnavailable:
                 return nil
             case .acquired(let leaseToken, _):
@@ -259,7 +268,9 @@ public actor WatchRefreshCoordinator {
                         contextToken: contextToken
                     )
                 }
-                inFlight[identity] = InFlightRequest(generation: nextGeneration, task: task, contextToken: contextToken)
+                inFlight[identity] = InFlightRequest(
+                    generation: nextGeneration, task: task, selection: selection, units: units, contextToken: contextToken
+                )
                 defer {
                     if inFlight[identity]?.generation == nextGeneration {
                         inFlight[identity] = nil
@@ -269,7 +280,7 @@ public actor WatchRefreshCoordinator {
             }
         } else {
             let leaseToken: String?
-            switch store.tryAcquireInFlightLease(for: placeID, identity: identity, now: now()) {
+            switch acquireLease(placeID: placeID, identity: identity) {
             case .lockUnavailable:
                 return nil
             case .acquired(let token, _):
@@ -308,10 +319,13 @@ public actor WatchRefreshCoordinator {
                 placeID: placeID,
                 identity: identity,
                 generation: generation,
-                leaseToken: leaseToken
+                leaseToken: leaseToken,
+                contextToken: contextToken
             )
         }
-        inFlight[identity] = InFlightRequest(generation: generation, task: task, contextToken: contextToken)
+        inFlight[identity] = InFlightRequest(
+            generation: generation, task: task, selection: selection, units: units, contextToken: contextToken
+        )
         defer {
             if inFlight[identity]?.generation == generation {
                 inFlight[identity] = nil
@@ -327,12 +341,20 @@ public actor WatchRefreshCoordinator {
         placeID: String,
         identity: String,
         generation: UInt64,
-        leaseToken: String?
+        leaseToken: String?,
+        contextToken: UInt64?
     ) async throws -> WatchWeatherSnapshot? {
         defer {
             if let leaseToken {
-                store.endInFlightLease(for: placeID, token: leaseToken)
+                releaseLease(placeID: placeID, token: leaseToken)
             }
+        }
+        // The single check before every request: a superseded generation or app context, or a request
+        // the store would no longer accept (removed or edited place, changed units), sends nothing.
+        guard generations[placeID] == generation,
+              !isSuperseded(currentContextToken(identity: identity, generation: generation, fallback: contextToken)),
+              store.acceptsRequest(for: selection, units: units) else {
+            return nil
         }
         let fetched = try await client.fetch(
             selection: selection,
@@ -406,20 +428,14 @@ public actor WatchRefreshCoordinator {
             return nil
         }
 
-        switch store.tryAcquireInFlightLease(for: placeID, identity: identity, now: now()) {
+        switch acquireLease(placeID: placeID, identity: identity) {
         case .acquired(let leaseToken, let latestPriorSeq):
             if latestPriorSeq > priorSequence,
                let stored = store.snapshot(for: placeID),
                stored.requestIdentity == identity,
                stored.units == units {
-                store.endInFlightLease(for: placeID, token: leaseToken)
+                releaseLease(placeID: placeID, token: leaseToken)
                 return stored
-            }
-            // Last check before the network: a superseded context, a removed or edited place, or
-            // changed units never cause a request.
-            guard stillWanted(), store.acceptsRequest(for: selection, units: units) else {
-                store.endInFlightLease(for: placeID, token: leaseToken)
-                return nil
             }
             return try await executeFetch(
                 selection: selection,
@@ -428,11 +444,26 @@ public actor WatchRefreshCoordinator {
                 placeID: placeID,
                 identity: identity,
                 generation: generation,
-                leaseToken: leaseToken
+                leaseToken: leaseToken,
+                contextToken: contextToken
             )
         case .heldByOther, .lockUnavailable:
             return nil
         }
+    }
+
+    /// Acquires the shared lease for `placeID`, taking over one this coordinator already holds.
+    private func acquireLease(placeID: String, identity: String) -> WatchInFlightLeaseAcquisition {
+        let result = store.tryAcquireInFlightLease(for: placeID, identity: identity, now: now(), ownTokens: ownedLeaseTokens)
+        if case .acquired(let token, _) = result {
+            ownedLeaseTokens.insert(token)
+        }
+        return result
+    }
+
+    private func releaseLease(placeID: String, token: String) {
+        store.endInFlightLease(for: placeID, token: token)
+        ownedLeaseTokens.remove(token)
     }
 
     /// `true` when `token` belongs to an app context older than the newest one seen.

@@ -2,8 +2,8 @@ import Foundation
 import Testing
 @testable import TWWatch
 
-/// Slice D round-2 review regressions (#3339, CODEX-D-1 … CODEX-D-8 except the phone-only D-3/D-6
-/// sender checks, which live in `WatchSharingTests`).
+/// Slice D round-2 and round-3 review regressions (#3339, CODEX-D-1 … CODEX-D-9 except the phone-only
+/// D-3/D-6 sender checks, which live in `WatchSharingTests`).
 struct WatchPlacesRecoveryRound2Tests {
     private typealias F = WatchRecoveryFixture
 
@@ -112,7 +112,107 @@ struct WatchPlacesRecoveryRound2Tests {
         #expect(session.failure == nil)
     }
 
+    @Test @MainActor func renamingTheSelectedPlaceTwiceWhileItsRequestIsHeldLoadsTheLatestName() async throws {
+        let (defaults, suite, lockURL) = F.isolated("d1-names")
+        defer { F.cleanup(defaults, suite, lockURL) }
+        let store = WatchSnapshotStore(defaults: defaults, lockFileURL: lockURL)
+        let now = F.seoulKST.addingTimeInterval(300)
+        func named(_ name: String) -> WatchSavedPlace {
+            WatchSavedPlace(id: "p", name: name, lat: 37.56, long: 126.98, address: nil)
+        }
+        store.applyPhoneSync(F.catalog([named("Alpha")], revision: 1))
+        let seoulData = try WatchTestCorpus.readData("inputs/kma-seoul.json")
+        let started = AsyncSignal()
+        let released = AsyncSignal()
+        let transport = Self.heldTransport(started: started, released: released) { _, request in F.ok(seoulData, request) }
+        let client = WatchWeatherClient(baseURL: "https://weather.example", transport: transport)
+        let coordinator = WatchRefreshCoordinator(client: client, store: store, now: { now })
+        let session = WatchAppSession(store: store, now: { now }, sleep: { _ in try await Task.sleep(for: .seconds(3_600)) },
+                                      coordinator: coordinator, serverConfigured: true)
+        session.selectPlace(named("Alpha").selection)
+
+        let pending = Task { await session.refresh() }
+        await started.wait()
+        // Same coordinates, so every request has the same URL; only the stored selection differs.
+        #expect(store.applyPhoneSync(F.catalog([named("Beta")], revision: 2)))
+        #expect(await Self.reached(started, 2), "Beta does not join Alpha's request")
+        #expect(store.applyPhoneSync(F.catalog([named("Gamma")], revision: 3)))
+        #expect(await Self.reached(started, 3), "Gamma does not join an older name's request")
+        await released.signal()
+        await pending.value
+
+        let settled = await TransportGate.waitUntil { @MainActor in
+            !session.isRefreshing && session.snapshot?.selection == named("Gamma").selection
+        }
+        #expect(settled)
+        #expect(await coordinator.joinedWaiterCount == 0)
+        #expect(session.failure == nil)
+        #expect(store.snapshot(for: "p")?.selection == named("Gamma").selection)
+        #expect(await transport.recordedRequests().count == 3)
+    }
+
+    @Test func callerNeverJoinsAnInFlightRequestStoredUnderAnotherSelection() async throws {
+        let (defaults, suite, lockURL) = F.isolated("d1-join")
+        defer { F.cleanup(defaults, suite, lockURL) }
+        let store = WatchSnapshotStore(defaults: defaults, lockFileURL: lockURL)
+        let now = F.seoulKST.addingTimeInterval(300)
+        let alpha = WatchSavedPlace(id: "p", name: "Alpha", lat: 37.56, long: 126.98, address: nil)
+        let beta = WatchSavedPlace(id: "p", name: "Beta", lat: 37.56, long: 126.98, address: nil)
+        store.applyPhoneSync(F.catalog([alpha], revision: 1))
+        let gate = TransportGate()
+        let transport = gate.transport(try WatchTestCorpus.readData("inputs/kma-seoul.json"))
+        let client = WatchWeatherClient(baseURL: "https://weather.example", transport: transport)
+        let coordinator = WatchRefreshCoordinator(client: client, store: store, now: { now }, sleep: gate.peerSleep)
+        #expect(alpha.selection.requestIdentity(resolvedFix: nil, units: .mobileDefault)
+            == beta.selection.requestIdentity(resolvedFix: nil, units: .mobileDefault))
+
+        let first = Task { try await coordinator.refresh(selection: alpha.selection, coordinate: nil, units: .mobileDefault) }
+        await gate.sendStarted.wait()
+        #expect(store.applyPhoneSync(F.catalog([beta], revision: 2)))
+        let second = Task {
+            try await coordinator.refresh(selection: beta.selection, coordinate: nil, units: .mobileDefault, retryAfterPeerFailure: false)
+        }
+        #expect(await Self.reached(gate.sendStarted, 2), "Beta sends its own request at once")
+        #expect(await coordinator.joinedWaiterCount == 0)
+        #expect(await gate.peerPolls.value == 0, "it never waits on its own coordinator's lease")
+        await gate.release()
+        #expect(try await first.value == nil)
+        #expect(try await second.value?.selection == beta.selection)
+        #expect(store.snapshot(for: "p")?.selection == beta.selection)
+    }
+
     // MARK: CODEX-D-2
+
+    @Test func requestsTheStoreWouldRejectAreNeverSentWithoutAPeerLease() async throws {
+        let (defaults, suite, lockURL) = F.isolated("d2-nolease")
+        defer { F.cleanup(defaults, suite, lockURL) }
+        let store = WatchSnapshotStore(defaults: defaults, lockFileURL: lockURL)
+        let now = F.seoulKST.addingTimeInterval(300)
+        let imperialData = try WatchTestCorpus.readData("inputs/kma-seoul-imperial.json")
+        let transport = RecordingWatchTransport { F.ok(imperialData, $0) }
+        let client = WatchWeatherClient(baseURL: "https://weather.example", transport: transport)
+        let coordinator = WatchRefreshCoordinator(client: client, store: store, now: { now })
+        let renamed = WatchSavedPlace(id: "hapjeong", name: "합정역", lat: F.hapjeong.lat, long: F.hapjeong.long, address: F.hapjeong.address)
+        // The phone already removed Busan, renamed Hapjeong and switched units when a widget runs with
+        // the state it read before.
+        store.applyPhoneSync(F.catalog([renamed], revision: 1, units: F.imperial))
+
+        for lease in [true, false] {
+            #expect(try await coordinator.refresh(selection: F.busan.selection, coordinate: nil, units: F.imperial,
+                                                  respectCrossProcessLease: lease, retryAfterPeerFailure: false) == nil)
+            #expect(try await coordinator.refresh(selection: F.hapjeong.selection, coordinate: nil, units: F.imperial,
+                                                  respectCrossProcessLease: lease, retryAfterPeerFailure: false) == nil)
+            #expect(try await coordinator.refresh(selection: renamed.selection, coordinate: nil, units: .mobileDefault,
+                                                  respectCrossProcessLease: lease, retryAfterPeerFailure: false) == nil)
+        }
+        #expect(await transport.recordedRequests().isEmpty, "removed, pre-edit and old-unit requests send nothing")
+        #expect(!store.hasActiveInFlightLease(for: "busan", identity: F.busan.selection.requestIdentity(resolvedFix: nil, units: F.imperial), now: now))
+
+        // Control: the current request is sent.
+        #expect(try await coordinator.refresh(selection: renamed.selection, coordinate: nil, units: F.imperial)?.selection
+            == renamed.selection)
+        #expect(await transport.recordedRequests().count == 1)
+    }
 
     @Test func peerWaiterNeverRequestsAPlaceDeletedOrSupersededWhileItWaited() async throws {
         let (defaults, suite, lockURL) = F.isolated("d2")
@@ -295,6 +395,37 @@ struct WatchPlacesRecoveryRound2Tests {
         #expect(!session.isRefreshing)
     }
 
+    @Test @MainActor func aRetryDecidedForOnePlaceNeverRequestsThePlaceSelectedBeforeItStarts() async throws {
+        let (defaults, suite, lockURL) = F.isolated("d4-switch")
+        defer { F.cleanup(defaults, suite, lockURL) }
+        let store = WatchSnapshotStore(defaults: defaults, lockFileURL: lockURL)
+        let now = F.seoulKST.addingTimeInterval(300)
+        store.applyPhoneSync(F.catalog([F.hapjeong, F.busan], revision: 1))
+        let online = Connectivity(online: false)
+        let seoulData = try WatchTestCorpus.readData("inputs/kma-seoul.json")
+        let transport = RecordingWatchTransport { request in
+            guard await online.online else { throw URLError(.notConnectedToInternet) }
+            return F.ok(seoulData, request)
+        }
+        let client = WatchWeatherClient(baseURL: "https://weather.example", transport: transport)
+        let coordinator = WatchRefreshCoordinator(client: client, store: store, now: { now })
+        let session = WatchAppSession(store: store, now: { now }, sleep: { _ in try await Task.sleep(for: .seconds(3_600)) },
+                                      coordinator: coordinator, serverConfigured: true)
+        session.selectPlace(F.hapjeong.selection)
+        await session.refresh()
+        #expect(session.failure == .networkUnavailable)
+        #expect(await transport.recordedRequests().count == 1)
+
+        // Reconnection schedules a retry for Hapjeong; Busan is selected before it starts.
+        await online.set(true)
+        #expect(session.handleConnectivityRestored())
+        session.selectPlace(F.busan.selection)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(await transport.recordedRequests().count == 1, "the Hapjeong retry is dropped, Busan is not requested by it")
+        #expect(!session.isRefreshing)
+        #expect(session.selection == F.busan.selection)
+    }
+
     // MARK: CODEX-D-5
 
     @Test func recoveryCardsUseEachMetricsOwnSourceAndReferenceTime() throws {
@@ -328,9 +459,10 @@ struct WatchPlacesRecoveryRound2Tests {
         let pm25 = try #require(make(.air(.pm25)))
         #expect(pm25.kind == .offlineCached)
         #expect(pm25.sourceTimeLine == "에어코리아 · 오전 9시 관측 · 오전 10시 12분 저장")
+        // CODEX-D-9: a pollutant the cache never carried is not an expired record.
         let pm10 = try #require(make(.air(.pm10)))
-        #expect(pm10.kind == .offlineExpired)
-        #expect(pm10.sourceTimeLine == "에어코리아 · 관측 시각 미상 · 오전 10시 12분 저장")
+        #expect(pm10.kind == .offlineNoCache)
+        #expect(pm10.placeLine == nil && pm10.sourceTimeLine == nil)
 
         // Rain without issue times, and overseas data named by its provider.
         let unattributed = WatchRainForecast(
@@ -347,7 +479,45 @@ struct WatchPlacesRecoveryRound2Tests {
         #expect(make(.departure, overseas)?.sourceTimeLine == "Visual Crossing · 관측 시각 미상 · 오전 10시 12분 저장")
         #expect(WatchRecoveryPlanner.sourceTimeLine(snapshot: overseas, metric: .rain, fromPersistedCache: false, now: fetched)
             == "Visual Crossing · 발표 시각 미상 · 오전 10시 12분 저장")
-        #expect(make(.air(.pm25), overseas)?.sourceTimeLine == "Visual Crossing · 관측 시각 미상 · 오전 10시 12분 저장")
+        #expect(make(.air(.pm25), overseas)?.kind == .offlineNoCache, "the overseas snapshot has no air record")
+
+        // CODEX-D-5: an air record without a source never borrows the weather provider.
+        let unnamedAir = WatchAirQualityReading(
+            standardID: "airkorea",
+            source: nil,
+            stationName: nil,
+            pm25: WatchPollutantReading(pollutant: .pm25, concentration: 12, unit: "㎍/㎥", grade: 1, gradeText: "좋음", observedAt: pmObserved),
+            pm10: nil
+        )
+        let overseasAir = F.snapshot(selection: F.hapjeong.selection, name: "합정동", fetchedAt: fetched, observedAt: nil,
+                                     source: .vc, air: unnamedAir)
+        #expect(make(.air(.pm25), overseasAir)?.sourceTimeLine == "출처 미상 · 오전 9시 관측 · 오전 10시 12분 저장")
+    }
+
+    @Test func freshSnapshotWithoutRainOrAPollutantIsNoCacheForThoseMetrics() throws {
+        let observed = WatchTestCorpus.kstDate(year: 2026, month: 11, day: 8, hour: 10, minute: 0)
+        let fetched = observed.addingTimeInterval(5 * 60)
+        let now = fetched.addingTimeInterval(60)
+        // Just stored: temperature and PM2.5 only.
+        let snapshot = F.snapshot(selection: F.hapjeong.selection, name: "합정동", fetchedAt: fetched, observedAt: observed,
+                                  air: F.pm25(observedAt: observed))
+        func make(_ metric: WatchRecoveryMetric) -> WatchRecoveryPresentation? {
+            WatchRecoveryPlanner.make(selection: F.hapjeong.selection, isSelectionRemoved: false, savedPlaces: [F.hapjeong],
+                                      failure: .networkUnavailable, snapshot: snapshot, fromPersistedCache: true,
+                                      now: now, metric: metric)
+        }
+        #expect(make(.departure)?.kind == .offlineCached)
+        #expect(make(.air(.pm25))?.kind == .offlineCached)
+        let rain = try #require(make(.rain))
+        #expect(rain.kind == .offlineNoCache, "W2 never received rain rows")
+        #expect(rain.placeLine == nil && rain.sourceTimeLine == nil)
+        #expect(make(.air(.pm10))?.kind == .offlineNoCache, "W3 never received a PM10 record")
+        #expect(WatchRecoveryPlanner.cacheValidity(snapshot: snapshot, metric: .rain, fromPersistedCache: true, now: now) == .none)
+        // Records that did exist still expire.
+        let late = observed.addingTimeInterval(3 * 3_600 + 1)
+        #expect(WatchRecoveryPlanner.cacheValidity(snapshot: snapshot, metric: .departure, fromPersistedCache: true, now: late) == .expired)
+        #expect(WatchRecoveryPlanner.cacheValidity(snapshot: snapshot, fromPersistedCache: true, now: late) == .expired)
+        #expect(WatchRecoveryPlanner.cacheValidity(snapshot: snapshot, metric: .air(.pm10), fromPersistedCache: true, now: late) == .none)
     }
 
     @Test @MainActor func sessionRecoveryFollowsTheMetricBeingViewed() async throws {
@@ -424,36 +594,66 @@ struct WatchPlacesRecoveryRound2Tests {
     // MARK: CODEX-D-7
 
     @Test func contextFreeCallerNeverJoinsASupersededFlightAndFetchesItself() async throws {
-        let (defaults, suite, lockURL) = F.isolated("d7")
+        for retryAfterPeerFailure in [false, true] {
+            let (defaults, suite, lockURL) = F.isolated("d7")
+            defer { F.cleanup(defaults, suite, lockURL) }
+            let store = WatchSnapshotStore(defaults: defaults, lockFileURL: lockURL)
+            let now = F.seoulKST.addingTimeInterval(300)
+            store.applyPhoneSync(F.catalog([F.hapjeong], revision: 1))
+            let gate = TransportGate()
+            let transport = gate.transport(try WatchTestCorpus.readData("inputs/kma-seoul.json"))
+            let client = WatchWeatherClient(baseURL: "https://weather.example", transport: transport)
+            let coordinator = WatchRefreshCoordinator(client: client, store: store, now: { now }, sleep: gate.peerSleep)
+            let selection = F.hapjeong.selection
+
+            let app = Task {
+                try await coordinator.refresh(selection: selection, coordinate: nil, units: .mobileDefault, contextToken: 1)
+            }
+            await gate.sendStarted.wait()
+            await coordinator.advanceContext(to: 2)
+            // The widget path does not retry after a peer failure; the superseded flight is this
+            // coordinator's own, so its lease neither blocks nor fails the widget.
+            let widget = Task {
+                try await coordinator.refresh(selection: selection, coordinate: nil, units: .mobileDefault,
+                                              retryAfterPeerFailure: retryAfterPeerFailure)
+            }
+            #expect(await Self.reached(gate.sendStarted, 2), "the widget sends its own request")
+            #expect(await coordinator.joinedWaiterCount == 0, "the superseded flight is not joined")
+            #expect(await gate.peerPolls.value == 0)
+            await gate.release()
+
+            #expect(try await app.value == nil, "the superseded context's result is discarded")
+            let fresh = try await widget.value
+            #expect(fresh?.selection == selection)
+            #expect(await transport.recordedRequests().count == 2)
+            #expect(store.snapshot(for: "hapjeong") != nil)
+        }
+    }
+
+    @Test func aRealPeerLeaseStillBlocksAWidgetThatDoesNotRetry() async throws {
+        let (defaults, suite, lockURL) = F.isolated("d7-peer")
         defer { F.cleanup(defaults, suite, lockURL) }
         let store = WatchSnapshotStore(defaults: defaults, lockFileURL: lockURL)
         let now = F.seoulKST.addingTimeInterval(300)
         store.applyPhoneSync(F.catalog([F.hapjeong], revision: 1))
-        let gate = TransportGate()
-        let transport = gate.transport(try WatchTestCorpus.readData("inputs/kma-seoul.json"))
+        let transport = RecordingWatchTransport { F.ok(try WatchTestCorpus.readData("inputs/kma-seoul.json"), $0) }
         let client = WatchWeatherClient(baseURL: "https://weather.example", transport: transport)
+        let gate = TransportGate()
         let coordinator = WatchRefreshCoordinator(client: client, store: store, now: { now }, sleep: gate.peerSleep)
-        let selection = F.hapjeong.selection
-
-        let app = Task {
-            try await coordinator.refresh(selection: selection, coordinate: nil, units: .mobileDefault, contextToken: 1)
+        let identity = F.hapjeong.selection.requestIdentity(resolvedFix: nil, units: .mobileDefault)
+        // Another process holds the lease and releases it without saving.
+        guard case .acquired(let peer, _) = store.tryAcquireInFlightLease(for: "hapjeong", identity: identity, now: now) else {
+            Issue.record("peer lease not acquired")
+            return
         }
-        await gate.sendStarted.wait()
-        await coordinator.advanceContext(to: 2)
         let widget = Task {
-            try await coordinator.refresh(selection: selection, coordinate: nil, units: .mobileDefault)
+            try await coordinator.refresh(selection: F.hapjeong.selection, coordinate: nil, units: .mobileDefault,
+                                          retryAfterPeerFailure: false)
         }
-        // Bounded: before the fix the widget joined the superseded flight and never polled.
-        let polled = await Self.reached(gate.peerPolls, 1)
-        #expect(polled, "the widget waits for the lease instead of joining")
-        #expect(await coordinator.joinedWaiterCount == 0, "the superseded flight is not joined")
-        await gate.release()
-
-        #expect(try await app.value == nil, "the superseded context's result is discarded")
-        let fresh = try await widget.value
-        #expect(fresh?.selection == selection)
-        #expect(await transport.recordedRequests().count == 2)
-        #expect(store.snapshot(for: "hapjeong") != nil)
+        #expect(await Self.reached(gate.peerPolls, 1))
+        store.endInFlightLease(for: "hapjeong", token: peer)
+        #expect(try await widget.value == nil)
+        #expect(await transport.recordedRequests().isEmpty)
     }
 
     // MARK: CODEX-D-8
@@ -539,5 +739,30 @@ struct WatchPlaceIdentityRegistryTests {
                                         makeID: next)
         #expect(filtered.isEmpty)
         #expect(ambiguous.entries.isEmpty)
+    }
+
+    @Test func aRetiredWatchIdentityIsNeverIssuedAgain() throws {
+        var registry = WatchPlaceIdentityRegistry()
+        var counter = 0
+        func next() -> String { counter += 1; return "fresh-\(counter)" }
+        #expect(registry.assign([Self.place("hashA", "합정동", 37.549, 126.913)], makeID: next).map(\.id) == ["hashA"])
+        // Deleted: an empty catalog is stored.
+        #expect(registry.assign([], makeID: next).isEmpty)
+        #expect(registry.retiredIDs == ["hashA"])
+
+        // Later a new place with the same name and address (same phone identity) elsewhere, then again
+        // at the original coordinates: neither gets the retired identity.
+        let elsewhere = registry.assign([Self.place("hashA", "합정동", 35.0, 129.0)], makeID: next)
+        #expect(elsewhere.map(\.id) == ["fresh-1"])
+        _ = registry.assign([], makeID: next)
+        let same = registry.assign([Self.place("hashA", "합정동", 37.549, 126.913)], makeID: next)
+        #expect(same.map(\.id) == ["fresh-2"])
+        #expect(registry.retiredIDs == ["hashA", "fresh-1"])
+
+        // Persisted with the entries; a registry stored before retired identities existed still decodes.
+        let decoded = try JSONDecoder().decode(WatchPlaceIdentityRegistry.self, from: JSONEncoder().encode(registry))
+        #expect(decoded == registry)
+        let legacy = try JSONDecoder().decode(WatchPlaceIdentityRegistry.self, from: Data(#"{"entries":[]}"#.utf8))
+        #expect(legacy.retiredIDs.isEmpty)
     }
 }

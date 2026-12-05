@@ -333,18 +333,22 @@ public final class WatchSnapshotStore: @unchecked Sendable {
     /// a new lease inside a single strict lock critical section.
     /// When `lockFileURL != nil`, leases are persisted in `<lockFileURL.path>.leases` under `flock`
     /// so cross-process visibility does not depend on `cfprefsd` propagation delay.
+    /// - Parameter ownTokens: leases the caller itself holds. An active lease with one of these tokens
+    ///   does not block: the caller takes it over (its own older request is being replaced).
     public func tryAcquireInFlightLease(
         for placeID: String,
         identity: String,
         now: Date,
-        ttl: TimeInterval = WatchSnapshotStore.defaultInFlightLeaseTTL
+        ttl: TimeInterval = WatchSnapshotStore.defaultInFlightLeaseTTL,
+        ownTokens: Set<String> = []
     ) -> WatchInFlightLeaseAcquisition {
         do {
             return try withStrictStoreLock {
                 let priorSequence = readSequenceLocked(for: placeID)
                 if let existing = try readLeaseLocked(for: placeID),
                    existing.identity == identity,
-                   existing.expiresAt > now {
+                   existing.expiresAt > now,
+                   !ownTokens.contains(existing.token) {
                     return .heldByOther(priorSequence: priorSequence, expiresAt: existing.expiresAt)
                 }
                 let token = UUID().uuidString
