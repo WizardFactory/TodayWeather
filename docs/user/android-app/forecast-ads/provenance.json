@@ -72,7 +72,7 @@
         1080,
         2400
       ],
-      "capture": "Same test, after the ad closed and the resume reload's retry dialog was closed with an accessibility click: Daily at the offset it had before the ad (the test reads it 300 px from the page's end), the banner held until the next deliberate interaction and its strip reserved and empty above the menu (#3297). Raw file app-open-closed.png."
+      "capture": "Same test, after the ad closed and the resume reload's retry dialog was closed with Compose's semantics OnClick action (the test's performSemanticsAction, which is no touch and does not pass the app's accessibility-click observer, so the hold stays; a click by an accessibility service would end it): Daily at the offset it had before the ad (the test reads it 300 px from the page's end), the banner held until the next deliberate interaction and its strip reserved and empty above the menu (#3297). Raw file app-open-closed.png."
     },
     "screenshots/app-open-banner-back.png": {
       "sha256": "ab62b0c60fcc9eb5109dde96e630c44ee9bbee7b3cfe220314e015276a41f185",
@@ -85,7 +85,7 @@
         1080,
         2400
       ],
-      "capture": "Same test, after Hourly was selected with an accessibility click: the test banner is back. Raw file app-open-banner-back.png."
+      "capture": "Same test, after Hourly was selected with Compose's semantics OnClick action (performSemanticsAction; the tab selection ends the hold): the test banner is back. Raw file app-open-banner-back.png."
     }
   },
   "sources": {

@@ -90,7 +90,7 @@ class ScrollOffsetDeviceTest {
         assertTrue("the device is out of touch mode: a recreated window would focus the page's first element and " +
             "scroll to it (#3364); $before", touchMode(main) == true)
         val focused = focusedTags(inPage = true)
-        assertTrue("the device is out of touch mode: the page's $focused is focused and a recreation would bring it " +
+        assertTrue("the page's $focused is focused although the window is in touch mode: a recreation would bring it " +
             "into view (#3364); $before", focused.isEmpty())
 
         // E-4 and #3297: the recreated activity's first frame keeps the bars, so the restored offset is not clamped.
