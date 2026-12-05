@@ -210,6 +210,10 @@ jobs:
         run: |
           python3 ios/tools/ads/test_check_release.py
           python3 ios/tools/ads/test_check_tab_switch.py
+      # #3340: the Watch manual's fixture server moves the corpus responses to the capture time; its shift cases read
+      # the TWWatchTests corpus copy. Standard library, seconds, no simulator.
+      - name: Watch manual fixture shift cases
+        run: python3 ios/tools/watch-manual/test_fixture_server.py
       # Cache cloned SwiftPM checkouts and binary artifacts separately from DerivedData so every run does not
       # re-fetch all 16 remote repositories while keeping incremental build intermediates clean (#3089).
       - uses: actions/cache@v4

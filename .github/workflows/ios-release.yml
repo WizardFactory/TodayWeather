@@ -1,8 +1,9 @@
 name: iOS release verification
 run-name: iOS release verification ${{ inputs.ref || github.sha }}
 # Release CI of the native iOS app (docs/development/ci-tiers.md): the PR checks on the named commit, then every
-# app-hosted suite on the simulator, the screenshot comparisons and the IN-18 size and language matrix included, in
-# a checkout without client/, android/ and the legacy iOS directories. It may take long and is not a pull-request
+# app-hosted suite on the simulator, the screenshot comparisons and the IN-18 size and language matrix included, and
+# the Apple Watch package tests (TWWatchTests) on a watchOS simulator (#3340), in a checkout without client/, android/
+# and the legacy iOS directories. It may take long and is not a pull-request
 # check. It signs nothing, holds no secret and publishes nothing.
 on:
   workflow_dispatch:
@@ -28,6 +29,13 @@ on:
       - "ios/Core/Tests/TWDomainTests/ForecastScopeTests.swift"
       - "ios/Core/Tests/TWDataTests/WeatherRequestTests.swift"
       - "ios/TodayWeather.xcodeproj/xcshareddata/xcschemes/TodayWeather.xcscheme"
+      # The Apple Watch app, its complications, their package code and tests run on a watchOS simulator here (#3340).
+      - "ios/Core/Sources/TWWatch/**"
+      - "ios/Core/Tests/TWWatchTests/**"
+      - "ios/TodayWeatherWatch/**"
+      - "ios/TodayWeatherWatchWidget/**"
+      - "ios/TodayWeather.xcodeproj/xcshareddata/xcschemes/TodayWeatherWatch.xcscheme"
+      - "ios/tools/watch-simulator.py"
 permissions:
   contents: read
 concurrency:
@@ -192,16 +200,86 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  watch-simulator:
+    name: Watch tests on a watchOS simulator (without client/, android/ and the legacy iOS directories)
+    needs: scope
+    if: needs.scope.outputs.run == 'true'
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.scope.outputs.sha }}
+      - name: Remove the directories the iOS build must not read
+        run: |
+          rm -rf client android tw.ios ta.ios applewatch
+          for d in client android tw.ios ta.ios applewatch; do test ! -e "$d"; done
+      # No model or watchOS version is fixed: the newest available watchOS runtime and its smallest Watch, or a
+      # tw_ci_watch simulator created from it. Without any watchOS runtime the job fails with a message.
+      - name: Choose a watchOS simulator
+        id: watch
+        run: |
+          python3 ios/tools/watch-simulator.py >> "$GITHUB_OUTPUT"
+          xcodebuild -version >> "$GITHUB_STEP_SUMMARY"
+          grep -E '^(name|os|created)=' "$GITHUB_OUTPUT" >> "$GITHUB_STEP_SUMMARY"
+      # The TodayWeatherWatch scheme's test action is the TWWatchTests package suite. The app and the complication
+      # extension build with it; no signing, no secret, no network.
+      - name: Watch tests (watchOS Simulator)
+        id: test
+        working-directory: ios
+        env:
+          UDID: ${{ steps.watch.outputs.udid }}
+        run: >
+          xcodebuild -project TodayWeather.xcodeproj -scheme TodayWeatherWatch
+          -destination "platform=watchOS Simulator,id=$UDID"
+          -derivedDataPath build/DerivedData -resultBundlePath "$RUNNER_TEMP/watch.xcresult"
+          CODE_SIGNING_ALLOWED=NO test
+      - name: Record executed Watch tests
+        if: always() && steps.watch.outcome == 'success'
+        env:
+          WATCH_RESULT: ${{ steps.test.outcome }}
+        run: |
+          bundle="$RUNNER_TEMP/watch.xcresult"
+          if [ -d "$bundle" ] || [ "$WATCH_RESULT" = success ]; then
+            xcrun xcresulttool get test-results tests --path "$bundle" > "$RUNNER_TEMP/watch-tests.json"
+            xcrun xcresulttool get test-results summary --path "$bundle" > "$RUNNER_TEMP/watch-summary.json"
+            # A passed run must have executed tests: an empty test action would otherwise pass.
+            python3 -c 'import json, sys
+          s = json.load(open(sys.argv[1]))
+          keys = ("totalTestCount", "passedTests", "failedTests", "skippedTests")
+          print("TWWatchTests " + ", ".join("%s=%s" % (k, s.get(k)) for k in keys))
+          sys.exit(0 if s.get("totalTestCount", 0) > 0 and s.get("failedTests", 1) == 0 else 1)' \
+              "$RUNNER_TEMP/watch-summary.json" > "$RUNNER_TEMP/watch-count.txt" || status=$?
+            cat "$RUNNER_TEMP/watch-count.txt" >> "$GITHUB_STEP_SUMMARY"
+            exit "${status:-0}"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: watch-tests-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/watch-tests.json
+            ${{ runner.temp }}/watch-summary.json
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Remove the created simulator
+        if: always() && steps.watch.outputs.created == 'true'
+        env:
+          UDID: ${{ steps.watch.outputs.udid }}
+        run: |
+          xcrun simctl shutdown "$UDID" 2>/dev/null || true
+          xcrun simctl delete "$UDID"
+
   verified:
     name: Verified commit
-    needs: [scope, pr-checks, simulator]
+    needs: [scope, pr-checks, simulator, watch-simulator]
     if: always() && needs.scope.outputs.run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Require every verification job to pass
         env:
-          RESULTS: ${{ needs.pr-checks.result }} ${{ needs.simulator.result }}
+          RESULTS: ${{ needs.pr-checks.result }} ${{ needs.simulator.result }} ${{ needs.watch-simulator.result }}
           SHA: ${{ needs.scope.outputs.sha }}
         run: |
           for result in $RESULTS; do

@@ -14,6 +14,11 @@ final class TodayWatchModel {
     private var networkSatisfied = true
 
     init(store: WatchSnapshotStore = .shared) {
+        #if DEBUG
+        if let message = WatchCaptureLaunch.catalogMessage() {
+            _ = WatchPhoneSyncInbox.receive(message, store: store)
+        }
+        #endif
         let locationAccess = WatchLocationAccess()
         self.locationAccess = locationAccess
 
