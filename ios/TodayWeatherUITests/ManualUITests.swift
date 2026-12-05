@@ -335,6 +335,13 @@ final class ManualUITests: XCTestCase {
     }
 
     private func selectStoreHomePage(_ springboard: XCUIApplication) throws {
+        guard restoreStoreSpringBoard(isForeground: { springboard.state == .runningForeground },
+                                      pressHome: { XCUIDevice.shared.press(.home) },
+                                      waitForForeground: { springboard.wait(for: .runningForeground, timeout: 8) }) else {
+            attachStoreDiagnosticImage("springboard-home-observation-failed", screenshot: XCUIScreen.main.screenshot())
+            XCTFail("SpringBoard did not return to the foreground: \(springboard.debugDescription)")
+            throw StoreObservationError.missingHomePage
+        }
         if isStoreHomePage(springboard) { return }
         // XCTest can return to the second of the stock pages, where the test runner was installed.
         springboard.swipeRight()
@@ -346,6 +353,32 @@ final class ManualUITests: XCTestCase {
         attachStoreDiagnosticImage("springboard-home-observation-failed", screenshot: XCUIScreen.main.screenshot())
         XCTFail("The stock first Home Screen page was not visible: \(springboard.debugDescription)")
         throw StoreObservationError.missingHomePage
+    }
+
+    private func restoreStoreSpringBoard(isForeground: () -> Bool, pressHome: () -> Void,
+                                         waitForForeground: () -> Bool) -> Bool {
+        if isForeground() { return true }
+        pressHome()
+        return waitForForeground()
+    }
+
+    func testStoreHomePageRecoversForegroundBeforeNavigation() {
+        var actions: [String] = []
+        func recover(_ foreground: Bool, restored: Bool) -> Bool {
+            restoreStoreSpringBoard(isForeground: { foreground }, pressHome: {
+                actions.append("Home")
+            }, waitForForeground: {
+                actions.append("wait")
+                return restored
+            })
+        }
+        XCTAssertTrue(recover(true, restored: true))
+        XCTAssertTrue(actions.isEmpty)
+        XCTAssertTrue(recover(false, restored: true))
+        XCTAssertEqual(actions, ["Home", "wait"])
+        actions.removeAll()
+        XCTAssertFalse(recover(false, restored: false))
+        XCTAssertEqual(actions, ["Home", "wait"])
     }
 
     private func beginStoreHomeEditing(_ springboard: XCUIApplication) throws -> XCUIElement {
@@ -591,14 +624,14 @@ final class ManualUITests: XCTestCase {
                 return (widget, name)
             }
         }
-        let editToRemove = localizedStoreLocale != nil && UIDevice.current.userInterfaceIdiom == .pad
+        let editToRemove = localizedStoreLocale != nil
         var enteredEditing = false
         let leftovers = try remainingDefaultWidgets(current: current) { entry in
             let (widget, name) = entry
             let target = others.matching(NSPredicate(format: "label == %@", name)).firstMatch
             if editToRemove {
-                // Opening News's context menu can leave its remote widget process unresponsive.
                 // Edit the Home Screen first, then tap SpringBoard's removal badge at the widget's top-left corner.
+                // A context long press on the remote widget can open its source app or leave the widget unresponsive.
                 _ = try beginStoreHomeEditing(springboard)
                 enteredEditing = true
                 guard target.exists else { return }

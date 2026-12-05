@@ -293,6 +293,7 @@ if [ "$LOCALIZED" = 1 ]; then
   # The capture already owns the booted device. Test on it directly so that
   # XCTest sees its language, grants and Home Screen instead of a clone.
   set -- -parallel-testing-enabled NO -only-testing:TodayWeatherUITests/ManualUITests/testDefaultWidgetRemovalBudget \
+    -only-testing:TodayWeatherUITests/ManualUITests/testStoreHomePageRecoversForegroundBeforeNavigation \
     -only-testing:TodayWeatherUITests/ManualUITests/testStoreHomeEditingSkipsOccupiedPressPoints \
     -only-testing:TodayWeatherUITests/ManualUITests/testStoreWidgetGalleryReacquiresEditAfterFirstAddition \
     -only-testing:TodayWeatherUITests/ManualUITests/testStoreHomeExitWaitsThroughEditingAndRejectsAnUnsettledPage \
