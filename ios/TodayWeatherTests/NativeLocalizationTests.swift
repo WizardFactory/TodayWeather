@@ -251,10 +251,12 @@ extension HostedShellTests {
             }
         }
 
-        static func hostedStartup(_ tag: String) throws -> (AppLaunch, HostedView) {
+        static func hostedStartup(_ tag: String,
+                                  location: @escaping @MainActor () -> any AppLocation = { CoreLocationAccess() })
+            throws -> (AppLaunch, HostedView) {
             let app = AppLaunch(store: MemoryStore(),
                                 environment: .init(preferredLanguages: [tag], photosURL: nil, version: "test"),
-                                weatherCache: nil, placeSearch: { nil })
+                                weatherCache: nil, location: location, placeSearch: { nil })
             app.migrationFinished(ShellFixture.state(startVersion: nil))
             let page = try #require(app.startPage)
             let hosted = try HostedView(StartView(page: page),

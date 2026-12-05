@@ -454,7 +454,7 @@ struct RegionalWeatherTests {
         return (server, shell, WeatherScreens(session: session, shell: shell, screenSize: CGSize(width: 393, height: 852)))
     }
 
-    func wait(_ hosted: HostedView, _ id: String) async throws {
+    private func wait(_ hosted: HostedView, _ id: String) async throws {
         try #require(await AirLiveTests.wait(8) { hosted.element(id) != nil }, "\(id)")
         try await hosted.settle(200)
     }

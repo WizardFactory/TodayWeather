@@ -12,7 +12,8 @@ extension HostedShellTests {
     struct ManualLargeTextTests {
         @Test func brazilianStartup() async throws {
             let tag = "pt-BR"
-            let (app, hosted) = try NativeLocalizationTests.hostedStartup(tag)
+            let deviceLocation = TestLocation(system: .notDetermined, answer: .denied)
+            let (app, hosted) = try NativeLocalizationTests.hostedStartup(tag, location: { deviceLocation })
             defer { hosted.close() }
             try await hosted.settle()
 
@@ -36,14 +37,21 @@ extension HostedShellTests {
             try await hosted.settle()
 
             #expect(shell.popups.isEmpty)
-            let location = try #require(hosted.element("start-location"))
             let search = try #require(hosted.element("start-input"))
-            #expect(location.accessibilityLabel == catalog("LOC_USE_YOUR_CURRENT_LOCATION"))
-            for element in [location, search] {
-                expectVisible(element, inside: viewport)
-            }
-            measurements += [measurement("location", location), measurement("search", search)]
+            let initialLocation = try #require(hosted.element("start-location"))
+            expectVisible(search, inside: viewport)
+            measurements += [measurement("search", search), measurement("location-before-scroll", initialLocation)]
             try capture(hosted, "localized-large-start-\(tag)")
+            let location = try await hosted.visibleElement("start-location")
+            #expect(location.accessibilityLabel == catalog("LOC_USE_YOUR_CURRENT_LOCATION"))
+            expectVisible(location, inside: viewport)
+            measurements.append(measurement("location-after-scroll", location))
+            try capture(hosted, "localized-large-start-scrolled-\(tag)")
+            #expect(deviceLocation.prompts == 0)
+            try hosted.tap("start-location")
+            try #require(await AirLiveTests.wait(5) { deviceLocation.prompts == 1 && !shell.popups.isEmpty })
+            try await hosted.settle()
+            try capture(hosted, "localized-large-start-location-result-\(tag)")
             record(measurements, "localized-large-start-slots-\(tag)")
         }
 
@@ -54,7 +62,8 @@ extension HostedShellTests {
             let hosted = try RegionalWeatherTests.hostedLocalizedScene(f, type: .xxxLarge)
             defer { hosted.close() }
             f.screens.handle(.launch)
-            try await fixtures.wait(hosted, "regional-warning")
+            try await hosted.settle(500)
+            #expect(f.shell.viewedPlace?.country == "ES")
 
             let offscreen = Set(scrollViews(in: hosted.host.view).filter {
                 $0.convert($0.bounds, to: hosted.window).maxX <= 1
@@ -119,24 +128,59 @@ extension HostedShellTests {
             for (name, family, size) in families {
                 for (typeName, type) in sizes {
                     let widget = WeatherWidgetView(entry: entry, design: .classic, locale: locale, bundle: bundle, family: family)
-                    let hosted = try HostedView(widget, size: size, dynamicType: type)
-                    defer { hosted.close() }
-                    try await hosted.settle()
-                    let name = "widget-geometry-fr-CA-\(name)-\(typeName)"
-                    try capture(hosted, name)
-                    let labels = hosted.elements().filter { element in
-                        element.isAccessibilityElement && element.accessibilityLabel?.isEmpty == false
-                    }.sorted {
-                        let lhs = $0.accessibilityFrame, rhs = $1.accessibilityFrame
-                        return (lhs.minY, lhs.minX) < (rhs.minY, rhs.minX)
-                    }
-                    record(labels.enumerated().map { measurement("text-\($0.offset + 1)", $0.element) }, name)
-                    for text in ["Montréal", "12,5°", "16,5°", "9,2°", "Qualité de l’air modérée"] {
-                        #expect(labels.contains { element in
-                            element.accessibilityLabel?.contains(text) == true &&
-                                contains(hosted.window.frame, element.accessibilityFrame)
-                        }, "\(name): \(text)")
-                    }
+                    try await measureWidget(widget, name: "widget-geometry-fr-CA-\(name)-\(typeName)",
+                                            size: size, type: type, safeAreaRegions: [])
+                }
+            }
+            // Show the effect of the app's status-bar inset in the same-sized widget host.
+            let small = WeatherWidgetView(entry: entry, design: .classic, locale: locale, bundle: bundle, family: .systemSmall)
+            try await measureWidget(small, name: "widget-geometry-fr-CA-small-xxxLarge-app-insets",
+                                    size: CGSize(width: 158, height: 158), type: .xxxLarge, safeAreaRegions: .all)
+        }
+
+        private struct WidgetGeometry: Equatable {
+            let frame: CGRect
+            let insets: EdgeInsets
+        }
+
+        private func measureWidget(_ widget: WeatherWidgetView, name: String, size: CGSize,
+                                   type: DynamicTypeSize, safeAreaRegions: SafeAreaRegions) async throws {
+            var measured: WidgetGeometry?
+            let view = widget.onGeometryChange(for: WidgetGeometry.self) { proxy in
+                WidgetGeometry(frame: proxy.frame(in: .global), insets: proxy.safeAreaInsets)
+            } action: { measured = $0 }
+            let hosted = try HostedView(view, size: size, dynamicType: type, safeAreaRegions: safeAreaRegions)
+            defer { hosted.close() }
+            try await hosted.settle()
+            let geometry = try #require(measured)
+            #expect(hosted.window.bounds.size == size)
+            #expect(hosted.host.view.bounds.size == size)
+            try capture(hosted, name)
+
+            let labels = hosted.elements().filter { element in
+                element.isAccessibilityElement && element.accessibilityLabel?.isEmpty == false
+            }.sorted {
+                let lhs = $0.accessibilityFrame, rhs = $1.accessibilityFrame
+                return (lhs.minY, lhs.minX) < (rhs.minY, rhs.minX)
+            }
+            let windowInsets = hosted.window.safeAreaInsets
+            let effectiveInsets = geometry.insets
+            let layout = [
+                measurement("window", frame: hosted.window.bounds,
+                            label: "UIKit safe area top=\(windowInsets.top) left=\(windowInsets.left) bottom=\(windowInsets.bottom) right=\(windowInsets.right)"),
+                measurement("content", frame: geometry.frame,
+                            label: "SwiftUI safe area top=\(effectiveInsets.top) leading=\(effectiveInsets.leading) bottom=\(effectiveInsets.bottom) trailing=\(effectiveInsets.trailing)")
+            ]
+            record(layout + labels.enumerated().map { measurement("text-\($0.offset + 1)", $0.element) }, name)
+
+            if safeAreaRegions.isEmpty {
+                #expect(geometry.frame == CGRect(origin: .zero, size: size))
+                #expect(effectiveInsets == EdgeInsets())
+                for text in ["Montréal", "12,5°", "16,5°", "9,2°", "Qualité de l’air modérée"] {
+                    #expect(labels.contains { element in
+                        element.accessibilityLabel?.contains(text) == true &&
+                            contains(hosted.window.frame, element.accessibilityFrame)
+                    }, "\(name): \(text)")
                 }
             }
         }
