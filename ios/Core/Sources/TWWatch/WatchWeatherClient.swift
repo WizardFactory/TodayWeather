@@ -1,0 +1,398 @@
+import Foundation
+import TWDomain
+import TWModel
+
+public protocol WatchHTTPTransport: Sendable {
+    func send(_ request: URLRequest) async throws -> (Data, URLResponse)
+}
+
+public struct URLSessionWatchTransport: WatchHTTPTransport {
+    private let session: URLSession
+
+    public init(session: URLSession = .shared) {
+        self.session = session
+    }
+
+    public func send(_ request: URLRequest) async throws -> (Data, URLResponse) {
+        try await session.data(for: request)
+    }
+}
+
+public enum WatchWeatherClientError: Error, Equatable, Sendable {
+    case missingServerURL
+    case invalidRequest
+    case httpStatus(Int)
+    case invalidJSON
+    case projectionFailed(WatchProjectionError)
+}
+
+public struct WatchWeatherClient: Sendable {
+    public let baseURL: String?
+    public let transport: any WatchHTTPTransport
+    public let preferredLanguages: [String]
+    public let timeout: TimeInterval
+
+    public init(
+        baseURL: String?,
+        transport: any WatchHTTPTransport = URLSessionWatchTransport(),
+        preferredLanguages: [String] = Locale.preferredLanguages,
+        timeout: TimeInterval = 10
+    ) {
+        self.baseURL = baseURL
+        self.transport = transport
+        self.preferredLanguages = preferredLanguages
+        self.timeout = timeout
+    }
+
+    /// Reads `TWServerURL` from a bundle's Info.plist, returning `nil` if empty or malformed.
+    public static func serverURL(in bundle: Bundle = .main) -> String? {
+        guard let raw = bundle.object(forInfoDictionaryKey: "TWServerURL") as? String else { return nil }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let url = URL(string: trimmed),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              let host = url.host, !host.isEmpty else {
+            return nil
+        }
+        return trimmed.hasSuffix("/") ? String(trimmed.dropLast()) : trimmed
+    }
+
+    public func makeRequest(
+        for selection: WatchPlaceSelection,
+        coordinate: WatchCoordinate?,
+        units: WatchUnits
+    ) throws -> URLRequest {
+        guard let rawBase = baseURL?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !rawBase.isEmpty else {
+            throw WatchWeatherClientError.missingServerURL
+        }
+        let base = rawBase.hasSuffix("/") ? String(rawBase.dropLast()) : rawBase
+
+        let effectiveCoordinate: WatchCoordinate?
+        let address: String?
+        switch selection {
+        case .currentLocation:
+            effectiveCoordinate = coordinate?.normalized
+            address = nil
+        case .saved(_, _, let lat, let long, let savedAddress):
+            if let lat, let long {
+                effectiveCoordinate = WatchCoordinate(lat: lat, long: long)
+            } else {
+                effectiveCoordinate = coordinate
+            }
+            address = savedAddress
+        }
+
+        guard let rawURLString = WeatherRequests.url(
+            base: base,
+            lat: effectiveCoordinate?.lat,
+            long: effectiveCoordinate?.long,
+            address: address,
+            units: units.queryPairs
+        ),
+              let url = WeatherRequests.requestURL(rawURLString) else {
+            throw WatchWeatherClientError.invalidRequest
+        }
+
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
+        request.httpMethod = "GET"
+        request.setValue(AppLanguage.acceptLanguage(preferredLanguages), forHTTPHeaderField: "Accept-Language")
+        return request
+    }
+
+    public func fetch(
+        selection: WatchPlaceSelection,
+        coordinate: WatchCoordinate?,
+        units: WatchUnits,
+        now: Date = Date()
+    ) async throws -> WatchWeatherSnapshot {
+        let request = try makeRequest(for: selection, coordinate: coordinate, units: units)
+        let (data, response) = try await transport.send(request)
+        if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+            throw WatchWeatherClientError.httpStatus(http.statusCode)
+        }
+        let raw: JSONValue
+        do {
+            raw = try JSONValue.parse(data)
+        } catch {
+            throw WatchWeatherClientError.invalidJSON
+        }
+        let identity = selection.requestIdentity(resolvedFix: coordinate, units: units)
+        do {
+            return try WatchSnapshotProjector.project(
+                raw: raw,
+                selection: selection,
+                requestedUnits: units,
+                requestIdentity: identity,
+                fetchedAt: now
+            )
+        } catch let error as WatchProjectionError {
+            throw WatchWeatherClientError.projectionFailed(error)
+        }
+    }
+}
+
+/// Coordinates Watch weather refreshes with in-flight deduplication, atomic cross-process lease
+/// acquisition/consumption, and generation-based staleness rejection.
+/// Never checks any phone-visit timestamp or 120-hour gate.
+public actor WatchRefreshCoordinator {
+    public static let defaultPeerPollInterval: Duration = .milliseconds(50)
+    /// 320 * 50ms = 16s, covering both the 10s HTTP timeout and the 15s cross-process lease TTL.
+    public static let defaultMaxPeerWaitAttempts: Int = 320
+
+    private let client: WatchWeatherClient
+    private let store: WatchSnapshotStore
+    private let now: @Sendable () -> Date
+    private let sleep: @Sendable (Duration) async throws -> Void
+    private let peerPollInterval: Duration
+    private let maxPeerWaitAttempts: Int
+
+    private struct InFlightRequest {
+        let generation: UInt64
+        let task: Task<WatchWeatherSnapshot?, Error>
+    }
+
+    private var generations: [String: UInt64] = [:]
+    private var inFlight: [String: InFlightRequest] = [:]
+
+    public init(
+        client: WatchWeatherClient,
+        store: WatchSnapshotStore,
+        now: @escaping @Sendable () -> Date = { Date() },
+        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+        peerPollInterval: Duration = WatchRefreshCoordinator.defaultPeerPollInterval,
+        maxPeerWaitAttempts: Int = WatchRefreshCoordinator.defaultMaxPeerWaitAttempts
+    ) {
+        self.client = client
+        self.store = store
+        self.now = now
+        self.sleep = sleep
+        self.peerPollInterval = peerPollInterval
+        self.maxPeerWaitAttempts = max(0, maxPeerWaitAttempts)
+    }
+
+    /// Refreshes weather for `selection` + `units`.
+    /// - Coalesces concurrent same-process calls ONLY when `inFlight[identity]` belongs to the
+    ///   current latest generation for `placeID` (preventing `A -> B -> A` from joining stale `A1`).
+    /// - When `respectCrossProcessLease` is true, atomically acquires a shared store lease or waits
+    ///   for the peer process to commit a newer snapshot sequence without issuing a duplicate HTTP call.
+    /// - Fails closed (`nil`, 0 HTTP requests) if the shared store lock is unavailable.
+    /// - Returns `nil` when superseded by a newer generation OR when `store.saveSnapshot` rejects the write.
+    public func refresh(
+        selection: WatchPlaceSelection,
+        coordinate: WatchCoordinate?,
+        units: WatchUnits,
+        respectCrossProcessLease: Bool = true,
+        retryAfterPeerFailure: Bool = true
+    ) async throws -> WatchWeatherSnapshot? {
+        let placeID = selection.id
+        let identity = selection.requestIdentity(resolvedFix: coordinate, units: units)
+
+        // Coalesce ONLY onto an in-flight request belonging to the current latest generation for `placeID`.
+        if let existing = inFlight[identity], existing.generation == generations[placeID] {
+            return try await existing.task.value
+        }
+
+        let nextGeneration = (generations[placeID] ?? 0) &+ 1
+        generations[placeID] = nextGeneration
+
+        if respectCrossProcessLease {
+            switch store.tryAcquireInFlightLease(for: placeID, identity: identity, now: now()) {
+            case .lockUnavailable:
+                return nil
+            case .acquired(let leaseToken, _):
+                return try await runFetchTask(
+                    selection: selection,
+                    coordinate: coordinate,
+                    units: units,
+                    placeID: placeID,
+                    identity: identity,
+                    generation: nextGeneration,
+                    leaseToken: leaseToken
+                )
+            case .heldByOther(let priorSequence, _):
+                let task = Task<WatchWeatherSnapshot?, Error> {
+                    try await self.waitForPeerAndMaybeRetry(
+                        selection: selection,
+                        coordinate: coordinate,
+                        units: units,
+                        placeID: placeID,
+                        identity: identity,
+                        generation: nextGeneration,
+                        priorSequence: priorSequence,
+                        retryAfterPeerFailure: retryAfterPeerFailure
+                    )
+                }
+                inFlight[identity] = InFlightRequest(generation: nextGeneration, task: task)
+                defer {
+                    if inFlight[identity]?.generation == nextGeneration {
+                        inFlight[identity] = nil
+                    }
+                }
+                return try await task.value
+            }
+        } else {
+            let leaseToken: String?
+            switch store.tryAcquireInFlightLease(for: placeID, identity: identity, now: now()) {
+            case .lockUnavailable:
+                return nil
+            case .acquired(let token, _):
+                leaseToken = token
+            case .heldByOther:
+                leaseToken = nil
+            }
+            return try await runFetchTask(
+                selection: selection,
+                coordinate: coordinate,
+                units: units,
+                placeID: placeID,
+                identity: identity,
+                generation: nextGeneration,
+                leaseToken: leaseToken
+            )
+        }
+    }
+
+    private func runFetchTask(
+        selection: WatchPlaceSelection,
+        coordinate: WatchCoordinate?,
+        units: WatchUnits,
+        placeID: String,
+        identity: String,
+        generation: UInt64,
+        leaseToken: String?
+    ) async throws -> WatchWeatherSnapshot? {
+        let task = Task<WatchWeatherSnapshot?, Error> {
+            try await self.executeFetch(
+                selection: selection,
+                coordinate: coordinate,
+                units: units,
+                placeID: placeID,
+                generation: generation,
+                leaseToken: leaseToken
+            )
+        }
+        inFlight[identity] = InFlightRequest(generation: generation, task: task)
+        defer {
+            if inFlight[identity]?.generation == generation {
+                inFlight[identity] = nil
+            }
+        }
+        return try await task.value
+    }
+
+    private func executeFetch(
+        selection: WatchPlaceSelection,
+        coordinate: WatchCoordinate?,
+        units: WatchUnits,
+        placeID: String,
+        generation: UInt64,
+        leaseToken: String?
+    ) async throws -> WatchWeatherSnapshot? {
+        defer {
+            if let leaseToken {
+                store.endInFlightLease(for: placeID, token: leaseToken)
+            }
+        }
+        let fetched = try await client.fetch(
+            selection: selection,
+            coordinate: coordinate,
+            units: units,
+            now: now()
+        )
+        return commitFetchedSnapshot(fetched, placeID: placeID, generation: generation)
+    }
+
+    private func waitForPeerAndMaybeRetry(
+        selection: WatchPlaceSelection,
+        coordinate: WatchCoordinate?,
+        units: WatchUnits,
+        placeID: String,
+        identity: String,
+        generation: UInt64,
+        priorSequence: UInt64,
+        retryAfterPeerFailure: Bool
+    ) async throws -> WatchWeatherSnapshot? {
+        var peerReleasedWithoutSnapshot = false
+
+        for _ in 0..<maxPeerWaitAttempts {
+            guard generations[placeID] == generation else { return nil }
+            try? await sleep(peerPollInterval)
+            if Task.isCancelled { return nil }
+            guard generations[placeID] == generation else { return nil }
+
+            guard let pollState = store.peerPollState(
+                for: placeID,
+                identity: identity,
+                units: units,
+                now: now()
+            ) else {
+                return nil
+            }
+
+            if let stored = pollState.snapshot,
+               stored.requestIdentity == identity,
+               pollState.sequence > priorSequence {
+                return stored
+            }
+
+            if !pollState.hasActiveLease {
+                peerReleasedWithoutSnapshot = true
+                break
+            }
+        }
+
+        guard generations[placeID] == generation else { return nil }
+        if let pollState = store.peerPollState(
+            for: placeID,
+            identity: identity,
+            units: units,
+            now: now()
+        ),
+           let stored = pollState.snapshot,
+           stored.requestIdentity == identity,
+           pollState.sequence > priorSequence {
+            return stored
+        }
+
+        guard peerReleasedWithoutSnapshot, retryAfterPeerFailure else {
+            return nil
+        }
+
+        switch store.tryAcquireInFlightLease(for: placeID, identity: identity, now: now()) {
+        case .acquired(let leaseToken, let latestPriorSeq):
+            if latestPriorSeq > priorSequence,
+               let stored = store.snapshot(for: placeID),
+               stored.requestIdentity == identity,
+               stored.units == units {
+                store.endInFlightLease(for: placeID, token: leaseToken)
+                return stored
+            }
+            return try await executeFetch(
+                selection: selection,
+                coordinate: coordinate,
+                units: units,
+                placeID: placeID,
+                generation: generation,
+                leaseToken: leaseToken
+            )
+        case .heldByOther, .lockUnavailable:
+            return nil
+        }
+    }
+
+    private func commitFetchedSnapshot(
+        _ snapshot: WatchWeatherSnapshot,
+        placeID: String,
+        generation: UInt64
+    ) -> WatchWeatherSnapshot? {
+        guard generations[placeID] == generation else {
+            return nil
+        }
+        guard store.saveSnapshot(snapshot) else {
+            return nil
+        }
+        return snapshot
+    }
+}
