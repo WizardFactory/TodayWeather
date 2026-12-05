@@ -84,6 +84,7 @@ public struct PollenRow: Sendable, Equatable {
 /// The header block's weather (`.main-box`): temperature, sky image and the summary lines.
 public struct Hero: Sendable, Equatable {
     public let temperature: String
+    public let decimalSeparator: String
     public let sky: PageImage
     public let rankedSummary: Bool
     public let summary: String
@@ -343,7 +344,9 @@ public struct ForecastPage: Sendable {
 
         func hero() -> Hero? {
             guard Js.truthy(scope.currentWeather) else { return nil }
-            return Hero(temperature: collapse(scope.temp(cw?["t1h"])),
+            let temperature = collapse(scope.temp(cw?["t1h"]))
+            return Hero(temperature: texts.decimal(temperature),
+                        decimalSeparator: texts.localization?.formatLocale.decimalSeparator ?? ".",
                         sky: PageImage(weather: true, name: Js.display(cw?["skyIcon"]) + ".png"),
                         rankedSummary: scope.summaryExpiresAt != nil,
                         summary: scope.summaryExpiresAt != nil ? scope.summary?.stringValue ?? "" : collapse(Js.display(scope.summary)),
@@ -356,7 +359,11 @@ public struct ForecastPage: Sendable {
                 let grade = o?["grade"]
                 let heading: String
                 if case .string(let date)? = o?["date"] {
-                    heading = collapse(substr(date, 11, 2) + texts["LOC_HOUR"])
+                    if let locale = texts.localization, let at = NativeLocale.wallClock(dateTime: date) {
+                        heading = locale.timestamp(at, zone: .gmt, style: .hour)
+                    } else {
+                        heading = collapse(substr(date, 11, 2) + texts["LOC_HOUR"])
+                    }
                 } else {
                     heading = ""
                 }
@@ -388,30 +395,31 @@ public struct ForecastPage: Sendable {
             var rows: [WeatherRow] = []
             func icon(_ name: String) -> PageImage { PageImage(weather: false, name: name) }
             func get(_ key: String) -> JSONValue? { cw?[key] }
+            func number(_ key: String) -> String { texts.decimal(Js.display(get(key))) }
             if Js.present(get("weatherType")) {
                 rows.append(WeatherRow(image: PageImage(weather: true, name: Js.display(get("skyIcon")) + ".png"),
                                        text: runs(TextRun(texts["LOC_WEATHER"] + " " + Js.display(get("weather"))))))
             }
             rows.append(WeatherRow(image: icon("temp_50.png"), text: runs(TextRun(scope.diffTempStr ?? ""))))
             rows.append(WeatherRow(image: icon("humidity_\(humidityBucket(get("reh"))).png"),
-                                   text: runs(TextRun(texts["LOC_HUMIDITY"] + " " + Js.display(get("reh"))), TextRun("%", .small))))
+                                   text: runs(TextRun(texts["LOC_HUMIDITY"] + " " + number("reh")), TextRun("%", .small))))
             rows.append(WeatherRow(image: icon("wind.png"),
-                                   text: runs(TextRun(texts["LOC_WIND"] + " " + Js.display(get("wdd")) + " " + Js.display(get("wsd"))),
+                                   text: runs(TextRun(texts["LOC_WIND"] + " " + Js.display(get("wdd")) + " " + number("wsd")),
                                               TextRun(units.windSpeed ?? "", .small))))
             if Js.greater(get("visibility"), 0) {
                 rows.append(WeatherRow(image: icon("visibility.png"),
-                                       text: runs(TextRun(texts["LOC_VISIBILITY"] + " " + Js.display(get("visibility"))),
+                                       text: runs(TextRun(texts["LOC_VISIBILITY"] + " " + number("visibility")),
                                                   TextRun(units.distance ?? "", .small))))
             }
             if Js.truthy(get("hPa")) {
                 rows.append(WeatherRow(image: icon("pressure.png"),
-                                       text: runs(TextRun(texts["LOC_PRESSURE"] + " " + Js.display(get("hPa"))),
+                                       text: runs(TextRun(texts["LOC_PRESSURE"] + " " + number("hPa")),
                                                   TextRun(units.pressure ?? "", .small))))
             }
             if Js.truthy(get("dspls")) && Js.greater(get("dspls"), 60) {
                 rows.append(WeatherRow(image: icon("discomport_index.png"),
                                        text: runs(TextRun(texts["LOC_DISCOMFORT_INDEX"] + " " + Js.display(get("dsplsStr")) + " "),
-                                                  TextRun("(" + Js.display(get("dspls")) + ")", .sub))))
+                                                  TextRun("(" + number("dspls") + ")", .sub))))
             }
             if Js.truthy(get("sensorytem")) {
                 rows.append(WeatherRow(image: icon("feels_like.png"),
@@ -419,7 +427,7 @@ public struct ForecastPage: Sendable {
             }
             if Js.truthy(get("rn1")) {
                 rows.append(WeatherRow(image: icon("precipitation.png"),
-                                       text: runs(TextRun(texts["LOC_HOURLY_PRECIPITATION"] + " " + Js.display(get("rn1"))),
+                                       text: runs(TextRun(texts["LOC_HOURLY_PRECIPITATION"] + " " + number("rn1")),
                                                   TextRun(units.precipitation ?? "", .small))))
             }
             if Js.present(today?["ultrvGrade"]) {
@@ -443,12 +451,19 @@ public struct ForecastPage: Sendable {
                     var time = ""
                     if case .string(let s)? = value {
                         let parts = JSString.split(s, " ")
-                        time = texts[label] + " " + (parts.count > 1 ? parts[1] : "")
+                        let clock = texts.localization.flatMap { locale in
+                            NativeLocale.wallClock(dateTime: s).map { locale.timestamp($0, zone: .gmt, style: .time) }
+                        }
+                        time = texts[label] + " " + (clock ?? (parts.count > 1 ? parts[1] : ""))
                     }
                     rows.append(WeatherRow(image: icon(image), text: runs(TextRun(time))))
                 }
             }
-            rows.append(WeatherRow(image: icon("time.png"), text: runs(TextRun(scope.updateTime ?? ""))))
+            let updated = scope.updateTime ?? ""
+            let timestamp = texts.localization.flatMap { locale in
+                NativeLocale.wallClock(dateTime: updated).map { locale.timestamp($0, zone: .gmt, style: .dateTime) }
+            }
+            rows.append(WeatherRow(image: icon("time.png"), text: runs(TextRun(timestamp ?? updated))))
             return rows
         }
 
@@ -551,7 +566,7 @@ public struct ForecastPage: Sendable {
                 }
                 if Js.truthy(d["wsd"]) {
                     rows.append(DayRow(image: icon("wind.png"),
-                                       value: runs(TextRun(Js.display(d["wsd"])), TextRun(units.windSpeed ?? "", .small)),
+                                       value: runs(TextRun(texts.decimal(Js.display(d["wsd"]))), TextRun(units.windSpeed ?? "", .small)),
                                        label: texts["LOC_WIND"]))
                 }
                 if pop {
@@ -570,11 +585,13 @@ public struct ForecastPage: Sendable {
                 if rain {
                     let label = ForecastText.rainSnowFallSymbol(d) == "snow" ? "LOC_DAILY_SNOWFALL" : "LOC_DAILY_PRECIPITATION"
                     rows.append(DayRow(image: icon("precipitation.png"),
-                                       value: runs(TextRun(Js.display(ForecastText.rainSnowFall(d))),
+                                       value: runs(TextRun(texts.decimal(Js.display(ForecastText.rainSnowFall(d)))),
                                                    TextRun(units.precipitation ?? "", .small)),
                                        label: texts[label]))
                 }
-                return DayCell(title: collapse(Js.display(ForecastFormat.mmdd(d["dateObj"])) + " " + dayLabel(d)), rows: rows)
+                let date = texts.shortDate(d["dateObj"]?.stringValue ?? "",
+                                           fallback: Js.display(ForecastFormat.mmdd(d["dateObj"])))
+                return DayCell(title: collapse(date + " " + dayLabel(d)), rows: rows)
             }
         }
 

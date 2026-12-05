@@ -7,6 +7,7 @@
 const async = require('async');
 const KmaSpecialWeatherSituation = require('../models/modelKmaSpecialWeatherSituation');
 const KmaSpecialWeatherZone = require('../models/modelKmaSpecialWeatherZone');
+const warningText = require('../lib/i18n/kmaWarning');
 const kmaWarningZones = require('../lib/kmaWarningZones');
 
 class KmaSpecialWeatherController {
@@ -90,6 +91,10 @@ class KmaSpecialWeatherController {
 
         specialWeatherSituation.comment =
             this._insertLineChange(strSituationList, specialWeatherSituation.comment || '');
+        // Free-form titles and comment lines remain source text until #2612 provides persisted translations.
+        if (Array.isArray(specialWeatherSituation.situationList)) {
+            specialWeatherSituation.situationList.forEach(situation => warningText.localizeSituation(situation, trans));
+        }
         return specialWeatherSituation;
     }
 

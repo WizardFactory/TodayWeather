@@ -17,8 +17,9 @@ import UIKit
 final class WeatherScreens {
     let session: WeatherSession
     let shell: ShellModel
-    @ObservationIgnored private let catalog: Catalog
-    @ObservationIgnored let texts: ChartTexts
+    let regional: RegionalWeatherState
+    @ObservationIgnored private var catalog: Catalog
+    @ObservationIgnored private(set) var texts: ChartTexts
     /// The scope of the weather page shown now (ForecastCtrl, not cached: a new visit each time the tab opens).
     private(set) var scope: ForecastScope?
     /// The tab whose visit `scope` or `airScope` is.
@@ -45,18 +46,28 @@ final class WeatherScreens {
         self.session = session
         self.shell = shell
         self.screenSize = screenSize
-        catalog = Catalog(code: shell.locale.catalog)
-        texts = Self.texts(catalog)
+        regional = RegionalWeatherState(session: session, shell: shell)
+        shell.resolvedCountry = { [weak session] place in
+            session?.repository.regionalEntry(place)?.viewedCountry ?? place.country
+        }
+        catalog = Catalog(locale: shell.locale)
+        texts = Self.texts(catalog, localization: shell.locale.resolved)
         observe()
     }
 
     /// The strings of ForecastPage and the charts from the shell's catalog, with English and then the key as fallbacks.
-    static func texts(_ catalog: Catalog) -> ChartTexts {
+    static func texts(_ catalog: Catalog, localization: NativeLocale? = nil) -> ChartTexts {
         var strings: [String: String] = [:]
         for key in Set(ForecastPage.keys + AirPage.keys + ChartTexts.keys + ["LOC_ERROR", "LOC_FAIL_TO_GET_WEATHER_INFO", "LOC_OK"]) {
             strings[key] = catalog(key)
         }
-        return ChartTexts(strings)
+        return ChartTexts(strings, localization: localization)
+    }
+
+    func localizationChanged() {
+        catalog = Catalog(locale: shell.locale)
+        texts = Self.texts(catalog, localization: shell.locale.resolved)
+        reopen()
     }
 
     /// An entry event after the migration: the launch is TabCtrl's `init` (`reloadEvent 'init'`), a return from the
@@ -67,6 +78,7 @@ final class WeatherScreens {
         switch event {
         case .launch: session.reload(.initial)
         case .resume:
+            regional.synchronize(active: shell.selected != .search, refresh: true)
             if scope?.summaryExpiresAt != nil { applySelected() }
             session.reload(.resume)
         case .notification, .link: break
@@ -87,6 +99,7 @@ final class WeatherScreens {
             _ = session.retry
             _ = session.selected?.photo
             _ = session.selected
+            _ = session.repository.weather
             _ = shell.holder.state?.units
             // The units page's air standard goes to the air visit as it is (`changeAirUnitEvent`).
             _ = shell.holder.state?.units.airUnit
@@ -132,6 +145,8 @@ final class WeatherScreens {
             airScope = nil
             visitTab = nil
         }
+        let started: Bool = if case .start = shell.screen { false } else { true }
+        regional.synchronize(active: started && tab != .search)
         if session.retry && !retryShown { showRetry() }
         // A position confirmation replaced it (`showRetryConfirm` closes the open one; IN-10).
         if !session.retry && retryShown, let id = retryPopupID {
@@ -177,6 +192,12 @@ final class WeatherScreens {
 
     /// A link's tab (#3097): Hourly, Daily, or Air on its pollutant as a new visit (`goAirInfoPage(code)`).
     func openLinkTab(_ tab: ShellTab, pollutant: String?) {
+        if tab == .air && !shell.capabilities.hasAirTab {
+            if shell.selected != .forecast { shell.select(.forecast) }
+            update()
+            regional.openAir(pollutant: pollutant, fromLink: true)
+            return
+        }
         if tab == .air {
             airLink = pollutant
             if shell.selected == .air { visitTab = nil }
@@ -287,7 +308,7 @@ final class WeatherScreens {
     /// Whether the selected place of the shown state is the unsaved one (`UnsavedPlaces.isSelected`).
     @ObservationIgnored var isUnsaved: (AppState) -> Bool = { _ in false }
     /// The header's texts that the Cordova catalogs lack (#3180).
-    @ObservationIgnored lazy var linkTexts = LinkTexts.of(shell.locale.catalog)
+    var linkTexts: LinkTexts { LinkTexts.of(shell.locale.catalog) }
 
     /// The room the weather pages' title leaves on each side: the widest right side, the star's 44 pt area, share (34 pt)
     /// with its 4 pt margin and the bar's 5 pt padding, plus 1 pt (#3180, CODEX-3195-6).
@@ -345,7 +366,7 @@ final class WeatherScreens {
     /// What the shell shows on a weather or the air tab: the place's title with the location glyph or the spinner, the
     /// bell and share buttons, and the page. Nil on other tabs and before the visit applied (the shell's default).
     func content(_ tab: ShellTab) -> TabContent? {
-        if tab == .air { return airTabContent() }
+        if tab == .air { return shell.capabilities.hasAirTab ? airTabContent() : nil }
         // The scope is read first, so a shell drawn before the visit opened (S01 just closed, IN-10) is drawn again
         // when it does.
         guard let content = pageContent, tab == visitTab, let state = session.state else { return nil }
@@ -363,7 +384,7 @@ final class WeatherScreens {
             titleAccessory: titleAccessory(tab, colors: colors),
             titleClearance: Self.titleClearance,
             actions: barActions(content.page.hasPush, state: state, colors: colors),
-            page: AnyView(WeatherTabHostView(screens: self, tab: tab, actions: actions)))
+            page: AnyView(WeatherTabHostView(screens: self, tab: tab, actions: actions)), hidesBanner: regional.sheet != nil)
     }
 
     /// S05 in the shell: the title, the location glyph (inert on S05: `switchToLocationSettings` is ForecastCtrl's, A10)
@@ -405,7 +426,7 @@ final class WeatherScreens {
         guard tappable else { return AnyView(glyph.accessibilityIdentifier("air-location")) }
         return AnyView(Button { [weak self] in self?.locationGlyphTapped() } label: { glyph }
             .buttonStyle(.plain)
-            .accessibilityLabel("location")
+            .accessibilityLabel(catalog("LOC_NATIVE_CURRENT_LOCATION"))
             .accessibilityIdentifier("forecast-location"))
     }
 
@@ -416,7 +437,7 @@ final class WeatherScreens {
         let search = linkTexts.search
         return AnyView(HStack(spacing: 0) {
             if spinner {
-                BubblesSpinner().padding(.leading, 4)
+                BubblesSpinner(label: catalog("LOC_NATIVE_LOADING")).padding(.leading, 4)
                     .accessibilityIdentifier(tab == .air ? "air-spinner" : "forecast-spinner")
             }
             Button { [weak self] in self?.onSearch(tab) } label: {
@@ -435,6 +456,7 @@ final class WeatherScreens {
     /// The bell, or the star of an unsaved place (#3180), and share.
     private func barActions(_ hasPush: Bool, state: AppState, colors: ShellColors) -> AnyView {
         AnyView(WeatherBarActions(hasPush: hasPush, colors: colors, unsaved: isUnsaved(state), starLabel: linkTexts.addFavorite,
+                                  notificationLabel: catalog("LOC_WEATHER_ALARM"), shareLabel: catalog("LOC_SHARE_WEATHER"),
                                   onBell: { [weak self] in self?.onBell() }, onShare: { [weak self] in self?.onShare() },
                                   onStar: { [weak self] in self?.onStar() }))
     }
@@ -454,6 +476,10 @@ final class WeatherScreens {
     func perform(_ action: PageAction) {
         switch action {
         case .airInfo(let code):
+            guard shell.capabilities.hasAirTab else {
+                regional.openAir(pollutant: code)
+                return
+            }
             // `goAirInfoPage(code)`: `/tab/air?code=…`, a new visit of the Air tab on the pollutant.
             airLink = code.isEmpty ? nil : code
             if shell.selected == .air { visitTab = nil }
@@ -537,7 +563,9 @@ private struct WeatherTabHostView: View {
         Group {
             if let content = screens.pageContent(for: tab, size: contentSize, windowResize: localResize) {
                 WeatherPageView(content: content, theme: theme, actions: actions,
-                                trackingNotice: screens.trackingNotice(colors: WeatherColors.of(theme, daily: tab == .dailyforecast)))
+                                trackingNotice: screens.trackingNotice(colors: WeatherColors.of(theme, daily: tab == .dailyforecast)),
+                                regional: RegionalWeatherPresentation(state: screens.regional, catalog: Catalog(locale: screens.shell.locale),
+                                    openAir: { screens.perform(.airInfo("aqi")) }, openURL: screens.openURL))
                     .task(id: screens.scope?.summaryExpiresAt) { [weak screens] in
                         guard let expiry = screens?.scope?.summaryExpiresAt else { return }
                         do {
@@ -573,7 +601,8 @@ private struct AirTabHostView: View {
         Group {
             if let content = screens.airContent(size: contentSize) {
                 AirPageView(content: content, theme: theme, actions: actions,
-                            trackingNotice: screens.trackingNotice(colors: AirColors.of(theme).page))
+                            trackingNotice: screens.trackingNotice(colors: AirColors.of(theme).page),
+                            regional: screens.regional.forecast, regionalCatalog: Catalog(locale: screens.shell.locale))
                     .background(ContentSizeReader { size in
                         guard size != contentSize else { return }
                         contentSize = size

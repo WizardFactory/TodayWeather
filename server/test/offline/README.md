@@ -827,3 +827,39 @@ See [verification](../../../docs/evidence/tasks/issue-2831/verification.md) and
 [rollout](../../../docs/operations/air-forecast-fallback.md).
 
 The #2831 observation fallback suite also checks restored named AirKorea past slots with unchanged provider current, KST midnight/minute collisions, invalid/missing/partial/duplicate history and zero. Its Mongo/HTTP smoke seeds stale 10:00/14:00/15:00/16:00 observations: four stored past rows, three numeric past chart slots per PM/AQI, exact captured OpenWeather current, and 23 future forecast rows (11 visible future slots). Baseline mode suppresses both history restoration and forecasts to replay the captured current-only failure.
+
+## Regional warning readiness (#2612)
+
+`node server/test/offline/warning-readiness.test.js` runs without a database or
+network. It covers Korean source-envelope generation, cancellation rejection
+in every target catalog, source and language fencing, recovery after a
+mismatched readiness object, 10,000 in-memory lookups, legacy bundle recovery,
+and event expiry and correction. `push-s3.test.js` covers grouped zone expiry,
+selection from overlapping places and zones in both feed orders, and
+reselection after a zone expires during authorization. It verifies the
+replacement and accepted endpoint through checkpoint recovery. It also
+restarts directly from an in-flight checkpoint with mixed saved-place
+catalogs and a separate control token, including legacy checkpoints and cases
+where only the other catalog is ready. The checked-in legacy snapshots were
+written by the engine at `72ee457458b864352601471529dcc196ab8f5c43`. They
+verify that removing the chosen legacy registration cannot authorize delivery
+through a different-language registration on the same token.
+`npm --prefix server run test:offline` runs these tests.
+
+For the integration smoke, start a disposable local MongoDB with an empty
+`warning_readiness_fixture` database. Use the repository's server dependencies
+and the loopback URI of that instance:
+
+```sh
+WARNING_FIXTURE_MONGO=mongodb://127.0.0.1:27018/warning_readiness_fixture \
+  node server/test/offline/warning-readiness-smoke.js
+```
+
+The smoke drives the real collector, Mongo store, AWS SDK object adapter,
+coordinator reader, dispatcher and FCM transport. Its KMA fixture, S3-compatible
+HTTP peer and translated responses stay local. It verifies source-first send,
+usage reservations, lease fencing, DB write and acknowledgement failures,
+partial publication and replay, independent language outcomes, release,
+correction, expiry, and six-payload delivery after recovering legacy Mongo rows
+and immutable S3 copies. A lost claim acknowledgement is injected after the
+write and recovered on lease expiry. The test refuses non-loopback Mongo URIs.

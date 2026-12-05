@@ -236,7 +236,8 @@ class AirScreenshotTest {
         val record = Json.parseToJsonElement(File(references, "$prefix$state/air.json").readText()).jsonObject
         val theme = when (state.substringAfterLast('-')) { "dark" -> Theme.DARK; "photo" -> Theme.PHOTO; "old" -> Theme.OLD; else -> Theme.LIGHT }
         rule.setContent {
-            val texts = forecastTexts(LocalContext.current)
+            // The Cordova images record the historical date and number formats.
+            val texts = forecastTexts(LocalContext.current).copy(formats = null)
             val dimensions = matrixSize?.split('x')?.map(String::toDouble) ?: listOf(384.0, 832.0)
             val metrics = ChartMetrics(dimensions[0], dimensions[1])
             val scope = scope(state, metrics)

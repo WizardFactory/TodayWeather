@@ -1,7 +1,12 @@
 package net.wizardfactory.todayweather.widget
 
 import android.appwidget.AppWidgetManager
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.graphics.Typeface
+import android.text.TextPaint
+import android.util.TypedValue
 import android.widget.RemoteViews
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -10,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -53,12 +59,13 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextAlign
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
-import java.text.DateFormat
 import java.util.Date
 import java.util.Calendar
+import java.util.TimeZone
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import net.wizardfactory.todayweather.AppLocale
+import net.wizardfactory.todayweather.DeviceWeatherFormats
 import net.wizardfactory.todayweather.R
 import net.wizardfactory.todayweather.TodayWeatherApp
 import net.wizardfactory.todayweather.core.domain.YesterdayText
@@ -96,6 +103,13 @@ class ForecastReceiver : WeatherReceiver() { override val glanceAppWidget: Glanc
 class ClockReceiver : WeatherReceiver() { override val glanceAppWidget: GlanceAppWidget = WeatherWidget(Kind.CLOCK) }
 class AirReceiver : WeatherReceiver() { override val glanceAppWidget: GlanceAppWidget = WeatherWidget(Kind.AIR) }
 
+/** Rebuild the widget resources from cached weather when the device locale changes. */
+class WidgetLocaleReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == Intent.ACTION_LOCALE_CHANGED) WidgetRefresh.enqueueLocaleRedraw(context)
+    }
+}
+
 internal data class Display(
     val placeKey: String? = null, val title: String = "", val daily: Boolean = false, val yesterday: Boolean = false,
     val style: WidgetStyle = WidgetStyle.CLASSIC, val readings: WidgetReadings? = null, val updated: String = "", val shortTime: String = "", val message: Int? = null,
@@ -114,14 +128,16 @@ private suspend fun loadDisplay(context: Context, id: Int): Display {
         manualRefresh = options.manualRefresh)
     val labels = YesterdayText(context.getString(R.string.LOC_SAME_AS_YESTERDAY), context.getString(R.string.LOC_THAN_YESTERDAY))
     val loaded = Date(entry.loadedAt)
-    val time = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(loaded)
+    val formats = DeviceWeatherFormats()
+    val deviceZone = TimeZone.getDefault()
+    val time = formats.dateTime(deviceZone).format(loaded)
     val today = Calendar.getInstance()
     val day = Calendar.getInstance().apply { timeInMillis = entry.loadedAt }
     val sameDay = today.get(Calendar.YEAR) == day.get(Calendar.YEAR) && today.get(Calendar.DAY_OF_YEAR) == day.get(Calendar.DAY_OF_YEAR)
-    val shortTime = if (sameDay) android.text.format.DateFormat.getTimeFormat(context).format(loaded)
-        else android.text.format.DateFormat.format("MM/dd", loaded).toString()
+    val shortTime = if (sameDay) formats.time(deviceZone).format(loaded) else formats.shortDate(deviceZone).format(loaded)
     return Display(WidgetOptions.key(place), title, options.daily, options.yesterday, options.style,
-        WidgetReadings(entry.weather, entry.temperatureUnit, labels), time, shortTime, manualRefresh = options.manualRefresh, timeZoneId = entry.timeZoneId)
+        WidgetReadings(entry.weather, entry.temperatureUnit, labels, formats), time, shortTime,
+        manualRefresh = options.manualRefresh, timeZoneId = entry.timeZoneId)
 }
 
 private class WeatherWidget(private val kind: Kind) : GlanceAppWidget() {
@@ -182,9 +198,9 @@ private fun StyledPanel(context: Context, kind: Kind, data: Display?) {
         else -> 6.dp
     }
     val action = actionStartActivity(WidgetOptions.openIntent(context, data?.placeKey))
+    val horizontalPadding = when { compact -> 3.dp; wide -> 16.dp; else -> 10.dp }
     val frame = GlanceModifier.fillMaxSize().cornerRadius(if (style == WidgetStyle.BLUE) 24.dp else 17.dp).background(style.background).clickable(action)
-        .padding(horizontal = when { compact -> 3.dp; wide -> 16.dp; else -> 10.dp },
-            vertical = verticalPadding)
+        .padding(horizontal = horizontalPadding, vertical = verticalPadding)
     if (data == null || data.message != null) {
         val message = when {
             data == null -> R.string.app_name
@@ -271,7 +287,12 @@ private fun StyledPanel(context: Context, kind: Kind, data: Display?) {
                 }
                 Kind.FORECAST -> {
                     if (roomy) Row(verticalAlignment = Alignment.CenterVertically) { Reading(weather, 20, 25) }
-                    Cells(context, weather, data.daily, data.yesterday, wide, dense = size.height < 180.dp)
+                    val dense = size.height < 180.dp
+                    // A second date line consumes the space reserved for the low/high row in these cards.
+                    val fitWidth = (size.width - horizontalPadding * 2).takeIf {
+                        data.daily && dense && wide && context.resources.configuration.fontScale > 1f
+                    }
+                    Cells(context, weather, data.daily, data.yesterday, wide, dense = dense, fitWidth = fitWidth)
                 }
                 Kind.AIR -> {
                     Column(GlanceModifier.fillMaxWidth().defaultWeight(), verticalAlignment = Alignment.CenterVertically) {
@@ -334,8 +355,11 @@ private fun RefreshStamp(context: Context, data: Display) {
     val compact = size.width < 130.dp
     val strip = size.height < 100.dp
     val time = if (strip && size.width >= 245.dp) data.updated else data.shortTime
-    val stamp = if (compact) time else context.getString(R.string.widget_refresh_stamp, time)
     val fontSize = if (compact || strip) 9 else 11
+    val fullStamp = context.getString(R.string.widget_refresh_stamp, time)
+    val metrics = context.resources.displayMetrics
+    val paint = TextPaint().apply { textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, fontSize.toFloat(), metrics) }
+    val stamp = if (compact || paint.measureText(fullStamp) > size.width.value * metrics.density * 0.6f) time else fullStamp
     if (!data.manualRefresh || data.placeKey == null) {
         Label(stamp, fontSize, secondary)
         return
@@ -375,7 +399,7 @@ private fun WeatherBlock(weather: WidgetReadings, roomy: Boolean, wide: Boolean)
 
 @Composable
 private fun ClockDate(context: Context, zone: String, alignEnd: Boolean) {
-    val pattern = android.text.format.DateFormat.getBestDateTimePattern(context.resources.configuration.locales[0], "yyyyMd")
+    val pattern = DeviceWeatherFormats().clockDatePattern
     val id = R.id.widget_clock_date
     val date = RemoteViews(context.packageName, R.layout.widget_clock_date)
     date.setString(id, "setTimeZone", zone)
@@ -398,10 +422,15 @@ private fun Clock(context: Context, zone: String?, sp: Int = 17, alignEnd: Boole
         else -> R.layout.widget_display_clock_face
     }
     val face = RemoteViews(context.packageName, layout)
+    val formats = DeviceWeatherFormats()
     face.setString(R.id.widget_clock_time, "setTimeZone", zone)
+    val preference = android.provider.Settings.System.getString(context.contentResolver, android.provider.Settings.System.TIME_12_24)
+    val clockPattern = formats.widgetClockPattern(preference)
+    face.setCharSequence(R.id.widget_clock_time, "setFormat12Hour", clockPattern)
+    face.setCharSequence(R.id.widget_clock_time, "setFormat24Hour", clockPattern)
     face.setTextViewTextSize(R.id.widget_clock_time, android.util.TypedValue.COMPLEX_UNIT_SP, sp.toFloat())
     face.setTextColor(R.id.widget_clock_time, localStyle.current.ink.toArgb())
-    val width = sp * (if (android.text.format.DateFormat.is24HourFormat(context)) 3 else 5)
+    val width = sp * (if ('a' in clockPattern) 5 else 3)
     // Size the embedded RemoteViews as well as its TextClock: a wrap-content wrapper
     // can keep the original XML text height after setTextViewTextSize runs.
     val fontScale = context.resources.configuration.fontScale
@@ -425,7 +454,7 @@ private fun Strip(context: Context, kind: Kind, data: Display, weather: WidgetRe
         Kind.CURRENT -> Row {
             Label(weather.current + "  ", 15, bold = true)
             val detail = if (data.yesterday) weather.comparison else weather.days.find { it.offset == 0 }?.value.orEmpty()
-            Label(detail, 12, secondary)
+            Label(detail, 12, secondary, lines = 2)
         }
         Kind.AIR -> {
             Label(weather.airGrade, 11, bold = true)
@@ -437,7 +466,10 @@ private fun Strip(context: Context, kind: Kind, data: Display, weather: WidgetRe
 }
 
 @Composable
-private fun Cells(context: Context, weather: WidgetReadings, daily: Boolean, yesterday: Boolean, wide: Boolean, inlineIcon: Boolean = false, dense: Boolean = false) {
+private fun Cells(
+    context: Context, weather: WidgetReadings, daily: Boolean, yesterday: Boolean, wide: Boolean,
+    inlineIcon: Boolean = false, dense: Boolean = false, fitWidth: Dp? = null,
+) {
     val cells = if (daily) weather.days.filter { yesterday || it.offset != -1 } else weather.hours
     if (cells.isEmpty()) {
         Label("–", 13)
@@ -449,16 +481,40 @@ private fun Cells(context: Context, weather: WidgetReadings, daily: Boolean, yes
     val band = if (style == WidgetStyle.BLUE && !inlineIcon)
         GlanceModifier.fillMaxWidth().cornerRadius(12.dp).background(style.surface).padding(vertical = if (short) 0.dp else 3.dp)
         else GlanceModifier.fillMaxWidth()
+    val limit = when { LocalSize.current.width >= 300.dp -> 5; wide -> 4; else -> 2 }
+    val labelSize = when { strip -> 10; inlineIcon || LocalSize.current.width < 180.dp -> 12; else -> 16 }
+    val headings = cells.take(limit).map { cell ->
+        val label = when (cell.offset) {
+            -1 -> context.getString(R.string.LOC_YESTERDAY)
+            0 -> context.getString(R.string.LOC_TODAY)
+            1 -> context.getString(R.string.LOC_TOMORROW)
+            else -> cell.label
+        }
+        if (inlineIcon && daily && wide) cell.icon + label else label
+    }
+    val count = if (fitWidth == null || headings.size <= 2) headings.size else {
+        val metrics = context.resources.displayMetrics
+        val datePaint = TextPaint().apply {
+            textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, labelSize.toFloat(), metrics)
+        }
+        val rangePaint = TextPaint().apply {
+            typeface = Typeface.DEFAULT_BOLD
+            textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 13f, metrics)
+        }
+        val widths = headings.zip(cells).map { (heading, cell) ->
+            maxOf(datePaint.measureText(heading), rangePaint.measureText(cell.value.replace(" / ", "/")))
+        }
+        (widths.size downTo 2).firstOrNull { columns ->
+            val columnWidth = fitWidth.value * metrics.density / columns
+            widths.take(columns).all { it + 1f <= columnWidth }
+        } ?: 2
+    }
     Row(band) {
-        cells.take(when { LocalSize.current.width >= 300.dp -> 5; wide -> 4; else -> 2 }).forEach { cell ->
+        cells.take(count).forEachIndexed { index, cell ->
             Column(GlanceModifier.defaultWeight(), horizontalAlignment = Alignment.CenterHorizontally) {
-                val label = when (cell.offset) {
-                    -1 -> context.getString(R.string.LOC_YESTERDAY)
-                    0 -> context.getString(R.string.LOC_TODAY)
-                    1 -> context.getString(R.string.LOC_TOMORROW)
-                    else -> cell.label
-                }
-                Label(if (inlineIcon && daily) cell.icon + label else label, when { strip -> 10; inlineIcon -> 12; else -> 16 }, secondary)
+                // Narrow strips reserve the label's whole line for text; cards can use the second line.
+                Label(headings[index], labelSize, secondary,
+                    lines = if (daily && !strip) 2 else 1)
                 val classicHours = !daily && style == WidgetStyle.CLASSIC
                 if (classicHours && !inlineIcon) Label(cell.value, 17, bold = true)
                 if (!inlineIcon) {

@@ -156,7 +156,7 @@ struct RequestPathsTests {
         #expect(routes.dispatch("GET", "/weather/v000903/coord/37.5,127")?.passed.map(\.handler) == ["cors(…)"])
         #expect(routes.dispatch("GET", "/v000903/kma/special")?.passed.map(\.handler) == [
             "cors(…)", "session(…)", "favicon(…)", "bodyParser.json(…)", "bodyParser.urlencoded(…)", "cookieParser(…)",
-            "express.static(…)", "i18n.init", "function timestamp(req, res, next)", "function timestamp(req, res, next)",
+            "express.static(…)", "translation.middleware", "function timestamp(req, res, next)", "function timestamp(req, res, next)",
         ])
         // Other paths reach no route: the application's 404 handler answers them.
         #expect(route("GET", "/nowhere") == nil)
@@ -326,7 +326,7 @@ struct RequestPathsTests {
         "server/app.js bodyParser.urlencoded(…)": "parses a form body",
         "server/app.js cookieParser(…)": "parses the cookies",
         "server/app.js express.static(…)": "answers the files under server/public (img, lib, stylesheets) only",
-        "server/app.js i18n.init": "sets the request's language",
+        "server/app.js translation.middleware": "resolves the request locale and attaches its translator before routing",
         "server/routes/v000903/index.js function timestamp(req, res, next)": "logs the request",
         "server/routes/v000903/route.kma.v000903.js function timestamp(req, res, next)": "logs the request",
         "server/routes/v000803/route.nation.js function timestamp(req, res, next)": "logs the request",

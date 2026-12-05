@@ -54,7 +54,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.core.os.LocaleListCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.Lifecycle
@@ -328,7 +327,8 @@ class MainActivity : ComponentActivity() {
         // Cordova's `resume`: each return to the foreground reloads the selected place if the gate allows; the return
         // from an App Open ad resumes the entry already reloaded (PR-3).
         // Registering with App Open's owner first applies a presentation end missed in the background (PR-3).
-        if (opened.appOpenResume.onActivityResumed(app.appOpen, appOpenPresenter, resumedBefore)) {
+        val localeChanged = opened.applyDeviceLocale()
+        if (opened.appOpenResume.onActivityResumed(app.appOpen, appOpenPresenter, resumedBefore) && !localeChanged) {
             opened.session.reload(WeatherSession.Sender.RESUME)
         }
         resumedBefore = true
@@ -477,6 +477,7 @@ fun AppContent(
     deviceRegion: String? = AppLocale.deviceRegion(),
 ) {
     val capabilities = remember(deviceRegion) { ShellCapabilities(deviceRegion) }
+    val deviceTags = AppLocale.systemTags()
     val startup = capabilities.resolveStartupTab(state.settings.startupPage)
     val theme = Theme.of(state.settings.theme)
     val forecastCharts = remember { ForecastCharts() }
@@ -775,7 +776,7 @@ fun AppContent(
                             AlarmsScreen(route, returns, theme, alarms!!, onBack = ::back, openAppSettings = openAppSettings)
                         } else if (NationRoutes.known(route)) {
                             // A page restored after the process ended has not sent its request in this one.
-                            LaunchedEffect(route) { nation?.ensure(route) }
+                            LaunchedEffect(route, deviceTags) { nation?.ensure(route) }
                             NationScreen(route, nationPages[route], theme, deviceRegion, state.units, texts, onBack = ::back)
                         } else {
                             SettingsScreen(route, state, theme, texts, onBack = ::back,
@@ -1026,11 +1027,29 @@ class OpenedModel(app: Application) : AndroidViewModel(app) {
     /** The settings pages' changes; a unit change posts the push list again in the app's scope (`Push.updateUnits`). */
     val settings = SettingsActions(twApp.appState, session) { twApp.appScope.launch(Dispatchers.IO) { twApp.push.updateUnits() } }
 
+    private var requestLocale = AppLanguage.requestTag(languages())
+    private val openLocale = twApp.applyDeviceLocale()
+
+    /** A configuration change may recreate the Activity without reopening its retained ViewModel. */
+    fun applyDeviceLocale(): Boolean {
+        val tags = languages()
+        val locale = AppLanguage.requestTag(tags)
+        if (locale == requestLocale) return false
+        requestLocale = locale
+        viewModelScope.launch {
+            if (!twApp.applyDeviceLocale().await()) return@launch
+            if (requestLocale != locale) return@launch
+            session.settingChanged()
+            twApp.appScope.launch(Dispatchers.IO) { twApp.push.updateUnits() }
+        }
+        return true
+    }
+
     /** The open nationwide and warning pages' requests, kept across configuration changes while a page is open. */
     val nation = NationLoads(twApp.nation, viewModelScope, { twApp.appState.current()?.units }, ::languages)
 
     init {
-        twApp.onOpened()
+        twApp.onOpened(openLocale)
         twApp.analytics.onOpened()
         // A consent change asks App Open's owner to read its gates again.
         viewModelScope.launch { consent.allowed.collect { twApp.appOpen.refresh() } }
@@ -1047,7 +1066,7 @@ class OpenedModel(app: Application) : AndroidViewModel(app) {
         connectivity.registerDefaultNetworkCallback(online)
         locationSwitch.register()
         viewModelScope.launch {
-            twApp.migration.await()
+            openLocale.await()
             val state = twApp.appState.state.first { it != null && !it.startShows }!!
             // The cached weather first, as Cordova showed the saved cities while it loaded.
             state.places.getOrNull(state.placeIndex)?.let { twApp.weather.cached(it) }
@@ -1084,8 +1103,8 @@ internal fun localDate(): Long {
     return calendar.get(Calendar.YEAR) * 1000L + calendar.get(Calendar.DAY_OF_YEAR)
 }
 
-/** The device's languages for `Accept-Language`, as the WebView sent them. */
-internal fun languages(): List<String> = LocaleListCompat.getAdjustedDefault().toLanguageTags().split(",").filter { it.isNotEmpty() }
+/** Raw device locales for weather and geocode requests. */
+internal fun languages(): List<String> = AppLocale.systemTags()
 
 /** O06 of an app open: [due] once, then its answer (OK enables the migrated alerts). */
 interface AlertIntro {

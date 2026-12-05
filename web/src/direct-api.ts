@@ -16,7 +16,8 @@ import {
   type Place,
 } from "@todayweather/core";
 import type { TransportSettings } from "./transport-config";
-import { language, t } from "./i18n";
+import { t } from "./i18n";
+import { requestLocale } from "./locale";
 import { placeSearchText } from "./places";
 
 /** The API asked us to wait; `retryAfterMs` is the requested pause. */
@@ -141,6 +142,7 @@ export async function directApi(
   const route = url.pathname,
     mode = settings.mode;
   const units = parseUnits(Object.fromEntries(url.searchParams));
+  const acceptLanguage = requestLocale();
   const upstream = async (p: string, options: { noStore?: boolean; singleAttempt?: boolean } = {}) => {
     // One delayed retry for gateway (502) or network failures; a CloudFront
     // 502 without CORS headers surfaces as a network failure.
@@ -151,11 +153,9 @@ export async function directApi(
           signal,
           credentials: "omit",
           redirect: "error",
-          // The selected UI language: server text follows it where the
-          // backend supports that language.
           headers: {
             Accept: "application/json",
-            "Accept-Language": language(),
+            "Accept-Language": acceptLanguage,
           },
           // Geocode results can contain the user's position; keep them out of the HTTP cache.
           ...(options.noStore ? { cache: "no-store" as const } : {}),

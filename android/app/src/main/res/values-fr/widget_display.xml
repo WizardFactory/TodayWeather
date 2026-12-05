@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_display_current">Météo actuelle</string>
+    <string name="widget_display_forecast">Prévisions</string>
+    <string name="widget_display_clock">Horloge et météo</string>
+    <string name="widget_display_air">Qualité de l’air</string>
+    <string name="widget_display_expired">Ouvrez l’application pour consulter la météo</string>
+    <string name="widget_display_no_place">Choisissez un lieu enregistré dans les paramètres du widget</string>
+    <string name="widget_display_no_weather">Ouvrez l’application pour charger la météo</string>
+    <string name="widget_display_expired_compact">Météo dans l’application</string>
+    <string name="widget_style_title">Style du widget</string>
+    <string name="widget_style_classic">Noir classique</string>
+    <string name="widget_style_paper">Journal du matin</string>
+    <string name="widget_style_blue">Heure bleue</string>
+    <string name="widget_style_open">Ouvrir TodayWeather</string>
+    <string name="widget_refresh_mode">Mises à jour météo</string>
+    <string name="widget_refresh_auto">Automatique · toutes les heures</string>
+    <string name="widget_refresh_manual">Manuelle · touchez pour actualiser</string>
+    <string name="widget_refresh_stamp">Mis à jour : %1$s</string>
+    <string name="widget_refresh_action">Actualiser la météo</string>
+    <string name="widget_refresh_empty">Actualiser</string>
+</resources>

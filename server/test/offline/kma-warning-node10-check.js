@@ -9,6 +9,7 @@
 'use strict';
 var fs = require('fs'), path = require('path'), vm = require('vm'), assert = require('assert');
 var async = require('async');
+var kmaWarning = require('../../lib/i18n/kmaWarning');
 var root = path.resolve(__dirname, '../..');
 var lines = [];
 var log = {};
@@ -89,7 +90,8 @@ assert.ok(zones.zonesForTown({first: '제주특별자치도', second: '서귀포
 // Controller order on Node 10's unstable sort (independent verification F3): 경보 first, then zone name.
 (function () {
     var ControllerForSort = load('controllers/kma.specialweather.controller.js', {async: async, '../models/modelKmaSpecialWeatherSituation': {},
-        '../models/modelKmaSpecialWeatherZone': {}, '../lib/kmaWarningZones': zones});
+        '../models/modelKmaSpecialWeatherZone': {}, '../lib/kmaWarningZones': zones,
+        '../lib/i18n/kmaWarning': kmaWarning});
     var list = [];
     for (var i = 0; i < 40; i++) { list.push({weather: 3, level: i % 5 === 0 ? 2 : 1, locationName: 'Z' + (100 - i)}); }
     var sorted = new ControllerForSort()._sort(list);
@@ -129,7 +131,8 @@ var Response = load('lib/kmaForecastNarrativeResponse.js', {'./kmaForecastNarrat
 var Collector = load('lib/kmaWarningCollector.js', {async: async, './kmaWarningRequester': Requester, './kmaWarningZones': zones,
     '../models/modelKmaSpecialWeatherSituation': situations, '../models/modelKmaSpecialWeatherZone': zoneStore});
 var Controller = load('controllers/kma.specialweather.controller.js', {async: async, '../models/modelKmaSpecialWeatherSituation': situations,
-    '../models/modelKmaSpecialWeatherZone': zoneStore, '../lib/kmaWarningZones': zones, '../lib/kmaForecastNarrative': Narrative});
+    '../models/modelKmaSpecialWeatherZone': zoneStore, '../lib/kmaWarningZones': zones, '../lib/kmaForecastNarrative': Narrative,
+    '../lib/i18n/kmaWarning': kmaWarning});
 var collector = new Collector({requester: new Requester({request: request})});
 collector.narrative = {gather: function (cb) { cb(null, false); }};
 narrativeCollector.gather(function (err) {

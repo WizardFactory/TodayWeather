@@ -1,5 +1,4 @@
-<!-- RX-3 ships English and Korean. Other catalogs use these defaults pending the #2612 sweep. -->
-<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+<resources>
     <string name="regional_wind_map">Wind map ↗</string>
     <string name="regional_official_warnings">Official weather warnings ↗</string>
     <string name="regional_warning">Official weather warning</string>
@@ -41,4 +40,12 @@
     <string name="regional_pollen_reference">Reference time %1$s</string>
     <string name="regional_pollen_in_season">in season</string>
     <string name="regional_pollen_out_of_season">out of season</string>
+    <string name="regional_pollen_alder">Alder</string>
+    <string name="regional_pollen_birch">Birch</string>
+    <string name="regional_pollen_grass">Grass</string>
+    <string name="regional_pollen_japanese_cedar">Japanese cedar</string>
+    <string name="regional_pollen_mugwort">Mugwort</string>
+    <string name="regional_pollen_olive">Olive</string>
+    <string name="regional_pollen_ragweed">Ragweed</string>
+    <string name="regional_pollen_tree">Trees</string>
 </resources>

@@ -2,7 +2,8 @@ import { useSyncExternalStore } from "react";
 import ko, { regional as regionalKo } from "./ko";
 
 export type Catalog = Record<keyof typeof ko, string>;
-export type MessageKey = keyof Catalog | keyof typeof regionalKo;
+export type RegionalCatalog = Record<keyof typeof regionalKo, string>;
+export type MessageKey = keyof Catalog | keyof RegionalCatalog;
 
 export const LANGUAGES = ["ko", "en", "es", "ja", "de", "pt", "fr"] as const;
 export type Language = (typeof LANGUAGES)[number];
@@ -20,7 +21,7 @@ export const LANGUAGE_NAMES: Record<Language, string> = {
 // precached with the other assets for offline use.
 const loaders: Record<
   Exclude<Language, "ko" | "en">,
-  () => Promise<{ default: Catalog }>
+  () => Promise<{ default: Catalog; regional: RegionalCatalog }>
 > = {
   es: () => import("./es"),
   ja: () => import("./ja"),
@@ -31,7 +32,7 @@ const loaders: Record<
 
 let current: Language = "ko";
 let catalog: Catalog = ko;
-let regional: Record<keyof typeof regionalKo, string> = regionalKo;
+let regional: RegionalCatalog = regionalKo;
 const listeners = new Set<() => void>();
 
 export const isLanguage = (value: unknown): value is Language =>
@@ -68,7 +69,7 @@ export async function setLanguage(next: Language): Promise<void> {
         english,
       ]);
       loaded = dictionary.default;
-      regionalLoaded = fallback.regional;
+      regionalLoaded = { ...fallback.regional, ...dictionary.regional };
     }
   } catch (error) {
     if (request === requests) throw error;

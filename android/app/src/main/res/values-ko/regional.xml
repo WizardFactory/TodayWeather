@@ -40,4 +40,12 @@
     <string name="regional_pollen_reference">기준 시각 %1$s</string>
     <string name="regional_pollen_in_season">비산 시기</string>
     <string name="regional_pollen_out_of_season">비산 시기 아님</string>
+    <string name="regional_pollen_alder">오리나무</string>
+    <string name="regional_pollen_birch">자작나무</string>
+    <string name="regional_pollen_grass">벼과</string>
+    <string name="regional_pollen_japanese_cedar">삼나무</string>
+    <string name="regional_pollen_mugwort">쑥</string>
+    <string name="regional_pollen_olive">올리브나무</string>
+    <string name="regional_pollen_ragweed">돼지풀</string>
+    <string name="regional_pollen_tree">나무</string>
 </resources>

@@ -37,12 +37,11 @@ object PlaceRows {
 
     /**
      * The row's label lines: `[name]`, else the shortened address split on its comma, else one empty line. The current
-     * position without an address reads 현재위치, joined without a space when `Util.language` contains ko, ja, zh-CN
-     * or zh-TU (A13: zh-TW gets the space).
+     * position without an address reads 현재위치, joined without a space in Korean and Japanese.
      */
     fun label(name: String?, address: String?, currentPosition: Boolean, language: String, texts: Texts): List<String> {
         if (currentPosition && address == null) {
-            val joined = listOf("ko", "ja", "zh-CN", "zh-TU").any { it in language }
+            val joined = language.substringBefore('-').substringBefore('_') in setOf("ko", "ja")
             return listOf(if (joined) texts.current + texts.location else texts.current + " " + texts.location)
         }
         return when {

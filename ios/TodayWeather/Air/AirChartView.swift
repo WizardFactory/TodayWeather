@@ -11,16 +11,15 @@ struct AirChartView: View {
     let standard: AirStandard?
     let hour: String
     let colors: AirColors
+    var localization: NativeLocale? = nil
     var height: Double = 100
 
     var body: some View {
         GeometryReader { g in
-            let chart = AirChart.build(series, standard: standard, hour: hour, width: g.size.width, height: height)
+            let chart = AirChart.build(series, standard: standard, hour: hour, width: g.size.width, height: height, localization: localization)
             AirChartCanvas(chart: chart, colors: colors)
         }
         .frame(height: height)
-        .accessibilityElement()
-        .accessibilityLabel("chart")
     }
 }
 

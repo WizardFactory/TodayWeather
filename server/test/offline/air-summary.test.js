@@ -15,6 +15,11 @@ const ts = {__: key => key};
 
 function Stub() {}
 function load(relative, dependencies = {}) {
+    dependencies = Object.assign({
+        '../lib/i18n/locale': require('../../lib/i18n/locale'),
+        '../lib/i18n/kmaWarning': require('../../lib/i18n/kmaWarning'),
+        '../lib/i18n/translation': require('../../lib/i18n/translation')
+    }, dependencies);
     const module = {exports: {}};
     const sandbox = {module, exports: module.exports, console, log, Date,
         require: name => Object.prototype.hasOwnProperty.call(dependencies, name) ? dependencies[name] : Stub};

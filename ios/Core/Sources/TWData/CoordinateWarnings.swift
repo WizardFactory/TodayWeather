@@ -45,7 +45,8 @@ public struct CoordinateWarnings: Sendable {
 
     static func decode(_ json: JSONValue, lat: Double, lon: Double, parser: ISO8601DateFormatter) -> Self? {
         func date(_ row: JSONValue, _ key: String) -> Date? {
-            row[key]?.stringValue.flatMap(parser.date(from:))
+            guard let text = row[key]?.stringValue else { return nil }
+            return parser.date(from: text) ?? ISO8601DateFormatter().date(from: text)
         }
         guard json["location"]?["lat"]?.numberValue?.double == lat,
               json["location"]?["lon"]?.numberValue?.double == lon,
@@ -69,7 +70,7 @@ public struct CoordinateWarnings: Sendable {
                   let expiresAt = date(row, "expiresAt")
             else { return nil }
             let endsAt = date(row, "endsAt")
-            if row["endsAt"] != nil && endsAt == nil { return nil }
+            if let value = row["endsAt"], !value.isNull, endsAt == nil { return nil }
             warnings.append(Warning(issuer: issuer, id: id, event: event, effectiveAt: effectiveAt,
                                     expiresAt: expiresAt, endsAt: endsAt, payload: row))
         }

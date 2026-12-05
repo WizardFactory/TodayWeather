@@ -7,14 +7,18 @@ public enum Warnings {
     /// Formats each announcement as the WebView's `toLocaleDateString() + ' ' + toLocaleTimeString()` in
     /// [timeZoneId] and turns newlines in the comment into `<br>`. Like the Cordova code, it stops at the first item
     /// whose comment is not a string and keeps the items processed so far.
-    public static func parse(_ list: JSONValue, languageTag: String, timeZoneId: String) -> JSONValue {
+    public static func parse(_ list: JSONValue, languageTag: String, timeZoneId: String,
+                             localization: NativeLocale? = nil) -> JSONValue {
         guard case .array(let items) = list else { return list }
         let zone = TimeZone(identifier: timeZoneId) ?? TimeZone(identifier: "UTC")!
         var out = items
         for (i, item) in items.enumerated() {
             guard case .object(let o) = item else { break }  // special.announcement on a non-object (or comment.replace) throws
             let millis = jsDate(o["announcement"], zone: zone)
-            let text = millis.map { localDateTime($0, zone: zone, languageTag: languageTag) } ?? "Invalid Date Invalid Date"
+            let text = millis.map { value in
+                localization?.timestamp(Date(timeIntervalSince1970: Double(value) / 1000), zone: zone, style: .dateTime)
+                    ?? localDateTime(value, zone: zone, languageTag: languageTag)
+            } ?? "Invalid Date Invalid Date"
             var updated = o.setting("announcement", .string(text))
             out[i] = .object(updated)
             guard case .string(let comment) = o["comment"] else { break }
