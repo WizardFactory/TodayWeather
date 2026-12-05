@@ -148,12 +148,28 @@ Each scenario below keeps the tested SHA.
   setting a candidate scroll view's offset. The footer accessibility
   frame extended from y=898.33 to 942.33, below the window and the tab
   row at y=780. The probe did not exercise a user swipe or a coordinate
-  tap, and the Weather diagnostic does not show the link. Visibility
-  and touch reachability on Weather remain unresolved. Wind activation
+  tap, and the Weather diagnostic does not show the link. These failures
+  are a diagnostic of that programmatic scroll; the real-swipe check
+  below shows the footer is reachable on Weather. Wind activation
   shows sustained 8 m/s with no gust row. Selecting London from Saved
   Places then shows 16°, drops unsupported Wind and Tier 1 controls
   and leaves Weather selected. The two geometry failures are retained
   alongside the passing shell, URL and forecast assertions.
+- The [Korean Tokyo Weather-footer check](https://github.com/WizardFactory/TodayWeather/actions/runs/47529825636/artifacts/15937142111)
+  at `aef8bd2c` passed `ManualUITests/testKoreanTokyoWeatherFooterCanBeReachedBySwiping`
+  on an iPhone 17/iOS 26.5 Simulator with a 402 × 874 pt window. Its iOS
+  app, widget and catalog sources match `110f1691e` and `f1da91e2`. The
+  ad-free build loaded a seeded Korean Tokyo place from a loopback
+  fixture and kept Weather selected under four Korean tabs. Before
+  scrolling, the footer frame started at y=912, below the window and the
+  bottom menu at y=776. One real `swipeUp` moved it to y=610–654, 122 pt
+  above the menu and hittable. A coordinate tap at its center recorded
+  `https://www.jma.go.jp/bosai/warning/` once through a Simulator-only
+  opener recorder; no browser opened. A reserved ad-banner strip, the
+  393 × 852 pt window, larger Dynamic Type, spoken VoiceOver, a physical
+  device and an actual Safari visit were not measured. The originals show
+  the fixture's duplicated hour as two adjacent `오후 2시` labels, so the
+  guide keeps the Wind-view page instead.
 
 The [FR iPhone recovery receipt](https://github.com/WizardFactory/TodayWeather/actions/runs/47497922050/artifacts/15924460094)
 at `613d0a468` and the `224a737d` recovery receipts for
@@ -180,7 +196,7 @@ originals and 20 separately inspected iOS app-only frames.
 
 | Area | Focused evidence still needed | Existing route and owner |
 | --- | --- | --- |
-| SC-1 / SC-4 · iOS links | Korean Tokyo data, four tabs, visible Wind-view footer and the intercepted JMA URL are verified at `969e7176`. Direct scroll and touch access to the footer on the Weather view remains unresolved. Unknown-country omission has policy-level proof. | iPhone 17/iOS 26.5, `ManualScenarioTests/koreanTokyoFooterAndWindResetAfterSavedCityChange()` in the [focused run](https://github.com/WizardFactory/TodayWeather/actions/runs/47506035862/artifacts/15928295460), [RX-4](https://github.com/WizardFactory/TodayWeather/issues/3312). Any follow-up should scroll the actual forecast viewport and tap the visible footer. |
+| SC-1 / SC-4 · iOS links | Korean Tokyo data, four tabs, visible Wind-view footer and the intercepted JMA URL are verified at `969e7176`. A real swipe and coordinate tap at `aef8bd2c` reach the Weather-view footer and record the JMA URL. Banner-strip, 393 pt, larger-type and spoken VoiceOver variants are unmeasured. Unknown-country omission has policy-level proof. | iPhone 17/iOS 26.5, `ManualScenarioTests/koreanTokyoFooterAndWindResetAfterSavedCityChange()` in the [focused run](https://github.com/WizardFactory/TodayWeather/actions/runs/47506035862/artifacts/15928295460), [RX-4](https://github.com/WizardFactory/TodayWeather/issues/3312). The Weather-view reach uses XCUITest `ManualUITests/testKoreanTokyoWeatherFooterCanBeReachedBySwiping` in the [`aef8bd2c` run](https://github.com/WizardFactory/TodayWeather/actions/runs/47529825636/artifacts/15937142111). |
 | SC-5 · Calm and missing gust | iOS hosted and Android app-content results both record sustained wind without gusts, then omit unsupported Wind and select Weather for a calm saved city. The Berlin/Tokyo forecasts and SC-7 UV/Daily results are recorded above. | iOS `969e7176` hosted selector and Android `c6fc5880` Robolectric with offline inputs. |
 | SC-8 · Layout scope | The Android and iOS focused runs verify sampled targets and selected semantics. The iOS 393 pt case now verifies Tier 2 center hits and wind/gust accessibility labels with units. The three iPad tab targets occupy a centered 592 pt span in both tested orientations. The outer surface bounds and other unit-bearing combinations remain unmeasured. | The [iOS passing hit-target record](https://github.com/WizardFactory/TodayWeather/actions/runs/47504264324/artifacts/15927250602) supersedes the earlier failing hit assertions for the fresh Hourly state. RX-3's wide-menu result is from Robolectric. |
 
