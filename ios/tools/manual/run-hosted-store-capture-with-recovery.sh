@@ -14,12 +14,14 @@ reason=
 if [[ "$status" == 124 ]] && grep -q '^phase=app-install status=124 ' "$setup"; then
   reason=app-install
 elif [[ "$status" == 65 || "$status" == 124 ]] && [[ -f "$test_log" ]] && awk '
+  /Test Case .* started\./ { springboard = 0; previous = "" }
   /com\.apple\.springboard/ { springboard = 1 }
-  /SearchField/ && springboard { gallery_search = 1 }
   /: error:/ {
-    retry = gallery_search && /kAXErrorIPCTimeout|Failed to get matching snapshots: Timed out while evaluating UI query/
+    retry = springboard && previous ~ /SearchField/ &&
+      /kAXErrorIPCTimeout|Failed to get matching snapshots: Timed out while evaluating UI query/
     exit
   }
+  /[^[:space:]]/ { previous = $0 }
   END { exit !retry }
 ' "$test_log"; then
   reason=gallery-accessibility

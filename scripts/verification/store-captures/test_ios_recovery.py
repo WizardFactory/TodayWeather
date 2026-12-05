@@ -79,3 +79,14 @@ exit "$FINAL_STATUS"
                 result, attempts = self.run_attempts(setup, trace, status, 0)
                 self.assertEqual(attempts, ["1"])
                 self.assertEqual(result.returncode, status)
+
+    def test_completed_gallery_search_does_not_make_later_home_timeout_retryable(self):
+        trace = (
+            "Wait for com.apple.springboard to idle\n"
+            "Find SearchField (First Match)\n"
+            "Tap Add Widget\nSwipe to first Home Screen page\nFind Calendar Icon\n"
+            "ManualUITests.swift:403: error: Failed to get matching snapshots: Timed out while evaluating UI query."
+        )
+        result, attempts = self.run_attempts("Home", trace, 65, 0)
+        self.assertEqual(attempts, ["1"])
+        self.assertEqual(result.returncode, 65)
