@@ -181,18 +181,20 @@ WIDGET_OBSERVATION = "store-widget-observation.json"
 SYSTEM_OBSERVATION = "store-system-observation.json"
 
 
+def localized_decimal(locale, value):
+    return value.replace(".", ",") if locale in {"es-ES", "de-DE", "pt-BR", "fr-FR"} else value
+
+
 def temperature(locale):
-    # WidgetKit presents the integer observation (WidgetWeatherProjection.degrees).
-    value = fixture(locale)["current"]["t1h"]
-    return f"{int(value + (0.5 if value >= 0 else -0.5))}°"
+    # WidgetKit presents the selected unit with at most one localized fractional digit.
+    value = format(fixture(locale)["current"]["t1h"], ".1f").removesuffix(".0")
+    return localized_decimal(locale, value) + "°"
 
 
 def android_widget_readings(locale):
     weather = fixture(locale)
     # The fixture already carries the requested units. The launcher uses the device's decimal separator.
-    degrees = str(weather["current"]["t1h"])
-    if locale in {"es-ES", "de-DE", "pt-BR", "fr-FR"}:
-        degrees = degrees.replace(".", ",")
+    degrees = localized_decimal(locale, str(weather["current"]["t1h"]))
     unit = weather["units"]["temperatureUnit"]
     station = weather["airInfoList"][0]["last"]
     return f"{degrees}°{unit}", str(station["aqiValue"])

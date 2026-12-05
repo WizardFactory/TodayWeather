@@ -199,6 +199,18 @@ for pair in $LOCALES; do
             python3 "$ADB_CAPTURE" diagnostics "$TRANSPORT" "$PULL" || true
             exit "$status"
         }
+        if [ -n "${TW_STORE_LAYOUT_EVIDENCE_DIR:-}" ]; then
+            layout_dir="$TW_STORE_LAYOUT_EVIDENCE_DIR/$locale"
+            mkdir -p "$layout_dir" && {
+                printf 'source=%s\nlocale=%s\n' "$source" "$locale"
+                cat "$OUT/device.txt"
+                if font_scale=$(timeout -k 2s 10s adb -t "$TRANSPORT" shell settings get system font_scale); then
+                    printf 'font_scale_setting=%s\n' "$font_scale"
+                else
+                    echo "Font scale readback unavailable (exit $?)"
+                fi
+            } > "$layout_dir/device.txt" 2>&1 || echo "Could not save font scale readback for $locale" >&2
+        fi
         city=$(python3 "$CAPTURE" city "$locale")
         readings=$(python3 "$CAPTURE" android-widget-readings "$locale")
         set -- -e weather store-fixture -e storeLocale "$locale" -e storeCity "$city" \

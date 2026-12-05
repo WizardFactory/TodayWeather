@@ -98,6 +98,7 @@ jobs:
           SHA: ${{ needs.candidate.outputs.sha }}
           DEVICE: ${{ matrix.display.type }}
           LOCALE: ${{ matrix.locale }}
+          TW_STORE_LAYOUT_EVIDENCE_DIR: ${{ inputs.full == true && format('{0}/capture-layout', runner.temp) || '' }}
         run: bash ios/tools/manual/run-hosted-store-capture.sh
       - uses: actions/upload-artifact@v4
         if: always()
@@ -119,6 +120,13 @@ jobs:
             ${{ runner.temp }}/capture/fixture-requests.jsonl
             ${{ runner.temp }}/capture/seeded-state.json
             ${{ runner.temp }}/capture/observed-state.json
+          retention-days: 30
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() && inputs.full == true }}
+        with:
+          name: layout-ios-${{ matrix.display.name }}-${{ matrix.locale }}-${{ needs.candidate.outputs.sha }}
+          path: ${{ runner.temp }}/capture-layout/
           retention-days: 30
 
   android:
@@ -158,6 +166,7 @@ jobs:
         env:
           SHA: ${{ needs.candidate.outputs.sha }}
           FINAL: ${{ inputs.full == true }}
+          TW_STORE_LAYOUT_EVIDENCE_DIR: ${{ inputs.full == true && format('{0}/capture-layout', runner.temp) || '' }}
         run: |
           test "$(git rev-parse HEAD)" = "$SHA"
           if [[ "$FINAL" != true ]]; then set -- "$SMOKE_LOCALE:${SMOKE_LOCALE#*-}"; fi
@@ -170,6 +179,13 @@ jobs:
           path: |
             ${{ runner.temp }}/capture/
           include-hidden-files: true
+          retention-days: 30
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() && inputs.full == true }}
+        with:
+          name: layout-android-${{ needs.candidate.outputs.sha }}
+          path: ${{ runner.temp }}/capture-layout/
           retention-days: 30
 
   compose:

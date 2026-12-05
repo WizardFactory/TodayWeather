@@ -284,6 +284,13 @@ if [ "$LOCALIZED" = 1 ]; then
   run_phase check-system-locale 90 python3 "$CAPTURE" ios-locale "$LOCALE" "$GLOBAL_PREFS" --verify
   run_phase set-location 90 xcrun simctl location "$UDID" set 37.5662952,126.9779451
   run_phase status-bar 45 xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3
+  if [ -n "${TW_STORE_LAYOUT_EVIDENCE_DIR:-}" ]; then
+    mkdir -p "$TW_STORE_LAYOUT_EVIDENCE_DIR" && {
+      printf 'source=%s\nlocale=%s\ndevice=%s\nruntime=%s\n' "$SOURCE" "$LOCALE" "$TYPE" "$RUNTIME"
+      run_phase read-dynamic-type 20 --capture xcrun simctl ui "$UDID" content_size ||
+        echo "Dynamic Type readback unavailable (exit $?)"
+    } > "$TW_STORE_LAYOUT_EVIDENCE_DIR/device.txt" 2>&1 || echo "Could not save Dynamic Type readback" >&2
+  fi
 fi
 run_phase location-permission 45 xcrun simctl privacy "$UDID" grant location "$BUNDLE"
 
@@ -297,7 +304,8 @@ if [ "$LOCALIZED" = 1 ]; then
     -only-testing:TodayWeatherUITests/ManualUITests/testStoreHomeEditingSkipsOccupiedPressPoints \
     -only-testing:TodayWeatherUITests/ManualUITests/testStoreWidgetGalleryReacquiresEditAfterFirstAddition \
     -only-testing:TodayWeatherUITests/ManualUITests/testStoreHomeExitWaitsThroughEditingAndRejectsAnUnsettledPage \
-    -only-testing:TodayWeatherUITests/ManualUITests/testStoreIPadRemovalConfirmationNeedsOneWholeLabel
+    -only-testing:TodayWeatherUITests/ManualUITests/testStoreIPadRemovalConfirmationNeedsOneWholeLabel \
+    -only-testing:TodayWeatherUITests/ManualUITests/testStoreWidgetOCRPreservesTheCompleteLocalizedCurrentReading
   STATE_FILE='Library/Application Support/TodayWeather/app_state.json'
   DATA=$(run_phase app-container 45 --capture xcrun simctl get_app_container "$UDID" "$BUNDLE" data)
   STATE="$DATA/$STATE_FILE"

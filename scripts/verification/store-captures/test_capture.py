@@ -27,9 +27,58 @@ ANDROID_WIDGET_ORACLE = {
     "fr-FR": ("Séoul", "3,3°C", "40"),
     "ko-KR": ("서울", "3.3°C", "40"),
 }
+IOS_WIDGET_ORACLE = {
+    "en-US": ("Seoul", "37°"),
+    "es-ES": ("Seúl", "3,3°"),
+    "ja-JP": ("ソウル", "3.3°"),
+    "de-DE": ("Seoul", "3,3°"),
+    "pt-BR": ("Seul", "3,3°"),
+    "fr-FR": ("Séoul", "3,3°"),
+    "ko-KR": ("서울", "3.3°"),
+}
 
 
 class CaptureTest(unittest.TestCase):
+    def test_ios_widget_reading_cli_and_native_receipt_match_seven_locale_oracle(self):
+        self.assertEqual(set(IOS_WIDGET_ORACLE), set(LOCALES))
+        helper = Path(__file__).with_name("capture.py")
+        for locale, (city, temperature) in IOS_WIDGET_ORACLE.items():
+            with self.subTest(locale=locale), TemporaryDirectory() as work:
+                result = subprocess.run([sys.executable, str(helper), "temperature", locale],
+                                        capture_output=True, text=True, timeout=5)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.strip(), temperature)
+                raw, source = Path(work), "a" * 40
+                device = "iphone69" if locale in ("en-US", "es-ES", "ja-JP") else "ipad13"
+                fake_pngs(device, raw)
+                tabs = ["search", "forecast", "dailyforecast"] + (["air"] if locale == "ko-KR" else [])
+                (raw / SHELL_OBSERVATION).write_text(json.dumps({"tabs": tabs, "city": city}))
+                if locale in SPRINGBOARD_ADD_LABELS:
+                    (raw / SYSTEM_OBSERVATION).write_text(json.dumps({
+                        "application": "com.apple.springboard", "control": "add-widget",
+                        "label": SPRINGBOARD_ADD_LABELS[locale],
+                    }))
+                widget = {"widget": "weather", "city": city, "reading": temperature}
+                widgets = raw / WIDGET_OBSERVATION
+                pages = {"05-widgets": [widget, widget]}
+                widgets.write_text(json.dumps(pages))
+                write_receipt(device, locale, raw, source, evidence="device")
+                receipt = verify_receipt(device, locale, raw, source, set(), set())
+                self.assertEqual(receipt["observed"]["widgetPages"], pages)
+
+                wrong_separator = temperature.translate(str.maketrans(".,", ",.")) if locale != "en-US" else "37,0°"
+                old_integer = "3°" if locale != "en-US" else "3.3°"
+                for index in range(2):
+                    for invalid in (wrong_separator, old_integer, "1" + temperature, temperature + "C", temperature[:-1], "–"):
+                        with self.subTest(index=index, invalid=invalid):
+                            altered = [widget, widget]
+                            altered[index] = widget | {"reading": invalid}
+                            widgets.write_text(json.dumps({"05-widgets": altered}))
+                            with self.assertRaisesRegex(ValueError, "wrong city or missing weather"):
+                                write_receipt(device, locale, raw, source, evidence="device")
+                            with self.assertRaisesRegex(ValueError, "wrong city or missing weather"):
+                                verify_receipt(device, locale, raw, source, set(), set())
+
     def test_android_widget_reading_cli_and_native_receipt_match_seven_locale_oracle(self):
         self.assertEqual(set(ANDROID_WIDGET_ORACLE), set(LOCALES))
         helper = Path(__file__).with_name("capture.py")
@@ -93,7 +142,7 @@ class CaptureTest(unittest.TestCase):
             source, locale = "a" * 40, "fr-FR"
             fake_pngs("iphone69", raw)
             (raw / SHELL_OBSERVATION).write_text(json.dumps({"tabs": ["search", "forecast", "dailyforecast"], "city": "Séoul"}))
-            widget = {"widget": "weather", "city": "Séoul", "reading": "3°"}
+            widget = {"widget": "weather", "city": "Séoul", "reading": "3,3°"}
             (raw / WIDGET_OBSERVATION).write_text(json.dumps({"05-widgets": [widget, widget]}))
             proof_path = raw / SYSTEM_OBSERVATION
             proof = {"application": "com.apple.springboard", "control": "add-widget", "label": "Ajouter un widget"}
@@ -298,7 +347,7 @@ class CaptureTest(unittest.TestCase):
                 (raw / SHELL_OBSERVATION).write_text(json.dumps({"tabs": ["search", "forecast", "dailyforecast"], "city": city}))
 
                 def widget(kind):
-                    return {"widget": kind, "city": city, "reading": {"air": "40", "weather": "3°"}.get(kind, "3,3°C")}
+                    return {"widget": kind, "city": city, "reading": {"air": "40", "weather": "3,3°"}.get(kind, "3,3°C")}
 
                 pages = ({"05-widgets": [widget("clock"), widget("forecast")],
                           "06-widgets": [widget("air"), widget("current")]}

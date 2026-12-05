@@ -529,10 +529,12 @@ final class ManualUITests: XCTestCase {
     private func waitForStoreWidgets(_ springboard: XCUIApplication, locale: String, city: String, temperature: String)
         throws -> (XCUIScreenshot, [[String: String]]) {
         let request = try storeTextRequest(locale: locale)
+        let currentReadingRequest = try storeTextRequest(locale: locale)
+        currentReadingRequest.minimumTextHeight = 0.25
         let deadline = Date().addingTimeInterval(60)
         let screen = springboard.frame.size
         var lastText: [String] = []
-        var lastReadings: [[String]] = []
+        var lastReadings: [String?] = []
         var lastHomeScreen: XCUIScreenshot?
         while Date() < deadline {
             if springboard.state == .runningForeground && !widgetButton(springboard, .done).exists {
@@ -546,11 +548,14 @@ final class ManualUITests: XCTestCase {
                    let image = screenshot.image.cgImage {
                     let regions = cities.map { currentReadingRegion(city: $0.box, screen: screen, image: image) }
                     if !regions[0].intersects(regions[1]) {
-                        lastReadings = try regions.map { try recognizeCurrentReading(image, region: $0) }
+                        lastReadings = try regions.map { try recognizeCurrentReading(image, region: $0, request: currentReadingRequest) }
                     }
-                    if lastReadings.count == 2 && lastReadings.allSatisfy({ $0.contains(temperature) }) {
-                        return (screenshot, cities.map { ["widget": "weather", "city": $0.text.trimmingCharacters(in: .whitespaces),
-                                                          "reading": temperature] })
+                    let readings = lastReadings.compactMap { $0 }
+                    if readings.count == 2 && readings.allSatisfy({ $0 == temperature }) {
+                        let observed = zip(cities, readings).map { city, reading in
+                            ["widget": "weather", "city": city.text.trimmingCharacters(in: .whitespaces), "reading": reading]
+                        }
+                        return (screenshot, observed)
                     }
                 }
             }
@@ -571,21 +576,39 @@ final class ManualUITests: XCTestCase {
         let xScale = width / screen.width
         let yScale = height / screen.height
         return CGRect(x: city.minX * width + 39 * xScale, y: (1 - city.midY) * height + 12 * yScale,
-                      width: 96 * xScale, height: 45 * yScale).integral
+                      width: 116 * xScale, height: 45 * yScale).integral
     }
 
-    private func recognizeCurrentReading(_ image: CGImage, region: CGRect) throws -> [String] {
+    private func recognizeCurrentReading(_ image: CGImage, region: CGRect, request: VNRecognizeTextRequest) throws -> String? {
         let bounds = CGRect(x: 0, y: 0, width: CGFloat(image.width), height: CGFloat(image.height))
-        guard bounds.contains(region), let crop = image.cropping(to: region) else { return [] }
-        let reading = VNRecognizeTextRequest()
-        reading.recognitionLevel = .accurate
-        reading.usesLanguageCorrection = false
-        // The numeric reading uses Latin digits and a degree sign in each store locale.
-        reading.recognitionLanguages = ["en-US"]
-        try VNImageRequestHandler(cgImage: crop, options: [:]).perform([reading])
-        return (reading.results ?? []).compactMap { observation in
-            observation.topCandidates(1).first?.string.trimmingCharacters(in: .whitespaces)
-                .replacingOccurrences(of: "º", with: "°")
+        guard bounds.contains(region), let crop = image.cropping(to: region) else { return nil }
+        try VNImageRequestHandler(cgImage: crop, options: [:]).perform([request])
+        let lines = (request.results ?? []).compactMap { observation -> (text: String, height: CGFloat)? in
+            guard let text = observation.topCandidates(1).first?.string else { return nil }
+            return (text, observation.boundingBox.height)
+        }
+        return primaryWidgetReading(lines)
+    }
+
+    private func primaryWidgetReading(_ lines: [(text: String, height: CGFloat)]) -> String? {
+        // The current reading is the tallest text in the crop. Preserve its decimal separator and
+        // compare the entire line so nearby readings and cropped digit prefixes cannot satisfy the gate.
+        lines.max(by: { $0.height < $1.height })?.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "º", with: "°")
+    }
+
+    func testStoreWidgetOCRPreservesTheCompleteLocalizedCurrentReading() throws {
+        let oracle = ["en-US": "37°", "es-ES": "3,3°", "ja-JP": "3.3°", "de-DE": "3,3°",
+                      "pt-BR": "3,3°", "fr-FR": "3,3°", "ko-KR": "3.3°"]
+        for (locale, expected) in oracle {
+            XCTAssertEqual(primaryWidgetReading([(expected, 0.6), ("4°", 0.25)]), expected, locale)
+            let wrongSeparator = expected.contains(",") ? expected.replacingOccurrences(of: ",", with: ".")
+                : expected.replacingOccurrences(of: ".", with: ",")
+            for wrong in [locale == "en-US" ? "37,0°" : wrongSeparator, "3°", "1" + expected, expected + "C"] {
+                let observed = primaryWidgetReading([(wrong, 0.6), (expected, 0.25)])
+                XCTAssertEqual(observed, wrong, locale)
+                XCTAssertNotEqual(observed, expected, locale)
+            }
         }
     }
 

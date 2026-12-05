@@ -103,8 +103,13 @@ the 112-file package. Use the resulting run to download
 `localized-store-package-<SHA>`, `raw-android-<SHA>` and the 14
 `raw-ios-<display>-<locale>-<SHA>` artifacts. The manifest is inside the package
 at `screenshots/manifest.json`. Artifacts are retained for 30 days; download
-the inspected package and raw evidence before they expire. Pushes to the
-preparation branch run the Korean smoke. A manual smoke accepts
+the inspected package and raw evidence before they expire. The full run also
+keeps device text-size readbacks in `layout-android-<SHA>` and
+`layout-ios-<display>-<locale>-<SHA>`, outside the originals and package. These
+record the captured devices' settings. Use separately measured native layout
+tests for larger-type widths, line counts and overflow.
+
+Pushes to the preparation branch run the Korean smoke. A manual smoke accepts
 `store_capture_locale=fr-FR` to exercise the French app and widgets on a
 candidate containing those catalogs and the regional shell. The candidate check
 reports missing iOS locale resources before starting the device jobs. Ordinary

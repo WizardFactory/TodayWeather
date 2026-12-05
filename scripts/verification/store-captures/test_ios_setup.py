@@ -69,7 +69,7 @@ class SimulatorSetupTest(unittest.TestCase):
                 else:
                     self.assertEqual((root / "deletes").read_text().splitlines(), [OWNED])
 
-    def run_capture(self, failure):
+    def run_capture(self, failure, layout_evidence=False):
         with TemporaryDirectory() as work:
             root = Path(work)
             mocks = {
@@ -113,6 +113,10 @@ class SimulatorSetupTest(unittest.TestCase):
                       "simctl bootstatus "*) if [ "$CAPTURE_FAILURE" = boot ]; then echo "Boot watchdog expired"; exit 1; fi ;;
                       "simctl location "*)
                         if [ "$CAPTURE_FAILURE" = location ]; then echo "Location service did not respond"; exit 124; fi
+                        ;;
+                      "simctl ui "*" content_size")
+                        if [ "$CAPTURE_FAILURE" = test-export ]; then echo "Dynamic Type service busy"; exit 124; fi
+                        echo large
                         ;;
                       "simctl get_app_container "*)
                         if [ -d "$MOCK_CONTAINER.reinstalled" ]; then echo "$MOCK_CONTAINER.reinstalled"; else echo "$MOCK_CONTAINER"; fi
@@ -204,9 +208,12 @@ PY
                 cwd=ROOT, capture_output=True, text=True, timeout=15,
                 env={**os.environ, "PATH": f"{root}{os.pathsep}{os.environ['PATH']}",
                      "CAPTURE_CALLS": str(root / "calls"), "CAPTURE_FAILURE": failure,
+                     "TW_STORE_LAYOUT_EVIDENCE_DIR": str(root / "layout") if layout_evidence else "",
                      "MOCK_CONTAINER": str(root / "container")},
             )
             diagnostics = {log.name: log.read_text() for log in (root / "output").glob("*.log")}
+            for path in root.rglob("device.txt"):
+                diagnostics[str(path.relative_to(root))] = path.read_text()
             for path in (root / "output").rglob("*.png"):
                 diagnostics[str(path.relative_to(root / "output"))] = path.read_bytes()
             observed = root / "output" / "observed-state.json"
@@ -282,7 +289,23 @@ PY
         result, calls, _ = self.run_capture("export")
         self.assertIn("test-without-building", calls)
         self.assertNotIn(f"simctl launch {OWNED}", calls)
+        self.assertNotIn(" content_size", calls)
         self.assertEqual(result.returncode, 124, result.stderr)
+
+    def test_optional_layout_readback_is_separate_and_preserves_capture_status(self):
+        for failure, status, message in (
+            ("relocated-container", 0, "\nlarge\n"),
+            ("test-export", 65, "Dynamic Type readback unavailable (exit 124)"),
+        ):
+            with self.subTest(failure=failure):
+                result, calls, diagnostics = self.run_capture(failure, layout_evidence=True)
+                self.assertEqual(result.returncode, status, result.stderr)
+                self.assertIn(f"simctl ui {OWNED} content_size", calls)
+                evidence = diagnostics["layout/device.txt"]
+                self.assertIn("locale=ko-KR", evidence)
+                self.assertIn("runtime=iOS-test", evidence)
+                self.assertIn(message, evidence)
+                self.assertNotIn("output/raw/device.txt", diagnostics)
 
     def test_springboard_failure_snapshot_is_retained_with_the_test_status(self):
         result, calls, logs = self.run_capture("springboard-export")
