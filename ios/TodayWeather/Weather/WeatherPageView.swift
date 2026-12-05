@@ -227,9 +227,9 @@ struct WeatherBlockView: View {
         }
     }
 
-    /// The chart block: the IN-05 charts in the theme's colors. Their columns are a seventh of the screen (at most 60 pt);
-    /// hourly columns too narrow for the locale's hour labels widen to whole columns of the visible chart
-    /// (`HourlyChart.fittedColumnWidth`), so the chart scrolls further. Text size, pattern and data stay as they are.
+    /// The chart block: the IN-05 charts in the theme's colors. Their columns are a seventh of the page's content width
+    /// (at most 60 pt); hourly columns become whole columns of that visible width, widened where the locale's hour labels
+    /// need it (`HourlyChart.fittedColumnWidth`), so the chart may scroll further. Text size, pattern and data stay.
     @ViewBuilder private func chart(_ colors: WeatherColors) -> some View {
         if content.type == .short, let hourly = content.hourly {
             if let offset = chartOffset {
