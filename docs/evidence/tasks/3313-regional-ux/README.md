@@ -5,9 +5,9 @@
 uses integration `110f1691eebf59b8fdf58f1d86b440febc8d943c`.
 The 112-original intake is in progress. The earlier `4cfb175c`
 shared run and separate scenario and larger-text sources retain
-their original receipts and revisions. Integration is now `f1da91e2`;
+their original receipts and revisions. Integration is now `264023ef`;
 [product equivalence](#product-equivalence-to-integration-f1da91e2)
-records which of those revisions it carries forward.
+records which of those revisions and guide pages it carries forward.
 
 [SC-1 through SC-8](../../../../specs/issue-2613-regional-ux.md#7-user-scenarios-sc-1sc-8) ·
 [Manuals](../../../user/regional-ux/README.md) ·
@@ -48,7 +48,23 @@ widget pages wait for launcher originals at `f1da91e2`. The Android
 guide's Pixel Fold page remains an `ee364fd4` original. That revision
 differs in the activity, shell language, regional strings and forecast
 views that render it, so it shows the earlier build until a
-`f1da91e2` Fold shell-fit original replaces it.
+Fold shell-fit original from the final revision replaces it.
+
+Integration `264023ef1bb54c34f0dc4a4bad1a85d3795c5370` adds #3351, #3352,
+#3354, #3355, #3356 and #3357 to `f1da91e2`. Web product paths are
+unchanged. On iOS, the Forecast page, Hourly chart, Air chart and page,
+share text and number formatting changed. The WidgetKit views, menus,
+startup and the regional warning and air sheets did not, and existing
+number formatting calls keep their output. On Android, the Weather and
+Daily tabs, Hourly chart, Air page, national pages, number and date
+formats and the widget renderer changed; the menu did not. #3357 changes
+the capture fixture's server strings, not the apps.
+
+| Guide | Pages still equivalent at `264023ef` | Pages that show earlier Forecast, Hourly, Air or widget rendering and wait for the final capture |
+| --- | --- | --- |
+| iOS | 2, 8, 10–16, 18, 21, 22, 31–36, 38, 39 | 1, 3–7, 9, 17, 19, 20, 23–30, 37, 40 |
+| Android | 3 | 1, 2, 5–23; page 4 waits for its Fold original |
+| Web | All 27 | None |
 
 ### Scenario evidence at integration `60bd266d`
 
@@ -475,14 +491,20 @@ The current intake verifies 82 originals across 15 accepted device/locale receip
   Tokyo menu original from the `e1927375` scenario supplement. Both
   revisions match `f1da91e2` in Android app, core and resource sources
   except the #3345 widget renderer, which these screens do not use.
-- Observation **AND-HOURLY-KO-01** (product, not fixed here): in the
-  ko-KR app Hourly chart, adjacent hour labels overlap. In
+- Defect **AND-HOURLY-KO-01**, fixed by
+  [#3351](https://github.com/WizardFactory/TodayWeather/pull/3351) in
+  integration `264023ef`: in the
+  ko-KR app Hourly chart, adjacent hour labels overlapped. In
   `ko-KR/store-01-compare.png` and `store-02-hourly.png`, the `시` of
   `오후 9시` runs into the following `오전` at 1080 px width and font
   scale 1.0. The other six locales' labels (`21時`, `9 PM`, `21 h`,
   `21`, `21 Uhr`, `21`) keep visible gaps. The app chart sources are
-  unchanged between `110f1691e` and `f1da91e2`, so the integrated
-  revision carries the same layout. Guide pages 1 and 8 show it.
+  unchanged between `110f1691e` and `f1da91e2`, so that revision
+  carries the same layout. Guide pages 1 and 8 still show the earlier
+  build. The ko-KR iPhone Hourly chart had the same collision
+  (**IOS-HOURLY-KO-01**, iOS guide page 23), fixed by
+  [#3352](https://github.com/WizardFactory/TodayWeather/pull/3352).
+  The affected pages wait for the final capture.
 - Accepted Apple rows capture the actual first Home Screen with two
   populated widgets and four distinct forecast app screens on iOS 26.5.
   Verified Apple device samples recorded Dynamic Type Large. The iPhone
