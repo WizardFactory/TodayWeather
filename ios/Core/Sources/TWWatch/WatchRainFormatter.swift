@@ -1,13 +1,16 @@
 import Foundation
 
 public enum WatchRainStatus: String, Equatable, Sendable {
-    /// At least one forecast interval whose own time is inside the six-hour window overlaps it.
+    /// At least one reusable forecast interval overlaps the six-hour window (W2 lists its rows). F2
+    /// names one only when it is bounded or its own time is inside the window; otherwise
+    /// `highlightedIntervalID` is `nil` and F2 points to the W2 detail.
     case normal
     /// No usable rain rows: shown as 자료 없음, never as dry.
     case empty
-    /// Rows exist, but none whose own time is inside the six-hour window overlaps it yet.
+    /// Reusable rows exist, but none overlaps the six-hour window yet.
     case outOfCoverage
-    /// Every row has ended or the forecast cycle can no longer be reused: 갱신 필요.
+    /// No reusable row covers the window or anything after it: its cycle can no longer be reused or
+    /// every row has ended. 갱신 필요.
     case expired
 }
 
@@ -66,7 +69,8 @@ public enum WatchRainFormatter {
     /// Unattributed cycles (VC) are reused for one hour after a live fetch in the same presentation
     /// context. A persisted copy (store, cold app launch, widget snapshot) is never reused.
     public static let unattributedCycleMaxAge: TimeInterval = 3_600
-    /// Attributed KMA cycles are reused for twelve hours after their oldest issue time.
+    /// Attributed KMA cycles are reused for twelve hours after their issue time. Each row is judged
+    /// by its own cycle, so an ended row from an older cycle never expires the current one.
     public static let attributedCycleMaxAge: TimeInterval = 12 * 3_600
 
     /// - Parameter fromPersistedCache: `true` when `snapshot` was read back from storage rather than
@@ -82,15 +86,14 @@ public enum WatchRainFormatter {
         let evaluation = evaluate(snapshot: snapshot, now: now, fromPersistedCache: fromPersistedCache)
         let rain = snapshot.rain
 
-        let attributedIssue: Date? = rain.flatMap { $0.hasAttributedForecastCycle ? $0.issuedAt : nil }
         let highlighted = evaluation.status == .normal ? highlight(evaluation.highlightCandidates) : nil
-        let issueDate = highlighted?.issuedAt ?? attributedIssue
+        let highlightedIssue: Date? = if let highlighted, let rain { cycleIssue(of: highlighted, in: rain) } else { nil }
+        let issueDate = highlightedIssue ?? evaluation.issueDate
         let issueText = issueDate.map { clock.issueLabel($0) }
         let spokenIssue = issueDate.map { clock.spokenIssueLabel($0) } ?? "발표 시각 미상"
         let detailIssueText = issueText ?? "발표 시각 미상"
-        let route = WatchRoute.rain(placeID: snapshot.placeID, intervalID: highlighted?.id)
 
-        guard evaluation.status == .normal, let highlighted else {
+        guard evaluation.status == .normal else {
             let primary: String
             let spokenState: String
             switch evaluation.status {
@@ -117,7 +120,7 @@ public enum WatchRainFormatter {
                 windowText: "다음 6시간",
                 voiceOverText: "\(placeName), \(spokenState).",
                 detailVoiceOverText: "\(placeName), 시간별 강수, \(spokenState).",
-                route: route
+                route: WatchRoute.rain(placeID: snapshot.placeID, intervalID: nil)
             )
         }
 
@@ -136,53 +139,84 @@ public enum WatchRainFormatter {
         }
 
         let slotIDs = drafts.map(\.id)
-        let focusedSlotID = focusedIntervalID.flatMap { slotIDs.contains($0) ? $0 : nil } ?? highlighted.id
+        // Without a nameable row, W2 opens on the first listed row the window overlaps.
+        let defaultFocus = highlighted?.id ?? evaluation.windowIntervals.first?.id
+        let focusedSlotID = focusedIntervalID.flatMap { slotIDs.contains($0) ? $0 : nil } ?? defaultFocus
         let slots = drafts.map { draft in
-            draft.slot(clock: clock, highlightedID: highlighted.id, focusedID: focusedSlotID)
+            draft.slot(clock: clock, highlightedID: highlighted?.id, focusedID: focusedSlotID)
         }
-
-        let highlightedLabel = clock.label(for: highlighted)
-        let highlightedValue = valueText(highlighted.probability)
-        let spokenHighlight = "\(clock.spokenTime(for: highlighted)) \(spokenProbability(highlighted.probability))"
         let detailParts = [placeName, "시간별 강수", spokenIssue] + slots.map(\.voiceOverText)
+        let secondaryWithIssue = issueText.map { "\(placeName) · \($0)" } ?? placeName
+
+        let primary: String
+        let secondary: String
+        let voiceOver: String
+        if let highlighted {
+            let highlightedLabel = clock.label(for: highlighted)
+            let highlightedValue = valueText(highlighted.probability)
+            let spokenPoint = clock.spokenTime(for: highlighted)
+            let spokenValue = spokenProbability(highlighted.probability)
+            if let aggregation = clock.aggregationLabel(for: highlighted),
+               let spokenAggregation = clock.spokenAggregation(for: highlighted) {
+                // A VC slot's value aggregates neighbouring hours; F2 says so in text and speech.
+                primary = "\(highlightedLabel) 집계 · 강수 \(highlightedValue)"
+                secondary = "\(secondaryWithIssue) · \(aggregation)"
+                voiceOver = "\(placeName), 강수 확률, \(spokenPoint), \(spokenAggregation), \(spokenValue), \(spokenIssue)."
+            } else {
+                primary = "\(highlightedLabel) · 강수 \(highlightedValue)"
+                secondary = secondaryWithIssue
+                voiceOver = "\(placeName), 강수 확률, \(spokenPoint) \(spokenValue), \(spokenIssue)."
+            }
+        } else {
+            // Only VC slots whose own time lies past the window overlap it: W2 lists them, but F2
+            // names neither that time nor its value as the next six hours' forecast.
+            primary = "6시간 경계 집계 · 상세 확인"
+            secondary = secondaryWithIssue
+            voiceOver = "\(placeName), 다음 6시간 경계에 걸친 강수 집계 구간 있음, 상세 확인, \(spokenIssue)."
+        }
 
         return WatchRainPresentation(
             status: .normal,
             placeName: placeName,
             slots: slots,
-            highlightedIntervalID: highlighted.id,
+            highlightedIntervalID: highlighted?.id,
             focusedSlotID: focusedSlotID,
-            rectangularPrimary: "\(highlightedLabel) · 강수 \(highlightedValue)",
-            rectangularSecondary: issueText.map { "\(placeName) · \($0)" } ?? placeName,
+            rectangularPrimary: primary,
+            rectangularSecondary: secondary,
             issueTimeText: issueText,
             detailIssueTimeText: detailIssueText,
             windowText: "다음 6시간",
-            voiceOverText: "\(placeName), 강수 확률, \(spokenHighlight), \(spokenIssue).",
+            voiceOverText: voiceOver,
             detailVoiceOverText: detailParts.joined(separator: ", ") + ".",
-            route: route
+            route: WatchRoute.rain(placeID: snapshot.placeID, intervalID: highlighted?.id ?? focusedSlotID)
         )
     }
 
-    /// The earliest upcoming instant at which F2/W2 output changes, or `nil` once the forecast is
-    /// empty or expired.
+    /// The earliest upcoming instant at which F2/W2 output changes, or `nil` when it never will (empty,
+    /// or no row can be reused again). A window held only by lapsed-cycle rows reads `.expired` until
+    /// those rows end, after which a still-reusable later row can return it to `.normal`.
     ///
     /// Derived from `format` itself: of the instants at which output can change, it returns the first
     /// whose formatted output differs from the output at `now`, so no candidate that changes nothing
     /// becomes a timeline entry. Candidates per interval: its coverage or own time entering the window
     /// (`coverageStart`/`displayTime` - 6 h + 1 s), a leading gap vanishing (`coverageStart` - 30 min
-    /// + 1 s), a trailing gap appearing (`coverageEnd` + 30 min - 6 h) and its coverage ending; plus
-    /// cycle expiry and the local midnight that changes 내일 labels.
+    /// + 1 s), a trailing gap appearing (`coverageEnd` + 30 min - 6 h), its coverage ending and its
+    /// own cycle expiring; plus the local midnight that changes 내일 labels.
     public static func nextTransition(
         snapshot: WatchWeatherSnapshot,
         now: Date,
         fromPersistedCache: Bool = false
     ) -> Date? {
         guard let rain = snapshot.rain else { return nil }
-        let status = evaluate(snapshot: snapshot, now: now, fromPersistedCache: fromPersistedCache).status
-        guard status == .normal || status == .outOfCoverage else { return nil }
+        guard evaluate(snapshot: snapshot, now: now, fromPersistedCache: fromPersistedCache).status != .empty else {
+            return nil
+        }
 
-        var candidates: Set<Date> = [cycleExpiry(snapshot: snapshot, rain: rain)]
+        var candidates: Set<Date> = []
         for interval in rain.intervals where interval.coverageEnd > now {
+            if let expiry = cycleExpiry(of: interval, snapshot: snapshot, rain: rain, fromPersistedCache: fromPersistedCache) {
+                candidates.insert(expiry)
+            }
             candidates.insert(interval.coverageStart.addingTimeInterval(1 - windowDuration))
             candidates.insert(interval.displayTime.addingTimeInterval(1 - windowDuration))
             candidates.insert(interval.coverageStart.addingTimeInterval(1 - minimumGapDuration))
@@ -261,42 +295,68 @@ public enum WatchRainFormatter {
 
     private struct Evaluation {
         let status: WatchRainStatus
-        /// Intervals whose coverage overlaps the window, in window order (W2 rows).
+        /// Reusable intervals whose coverage overlaps the window, in window order (W2 rows).
         let windowIntervals: [WatchRainInterval]
         /// Window intervals F2 may name: bounded rows, or slots whose own time is inside the window.
         let highlightCandidates: [WatchRainInterval]
+        /// Issue time shown when F2 names no row: the oldest among the window's rows, else among the
+        /// reusable rows still ahead, else the newest cycle that expired.
+        let issueDate: Date?
     }
 
     private static func evaluate(snapshot: WatchWeatherSnapshot, now: Date, fromPersistedCache: Bool) -> Evaluation {
-        let none = Evaluation(status: .empty, windowIntervals: [], highlightCandidates: [])
-        guard let rain = snapshot.rain, !rain.intervals.isEmpty else { return none }
-        // No persistent unattributed fallback: a stored VC cycle cannot prove its age is reusable.
-        if fromPersistedCache && !rain.hasAttributedForecastCycle {
-            return Evaluation(status: .expired, windowIntervals: [], highlightCandidates: [])
-        }
-        if now >= cycleExpiry(snapshot: snapshot, rain: rain) {
-            return Evaluation(status: .expired, windowIntervals: [], highlightCandidates: [])
+        guard let rain = snapshot.rain, !rain.intervals.isEmpty else {
+            return Evaluation(status: .empty, windowIntervals: [], highlightCandidates: [], issueDate: nil)
         }
         let windowEnd = now.addingTimeInterval(windowDuration)
-        let inWindow = WatchSnapshotProjector.sortedForWindow(
-            rain.intervals.filter { $0.coverageEnd > now && $0.coverageStart < windowEnd }
+        func isReusable(_ interval: WatchRainInterval) -> Bool {
+            cycleExpiry(of: interval, snapshot: snapshot, rain: rain, fromPersistedCache: fromPersistedCache)
+                .map { now < $0 } ?? false
+        }
+        func oldestIssue(_ intervals: [WatchRainInterval]) -> Date? {
+            intervals.compactMap { cycleIssue(of: $0, in: rain) }.min()
+        }
+        // Ended rows never matter; each remaining row stands or falls with its own cycle.
+        let ahead = rain.intervals.filter { $0.coverageEnd > now }
+        let reusable = ahead.filter(isReusable)
+        let overlapsWindow = { (interval: WatchRainInterval) in interval.coverageStart < windowEnd }
+        let inWindow = WatchSnapshotProjector.sortedForWindow(reusable.filter(overlapsWindow))
+        let expired = Evaluation(
+            status: .expired,
+            windowIntervals: [],
+            highlightCandidates: [],
+            issueDate: rain.intervals.compactMap { cycleIssue(of: $0, in: rain) }.max()
         )
+        guard !inWindow.isEmpty else {
+            // Window rows whose cycle can no longer be reused need a refresh, not 범위 밖.
+            if reusable.isEmpty || ahead.contains(where: overlapsWindow) { return expired }
+            return Evaluation(status: .outOfCoverage, windowIntervals: [], highlightCandidates: [], issueDate: oldestIssue(reusable))
+        }
         // A VC slot aggregating hours that reach into the window is listed, but its own time may lie
         // past the window; F2 never names such a time as the next six hours' forecast.
         let candidates = inWindow.filter { $0.hasExplicitIntervalBounds || $0.displayTime < windowEnd }
-        if !candidates.isEmpty {
-            return Evaluation(status: .normal, windowIntervals: inWindow, highlightCandidates: candidates)
-        }
-        let hasFuture = rain.intervals.contains { $0.coverageEnd > now }
-        return Evaluation(status: hasFuture ? .outOfCoverage : .expired, windowIntervals: [], highlightCandidates: [])
+        return Evaluation(status: .normal, windowIntervals: inWindow, highlightCandidates: candidates, issueDate: oldestIssue(inWindow))
     }
 
-    /// First instant at which the cycle can no longer be reused (one second past its maximum age).
-    private static func cycleExpiry(snapshot: WatchWeatherSnapshot, rain: WatchRainForecast) -> Date {
-        if rain.hasAttributedForecastCycle, let issuedAt = rain.issuedAt {
-            return issuedAt.addingTimeInterval(attributedCycleMaxAge + 1)
+    /// The row's own attributable issue time; a forecast attributed as a whole lends its issue time
+    /// to rows without one.
+    private static func cycleIssue(of interval: WatchRainInterval, in rain: WatchRainForecast) -> Date? {
+        interval.issuedAt ?? (rain.hasAttributedForecastCycle ? rain.issuedAt : nil)
+    }
+
+    /// First instant at which the row's cycle can no longer be reused (one second past its maximum
+    /// age), or `nil` when it can never be: an unattributed cycle (VC) read from storage.
+    private static func cycleExpiry(
+        of interval: WatchRainInterval,
+        snapshot: WatchWeatherSnapshot,
+        rain: WatchRainForecast,
+        fromPersistedCache: Bool
+    ) -> Date? {
+        if let issue = cycleIssue(of: interval, in: rain) {
+            return issue.addingTimeInterval(attributedCycleMaxAge + 1)
         }
-        return snapshot.fetchedAt.addingTimeInterval(unattributedCycleMaxAge + 1)
+        // No persistent unattributed fallback: a stored VC cycle cannot prove its age is reusable.
+        return fromPersistedCache ? nil : snapshot.fetchedAt.addingTimeInterval(unattributedCycleMaxAge + 1)
     }
 
     /// Highest known probability above zero, else the earliest explicit 0%, else the earliest
@@ -348,7 +408,7 @@ public enum WatchRainFormatter {
             }
         }
 
-        func slot(clock: LocalClock, highlightedID: String, focusedID: String) -> WatchRainSlot {
+        func slot(clock: LocalClock, highlightedID: String?, focusedID: String?) -> WatchRainSlot {
             switch self {
             case .interval(let interval):
                 let kind: WatchRainSlotKind = switch interval.probability {

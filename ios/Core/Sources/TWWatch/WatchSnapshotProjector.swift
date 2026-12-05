@@ -101,7 +101,7 @@ public enum WatchSnapshotProjector {
         )
 
         // Rain and air read raw rows and metadata that `WeatherConverter` drops or reshapes.
-        let rain = projectRain(raw: raw, source: source, timeZone: timeZone)
+        let rain = projectRain(raw: raw, source: source, timeZone: timeZone, fetchedAt: fetchedAt)
         let air = projectAir(raw: raw, converted: converted, source: source, timeZone: timeZone)
 
         return WatchWeatherSnapshot(

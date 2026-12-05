@@ -115,13 +115,15 @@ struct WatchRainComplicationView: View {
             if let presentation = entry.presentation {
                 VStack(alignment: .leading, spacing: 2) {
                     if let secondary = presentation.rectangularSecondary {
+                        // May carry the aggregated hours (`런던 · 22–내일 01시 집계`).
                         Text(secondary)
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.7)
                     }
                     HStack(spacing: 4) {
-                        Image(systemName: icon(for: presentation.status))
+                        Image(systemName: icon(for: presentation))
                             .font(.caption.weight(.semibold))
                             .widgetAccentable()
                             .accessibilityHidden(true)
@@ -155,8 +157,10 @@ struct WatchRainComplicationView: View {
         .containerBackground(.fill.tertiary, for: .widget)
     }
 
-    private func icon(for status: WatchRainStatus) -> String {
-        switch status {
+    private func icon(for presentation: WatchRainPresentation) -> String {
+        switch presentation.status {
+        // Only aggregates straddling the window's end: F2 points to the W2 detail.
+        case .normal where presentation.highlightedIntervalID == nil: "list.bullet"
         case .normal: "umbrella"
         case .empty: "cloud"
         case .outOfCoverage: "questionmark.circle"

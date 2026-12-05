@@ -20,7 +20,17 @@ extension WatchSnapshotProjector {
     /// The server builds a VC `hourly[]` slot at hour H from H, H-1 and H-2, so a VC coarse row covers
     /// `H-2h ..< H+1h`, is displayed at H and carries no bounds (`hasExplicitIntervalBounds == false`).
     /// VC never exposes a forecast issue time: `pubDate.VC` is a fetch marker, so `issuedAt` stays `nil`.
-    static func projectRain(raw: JSONValue, source: WatchWeatherSource, timeZone: TimeZone) -> WatchRainForecast? {
+    ///
+    /// Every row keeps its own `issuedAt`; the formatter judges each row by its own cycle. The
+    /// forecast-level attribution and issue time consider only rows that have not ended at
+    /// `fetchedAt`, so an ended row from an older cycle neither withholds attribution nor drags the
+    /// issue time back.
+    static func projectRain(
+        raw: JSONValue,
+        source: WatchWeatherSource,
+        timeZone: TimeZone,
+        fetchedAt: Date
+    ) -> WatchRainForecast? {
         guard source == .kma || source == .vc else { return nil }
         let fineRows = raw["shortest"]?.arrayValue
         let coarseRows = raw[source == .kma ? "short" : "hourly"]?.arrayValue
@@ -49,8 +59,8 @@ extension WatchSnapshotProjector {
         }
         let intervals = sortedForWindow(fine + coarse)
 
-        let issueTimes = intervals.map(\.issuedAt)
-        let attributed = isKMA && !intervals.isEmpty && issueTimes.allSatisfy { $0 != nil }
+        let issueTimes = intervals.filter { $0.coverageEnd > fetchedAt }.map(\.issuedAt)
+        let attributed = isKMA && !issueTimes.isEmpty && issueTimes.allSatisfy { $0 != nil }
         return WatchRainForecast(
             intervals: intervals,
             issuedAt: attributed ? issueTimes.compactMap { $0 }.min() : nil,
@@ -105,21 +115,27 @@ extension WatchSnapshotProjector {
         fallbackIssue: Date?,
         timeZone: TimeZone
     ) -> [WatchRainInterval] {
-        var seenTimes = Set<Date>()
+        var seenIDs = Set<String>()
         var intervals: [WatchRainInterval] = []
         for value in rows {
             // Rows without a single valid instant (the unconverted single VC `shortest[]` row, DST gaps,
             // fall-back repeated local times without absolute evidence, malformed dates) are dropped.
+            // Row instants are whole seconds, the precision of interval identifiers: of several rows
+            // within one second (`05:30:00.125Z`, `05:30:00.875Z`) only the first is kept.
             guard let row = value.objectValue,
-                  let rowTime = parseRowInstant(row, timeZone: timeZone),
-                  seenTimes.insert(rowTime).inserted else {
+                  let parsed = parseRowInstant(row, timeZone: timeZone) else {
                 continue
             }
+            // The identifier derives from the row's own time (`displayTime`), so deduplicate on it.
+            let rowTime = Date(timeIntervalSince1970: TimeInterval(WatchRainInterval.epochKey(parsed)))
+            guard seenIDs.insert(WatchRainInterval.identifier(start: rowTime, cadence: cadence)).inserted else {
+                continue
+            }
+            let isVCCoarse = source == .vc && cadence == .threeHour
+            let start = isVCCoarse ? rowTime.addingTimeInterval(-2 * 3_600) : rowTime
             let probabilityValue: JSONValue? = source == .kma
                 ? row["pop"]
                 : firstPresent(row["pop"], row["precProb"])
-            let isVCCoarse = source == .vc && cadence == .threeHour
-            let start = isVCCoarse ? rowTime.addingTimeInterval(-2 * 3_600) : rowTime
             let end = isVCCoarse ? rowTime.addingTimeInterval(3_600) : rowTime.addingTimeInterval(cadence.duration)
             intervals.append(WatchRainInterval(
                 start: start,

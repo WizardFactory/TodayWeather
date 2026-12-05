@@ -279,9 +279,11 @@ public struct WatchRainInterval: Codable, Hashable, Identifiable, Sendable {
 
 public struct WatchRainForecast: Codable, Hashable, Sendable {
     public let intervals: [WatchRainInterval]
-    /// Oldest attributable issue time among the intervals when every interval is attributable.
+    /// Oldest attributable issue time among the intervals not yet ended at fetch time, when every one
+    /// of them is attributable. Intervals keep their own `issuedAt`; this lends to those without one.
     public let issuedAt: Date?
-    /// True only when the forecast cycle of every interval is attributable (KMA publication times).
+    /// True only when the forecast cycle of every interval not yet ended at fetch time is attributable
+    /// (KMA publication times).
     public let hasAttributedForecastCycle: Bool
 
     public init(intervals: [WatchRainInterval], issuedAt: Date?, hasAttributedForecastCycle: Bool) {

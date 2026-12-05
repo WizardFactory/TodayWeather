@@ -98,14 +98,14 @@ struct WatchRainAirRound3RegressionTests {
         #expect(WatchRainFormatter.format(snapshot: snapshot, now: london(7, 18)).highlightedIntervalID != midnightID)
         let switched = WatchRainFormatter.format(snapshot: snapshot, now: london(7, 18, 0, 1))
         #expect(switched.highlightedIntervalID == midnightID)
-        #expect(switched.rectangularPrimary == "내일 00시 · 강수 99%")
+        #expect(switched.rectangularPrimary == "내일 00시 집계 · 강수 99%")
 
         let entries = WatchTimelinePlanner.rainEntries(selection: .currentLocation, snapshot: snapshot, now: fetched, fromPersistedCache: false)
         #expect(entries.map(\.date).contains(london(7, 18, 0, 1)))
         #expect(entries.first { $0.date == london(7, 18, 0, 1) }?.route == .rain(placeID: "current", intervalID: midnightID))
     }
 
-    @Test func windowWithOnlyStraddlingVcSlotsIsOutOfCoverageUntilTheSlotTimeEnters() {
+    @Test func windowWithOnlyStraddlingVcSlotsListsThemUntilTheSlotTimeEnters() {
         let london = TimeZone(identifier: "Europe/London")!
         // Window 17:45-23:45: the slot's hours (22-01) reach into it, its own time (00) does not.
         let now = self.london(7, 17, 45)
@@ -126,16 +126,18 @@ struct WatchRainAirRound3RegressionTests {
             name: "런던",
             rain: WatchRainForecast(intervals: [slot], issuedAt: nil, hasAttributedForecastCycle: false)
         )
+        // Round 4 (CODEX-C-1): W2 lists the slot; F2 names neither its time nor its value.
         let early = WatchRainFormatter.format(snapshot: snapshot, now: now)
-        #expect(early.status == .outOfCoverage)
-        #expect(early.rectangularPrimary == "예보 범위 밖")
+        #expect(early.status == .normal)
+        #expect(early.rectangularPrimary == "6시간 경계 집계 · 상세 확인")
         #expect(early.highlightedIntervalID == nil)
         #expect(!early.rectangularPrimary.contains("80"))
+        #expect(early.slots.map(\.timeLabel) == ["지금–22시", "내일 00시"])
 
         #expect(WatchRainFormatter.nextTransition(snapshot: snapshot, now: now) == self.london(7, 18, 0, 1))
         let entered = WatchRainFormatter.format(snapshot: snapshot, now: self.london(7, 18, 0, 1))
         #expect(entered.status == .normal)
-        #expect(entered.rectangularPrimary == "내일 00시 · 강수 80%")
+        #expect(entered.rectangularPrimary == "내일 00시 집계 · 강수 80%")
         #expect(entered.slots.map(\.timeLabel) == ["지금–22시", "내일 00시"])
     }
 
@@ -226,27 +228,7 @@ struct WatchRainAirRound3RegressionTests {
             ("contiguous", contiguous, issued),
         ]
         for (name, snapshot, start) in cases {
-            let entries = WatchTimelinePlanner.rainEntries(selection: .currentLocation, snapshot: snapshot, now: start, fromPersistedCache: false)
-            #expect(entries.count >= 2, "\(name)")
-            func signature(_ date: Date) -> WatchRainFormatter.TransitionSignature {
-                WatchRainFormatter.TransitionSignature(WatchRainFormatter.format(snapshot: snapshot, now: date))
-            }
-            for (current, next) in zip(entries, entries.dropFirst()) {
-                guard let presentation = current.presentation, let nextPresentation = next.presentation else {
-                    Issue.record("\(name): entry without presentation")
-                    continue
-                }
-                let expected = WatchRainFormatter.TransitionSignature(presentation)
-                #expect(WatchRainFormatter.TransitionSignature(nextPresentation) != expected, "\(name) no-op entry at \(next.date)")
-                var sample = current.date
-                var mismatches = 0
-                while sample < next.date {
-                    if signature(sample) != expected { mismatches += 1 }
-                    sample = sample.addingTimeInterval(60)
-                }
-                if signature(next.date.addingTimeInterval(-1)) != expected { mismatches += 1 }
-                #expect(mismatches == 0, "\(name): output changed between \(current.date) and \(next.date)")
-            }
+            expectPlannedRainEntriesMatchFormat(name, snapshot: snapshot, start: start)
         }
     }
 
