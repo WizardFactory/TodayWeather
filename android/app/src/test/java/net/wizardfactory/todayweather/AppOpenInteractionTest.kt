@@ -189,6 +189,35 @@ class AppOpenInteractionTest {
         assertTrue("a key", interactions >= 1)
     }
 
+    /**
+     * CODEX-3348-10: media, volume and power keys are not the user's weather interaction, whatever `isSystem` says (a
+     * media skip key is not a system key); Tab and Enter are.
+     */
+    @Test fun PR_4_mediaVolumeAndPowerKeysAreNoInteractionTabAndEnterAre() {
+        var interactions = 0
+        rule.setContent {
+            DeliberateInteractions(onInteraction = { interactions++ }) {
+                androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().focusable().testTag("target"))
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag("target").requestFocus()
+        rule.waitForIdle()
+        for (key in listOf(android.view.KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD, android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+                android.view.KeyEvent.KEYCODE_MEDIA_NEXT, android.view.KeyEvent.KEYCODE_HEADSETHOOK, android.view.KeyEvent.KEYCODE_VOLUME_UP,
+                android.view.KeyEvent.KEYCODE_VOLUME_MUTE, android.view.KeyEvent.KEYCODE_POWER, android.view.KeyEvent.KEYCODE_BRIGHTNESS_UP)) {
+            rule.onNodeWithTag("target").performKeyInput { pressKey(androidx.compose.ui.input.key.Key(key)) }
+            rule.waitForIdle()
+            assertEquals("key $key", 0, interactions)
+        }
+        rule.onNodeWithTag("target").performKeyInput { pressKey(androidx.compose.ui.input.key.Key.Tab) }
+        rule.waitForIdle()
+        assertEquals("Tab", 1, interactions)
+        rule.onNodeWithTag("target").performKeyInput { pressKey(androidx.compose.ui.input.key.Key.Enter) }
+        rule.waitForIdle()
+        assertEquals("Enter", 2, interactions)
+    }
+
     @Test fun PR_4_aScrollIsADeliberateInteraction() {
         var interactions = 0
         rule.setContent {

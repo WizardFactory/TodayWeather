@@ -116,6 +116,9 @@ class PlacesScreenTest {
 
     private fun string(id: Int) = rule.activity.getString(id)
 
+    /** The deliberate interactions the screens reported (PR-4: they end App Open's hold). */
+    private var interactions = 0
+
     /** While it is set, weather requests wait for it (the rows' loads at entry come before). */
     private var held: CompletableDeferred<Unit>? = null
 
@@ -153,7 +156,7 @@ class PlacesScreenTest {
             }
             AppContent(state, entries, loading, retry, session, host, "test", onExit = {}, places = places, startTab = startTab,
                 preview = shown != null, onAddPreview = { preview.add() },
-                openAppSettings = { opened += "app" }, openLocationSettings = { opened += "location" })
+                openAppSettings = { opened += "app" }, openLocationSettings = { opened += "location" }, onInteraction = { interactions++ })
         }
         rule.waitForIdle()
     }
@@ -235,6 +238,32 @@ class PlacesScreenTest {
         rule.waitForIdle()
         assertTrue(memory.current().places[0].disable)
         assertEquals(emptyList<Int>(), removed)
+    }
+
+    /**
+     * CODEX-3348-9: TalkBack's long click on S02's search field, the app's one element with a long-click action (the text
+     * field's own), through the real node provider: it ends App Open's hold (PR-4), as a click does. Compose reports no
+     * event for a long click, so the field reports it itself.
+     */
+    @Test
+    fun anAccessibilityLongClickOnTheSearchFieldIsADeliberateInteraction() {
+        show(listOf(Place.currentPositionPlaceholder(), seoul))
+        org.robolectric.Shadows.shadowOf(rule.activity.getSystemService(android.view.accessibility.AccessibilityManager::class.java)).apply {
+            setEnabledAccessibilityServiceList(listOf(android.accessibilityservice.AccessibilityServiceInfo()))
+            setEnabled(true)
+            setTouchExplorationEnabled(true)
+        }
+        rule.waitForIdle()
+        val field = rule.onNodeWithTag(PlacesTags.INPUT).fetchSemanticsNode()
+        assertTrue("the field has a long-click action", field.config.contains(androidx.compose.ui.semantics.SemanticsActions.OnLongClick))
+        val before = interactions
+        rule.runOnUiThread {
+            val compose = (rule.activity.findViewById<android.view.ViewGroup>(android.R.id.content).getChildAt(0) as android.view.ViewGroup).getChildAt(0)
+            val provider = compose.accessibilityNodeProvider ?: error("no accessibility node provider")
+            provider.performAction(field.id, android.view.accessibility.AccessibilityNodeInfo.ACTION_LONG_CLICK, null)
+        }
+        rule.waitForIdle()
+        assertTrue("the long click releases the hold", interactions > before)
     }
 
     /** #3180: a chosen result opens without being saved; the header's star saves it and gives way to the bell. */

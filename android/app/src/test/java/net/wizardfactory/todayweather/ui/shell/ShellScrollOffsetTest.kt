@@ -285,6 +285,43 @@ class ShellScrollOffsetTest {
         assertFalse("and after the hold", exists(ShellTags.BANNER_STRIP))
     }
 
+    /**
+     * CODEX-3348-8: during the hold the window goes 832 -> 400 -> 832 dp: the strip is omitted at 400 dp (BA-7) and placed
+     * again at 832 dp, as the hold started with one.
+     */
+    @Test
+    fun aWindowThatShrinksAndGrowsBackUnderTheAdGetsItsStripBack() {
+        show(RobolectricSystemUi.THREE_BUTTON_NAVIGATION)
+        val strip = stripTop()
+        val viewport = viewportBottom()
+        present()
+        height = 400.dp
+        rule.waitForIdle()
+        assertFalse("omitted at 400 dp", exists(ShellTags.BANNER_STRIP))
+        height = null
+        rule.waitForIdle()
+        assertEmptyStripAt("832 dp again", viewport, strip)
+    }
+
+    /** CODEX-3348-3: the activity is recreated under the ad in a window too short for the banner: the strip is omitted. */
+    @Test
+    fun aRecreationUnderTheAdIntoAShortWindowOmitsTheStrip() {
+        show(RobolectricSystemUi.THREE_BUTTON_NAVIGATION)
+        present()
+        systemBars(shown = false)
+        rule.activityRule.scenario.recreate()
+        height = 400.dp
+        setContent()
+        quiet()
+        assertFalse("omitted in the new window", exists(ShellTags.BANNER_STRIP))
+        assertEquals(null, banner.slot)
+        // And in a window that fits again, the strip the hold started with returns, empty.
+        height = null
+        rule.waitForIdle()
+        assertTrue("placed again", exists(ShellTags.BANNER_STRIP))
+        assertFalse("empty", exists(ShellTags.BANNER))
+    }
+
     /** CODEX-3348-4: a release queued by a lift before the presentation does not run during the hold. */
     @Test
     fun aReleaseQueuedBeforeThePresentationDoesNotRunDuringTheHold() {
