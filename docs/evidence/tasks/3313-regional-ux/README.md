@@ -165,7 +165,7 @@ originals and 20 separately inspected iOS app-only frames.
 | --- | --- | --- |
 | SC-1 / SC-4 · iOS links | Android covers Tokyo JMA/Wind Map, London signed coordinates and unknown-country omission. iOS covers Chicago/NWS, Buenos Aires/SMN and signed coordinates. For iOS, verify Tokyo JMA and the Tokyo weather or unavailable state from the Korean shell. Check iOS unknown-country omission where proof is limited to policy tests. | iPhone 17/iOS 26.5, `RegionalWeatherTests` and the [forecast pilot](../../../../.github/workflows/ios-forecast-header-pilot.yml), [RX-4](https://github.com/WizardFactory/TodayWeather/issues/3312). Capture the opened URL through the existing test opener. |
 | SC-5 · iOS forecast edge | The named Berlin/Tokyo forecasts and both SC-7 UV/Daily results are recorded. The Android app-content test verifies calm/no Tier 1, missing gust and active-pill reset on city switch. Find equivalent iOS UI proof for those three edges. | iPhone 17 `RegionalWeatherTests`, reusing the offline forecast fixtures and shared golden cases. RX-4. |
-| SC-8 · Target and semantics gaps | The Android and iOS focused runs measure bottom tabs, sampled Tier 1/2 targets and warning controls. The iOS scrollable Weather and Wind pills did not resolve at their centers before selection in the hosted hit-test probe. Confirm actual Simulator coordinate hit behavior and the wider international layout's 600 pt cap. Check remaining unit-bearing metric names against FC-10. | The [iOS bounds and semantics result](https://github.com/WizardFactory/TodayWeather/actions/runs/47502437172/artifacts/15925322621) identifies the two failing assertions. RX-4 owns a direct Simulator check. RX-3's wide-menu result is from Robolectric. |
+| SC-8 · Layout scope | The Android and iOS focused runs verify sampled targets and selected semantics. The iOS 393 pt case now verifies Tier 2 center hits and wind/gust accessibility labels with units. Evidence for the three-tab 600 pt cap in a wider iOS window and other unit-bearing combinations remains limited. | The [iOS passing hit-target record](https://github.com/WizardFactory/TodayWeather/actions/runs/47504264324/artifacts/15927250602) supersedes the earlier failing hit assertions for the fresh Hourly state. RX-3's wide-menu result is from Robolectric. |
 
 ### SC-8 accessibility and window evidence
 
@@ -180,7 +180,7 @@ identify the controls and dimensions the executed assertions cover.
 | Bottom-tab selection and targets | `RegionalShellDeviceTest`, `3ab48403d` on API 24/36, asserts selected Air in the four-tab shell and selected Hourly after switching to three tabs. Locations, Hourly and Daily each pass width and height ≥48 dp. The [API 36 supplementary tab run](https://github.com/WizardFactory/TodayWeather/actions/runs/47488076455/artifacts/15918898945) measures Hourly/Daily click areas of 276 × 133 px (about 105 × 51 dp) for ES, FR, DE and PT at 1.3. | `BannerLayoutTests/BA_8_voiceOverReadsTheSelectedTab`, exact `4ee3fc5a`, checks each Korean four-tab button's selected trait, label, order and center accessibility hit. The Korean hosted book-fold test checks tab widths ≥48 pt. The international `SC_5_SC_6_SC_7_SC_8_forecastSwitchingAndAirSheet` measures only the selected Hourly target ≥48 × 48 pt at xxxLarge. | Chromium `1e3573df` exercises the three-tab shell and keyboard/focus. The native bottom-menu size applies to the native shells. |
 | Tier 1 and Tier 2 | `sc3_sc5_sc8_warningAndMetricControlsRenderAndRespondOnDevice` verifies Tier 2 Feels ≥48 × 48 dp, taps it and observes selected semantics. The later `f5cd4ef8` emulator run adds both dimensions for four Tier 1 chips, four Tier 2 pills, and Tier 2 activation/selection. | `SC_5_SC_6_SC_7_SC_8_forecastSwitchingAndAirSheet` verifies Tier 2 Wind ≥44 × 44 pt, activates it and checks the selected pill and rendered panel. `localizedRegionalScenes` repeats the Wind measurement across its locale fixtures. The Air coordinate row separately verifies pollutant labels and ppm / µg/m³ units. | The [Chromium forecast case](../../../../web/e2e/regional-ux.spec.ts) asserts selected Wind and ArrowRight switching. The two-case, isolated `1e3573df` follow-up measured Tokyo pollen and WBGT at 104 × 44 and 325 × 44 CSS px. Weather, Wind, Feels and Air pills were 92, 120, 169 and 104 CSS px wide, all 44 CSS px high. The WBGT button text includes the metric and °F. |
 | Warning and reserved banner strip | The Paris warning target passes height ≥48 dp, opens the detail and disappears on expiry in `RegionalShellDeviceTest`. A separate case asserts identical strip bounds when the shell changes from four tabs to three. | Madrid and Jeju checks cover warning activation and accessible warning text. The localized Madrid result measures the detail source control. `BannerLayoutTests` checks the 361 × 56 pt stand-in banner, 8 pt gap, injected 34 pt bottom inset, unchanged tab positions during fill/failure, and reevaluation under injected rotation. | The isolated `1e3573df` follow-up measures the active Madrid warning at 964 × 96.39 CSS px, opens its detail and observes timed dismissal. The Web layout has no native reserved strip. |
-| Safe area and actual window geometry | API 36 `ee364fd4` `WindowFitDeviceTest` read actual system insets and full and split app bounds at 1.3. Full/split configurations in dp were Pixel 8 411 × 914 / 411 × 452, Fold 841 × 701 / 416 × 701, and Tablet 1280 × 800 / 635 × 800. The suite also exercised rotation. | The `4ee3fc5a` iPhone Simulator host checks the banner, three tabs and Weather/Wind pills outside a 31 pt injected fold in a 951 × 669 pt frame. Banner tests also inject compact and landscape geometry. Actual iPad M5 Simulator originals from `4cfb175c` are 2064 × 2752 px portrait at Dynamic Type Large. No actual iPad landscape or system split-window geometry was collected. | The installed PWA evidence records actual 390 and 320 CSS px wide viewports at 130% and the focused chart label inside the measured viewport. |
+| Safe area and actual window geometry | API 36 `ee364fd4` `WindowFitDeviceTest` read actual system insets and full and split app bounds at 1.3. Full/split configurations in dp were Pixel 8 411 × 914 / 411 × 452, Fold 841 × 701 / 416 × 701, and Tablet 1280 × 800 / 635 × 800. The suite also exercised rotation. | The `4ee3fc5a` iPhone Simulator host checks exclusion of the banner, tabs and Weather/Wind pills from a 31 pt injected fold. The exact iPad system rotation result below records real portrait and landscape windows at largest type. iPadOS Split View and Stage Manager remain unmeasured. | The installed PWA evidence records actual 390 and 320 CSS px wide viewports at 130% and the focused chart label inside the measured viewport. |
 
 In the six-case `f5cd4ef8` emulator run, the three international
 MainActivity tabs measure 105.5, 105.1 and 105.1 dp wide, each 48 dp high,
@@ -202,27 +202,34 @@ and only Hourly selected. Two Tier 1 buttons expose the semantic text
 The archived actual tablet case uses four Korean tabs. The wide
 international measurement is from Robolectric.
 
-The [iOS `c836e0b8` target record](https://github.com/WizardFactory/TodayWeather/actions/runs/47502437172/artifacts/15925322621)
-uses an iPhone 17 Simulator host at 393 × 852 pt and xxxLarge. The
-three international tabs measure 116.33 × 48 pt each, with 2 pt gaps.
-All nine tab observations recorded the correct selected state and
-center accessibility hit. Tier 1 warning and AQI targets measured
-369 × 87.33 and 250.33 × 44 pt, and both resolved at center and opened
-their sheets. The injected safe area is 393 × 759 pt at y=59; the
-stand-in banner and tab surfaces are each 361 × 56 pt with an 8 pt gap.
-Tier 2 Weather and Wind measured 105.33 × 48 and 149.33 × 48 pt.
-The hosted center-hit assertion returned no matching identifier on both
-before switching. The Wind accessibility action activated the pill and
-its selected center resolved after activation. The run failed those two
-assertions and leaves direct pre-selection center activation open.
+The [iOS `823bfd09` target record](https://github.com/WizardFactory/TodayWeather/actions/runs/47504264324/artifacts/15927250602)
+passes on product-equivalent iPhone 17/iOS 26.5, 393 × 852 pt at xxxLarge.
+The three en-US tabs measure 116.33 × 48 pt each with 2 pt gaps. All nine
+observations recorded the correct selected state and center accessibility
+hit as each tab was activated. Tier 1 warning and AQI targets measure
+369 × 87.33 and 250.33 × 44 pt, resolve at center, and open their sheets.
+The injected safe area is 393 × 759 pt at y=59. The stand-in banner and
+tab surfaces are each 361 × 56 pt with an 8 pt gap. Tier 2 Weather and
+Wind measure 105.33 × 48 and 149.33 × 48 pt before switching; Wind measures
+154.33 × 48 pt when selected. Center hits and selection passed. The wind
+row exposes “Wind speed · 8 m/s, Wind gusts · 11 m/s” in accessibility.
+The [earlier `c836e0b8` diagnostic](https://github.com/WizardFactory/TodayWeather/actions/runs/47502437172/artifacts/15925322621)
+retains two center-hit failures immediately after dismissing sheets.
+The passing run records fresh Hourly and the activated Wind state.
 
 The current platform UI results measure semantics, activation and geometry.
 Spoken TalkBack, spoken VoiceOver and physical-device observations were
 unmeasured. The [iPadOS system rotation diagnostic](https://github.com/WizardFactory/TodayWeather/actions/runs/47502048496/artifacts/15925501854)
 at `ad70903b` reached the app startup in portrait. XCTest timed out
 querying the initial popup at largest type before the landscape step.
-This run provides no landscape or split-window measurement. The
-[shared-run legend overlaps](#shared-integration-capture)
+The [follow-up orientation run](https://github.com/WizardFactory/TodayWeather/actions/runs/47504014948/artifacts/15926843123)
+at `6a9e1648` passes on iPad Pro 13-inch M5/iOS 26.5 using en-US at
+xxxLarge. The actual system window rotates from 1032 × 1376 pt portrait
+to 1376 × 1032 pt Landscape Left and back. All three 196 × 48 pt tabs
+are hittable with 2 pt gaps, and only Hourly is selected in each state.
+Portrait tab positions start at x220, x418 and x616, all y1296.
+Landscape positions start at x392, x590 and x788, all y952.
+The [shared-run legend overlaps](#shared-integration-capture)
 remain in the authentic originals and affect chart readability at the
 marked points. The Tier 2 center-hit assertion above is a separate
 interaction check.
@@ -350,6 +357,63 @@ interaction check.
   renders and raw test/Archify output are kept in the task's ignored evidence
   directory. Published manifest hashes correspond to the retained files.
 
+## Approved shared capture at `110f1691e`
+
+[Run 47503823735](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735)
+was dispatched once from integration at
+`110f1691eebf59b8fdf58f1d86b440febc8d943c`, tree
+`8ca71db8153010d307c698875301bd36b8d2ebb9`. The coordinator's
+capture target is 21 device/locale receipts and 112 genuine originals.
+This interim intake verifies 57 originals across ten accepted receipts.
+
+- Android supplied all seven accepted receipts and 42 distinct original
+  1080 × 1920 px files. The Pixel 8 emulator ran API 36 at 420 dpi with
+  measured font scale 1.0, using the offline Seoul fixture. The layout
+  observation **AND-HOME-KO-01** is a product finding. In
+  `ko-KR/store-05-widgets.png`, the Forecast widget truncates the last
+  hour to `오후 12…`; the Clock widget below shows `오후 12시`.
+  This fails the [place-name-only ellipsis rule](../../../../specs/design-system.md#33-type-roles).
+  The original remains accepted as authentic and the affected guide
+  screenshot is marked for refresh after independent verification of
+  the Android author's fix.
+  [Raw and receipts 15926467204](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926467204) ·
+  [Device and font 15926229188](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926229188)
+  The interim [Android guide](../../../user/regional-ux/android/manual.pdf)
+  has 23 pages and uses this capture for seven-locale Hourly and Home
+  examples. All pages were rendered, visually reviewed and checked
+  against their editable copy, source file hashes and embedded pixels.
+  The en-US Hourly image on page 9 still shows the legend crossing the
+  blue `39` label. The source PNG and rendered page match.
+- The first verified pt-BR iPhone receipt covers five 1320 × 2868 px
+  originals and measured Dynamic Type Large on iPhone 17 Pro Max,
+  iOS 26.5. The three forecast tabs remain readable on one line.
+  The first Home Screen shows two TodayWeather widgets at Seul,
+  each reading 3,3°. The Hourly legend overlaps a blue forecast marker
+  in the original. [Raw and receipt 15925444395](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15925444395) ·
+  [Device and font 15926510618](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926510618)
+- The es-ES iPhone set has five verified originals at 1320 × 2868 px,
+  Dynamic Type Large and two first-page Seúl widgets reading 3,3°.
+  The Hourly legend also overlaps a temperature marker in this original.
+  [Raw and receipt 15925888782](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15925888782) ·
+  [Device and font 15925549606](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15925549606)
+- The fr-FR iPad set has five verified original 2064 × 2752 px
+  portrait files, Dynamic Type Large, and two first-page Séoul
+  widgets reading 3,3°. The Air detail uses the iPad sheet.
+  [Raw and receipt 15926770344](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926770344) ·
+  [Device and font 15926735472](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926735472)
+- The ko-KR iPhone did not issue a receipt on its first attempt. The
+  diagnostic shows the localized weather-load error and an empty
+  Hourly title where XCTest expected 서울. All three loopback fixture
+  requests logged HTTP 200 and the client transport logged cancellation.
+  The diagnostic stays outside the verified-original count.
+  [Diagnostic 15926955169](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926955169)
+- The pt-BR iPad emitted no accepted capture after its app-install
+  timeout and built-in recovery attempt. The de-DE iPad timed out on
+  the initial forecast chart accessibility query. Both rows stay
+  outside the verified-original count.
+  [PT installation diagnostic 15926692257](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926692257) ·
+  [DE chart diagnostic 15926579059](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926579059)
+
 ## Shared integration capture
 
 The [#3318 shared run](https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247)
@@ -453,12 +517,13 @@ Dynamic Type Large. Its two Seoul widgets show 3,3° alongside the German
 SpringBoard control `Widget hinzufügen`. [iPad originals and receipt](https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/artifacts/15923400989) ·
 [iPad readback](https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/artifacts/15922754525)
 
-In the integrated en-US Android Hourly original, the chart legend overlaps
-the blue `39` point label. In the fr-FR iPhone Hourly original, the legend
-swatch covers a blue temperature point. Both effects are visible in the
-raw PNGs and match the PDF render. These captures demonstrate the
-forecast state and locale. Chart readability at the affected points
-remains a fit limitation.
+In the earlier integrated en-US Android Hourly original, the chart legend
+overlaps the blue `39` point label. In the fr-FR iPhone Hourly original,
+the legend swatch covers a blue temperature point. Both effects are
+visible in the raw PNGs and match the earlier PDF render. Chart
+readability at the affected points remains a fit limitation.
+[Original Android Hourly](https://github.com/WizardFactory/TodayWeather/blob/5e62a6728c8c9661609a4fa360ed904ac449b0d2/docs/user/regional-ux/android/screenshots/integrated-android-en-US-02-hourly.png) ·
+[Original French iPhone Hourly](https://github.com/WizardFactory/TodayWeather/blob/5e62a6728c8c9661609a4fa360ed904ac449b0d2/docs/user/regional-ux/ios/screenshots/integrated-iphone69-fr-FR-02-hourly.png)
 
 Before #3342, the Web source and build inputs were identical between
 `7a3062b887d3187930b7b3c1309e3aa3697f7ca7` and the shared capture commit.

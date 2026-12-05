@@ -4,26 +4,88 @@
       "revision": "ee364fd4619e27895762c57601664a3d647098f1",
       "execution": "GitHub Actions 47411372133 attempt 2, Android Debug with Debug instrumentation, API 36"
     },
-    "widget-preparation": {
-      "revision": "8cbb33d7d6230b62fcb96ae76f66af728142686b",
-      "execution": "Capture preparation run 47475409253, Pixel 8 API 36 Google APIs emulator, Debug, 420 dpi, offline Seoul",
-      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47475409253/artifacts/15913453042",
-      "scope": "Original Home Screen captures with an exact-revision native fixture receipt. Font scale was unmeasured."
-    },
     "large-text-verification": {
       "revision": "91f9bda0e3c992fe1c18dbb128d9d83011f93ad8",
       "execution": "Focused #3329 native launcher checks, Pixel 8 API 36 Google APIs emulator, 420 dpi, system font scale 1.3, offline Seoul.",
       "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47491050660/artifacts/15920199043",
       "scope": "Actual Android Home Screen Daily Forecast widget at fr-FR. Production Android paths match integration 50f7d96c."
     },
-    "integrated-android-en-US": {
-      "revision": "4cfb175ce292276252cf31d1621427edc2fa4a24",
-      "captureRun": "47493253247",
+    "integrated-android-ko-KR": {
+      "revision": "110f1691eebf59b8fdf58f1d86b440febc8d943c",
+      "captureRun": "47503823735",
       "execution": "Pixel 8 emulator, default-device matrix, offline Seoul fixture, font scale 1.0",
-      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/artifacts/15921613770",
-      "layoutArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/artifacts/15921453485",
+      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926467204",
+      "layoutArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926229188",
       "receipt": "verified",
-      "fixtureSha256": "af7f847b0504ebcb04ee78c53bea96327ae11cf189b9f53fcc6697ae63bb0b0d"
+      "fixtureSha256": "433807f9ddfaecd320ec8c57ddda03f232cdd0529586ed5b61c79360674d979a",
+      "locale": "ko-KR",
+      "resolvedRegion": "KR"
+    },
+    "integrated-android-en-US": {
+      "revision": "110f1691eebf59b8fdf58f1d86b440febc8d943c",
+      "captureRun": "47503823735",
+      "execution": "Pixel 8 emulator, default-device matrix, offline Seoul fixture, font scale 1.0",
+      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926467204",
+      "layoutArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926229188",
+      "receipt": "verified",
+      "fixtureSha256": "af7f847b0504ebcb04ee78c53bea96327ae11cf189b9f53fcc6697ae63bb0b0d",
+      "locale": "en-US",
+      "resolvedRegion": "US"
+    },
+    "integrated-android-ja-JP": {
+      "revision": "110f1691eebf59b8fdf58f1d86b440febc8d943c",
+      "captureRun": "47503823735",
+      "execution": "Pixel 8 emulator, default-device matrix, offline Seoul fixture, font scale 1.0",
+      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926467204",
+      "layoutArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926229188",
+      "receipt": "verified",
+      "fixtureSha256": "8bdf2f66612e2ded32f11d1b8ed58cd7e63954bba94a2fcfc3cf7c2a0a78264c",
+      "locale": "ja-JP",
+      "resolvedRegion": "JP"
+    },
+    "integrated-android-fr-FR": {
+      "revision": "110f1691eebf59b8fdf58f1d86b440febc8d943c",
+      "captureRun": "47503823735",
+      "execution": "Pixel 8 emulator, default-device matrix, offline Seoul fixture, font scale 1.0",
+      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926467204",
+      "layoutArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926229188",
+      "receipt": "verified",
+      "fixtureSha256": "fe23b7c1110aeb6472fd2f6c113b19b82e9a22b3640ee6c6d64f8f3d655bb1f2",
+      "locale": "fr-FR",
+      "resolvedRegion": "FR"
+    },
+    "integrated-android-es-ES": {
+      "revision": "110f1691eebf59b8fdf58f1d86b440febc8d943c",
+      "captureRun": "47503823735",
+      "execution": "Pixel 8 emulator, default-device matrix, offline Seoul fixture, font scale 1.0",
+      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926467204",
+      "layoutArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926229188",
+      "receipt": "verified",
+      "fixtureSha256": "476eb2c43f14acf67bc64627fdb34d08f2ca0bdf5b0b781e490943b1dd22302f",
+      "locale": "es-ES",
+      "resolvedRegion": "ES"
+    },
+    "integrated-android-de-DE": {
+      "revision": "110f1691eebf59b8fdf58f1d86b440febc8d943c",
+      "captureRun": "47503823735",
+      "execution": "Pixel 8 emulator, default-device matrix, offline Seoul fixture, font scale 1.0",
+      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926467204",
+      "layoutArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926229188",
+      "receipt": "verified",
+      "fixtureSha256": "7ca81e2f01586f1be06bd585a8f83b8c9c87f161a38a78aab49f872fcb36ec92",
+      "locale": "de-DE",
+      "resolvedRegion": "DE"
+    },
+    "integrated-android-pt-BR": {
+      "revision": "110f1691eebf59b8fdf58f1d86b440febc8d943c",
+      "captureRun": "47503823735",
+      "execution": "Pixel 8 emulator, default-device matrix, offline Seoul fixture, font scale 1.0",
+      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926467204",
+      "layoutArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926229188",
+      "receipt": "verified",
+      "fixtureSha256": "747e2518982f68efa38d022d0a3bf51952920644c75ef68b43e04e7773ec9a33",
+      "locale": "pt-BR",
+      "resolvedRegion": "BR"
     }
   },
   "screenshots": [
@@ -69,25 +131,27 @@
     },
     {
       "path": "screenshots/ko-KR-forecast-clock-widgets.png",
-      "sha256": "d1995e090be2864f797d69f44bf739a5070d4f6532334bb668883cba4cbe4f13",
-      "context": "ko-KR | Seoul | Pixel 8 emulator, API 36, 1080 x 1920 px, font scale unmeasured.",
-      "source": "widget-preparation",
+      "sha256": "2d786e8c87d046b525baab90f2096517c4e285e73d98f308680180c2a361a933",
+      "context": "SC-8 | ko-KR | Seoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
+      "source": "integrated-android-ko-KR",
       "original": "ko-KR/store-05-widgets.png",
       "pixels": [
         1080,
         1920
-      ]
+      ],
+      "observedCity": "서울"
     },
     {
       "path": "screenshots/ko-KR-current-air-widgets.png",
-      "sha256": "24aa352e5546e9f3fb3a366c8867014fa2b7e2f41f4ff59c152cb9030770165e",
-      "context": "ko-KR | Seoul | Pixel 8 emulator, API 36, 1080 x 1920 px, font scale unmeasured.",
-      "source": "widget-preparation",
+      "sha256": "8af3e7fd967ffac27125b92b0b2baa222ee2e22632d346eb004828da94c5a2cc",
+      "context": "SC-8 | ko-KR | Seoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
+      "source": "integrated-android-ko-KR",
       "original": "ko-KR/store-06-widgets.png",
       "pixels": [
         1080,
         1920
-      ]
+      ],
+      "observedCity": "서울"
     },
     {
       "path": "screenshots/fr-FR-daily-widget-large.png",
@@ -101,59 +165,196 @@
       ]
     },
     {
+      "path": "screenshots/integrated-android-ko-KR-02-hourly.png",
+      "sha256": "47d0c1c613d7a6d50364586513b01b86a662bf87519829c9ea9b77c66e46c3c1",
+      "context": "SC-1 | ko-KR | Seoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
+      "source": "integrated-android-ko-KR",
+      "original": "ko-KR/store-02-hourly.png",
+      "pixels": [
+        1080,
+        1920
+      ],
+      "observedCity": "서울"
+    },
+    {
       "path": "screenshots/integrated-android-en-US-02-hourly.png",
-      "sha256": "282839cccbf4bd54e1688dbf484c8d8f55531dec4699bc9e4f581a5ceea18dbd",
+      "sha256": "e6f50089a9b5212636ef7da2c060289b1df0a916061164f7dcc93e86afcb8406",
       "context": "SC-2 | en-US | Seoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
       "source": "integrated-android-en-US",
       "original": "en-US/store-02-hourly.png",
       "pixels": [
         1080,
         1920
-      ]
+      ],
+      "observedCity": "Seoul"
+    },
+    {
+      "path": "screenshots/integrated-android-ja-JP-02-hourly.png",
+      "sha256": "50dee9699e9d4de26a7bbcd539f508fe7622e2697074601cc6af8cb3f37c2923",
+      "context": "SC-2 | ja-JP | Seoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
+      "source": "integrated-android-ja-JP",
+      "original": "ja-JP/store-02-hourly.png",
+      "pixels": [
+        1080,
+        1920
+      ],
+      "observedCity": "ソウル"
+    },
+    {
+      "path": "screenshots/integrated-android-fr-FR-02-hourly.png",
+      "sha256": "a58c7c713820ab81f6b6518bec512464789411c304006a053dcf51c9da811ab2",
+      "context": "SC-2 | fr-FR | Séoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
+      "source": "integrated-android-fr-FR",
+      "original": "fr-FR/store-02-hourly.png",
+      "pixels": [
+        1080,
+        1920
+      ],
+      "observedCity": "Séoul"
+    },
+    {
+      "path": "screenshots/integrated-android-es-ES-02-hourly.png",
+      "sha256": "977cae6aa4fb7d5ee4e0d41b261b01e0ed9a91a8a4d1b014add27f1a0d90870c",
+      "context": "SC-2 | es-ES | Seúl | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
+      "source": "integrated-android-es-ES",
+      "original": "es-ES/store-02-hourly.png",
+      "pixels": [
+        1080,
+        1920
+      ],
+      "observedCity": "Seúl"
+    },
+    {
+      "path": "screenshots/integrated-android-de-DE-02-hourly.png",
+      "sha256": "4a484f33965dbc26641b63bfccf233ebac37690556b4f31c04c7024d928f89c9",
+      "context": "SC-2 | de-DE | Seoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
+      "source": "integrated-android-de-DE",
+      "original": "de-DE/store-02-hourly.png",
+      "pixels": [
+        1080,
+        1920
+      ],
+      "observedCity": "Seoul"
+    },
+    {
+      "path": "screenshots/integrated-android-pt-BR-02-hourly.png",
+      "sha256": "6c8c9b5dc5b3c6f8d85d88cda2cd6a0016d9618f443d1244661fbb1d2ef655f6",
+      "context": "SC-2 | pt-BR | Seul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
+      "source": "integrated-android-pt-BR",
+      "original": "pt-BR/store-02-hourly.png",
+      "pixels": [
+        1080,
+        1920
+      ],
+      "observedCity": "Seul"
     },
     {
       "path": "screenshots/integrated-android-en-US-03-daily.png",
-      "sha256": "92d7e8f14963c217b0c997dda9b07093b2dfd995e6afa763efba7d34a7cadaf3",
+      "sha256": "13f7aebe7e31232c6a2b53ae4a17e5ed441cff573049cfa5306f1730d0698438",
       "context": "SC-7 | en-US | Seoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
       "source": "integrated-android-en-US",
       "original": "en-US/store-03-daily.png",
       "pixels": [
         1080,
         1920
-      ]
+      ],
+      "observedCity": "Seoul"
     },
     {
       "path": "screenshots/integrated-android-en-US-04-air.png",
-      "sha256": "9068efcdb3bfc714099436552a3abe0a79779bf8e3a270178161946fff0bfefb",
+      "sha256": "4718e3606362a1b067671ebf018d456bf62ffbf0080c01c939fc5b1ad91752cd",
       "context": "SC-6 | en-US | Seoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
       "source": "integrated-android-en-US",
       "original": "en-US/store-04-air.png",
       "pixels": [
         1080,
         1920
-      ]
+      ],
+      "observedCity": "Seoul"
     },
     {
       "path": "screenshots/integrated-android-en-US-05-widgets.png",
-      "sha256": "ab7631506ce3c3272b532ae78ac7aef7242de3867c17c9d324eda1996e5ccf71",
+      "sha256": "b7b3ff13b59c4296e29ba99d49c64e39f2bb4dc93062fc08ede0aa35af2cda00",
       "context": "SC-8 | en-US | Seoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
       "source": "integrated-android-en-US",
       "original": "en-US/store-05-widgets.png",
       "pixels": [
         1080,
         1920
-      ]
+      ],
+      "observedCity": "Seoul"
+    },
+    {
+      "path": "screenshots/integrated-android-ja-JP-05-widgets.png",
+      "sha256": "ca55507c870a2040833fe150e942cf174605859ff4a8ffe297919eb8eb34ef52",
+      "context": "SC-8 | ja-JP | Seoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
+      "source": "integrated-android-ja-JP",
+      "original": "ja-JP/store-05-widgets.png",
+      "pixels": [
+        1080,
+        1920
+      ],
+      "observedCity": "ソウル"
+    },
+    {
+      "path": "screenshots/integrated-android-fr-FR-05-widgets.png",
+      "sha256": "331fb4af9ed8bf5d61df07b619d5c532e72eb8e8c1812fb83207f754e9db0a7d",
+      "context": "SC-8 | fr-FR | Séoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
+      "source": "integrated-android-fr-FR",
+      "original": "fr-FR/store-05-widgets.png",
+      "pixels": [
+        1080,
+        1920
+      ],
+      "observedCity": "Séoul"
+    },
+    {
+      "path": "screenshots/integrated-android-es-ES-05-widgets.png",
+      "sha256": "5029d3bad919f15786ca35f3f27c15d0e30ff86d5609ce28693310e38171b838",
+      "context": "SC-8 | es-ES | Seúl | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
+      "source": "integrated-android-es-ES",
+      "original": "es-ES/store-05-widgets.png",
+      "pixels": [
+        1080,
+        1920
+      ],
+      "observedCity": "Seúl"
+    },
+    {
+      "path": "screenshots/integrated-android-de-DE-05-widgets.png",
+      "sha256": "9b5097b6052eb664e86c6eddc407b51f7c9b2f197d5a910271895c0b34cf3e4b",
+      "context": "SC-8 | de-DE | Seoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
+      "source": "integrated-android-de-DE",
+      "original": "de-DE/store-05-widgets.png",
+      "pixels": [
+        1080,
+        1920
+      ],
+      "observedCity": "Seoul"
+    },
+    {
+      "path": "screenshots/integrated-android-pt-BR-05-widgets.png",
+      "sha256": "5eadd7b9d83b832996a492f0b27b0dd9a64e3e7eb43cf4c578a2abbdddbca8f2",
+      "context": "SC-8 | pt-BR | Seul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
+      "source": "integrated-android-pt-BR",
+      "original": "pt-BR/store-05-widgets.png",
+      "pixels": [
+        1080,
+        1920
+      ],
+      "observedCity": "Seul"
     },
     {
       "path": "screenshots/integrated-android-en-US-06-widgets.png",
-      "sha256": "66a5e80db5d72c5194d4fce444425bec0137fed8b833c794031c92540c2b73ce",
+      "sha256": "04aeb161e4bce6edf3db91b4985897edb307cd5f29eb054309f9c15a80e2a078",
       "context": "SC-8 | en-US | Seoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
       "source": "integrated-android-en-US",
       "original": "en-US/store-06-widgets.png",
       "pixels": [
         1080,
         1920
-      ]
+      ],
+      "observedCity": "Seoul"
     }
   ]
 }

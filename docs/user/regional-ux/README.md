@@ -3,7 +3,7 @@
 | Surface | Illustrated guide | Editable source | Capture revision |
 | --- | --- | --- | --- |
 | Web desktop and installed PWA | [PDF](web/manual.pdf) | [JSON](web/manual.json) | Baseline `afdc4e251` and reviewed regional-language build `1e3573df` |
-| Android | [PDF](android/manual.pdf) | [JSON](android/manual.json) | Feature `ee364fd46`, preparation `8cbb33d7`, larger-text widget `91f9bda0` and integrated en-US `4cfb175c` |
+| Android | [PDF](android/manual.pdf) | [JSON](android/manual.json) | Feature `ee364fd46`, larger-text widget `91f9bda0` and shared seven-locale capture `110f1691e` |
 | iOS | [PDF](ios/manual.pdf) | [JSON](ios/manual.json) | Sync build `d3e6b16d`, runtime pilot `b6a26d76`, larger-text checks `3c18568e` and integrated captures `4cfb175c` |
 
 A device set to Korea retains Air alongside the other tabs. Elsewhere, open
@@ -19,9 +19,11 @@ recorded candidate builds. The iOS
 Madrid warning uses sample English agency text alongside localized controls
 and dates. The Canadian French iOS widget uses a hosted WidgetKit view.
 The iOS guide includes integrated app views in all seven languages and
-Home Screen widgets in five. The integrated en-US Android pages include
-both emulator Home Screens and the hourly, daily and air-quality views.
-The Korean Android Home Screens retain their preparation capture source.
+Home Screen widgets in five. The Android draft includes Hourly and Home
+Screen examples in all seven languages from the shared integration run.
+It shows both widget pages for Korean and US English. The Korean
+Forecast widget's last hour is shortened in the captured build and is
+marked for refresh.
 The Web guide shows the larger-text hourly chart in German and Brazilian
 Portuguese after the chart label spacing fix.
 See the [scenario evidence and remaining verification](../../evidence/tasks/3313-regional-ux/README.md).
