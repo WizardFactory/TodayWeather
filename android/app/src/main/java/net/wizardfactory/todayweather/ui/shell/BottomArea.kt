@@ -76,30 +76,34 @@ internal class StripReservation(private val scope: CoroutineScope, initial: Stri
         reserved = machine.target(strip)
     }
 
-    /** The window and the strip pinned for App Open's hold; null: no hold. */
-    private var pin: Pair<Any, Strip?>? = null
+    /** App Open's hold: whether a strip was reserved when it started (its intent); null: no hold. */
+    private var holdIntent: Boolean? = null
+
+    /** The window the strip was last placed for during the hold. */
+    private var holdWindow: Any? = null
 
     /**
-     * App Open's hold (PR-4, #3297): its first call pins the reserved strip, empty, and cancels a change queued before it
-     * (CODEX-3348-4). The strip stays while [window] (the real window: its size, insets and menu) stays; a new window
-     * reserves at once what it can host, [slot] (BA-7: null, omitted), if a strip was pinned (CODEX-3348-3).
+     * App Open's hold (PR-4, #3297). Its first call records the intent, whether a strip is reserved, and makes the
+     * reservation the target, so a change queued before the hold does not run (CODEX-3348-4). Then for each new [window]
+     * (the real window: its size, insets and menu; the first call's too, which after a recreation is a new window) the
+     * strip is placed at once from the intent: what the window can host, [slot] (BA-7: null, omitted), if the hold
+     * started with a strip, else none (CODEX-3348-3, -8). The same window keeps its strip, empty.
      */
     fun hold(window: Any, slot: Strip?) {
-        val current = pin
-        if (current == null) {
-            pin = window to reserved
+        val intent = holdIntent ?: (reserved != null).also {
+            holdIntent = it
             reserved = machine.force(reserved)
-        } else if (current.first != window) {
-            val strip = if (current.second != null) slot else null
-            pin = window to strip
-            reserved = machine.force(strip)
         }
+        if (window == holdWindow) return
+        holdWindow = window
+        reserved = machine.force(if (intent) slot else null)
     }
 
     /** The hold ended, at an interaction: the layout's plan applies at the next stable transition, as after a scroll. */
     fun endHold() {
-        if (pin == null) return
-        pin = null
+        if (holdIntent == null) return
+        holdIntent = null
+        holdWindow = null
         scrolled()
     }
 

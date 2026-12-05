@@ -43,6 +43,8 @@ import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
@@ -1062,27 +1064,67 @@ fun DeliberateInteractions(onInteraction: () -> Unit, content: @Composable () ->
             }
         }
     }
-    // A key the user presses on a keyboard or a remote, seen before any element handles it (CODEX-3348-5), Back and Menu
-    // included; not the volume, power or media keys.
+    // A key the user presses on a keyboard or a remote, seen before any element handles it (CODEX-3348-5, -10).
     Box(Modifier.nestedScroll(connection).onPreviewKeyEvent { event ->
         val key = event.nativeKeyEvent
-        if (key.action == KeyEvent.ACTION_DOWN && (!key.isSystem || key.keyCode == KeyEvent.KEYCODE_BACK || key.keyCode == KeyEvent.KEYCODE_MENU)) report()
+        if (key.action == KeyEvent.ACTION_DOWN && isContentKey(key.keyCode)) report()
         false
-    }, propagateMinConstraints = true) { content() }
+    }, propagateMinConstraints = true) {
+        CompositionLocalProvider(LocalDeliberateInteraction provides { report() }) { content() }
+    }
+}
+
+/** The deliberate interaction of the screens inside [DeliberateInteractions] (PR-4): it ends App Open's hold. */
+val LocalDeliberateInteraction = staticCompositionLocalOf<() -> Unit> { {} }
+
+/**
+ * The one wrapper for the app's elements with a long-click action (CODEX-3348-9): Compose reports no event for an
+ * accessibility service's long click, so the element reports it. The app defines no long-click handler of its own; its
+ * only long-click actions are the text fields' (S02's search field), which take the focus with it: the field reports
+ * gaining the focus, which only the user gives it (a tap, a long click, a key or the header's search button, itself a
+ * click), as a deliberate interaction.
+ */
+@Composable
+fun Modifier.reportsLongClick(): Modifier {
+    val report = LocalDeliberateInteraction.current
+    return onFocusChanged { if (it.isFocused) report() }
 }
 
 /**
- * Reports every click and long click an accessibility service performs in the views under [root] to [onAction] (PR-4,
- * CODEX-3348-5): the view (Compose's node provider for its nodes) reports the action it performed as a clicked event,
- * which passes [root] on its way to the window. Such an action makes no touch and no key event in the activity.
+ * Whether [keyCode] is a key of the app's content (CODEX-3348-10): every key but those that act outside it, by an
+ * explicit list that does not rely on `KeyEvent.isSystem` (false for some media keys): media and headset keys, volume,
+ * mute, power, sleep and wake, brightness, camera and focus, calls, assistants, notifications, home and app switch.
+ */
+internal fun isContentKey(keyCode: Int): Boolean = keyCode !in NON_CONTENT_KEYS
+
+private val NON_CONTENT_KEYS = setOf(
+    KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_STOP,
+    KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_REWIND,
+    KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_MEDIA_RECORD, KeyEvent.KEYCODE_MEDIA_EJECT,
+    KeyEvent.KEYCODE_MEDIA_CLOSE, KeyEvent.KEYCODE_MEDIA_AUDIO_TRACK, KeyEvent.KEYCODE_MEDIA_TOP_MENU,
+    KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD, KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD, KeyEvent.KEYCODE_MEDIA_STEP_FORWARD,
+    KeyEvent.KEYCODE_MEDIA_STEP_BACKWARD, KeyEvent.KEYCODE_HEADSETHOOK, KeyEvent.KEYCODE_MUTE, KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN,
+    KeyEvent.KEYCODE_VOLUME_MUTE, KeyEvent.KEYCODE_POWER, KeyEvent.KEYCODE_SLEEP, KeyEvent.KEYCODE_WAKEUP,
+    KeyEvent.KEYCODE_SOFT_SLEEP, KeyEvent.KEYCODE_BRIGHTNESS_UP, KeyEvent.KEYCODE_BRIGHTNESS_DOWN, KeyEvent.KEYCODE_CAMERA,
+    KeyEvent.KEYCODE_FOCUS, KeyEvent.KEYCODE_CALL, KeyEvent.KEYCODE_ENDCALL, KeyEvent.KEYCODE_ASSIST,
+    KeyEvent.KEYCODE_VOICE_ASSIST, KeyEvent.KEYCODE_NOTIFICATION, KeyEvent.KEYCODE_HOME, KeyEvent.KEYCODE_APP_SWITCH,
+    KeyEvent.KEYCODE_MUSIC, KeyEvent.KEYCODE_TV_POWER, KeyEvent.KEYCODE_ALL_APPS, KeyEvent.KEYCODE_SYSRQ,
+    KeyEvent.KEYCODE_SYSTEM_NAVIGATION_UP, KeyEvent.KEYCODE_SYSTEM_NAVIGATION_DOWN,
+    KeyEvent.KEYCODE_SYSTEM_NAVIGATION_LEFT, KeyEvent.KEYCODE_SYSTEM_NAVIGATION_RIGHT,
+)
+
+/**
+ * Reports every click an accessibility service performs in the views under [root] to [onAction] (PR-4, CODEX-3348-5):
+ * the view (Compose's node provider for its nodes) reports the click it performed as a clicked event, which passes
+ * [root] on its way to the window. Such an action makes no touch and no key event in the activity. Compose reports no
+ * event for a long click: the app's elements with a long-click action report it themselves ([reportsLongClick]).
  */
 fun observeAccessibilityActions(root: android.view.ViewGroup, onAction: () -> Unit) {
     root.accessibilityDelegate = object : android.view.View.AccessibilityDelegate() {
         override fun onRequestSendAccessibilityEvent(host: android.view.ViewGroup, child: android.view.View,
             event: android.view.accessibility.AccessibilityEvent): Boolean {
             when (event.eventType) {
-                android.view.accessibility.AccessibilityEvent.TYPE_VIEW_CLICKED,
-                android.view.accessibility.AccessibilityEvent.TYPE_VIEW_LONG_CLICKED -> onAction()
+                android.view.accessibility.AccessibilityEvent.TYPE_VIEW_CLICKED -> onAction()
             }
             return super.onRequestSendAccessibilityEvent(host, child, event)
         }

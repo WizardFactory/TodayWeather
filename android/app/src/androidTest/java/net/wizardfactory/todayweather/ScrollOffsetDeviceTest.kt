@@ -26,6 +26,7 @@ import net.wizardfactory.todayweather.ui.forecast.ForecastTags
 import net.wizardfactory.todayweather.ui.shell.ShellTags
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
@@ -66,16 +67,22 @@ class ScrollOffsetDeviceTest {
         compose.waitForIdle()
         compose.onNodeWithTag(ForecastTags.PAGE).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 1_000_000f) }
         compose.waitForIdle()
-        val end = pageRange()
+        // CODEX-3348-11: the page really scrolls, with its chart, and the end it reached is kept as a number (the range
+        // object reads the old page's state again).
         val before = diagnosis()
-        assertEquals("at the end; $before", end.maxValue(), end.value(), 0.5f)
+        val chart = compose.onAllNodes(hasTestTag(ForecastTags.block(1)), useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()?.size?.height ?: 0
+        assertTrue("the Daily chart block is laid out; $before", chart > 0)
+        val endValue = pageRange().value()
+        val endMax = pageRange().maxValue()
+        assertTrue("the Daily page scrolls; $before", endMax > 0f)
+        assertEquals("at the end; $before", endMax, endValue, 0.5f)
 
         // E-4 and #3297: the recreated activity's first frame keeps the bars, so the restored offset is not clamped.
         instrumentation.runOnMainSync { main.recreate() }
         val recreated = device.await("the activity was recreated") { device.resumed<MainActivity>()?.takeIf { it !== main } }
         compose.waitForIdle()
         compose.onNodeWithTag(ShellTags.tab(Tab.DAILY)).assertIsSelected()
-        assertEquals("the end after the recreation; before: $before; after: ${diagnosis()}", end.value(), pageRange().value(), 0.5f)
+        assertEquals("the end after the recreation; before: $before; after: ${diagnosis()}", endValue, pageRange().value(), 0.5f)
         assertEquals("still the end; ${diagnosis()}", pageRange().maxValue(), pageRange().value(), 0.5f)
         val viewportEnd = viewportBottom()
         val bars = systemBars(recreated)
@@ -108,7 +115,7 @@ class ScrollOffsetDeviceTest {
         settle()
         compose.waitForIdle()
         compose.onNodeWithTag(ShellTags.tab(Tab.DAILY)).assertIsSelected()
-        assertEquals("the end after the ad's close; ${diagnosis()}", end.value(), pageRange().value(), 0.5f)
+        assertEquals("the end after the ad's close; ${diagnosis()}", endValue, pageRange().value(), 0.5f)
         assertEquals("the viewport's end after the ad's close", viewportEnd, viewportBottom(), 0.5f)
 
         // A real change applies at once: in landscape the navigation bar of a phone lies at the side (or the bottom

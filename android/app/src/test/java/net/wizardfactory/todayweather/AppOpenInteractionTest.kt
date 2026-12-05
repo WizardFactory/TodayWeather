@@ -10,6 +10,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
@@ -170,6 +171,29 @@ class AppOpenInteractionTest {
         rule.waitForIdle()
         assertEquals("the share ran", 1, shares)
         assertTrue("the accessibility share click releases the hold", interactions > before)
+
+        // Every element with a click action reaches the root observer the same way (CODEX-3348-9): each one still shown,
+        // clicked through the real node provider, reports an interaction.
+        val clickable = rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick), useUnmergedTree = true).fetchSemanticsNodes()
+            .map { it.id }
+        assertTrue("the page has actionable elements: ${clickable.size}", clickable.size >= 10)
+        var clicked = 0
+        for (id in clickable) {
+            val shown = rule.onAllNodes(SemanticsMatcher("id $id") { it.id == id }, useUnmergedTree = true).fetchSemanticsNodes()
+                .any { it.config.contains(SemanticsActions.OnClick) }
+            if (!shown) continue
+            val count = interactions
+            var handled = false
+            rule.runOnUiThread {
+                val compose = (rule.activity.findViewById<android.view.ViewGroup>(android.R.id.content).getChildAt(0) as android.view.ViewGroup).getChildAt(0)
+                handled = compose.accessibilityNodeProvider!!.performAction(id, android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK, null)
+            }
+            rule.waitForIdle()
+            if (!handled) continue
+            clicked++
+            assertTrue("the click on node $id reaches the observer", interactions > count)
+        }
+        assertTrue("clicked $clicked of ${clickable.size}", clicked >= 5)
     }
 
     /** CODEX-3348-5: a key pressed on a keyboard is a deliberate interaction, whatever element takes it. */
