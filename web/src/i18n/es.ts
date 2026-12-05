@@ -155,6 +155,20 @@ const es: Catalog = {
   "common.retry": "Reintentar",
   "common.viewWeather": "Ver el tiempo",
   "country.KR": "Corea del Sur",
+  "ads.label": "Publicidad",
+  "ads.privacy.choices": "Opciones de privacidad de anuncios",
+  "ads.privacy.loading": "Cargando las opciones de privacidad de anuncios de Google…",
+  "ads.privacy.opened": "El mensaje de privacidad de anuncios de Google está abierto.",
+  "ads.privacy.none":
+    "En tu región no se aplica ninguna opción europea de consentimiento publicitario que puedas volver a abrir. Si Google muestra aquí un enlace de exclusión para un estado de EE. UU., puedes usarlo.",
+  "ads.privacy.failed":
+    "No se pudieron cargar las opciones de privacidad de anuncios. Comprueba la conexión y vuelve a intentarlo.",
+  "privacy.ads.body":
+    "Las páginas que pueden mostrar anuncios cargan el script de anuncios de Google, incluso cuando no aparece ningún anuncio. Google y sus socios usan cookies y tecnologías similares para mostrar y medir anuncios. Puedes desactivar los anuncios personalizados en la Configuración de anuncios de Google.",
+  "privacy.ads.row":
+    "Al pulsar «Opciones de privacidad de anuncios» en Ajustes, se carga el script publicitario de Google y, donde corresponda, se vuelve a abrir el mensaje de consentimiento europeo.",
+  "privacy.ads.settings": "Configuración de anuncios de Google",
+  "privacy.policy": "Política de privacidad",
   "shell.skipToContent": "Ir al contenido",
   "shell.mainMenu": "Menú principal",
   "shell.openMenu": "Abrir menú",

@@ -238,42 +238,8 @@ export function normalizeCoordinateAirForecast(
   });
   return rows.length ? { source, attribution, retrievedAt, rows } : undefined;
 }
-type PollenEntry = { code: string; index?: number; inSeason?: boolean };
-export type CoordinatePollenForecast = {
-  source: "google";
-  attribution: string;
-  region: string;
-  retrievedAt: string;
-  days: { dateUtc: string; plants: PollenEntry[]; types: PollenEntry[] }[];
-};
-
-export function normalizeCoordinatePollenForecast(
-  value: unknown,
-  now = Date.now(),
-): CoordinatePollenForecast | undefined {
-  const data = record(value);
-  const { source, attribution, region, retrievedAt } = data;
-  if (source !== "google" || typeof attribution !== "string" || !attribution.trim() ||
-      typeof region !== "string" || !/^[A-Z]{2}$/.test(region) || typeof retrievedAt !== "string") return;
-  const age = now - Date.parse(retrievedAt);
-  if (!Number.isFinite(age) || age >= 86_400_000 || age < -60_000) return;
-  const pollenEntries = (value: unknown): PollenEntry[] => array(value).flatMap((item) => {
-    const { code, index, inSeason } = record(item);
-    if (typeof code !== "string" || !/^[A-Z][A-Z0-9_]{0,63}$/.test(code)) return [];
-    return [{
-      code,
-      ...(typeof index === "number" && Number.isInteger(index) && index >= 0 && index <= 5 ? { index } : {}),
-      ...(typeof inSeason === "boolean" ? { inSeason } : {}),
-    }];
-  });
-  const days = array(data.days).flatMap((item) => {
-    const row = record(item), dateUtc = row.dateUtc;
-    if (typeof dateUtc !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(dateUtc)) return [];
-    const plants = pollenEntries(row.plants), types = pollenEntries(row.types);
-    return plants.length || types.length ? [{dateUtc, plants, types}] : [];
-  });
-  return days.length ? {source, attribution, region, retrievedAt, days} : undefined;
-}
+export { normalizeCoordinatePollenForecast, type CoordinatePollenForecast } from "./pollen";
+export * from "./regionalPolicy";
 
 export function exactCoordinates(
   lat: unknown,

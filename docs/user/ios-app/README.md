@@ -29,6 +29,10 @@ The [four main tabs](main-tabs/manual.pdf) supplement shows each tab with Seoul,
 
 The pull-to-refresh page uses a Korean hourly forecast from an offline test fixture (18 November 2026). Its screenshot predates the tab accent line.
 
+## iPhone Duo
+
+**[iPhone Duo용 오늘날씨 사용 안내 (한국어 PDF)](duo/manual.pdf)** covers choosing a city, reading forecasts on the outer and inner displays, using the two tab groups in book posture, setting an alarm in tabletop posture, and opening Files beside TodayWeather. [Editable guide](duo/manual.json) · [Capture details](duo/provenance.json)
+
 ## Ads in weather and saved places
 
 From iOS 2.2.0 (#3263) the pages carry no ads and tab switches open their tab directly. When the operator turns them
@@ -96,6 +100,7 @@ RL_useA85=0 "$MANUAL_PYTHON" "$MANUAL_SKILL/scripts/build_manual.py" docs/user/i
 "$MANUAL_PYTHON" "$MANUAL_SKILL/scripts/render_pages.py" /tmp/tw-ios-manual.pdf /tmp/tw-ios-manual-pages
 "$MANUAL_PYTHON" ios/tools/manual/verify.py docs/user/ios-app
 "$MANUAL_PYTHON" ios/tools/manual/verify.py docs/user/ios-app/ipad
+"$MANUAL_PYTHON" ios/tools/manual/verify.py docs/user/ios-app/duo
 "$MANUAL_PYTHON" ios/tools/manual/test_verify.py
 ```
 

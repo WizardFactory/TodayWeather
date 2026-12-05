@@ -20,17 +20,9 @@ TodayWeather will focus on **48 metropolitan areas across all 21 priority countr
 
 Lisbon ranked 54th. Montevideo was Uruguay’s largest candidate and had no comparable national advertising figure, so it received no overall rank. Daegu was outside the original 59-city study and has no research rank. Store distribution follows the [separate release decision](https://github.com/WizardFactory/TodayWeather/issues/2613#issuecomment-6993422895).
 
-## Initial distribution and revenue markets
+## Initial distribution
 
-The launch decision covers eligible storefronts, with 17 exclusions. The market tiers identify where the team will concentrate resources. [Country tiers](https://github.com/WizardFactory/TodayWeather/issues/2613#issuecomment-5851673892) · [Launch exclusions](https://github.com/WizardFactory/TodayWeather/issues/2613#issuecomment-6993422895)
-
-| Scope | Countries |
-| --- | --- |
-| Tier 1 · core advertising revenue management | South Korea, Japan, United States, Germany, United Kingdom, Canada, Australia, France, Brazil, Spain, Mexico |
-| Tier 2 · additional ASO, advertising and operations focus | Switzerland, Austria, Belgium, Ireland, New Zealand, Portugal, Argentina, Chile, Colombia, Uruguay |
-| Initially excluded storefronts | Mainland China, North Korea, Myanmar, Iran, Syria, Russia, Belarus, Cuba, Venezuela, Sudan, South Sudan, Central African Republic, Eritrea, São Tomé and Príncipe, Comoros, Guinea-Bissau, Burundi |
-
-These are planning decisions. The issue records service availability, reliability and expected revenue as considerations. Public evidence did not establish a loss per additional user in every excluded market.
+The launch decision covers eligible storefronts, with 17 exclusions: Mainland China, North Korea, Myanmar, Iran, Syria, Russia, Belarus, Cuba, Venezuela, Sudan, South Sudan, Central African Republic, Eritrea, São Tomé and Príncipe, Comoros, Guinea-Bissau and Burundi. [Launch exclusions](https://github.com/WizardFactory/TodayWeather/issues/2613#issuecomment-6993422895)
 
 ## Selection basis
 

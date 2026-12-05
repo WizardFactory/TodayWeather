@@ -1,0 +1,148 @@
+{
+  "device": "Samsung Galaxy Z Fold8 SM-F971N, Android 17, API 37, English device",
+  "product": "TodayWeather for Android, Google Play 2.1.0 (201001)",
+  "captured_at_kst": "2026-12-03",
+  "capture": "Existing Samsung Remote Test Lab session on a physical Fold8. Seoul production weather is a dated example. The store build shows the full-width four-tab menu.",
+  "evidence": "https://github.com/WizardFactory/TodayWeather/blob/f7a528e917d2e711980fe86036aa56b3815c7ac2/specs/issue-3280.md",
+  "processing": "The device display or the relevant detail is cropped from the remote session. Display crops are enlarged proportionally to 720 px wide for the PDF. Original client captures were 1471 by 838. All coordinates use source pixels, with exclusive right and bottom bounds.",
+  "sources": {},
+  "screenshots": {
+    "screenshots/saved-city.png": {
+      "original": "cover-places.png",
+      "original_sha256": "0ca8697e3ec849e16c6d415b91261e3a0b446d49f295f645ece0769ffffe850b",
+      "crop_box": [
+        443,
+        179,
+        729,
+        258
+      ],
+      "size": [
+        720,
+        199
+      ],
+      "sha256": "d5d8bdaa8f1d6ad3ba114de659198731c51d154a5ce8703b277d513f04c0303d"
+    },
+    "screenshots/cover-hourly.png": {
+      "original": "cover-a.png",
+      "original_sha256": "996c2256bd48f8dda7c2a06c6b984ce78f58ff7e00441680026edc6b7868e7fe",
+      "crop_box": [
+        443,
+        156,
+        729,
+        604
+      ],
+      "size": [
+        720,
+        1128
+      ],
+      "sha256": "4f636b5b29cf6b94b0e71b49f07bcfff0b89e079d5d2ae7d3a7971e271eefb2d"
+    },
+    "screenshots/cover-landscape.png": {
+      "original": "closed-land-app.png",
+      "original_sha256": "ab5e10dabd6a7ed1cccdbc80f187d6a9daf6eb7fbb3170e02519b179162576f0",
+      "crop_box": [
+        360,
+        233,
+        811,
+        520
+      ],
+      "size": [
+        720,
+        458
+      ],
+      "sha256": "f3da228966b3b95b631bc3ed3822e0ac751a9344efc7afdbc25275e6efc3e448"
+    },
+    "screenshots/unfold-hourly.png": {
+      "original": "open-hourly.png",
+      "original_sha256": "ab4055c94333a253829dea9cb2a9c5f2f83cb146281aaeb0ddc0939ef079aaea",
+      "crop_box": [
+        283,
+        153,
+        879,
+        603
+      ],
+      "size": [
+        720,
+        544
+      ],
+      "sha256": "8b8fbf0dc927ef630200ab234edf7d96715928555c7a2225eacb3044fb743e3c"
+    },
+    "screenshots/inner-daily.png": {
+      "original": "open-daily.png",
+      "original_sha256": "5467993d8964d3eff228f6c94849a356d66cdb9da449a71fe43255be4e8b4538",
+      "crop_box": [
+        283,
+        153,
+        879,
+        603
+      ],
+      "size": [
+        720,
+        544
+      ],
+      "sha256": "2ed07c9e4c954a750d8be6d7eae85fe471ed0687f9f622e544d9d473ff43e2f3"
+    },
+    "screenshots/inner-air.png": {
+      "original": "open-air.png",
+      "original_sha256": "c47d5348e3e29a496e0559439d0c447983ed5f5110199e518143a1a2c9cf2460",
+      "crop_box": [
+        283,
+        153,
+        879,
+        603
+      ],
+      "size": [
+        720,
+        544
+      ],
+      "sha256": "cd9053c01e983d79cc8daa27731edd4387044d0792c77303dee885d450147a39"
+    },
+    "screenshots/settings.png": {
+      "original": "open-menu.png",
+      "original_sha256": "16ec625c81d340b16cbfb75b0448cf9a7f074df1acf5f39f03958de60fab26d6",
+      "crop_box": [
+        283,
+        153,
+        879,
+        603
+      ],
+      "size": [
+        720,
+        544
+      ],
+      "sha256": "3e5dff9e83468905c3747b6acf83770e0328d5175f793fed3eb88a4ee7b156b4"
+    },
+    "screenshots/half-rotated.png": {
+      "original": "half-rotated-hourly.png",
+      "original_sha256": "44c014b6fdfc441a05e31dc5cd166387d6d992bcd94a2b703570b4a16a384c77",
+      "crop_box": [
+        360,
+        83,
+        810,
+        681
+      ],
+      "size": [
+        720,
+        957
+      ],
+      "sha256": "e096171207010b4ea5d01a653cab8970e1131dda6fc183692f22aaa963e43d47"
+    },
+    "screenshots/half-exit.png": {
+      "original": "half-exit-dialog.png",
+      "original_sha256": "9c8e3793a340a164bd53b05b3643d1526a6261679ecd5ad5b245a8ac61e18649",
+      "crop_box": [
+        283,
+        153,
+        879,
+        603
+      ],
+      "size": [
+        720,
+        544
+      ],
+      "sha256": "6cd62b663e5b1b474d1c052ed46a2430c70ac816a1dec2de5104336a04c54f23"
+    }
+  },
+  "manual_sha256": "a726be86ee9b2eafb3404358efe04a53d24770f45605e2625b2bd22cc933d2c1",
+  "pdf_sha256": "1f776b449837fabbbe59081d2c216d8dcf0d8378defc4a94b870af4554c1282c"
+}

@@ -150,6 +150,20 @@ const ja: Catalog = {
   "common.retry": "再試行",
   "common.viewWeather": "天気を見る",
   "country.KR": "韓国",
+  "ads.label": "広告",
+  "ads.privacy.choices": "広告のプライバシー設定",
+  "ads.privacy.loading": "Googleの広告のプライバシー設定を読み込んでいます…",
+  "ads.privacy.opened": "Googleの広告のプライバシーメッセージを開きました。",
+  "ads.privacy.none":
+    "お住まいの地域には、再度開ける欧州向けの広告同意設定はありません。この画面にGoogleの米国州別オプトアウトのリンクが表示されている場合は、そちらをご利用ください。",
+  "ads.privacy.failed":
+    "広告のプライバシー設定を読み込めませんでした。接続を確認して、もう一度お試しください。",
+  "privacy.ads.body":
+    "広告を表示できる画面は、広告が表示されないときもGoogleの広告スクリプトを読み込みます。Googleとそのパートナーは、広告の表示と測定のためにCookieや類似の技術を使用します。パーソナライズ広告はGoogleの広告設定でオフにできます。",
+  "privacy.ads.row":
+    "設定の「広告のプライバシー設定」を押すとGoogleの広告スクリプトを読み込み、対象地域では欧州向けの同意メッセージを再度開きます。",
+  "privacy.ads.settings": "Googleの広告設定",
+  "privacy.policy": "プライバシーポリシー",
   "shell.skipToContent": "本文へスキップ",
   "shell.mainMenu": "メインメニュー",
   "shell.openMenu": "メニューを開く",

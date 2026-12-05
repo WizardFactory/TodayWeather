@@ -39,7 +39,7 @@ node_modules
 /.planning/
 /reports/
 /.archify/
-# Local cache of private go-to-market records; the private bucket is the record (gtm/sources.md).
+# Preserve the local GTM record cache in existing checkouts.
 /gtm/data/
 __pycache__/
 
@@ -68,7 +68,11 @@ visual-check.*
 
 # Web workspaces and local browser verification
 /web/dist/
+# Test builds of #3277 (scripts/web-build.mjs)
+/web/dist-ads-fixture/
+/web/dist-adfree/
 /test-results/
+/test-results-*/
 /playwright-report/
 
 # Local Fastlane/Bundler runtime and generated reports.

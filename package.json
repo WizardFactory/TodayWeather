@@ -16,8 +16,11 @@
     "test": "vitest run",
     "build": "npm run build -w @todayweather/web",
     "test:e2e": "playwright test",
+    "test:e2e:ads": "WEB_E2E_DIST=web/dist-ads-fixture WEB_E2E_EXPECT=ads WEB_E2E_OUTPUT=test-results-ads playwright test",
     "start": "node scripts/web-static-preview.mjs",
     "build:web": "npm run build -w @todayweather/web",
+    "build:web:ads-fixture": "node scripts/web-build.mjs --out web/dist-ads-fixture --ads fixture",
+    "build:web:adfree": "node scripts/web-build.mjs --out web/dist-adfree --ads none",
     "preview:static": "node scripts/web-static-preview.mjs",
     "deploy:static": "node scripts/deploy-web-static.mjs",
     "test:layout": "node scripts/web-layout-check.mjs",
@@ -42,6 +45,6 @@
     "prettier": "3.9.9",
     "tsx": "4.23.15",
     "typescript": "7.0.2",
-    "vitest": "5.0.1"
+    "vitest": "5.0.5"
   }
 }

@@ -150,9 +150,14 @@ export async function readAnySnapshot(
       newestAt = Number.isNaN(time) ? -Infinity : time;
     }
   }
-  if (newest?.daySummary) {
-    const { daySummary: ignored, ...weather } = newest;
-    return weather;
-  }
-  return newest;
+  return newest && withoutDaySummary(newest);
+}
+/**
+ * Weather of one language shown under another: the localized day summary is dropped, the rest is server data in any
+ * language (stored snapshots above, and the weather page while an answer in a new language loads, CODEX-3296-4).
+ */
+export function withoutDaySummary(weather: Weather): Weather {
+  if (!weather.daySummary) return weather;
+  const { daySummary: ignored, ...rest } = weather;
+  return rest;
 }

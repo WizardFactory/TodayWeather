@@ -18,6 +18,7 @@ struct Popup: Identifiable {
     var title: String
     var lines: [String]
     var buttons: [Button]
+    var preferredWidth: CGFloat = 250
     /// A popup with its own box over the backdrop instead of the title, lines and buttons (IN-10: the start choice O02,
     /// `.ionic_popup`).
     var custom: AnyView? = nil

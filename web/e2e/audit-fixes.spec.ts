@@ -2,6 +2,7 @@ import { test, expect } from "./fixtures";
 import { readFile, readdir } from "node:fs/promises";
 import fixture from "../../docs/rewrite/examples/client-kma-response.json" with { type: "json" };
 import { PLACES } from "@todayweather/core";
+import { DIST } from "./artifact";
 const API = "https://todayweather.wizardfactory.net";
 const kma = () => structuredClone(fixture.response) as any;
 const base = {
@@ -229,10 +230,10 @@ test("an air link can preselect a pollutant; help explains units", async ({
 });
 
 test("the live build does not ship demo fixtures (F12)", async () => {
-  const files = await readdir("web/dist/assets");
+  const files = await readdir(DIST + "/assets");
   for (const file of files.filter((f) => f.endsWith(".js")))
     expect(
-      (await readFile("web/dist/assets/" + file, "utf8")).includes(
+      (await readFile(DIST + "/assets/" + file, "utf8")).includes(
         "화면 테스트",
       ),
       file,

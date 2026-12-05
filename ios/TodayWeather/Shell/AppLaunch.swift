@@ -425,6 +425,8 @@ final class AppLaunch {
 /// rows), and the WebView's `Accept-Language` goes with the server requests (IN-08).
 struct ShellLocale: Equatable {
     let preferredLanguages: [String]
+    /// The managed region from the raw device language tags.
+    let deviceRegion: String?
     /// `navigator.language`.
     let webLanguage: String
     /// The catalog code (`en`, `ko`, …, `zh-TW`).
@@ -436,6 +438,7 @@ struct ShellLocale: Equatable {
 
     init(preferredLanguages: [String]) {
         self.preferredLanguages = preferredLanguages
+        deviceRegion = AppLanguage.detectRegion(preferredLanguages)
         webLanguage = AppLanguage.webLanguage(preferredLanguages)
         catalog = AppLanguage.catalog(webLanguage)
         region = AppLanguage.region(AppLanguage.webLanguages(preferredLanguages))

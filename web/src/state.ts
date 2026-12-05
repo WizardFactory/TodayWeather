@@ -191,6 +191,22 @@ export function weatherKey(
     "v4", // Complete API daily history and numeric wind direction for PWA charts.
   ]);
 }
+/**
+ * Whether two `weatherKey`s name the same place, units and version whatever their language: the weather page keeps
+ * showing the previous answer while the answer in a new language loads (issue 3277, RQ-4: the page's ad stays).
+ */
+export function sameWeatherExceptLanguage(a: unknown, b: unknown): boolean {
+  const language = 3 + Object.keys(DEFAULT_UNITS).length;
+  try {
+    const [x, y] = [JSON.parse(String(a)), JSON.parse(String(b))];
+    if (!Array.isArray(x) || !Array.isArray(y) || x.length !== y.length) return false;
+    x.splice(language, 1);
+    y.splice(language, 1);
+    return JSON.stringify(x) === JSON.stringify(y);
+  } catch {
+    return false;
+  }
+}
 export const MAX_PLACES = 30;
 export function addPlace(state: SavedState, place: Place): SavedState {
   const found = state.places.find(

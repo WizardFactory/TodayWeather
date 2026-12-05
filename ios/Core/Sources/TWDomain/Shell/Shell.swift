@@ -185,3 +185,32 @@ public enum MenuRow: String, CaseIterable, Sendable {
         }
     }
 }
+
+/// Regional shell policy for raw device tags. The legacy shell APIs remain available to existing callers.
+public struct ShellCapabilities: Sendable {
+    public let region: String?
+
+    public init(region: String?) { self.region = region }
+
+    public var hasAirTab: Bool { region == "KR" }
+    public var visibleTabs: [ShellTab] { ShellTab.allCases.filter { hasAirTab || $0 != .air } }
+    public var startupOptions: [String] { StartupPage.values.filter { hasAirTab || $0 != "3" } }
+
+    public func resolveStartupTab(_ stored: String?) -> ShellTab {
+        let tab = StartupPage.tab(stored)
+        return tab == .air && !hasAirTab ? .forecast : tab
+    }
+
+    /// The common regional menu rows. Settings represents the platform's existing settings entries.
+    public func visibleMenuRows(country: String?) -> [String] {
+        var rows = hasAirTab ? [MenuRow.specialWeather.rawValue, MenuRow.nationalWeather.rawValue, MenuRow.nationalAir.rawValue] : []
+        rows.append(MenuRow.nullschoolWind.rawValue)
+        if officialWarningLinks(country: country, activeWarning: false).side != nil { rows.append("officialWarningsLink") }
+        return rows + ["settings", MenuRow.about.rawValue, MenuRow.privacyPolicy.rawValue]
+    }
+
+    public func officialWarningLinks(country: String?, activeWarning: Bool) -> (side: String?, footer: String?) {
+        let portal = country == "KR" ? nil : RegionalPolicy.officialWarningPortal(country)
+        return (hasAirTab ? nil : portal, activeWarning ? nil : portal)
+    }
+}

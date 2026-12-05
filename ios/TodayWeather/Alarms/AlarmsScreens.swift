@@ -195,7 +195,7 @@ struct AlarmsPageView: View {
                     IonicPopupView(popup: popup, onTap: { index in
                         // The page's popups answer the visit, which closes them.
                         popup.buttons[index].action()
-                    })
+                    }, insets: insets)
                     .padding(.top, insets.statusBar)
                 }
             }

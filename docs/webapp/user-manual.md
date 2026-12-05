@@ -1,6 +1,6 @@
 # PWA user manual
 
-[Read the nine-page PDF](user-manual.pdf). The [editable JSON](user-manual.json) contains the same instructions; [scenario screenshots and provenance](manual-images/provenance.json) come from the actual static PWA using synthetic weather data.
+[Read the user manual PDF](user-manual.pdf). The [editable JSON](user-manual.json) contains the same instructions; [scenario screenshots and provenance](manual-images/provenance.json) come from the actual static PWA using synthetic weather data.
 
 The manual covers display preferences, hourly comparison, daily ranges, air information, enlarged text, saved browser data and clean-checkout reproduction. Its S1–S7 scenarios match the [adoption plan](../../plans/pwa-design-adoption.md). Hourly/overview routes keep the current-conditions hero visible at the top; choose Daily to scroll to and focus the daily chart. Both charts follow the mobile apps' column counts: hourly shows the three-hour rows from yesterday 00:00 and daily shows every supplied day, seven columns per phone screen. Daily AM/PM conditions stack two icons, and their names and precipitation are available in the cursor and table; partial extrema retain the shared scale. Missing values remain dashes; timestamps and stale-data warnings remain visible. Browser text size is independent of system text size. The accepted iOS system comparison is 23pt / 17pt (about135%), while the PWA control offers exactly130%.
 
@@ -32,4 +32,15 @@ When no saved weather is available, Hourly/Daily loading or error states focus t
 
 Hourly and daily forecast cards use the service's covered hours. RSS amounts can cover six hours; a full daily total covers 24 hours. Approximate forecast totals show “about”; exact shortest rain no longer carries that marker. A zero-hour placeholder shows rain probability without an amount or period. Older responses keep the previous three-hour short and unqualified daily forecast labels. Observed rain keeps its observed period. These labels also survive an offline reload after weather has been saved.
 
-The last two PDF pages document [issue 2598 scenarios](../../plans/issue-2598.md), using Korean synthetic fixture screenshots. Reproduce only these captures after building with `node scripts/verification/precipitation-manual-capture.mjs`; set `PLAYWRIGHT_EXECUTABLE_PATH` when using an existing Chromium binary. Then regenerate the PDF with the existing manual renderer.
+The two precipitation pages document [issue 2598 scenarios](../../plans/issue-2598.md), using Korean synthetic fixture screenshots. Reproduce only these captures after building with `node scripts/verification/precipitation-manual-capture.mjs`; set `PLAYWRIGHT_EXECUTABLE_PATH` when using an existing Chromium binary. Then regenerate the PDF with the existing manual renderer.
+
+## Ads and privacy choices
+
+These examples illustrate an ads-enabled WebApp release.
+
+- **Weather.** Scroll past the air summary panel. A filled ad can appear before the weather details.
+- **Air.** Scroll past the hourly pollutant panel.
+- **Saved places.** Scroll past the final saved place with the search box empty.
+- **Privacy.** In Settings, open Ad privacy choices to revisit your European consent choice where it applies. Use Google's own opt-out link where US state regulations apply. Settings and Help also link to the privacy policy.
+
+The [ad screenshots and provenance](manual-images/ads-provenance.json) use repository weather and ad fixtures. To regenerate them, run `npm run build:web:ads-fixture`, then `node scripts/verification/web-ads-manual-capture.mjs`. Regenerate the PDF using the renderer above.

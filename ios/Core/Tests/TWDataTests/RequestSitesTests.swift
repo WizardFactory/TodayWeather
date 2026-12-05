@@ -35,12 +35,23 @@ struct RequestSitesTests {
         return out
     }()
 
-    /// The sources where `pattern` occurs in code, or anywhere including strings with `inStrings`.
-    static func filesMatching(_ pattern: String, inStrings: Bool = false) -> [String] {
+    /// The sources where `pattern` occurs outside string literals.
+    static func filesMatching(_ pattern: String) -> [String] {
         sources.filter { _, code in
-            let text = inStrings ? code : code.replacingOccurrences(of: string, with: "\"\"", options: .regularExpression)
+            let text = code.replacingOccurrences(of: string, with: "\"\"", options: .regularExpression)
             return text.range(of: pattern, options: .regularExpression) != nil
         }.keys.sorted()
+    }
+
+    private static func hasServerPath(_ code: String, in file: String) -> Bool {
+        let range = NSRange(code.startIndex..., in: code)
+        if file != regionalProfile {
+            return serverPath.firstMatch(in: code, range: range) != nil
+        }
+        let source = code as NSString
+        return serverPath.matches(in: code, range: range).contains { match in
+            !warningPortalLiterals.contains(source.substring(with: match.range))
+        }
     }
 
     static func entry(_ id: String) throws -> JSONValue {
@@ -94,7 +105,7 @@ struct RequestSitesTests {
     }
 
     @Test func serverPathsAreWrittenOnlyInTheRequestBuilders() {
-        #expect(Self.filesMatching(Self.serverPath, inStrings: true) == [
+        #expect(Self.sources.filter { Self.hasServerPath($0.value, in: $0.key) }.keys.sorted() == [
             "Core/Sources/TWData/GeocodeClient.swift",
             "Core/Sources/TWData/NationSource.swift",
             // The request log's route label (coord, kma-addr, addr), not a request.
@@ -104,6 +115,18 @@ struct RequestSitesTests {
             "Core/Sources/TWModel/TWModel.swift",
             "Core/Sources/TWStorage/PushRegistration.swift",
         ])
+    }
+
+    @Test func onlyExactWarningPortalsAreExemptFromTheServerPathGuard() {
+        for portal in Self.warningPortalLiterals {
+            #expect(!Self.hasServerPath(portal, in: Self.regionalProfile))
+            #expect(Self.hasServerPath(portal, in: "Core/Sources/TWDomain/Other.swift"))
+            let mixed = portal + "\n" + #""/weather/v000903/coord/0,0""#
+            #expect(Self.hasServerPath(mixed, in: Self.regionalProfile))
+        }
+        #expect(Self.hasServerPath(#""https://api.todayweather.ai/geocode/v000903/coord/0,0""#, in: Self.regionalProfile))
+        #expect(Self.hasServerPath(#""/push/registration""#, in: Self.regionalProfile))
+        #expect(Self.hasServerPath(#""v000903""#, in: Self.regionalProfile))
     }
 
     @Test func sdksAreUsedWhereTheRegisterSays() {
@@ -181,7 +204,18 @@ struct RequestSitesTests {
     static let transports = #"\b(?:URLSessionGet|HTTPPushTransport|PushTransport|firstSettled)\b"#
 
     /// A server path or the API version written in a string.
-    static let serverPath = #""[^"\n]*(?:v0[0-9]{5}|/(?:weather|geocode|kma|nation|push)\b)[^"\n]*""#
+    private static let serverPath = try! NSRegularExpression(
+        pattern: #""[^"\n]*(?:v0[0-9]{5}|/(?:weather|geocode|kma|nation|push)\b)[^"\n]*""#
+    )
+
+    // These official browser handoffs contain a server-like path or host label.
+    private static let regionalProfile = "Core/Sources/TWDomain/RegionalProfile.swift"
+    private static let warningPortalLiterals: Set<String> = [
+        #""https://www.weather.go.kr/w/weather/warning.do""#,
+        #""https://weather.metoffice.gov.uk/warnings-and-advice/uk-warnings""#,
+        #""https://weather.gc.ca/?layers=alert""#,
+        #""https://www.bom.gov.au/weather-and-climate/warnings-and-alerts""#,
+    ]
 
     /// The modules of E4's SDKs.
     static let sdk = #"\bimport\s+(?:Firebase[A-Za-z]*|GoogleMobileAds|UserMessagingPlatform|GooglePlaces)\b"#

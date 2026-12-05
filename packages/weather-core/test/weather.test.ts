@@ -6,6 +6,7 @@ import {
   formatValue,
   normalizeWeather,
   normalizeNation,
+  normalizeCoordinatePollenForecast,
   numberValue,
   rowTime,
   setNumberLocale,
@@ -214,5 +215,63 @@ describe("number formatting", () => {
     } finally {
       setNumberLocale("ko-KR");
     }
+  });
+});
+
+describe("coordinate pollen normalization (#3073)", () => {
+  const now = Date.parse("2026-12-03T12:00:00.000Z");
+
+  it("retains Google UTC dates and CAMS Europe local civil days while rejecting invalid payloads", () => {
+    const google = normalizeCoordinatePollenForecast({
+      source: "google",
+      attribution: "Google Maps",
+      region: "JP",
+      retrievedAt: "2026-12-03T11:55:00.000Z",
+      days: [{ dateUtc: "2026-12-03", plants: [{ code: "JAPANESE_CEDAR" }, { code: "GRASS", index: 0 }], types: [] }],
+    }, now);
+    expect(google?.source).toBe("google");
+
+    const cams = normalizeCoordinatePollenForecast({
+      source: "cams_europe",
+      attribution: "Copernicus Atmosphere Monitoring Service (CAMS) via Open-Meteo (CC BY 4.0)",
+      region: "FR",
+      timeZone: "Europe/Paris",
+      unit: "grains/m3",
+      aggregation: "daily-max",
+      referenceTime: "2026-12-03T00:00:00.000Z",
+      retrievedAt: "2026-12-03T11:55:00.000Z",
+      days: [{ dateLocal: "2026-12-03", hours: 23, plants: [{ code: "BIRCH", concentration: 0 }, { code: "ALDER" }], types: [] }],
+    }, now);
+    expect(cams).toEqual({
+      source: "cams_europe",
+      attribution: "Copernicus Atmosphere Monitoring Service (CAMS) via Open-Meteo (CC BY 4.0)",
+      region: "FR",
+      timeZone: "Europe/Paris",
+      unit: "grains/m3",
+      aggregation: "daily-max",
+      referenceTime: "2026-12-03T00:00:00.000Z",
+      retrievedAt: "2026-12-03T11:55:00.000Z",
+      days: [{ dateLocal: "2026-12-03", hours: 23, plants: [{ code: "BIRCH", concentration: 0 }, { code: "ALDER" }], types: [] }],
+    });
+
+    expect(normalizeCoordinatePollenForecast({
+      source: "cams_europe",
+      attribution: "CAMS",
+      region: "FR",
+      timeZone: "Europe/Paris",
+      unit: "grains/m3",
+      aggregation: "daily-max",
+      referenceTime: "2026-12-03T00:00:00.000Z",
+      retrievedAt: "2026-12-03T11:55:00.000Z",
+      days: [{ dateLocal: "2026-12-03", hours: 26, plants: [{ code: "GRASS", concentration: 1 }], types: [] }],
+    }, now)).toBeUndefined();
+
+    expect(normalizeCoordinatePollenForecast({
+      source: "other",
+      attribution: "Other",
+      region: "FR",
+      retrievedAt: "2026-12-03T11:55:00.000Z",
+      days: [{ dateLocal: "2026-12-03", hours: 24, plants: [{ code: "GRASS", concentration: 1 }], types: [] }],
+    }, now)).toBeUndefined();
   });
 });

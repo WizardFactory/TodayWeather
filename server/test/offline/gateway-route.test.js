@@ -391,6 +391,52 @@ test('pollen forecast uses viewed ISO country, leaving Korea and unsupported ord
     }
 });
 
+test('coordinate pollen route serves CAMS Europe local civil days and respects coordinate-scoped support', async () => {
+    const app = await startApp({
+        geocoder: () => ({
+            coord: async loc => ({
+                country: loc[0] > 45 ? 'FR' : 'ES',
+                location: {lat: loc[0], long: loc[1]}
+            })
+        }),
+        loopback: async () => ({status: 200, json: true, body: {current: {temp: 14}}}),
+        pollenForecast: {
+            supports: (country, location) => country === 'FR' || (country === 'ES' && Boolean(location && location.lat >= 30)),
+            fetch: (coordinate, country, now, callback) => {
+                callback({
+                    source: 'cams_europe',
+                    attribution: 'Copernicus Atmosphere Monitoring Service (CAMS) via Open-Meteo (CC BY 4.0)',
+                    region: country,
+                    timeZone: 'Europe/Paris',
+                    unit: 'grains/m3',
+                    aggregation: 'daily-max',
+                    referenceTime: '2026-06-15T00:00:00.000Z',
+                    retrievedAt: '2026-06-15T12:00:00.000Z',
+                    days: [{dateLocal: '2026-06-15', hours: 24, plants: [{code: 'GRASS', concentration: 4.2}], types: []}]
+                });
+            }
+        }
+    });
+    try {
+        const paris = await request(app.port, 'GET', '/weather/v000903/coord/48.8566,2.3522');
+        assert.equal(paris.json.pollenForecastAvailable, true);
+        const forecast = await request(app.port, 'GET', '/weather/v000903/coord/48.8566,2.3522/pollen-forecast');
+        assert.equal(forecast.status, 200);
+        assert.equal(forecast.headers['cache-control'], 'no-store');
+        assert.equal(forecast.json.source, 'cams_europe');
+        assert.equal(forecast.json.unit, 'grains/m3');
+        assert.equal(forecast.json.days[0].dateLocal, '2026-06-15');
+        assert.equal(forecast.json.days[0].plants[0].concentration, 4.2);
+
+        const tenerife = await request(app.port, 'GET', '/weather/v000903/coord/28.46,-16.25');
+        assert.equal(tenerife.json.pollenForecastAvailable, undefined);
+        const tenerifePollen = await request(app.port, 'GET', '/weather/v000903/coord/28.46,-16.25/pollen-forecast');
+        assert.deepEqual(tenerifePollen.json, {available: false});
+    } finally {
+        await app.close();
+    }
+});
+
 function queryPairs(url) {
     const q = url.indexOf('?') < 0 ? '' : url.slice(url.indexOf('?') + 1);
     return q ? q.split('&').map(p => p.split('=').map(decodeURIComponent)) : [];

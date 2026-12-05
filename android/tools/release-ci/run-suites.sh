@@ -2,7 +2,7 @@
 # Runs the named device suites of release CI on one emulator and reports every result
 # (docs/development/ci-tiers.md, .github/workflows/android-release.yml):
 #   ANDROID_SERIAL=emulator-5554 android/tools/release-ci/run-suites.sh <out-dir> <suite> [<suite> ...]
-# Suites: device-tests (run-device-tests.sh), parity, shell-fit, window-fit (the existing runners named below;
+# Suites: device-tests (run-device-tests.sh), parity, shell-fit, window-fit, settings-handoffs (the existing runners named below;
 # shell-fit is for a tablet or a foldable; parity and window-fit accept only an AVD named tw_*, and "fold" in
 # the name turns the fold steps on). Ordinary test failures do not stop the next suite. A device-tests
 # supervisor or cleanup failure stops the run because the emulator may need to stay offline.
@@ -16,7 +16,7 @@ OUT=${1:?pass an evidence directory}
 shift
 [ $# -gt 0 ] || { echo "name at least one suite" >&2; exit 2; }
 for suite in "$@"; do
-    case "$suite" in device-tests|parity|shell-fit|window-fit) ;; *) echo "unknown suite $suite" >&2; exit 2 ;; esac
+    case "$suite" in device-tests|parity|shell-fit|window-fit|settings-handoffs) ;; *) echo "unknown suite $suite" >&2; exit 2 ;; esac
 done
 mkdir -p "$OUT"
 : > "$OUT/summary.txt"
@@ -49,6 +49,7 @@ for suite in "$@"; do
         parity) runner=$TOOLS/parity-reference/run-native-smoke.sh ;;
         shell-fit) runner=$TOOLS/large-screen/run-shell-fit.sh ;;
         window-fit) runner=$TOOLS/large-screen/run-window-fit.sh ;;
+        settings-handoffs) runner=$TOOLS/emulator/run-settings-handoffs.sh ;;
     esac
     echo "== $suite"
     start=$(date +%s)
@@ -57,6 +58,14 @@ for suite in "$@"; do
         run_device_suite "$runner" "$OUT/$suite" > "$OUT/$suite.log" 2>&1
     else
         sh "$runner" "$OUT/$suite" > "$OUT/$suite.log" 2>&1 || status=$?
+    fi
+    if [ "$suite" = settings-handoffs ] && [ "$status" = 0 ]; then
+        evidence=$OUT/$suite
+        if [ ! -s "$evidence/ko-KR/about-ko.png" ] || [ ! -s "$evidence/en-US/about-en.png" ] ||
+           { [ ! -s "$evidence/ko-KR/nullschool.png" ] && [ ! -s "$evidence/ko-KR/nullschool-no-browser.png" ]; }; then
+            echo "Missing SettingsHandoffTest locale or Korean wind map evidence" >> "$OUT/$suite.log"
+            status=1
+        fi
     fi
     seconds=$(($(date +%s) - start))
     if [ "$status" = 0 ]; then
@@ -68,7 +77,7 @@ for suite in "$@"; do
     fi
     [ "$interrupted" = 0 ] || exit 130
     case "$suite:$status" in
-        device-tests:4|device-tests:5|device-tests:125|device-tests:130) break ;;
+        device-tests:4|device-tests:5|device-tests:125|device-tests:130|settings-handoffs:5) break ;;
     esac
 done
 exit $failed

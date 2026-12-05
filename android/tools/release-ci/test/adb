@@ -2,8 +2,14 @@
 # adb test double for test-runners.sh: an emulator that is offline, has neither package and answers every other
 # command with nothing. An instrumentation prints the raw output of $FAKE_ADB_CASE (passed: every test passes;
 # skipped: the test is skipped by an assumption) and exits with $FAKE_ADB_STATUS.
+if [ "${1:-}" = -s ]; then
+    [ "${2:-}" = emulator-5554 ] || exit 9
+    shift 2
+fi
+if [ -n "${FAKE_ADB_COMMANDS:-}" ]; then printf '%s\n' "$*" >> "$FAKE_ADB_COMMANDS"; fi
 case "$*" in
-    "get-state") echo device ;;
+    "get-state") echo "${FAKE_ADB_STATE:-device}" ;;
+    "shell getprop sys.boot_completed") echo "${FAKE_ADB_BOOT:-1}" ;;
     "emu avd name") printf 'tw_fake_fold\r\nOK\r\n' ;;
     "shell dumpsys connectivity") echo "Active default network: none" ;;
     "shell pm list packages"*) printf 'package:android\r\n' ;;
@@ -11,6 +17,20 @@ case "$*" in
     "shell settings get "*) printf 'null\r\n' ;;
     "shell getprop ro.build.version.sdk") printf '36\r\n' ;;
     "exec-out run-as "*) tar -cf - -C "$FAKE_ADB_EMPTY" . ;;
+    "shell cmd locale set-app-locales "*)
+        [ -z "${FAKE_ADB_LOCALE:-}" ] || printf '%s\n' "${*##* }" > "$FAKE_ADB_LOCALE" ;;
+    "pull "*/ac2/.\ *)
+        lang=$(cat "$FAKE_ADB_LOCALE")
+        for out do :; done
+        if [ "$lang" != en-US ] || [ "$FAKE_ADB_CASE" != missing-english ]; then
+            printf 'image\n' > "$out/about-${lang%-*}.png"
+        fi
+        if [ "$lang" = ko-KR ] && [ "$FAKE_ADB_CASE" != missing-nullschool ]; then
+            printf 'image\n' > "$out/nullschool-no-browser.png"
+        fi ;;
+    "shell am instrument "*SettingsHandoffTest*)
+        printf 'OK (4 tests)\n'
+        exit "${FAKE_ADB_STATUS:-0}" ;;
     "shell am instrument "*)
         # The declared @Test count of the class in its source, as run-device-tests.sh counts it, so a class that gains a
         # test needs no change here ($FAKE_ADB_SOURCES: the androidTest sources; 1 without them).

@@ -154,6 +154,20 @@ const fr: Catalog = {
   "common.retry": "Réessayer",
   "common.viewWeather": "Voir la météo",
   "country.KR": "Corée du Sud",
+  "ads.label": "Publicité",
+  "ads.privacy.choices": "Choix de confidentialité publicitaire",
+  "ads.privacy.loading": "Chargement des choix de confidentialité publicitaire de Google…",
+  "ads.privacy.opened": "Le message de confidentialité publicitaire de Google est ouvert.",
+  "ads.privacy.none":
+    "Aucun choix européen de consentement publicitaire à rouvrir ne s’applique dans votre région. Si Google affiche ici un lien de refus pour un État américain, vous pouvez l’utiliser.",
+  "ads.privacy.failed":
+    "Les choix de confidentialité publicitaire n'ont pas pu être chargés. Vérifiez votre connexion et réessayez.",
+  "privacy.ads.body":
+    "Les pages pouvant afficher des annonces chargent le script publicitaire de Google, même lorsqu'aucune annonce n'apparaît. Google et ses partenaires utilisent des cookies et des technologies similaires pour afficher et mesurer les annonces. Vous pouvez désactiver les annonces personnalisées dans les paramètres des annonces Google.",
+  "privacy.ads.row":
+    "Lorsque vous sélectionnez « Choix de confidentialité publicitaire » dans les réglages, le script publicitaire de Google se charge et rouvre le message de consentement européen là où il s’applique.",
+  "privacy.ads.settings": "Paramètres des annonces Google",
+  "privacy.policy": "Politique de confidentialité",
   "shell.skipToContent": "Aller au contenu",
   "shell.mainMenu": "Menu principal",
   "shell.openMenu": "Ouvrir le menu",

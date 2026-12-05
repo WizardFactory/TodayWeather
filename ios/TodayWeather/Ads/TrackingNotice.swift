@@ -5,6 +5,7 @@ struct TrackingNotice: View {
     let catalog: Catalog
     let colors: WeatherColors
     let openSettings: () -> Void
+    @Environment(\.shellInsets) private var insets
 
     var body: some View {
         VStack(spacing: 10) {
@@ -22,6 +23,8 @@ struct TrackingNotice: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 4)
         .frame(maxWidth: .infinity)
+        .padding(.leading, insets.leading)
+        .padding(.trailing, insets.trailing)
         .background(colors.card.color)
         .cardShadow()
         .padding(.vertical, WeatherMetrics.gap)

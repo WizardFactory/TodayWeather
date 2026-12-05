@@ -62,42 +62,60 @@ function allowedQuery(segments: string[]): Query | undefined {
  * its route's own list, and no fragment. Pure; the table is pinned by `web/test/addresses.test.ts`.
  */
 export function cleanAddress(address: string): boolean {
-  if (!address.startsWith("/") || address.includes("#")) return false;
+  return readCleanAddress(address) !== null;
+}
+
+/** A clean address as `cleanAddress` read it: path segments and parameters, each decoded once. */
+export type CleanAddress = { segments: string[]; query: Record<string, string> };
+
+/**
+ * The decoded form of a clean address, or null when it is not clean. The ad slot table and the ad visit key read this
+ * same form, so every encoding of a listed address is one page to them (CODEX-3296-1).
+ */
+export function readCleanAddress(address: string): CleanAddress | null {
+  if (!address.startsWith("/") || address.includes("#")) return null;
   const queryAt = address.indexOf("?");
   const rawPath = queryAt < 0 ? address : address.slice(0, queryAt);
   const rawQuery = queryAt < 0 ? undefined : address.slice(queryAt + 1);
   // "/" is the root; any other path may end with one slash. No segment may be empty.
-  const body = rawPath === "/" ? "" : rawPath.slice(1).replace(/\/$/, "");
-  const raw = body === "" ? [] : body.split("/");
-  if (rawPath !== "/" && raw.length === 0) return false;
-  let segments: string[];
-  try {
-    segments = raw.map(decodeOnce);
-  } catch {
-    return false;
-  }
+  if (rawPath !== "/" && (rawPath.slice(1).replace(/\/$/, "") === "")) return null;
+  const segments = pathSegments(rawPath);
+  if (!segments) return null;
   // Decoded once, a segment stays one segment: an encoded "/" (or another separator) does not count as one.
-  if (segments.some((s) => s === "" || /[/?#]/.test(s))) return false;
+  if (segments.some((s) => s === "" || /[/?#]/.test(s))) return null;
   const allowed = allowedQuery(segments);
-  if (!allowed) return false;
-  if (rawQuery === undefined) return true;
-  const seen = new Set<string>();
+  if (!allowed) return null;
+  const query: Record<string, string> = {};
+  if (rawQuery === undefined) return { segments, query };
   for (const part of rawQuery.split("&")) {
     // Exactly `name=value`, both non-empty after decoding; no extra separator is consumed.
     const pair = /^([^=?&]+)=([^=?&]+)$/.exec(part);
-    if (!pair) return false;
+    if (!pair) return null;
     let name: string, value: string;
     try {
       name = decodeOnce(pair[1].replace(/\+/g, " "));
       value = decodeOnce(pair[2].replace(/\+/g, " "));
     } catch {
-      return false;
+      return null;
     }
-    if (seen.has(name) || !Object.hasOwn(allowed, name) || !allowed[name].includes(value))
-      return false;
-    seen.add(name);
+    if (Object.hasOwn(query, name) || !Object.hasOwn(allowed, name) || !allowed[name].includes(value))
+      return null;
+    query[name] = value;
   }
-  return true;
+  return { segments, query };
+}
+
+/**
+ * The segments of a path (`location.pathname`), each decoded once, without the trailing slash; `[]` for "/", null when
+ * an escape is malformed.
+ */
+export function pathSegments(path: string): string[] | null {
+  const body = path === "/" ? "" : path.slice(1).replace(/\/$/, "");
+  try {
+    return body === "" ? [] : body.split("/").map(decodeOnce);
+  } catch {
+    return null;
+  }
 }
 const decodeOnce = (text: string) => decodeURIComponent(text);
 

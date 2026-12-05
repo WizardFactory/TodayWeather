@@ -18,6 +18,11 @@ import {
   type ControllerAtStart,
 } from "./navigation";
 import { placePath, placeSegment, type Salt } from "./addresses";
+import { AdSlot } from "./ads/AdSlot";
+import { useReportVisit } from "./ads/visit";
+import { AdPrivacyChoices } from "./ads/AdPrivacyChoices";
+import { SETTINGS as AD_SETTINGS } from "./ads/settings";
+import { GOOGLE_ADS_SETTINGS, policyUrl } from "./privacy-policy";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Sun,
@@ -277,6 +282,8 @@ export default function App({
   const go = useGo(),
     location = useLocation(),
     navigationType = useNavigationType();
+  /* The route shell reports every route change: the ad visits (#3277 RQ-5). */
+  useReportVisit(location.pathname);
   const caps = useQuery({
     queryKey: ["capabilities"],
     queryFn: ({ signal }) => api<Capabilities>("/capabilities", signal),
@@ -1314,6 +1321,7 @@ function Locations({ embedded = false }: { embedded?: boolean }) {
               </article>
             ))}
           </div>
+          <AdSlot placement="places" ready={state.places.length > 0 && search === ""} />
           {!state.places.length && (
             <Empty title={t("locations.empty.title")}>
               {t("locations.empty.body")}
@@ -2042,6 +2050,8 @@ function SettingsPage() {
       </div>
       <section className="panel">
         <SectionHead title={t("settings.service.title")} />
+        <AdPrivacyChoices />
+        <AdvertisingPrivacy />
         <div className="button-row">
           <AppLink className="text-link" to="/help">
             {t("settings.service.privacy")} <ChevronRight size={15} />
@@ -2062,6 +2072,24 @@ function SettingsPage() {
     </>
   );
 }
+function AdvertisingPrivacy() {
+  const locale = useLanguage();
+  return (
+    <>
+      <p>{t("privacy.ads.body")}</p>
+      {AD_SETTINGS && <p>{t("privacy.ads.row")}</p>}
+      <div className="button-row">
+        <a className="text-link" href={GOOGLE_ADS_SETTINGS} rel="noreferrer">
+          {t("privacy.ads.settings")}
+        </a>
+        <a className="text-link" href={policyUrl(locale)} rel="noreferrer">
+          {t("privacy.policy")}
+        </a>
+      </div>
+    </>
+  );
+}
+
 function Help() {
   return (
     <>
@@ -2075,6 +2103,7 @@ function Help() {
         <p>{t("help.install.body")}</p>
         <h2>{t("help.privacy.title")}</h2>
         <p>{t("help.privacy.body")}</p>
+        <AdvertisingPrivacy />
         <h2>{t("help.offline.title")}</h2>
         <p>{t("help.offline.body")}</p>
         <h2>{t("help.notifications.title")}</h2>

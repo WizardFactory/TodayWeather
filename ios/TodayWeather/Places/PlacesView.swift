@@ -293,6 +293,7 @@ private struct PlaceRowView: View {
     let first: Bool
     let last: Bool
     let screens: PlacesScreens
+    @Environment(\.shellDivision) private var division
     @Environment(\.startScale) private var scale
 
     var body: some View {
@@ -302,18 +303,23 @@ private struct PlaceRowView: View {
         let height = max(temperature ? PlacesMetrics.image : cell, nameLines, temperature ? 2 * line(PlacesMetrics.nameText) : 0)
         GeometryReader { g in
             let width = g.size.width
+            let book = division?.isBook == true
+            let gap = division.map { $0.x.lastPane.lowerBound - $0.x.firstPane.upperBound } ?? 0
+            let nameWidth = nameCellWidth(width, showsTemperature: temperature)
             HStack(spacing: 0) {
                 name
-                    .frame(width: temperature ? width * PlacesMetrics.nameShare : max(0, width - PlacesMetrics.lastCell),
+                    .frame(width: nameWidth,
                            height: height, alignment: .leading)
                     .contentShape(Rectangle())
                     .onTapGesture { screens.selectRow(index) }
+                if book { Color.clear.frame(width: gap) }
                 if temperature {
                     sky.frame(width: PlacesMetrics.image, height: height)
                         .contentShape(Rectangle()).onTapGesture { screens.selectRow(index) }
                     degrees.frame(maxWidth: .infinity).frame(height: height)
                         .contentShape(Rectangle()).onTapGesture { screens.selectRow(index) }
                 }
+                if book && !temperature { Spacer(minLength: 0) }
                 lastCell.frame(width: PlacesMetrics.lastCell, height: height)
             }
         }
@@ -322,6 +328,15 @@ private struct PlaceRowView: View {
         .modifier(ItemBox(colors: colors, background: colors.row, first: first, last: last))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("places-row-\(index)")
+    }
+
+    private func nameCellWidth(_ width: CGFloat, showsTemperature: Bool) -> CGFloat {
+        if let division, division.isBook {
+            let pane = division.x.firstPane
+            let inset = PlacesMetrics.listInset + PlacesMetrics.itemPadding + 1
+            return max(0, CGFloat(pane.upperBound - pane.lowerBound) - inset)
+        }
+        return showsTemperature ? width * PlacesMetrics.nameShare : max(0, width - PlacesMetrics.lastCell)
     }
 
     private func line(_ size: CGFloat) -> CGFloat {

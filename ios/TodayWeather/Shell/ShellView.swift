@@ -43,12 +43,57 @@ struct ShellInsets: Equatable {
 
     static let zero = ShellInsets(statusBar: 0, top: 0, bottom: 0, leading: 0, trailing: 0)
 
-    /// From the window's safe area and the status bar's height (0 while it is hidden, as in landscape on an iPhone).
-    @MainActor static func live(_ safe: EdgeInsets) -> ShellInsets {
-        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-        let bar = min(scene?.statusBarManager?.statusBarFrame.height ?? safe.top, safe.top)
+    /// Splits `safe.top` between the status bar and the extra safe area above it (Dynamic Island, portrait/landscape).
+    static func from(_ safe: EdgeInsets, statusBarHeight: CGFloat?) -> ShellInsets {
+        let bar = min(max(0, statusBarHeight ?? safe.top), safe.top)
         return ShellInsets(statusBar: bar, top: safe.top - bar, bottom: safe.bottom, leading: safe.leading,
                            trailing: safe.trailing)
+    }
+
+    /// From the window's safe area and its own scene's status bar height (0 while it is hidden, as in landscape on an iPhone).
+    @MainActor static func live(_ safe: EdgeInsets, scene: UIWindowScene? = nil) -> ShellInsets {
+        from(safe, statusBarHeight: scene?.statusBarManager?.statusBarFrame.height)
+    }
+}
+
+/// Reports the hosting view's own `UIWindowScene` so insets read `statusBarManager` from the right window scene.
+struct WindowSceneReader: UIViewRepresentable {
+    let onScene: @MainActor (UIWindowScene?) -> Void
+
+    final class Probe: UIView {
+        var onScene: @MainActor (UIWindowScene?) -> Void = { _ in }
+        private weak var last: UIWindowScene?
+        private var hasReported = false
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            report()
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            report()
+        }
+
+        private func report() {
+            let scene = window?.windowScene
+            guard !hasReported || scene !== last else { return }
+            hasReported = true
+            last = scene
+            let onScene = self.onScene
+            Task { @MainActor in onScene(scene) }
+        }
+    }
+
+    func makeUIView(context: Context) -> Probe {
+        let probe = Probe()
+        probe.isUserInteractionEnabled = false
+        probe.onScene = onScene
+        return probe
+    }
+
+    func updateUIView(_ probe: Probe, context: Context) {
+        probe.onScene = onScene
     }
 }
 
@@ -88,9 +133,13 @@ struct RootView: View {
 /// with dark content (its state before the theme applies) over the image `Splash`, which fills the screen with aspect
 /// fill (cordova-ios CDVLaunchScreen), as captured from the Cordova build (shell-<lang>-splash.png).
 struct SplashView: View {
+    @State private var scene: UIWindowScene?
+
     var body: some View {
         GeometryReader { geometry in
-            SplashFrame(size: geometry.size, insets: .live(geometry.safeAreaInsets)).ignoresSafeArea()
+            SplashFrame(size: geometry.size, insets: .live(geometry.safeAreaInsets, scene: scene))
+                .background(WindowSceneReader { scene = $0 })
+                .ignoresSafeArea()
         }
         .statusBarStyle(lightContent: false)
         .accessibilityElement(children: .contain)
@@ -139,10 +188,13 @@ struct ShellView: View {
     /// A page over the tabs and the menu, from the status bar down, in the given insets (IN-12's settings pages); nil
     /// while none shows.
     var page: ((ShellInsets) -> AnyView?)? = nil
+    @State private var scene: UIWindowScene?
 
     var body: some View {
         GeometryReader { geometry in
-            ShellFrame(model: model, insets: .live(geometry.safeAreaInsets), content: content, banner: banner, page: page)
+            ShellFrame(model: model, insets: .live(geometry.safeAreaInsets, scene: scene), content: content,
+                       banner: banner, page: page)
+                .background(WindowSceneReader { scene = $0 })
                 .ignoresSafeArea()
         }
         // The shell reads the keyboard itself (BA-11): the page ends at its top, the bottom area stays under it.
@@ -170,8 +222,8 @@ struct ShellFrame: View {
     var page: ((ShellInsets) -> AnyView?)? = nil
     /// The strip's reservation; hosted tests give their own to hold a touch.
     var reservation: StripReservation? = nil
+    var injectedRegion: CGRect? = nil
     @State private var ownReservation = StripReservation()
-    @State private var size = CGSize.zero
     /// The menu block's measured height (0: not laid out yet).
     @State private var menuBlock: CGFloat = 0
     /// The keyboard's height above the window's bottom edge (0: none).
@@ -186,6 +238,21 @@ struct ShellFrame: View {
     }
 
     var body: some View {
+        GeometryReader { geometry in
+            let division = ShellDivision(size: geometry.size, insets: insets,
+                                         region: injectedRegion ?? ShellDivision.liveRegion(geometry))
+            shell(size: geometry.size, division: division)
+                .environment(\.shellDivision, division)
+                .frame(width: geometry.size.width, height: geometry.size.height)
+        }
+    }
+
+    private func shell(size: CGSize, division: ShellDivision) -> some View {
+        var insets = self.insets
+        insets.leading = division.x.firstPane.lowerBound
+        insets.trailing = size.width - division.x.lastPane.upperBound
+        insets.top = max(0, division.y.firstPane.lowerBound - insets.statusBar)
+        insets.bottom = size.height - division.y.lastPane.upperBound
         let colors = ShellColors.of(model.theme, tab: model.selected)
         let catalog = Catalog(code: model.locale.catalog)
         let tab = content.flatMap { $0(model.selected) } ?? defaultContent(model.selected)
@@ -196,10 +263,10 @@ struct ShellFrame: View {
             || banner?.covered == true
         let window = WindowSize(width: size.width, height: size.height, topInset: insets.statusBar + insets.top,
                                 bottomInset: insets.bottom, sideInsets: insets.leading + insets.trailing)
-        let stripWidth = BottomArea.stripWidth(window)
+        let stripWidth = division.x.bannerWidth()
         let bannerHeight = stripWidth > 0 ? banner?.height(stripWidth) ?? 0 : 0
         let plan = banner.map { BottomArea.plan(window, menuBlock: menuBlock, bannerHeight: { _ in bannerHeight },
-                                                wanted: $0.wanted, hidden: hidden) } ?? StripPlan(slot: nil, target: nil)
+                                                wanted: $0.wanted, hidden: hidden, candidateWidth: stripWidth) } ?? StripPlan(slot: nil, target: nil)
         let strip = reservation.reserved
         let below = BottomArea.height(menuBlock: menuBlock, banner: strip?.height, bottomInset: insets.bottom)
         // The page's bottom content inset: the stack, or none while the keyboard (over the stack) ends the page (BA-11).
@@ -208,11 +275,11 @@ struct ShellFrame: View {
         let overInsets = strip == nil ? insets : ShellInsets(statusBar: insets.statusBar, top: insets.top, bottom: below,
                                                              leading: insets.leading, trailing: insets.trailing)
         let over = page.flatMap { $0(overInsets) }
-        ZStack(alignment: .topLeading) {
+        return ZStack(alignment: .topLeading) {
             VStack(spacing: 0) {
                 colors.statusBar.color.frame(height: insets.statusBar)
                 ZStack(alignment: .top) {
-                    tab.page.id(model.pageVisit).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    tab.page.id(model.pageVisit).frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
                         .environment(\.shellInsets, insets)
                         // Content scrolls under the floating stack and ends above it (BA-12).
                         .contentMargins(.bottom, contentInset, for: .scrollContent)
@@ -222,7 +289,7 @@ struct ShellFrame: View {
                               titleClearance: tab.titleClearance, titleView: tab.titleView,
                               insets: insets, onMenu: model.openMenu) { tab.actions }
                 }
-                .frame(maxHeight: .infinity)
+                .frame(minHeight: 0, maxHeight: .infinity)
                 // The page: a page scrolled up must not draw over the status bar (IN-18), and with the keyboard up it ends
                 // at the keyboard's top (BA-11).
                 .clipped()
@@ -248,11 +315,15 @@ struct ShellFrame: View {
                         // The strip's area, the margins beside the ad and the gap below it, takes the touches of what
                         // scrolls under it; the ad, above it, keeps its own (BA-2, CODEX-3269-17, CODEX-3269-22).
                         BannerStripGuard()
+                            .padding(.leading, division.isBook ? division.x.lastPane.lowerBound : 0)
                             .frame(maxWidth: .infinity)
                             .frame(height: BottomArea.stripHeight(banner: strip.height) + BottomArea.menuPadding)
                             .accessibilityHidden(true)
-                        BannerStripView(strip: strip, banner: banner, colors: colors)
-                            .padding(.leading, insets.leading).padding(.trailing, insets.trailing)
+                        let bounds = division.x.bannerBounds(width: strip.width)
+                        BannerStripView(strip: strip, banner: strip.width == stripWidth ? banner : nil, colors: colors)
+                            .frame(width: CGFloat(strip.width))
+                            .padding(.leading, bounds.lowerBound)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     Color.clear.frame(height: max(0, menuBlock - BottomArea.menuPadding) + insets.bottom).allowsHitTesting(false)
                 }
@@ -266,7 +337,7 @@ struct ShellFrame: View {
             }
             .padding(.top, insets.statusBar)
             if let overlay = tab.overlay {
-                overlay.padding(.top, insets.statusBar)
+                overlay.padding(.top, insets.statusBar).environment(\.shellInsets, insets)
             }
             if let notice = model.notice {
                 // The star's short notice (#3180), above the bottom area.
@@ -282,19 +353,20 @@ struct ShellFrame: View {
                         .padding(.bottom, below + 16)
                 }
                 .frame(maxWidth: .infinity)
+                .padding(.leading, division.x.preferredPane(required: 282).lowerBound)
+                .padding(.trailing, size.width - division.x.preferredPane(required: 282).upperBound)
                 .allowsHitTesting(false)
                 .accessibilityIdentifier("shell-notice")
                 .transition(.opacity)
             }
             if let popup = model.popups.first {
-                IonicPopupView(popup: popup, onTap: model.tapPopupButton).padding(.top, insets.statusBar)
+                IonicPopupView(popup: popup, onTap: model.tapPopupButton, insets: insets).padding(.top, insets.statusBar)
             }
         }
         .background(CssColor(0xF5F5F5).color)
         .background(ShellWindowProbe(reservation: reservation) { height in
             if abs(height - keyboard) >= 0.5 { keyboard = height }
         })
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
         .onChange(of: plan.target, initial: true) { _, now in
             reservation.target(now)
             // A release needs no layout to wait for: the banner hears of it at once and requests nothing more.
@@ -341,6 +413,7 @@ struct BarFrame<Leading: View, Trailing: View>: View {
     @ViewBuilder let leading: () -> Leading
     @ViewBuilder let trailing: () -> Trailing
     @Environment(\.dynamicTypeSize) private var dynamicType
+    @Environment(\.shellDivision) private var division
     @ScaledMetric(relativeTo: .headline) private var titleSize = ShellMetrics.titleSize
 
     private var displayedTitleSize: CGFloat {
@@ -348,11 +421,14 @@ struct BarFrame<Leading: View, Trailing: View>: View {
     }
 
     var body: some View {
-        ZStack(alignment: .top) {
+        let band = division?.x.titleBand(leadingReserved: max(titleView == nil ? 48 : 50, titleClearance))
+        let start = band.map { max(0, $0.lowerBound - insets.leading) }
+        let end = band.map { max(0, (division?.size.width ?? 0) - insets.trailing - $0.upperBound) }
+        return ZStack(alignment: .top) {
             if let titleView {
                 titleView
                     .frame(maxWidth: .infinity, minHeight: ShellMetrics.headerHeight, alignment: .topLeading)
-                    .padding(.leading, 50).padding(.trailing, 10)
+                    .padding(.leading, start ?? 50).padding(.trailing, end ?? 10)
             } else {
                 HStack(spacing: 0) {
                     if let titleLeading { titleLeading }
@@ -371,7 +447,8 @@ struct BarFrame<Leading: View, Trailing: View>: View {
                     // WebKit puts the baseline of a 44 pt line 1 pt lower than SwiftUI centers the text (measured).
                     .offset(y: titleOffset)
                     .frame(maxWidth: .infinity, minHeight: ShellMetrics.headerHeight)
-                    .padding(.horizontal, max(ShellMetrics.titleMargin, titleClearance))
+                    .padding(.leading, start ?? max(ShellMetrics.titleMargin, titleClearance))
+                    .padding(.trailing, end ?? max(ShellMetrics.titleMargin, titleClearance))
             }
             HStack(alignment: .top, spacing: 0) {
                 leading()
@@ -596,6 +673,8 @@ struct IonicPopupView: View {
     let onTap: (Int) -> Void
     /// False: the lines without a scroll view (the screenshot tests render it, as `SideMenu(scrolls: false)`).
     var scrolls = true
+    var insets: ShellInsets = .zero
+    @Environment(\.shellDivision) private var division
     @ScaledMetric(relativeTo: .headline) private var titleSize: CGFloat = 15
     @ScaledMetric(relativeTo: .body) private var lineSize: CGFloat = 14
     @ScaledMetric(relativeTo: .body) private var buttonSize: CGFloat = 15
@@ -604,12 +683,28 @@ struct IonicPopupView: View {
     var body: some View {
         ZStack {
             Color.black.opacity(0.4).contentShape(Rectangle()).onTapGesture {}
-            if let custom = popup.custom {
-                custom
-            } else {
-                standard
+            Group {
+                if scrolls {
+                    GeometryReader { area in
+                        ScrollView {
+                            popupBody
+                                .frame(maxWidth: .infinity)
+                                .frame(minHeight: area.size.height)
+                        }
+                        .scrollBounceBehavior(.basedOnSize)
+                    }
+                } else {
+                    popupBody
+                }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(division?.overlayInsets(insets, preferredWidth: popup.preferredWidth)
+                        ?? EdgeInsets(top: 0, leading: insets.leading, bottom: 0, trailing: insets.trailing))
         }
+    }
+
+    @ViewBuilder private var popupBody: some View {
+        if let custom = popup.custom { custom } else { standard }
     }
 
     private var standard: some View {
@@ -657,7 +752,7 @@ struct IonicPopupView: View {
                 .padding(10)
             }
             .foregroundStyle(.black)
-            .frame(width: 250)
+            .frame(width: division?.popupWidth(popup.preferredWidth) ?? popup.preferredWidth)
             .background(Color.white.opacity(0.9))
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("popup")
