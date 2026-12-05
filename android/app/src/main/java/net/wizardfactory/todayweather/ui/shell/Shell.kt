@@ -51,6 +51,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.statusBars
@@ -121,7 +122,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.offset
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -284,15 +284,16 @@ fun TodayWeatherShell(
     val covers = remember { BannerCovers() }
     val reservation = rememberStripReservation()
     val density = LocalDensity.current
-    val direction = LocalLayoutDirection.current
     var windowPx by remember { mutableStateOf(IntSize.Zero) }
     // Kept across the activity's recreation, with the reserved strip (rememberStripReservation): the restored page ends
     // with the same padding at its first frame, so its saved reading position is not cut short (#3270).
     var menuBlockPx by rememberSaveable { mutableIntStateOf(0) }
     fun Int.dp() = this / density.density
-    val sides = WindowInsets.sides.let { it.getLeft(density, direction) + it.getRight(density, direction) }.dp()
-    val window = WindowSize(windowPx.width.dp(), windowPx.height.dp(), WindowInsets.statusBars.getTop(density).dp(),
-        WindowInsets.navigationBars.getBottom(density).dp(), sides)
+    // The system bars the whole layout uses (#3297): a recreated activity's first frame has those from before, and a
+    // full-screen ad's hold (PR-4) keeps them, so the page's viewport changes for neither.
+    val held = banner?.held == true
+    val bars = rememberShellBars(held)
+    val window = WindowSize(windowPx.width.dp(), windowPx.height.dp(), bars.top.dp(), bars.bottom.dp(), (bars.left + bars.right).dp())
     // Compose's keyboard insets, or the window's where Compose does not report them (API 24 to 29).
     val windowKeyboard = rememberWindowKeyboardPx()
     val imeVisible = rememberKeyboardOpen()
@@ -332,7 +333,10 @@ fun TodayWeatherShell(
             report.slot = plan.slot
             report.hidden = hidden
             if (measured) {
-                reservation.target(plan.target)
+                // A full-screen ad's hold keeps the strip, empty, until the next interaction (#3297): its release and
+                // return around the ad would clamp the offset of a page near its end. Then the strip follows the plan
+                // at the stable transition after that interaction (BA-4, BA-5).
+                if (!held) reservation.target(plan.target)
                 // The banner hears of a strip once it is laid out with the pages' padding (BannerStripBox), so a request
                 // waits for a strip on screen (BA-3, CODEX-3271-2); a release needs no layout and is heard at once.
                 report.send()
@@ -376,8 +380,9 @@ fun TodayWeatherShell(
         }
 
         Column(Modifier.fillMaxSize()) {
-            Spacer(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(ShellColors.statusBar))
-            Box(Modifier.fillMaxWidth().weight(1f).windowInsetsPadding(WindowInsets.sides).nestedScroll(reservation.scrolls)) {
+            Spacer(Modifier.fillMaxWidth().height(window.topInsetDp.dp).background(ShellColors.statusBar))
+            Box(Modifier.fillMaxWidth().weight(1f).absolutePadding(left = bars.left.dp().dp, right = bars.right.dp().dp)
+                .consumeWindowInsets(WindowInsets.sides).nestedScroll(reservation.scrolls)) {
                 // Both the tab page/header and MenuBlock belong to the tab layer (#3276): covered by an overlay,
                 // the side menu, or a modal popup, the whole layer rejects keyboard focus entry and covered activation.
                 Box(
@@ -406,7 +411,7 @@ fun TodayWeatherShell(
                     // While a page over the tabs covers it, the menu is out of the accessibility tree (CODEX-3271-38);
                     // the enclosing tab-layer focusGroup blocks keyboard focus when covered (#3276).
                     MenuBlock(selected, colors, overlayState.shown, shellFocus.selectedTab, Modifier.align(Alignment.BottomCenter)
-                        .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)).onSizeChanged { menuBlockPx = it.height }) { tab ->
+                        .padding(bottom = window.bottomInsetDp.dp).onSizeChanged { menuBlockPx = it.height }) { tab ->
                         if (!onTabTap(tab) && tab != selected) {
                             navigation.selected = tab
                             onSelect(tab)

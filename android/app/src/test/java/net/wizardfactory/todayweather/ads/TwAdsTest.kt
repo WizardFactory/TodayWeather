@@ -452,6 +452,7 @@ class TwAdsTest {
         assertTrue(ads.shown.value)
         ads.holdForFullScreen()
         assertFalse(ads.shown.value)
+        assertTrue(ads.held.value, "the shell keeps its geometry while held (#3297)")
         // The ad's dismissal alone does not bring it back; the policy and loads go on underneath.
         ads.setPermitted(true)
         runCurrent()
@@ -460,6 +461,7 @@ class TwAdsTest {
         assertEquals(0, banner.destroyed)
         ads.releaseFullScreenHold()
         assertTrue(ads.shown.value)
+        assertFalse(ads.held.value)
         assertEquals(listOf("ad_policy_exposure 0", "show", "hide", "show"), events)
         ads.releaseFullScreenHold()
         assertEquals(listOf("ad_policy_exposure 0", "show", "hide", "show"), events, "an interaction without a hold changes nothing")

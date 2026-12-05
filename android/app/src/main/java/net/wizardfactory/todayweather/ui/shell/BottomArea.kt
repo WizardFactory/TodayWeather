@@ -4,9 +4,13 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
@@ -23,6 +27,8 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Velocity
 import androidx.core.view.ViewCompat
@@ -128,6 +134,53 @@ internal fun rememberStripReservation(): StripReservation {
     val reservation = remember(scope) { StripReservation(scope, saved.value?.let { Strip(it[0], it[1]) }) }
     SideEffect { saved.value = reservation.reserved?.let { intArrayOf(it.widthDp, it.heightDp) } }
     return reservation
+}
+
+/** The system bars' insets the shell lays out with, in pixels: the status bar's top, the navigation bar's bottom and the sides. */
+@Immutable
+internal data class ShellBars(val top: Int, val bottom: Int, val left: Int, val right: Int)
+
+/**
+ * The [ShellBars] (#3297): the window's insets now, except where they would change a page's viewport for nothing the page
+ * shows, and so clamp its scroll offset.
+ * - Compose reports a new activity's insets only after its first composition. After a recreation that composition takes
+ *   the bars saved before it, as the menu's height and the reserved strip are: the restored page ends where it ended, and
+ *   its reading position at the end is not cut short. The next composition has the window's own.
+ * - While a full-screen ad holds the banner ([held], PR-4) it hides the system bars and their insets drop to 0: the bars
+ *   from before the hold stay until it ends at the next interaction, when the window has them again.
+ */
+@Composable
+internal fun rememberShellBars(held: Boolean): ShellBars {
+    val density = LocalDensity.current
+    val direction = LocalLayoutDirection.current
+    val sides = WindowInsets.sides
+    val now = ShellBars(WindowInsets.statusBars.getTop(density), WindowInsets.navigationBars.getBottom(density),
+        sides.getLeft(density, direction), sides.getRight(density, direction))
+    val kept = rememberSaveable(saver = KeptBars.Saver) { KeptBars(restored = null) }
+    val bars = kept.bars(now, held)
+    SideEffect { kept.composed(bars, now, held) }
+    return bars
+}
+
+/** What [rememberShellBars] keeps: the bars saved before a recreation, those of the last composition without a hold and the last used. */
+private class KeptBars(private var restored: ShellBars?) {
+    private var beforeHold: ShellBars? = null
+    private var used: ShellBars? = null
+
+    fun bars(now: ShellBars, held: Boolean): ShellBars = restored ?: if (held) beforeHold ?: now else now
+
+    fun composed(bars: ShellBars, now: ShellBars, held: Boolean) {
+        if (restored == null && !held) beforeHold = now
+        restored = null
+        used = bars
+    }
+
+    companion object {
+        val Saver: Saver<KeptBars, IntArray> = Saver(
+            save = { kept -> kept.used?.let { intArrayOf(it.top, it.bottom, it.left, it.right) } },
+            restore = { KeptBars(ShellBars(it[0], it[1], it[2], it[3])) },
+        )
+    }
 }
 
 /** Every finger on the shell, seen before any child handles it and never consumed: a touch in progress holds the strip. */

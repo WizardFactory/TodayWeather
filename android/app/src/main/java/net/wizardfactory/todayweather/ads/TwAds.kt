@@ -68,20 +68,25 @@ class TwAds(
     private var lastRequestAt: Long? = null
     private var waitTimer: Job? = null
     private var delayTimer: Job? = null
-    /** Hidden for a full-screen App Open ad until the next interaction ([holdForFullScreen]). */
-    private var held = false
     /** The strip width the layout can host (BA-7; null: omitted), the reserved strip's width and whether something covers it. */
     private var slot: Strip? = null
     private var reserved: Strip? = null
     private var covered = false
     private val shownFlow = MutableStateFlow(false)
     private val wantedFlow = MutableStateFlow(false)
+    private val heldFlow = MutableStateFlow(false)
 
     /** The banner shows in its reserved strip (the plugin's `showBannerAd`). */
     val shown: StateFlow<Boolean> = shownFlow.asStateFlow()
 
     /** The banner wants a strip: the shell reserves one at the next stable transition when the layout fits it (BA-3, BA-7). */
     val wanted: StateFlow<Boolean> = wantedFlow.asStateFlow()
+
+    /**
+     * Hidden for a full-screen App Open ad until the next interaction ([holdForFullScreen]); the shell keeps its bottom
+     * geometry meanwhile, so the page under the ad keeps its scroll offset (#3297).
+     */
+    val held: StateFlow<Boolean> = heldFlow.asStateFlow()
 
     init {
         config.load()
@@ -152,15 +157,15 @@ class TwAds(
      * [releaseFullScreenHold].
      */
     fun holdForFullScreen() {
-        if (held) return
-        held = true
+        if (heldFlow.value) return
+        heldFlow.value = true
         evaluate()
     }
 
     /** The next deliberate weather interaction (a tap, a scroll, a tab switch) after a hold shows the banner again. */
     fun releaseFullScreenHold() {
-        if (!held) return
-        held = false
+        if (!heldFlow.value) return
+        heldFlow.value = false
         evaluate()
     }
 
@@ -187,7 +192,7 @@ class TwAds(
             exposed = true
             track("ad_policy_exposure", mapOf("delay_seconds" to config.policy.value.policy.delaySeconds))
         }
-        val wanted = gate(loaded = true)?.show == true && !held
+        val wanted = gate(loaded = true)?.show == true && !heldFlow.value
         wantedFlow.value = BannerDecision.wantsStrip(eligible() && wanted, slot, noFillWidths)
         val action = BannerDecision.decide(BannerDecision.Inputs(
             reserved = reserved,

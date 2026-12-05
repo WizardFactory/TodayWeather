@@ -291,8 +291,11 @@ class MainActivity : ComponentActivity() {
                 }
                 val bannerWanted by opened.ads.wanted.collectAsState()
                 val bannerShown by opened.ads.shown.collectAsState()
-                // #3259, #3270: the shell reserves the banner's strip directly above the menu and tells TwAds what it reserved.
-                val shellBanner = ShellBanner(bannerWanted, bannerShown, heightDp = banner::heightDp, place = opened.ads::place) { BannerSlot(banner) }
+                val bannerHeld by opened.ads.held.collectAsState()
+                // #3259, #3270: the shell reserves the banner's strip directly above the menu and tells TwAds what it reserved;
+                // App Open's hold keeps the shell's bottom geometry (#3297).
+                val shellBanner = ShellBanner(bannerWanted, bannerShown, heightDp = banner::heightDp, place = opened.ads::place,
+                    held = bannerHeld) { BannerSlot(banner) }
                 AppContent(s, entries, loading, retry, session, host, BuildConfig.VERSION_NAME, onExit = ::finish, settings = opened.settings,
                     handoffs = handoffs, nation = opened.nation, privacy = privacy, banner = shellBanner,
                     onScreen = app.analytics::screen, startTab = if (afterStart) Tab.HOURLY else null,
