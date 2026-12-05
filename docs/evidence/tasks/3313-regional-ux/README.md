@@ -767,6 +767,46 @@ was contacted.
   Brazilian Portuguese slot measurements come from `1e3573df`, which
   has the same Web sources.
 
+The browser suites were rerun locally at `f1da91e2` the way the Web PR
+workflow runs them, all inside `scripts/web-e2e-offline.sh`, with Chromium,
+WebKit and Firefox. The offline proof passed.
+
+| Command | Result |
+| --- | --- |
+| `npm run test:e2e` (ad-free build) | 245 of 246 passed; Chromium 227 + 1 failure, WebKit 9, Firefox 9 |
+| `npm run test:e2e:ads` (ads fixture build) | 58 of 58 passed |
+| `npx playwright test --grep @candidate` (ads fixture build) | 9 of 9 passed |
+
+`regional-ux.spec.ts` (12), `regional-locales.spec.ts` (17), `i18n.spec.ts`
+(17) and `ads-air-places.spec.ts` (19, plus 2 candidate cases) all passed.
+The one failure is `clean-addresses.spec.ts:1073` (a service-worker salt
+race outside the regional scope). It passed four of five isolated
+reruns, and its failing line varied. The Web PR run for `1e3573df`, which has
+the same Web, package, lockfile and Playwright inputs, passed all 246.
+The PR workflow skips the candidate step for the ad-free release; the
+real ads candidate build needs repository ad variables and was not built.
+
+Korean Hourly labels use the 24-hour form `{hour}시`
+([catalog](../../../../web/src/i18n/ko.ts)), not `오후 9시`. The minimum
+gaps between adjacent label text bounds across all 32 Seoul demo labels
+(negative would mean overlap) are:
+
+| Viewport | 100% text | 130% text |
+| --- | ---: | ---: |
+| 390 × 844 CSS px | 15.78 px | 17.14 px |
+| 320 × 700 CSS px | 5.78 px | 4.14 px |
+| 1280 × 900 desktop | 31.50 px | 40.00 px |
+
+No Korean label overlaps or wraps. The closest pair is `15시`–`18시`.
+The base column, scaled with text size, keeps them apart. The
+`dcb757e9` measured-width widening, which separated German labels, does
+not engage for Korean because the widest label (31–40 px) is narrower
+than the column. For comparison at 320 px and 130%, en-US has 11.14 px,
+de-DE 5.69 px after widening, and ja-JP 1.14 px (43 px `15時` labels in
+43.64 px columns, just below the widening threshold). These measurements
+used a plain Chromium window with the app's text-size setting, not the
+installed PWA, and offline demo weather.
+
 ### Web verification before the hourly chart fix, 2026-12-05
 
 The original illustrated journeys retain Web capture SHA `afdc4e251b5ada92e598b81f6cb336781ea1a41f`.
