@@ -29,7 +29,7 @@ struct WeatherPageContent {
         let place = scope.chartPlace ?? .init()
         hourly = scope.type == .short && page.showChart
             ? HourlyChart.build(place: place, metrics: scope.metrics, texts: texts, precipUnit: units.precipitation ?? "",
-                                windUnit: units.windSpeed ?? "")
+                                windUnit: units.windSpeed ?? "", hourLabelWidth: CssText.hourLabelWidth)
             : nil
         daily = scope.type == .mid
             ? DailyChart.build(place: place, metrics: scope.metrics, texts: texts, precipUnit: units.precipitation ?? "")

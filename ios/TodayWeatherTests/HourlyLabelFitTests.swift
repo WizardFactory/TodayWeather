@@ -97,6 +97,29 @@ struct HourlyLabelFitTests {
                     "\(tag) \(width) \(size): ink gaps \(gaps.map { String(format: "%.1f", $0) })")
         }
     }
+
+    /// The rule depends only on the widest label, so the other hour cycle of each language (`-u-hc-h12` and
+    /// `-u-hc-h23`) fits too. The app does not show it today: `NativeLocale.formatLocale` is built from the app
+    /// language and region, so the device's 24-Hour Time switch does not change the chart's pattern.
+    @Test(arguments: ["ko-KR", "en-US", "ja-JP", "de-DE", "es-ES", "fr-FR", "pt-BR"])
+    func bothHourCyclesFitTheSameRule(_ tag: String) throws {
+        var lines: [String] = []
+        for cycle in ["h12", "h23"] {
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "\(tag)-u-hc-\(cycle)")
+            formatter.timeZone = .gmt
+            formatter.setLocalizedDateFormatFromTemplate("j")
+            let labels = stride(from: 0, to: 24, by: 3).map { formatter.string(from: Date(timeIntervalSince1970: Double($0) * 3600)) }
+            let widest = try #require(labels.map(CssText.hourLabelWidth).max())
+            for width in [375.0, 393.0, 402.0, 1032.0] {
+                let column = HourlyChart.fittedColumnWidth(ChartPosition.columnWidth(width), labels: labels,
+                                                           labelWidth: CssText.hourLabelWidth)
+                #expect(column - widest >= HourlyChart.minimumHourLabelGap - 0.01, "\(tag) \(cycle) \(width): \(labels)")
+                lines.append("\(tag)\t\(cycle)\t\(width)\tcolumn=\(column)\twidest=\(widest)\t\(labels)")
+            }
+        }
+        Attachment.record(Data(lines.joined(separator: "\n").utf8), named: "hour-cycles-\(tag).txt")
+    }
 }
 
 /// Which pixel columns of an image hold ink (not white) within a band of rows, in points.
