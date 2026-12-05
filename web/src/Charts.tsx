@@ -77,6 +77,7 @@ function useCursor(
   ref: RefObject<HTMLDivElement | null>,
   initial: number,
   leftClearance = 20,
+  rightClearance = 20,
 ) {
   const [cursor, setCursor] = useState(Math.max(0, initial));
   useEffect(() => {
@@ -102,8 +103,8 @@ function useCursor(
       const at = x(index);
       if (at < el.scrollLeft + leftClearance)
         el.scrollLeft = Math.max(0, at - leftClearance - 20);
-      else if (at > el.scrollLeft + el.clientWidth - 20)
-        el.scrollLeft = at - el.clientWidth + 40;
+      else if (at > el.scrollLeft + el.clientWidth - rightClearance)
+        el.scrollLeft = at - el.clientWidth + rightClearance + 20;
     }
   };
   return { cursor, setCursor, keyDown };
@@ -214,7 +215,26 @@ export function HourlyChart({ weather: w }: { weather: Weather }) {
   const n = model.rows.length;
   const ref = useRef<HTMLDivElement>(null),
     { rem, width: viewport, measured } = useMetrics(ref, n > 0);
-  const column = nativeColumn(viewport, rem);
+  const [hourLabelWidth, setHourLabelWidth] = useState(0);
+  useLayoutEffect(() => {
+    const labels = ref.current?.querySelectorAll(".chart-hour");
+    if (!labels?.length) return;
+    const measure = () => {
+      setHourLabelWidth(
+        Math.max(
+          ...Array.from(labels, (label) => label.getBoundingClientRect().width),
+        ),
+      );
+    };
+    // Observe the intrinsic widths so font loading and text scaling also refit the chart.
+    const observer = new ResizeObserver(measure);
+    labels.forEach((label) => observer.observe(label));
+    measure();
+    return () => observer.disconnect();
+  }, [model.rows, lang]);
+  const nativeWidth = nativeColumn(viewport, rem);
+  const column =
+    hourLabelWidth > nativeWidth ? hourLabelWidth + rem / 4 : nativeWidth;
   const width = Math.max(viewport, n * column);
   const x = (i: number) => column * (i + 0.5);
   const height = rem * 11;
@@ -235,12 +255,14 @@ export function HourlyChart({ weather: w }: { weather: Weather }) {
     column / 2 - 1,
     Math.max(rem * 0.625, tempTextW / 2 + rem * 0.15),
   );
+  const labelClearance = column > nativeWidth ? hourLabelWidth / 2 : 0;
   const { cursor, setCursor, keyDown } = useCursor(
     n,
     x,
     ref,
     model.currentIndex,
-    0,
+    labelClearance,
+    Math.max(20, labelClearance),
   );
   const readoutId = useId();
   const identity = `${w.location.id}|${lang}|${w.units.temperatureUnit}|${w.units.windSpeedUnit}|${w.units.precipitationUnit}`;
