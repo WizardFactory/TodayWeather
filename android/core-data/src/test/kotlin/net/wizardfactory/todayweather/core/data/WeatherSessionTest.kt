@@ -12,6 +12,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -175,6 +176,100 @@ class WeatherSessionTest {
     }
 
     @Test
+    fun resumeReconcilesTheRequestedAndKmaResolvedCoordinatesAfterAPinnedWidgetLoad() = runTest {
+        val original = current.copy(location = Location(37.5665, 126.978))
+        val pinned = original.copy(currentPosition = false)
+        val resolved = current.copy(currentPosition = false)
+        val french = listOf("fr-CA")
+        val english = listOf("en-US")
+        val canadian = UnitSettings.defaults("CA")
+        val american = UnitSettings.defaults("US")
+        val summary = JsonPrimitive("Nuageux à Séoul")
+        val frenchBody = seoulSummary(seoulBody, summary, canadian)
+        val englishBody = seoulSummary(File(corpus, "inputs/kma-seoul-f.json").readText(), JsonPrimitive("Cloudy in Seoul"), american)
+        val state = Memory(AppState(places = listOf(original, london), placeIndex = 0, units = canadian))
+        val requests = mutableListOf<Pair<String, String>>()
+        val held = CompletableDeferred<String>()
+        var holdWidget = false
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val cache = Files.createTempDirectory("weather-resume-kma-coordinates").toFile()
+        try {
+            val repository = WeatherRepository("https://server.test.invalid", cache, { url, headers ->
+                val tag = headers.getValue("Accept-Language")
+                requests += url to tag
+                when {
+                    "51.51" in url -> londonBody
+                    tag == "fr-CA" -> frenchBody
+                    holdWidget -> held.await()
+                    else -> englishBody
+                }
+            }, { testScheduler.currentTime }, dispatcher, dispatcher)
+            val session = WeatherSession(repository, backgroundScope, state, { french }, { null })
+            session.reload(WeatherSession.Sender.INIT)
+            runCurrent()
+            assertEquals(current.location, state.value.places[0].location, "KMA resolved A to B in the app state")
+            assertTrue("/coord/37.5665,126.978" in requests.single().first)
+            session.next()
+            runCurrent()
+            session.previous()
+            runCurrent()
+            val londonEntry = repository.cached(london)
+            val expected = WeatherRepository.summaryRequest(current, canadian, french)
+
+            suspend fun verifyAliases() {
+                val disk = WeatherRepository("https://server.test.invalid", cache, clock = { testScheduler.currentTime },
+                    io = dispatcher, compute = dispatcher)
+                for (reader in listOf(repository, disk)) {
+                    val entries = listOf(reader.cached(current), reader.cached(pinned), reader.cached(resolved),
+                        reader.cachedForWidget(pinned), reader.cachedForWidget(current))
+                    assertEquals(List(entries.size) { "C" }, entries.map { it?.temperatureUnit }, "current, A, B and widgets")
+                    for (entry in entries) {
+                        assertEquals(expected, entry?.summaryRequest)
+                        assertEquals("km/h", entry?.windSpeedUnit)
+                        assertEquals("mm", entry?.precipitationUnit)
+                        assertEquals(summary, cityRecord(current, entry, expected)["currentWeather"]?.jsonObject?.get("summary"))
+                    }
+                    assertEquals(londonEntry?.weather, reader.cached(london)?.weather)
+                }
+            }
+
+            advanceTimeBy(60_000)
+            var budget = 0
+            suspend fun widget() = repository.loadFromWidget(pinned, american, english) { budget++; true }
+            assertIs<LoadResult.Loaded>(widget())
+            assertEquals("F", repository.cachedForWidget(pinned)?.temperatureUnit)
+            session.reload(WeatherSession.Sender.RESUME)
+            runCurrent()
+            verifyAliases()
+            assertEquals(listOf("fr-CA", "fr-CA", "en-US"), requests.map { it.second })
+            assertEquals(1, budget)
+
+            // Repeat with the widget still in flight when the app chooses its cached KMA result.
+            holdWidget = true
+            val waiting = async { widget() }
+            runCurrent()
+            assertEquals(2, budget)
+            session.reload(WeatherSession.Sender.RESUME)
+            runCurrent()
+            held.complete(englishBody)
+            assertIs<LoadResult.Superseded>(waiting.await())
+            assertTrue(repository.loading.value.isEmpty())
+            verifyAliases()
+            assertEquals(listOf("fr-CA", "fr-CA", "en-US", "en-US"), requests.map { it.second })
+        } finally {
+            cache.deleteRecursively()
+        }
+    }
+
+    private fun seoulSummary(fixture: String, summary: JsonPrimitive, units: UnitSettings): String {
+        val root = Json.parseToJsonElement(fixture).jsonObject
+        val conditions = root.getValue("current").jsonObject
+        val weather = JsonObject(conditions + mapOf("summary" to summary, "summaryForDate" to JsonPrimitive("2026-11-08")))
+        val responseUnits = JsonObject(UnitSettings.KEYS.associateWith { JsonPrimitive(units.value(it)) })
+        return JsonObject(root + mapOf("current" to weather, "units" to responseUnits)).toString()
+    }
+
+    @Test
     fun resumingTheCurrentCityRepairsACompletedPinnedWidgetCacheWithoutTouchingOtherCities() = runTest {
         val pinned = current.copy(currentPosition = false)
         val canadian = UnitSettings.defaults("CA")
@@ -182,14 +277,6 @@ class WeatherSessionTest {
         val english = listOf("en-US")
         val frenchSummary = JsonPrimitive("Nuageux à Séoul")
         val englishSummary = JsonPrimitive("Cloudy in Seoul")
-        fun body(fixture: String, summary: JsonPrimitive, units: UnitSettings): String {
-            val root = Json.parseToJsonElement(fixture).jsonObject
-            val conditions = root.getValue("current").jsonObject
-            val weather = JsonObject(conditions + mapOf("summary" to summary, "summaryForDate" to JsonPrimitive("2026-11-08")))
-            val responseUnits = JsonObject(UnitSettings.KEYS.associateWith { JsonPrimitive(units.value(it)) })
-            return JsonObject(root + mapOf("current" to weather, "units" to responseUnits)).toString()
-        }
-
         val american = UnitSettings.defaults("US")
         val state = Memory(AppState(places = listOf(current, london), placeIndex = 0, units = canadian))
         val requested = mutableListOf<Pair<String, String>>()
@@ -201,8 +288,8 @@ class WeatherSessionTest {
                 requested += url to tag
                 when {
                     "51.51" in url -> londonBody
-                    tag == "fr-CA" -> body(seoulBody, frenchSummary, canadian)
-                    else -> body(File(corpus, "inputs/kma-seoul-f.json").readText(), englishSummary, american)
+                    tag == "fr-CA" -> seoulSummary(seoulBody, frenchSummary, canadian)
+                    else -> seoulSummary(File(corpus, "inputs/kma-seoul-f.json").readText(), englishSummary, american)
                 }
             }, { testScheduler.currentTime }, dispatcher, dispatcher)
             val first = WeatherSession(repository, backgroundScope, state, { french }, { null })

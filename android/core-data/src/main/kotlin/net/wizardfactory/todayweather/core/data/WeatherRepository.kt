@@ -146,17 +146,20 @@ class WeatherRepository(
         val key = key(place)
         val location = locationKey(place)
         return synchronized(this) {
-            val attempt = latestRequest[key]
-            if (foreground && attempt != null && attempt.settings != settings) {
-                latestRequest.remove(key)
-                running.update { it - key }
+            val cached = freshStamp(key, location, settings)
+            if (foreground) {
+                if (latestRequest[key]?.let { it.settings != settings } == true) {
+                    latestRequest.remove(key)
+                    running.update { it - key }
+                }
+                // A cache hit owns both the requested and server-resolved locations of the selected response.
+                for (alias in cached?.locations ?: setOf(location)) {
+                    if (latestLocationRequest[alias]?.let { it.settings != settings } == true) {
+                        latestLocationRequest[alias] = RequestAttempt(++requests, settings)
+                    }
+                }
             }
-            val locationAttempt = latestLocationRequest[location]
-            if (foreground && locationAttempt != null && locationAttempt.settings != settings) {
-                // A foreground cache choice also supersedes older work under an equivalent place key.
-                latestLocationRequest[location] = RequestAttempt(++requests, settings)
-            }
-            freshStamp(key, location, settings) == null
+            cached == null
         }
     }
 
@@ -173,7 +176,7 @@ class WeatherRepository(
         return loaded.takeIf { day == kst.get(java.util.Calendar.DAY_OF_YEAR) }
     }
 
-    /** Complete a foreground cache hit by publishing the selected entry for its exact coordinate alias. */
+    /** Complete a foreground cache hit by publishing to the aliases proven by that response. */
     internal suspend fun selectCached(place: Place, units: UnitSettings, languages: List<String>) =
         selectCached(place, RequestSettings(units, WeatherRequests.acceptLanguage(languages)))
 
@@ -185,9 +188,9 @@ class WeatherRepository(
             val (keys, entry) = synchronized(this) {
                 val stamp = freshStamp(key, location, settings) ?: return
                 val entry = entries.value[key] ?: return
-                val attempt = latestLocationRequest[location]
-                if (attempt != null && attempt.settings != settings) return
-                val (keys, selected) = publicationAliases(key, setOf(location), entry, shareCurrent = true)
+                // Leave a newer incompatible request alone if it began while we waited for the commit lock.
+                if (stamp.locations.any { latestLocationRequest[it]?.let { it.settings != settings } == true }) return
+                val (keys, selected) = publicationAliases(key, stamp.locations, entry, shareCurrent = true)
                 if (keys.all { loadStamps[it] === stamp }) return
                 keys.forEach { loadStamps[it] = stamp }
                 entries.update { it + keys.associateWith { selected } }
