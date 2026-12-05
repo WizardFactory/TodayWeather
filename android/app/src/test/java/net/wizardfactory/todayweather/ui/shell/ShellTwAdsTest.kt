@@ -21,6 +21,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Dp
@@ -110,8 +111,16 @@ class ShellTwAdsTest {
 
     private var width by mutableStateOf<Dp>(300.dp)
     private var height by mutableStateOf<Dp?>(null)
+    /** Activity A's banner and presenter; the shell's by default. */
     private val ads = TwAds(scope, RemoteBannerConfig(Source(), scope), { _, _ -> true }) { rule.mainClock.currentTime }
     private val presenter = Presenter(ads)
+
+    /** Another main activity, B, with its own view model: its banner and presenter (CODEX-3348-21). */
+    private val other = Presenter(TwAds(scope, RemoteBannerConfig(Source(), scope), { _, _ -> true }) { rule.mainClock.currentTime })
+
+    /** The activity whose shell is composed. */
+    private var shellOf = presenter
+    private val shellAds get() = shellOf.ads
 
     /** App Open's process owner with its ads loading at once, chance 100 and room for 99 a day. */
     private val appOpen = AppOpenService(
@@ -131,17 +140,26 @@ class ShellTwAdsTest {
         setupDone = { true },
     )
 
-    /** The presentation the shell listens to, as MainActivity wires it. */
-    private val presentation: FullScreenPresentation get() = appOpen
+    /** [of]'s shell with [adapter]'s banner, and App Open warm (the cold launch had its weather first). */
+    private fun show(adapter: Adapter, of: Presenter = presenter) {
+        setUp(adapter, of)
+        compose()
+    }
 
-    private fun show(adapter: Adapter) {
-        ads.attach(adapter)
-        ads.onSdkReady()
+    private fun setUp(adapter: Adapter, of: Presenter) {
+        shellOf = of
+        shellAds.attach(adapter)
+        shellAds.onSdkReady()
         appOpen.sdkReady()
         appOpen.attach(presenter)
-        // The cold launch had its weather first.
         appOpen.entry(presenter, opportunity = true, cold = true)
         appOpen.weatherSettled()
+    }
+
+    private fun compose() {
+        val ads = shellAds
+        // As the view model holds it: the presentation of its own token, created once.
+        val presentation: FullScreenPresentation = appOpen.presentation(shellOf.token)
         rule.setContent {
             val wanted by ads.wanted.collectAsState()
             val shown by ads.shown.collectAsState()
@@ -191,7 +209,7 @@ class ShellTwAdsTest {
         rule.waitForIdle()
         adapter.fail()
         rule.waitForIdle()
-        assertFalse("no fill: no longer wanted", ads.wanted.value)
+        assertFalse("no fill: no longer wanted", shellAds.wanted.value)
         assertTrue("kept under the finger", exists(ShellTags.BANNER_STRIP))
         rule.mainClock.autoAdvance = false
         rule.onNodeWithTag(ShellTags.page(Tab.HOURLY)).performTouchInput { up() }
@@ -354,7 +372,128 @@ class ShellTwAdsTest {
         return seen
     }
 
+    /**
+     * CODEX-3348-21 (case 3): A presents its ad; B's banner gets no fill with no input: B's strip goes at its ordinary
+     * stable moment, as in the control without an ad ([aNoFillWithoutInputAndWithoutAnAd]).
+     */
+    @Test
+    fun anotherActivitysNoFillDuringTheAdIsReleasedAsWithoutAnAd() {
+        assertEquals("B's strip 50 ms and 5 s after its no-fill", listOf(false, false), noFillWithoutInput(of = other, adBy = presenter))
+    }
+
+    /** The control of [anotherActivitysNoFillDuringTheAdIsReleasedAsWithoutAnAd]. */
+    @Test
+    fun aNoFillWithoutInputAndWithoutAnAd() {
+        assertEquals("B's strip 50 ms and 5 s after its no-fill", listOf(false, false), noFillWithoutInput(of = other, adBy = null))
+    }
+
+    /** CODEX-3348-21 (case 3): the same no-fill in A, whose ad covers it: A's strip stays until 300 ms after the close. */
+    @Test
+    fun thePresentersNoFillDuringItsAdWaitsForTheEnd() {
+        assertEquals(listOf(true, true), noFillWithoutInput(of = presenter, adBy = presenter))
+        close()
+        advanceExactly(StripReservation.QUIET_MS - 10)
+        assertTrue("less than 300 ms after the close", exists(ShellTags.BANNER_STRIP))
+        advanceExactly(50)
+        assertFalse("released at the quiet moment after the close", exists(ShellTags.BANNER_STRIP))
+    }
+
+    /** [of]'s shell, an ad presented by [adBy] (none: null), then [of]'s banner gets no fill with no input: the strip at 50 ms and 5 s. */
+    private fun noFillWithoutInput(of: Presenter, adBy: Presenter?): List<Boolean> {
+        width = 360.dp
+        val adapter = Adapter()
+        show(adapter, of)
+        assertTrue(exists(ShellTags.BANNER_STRIP))
+        if (adBy != null) present(adBy)
+        settle()
+        rule.mainClock.autoAdvance = false
+        adapter.fail()
+        val seen = mutableListOf<Boolean>()
+        advanceExactly(50)
+        seen += exists(ShellTags.BANNER_STRIP)
+        advanceExactly(5_000)
+        seen += exists(ShellTags.BANNER_STRIP)
+        return seen
+    }
+
+    /** CODEX-3348-21 (case 4): B's side menu opened during A's ad: B's strip follows BA-6 as in the control. */
+    @Test
+    fun anotherActivitysSideMenuDuringTheAdReleasesItsStripAsWithoutAnAd() {
+        assertEquals(SIDE_MENU_CONTROL, sideMenu(adBy = presenter))
+    }
+
+    /** The control of [anotherActivitysSideMenuDuringTheAdReleasesItsStripAsWithoutAnAd]. */
+    @Test
+    fun theSideMenuWithoutAnAd() {
+        assertEquals(SIDE_MENU_CONTROL, sideMenu(adBy = null))
+    }
+
+    /** B's shell, an ad by [adBy] (none: null), B's menu button clicked: the strip 100 ms and 1 s after the click. */
+    private fun sideMenu(adBy: Presenter?): List<Boolean> {
+        width = 360.dp
+        show(Adapter(), other)
+        assertTrue(exists(ShellTags.BANNER_STRIP))
+        if (adBy != null) present(adBy)
+        settle()
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithTag(ShellTags.MENU_BUTTON).performClick()
+        val seen = mutableListOf<Boolean>()
+        advanceExactly(100)
+        seen += exists(ShellTags.BANNER_STRIP)
+        advanceExactly(900)
+        seen += exists(ShellTags.BANNER_STRIP)
+        assertTrue("the side menu is open", exists(ShellTags.MENU))
+        return seen
+    }
+
+    /**
+     * CODEX-3348-21 (case 5): A's shell created under A's ad (a recreation) is under it: after the close, a release
+     * waits for the quiet period that the end starts.
+     */
+    @Test
+    fun theShellOfThePresenterCreatedDuringItsAdWaitsAfterTheEnd() {
+        assertEquals(listOf(true, false), createdDuringTheAd(of = presenter, adBy = presenter))
+    }
+
+    /** CODEX-3348-21 (case 5): B's shell created during A's ad is not under it: as in the control. */
+    @Test
+    fun anotherActivitysShellCreatedDuringTheAdIsAsWithoutAnAd() {
+        assertEquals(listOf(false, false), createdDuringTheAd(of = other, adBy = presenter))
+    }
+
+    /** The control of [anotherActivitysShellCreatedDuringTheAdIsAsWithoutAnAd]. */
+    @Test
+    fun aShellCreatedWithoutAnAd() {
+        assertEquals(listOf(false, false), createdDuringTheAd(of = other, adBy = null))
+    }
+
+    /**
+     * [of]'s shell composed while [adBy]'s ad (none: null) is presented; the ad closes and at once a page hides [of]'s
+     * banner, with no input: the strip 50 and 340 ms after.
+     */
+    private fun createdDuringTheAd(of: Presenter, adBy: Presenter?): List<Boolean> {
+        width = 360.dp
+        val adapter = Adapter()
+        setUp(adapter, of)
+        if (adBy != null) present(adBy)
+        compose()
+        assertTrue(exists(ShellTags.BANNER_STRIP))
+        rule.mainClock.autoAdvance = false
+        if (adBy != null) close(adBy)
+        // A page hides the banner (its view is held in A, so no request and no no-fill there).
+        shellAds.setShowAds(false)
+        val seen = mutableListOf<Boolean>()
+        advanceExactly(50)
+        seen += exists(ShellTags.BANNER_STRIP)
+        advanceExactly(290)
+        seen += exists(ShellTags.BANNER_STRIP)
+        return seen
+    }
+
     private companion object {
+        /** B's strip 100 ms and 1 s after its menu button's click without an ad (BA-6). */
+        val SIDE_MENU_CONTROL = listOf(true, false)
+
         const val PAGE = "page"
     }
 }

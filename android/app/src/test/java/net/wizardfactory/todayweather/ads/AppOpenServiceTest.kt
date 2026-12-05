@@ -355,40 +355,138 @@ class AppOpenServiceTest {
         assertEquals(listOf("presenting"), calls)
     }
 
-    /**
-     * CODEX-3348-19: the presentation is process state: every registered listener (each activity's shell) hears its start
-     * and its end at the SDK's moments, also while the presenting activity is detached; its presenter's end still waits
-     * for that activity's return.
-     */
-    @Test fun thePresentationsStartAndEndReachEveryListenerAtOnce() {
-        val owner = Owner(answerLoads = true)
-        owner.reader.activated(pair + appOpenOn)
-        owner.service.sdkReady()
-        owner.warm()
-        val heard = mutableListOf<String>()
-        fun listener(name: String) = object : FullScreenPresentation.Listener {
-            override fun presentationStarted() {
-                heard += "$name started presenting=${owner.service.presenting}"
-            }
-            override fun presentationEnded() {
-                heard += "$name ended presenting=${owner.service.presenting}"
-            }
+    /** A shell's strip as a listener of one token's presentation: what it hears, with that presentation's state then. */
+    private class Heard(val name: String, val log: MutableList<String>, val presentation: () -> FullScreenPresentation) :
+        FullScreenPresentation.Listener {
+        override fun presentationStarted() {
+            log += "$name started presenting=${presentation().presenting}"
         }
-        val a = listener("A")
-        val b = listener("B")
-        owner.service.addListener(a)
-        owner.service.addListener(b)
-        val calls = mutableListOf<String>()
-        var events: AppOpenEvents? = null
-        presentAndDetach(owner, Any(), calls) { events = it }
-        assertEquals(listOf("A started presenting=true", "B started presenting=true"), heard)
-        owner.service.attach(Presenter())
-        events!!.dismissed()
-        assertEquals(listOf("A started presenting=true", "B started presenting=true", "A ended presenting=false", "B ended presenting=false"), heard)
-        assertEquals(listOf("presenting"), calls, "the presenter's own end waits for its activity")
-        owner.service.removeListener(b)
-        owner.service.entry(owner.service.heldPresenter!!, opportunity = true, cold = false)
-        assertEquals(listOf("A started presenting=true"), heard.drop(4))
+        override fun presentationEnded() {
+            log += "$name ended presenting=${presentation().presenting}"
+        }
+    }
+
+    private fun ready(): Owner = Owner(answerLoads = true).apply {
+        reader.activated(pair + appOpenOn)
+        service.sdkReady()
+        warm()
+        service.detach(presenter)
+    }
+
+    /**
+     * CODEX-3348-21 (cases 1, 7, 8): an ad covers only the activity that presents it. Its token's presentation is
+     * presenting from the SDK's start to its end, and only its listeners hear them, at once; the next presentation, by
+     * another token, reaches only that token's listeners.
+     */
+    @Test fun PR_4_aPresentationReachesOnlyItsPresentersToken() {
+        val owner = ready()
+        val a = Presenter()
+        val b = Presenter()
+        val log = mutableListOf<String>()
+        val pa = owner.service.presentation(a.token)
+        val pb = owner.service.presentation(b.token)
+        pa.addListener(Heard("A", log) { pa })
+        pb.addListener(Heard("B", log) { pb })
+        assertFalse(pa.presenting)
+        assertFalse(pb.presenting)
+        owner.service.entry(a, opportunity = true, cold = false)
+        assertEquals(listOf("A started presenting=true"), log)
+        assertTrue(pa.presenting)
+        assertFalse(pb.presenting, "another token's activity is not covered")
+        a.shown.single().dismissed()
+        assertEquals(listOf("A started presenting=true", "A ended presenting=false"), log)
+        assertFalse(pa.presenting)
+        assertEquals(listOf("presenting", "ended failed=false"), a.calls)
+
+        owner.service.entry(b, opportunity = true, cold = false)
+        assertEquals(listOf("B started presenting=true"), log.drop(2), "the next presentation, by B, reaches only B")
+        assertTrue(pb.presenting)
+        assertFalse(pa.presenting)
+        b.shown.single().failedToShow()
+        assertEquals(listOf("B started presenting=true", "B ended presenting=false"), log.drop(2))
+        assertFalse(pb.presenting)
+    }
+
+    /**
+     * CODEX-3348-19, -21 (case 2): A presents and pauses, B registers; at the SDK's end A's listeners hear it at once, B's
+     * nothing; A's presenter hears its end only when A registers again (PR-3), and its listeners not twice.
+     */
+    @Test fun PR_3_PR_4_theEndReachesThePresentingTokensListenersWhileItIsPaused() {
+        val owner = ready()
+        val a = Presenter()
+        val b = Presenter()
+        val log = mutableListOf<String>()
+        val pa = owner.service.presentation(a.token)
+        val pb = owner.service.presentation(b.token)
+        pa.addListener(Heard("A", log) { pa })
+        pb.addListener(Heard("B", log) { pb })
+        owner.service.attach(a)
+        owner.service.entry(a, opportunity = true, cold = false)
+        owner.service.detach(a)
+        owner.service.attach(b)
+        assertTrue(pa.presenting, "A is still covered while paused")
+        assertFalse(pb.presenting)
+        a.shown.single().dismissed()
+        assertEquals(listOf("A started presenting=true", "A ended presenting=false"), log)
+        assertEquals(listOf("presenting"), a.calls, "A's presenter waits for A's resume")
+        owner.service.detach(b)
+        owner.service.attach(a)
+        assertEquals(listOf("presenting", "ended failed=false"), a.calls)
+        assertEquals(2, log.size, "the listeners heard the end once")
+        assertTrue(b.calls.isEmpty())
+    }
+
+    /**
+     * CODEX-3348-21 (case 5): a shell created during the ad reads its own token's state: the presenting token's (a
+     * recreation, through a view of the same token) is presenting, another token's is not.
+     */
+    @Test fun PR_4_aShellCreatedDuringTheAdReadsItsOwnTokensState() {
+        val owner = ready()
+        val a = Presenter()
+        val b = Presenter()
+        owner.service.entry(a, opportunity = true, cold = false)
+        owner.service.detach(a)
+        assertTrue(owner.service.presentation(a.token).presenting, "A recreated under its ad")
+        assertFalse(owner.service.presentation(b.token).presenting, "B was not covered")
+        assertTrue(owner.service.presenting, "the process has an ad presented")
+        a.shown.single().dismissed()
+        assertFalse(owner.service.presentation(a.token).presenting)
+    }
+
+    /**
+     * CODEX-3348-21 (case 6): a listener removed before the end hears nothing, and the owner keeps nothing for its token;
+     * tokens are told apart by identity, so an equal token of another view model hears nothing either.
+     */
+    @Test fun PR_4_aRemovedListenerHearsNothingAndLeavesNothingBehind() {
+        data class Token(val n: Int)
+        val owner = ready()
+        val a = Presenter(Token(1))
+        val log = mutableListOf<String>()
+        val pa = owner.service.presentation(a.token)
+        val equal = owner.service.presentation(Token(1))
+        val gone = Heard("A", log) { pa }
+        pa.addListener(gone)
+        equal.addListener(Heard("equal", log) { equal })
+        assertEquals(2, owner.service.listenedTokens)
+        owner.service.entry(a, opportunity = true, cold = false)
+        assertEquals(listOf("A started presenting=true"), log)
+        assertFalse(equal.presenting)
+        pa.removeListener(gone)
+        assertEquals(1, owner.service.listenedTokens, "nothing kept for A's token")
+        a.shown.single().dismissed()
+        assertEquals(listOf("A started presenting=true"), log, "removed before the end: nothing heard")
+    }
+
+    /** CODEX-3348-21 (case 8): a start the coordinator reports with no presenter registered reaches no listener. */
+    @Test fun PR_4_aStartWithNoPresenterReachesNobody() {
+        val owner = ready()
+        val log = mutableListOf<String>()
+        val p = owner.service.presentation(owner.presenter.token)
+        p.addListener(Heard("A", log) { p })
+        owner.service.ads.listener!!.presenting()
+        owner.service.ads.listener!!.ended(false)
+        assertTrue(log.isEmpty())
+        assertFalse(p.presenting)
     }
 
     /** Presents from a presenter of [token] and detaches it. */

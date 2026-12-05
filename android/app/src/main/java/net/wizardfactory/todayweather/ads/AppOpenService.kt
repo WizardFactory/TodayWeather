@@ -182,6 +182,12 @@ class AppOpenService(
         presentationListeners -= listener
     }
 
+    /** The presentation as [token]'s shell sees it. */
+    fun presentation(token: Any): FullScreenPresentation = this
+
+    /** The tokens whose shells listen now. */
+    internal val listenedTokens: Int get() = if (presentationListeners.isEmpty()) 0 else 1
+
     fun endColdWindow() {
         opportunityToken = null
         ads.endColdWindow()
