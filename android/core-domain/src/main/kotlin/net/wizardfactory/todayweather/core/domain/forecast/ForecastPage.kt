@@ -201,7 +201,7 @@ class ForecastPage(private val scope: ForecastScope, private val units: PageUnit
         }
         if (Js.present(today?.get("ultrvGrade"))) {
             rows += WeatherRow(icon("ultrv.png"), runs(TextRun(texts["LOC_UV"] + " " + Js.display(today?.get("ultrvStr")) + " "),
-                TextRun("(" + Js.display(today?.get("ultrv")) + ")", RunStyle.SUB)))
+                TextRun("(" + texts.decimal(Js.display(today?.get("ultrv"))) + ")", RunStyle.SUB)))
         }
         if (Js.present(today?.get("pollenGrade"))) {
             rows += WeatherRow(icon("pollen.png"), runs(TextRun(texts["LOC_POLLEN_RISK"] + ": " + Js.display(today?.get("pollenStr")))),
@@ -314,7 +314,7 @@ class ForecastPage(private val scope: ForecastScope, private val units: PageUnit
                     texts["LOC_PROBABILITY_OF_PRECIPITATION"])
             }
             if (uv) {
-                rows += DayRow(icon("ultrv.png"), runs(TextRun(Js.display(d["ultrvStr"]) + " "), TextRun("(" + Js.display(d["ultrv"]) + ")", RunStyle.SMALL)),
+                rows += DayRow(icon("ultrv.png"), runs(TextRun(Js.display(d["ultrvStr"]) + " "), TextRun("(" + texts.decimal(Js.display(d["ultrv"])) + ")", RunStyle.SMALL)),
                     texts["LOC_UV"])
             }
             if (Js.present(d["fsnGrade"])) rows += DayRow(icon("food_poisoning.png"), runs(TextRun(Js.display(d["fsnStr"]))), texts["LOC_FOOD_POISONING"])

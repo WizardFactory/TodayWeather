@@ -3,8 +3,10 @@ package net.wizardfactory.todayweather.ui.forecast
 import java.io.File
 import java.util.TimeZone
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import net.wizardfactory.todayweather.DeviceWeatherFormats
 import net.wizardfactory.todayweather.core.data.WeatherEntry
@@ -49,7 +51,11 @@ class LocaleNumberTest {
         val raw = Json.parseToJsonElement(File(corpus, "inputs/kma-seoul.json").readText()).jsonObject
         // A fractional feels-like temperature, as the server can send.
         val current = JsonObject(raw["current"]!!.jsonObject + ("sensorytem" to JsonPrimitive(1.5)))
-        val converted = WeatherConverter.convert(JsonObject(raw + ("current" to current)))!!
+        // A fractional UV index, as the world-weather server copies it unrounded (AND-NUM-02).
+        val mid = raw["midData"]!!.jsonObject
+        val days = JsonArray(mid["dailyData"]!!.jsonArray.map { JsonObject(it.jsonObject + ("ultrv" to JsonPrimitive(6.4))) })
+        val converted = WeatherConverter.convert(JsonObject(raw + ("current" to current) +
+            ("midData" to JsonObject(mid + ("dailyData" to days)))))!!
         return cityRecord(seoul, WeatherEntry(WeatherRepository.merge(null, converted), 0))
     }
 
@@ -84,6 +90,14 @@ class LocaleNumberTest {
             val air = page.detailAir!!.map { it.label + " " + it.text.joined() }
             check("O3 row", air.firstOrNull { it.startsWith("LOC_O3") }, n("0.013") + "ppm")
             check("CO row", air.firstOrNull { it.startsWith("LOC_CO") }, n("0.600") + "ppm")
+            check("UV row", rows.firstOrNull { it.startsWith("LOC_UV") }, "(" + n("6.4") + ")")
+
+            val daily = ForecastScope(ForecastType.MID, metrics, fahrenheit = false, photoTheme = false,
+                YesterdayText("same", "than %s", texts.formats), expandShortChart = false)
+            daily.open(city(), 1, hasPush = false)
+            val uvDays = ForecastPage(daily, PageUnits("C", "m/s", "hPa", "km", "mm", "airkorea"), texts).dayDetails!!
+                .flatMap { it.rows }.filter { it.label == "LOC_UV" }.map { it.value.joined() }
+            if (uvDays.isEmpty() || uvDays.any { "(" + n("6.4") + ")" !in it }) failures += "$tag daily UV rows: $uvDays"
 
             val airScope = AirScope(metrics, "airkorea", TimeZone.getTimeZone("Asia/Seoul"))
             airScope.open(city(), "o3", 1, false)
