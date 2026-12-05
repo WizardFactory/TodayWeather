@@ -12,7 +12,7 @@ permissions:
 env:
   DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
   SIMULATOR: "platform=iOS Simulator,name=iPhone 17,OS=26.5"
-  INTEGRATION: "264023ef1bb54c34f0dc4a4bad1a85d3795c5370"
+  INTEGRATION: "179b028460215aac25ef461d171f9b26d2bd5b2e"
   IOS_RUNTIME: com.apple.CoreSimulator.SimRuntime.iOS-26-5
 
 jobs:
