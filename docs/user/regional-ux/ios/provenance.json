@@ -10,12 +10,6 @@
       "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47436302861/artifacts/15897931939",
       "scope": "Selected passing cases. A separate Air chart accessibility-tree test failed."
     },
-    "ipad-preparation": {
-      "revision": "f7f5670a262fcc3dafcf477011c5e131d6aa2fac",
-      "execution": "Capture preparation run 47465213845, iPad Pro 13-inch M5 Simulator, Xcode 26.6/iOS 26.5, Debug, offline Seoul",
-      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47465213845/artifacts/15910071384",
-      "scope": "App-only preparation evidence, default Dynamic Type without measured scale."
-    },
     "iphone-preparation": {
       "revision": "f7f5670a262fcc3dafcf477011c5e131d6aa2fac",
       "execution": "Capture preparation run 47465213845, iPhone 17 Pro Max Simulator, Xcode 26.6/iOS 26.5, Debug, offline Seoul",
@@ -33,6 +27,50 @@
       "execution": "Focused #3327 hosted iOS app tests, iPhone 17/iOS 26.5, 375 x 667 pt, xxxLarge Dynamic Type, offline fixtures.",
       "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47490649286/artifacts/15920394695",
       "scope": "Whole menu and startup geometry on an iPhone 17 app host. Production iOS code matches the joint preparation source 3a05f3ea."
+    },
+    "integrated-ipad13-ko-KR": {
+      "revision": "4cfb175ce292276252cf31d1621427edc2fa4a24",
+      "captureRun": "47493253247",
+      "execution": "iPad Pro 13-inch M5 simulator, default-device matrix, offline Seoul fixture, Dynamic Type large",
+      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/artifacts/15921917678",
+      "layoutArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/artifacts/15921379844",
+      "receipt": "verified",
+      "fixtureSha256": "433807f9ddfaecd320ec8c57ddda03f232cdd0529586ed5b61c79360674d979a",
+      "locale": "ko-KR",
+      "resolvedRegion": "KR"
+    },
+    "integrated-iphone69-ja-JP": {
+      "revision": "4cfb175ce292276252cf31d1621427edc2fa4a24",
+      "captureRun": "47493253247",
+      "execution": "iPhone 17 Pro Max simulator, default-device matrix, offline Seoul fixture, Dynamic Type large",
+      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/artifacts/15921249374",
+      "layoutArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/artifacts/15921169447",
+      "receipt": "app-only",
+      "fixtureSha256": null,
+      "locale": "ja-JP",
+      "resolvedRegion": "JP"
+    },
+    "integrated-iphone69-fr-FR": {
+      "revision": "4cfb175ce292276252cf31d1621427edc2fa4a24",
+      "captureRun": "47493253247",
+      "execution": "iPhone 17 Pro Max simulator, default-device matrix, offline Seoul fixture, default type unmeasured",
+      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/artifacts/15921749186",
+      "layoutArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/artifacts/15922620127",
+      "receipt": "app-only",
+      "fixtureSha256": null,
+      "locale": "fr-FR",
+      "resolvedRegion": "FR"
+    },
+    "integrated-ipad13-pt-BR": {
+      "revision": "4cfb175ce292276252cf31d1621427edc2fa4a24",
+      "captureRun": "47493253247",
+      "execution": "iPad Pro 13-inch M5 simulator, default-device matrix, offline Seoul fixture, Dynamic Type large",
+      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/artifacts/15921249672",
+      "layoutArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/artifacts/15922450183",
+      "receipt": "app-only",
+      "fixtureSha256": null,
+      "locale": "pt-BR",
+      "resolvedRegion": "BR"
     }
   },
   "screenshots": [
@@ -285,14 +323,75 @@
     },
     {
       "path": "screenshots/ipad-ko-KR-seoul-air.png",
-      "sha256": "716ff45c98febc14ccb2edb59e276907b08be56133aef7e0fa623abf605139f1",
-      "context": "SC-1 and SC-8 | ko-KR | Seoul | iPad Pro 13-inch simulator, 2064 x 2752 px, default type.",
-      "source": "ipad-preparation",
+      "sha256": "322557939eee62cd14611bca1d3050ec7d488e74ffed28ec9ef70e9af7ffbc8d",
+      "context": "SC-1 and SC-8 | ko-KR | Seoul | iPad Pro 13-inch M5 simulator, 2064 x 2752 px, Dynamic Type large.",
+      "source": "integrated-ipad13-ko-KR",
       "original": "raw/store-04-air.png",
       "pixels": [
         2064,
         2752
-      ]
+      ],
+      "observedCity": "서울"
+    },
+    {
+      "path": "screenshots/integrated-ipad13-ko-KR-02-hourly.png",
+      "sha256": "3c5e545d4747bacb345089d8efaa9a189dca1e81c01ac266aac641e3d7317a0b",
+      "context": "SC-1 | ko-KR | Seoul | iPad Pro 13-inch M5 simulator, 2064 x 2752 px, Dynamic Type large.",
+      "source": "integrated-ipad13-ko-KR",
+      "original": "raw/store-02-hourly.png",
+      "pixels": [
+        2064,
+        2752
+      ],
+      "observedCity": "서울"
+    },
+    {
+      "path": "screenshots/integrated-iphone69-ja-JP-02-hourly.png",
+      "sha256": "b74f19a37858a8df5a505474346a5620efafc70653e5c2ef41772f4425d040b8",
+      "context": "SC-2 | ja-JP | Seoul | iPhone 17 Pro Max simulator, 1320 x 2868 px, Dynamic Type large.",
+      "source": "integrated-iphone69-ja-JP",
+      "original": "raw/store-02-hourly.png",
+      "pixels": [
+        1320,
+        2868
+      ],
+      "observedCity": "ソウル"
+    },
+    {
+      "path": "screenshots/integrated-iphone69-fr-FR-02-hourly.png",
+      "sha256": "9dfb30f8889e83100689e5ebd0adf4aa72275ce7a35b218da853fc7484417347",
+      "context": "SC-2 | fr-FR | Seoul | iPhone 17 Pro Max simulator, 1320 x 2868 px, default type unmeasured.",
+      "source": "integrated-iphone69-fr-FR",
+      "original": "raw/store-02-hourly.png",
+      "pixels": [
+        1320,
+        2868
+      ],
+      "observedCity": "Séoul"
+    },
+    {
+      "path": "screenshots/integrated-ipad13-pt-BR-02-hourly.png",
+      "sha256": "da33cbd01e2d51af081a25dd689b4cb5c635fbff06098b29e6c46b6b028c4a1a",
+      "context": "SC-2 | pt-BR | Seoul | iPad Pro 13-inch M5 simulator, 2064 x 2752 px, Dynamic Type large.",
+      "source": "integrated-ipad13-pt-BR",
+      "original": "raw/store-02-hourly.png",
+      "pixels": [
+        2064,
+        2752
+      ],
+      "observedCity": "Seul"
+    },
+    {
+      "path": "screenshots/integrated-ipad13-ko-KR-05-widgets.png",
+      "sha256": "3efc1996aa0fca58c2fe1bfeac62d14ad705db8488dcfaee52578429d1b492a6",
+      "context": "SC-8 | ko-KR | Seoul | iPad Pro 13-inch M5 simulator, 2064 x 2752 px, Dynamic Type large.",
+      "source": "integrated-ipad13-ko-KR",
+      "original": "raw/store-05-widgets.png",
+      "pixels": [
+        2064,
+        2752
+      ],
+      "observedCity": "서울"
     }
   ]
 }

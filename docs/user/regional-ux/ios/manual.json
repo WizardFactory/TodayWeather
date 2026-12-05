@@ -165,10 +165,45 @@
     },
     {
       "title": "Read Seoul air quality on iPad",
-      "instruction": "On an iPad set to Korea, choose Seoul and open the Air tab. Scroll down to find pollutant readings and the station source.",
+      "instruction": "On an iPad set to Korea, choose Seoul and open the Air tab.",
       "screenshot": "screenshots/ipad-ko-KR-seoul-air.png",
-      "caption": "SC-1 and SC-8 | ko-KR | Seoul | iPad Pro 13-inch simulator, 2064 x 2752 px, default type.",
+      "caption": "SC-1 and SC-8 | ko-KR | Seoul | iPad Pro 13-inch M5 simulator, 2064 x 2752 px, Dynamic Type large.",
       "expected": "The wider portrait view keeps four tabs and shows the available Seoul station readings."
+    },
+    {
+      "title": "Read the hourly forecast (ko-KR)",
+      "instruction": "Choose Seoul and select the hourly forecast. Expand the chart to see additional details.",
+      "screenshot": "screenshots/integrated-ipad13-ko-KR-02-hourly.png",
+      "caption": "SC-1 | ko-KR | Seoul | iPad Pro 13-inch M5 simulator, 2064 x 2752 px, Dynamic Type large.",
+      "expected": "The forecast shows four tabs, including Air."
+    },
+    {
+      "title": "Read the hourly forecast (ja-JP)",
+      "instruction": "Choose Seoul and select the hourly forecast. Expand the chart to see additional details.",
+      "screenshot": "screenshots/integrated-iphone69-ja-JP-02-hourly.png",
+      "caption": "SC-2 | ja-JP | Seoul | iPhone 17 Pro Max simulator, 1320 x 2868 px, Dynamic Type large.",
+      "expected": "The forecast shows three tabs. Air details can be opened from the forecast when available."
+    },
+    {
+      "title": "Read the hourly forecast (fr-FR)",
+      "instruction": "Choose Seoul and select the hourly forecast. Expand the chart to see additional details.",
+      "screenshot": "screenshots/integrated-iphone69-fr-FR-02-hourly.png",
+      "caption": "SC-2 | fr-FR | Seoul | iPhone 17 Pro Max simulator, 1320 x 2868 px, default type unmeasured.",
+      "expected": "The forecast shows three tabs. Air details can be opened from the forecast when available."
+    },
+    {
+      "title": "Read the hourly forecast (pt-BR)",
+      "instruction": "Choose Seoul and select the hourly forecast. Expand the chart to see additional details.",
+      "screenshot": "screenshots/integrated-ipad13-pt-BR-02-hourly.png",
+      "caption": "SC-2 | pt-BR | Seoul | iPad Pro 13-inch M5 simulator, 2064 x 2752 px, Dynamic Type large.",
+      "expected": "The forecast shows three tabs. Air details can be opened from the forecast when available."
+    },
+    {
+      "title": "Read the Home Screen weather widgets (ko-KR)",
+      "instruction": "Find the TodayWeather widgets on your Home Screen and read the temperature beside the weather icon.",
+      "screenshot": "screenshots/integrated-ipad13-ko-KR-05-widgets.png",
+      "caption": "SC-8 | ko-KR | Seoul | iPad Pro 13-inch M5 simulator, 2064 x 2752 px, Dynamic Type large.",
+      "expected": "Both widgets show Seoul and the fixture temperature 3.3°. One displays temperature lines and the other lists days with weather icons."
     }
   ]
 }

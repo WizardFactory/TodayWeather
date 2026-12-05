@@ -4,7 +4,7 @@
 | --- | --- | --- | --- |
 | Web desktop and installed PWA | [PDF](web/manual.pdf) | [JSON](web/manual.json) | Baseline `afdc4e251` and #3326 hourly-chart fix `dcb757e9` |
 | Android | [PDF](android/manual.pdf) | [JSON](android/manual.json) | Feature `ee364fd46`, preparation `8cbb33d7`, larger-text widget `91f9bda0` and integrated en-US `4cfb175c` |
-| iOS | [PDF](ios/manual.pdf) | [JSON](ios/manual.json) | Sync build `d3e6b16d`, runtime pilot `b6a26d76`, Korean preparation `f7f5670a` and `8cbb33d7`, and larger-text checks `3c18568e` |
+| iOS | [PDF](ios/manual.pdf) | [JSON](ios/manual.json) | Sync build `d3e6b16d`, runtime pilot `b6a26d76`, Korean preparation `f7f5670a` and `8cbb33d7`, larger-text checks `3c18568e`, and integrated captures `4cfb175c` |
 
 A device set to Korea retains Air alongside the other tabs. Elsewhere, open
 air information from the forecast when available. Change the viewed city
@@ -18,8 +18,8 @@ German and Brazilian Portuguese Web UI. The native guides illustrate the
 recorded candidate builds. The iOS
 Madrid warning uses sample English agency text alongside localized controls
 and dates. The Canadian French iOS widget uses a hosted WidgetKit view.
-Korean widget examples come from the iPhone simulator and Android emulator
-Home Screens. The integrated en-US Android pages include both emulator
+Korean widget examples come from the iPhone and iPad simulators and the
+Android emulator Home Screens. The integrated en-US Android pages include both emulator
 Home Screens and the hourly, daily and air-quality views.
 The Web guide shows the larger-text hourly chart in German and Brazilian
 Portuguese after the chart label spacing fix.
