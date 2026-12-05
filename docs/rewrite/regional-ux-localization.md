@@ -1,10 +1,12 @@
 # Regional UX localization handoff
 
 The [RX-5 plan](../../plans/issue-2613-regional-ux.md#rx-5--architecture-docs-user-manuals--final-gate)
-asks for keys introduced by the regional UX implementation. Web and Android
-are pinned to `afdc4e251b5ada92e598b81f6cb336781ea1a41f`. iOS uses
-`d3e6b16d179292c1824bf316b339369994af5e60` from [PR #3315](https://github.com/WizardFactory/TodayWeather/pull/3315)
-as an interim source while that PR integrates. The consumer named in each
+asks for keys introduced by the regional UX implementation. The tables
+were rechecked against integration `110f1691eebf59b8fdf58f1d86b440febc8d943c`:
+the key sets and the English and Korean values match the Web, Android and
+iOS catalogs. Japanese, French, Spanish, German and Portuguese catalogs on
+each platform carry every key in these tables. Recheck the final integration
+revision before closing the sweep. The consumer named in each
 section applies to all keys in its table. Review these entries during the
 [#2612](https://github.com/WizardFactory/TodayWeather/issues/2612) sweep.
 Existing catalog entries reused by the new screens are outside these additions.
@@ -18,7 +20,7 @@ before marking any new translation ready.
 
 ## WebApp, PWA and desktop (35 keys)
 
-Consumed by the Web shell, warning/air overlays and regional Hourly/Daily components. The EN/KO regional overlay uses English for other UI languages until those keys receive translations. [English catalog](../../web/src/i18n/en.ts) · [Korean catalog](../../web/src/i18n/ko.ts) · [Fallback](../../web/src/i18n/index.ts).
+Consumed by the Web shell, warning/air overlays and regional Hourly/Daily components. Japanese, French, Spanish, German and Portuguese supply the same keys; a missing key falls back to the English overlay. [English catalog](../../web/src/i18n/en.ts) · [Korean catalog](../../web/src/i18n/ko.ts) · [Fallback](../../web/src/i18n/index.ts).
 
 | Key | English | Korean |
 | --- | --- | --- |
@@ -58,7 +60,7 @@ Consumed by the Web shell, warning/air overlays and regional Hourly/Daily compon
 | `regional.windMap` | Wind map | 바람 지도 |
 | `regional.windSpeed` | Wind speed | 풍속 |
 
-## Native Android (41 keys)
+## Native Android (49 keys)
 
 Consumed by the Compose shell and regional forecast screens. [Default resources](../../android/app/src/main/res/values/regional.xml) · [Korean resources](../../android/app/src/main/res/values-ko/regional.xml).
 
@@ -79,6 +81,14 @@ Consumed by the Compose shell and regional forecast screens. [Default resources]
 | `regional_humidity_value` | Humidity %1$s | 습도 %1$s |
 | `regional_night_heat` | Warm night | 더운 밤 |
 | `regional_official_warnings` | Official weather warnings ↗ | 현지 공식 기상특보 ↗ |
+| `regional_pollen_alder` | Alder | 오리나무 |
+| `regional_pollen_birch` | Birch | 자작나무 |
+| `regional_pollen_grass` | Grass | 벼과 |
+| `regional_pollen_japanese_cedar` | Japanese cedar | 삼나무 |
+| `regional_pollen_mugwort` | Mugwort | 쑥 |
+| `regional_pollen_olive` | Olive | 올리브나무 |
+| `regional_pollen_ragweed` | Ragweed | 돼지풀 |
+| `regional_pollen_tree` | Trees | 나무 |
 | `regional_pollen_concentration` | %1$s grains/m³ · daily maximum | %1$s grains/m³ · 일 최고 농도 |
 | `regional_pollen_in_season` | in season | 비산 시기 |
 | `regional_pollen_index` | index %1$s / 5 | 지수 %1$s / 5 |
@@ -106,7 +116,7 @@ Consumed by the Compose shell and regional forecast screens. [Default resources]
 | `regional_wind_map` | Wind map ↗ | 바람 지도 ↗ |
 | `regional_wind_value` | Wind %1$s | 바람 %1$s |
 
-## Native iOS, interim candidate (36 keys)
+## Native iOS (36 keys)
 
 Consumed by the SwiftUI shell and regional forecast screens in [PR #3315](https://github.com/WizardFactory/TodayWeather/pull/3315). The app and WidgetKit require their own fit evidence when existing shared keys appear in both surfaces.
 
@@ -162,7 +172,7 @@ a scrollable row when real wording exceeds the available space.
 | Slot | Layout budget and checks | Evidence and remaining work |
 | --- | --- | --- |
 | App navigation | Android and iOS tab targets must be at least 48 x 48 dp and pt, respectively. Web forecast tabs use single-line labels and can flow onto a second row. | Web tested at 1280 and 390 CSS px with normal type. Android phone, split, Fold and Tablet checks covered Korean at 1.0 and 1.3. The API 24 Android and iOS evidence below adds interim native bounds. Final multi-window and locale receipts are pending. |
-| Startup chooser and side menu | Show the complete selected label and each option. Keep the external arrow and agency label readable together. Place options on separate rows. | Web verified the stored Air fallback and omitted option. Android has Korean startup and menu images. The iOS pilot measured startup controls and menu rows. Integrated native option lists and the corrected Japanese startup guide remain pending. |
+| Startup chooser and side menu | Show the complete selected label and each option. Keep the external arrow and agency label readable together. Place options on separate rows. | Web verified the stored Air fallback and omitted option. Android has Korean startup and menu images. The iOS pilot measured startup controls and menu rows. The `4ee3fc5a` pilot shows the corrected Japanese startup prompt. Integrated native option lists remain pending. |
 | Warning title, validity and detail | Support a wrapping title and body, scroll where necessary, and preserve the issuer and official-source action. Use at least 44 CSS px on Web and 48 dp on Android for the warning and other regional actions. | Web verified the AEMET dialog and expiry. The iOS runtime pilot shows French and Spanish warning dates and provider actions at xxxLarge with sample English issuer wording. Measure integrated long issuer text and action fit. |
 | Hourly metric and context controls | Web uses at least 44 x 44 CSS px and wraps the row. Android hourly labels use 48 x 48 dp minimum, a 230 dp maximum and a scrolling row. iOS regional controls require at least 44 x 44 pt. | Chromium asserted Wind & Gusts height and keyboard selection. The iOS pilot measured the French and Spanish Wind pills at xxxLarge and the Android API 24 fixture verified French and German precipitation. Integrated window sweeps remain pending. |
 | AQI, pollen and attribution | Preserve the complete source and unit, including forecast or observation context, UTC/local date, maximum and license. Use a growing/scrolling detail section. | Web has an OpenWeather forecast-only example and a CAMS example. Native localization fit must exercise station and forecast rows with long issuer names and actual values. |
@@ -185,13 +195,16 @@ client widths. This measures single-line label fit. It does not certify a
 | pt-BR | 57 / 47 / 54 | 60 / 50 / 58 |
 
 The de-DE and pt-BR measurements use the desktop browser and the installed
-Chromium PWA. At 390 CSS px, their English fallback metric controls wrap to
+Chromium PWA. Before #3342, at 390 CSS px, their English fallback metric controls wrap to
 two rows while the localized tab labels each occupy one line.
 
 ### Native candidate measurements
 
-The [iOS runtime pilot at `b6a26d76d`](https://github.com/WizardFactory/TodayWeather/actions/runs/47436302861/artifacts/15897931939)
-recorded accessibility frames in points from the original measurement TSVs.
+The [iOS pilot at `4ee3fc5a`](https://github.com/WizardFactory/TodayWeather/actions/runs/47479520318/artifacts/15917045068)
+recorded accessibility frames in points in its `localized-slots` and
+`localized-start-slots` TSV attachments. Its iOS app and widget sources
+match `110f1691e`, and its values equal those of the earlier
+[`b6a26d76d` pilot](https://github.com/WizardFactory/TodayWeather/actions/runs/47436302861/artifacts/15897931939).
 The Hourly, Wind, warning and menu slots use native Madrid views at 375 x
 667 pt. The French and Spanish rows use xxxLarge and the other rows use
 Large. The reported startup location and search frames use xxxLarge at the
@@ -206,16 +219,21 @@ official-warning link.
 | ja-JP / JP | 110.3 x 48 | 83 x 48 | 208.7 x 44 | 375 x 55 | 179 x 62.7 | 259 x 23 |
 | fr-FR / FR | 110.3 x 48 | 154.3 x 48 | 208 x 44 | 375 x 62 | 306 x 62.7 | 259 x 23 |
 | es-ES / ES | 110.3 x 48 | 164.7 x 48 | 263 x 44 | 375 x 62 | 252.3 x 62.7 | 259 x 23 |
-| de-DE / DE | 110.3 x 48 | 128.7 x 48 | 232 x 44 | 375 x 55 | Pending | Pending |
-| pt-BR / BR | 110.3 x 48 | 130 x 48 | 258 x 44 | 375 x 55 | Pending | Pending |
+| de-DE / DE | 110.3 x 48 | 128.7 x 48 | 232 x 44 | 375 x 55 | 331 x 62.7 | 259 x 23 |
+| pt-BR / BR | 110.3 x 48 | 130 x 48 | 258 x 44 | 375 x 55 | 269.3 x 62.7 ¹ | 259 x 23 ¹ |
 
 French and Spanish warning source actions and official-warning menu labels
 each occupy one visible line. The German and Brazilian Portuguese hourly
 tab and official-warning menu label also occupy one line. The validity
 wraps to two lines in both. The measurements record accessibility frames.
 The startup search measurement covers the field content, so it does not
-establish a touch target size. The startup guide from this revision still
-shows English copy on ja-JP. The fr-CA WidgetKit Medium family is 338 x
+establish a touch target size. The `b6a26d76d` startup guide showed
+English copy on ja-JP; the `4ee3fc5a` ja-JP startup original shows the
+Japanese search prompt. ¹ The pt-BR startup frames come from the
+[`3c18568e` larger-text run](https://github.com/WizardFactory/TodayWeather/actions/runs/47490649286/artifacts/15920394695)
+at the same window and xxxLarge, whose iOS app sources also match
+`110f1691e`. The location control starts below the fold and is fully
+visible after 111 pt of scrolling. The fr-CA WidgetKit Medium family is 338 x
 158 pt. Its one-line daily ranges have little visual separation in the
 hosted render. Small is 158 x 158 pt.
 
