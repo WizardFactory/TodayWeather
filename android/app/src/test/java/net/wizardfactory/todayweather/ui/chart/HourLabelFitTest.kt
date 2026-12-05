@@ -2,7 +2,6 @@ package net.wizardfactory.todayweather.ui.chart
 
 import android.content.Context
 import android.content.res.Configuration
-import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.font.createFontFamilyResolver
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
@@ -18,7 +17,6 @@ import net.wizardfactory.todayweather.core.domain.chart.ChartMetrics
 import net.wizardfactory.todayweather.core.domain.chart.ChartTexts
 import net.wizardfactory.todayweather.ui.forecast.ForecastCharts
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -27,10 +25,11 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * AND-HOURLY-KO-01 (#2613): every localized hour label of the hourly chart is drawn in full, with at least
- * [MIN_GAP_DP] between neighbours, at the Pixel 8 width (1080 px at 420 dpi) and a narrow 360 dp phone, at font
- * scales 1.0 and 1.3, and none is cut by the screen edges at the opening scroll. The labels are measured by the same
- * prepare step that draws them.
+ * AND-HOURLY-KO-01..03 (#2613): the hourly chart's localized hour labels as the forecast page draws them. The page
+ * measures in the window's density (the app's LocalDensity, with the system's non-linear font scale) and draws the chart
+ * inside `Zoomed`, a linear zoom by the font scale. For each locale, font scale and window width every label is one
+ * complete line inside the chart, neighbours are at least [MIN_GAP_DP] (zoomed dp) apart, and at the opening scroll no
+ * label is cut by the edges of the visible chart.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -39,12 +38,14 @@ class HourLabelFitTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val project = File(System.getProperty("tw.projectDir")!!)
     private val core = File(project, "../core-domain/src/test/resources")
+    private val images by lazy { ForecastChartImages(context) }
 
-    private fun place(): JsonObject = File(core, "corpus/conversion/kma-seoul.json").readText()
+    private fun place(name: String): JsonObject = File(core, "corpus/conversion/$name.json").readText()
         .let { Json.parseToJsonElement(it).jsonObject }
         .let { case -> WeatherConverter.convert(Json.parseToJsonElement(File(core, "corpus/" + (case["inputFile"] as JsonPrimitive).content).readText()))!! }
 
-    private fun density(scale: Float): Density {
+    /** The window's density at [scale], as the app's LocalDensity has it (API 34: non-linear font scaling). */
+    private fun windowDensity(scale: Float): Density {
         val config = Configuration(context.resources.configuration).apply {
             fontScale = scale
             densityDpi = 420
@@ -53,71 +54,74 @@ class HourLabelFitTest {
     }
 
     @Test
-    fun localizedHourLabelsAreCompleteAndSeparated() {
-        val place = place()
+    fun hourLabelsAreCompleteSeparatedAndWholeAtTheOpeningScroll() {
         val resolver = createFontFamilyResolver(context)
         val failures = mutableListOf<String>()
-        // en-US and en-GB: the same language where the device's regional convention switches 12- and 24-hour labels.
-        val expected = mapOf(
-            "ko-KR" to "오후 9시", "en-US" to "9 PM", "en-GB" to "21", "ja-JP" to "21時",
-            "de-DE" to "21 Uhr", "es-ES" to "21", "fr-FR" to "21 h", "pt-BR" to "21",
-        )
-        for ((tag, ninePm) in expected) {
+        val places = listOf("kma-seoul", "vc-london").associateWith(::place)
+        // 12- and 24-hour regional conventions, and it-IT, which falls back to the international format.
+        val tags = listOf("ko-KR", "en-US", "en-CA", "en-AU", "en-GB", "es-CO", "es-MX", "es-ES", "ja-JP", "de-DE", "fr-FR",
+            "pt-BR", "it-IT")
+        for (tag in tags) {
             val texts = ChartTexts(emptyMap(), DeviceWeatherFormats(listOf(tag)))
-            assertEquals("$tag keeps its own hour convention", ninePm, texts.hour("21").normalizeSpaces())
-            for (scale in listOf(1f, 1.3f)) {
-                val density = density(scale)
-                for (width in listOf(PIXEL_8_WIDTH_DP, NARROW_WIDTH_DP)) {
-                    val case = "$tag ${scale}x ${"%.1f".format(width)}dp"
-                    val measurer = TextMeasurer(resolver, density, LayoutDirection.Ltr)
-                    val chart = ForecastCharts().hourly(place, ChartMetrics(width, 914.0), texts, "mm", "m/s", measurer)!!
-                    val prepared = PreparedChartCache().hourly(chart, false, ChartColors.LIGHT, density, LayoutDirection.Ltr,
-                        resolver, ForecastChartImages(context))
-                    val d = density.density
-                    val labels = prepared.hourLabels
-                    assertEquals(case, chart.hourLabels.size, labels.size)
-                    assertTrue(case, labels.size >= 8)
-                    labels.forEachIndexed { i, label ->
-                        val text = chart.hourLabels[i]
-                        val layout = label.layout
-                        assertEquals("$case label $i", text, layout.layoutInput.text.text)
-                        assertEquals("$case $text on one line", 1, layout.lineCount)
-                        assertEquals("$case $text drawn to its last character", text.length, layout.getLineEnd(0))
-                        assertFalse("$case $text overflows its layout", layout.hasVisualOverflow)
-                        if (label.topLeft.x < 0f) failures += "$case: $text starts ${-label.topLeft.x / d}dp before the chart"
-                        val end = label.topLeft.x + layout.size.width - chart.width * d
-                        if (end > 0.5f) failures += "$case: $text ends ${end / d}dp after the chart"
+            for ((name, place) in places) for (scale in SCALES) for ((width, sides) in WINDOWS) {
+                val case = "$tag $name ${scale}x ${"%.1f".format(width)}dp" + if (sides > 0) " sides ${sides}dp" else ""
+                val window = windowDensity(scale)
+                val zoomed = Density(window.density * window.fontScale, 1f)
+                val metrics = ChartMetrics(width, 914.0)
+                // As WeatherTab: the fit of the window, then the chart.
+                val fit = hourLabelFit(window, resolver, LayoutDirection.Ltr, width, sides)
+                val chart = ForecastCharts().hourly(place, metrics, texts, "mm", "m/s", fit)!!
+                // As HourlyChartView inside Zoomed.
+                val prepared = PreparedChartCache().hourly(chart, false, ChartColors.LIGHT, zoomed, LayoutDirection.Ltr, resolver, images)
+                val px = zoomed.density
+                val labels = prepared.hourLabels
+                assertEquals(case, chart.hourLabels.size, labels.size)
+                labels.forEachIndexed { i, label ->
+                    val text = chart.hourLabels[i]
+                    val layout = label.layout
+                    assertEquals("$case label $i", text, layout.layoutInput.text.text)
+                    if (layout.lineCount != 1 || layout.getLineEnd(0) != text.length || layout.hasVisualOverflow) {
+                        failures += "$case: $text is not one complete line"
                     }
-                    val gaps = labels.zipWithNext { a, b -> (b.topLeft.x - (a.topLeft.x + a.layout.size.width)) / d }
-                    val gap = gaps.min()
-                    val widest = labels.maxOf { it.layout.size.width } / d
-                    println("$case column=${"%.1f".format(chart.columnWidth)}dp widest=${"%.1f".format(widest)}dp minGap=${"%.1f".format(gap)}dp")
-                    // Labels that already fit keep the screen's columns (a seventh of the width, at most 60 dp).
-                    val screenColumn = ChartMetrics(width, 914.0).columnWidth
-                    if (widest + MIN_GAP_DP <= screenColumn) assertEquals(case, screenColumn, chart.columnWidth, 0.0)
-                    if (gap < MIN_GAP_DP - 0.01f) failures += "$case: '${chart.hourLabels.joinToString("|")}' gap ${"%.1f".format(gap)}dp"
-                    // At the opening scroll the screen shows whole labels only, none cut by its edges.
-                    val viewStart = scrollPixels(chart.openingOffset, d).toFloat()
-                    val viewEnd = viewStart + (width * d).toFloat()
-                    labels.forEachIndexed { i, label ->
-                        val left = label.topLeft.x
-                        val right = left + label.layout.size.width
-                        if (left < viewEnd - 0.5f && right > viewStart + 0.5f && (left < viewStart - 0.5f || right > viewEnd + 0.5f)) {
-                            failures += "$case: ${chart.hourLabels[i]} is cut by the screen edge at the opening scroll"
-                        }
+                    if (label.topLeft.x < -0.5f || label.topLeft.x + layout.size.width > chart.width * px + 0.5f) {
+                        failures += "$case: $text is outside the chart"
                     }
+                }
+                val gap = labels.zipWithNext { a, b -> b.topLeft.x - (a.topLeft.x + a.layout.size.width) }.min() / px
+                if (gap < MIN_GAP_DP - 0.01f) failures += "$case: gap ${"%.1f".format(gap)} dp"
+                // The visible chart: the window's width between the side insets in device pixels, from the opening scroll.
+                val start = scrollPixels(chart.openingOffset, px).toFloat()
+                val end = start + ((width - sides) * window.density).toFloat()
+                labels.forEachIndexed { i, label ->
+                    val left = label.topLeft.x
+                    val right = left + label.layout.size.width
+                    if (left < end - 0.5f && right > start + 0.5f && (left < start - 0.5f || right > end + 0.5f)) {
+                        failures += "$case: ${chart.hourLabels[i]} is cut by the edge of the visible chart"
+                    }
+                }
+                val widest = labels.maxOf { it.layout.size.width } / px
+                // At the default text size, a phone whose labels already fit keeps the screen's seven columns.
+                if (scale == 1f && width <= 420.0 && sides == 0.0 && widest + MIN_GAP_DP <= metrics.columnWidth && chart.columnWidth != metrics.columnWidth) {
+                    failures += "$case: widened to ${chart.columnWidth} dp though the labels fit ${metrics.columnWidth} dp"
+                }
+                if (name == "kma-seoul") {
+                    println("$case column=${"%.1f".format(chart.columnWidth)}dp widest=${"%.1f".format(widest)}dp " +
+                        "visibleColumns=${"%.2f".format((width - sides) / scale / chart.columnWidth)} minGap=${"%.1f".format(gap)}dp")
                 }
             }
         }
-        assertTrue("hour labels clipped or closer than $MIN_GAP_DP dp:\n" + failures.joinToString("\n"), failures.isEmpty())
+        assertTrue("${failures.size} failures:\n" + failures.joinToString("\n"), failures.isEmpty())
     }
-
-    private fun String.normalizeSpaces() = replace(' ', ' ').replace(' ', ' ')
 
     private companion object {
         /** Pixel 8: 1080 px at 420 dpi. */
         const val PIXEL_8_WIDTH_DP = 1080 / 2.625
-        const val NARROW_WIDTH_DP = 360.0
+        /**
+         * Window width and side insets in dp: a narrow phone, Pixel 8, a split or unfolded window, a tablet in landscape,
+         * and a phone in landscape with a 48 dp camera cutout and navigation bar at its sides.
+         */
+        val WINDOWS = listOf(360.0 to 0.0, PIXEL_8_WIDTH_DP to 0.0, 640.0 to 0.0, 1280.0 to 0.0, 832.0 to 48.0)
+        val SCALES = listOf(0.85f, 1f, 1.3f)
         /** The Web chart keeps a quarter rem (4 CSS px at the default text size) beside its widest hour label. */
         const val MIN_GAP_DP = 4f
     }

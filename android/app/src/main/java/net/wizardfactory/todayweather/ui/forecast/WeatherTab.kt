@@ -32,6 +32,9 @@ import net.wizardfactory.todayweather.ui.shell.PopupButton
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFontFamilyResolver
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.TextUnit
 import net.wizardfactory.todayweather.ui.shell.line
@@ -93,6 +96,8 @@ import net.wizardfactory.todayweather.core.domain.shell.Theme
 import net.wizardfactory.todayweather.core.storage.AppState
 import net.wizardfactory.todayweather.core.storage.Place
 import net.wizardfactory.todayweather.ui.chart.ForecastChartImages
+import net.wizardfactory.todayweather.ui.chart.hourLabelFit
+import net.wizardfactory.todayweather.ui.shell.sides
 import net.wizardfactory.todayweather.ui.chart.LocalForecastChartImages
 import net.wizardfactory.todayweather.ui.shell.BarButton
 import net.wizardfactory.todayweather.ui.shell.Glyphs
@@ -247,11 +252,17 @@ internal fun rememberWeatherTab(tab: Tab, state: AppState, entries: Map<String, 
         }
     }
     val chartPlace = visit.chartPlace
-    // Measures the hour labels in the current density and font scale, so the columns fit them (#2613).
-    val labelMeasurer = rememberTextMeasurer()
-    val content = remember(page, chartPlace, metrics, labelMeasurer) {
+    // The hour labels as the chart draws them inside Zoomed, in the visible width between the shell's side insets (#2613).
+    val window = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
+    val fontFamilyResolver = LocalFontFamilyResolver.current
+    val sides = WindowInsets.sides.let { it.getLeft(window, layoutDirection) + it.getRight(window, layoutDirection) } / window.density
+    val labelFit = remember(window, layoutDirection, fontFamilyResolver, metrics.bodyWidth, sides) {
+        hourLabelFit(window, fontFamilyResolver, layoutDirection, metrics.bodyWidth, sides.toDouble())
+    }
+    val content = remember(page, chartPlace, metrics, labelFit) {
         val hourly = if (type == ForecastType.SHORT) {
-            charts.hourly(chartPlace, metrics, texts, units.precipitationUnit, units.windSpeedUnit, labelMeasurer)
+            charts.hourly(chartPlace, metrics, texts, units.precipitationUnit, units.windSpeedUnit, labelFit)
         } else null
         val daily = if (type == ForecastType.MID) charts.daily(chartPlace, metrics, texts, units.precipitationUnit) else null
         WeatherPageContent(type, page, metrics, hourly, daily, visit.scrolls)
