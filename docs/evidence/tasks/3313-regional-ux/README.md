@@ -253,11 +253,12 @@ raw PNGs and match the PDF render. These captures demonstrate the
 forecast state and locale. Chart readability at the affected points
 remains a fit limitation.
 
-The Web source and build inputs used for the illustrated guides are
-identical between `7a3062b887d3187930b7b3c1309e3aa3697f7ca7` and the
-shared capture commit. The comparison covered `web/`, `packages/weather-core/`,
-root package manifests, toolchain pins and shared action definitions.
-The existing Web PDF and the dated chart-overlap reproduction are retained.
+Before #3342, the Web source and build inputs were identical between
+`7a3062b887d3187930b7b3c1309e3aa3697f7ca7` and the shared capture commit.
+The comparison covered `web/`, `packages/weather-core/`, root package
+manifests, toolchain pins and shared action definitions. The
+[pre-#3342 Web PDF](https://github.com/WizardFactory/TodayWeather/blob/308a71bd34061959d802d4025f185284c2461b36/docs/user/regional-ux/web/manual.pdf)
+and the dated chart-overlap reproduction document that earlier build.
 
 ### Remaining integration checks
 
@@ -427,7 +428,10 @@ measurements above preserve the reproduction.
 `1e3573df0b54dbe98b4c9b4b2b4584ee1eb814e4` addresses the non-Korean English
 fallback on regional controls and preserves the managed region in
 outgoing locale headers. The capture build and the clean ad-free build
-at that commit share every browser file except `release.json`. Both desktop
+at that commit share every browser file except `release.json`. It merged
+as `92ee73fd27a75d42592d68ce55d511848c0a3ac2` with the same `web/`
+tree and build inputs. The intervening changes affect Android capture and
+workflow files. Both desktop
 and installed Chromium show the translated Japanese, French, Spanish,
 German and Brazilian Portuguese controls. The historical Web fallback
 described above preceded this fix. The five existing English values in

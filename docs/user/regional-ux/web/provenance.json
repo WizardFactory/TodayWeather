@@ -558,6 +558,8 @@
   "sources": {
     "regional-locale-fix": {
       "revision": "1e3573df0b54dbe98b4c9b4b2b4584ee1eb814e4",
+      "integrationRevision": "92ee73fd27a75d42592d68ce55d511848c0a3ac2",
+      "webTree": "470503d75691cfc7284b7c26ceed75a139de98f7",
       "pullRequest": "https://github.com/WizardFactory/TodayWeather/pull/3342",
       "execution": "Offline fixture responses, desktop Chromium and installed standalone Chromium PWA. The measured browser assets and static shell are byte-identical to the clean ad-free build.",
       "capturedReleaseCommit": "4cfb175ce292276252cf31d1621427edc2fa4a24-dirty"
