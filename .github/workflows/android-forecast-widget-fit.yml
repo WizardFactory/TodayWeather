@@ -5,7 +5,7 @@ run-name: Android Forecast widget fit ${{ github.sha }}
 on:
   workflow_dispatch:
   push:
-    branches: [fix/2613-android-forecast-widget-fit]
+    branches: [fix/2613-android-forecast-widget-fit, fix/2613-ko-hourly-widget]
     paths:
       - ".github/workflows/android-forecast-widget-fit.yml"
       - "android/app/src/main/java/net/wizardfactory/todayweather/widget/WeatherWidgets.kt"
@@ -35,7 +35,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Verify the French launcher widget with default and large text
+      - name: Verify the selected Forecast widget layout
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         env:
           ANDROID_SERIAL: emulator-5554
@@ -48,8 +48,12 @@ jobs:
           cores: 4
           ram-size: 4096M
           disable-animations: false
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
-          script: bash android/tools/release-ci/run-forecast-widget-fit.sh "$RUNNER_TEMP/android-forecast-widget-fit"
+          emulator-options: >-
+            -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+            ${{ github.ref_name == 'fix/2613-ko-hourly-widget' && '-timezone Asia/Seoul -change-locale ko-KR' || '' }}
+          script: >-
+            bash android/tools/release-ci/run-forecast-widget-fit.sh "$RUNNER_TEMP/android-forecast-widget-fit"
+            ${{ github.ref_name == 'fix/2613-ko-hourly-widget' && 'ko-hourly' || 'fr-daily' }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:

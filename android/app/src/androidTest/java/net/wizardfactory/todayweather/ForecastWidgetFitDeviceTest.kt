@@ -48,10 +48,13 @@ class ForecastWidgetFitDeviceTest {
     private val automation get() = instrumentation.uiAutomation
 
     @Test
-    fun frenchDailyDateLabelsAndRangesFitTheVisibleLauncherCard() {
-        val scale = requireNotNull(InstrumentationRegistry.getArguments().getString("font")).toFloat()
-        val tag = "fr-FR"
-        val city = Place(false, false, "Séoul", "Seoul", "KR", Location(37.56, 126.98))
+    fun forecastLabelsFitTheVisibleLauncherCard() {
+        val args = InstrumentationRegistry.getArguments()
+        val scale = requireNotNull(args.getString("font")).toFloat()
+        val hourly = args.getString("variant") == "ko-hourly"
+        val tag = if (hourly) "ko-KR" else "fr-FR"
+        val title = if (hourly) "서울" else "Séoul"
+        val city = Place(false, false, title, if (hourly) title else "Seoul", "KR", Location(37.56, 126.98))
         val localeManager = app.getSystemService(LocaleManager::class.java)
         val previous = localeManager.applicationLocales
         try {
@@ -61,7 +64,7 @@ class ForecastWidgetFitDeviceTest {
             runBlocking {
                 app.appState.dataStore.updateData {
                     it.copy(places = listOf(Place.currentPositionPlaceholder().copy(disable = true), city),
-                        placeIndex = 1, settings = Settings(refreshInterval = "0"), units = UnitSettings.defaults("FR"),
+                        placeIndex = 1, settings = Settings(refreshInterval = "0"), units = UnitSettings.defaults(tag.substringAfter('-')),
                         explicitUnitKeys = emptySet()).afterStart()
                 }
             }
@@ -71,16 +74,22 @@ class ForecastWidgetFitDeviceTest {
                 compose.onNodeWithTag(ShellTags.tab(Tab.HOURLY)).assertExists()
                 val entry = app.weather.weather.value.getValue(key)
                 val readings = WidgetReadings(entry.weather, entry.temperatureUnit, YesterdayText("", ""), DeviceWeatherFormats(listOf(tag)))
-                val ranges = readings.days.filter { it.offset in 0..1 }.map { day -> day.value.replace(" / ", "/") }
-                assertEquals(2, ranges.size)
-                observeWidget(scale, ranges)
+                if (hourly) {
+                    val expected = listOf("오전 3시", "오전 6시", "오전 9시", "오후 12시")
+                    assertEquals(expected, readings.hours.take(4).map { it.label })
+                    observeKoreanHours(expected)
+                } else {
+                    val ranges = readings.days.filter { it.offset in 0..1 }.map { day -> day.value.replace(" / ", "/") }
+                    assertEquals(2, ranges.size)
+                    observeDailyRanges(scale, ranges)
+                }
             }
         } finally {
             localeManager.applicationLocales = previous
         }
     }
 
-    private fun observeWidget(scale: Float, ranges: List<String>) {
+    private fun pinForecast(daily: Boolean): Int {
         val manager = AppWidgetManager.getInstance(app)
         val provider = ComponentName(app, ForecastReceiver::class.java)
         assertTrue(manager.isRequestPinAppWidgetSupported)
@@ -88,7 +97,7 @@ class ForecastWidgetFitDeviceTest {
             flags = flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
         }
         instrumentation.runOnMainSync { assertTrue(manager.requestPinAppWidget(provider, null, null)) }
-        val addLabels = setOf("Add", "Add automatically", "Add to home screen")
+        val addLabels = setOf("Add", "Add automatically", "Add to home screen", "추가", "자동으로 추가", "홈 화면에 추가")
         var confirm: AccessibilityNodeInfo? = null
         compose.waitUntil(20_000) {
             confirm = launcherNodes().firstOrNull { it.isClickable && it.text?.toString() in addLabels }
@@ -97,10 +106,16 @@ class ForecastWidgetFitDeviceTest {
         assertTrue(checkNotNull(confirm).performAction(AccessibilityNodeInfo.ACTION_CLICK))
         compose.waitUntil(20_000) { manager.getAppWidgetIds(provider).size == 1 }
         val id = manager.getAppWidgetIds(provider).single()
-        WidgetOptions.save(app, id, WidgetOptions(daily = true))
+        WidgetOptions.save(app, id, WidgetOptions(daily = daily))
         runBlocking { redrawWidget(app, id) }
         automation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)
         automation.waitForIdle(500, 5_000)
+        return id
+    }
+
+    private fun observeDailyRanges(scale: Float, ranges: List<String>) {
+        val id = pinForecast(daily = true)
+        val manager = AppWidgetManager.getInstance(app)
         val metrics = app.resources.displayMetrics
         val pages = listOf(1, 2, 3, 2, 1)
         for ((step, page) in pages.withIndex()) {
@@ -143,24 +158,70 @@ class ForecastWidgetFitDeviceTest {
                 }
                 return
             }
-            if (step < pages.lastIndex) {
-                val left = metrics.widthPixels / 5
-                val right = metrics.widthPixels * 4 / 5
-                val y = metrics.heightPixels / 2
-                val (from, to) = if (pages[step + 1] > page) right to left else left to right
-                shell("input swipe $from $y $to $y 450")
-                automation.waitForIdle(500, 5_000)
-            }
+            if (step < pages.lastIndex) swipePage(toNext = pages[step + 1] > page)
         }
         capture("fr-FR-daily-forecast-$scale-missing.png").recycle()
         error("The French daily Forecast widget is missing in the launcher pages.")
     }
 
-    private fun awaitDailyLabels(): List<AccessibilityNodeInfo> {
+    private fun observeKoreanHours(expected: List<String>) {
+        val id = pinForecast(daily = false)
+        val manager = AppWidgetManager.getInstance(app)
+        val metrics = app.resources.displayMetrics
+        val pages = listOf(1, 2, 3, 2, 1)
+        for ((step, page) in pages.withIndex()) {
+            val labels = awaitLabels(listOf("서울") + expected)
+            if (labels.isNotEmpty()) {
+                val city = labels.first { it.text?.toString() == "서울" }
+                val image = capture("ko-KR-hourly-forecast-1.0.png")
+                try {
+                    assertEquals(1080, image.width)
+                    assertEquals(1920, image.height)
+                    val card = cardBounds(image, city.bounds)
+                    val options = manager.getAppWidgetOptions(id)
+                    val minWidth = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
+                    val minHeight = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)
+                    val sizes = options.getParcelableArrayList(AppWidgetManager.OPTION_APPWIDGET_SIZES, SizeF::class.java)
+                    report("launcher-card", "ko-KR; font=1.0; page=$page; cardPx=$card; " +
+                        "cardDp=${card.width() / metrics.density}×${card.height() / metrics.density}; " +
+                        "optionsMinDp=${minWidth}×$minHeight; optionsSizesDp=$sizes")
+                    assertEquals("same launcher card width as the captured regression", 768, card.width())
+                    assertEquals("same launcher card height as the captured regression", 458, card.height())
+                    val headings = expected.map { text ->
+                        labels.single { it.text?.toString() == text && card.contains(it.bounds) }.bounds
+                    }
+                    assertTrue("hour labels lie in different adjacent columns", headings.zipWithNext().all { (left, right) ->
+                        left.right <= right.left
+                    })
+                    expected.zip(headings).forEach { (text, bounds) -> report("launcher-hour", "$text at $bounds") }
+                } finally {
+                    image.recycle()
+                }
+                return
+            }
+            if (step < pages.lastIndex) swipePage(toNext = pages[step + 1] > page)
+        }
+        capture("ko-KR-hourly-forecast-1.0-missing.png").recycle()
+        error("The Korean hourly Forecast widget is missing in the launcher pages.")
+    }
+
+    private fun swipePage(toNext: Boolean) {
+        val metrics = app.resources.displayMetrics
+        val left = metrics.widthPixels / 5
+        val right = metrics.widthPixels * 4 / 5
+        val y = metrics.heightPixels / 2
+        val (from, to) = if (toNext) right to left else left to right
+        shell("input swipe $from $y $to $y 450")
+        automation.waitForIdle(500, 5_000)
+    }
+
+    private fun awaitDailyLabels() = awaitLabels(listOf("Séoul", "Aujourd’hui", "Demain"))
+
+    private fun awaitLabels(expected: List<String>): List<AccessibilityNodeInfo> {
         val deadline = SystemClock.elapsedRealtime() + 6_000
         do {
             val visible = launcherNodes().filter { it.isVisibleToUser }
-            if (listOf("Séoul", "Aujourd’hui", "Demain").all { label ->
+            if (expected.all { label ->
                 visible.any { it.text?.toString() == label }
             }) return visible
             // Pinning and refreshing RemoteViews complete asynchronously on the launcher.
