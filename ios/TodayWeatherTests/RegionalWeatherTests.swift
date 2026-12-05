@@ -58,22 +58,10 @@ struct RegionalWeatherTests {
 
     @Test func localizedRegionalScenes() async throws {
         for tag in ["ko-KR", "en-US", "ja-JP", "fr-FR", "es-ES", "de-DE", "pt-BR", "fr-CA"] {
-            let at = Date()
-            let f = fixture(places: [Self.madrid], tag: tag) { url in
-                switch url.lastPathComponent {
-                case "warnings": .answer(0.01, Self.warning(at, expires: 60))
-                case "air-forecast": .answer(0.01, Self.air(at))
-                case "pollen-forecast": .answer(0.01, Self.pollen(at))
-                default: .answer(0.01, Self.weather(at, country: "ES", air: true, modeledAir: true,
-                                                   dailyTemperatures: false))
-                }
-            }
+            let f = localizedMadrid(tag)
             let catalog = Catalog(locale: f.shell.locale)
             let type: DynamicTypeSize = ["es-ES", "fr-FR"].contains(tag) ? .xxxLarge : .large
-            let hosted = try HostedView(ShellView(model: f.shell, content: f.screens.content)
-                                            .modifier(RegionalWeatherSheet(screens: f.screens))
-                                            .environment(\.locale, f.shell.locale.resolved.formatLocale),
-                                        size: CGSize(width: 375, height: 667), dynamicType: type)
+            let hosted = try Self.hostedLocalizedScene(f, type: type)
             defer { hosted.close() }
             f.screens.handle(.launch)
             try await wait(hosted, "regional-warning")
@@ -432,7 +420,27 @@ struct RegionalWeatherTests {
         try capture(hosted, "madrid-daily-metrics-without-temperatures")
     }
 
-    private typealias Fixture = (server: WeatherTabTests.Server, shell: ShellModel, screens: WeatherScreens)
+    func localizedMadrid(_ tag: String) -> Fixture {
+        let at = Date()
+        return fixture(places: [Self.madrid], tag: tag) { url in
+            switch url.lastPathComponent {
+            case "warnings": .answer(0.01, Self.warning(at, expires: 60))
+            case "air-forecast": .answer(0.01, Self.air(at))
+            case "pollen-forecast": .answer(0.01, Self.pollen(at))
+            default: .answer(0.01, Self.weather(at, country: "ES", air: true, modeledAir: true,
+                                               dailyTemperatures: false))
+            }
+        }
+    }
+
+    static func hostedLocalizedScene(_ f: Fixture, type: DynamicTypeSize) throws -> HostedView {
+        try HostedView(ShellView(model: f.shell, content: f.screens.content)
+                            .modifier(RegionalWeatherSheet(screens: f.screens))
+                            .environment(\.locale, f.shell.locale.resolved.formatLocale),
+                       size: CGSize(width: 375, height: 667), dynamicType: type)
+    }
+
+    typealias Fixture = (server: WeatherTabTests.Server, shell: ShellModel, screens: WeatherScreens)
 
     private func fixture(places: [Place], tag: String,
                          behavior: @escaping @Sendable (URL) -> WeatherTabTests.Server.Behavior) -> Fixture {
@@ -446,7 +454,7 @@ struct RegionalWeatherTests {
         return (server, shell, WeatherScreens(session: session, shell: shell, screenSize: CGSize(width: 393, height: 852)))
     }
 
-    private func wait(_ hosted: HostedView, _ id: String) async throws {
+    func wait(_ hosted: HostedView, _ id: String) async throws {
         try #require(await AirLiveTests.wait(8) { hosted.element(id) != nil }, "\(id)")
         try await hosted.settle(200)
     }
