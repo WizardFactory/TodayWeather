@@ -2,7 +2,7 @@ import Foundation
 
 /// Device preferences used by TodayWeather and the WidgetKit extension. The viewed place's
 /// time zone is supplied separately when a timestamp is displayed.
-public struct NativeLocale: Equatable, Sendable {
+public struct NativeLocale: Hashable, Sendable {
     public static let catalogs = ["en", "es", "ja", "de", "pt", "fr", "ko"]
 
     public let language: String
