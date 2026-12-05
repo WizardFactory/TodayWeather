@@ -53,8 +53,8 @@ Hourly. Users can inspect available air data in place from the forecast.
 Server1 supplies the base weather and optional regional data through the
 [coordinate contracts](mobile-api.md#regional-forecast-consumers-2613).
 Each client applies freshness and presence rules before rendering optional data.
-Web and Android source evidence is pinned in the diagram. The scoped iOS
-implementation is tracked in [PR #3315](https://github.com/WizardFactory/TodayWeather/pull/3315).
+The diagram pins Web, Android and iOS source evidence to integration
+revision `f1da91e2`, which includes the iOS regional shell and forecast.
 
 [Regional architecture diagram](diagrams/regional-ux-2613.html) ·
 [Editable diagram](diagrams/regional-ux-2613.json)

@@ -9,7 +9,7 @@
     "repository": {
       "url": "https://github.com/WizardFactory/TodayWeather",
       "provider": "github",
-      "revision": "afdc4e251b5ada92e598b81f6cb336781ea1a41f"
+      "revision": "f1da91e2c7959d63a98e40aaf59e05552b660cd4"
     }
   },
   "components": [
@@ -29,21 +29,21 @@
       "sources": [
         {
           "path": "web/src/locale.ts",
-          "line": 9,
-          "end_line": 54,
-          "label": "detectRegion"
+          "line": 54,
+          "end_line": 72,
+          "label": "configureFormats & requestLocale"
         },
         {
           "path": "ios/TodayWeather/Shell/AppLaunch.swift",
-          "line": 426,
-          "end_line": 444,
+          "line": 459,
+          "end_line": 476,
           "label": "ShellLocale"
         },
         {
           "path": "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/AppLanguage.kt",
-          "line": 8,
-          "end_line": 36,
-          "label": "AppLanguage"
+          "line": 26,
+          "end_line": 48,
+          "label": "AppLanguage.detectRegion"
         }
       ]
     },
@@ -127,14 +127,14 @@
         },
         {
           "path": "ios/Core/Sources/TWData/WeatherRepository.swift",
-          "line": 305,
-          "end_line": 311,
+          "line": 325,
+          "end_line": 332,
           "label": "coordinateWarnings"
         },
         {
           "path": "android/core-data/src/main/kotlin/net/wizardfactory/todayweather/core/data/WeatherRepository.kt",
-          "line": 338,
-          "end_line": 343,
+          "line": 456,
+          "end_line": 461,
           "label": "coordinateWarnings"
         }
       ]
@@ -156,8 +156,8 @@
       "sources": [
         {
           "path": "server/routes/gateway.js",
-          "line": 402,
-          "end_line": 429,
+          "line": 406,
+          "end_line": 433,
           "label": "v000903 coord routes"
         }
       ]
@@ -200,8 +200,8 @@
       "sources": [
         {
           "path": "ios/TodayWeather/Shell/BottomAreaView.swift",
-          "line": 274,
-          "end_line": 333,
+          "line": 301,
+          "end_line": 361,
           "label": "iOS TabMenu"
         },
         {
@@ -240,8 +240,8 @@
         },
         {
           "path": "android/core-data/src/main/kotlin/net/wizardfactory/todayweather/core/data/WeatherRepository.kt",
-          "line": 290,
-          "end_line": 326,
+          "line": 390,
+          "end_line": 426,
           "label": "Coordinate air and pollen loads"
         }
       ]
@@ -268,8 +268,8 @@
         },
         {
           "path": "android/app/src/main/java/net/wizardfactory/todayweather/ui/forecast/RegionalForecastViews.kt",
-          "line": 60,
-          "end_line": 104,
+          "line": 61,
+          "end_line": 105,
           "label": "Context and metric controls"
         }
       ]
@@ -360,7 +360,7 @@
       "id": "city-to-gw",
       "from": "viewed_city",
       "to": "server1_gw",
-      "label": "coord + lang",
+      "label": "coord + locale",
       "variant": "emphasis"
     },
     {
@@ -427,7 +427,7 @@
       "dot": "cyan",
       "title": "Repository Evidence",
       "items": [
-        "Web and Android evidence is pinned to the integration revision. The iOS shell references show existing structure; the regional iOS change is tracked in PR #3315."
+        "Web, Android and iOS evidence is pinned to integration f1da91e2, which includes the iOS regional shell and forecast."
       ]
     }
   ]
