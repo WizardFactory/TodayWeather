@@ -155,6 +155,9 @@ public actor WatchRefreshCoordinator {
 
     private var generations: [String: UInt64] = [:]
     private var inFlight: [String: InFlightRequest] = [:]
+    /// Callers currently awaiting an in-flight request they joined. Lets tests confirm a join
+    /// deterministically before releasing a held response.
+    private(set) var joinedWaiterCount = 0
 
     public init(
         client: WatchWeatherClient,
@@ -191,6 +194,8 @@ public actor WatchRefreshCoordinator {
 
         // Coalesce ONLY onto an in-flight request belonging to the current latest generation for `placeID`.
         if let existing = inFlight[identity], existing.generation == generations[placeID] {
+            joinedWaiterCount += 1
+            defer { joinedWaiterCount -= 1 }
             return try await existing.task.value
         }
 

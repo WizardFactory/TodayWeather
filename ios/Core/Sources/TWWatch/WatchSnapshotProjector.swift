@@ -7,9 +7,9 @@ import TWModel
 /// before `WeatherConverter` strips them.
 public enum WatchSnapshotProjector {
     private static let kmaSentinelValue: Double = -50
-    private static let kmaDefaultTimeZoneID = "Asia/Seoul"
+    static let kmaDefaultTimeZoneID = "Asia/Seoul"
 
-    private struct CivilSlot: Equatable {
+    struct CivilSlot: Equatable {
         let year: Int
         let month: Int
         let day: Int
@@ -100,6 +100,10 @@ public enum WatchSnapshotProjector {
             weatherSummary: currentObj?["summaryWeather"]?.stringValue ?? currentObj?["weather"]?.stringValue
         )
 
+        // Rain and air read raw rows and metadata that `WeatherConverter` drops or reshapes.
+        let rain = projectRain(raw: raw, source: source, timeZone: timeZone, fetchedAt: fetchedAt)
+        let air = projectAir(raw: raw, converted: converted, source: source, timeZone: timeZone)
+
         return WatchWeatherSnapshot(
             placeID: selection.id,
             selection: selection,
@@ -112,7 +116,9 @@ public enum WatchSnapshotProjector {
             units: units,
             source: source,
             fetchedAt: fetchedAt,
-            departure: departure
+            departure: departure,
+            rain: rain,
+            air: air
         )
     }
 
@@ -248,7 +254,7 @@ public enum WatchSnapshotProjector {
     }
 
     /// Parses a 12-digit KST observation key (`yyyyMMddHHmm`, e.g. `202611080039`) strictly in `Asia/Seoul`.
-    private static func parseKSTKey(_ key: String) -> Date? {
+    static func parseKSTKey(_ key: String) -> Date? {
         let ascii = Array(key.utf8)
         guard ascii.count == 12, ascii.allSatisfy({ $0 >= 48 && $0 <= 57 }) else { return nil }
         func digits(_ start: Int, _ len: Int) -> Int {
@@ -282,7 +288,7 @@ public enum WatchSnapshotProjector {
         return date
     }
 
-    private static func finiteNumber(_ value: JSONValue?) -> Double? {
+    static func finiteNumber(_ value: JSONValue?) -> Double? {
         guard case .number(let n) = value, n.double.isFinite else { return nil }
         return n.double
     }
@@ -403,11 +409,38 @@ public enum WatchSnapshotProjector {
     /// Parses a row's local civil `(year, month, day, hour)` in `timeZone`, validating minute-level
     /// local existence (rejecting 30-min DST spring-forward gaps such as Australia/Lord_Howe 02:15)
     /// and rolling exact `24:00` into next day `00:00`.
+    ///
+    /// Slice B yesterday comparisons match civil hours, so a repeated fall-back hour stays accepted here.
     private static func parseCivilSlot(from row: JSONObject, timeZone: TimeZone) -> CivilSlot? {
-        var parsedDateObj: (dateYYYYMMDD: String, hour: Int, minute: Int)?
+        parseCivilInstantAllowingFold(from: row, timeZone: timeZone)?.slot
+    }
+
+    /// `parseCivilSlot` plus the absolute instant of the row's local civil minute. A civil time that a
+    /// DST fall-back repeats (London 01:30 on the last Sunday of October) has no single instant and is
+    /// rejected; callers needing one must use absolute evidence first (`parseRowInstant`).
+    static func parseCivilInstant(from row: JSONObject, timeZone: TimeZone) -> (slot: CivilSlot, instant: Date)? {
+        guard let parsed = parseCivilInstantAllowingFold(from: row, timeZone: timeZone),
+              !isRepeatedCivilTime(
+                  parsed.slot,
+                  minute: parsed.minute,
+                  second: parsed.second,
+                  instant: parsed.instant,
+                  timeZone: timeZone
+              ) else {
+            return nil
+        }
+        return (parsed.slot, parsed.instant)
+    }
+
+    /// The row's civil time to the second (plus any fraction a `dateObj` carries).
+    private static func parseCivilInstantAllowingFold(
+        from row: JSONObject,
+        timeZone: TimeZone
+    ) -> (slot: CivilSlot, minute: Int, second: Int, instant: Date)? {
+        var parsedDateObj: ParsedDateTimeText?
         if let rawDateObj = row["dateObj"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines),
            !rawDateObj.isEmpty {
-            guard let parsed = parseDateObjComponents(rawDateObj) else {
+            guard let parsed = parseDateTimeText(rawDateObj), parsed.offsetSeconds == nil else {
                 return nil
             }
             parsedDateObj = parsed
@@ -418,20 +451,26 @@ public enum WatchSnapshotProjector {
                 return nil
             }
             var effectiveMinute = timeOfDay.minute
+            var effectiveSecond = 0
+            var fraction = 0.0
             if !timeOfDay.hasExplicitMinute, let dateObj = parsedDateObj {
                 if let objRolled = rollCivilDateHour(dateYYYYMMDD: dateObj.dateYYYYMMDD, hour: dateObj.hour, timeZone: timeZone),
                    rolled == objRolled {
                     effectiveMinute = dateObj.minute
+                    effectiveSecond = dateObj.second
+                    fraction = dateObj.fraction
                 }
             }
-            return validateCivilSlot(rolled, minute: effectiveMinute, timeZone: timeZone)
+            return validateCivilSlot(rolled, minute: effectiveMinute, second: effectiveSecond, timeZone: timeZone)
+                .map { ($0.slot, effectiveMinute, effectiveSecond, $0.instant.addingTimeInterval(fraction)) }
         }
 
         if let dateObj = parsedDateObj {
             guard let rolled = rollCivilDateHour(dateYYYYMMDD: dateObj.dateYYYYMMDD, hour: dateObj.hour, timeZone: timeZone) else {
                 return nil
             }
-            return validateCivilSlot(rolled, minute: dateObj.minute, timeZone: timeZone)
+            return validateCivilSlot(rolled, minute: dateObj.minute, second: dateObj.second, timeZone: timeZone)
+                .map { ($0.slot, dateObj.minute, dateObj.second, $0.instant.addingTimeInterval(dateObj.fraction)) }
         }
         return nil
     }
@@ -488,7 +527,7 @@ public enum WatchSnapshotProjector {
         return (year, month, day)
     }
 
-    private static func rollCivilDateHour(dateYYYYMMDD: String, hour: Int, timeZone: TimeZone) -> CivilSlot? {
+    static func rollCivilDateHour(dateYYYYMMDD: String, hour: Int, timeZone: TimeZone) -> CivilSlot? {
         guard (0...24).contains(hour),
               let ymd = parseValidYYYYMMDD(dateYYYYMMDD, timeZone: timeZone) else {
             return nil
@@ -507,14 +546,16 @@ public enum WatchSnapshotProjector {
         return CivilSlot(year: ymd.year, month: ymd.month, day: ymd.day, hour: hour)
     }
 
-    private static func validateCivilSlot(
+    /// Validates that the civil time exists in `timeZone` and returns its instant, keeping `second`.
+    static func validateCivilSlot(
         _ rolled: CivilSlot,
         minute: Int,
+        second: Int = 0,
         timeZone: TimeZone
-    ) -> CivilSlot? {
-        guard (0...59).contains(minute) else { return nil }
+    ) -> (slot: CivilSlot, instant: Date)? {
+        guard (0...59).contains(minute), (0...59).contains(second) else { return nil }
 
-        // Verify the civil (year, month, day, hour, minute) actually exists in `timeZone`
+        // Verify the civil (year, month, day, hour, minute, second) actually exists in `timeZone`
         // (rejects both 1-hour and 30-minute DST spring-forward gaps such as London 01:00 and Lord Howe 02:15).
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
@@ -524,43 +565,149 @@ public enum WatchSnapshotProjector {
             day: rolled.day,
             hour: rolled.hour,
             minute: minute,
-            second: 0
+            second: second
         )
         guard let instant = calendar.date(from: targetComponents) else { return nil }
-        let roundTrip = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: instant)
+        let roundTrip = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: instant)
         guard roundTrip.year == rolled.year,
               roundTrip.month == rolled.month,
               roundTrip.day == rolled.day,
               roundTrip.hour == rolled.hour,
-              roundTrip.minute == minute else {
+              roundTrip.minute == minute,
+              roundTrip.second == second else {
             return nil
         }
 
-        return rolled
+        return (rolled, instant)
     }
 
-    private static func parseDateObjComponents(_ dateObj: String) -> (dateYYYYMMDD: String, hour: Int, minute: Int)? {
-        // Formats like "2026.11.08 00:39" or "2026-11-08 00:00"
-        let parts = dateObj.split(separator: " ", maxSplits: 1)
-        guard parts.count == 2 else { return nil }
-        let dateDigits = parts[0].filter { $0.isNumber }
-        let timeParts = parts[1].split(separator: ":")
-        guard dateDigits.count == 8,
-              let hourStr = timeParts.first,
-              let hour = Int(hourStr),
-              (0...24).contains(hour) else {
+    /// Strict local date-time text: `YYYY-MM-DD`, `YYYY.MM.DD` or `YYYYMMDD`, one space or `T`, then
+    /// `HH:mm`, `HH:mm:ss` or `HH:mm:ss.f` (two ASCII digits each, a 1-9 digit fraction, minutes and
+    /// seconds `00...59`, hours `00...24`, hour 24 only as `24:00`, `24:00:00` or a zero fraction).
+    /// Anything else, including a zone suffix, is rejected.
+    static func parseDateObjComponents(_ dateObj: String) -> (dateYYYYMMDD: String, hour: Int, minute: Int)? {
+        guard let parsed = parseDateTimeText(dateObj), parsed.offsetSeconds == nil else { return nil }
+        return (parsed.dateYYYYMMDD, parsed.hour, parsed.minute)
+    }
+
+    struct ParsedDateTimeText {
+        let dateYYYYMMDD: String
+        let hour: Int
+        let minute: Int
+        let second: Int
+        /// Fraction of a second from `.f` (`0..<1`).
+        let fraction: Double
+        /// Seconds east of UTC from a trailing `Z` or `±HH:MM`; `nil` for a local civil time.
+        let offsetSeconds: Int?
+    }
+
+    /// `parseDateObjComponents` grammar plus an optional ISO-8601 `Z` / `±HH:MM` zone suffix.
+    static func parseDateTimeText(_ text: String) -> ParsedDateTimeText? {
+        let bytes = Array(text.trimmingCharacters(in: .whitespacesAndNewlines).utf8)
+        var index = 0
+        func isDigit(_ byte: UInt8) -> Bool { byte >= 48 && byte <= 57 }
+        func number(_ count: Int) -> Int? {
+            guard index + count <= bytes.count else { return nil }
+            var value = 0
+            for offset in 0..<count {
+                let byte = bytes[index + offset]
+                guard isDigit(byte) else { return nil }
+                value = value * 10 + Int(byte - 48)
+            }
+            index += count
+            return value
+        }
+        func consume(_ byte: UInt8) -> Bool {
+            guard index < bytes.count, bytes[index] == byte else { return false }
+            index += 1
+            return true
+        }
+
+        guard let year = number(4) else { return nil }
+        var separator: UInt8?
+        if index < bytes.count, bytes[index] == UInt8(ascii: "-") || bytes[index] == UInt8(ascii: ".") {
+            separator = bytes[index]
+            index += 1
+        }
+        guard let month = number(2) else { return nil }
+        if let separator, !consume(separator) { return nil }
+        guard let day = number(2) else { return nil }
+        guard consume(UInt8(ascii: " ")) || consume(UInt8(ascii: "T")) else { return nil }
+        guard let hour = number(2), consume(UInt8(ascii: ":")), let minute = number(2) else { return nil }
+        var second = 0
+        var fraction = 0.0
+        if consume(UInt8(ascii: ":")) {
+            guard let parsedSecond = number(2) else { return nil }
+            second = parsedSecond
+            if consume(UInt8(ascii: ".")) {
+                var digits = 0
+                var scale = 1.0
+                while index < bytes.count, isDigit(bytes[index]), digits < 9 {
+                    scale /= 10
+                    fraction += Double(bytes[index] - 48) * scale
+                    digits += 1
+                    index += 1
+                }
+                guard digits > 0 else { return nil }
+            }
+        }
+        var offsetSeconds: Int?
+        if consume(UInt8(ascii: "Z")) {
+            offsetSeconds = 0
+        } else if index < bytes.count, bytes[index] == UInt8(ascii: "+") || bytes[index] == UInt8(ascii: "-") {
+            let sign = bytes[index] == UInt8(ascii: "-") ? -1 : 1
+            index += 1
+            guard let offsetHour = number(2), consume(UInt8(ascii: ":")), let offsetMinute = number(2),
+                  offsetHour <= 18, offsetMinute <= 59 else {
+                return nil
+            }
+            offsetSeconds = sign * (offsetHour * 3_600 + offsetMinute * 60)
+        }
+        guard index == bytes.count,
+              (1...12).contains(month), (1...31).contains(day),
+              (0...24).contains(hour), (0...59).contains(minute), (0...59).contains(second) else {
             return nil
         }
-        let minute: Int
-        if timeParts.count >= 2 {
-            guard let parsedMinute = Int(timeParts[1]), (0...59).contains(parsedMinute) else { return nil }
-            minute = parsedMinute
-        } else {
-            minute = 0
+        // Only exact 24:00 (or 24:00:00, with a zero fraction) rolls over into next day 00:00.
+        if hour == 24 && (minute != 0 || second != 0 || fraction != 0) { return nil }
+        return ParsedDateTimeText(
+            dateYYYYMMDD: String(format: "%04d%02d%02d", year, month, day),
+            hour: hour,
+            minute: minute,
+            second: second,
+            fraction: fraction,
+            offsetSeconds: offsetSeconds
+        )
+    }
+
+    /// True when the civil minute occurs twice in `timeZone` (a DST fall-back fold).
+    ///
+    /// Checks each UTC offset the zone uses within a day of `instant`: the civil time is repeated when
+    /// more than one offset maps it to an instant that really has that offset. (Foundation's
+    /// `nextDate(repeatedTimePolicy:)` misreports 30-minute folds such as Australia/Lord_Howe.)
+    static func isRepeatedCivilTime(
+        _ slot: CivilSlot,
+        minute: Int,
+        second: Int = 0,
+        instant: Date,
+        timeZone: TimeZone
+    ) -> Bool {
+        guard let utc = TimeZone(secondsFromGMT: 0) else { return false }
+        var utcCalendar = Calendar(identifier: .gregorian)
+        utcCalendar.timeZone = utc
+        guard let civilAsUTC = utcCalendar.date(from: DateComponents(
+            year: slot.year, month: slot.month, day: slot.day, hour: slot.hour, minute: minute, second: second
+        )) else {
+            return false
         }
-        // Only exact 24:00 rolls over into next day 00:00; reject 24:01..24:59.
-        if hour == 24 && minute != 0 { return nil }
-        return (String(dateDigits), hour, minute)
+        let offsets = Set([-86_400.0, -43_200, 0, 43_200, 86_400].map { delta in
+            timeZone.secondsFromGMT(for: instant.addingTimeInterval(delta))
+        })
+        let occurrences = Set(offsets.compactMap { offset -> Date? in
+            let candidate = civilAsUTC.addingTimeInterval(-TimeInterval(offset))
+            return timeZone.secondsFromGMT(for: candidate) == offset ? candidate : nil
+        })
+        return occurrences.count > 1
     }
 
     private static func previousCivilDate(of slot: CivilSlot, timeZone: TimeZone) -> (year: Int, month: Int, day: Int)? {

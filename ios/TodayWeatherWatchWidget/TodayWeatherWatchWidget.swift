@@ -29,9 +29,9 @@ struct WatchDepartureEntry: TimelineEntry {
     }
 }
 
-/// Shared per-server coordinator cache so consecutive WidgetKit timeline reloads reuse one actor
-/// rather than allocating an isolated `WatchRefreshCoordinator` on every reload.
-private final class WatchWidgetCoordinatorCache: @unchecked Sendable {
+/// Shared per-server coordinator cache so consecutive WidgetKit timeline reloads, and the F1, F2 and F3
+/// widgets, reuse one actor and deduplicate their in-flight refreshes.
+final class WatchWidgetCoordinatorCache: @unchecked Sendable {
     static let shared = WatchWidgetCoordinatorCache()
 
     private let lock = NSLock()
@@ -315,5 +315,7 @@ struct WatchDepartureWidget: Widget {
 struct TodayWeatherWatchWidgets: WidgetBundle {
     var body: some Widget {
         WatchDepartureWidget()
+        WatchRainWidget()
+        WatchAirWidget()
     }
 }

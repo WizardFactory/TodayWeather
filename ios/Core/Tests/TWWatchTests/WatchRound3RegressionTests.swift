@@ -86,18 +86,18 @@ struct WatchRound3RegressionTests {
 
         // User pushes W2 (.rain) and opens W4 (showPlaces = true): refresh (success & failure),
         // sceneDidBecomeActive, and boundary recheck MUST preserve user navigation.
-        session.navigationPath = [.rain]
+        session.navigationPath = [.rain()]
         await session.refresh()
-        #expect(session.navigationPath == [.rain])
+        #expect(session.navigationPath == [.rain()])
         #expect(session.snapshot != nil)
 
         shouldFail.value = true
         await session.refresh()
-        #expect(session.navigationPath == [.rain])
+        #expect(session.navigationPath == [.rain()])
 
         _ = session.sceneDidBecomeActive()
         session.recheckFreshness()
-        #expect(session.navigationPath == [.rain])
+        #expect(session.navigationPath == [.rain()])
 
         // Unknown place F1 route opens W4 with notice; dismissing W4 clears unknownPlaceNotice
         // and subsequent refresh/resume/timer must NOT reopen W4.
@@ -118,7 +118,7 @@ struct WatchRound3RegressionTests {
         #expect(session.unknownPlaceNotice == nil)
 
         // Known place F1 route explicitly resets navigationPath & closes W4.
-        session.navigationPath = [.air]
+        session.navigationPath = [.air()]
         session.showPlaces = true
         let startedKnown = session.handleRoute(WatchRoute.today(placeID: "busan", metric: .temperature))
         #expect(startedKnown == true)

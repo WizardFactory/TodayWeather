@@ -236,7 +236,7 @@ struct WatchReviewRegressionTests {
         store.applyPhoneSync(WatchSettingsSyncPayload(updatedAt: baseNow, units: nil, savedPlaces: [busan]))
 
         let session = WatchAppSession(store: store, now: { self.baseNow })
-        session.navigationPath = [.rain]
+        session.navigationPath = [.rain()]
         session.showPlaces = true
 
         // Known saved place: clears navigation stack, closes W4 sheet, selects busan, triggers refresh.
@@ -248,7 +248,7 @@ struct WatchReviewRegressionTests {
         #expect(session.unknownPlaceNotice == nil)
 
         // Unknown/deleted saved place: does NOT silently fall back to .currentLocation, opens W4 instead.
-        session.navigationPath = [.air]
+        session.navigationPath = [.air()]
         let startedUnknown = session.handleRoute(WatchRoute.today(placeID: "deleted-city", metric: .temperature))
         #expect(startedUnknown == false)
         #expect(session.navigationPath.isEmpty)

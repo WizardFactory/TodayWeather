@@ -133,14 +133,17 @@ struct WatchRound4RegressionTests {
             appStore.saveSelectedPlace(savedSeoul)
             appStore.saveUnits(.mobileDefault)
 
-            let transport = RecordingWatchTransport { request in
-                try await Task.sleep(for: .milliseconds(120))
-                let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
-                return (seoulData, response)
-            }
+            let gate = TransportGate()
+            let transport = gate.transport(seoulData)
             let client = WatchWeatherClient(baseURL: "https://weather.example", transport: transport)
             let widgetCoordinator = WatchRefreshCoordinator(client: client, store: widgetStore, now: { baseNow })
-            let appCoordinator = WatchRefreshCoordinator(client: client, store: appStore, now: { baseNow })
+            let appCoordinator = WatchRefreshCoordinator(
+                client: client,
+                store: appStore,
+                now: { baseNow },
+                sleep: gate.peerSleep,
+                maxPeerWaitAttempts: 100_000
+            )
 
             let appSession = WatchAppSession(
                 store: appStore,
@@ -158,9 +161,14 @@ struct WatchRound4RegressionTests {
                     now: { baseNow }
                 )
             }
-            try await Task.sleep(for: .milliseconds(25))
-
-            await appSession.refresh()
+            // Deterministic: the widget's request is held until the app is confirmed polling its lease.
+            await gate.sendStarted.wait()
+            let appTask = Task { @MainActor in
+                await appSession.refresh()
+            }
+            #expect(await TransportGate.waitUntil { await gate.peerPolls.value >= 1 })
+            await gate.release()
+            await appTask.value
             let widgetEntries = await widgetTask.value
 
             let requests = await transport.recordedRequests()
@@ -180,14 +188,17 @@ struct WatchRound4RegressionTests {
             appStore.saveSelectedPlace(savedSeoul)
             appStore.saveUnits(.mobileDefault)
 
-            let transport = RecordingWatchTransport { request in
-                try await Task.sleep(for: .milliseconds(120))
-                let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
-                return (seoulData, response)
-            }
+            let gate = TransportGate()
+            let transport = gate.transport(seoulData)
             let client = WatchWeatherClient(baseURL: "https://weather.example", transport: transport)
             let appCoordinator = WatchRefreshCoordinator(client: client, store: appStore, now: { baseNow })
-            let widgetCoordinator = WatchRefreshCoordinator(client: client, store: widgetStore, now: { baseNow })
+            let widgetCoordinator = WatchRefreshCoordinator(
+                client: client,
+                store: widgetStore,
+                now: { baseNow },
+                sleep: gate.peerSleep,
+                maxPeerWaitAttempts: 100_000
+            )
 
             let appSession = WatchAppSession(
                 store: appStore,
@@ -200,14 +211,19 @@ struct WatchRound4RegressionTests {
             let appTask = Task { @MainActor in
                 await appSession.refresh()
             }
-            try await Task.sleep(for: .milliseconds(25))
-
-            let widgetEntries = await WatchTimelinePlanner.buildTimeline(
-                store: widgetStore,
-                coordinator: widgetCoordinator,
-                serverURL: "https://weather.example",
-                now: { baseNow }
-            )
+            // Deterministic: the app's request is held until the widget is confirmed polling its lease.
+            await gate.sendStarted.wait()
+            let widgetTask = Task {
+                await WatchTimelinePlanner.buildTimeline(
+                    store: widgetStore,
+                    coordinator: widgetCoordinator,
+                    serverURL: "https://weather.example",
+                    now: { baseNow }
+                )
+            }
+            #expect(await TransportGate.waitUntil { await gate.peerPolls.value >= 1 })
+            await gate.release()
+            let widgetEntries = await widgetTask.value
             await appTask.value
 
             let requests = await transport.recordedRequests()
