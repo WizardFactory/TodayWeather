@@ -126,11 +126,11 @@ struct ShellTests {
         #expect(korea.menuValue(.version) == .text("1.1.2"))
         #expect(korea.menuValue(.units) == nil)
         let english = ShellFixture.shell(languages: ["en-US"])
-        #expect(english.menuRows.first == .units, "region US: no Korea-only rows")
+        #expect(english.menuRows.first == .nullschoolWind, "region US: no Korea-only rows")
         #expect(english.locale.catalog == "en")
         #expect(english.locale.acceptLanguage == "en-US,en;q=0.9")
         let englishInKorea = ShellFixture.shell(languages: ["en-KR"])
-        #expect(englishInKorea.locale.region == "US", "the WebView reports en-US for English in Korea")
+        #expect(englishInKorea.locale.deviceRegion == "KR" && englishInKorea.locale.webLanguage == "en-US")
     }
 
     /// A popup closes only through its buttons; the backdrop does not close it; the next popup shows after it.

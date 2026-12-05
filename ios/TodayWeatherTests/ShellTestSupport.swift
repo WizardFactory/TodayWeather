@@ -133,3 +133,19 @@ final class HostedView {
         #expect(target.accessibilityActivate(), "activate \(identifier)")
     }
 }
+
+extension HostedView {
+    /// The chart's data extends beyond the compact metric picker and the visible chart columns.
+    static func horizontalChart(in view: UIView) -> UIScrollView? {
+        var views = [view]
+        var chart: UIScrollView?
+        while let next = views.popLast() {
+            if let scroll = next as? UIScrollView, scroll.contentSize.width > scroll.bounds.width + 1,
+               scroll.contentSize.width > (chart?.contentSize.width ?? 0) {
+                chart = scroll
+            }
+            views.append(contentsOf: next.subviews)
+        }
+        return chart
+    }
+}

@@ -111,7 +111,7 @@ struct ShellFitTests {
         let font = UIFont.systemFont(ofSize: UIFontMetrics(forTextStyle: .caption2)
             .scaledValue(for: ShellMetrics.menuLabel, compatibleWith: traits))
         var previous: CGRect?
-        for tab in ShellTab.allCases {
+        for tab in shell.capabilities.visibleTabs {
             let element = try #require(hosted.element("shell-tab-\(tab.rawValue)"), "\(where_) tab \(tab)")
             let frame = element.accessibilityFrame
             #expect(frame.minX >= -0.5 && frame.maxX <= size.width + 0.5, "\(where_) tab \(tab) \(frame) in \(size)")

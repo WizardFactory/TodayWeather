@@ -97,9 +97,9 @@ final class NationScreens {
         let source = self.source
         switch page {
         case .nation, .nationAir:
-            let units = shell.holder.state?.units ?? .defaults(region: locale.region)
+            let units = shell.holder.state?.units ?? .defaults(region: locale.deviceRegion)
             request = Task { [weak self] in
-                let load = await source.nation(region: locale.region, units: units, acceptLanguage: locale.acceptLanguage)
+                let load = await source.nation(region: locale.deviceRegion, units: units, acceptLanguage: locale.acceptLanguage)
                 guard let self, self.visit == visit else { return }
                 if case .loaded(let response) = load { self.response = response }
                 loading = false
@@ -141,12 +141,12 @@ final class NationScreens {
 
     /// What the page shows now.
     var content: NationContent {
-        let units = shell.holder.state?.units ?? .defaults(region: shell.locale.region)
+        let units = shell.holder.state?.units ?? .defaults(region: shell.locale.deviceRegion)
         switch page {
         case .nation?, nil:
-            return .weather(response, mode: mode, units: units, region: shell.locale.region, catalog: catalog)
+            return .weather(response, mode: mode, units: units, region: shell.locale.deviceRegion, catalog: catalog)
         case .nationAir?:
-            return .air(response, type: airType, units: units, region: shell.locale.region, catalog: catalog)
+            return .air(response, type: airType, units: units, region: shell.locale.deviceRegion, catalog: catalog)
         case .warnings?:
             return .warnings(cards, catalog: catalog)
         }
@@ -165,7 +165,7 @@ struct NationContent: Equatable {
     var note: String = ""
 
     /// S10 (nation.html): `getNationName`, the mode buttons, the labels in `mode` with the stored units.
-    static func weather(_ response: NationResponse?, mode: Nationwide.Mode, units: UnitSettings, region: String,
+    static func weather(_ response: NationResponse?, mode: Nationwide.Mode, units: UnitSettings, region: String?,
                         catalog: Catalog) -> NationContent {
         NationContent(title: NationPages.title(region).map { catalog($0) } ?? "",
                       modes: NationPages.modeKeys.map { $0.map { catalog($0) }.joined(separator: "/") },
@@ -173,7 +173,7 @@ struct NationContent: Equatable {
     }
 
     /// S11 (nation-air.html): `getNationName`, the labels of `type` in the stored air standard.
-    static func air(_ response: NationResponse?, type: String, units: UnitSettings, region: String,
+    static func air(_ response: NationResponse?, type: String, units: UnitSettings, region: String?,
                     catalog: Catalog) -> NationContent {
         NationContent(title: NationPages.title(region).map { catalog($0) } ?? "", airType: type,
                       labels: NationPages.air(response, type: type, airUnit: units.airUnit))

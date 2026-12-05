@@ -76,6 +76,7 @@ struct WeatherPageView: View {
     /// False: the blocks at the top without a scroll view (the screenshot tests render it, as `HourlyChartFrame`).
     var scrolls = true
     var trackingNotice: TrackingNotice?
+    var regional: RegionalWeatherPresentation?
     @Environment(\.shellInsets) private var shellInsets
     @Environment(\.sizeCategory) private var sizeCategory
 
@@ -86,7 +87,31 @@ struct WeatherPageView: View {
             VStack(spacing: 0) {
                 WeatherBlockView(block: .header, content: content, theme: theme, actions: actions)
                 Spacer().frame(height: WeatherMetrics.gap)
-                WeatherBlockView(block: .chart, content: content, theme: theme, actions: actions)
+                if let regional, let forecast = regional.state.forecast {
+                    let hourly = content.type == .short
+                    VStack(alignment: .leading, spacing: 8) {
+                        if !forecast.policy.tier1Keys.isEmpty {
+                            RegionalForecastStrip(forecast: forecast, presentation: regional, hourly: hourly)
+                        }
+                        if hourly { HourlyMetricPicker(forecast: forecast, presentation: regional) }
+                    }
+                    .modifier(RegionalContentColumn())
+                    .foregroundStyle(colors.text.color)
+                    if hourly && regional.state.pill(in: forecast.policy) != .weather {
+                        HourlyMetricRows(forecast: forecast, presentation: regional)
+                            .modifier(RegionalContentColumn())
+                            .foregroundStyle(colors.text.color)
+                    } else {
+                        WeatherBlockView(block: .chart, content: content, theme: theme, actions: actions)
+                        if !hourly {
+                            RegionalDailyRows(forecast: forecast, catalog: regional.catalog)
+                                .modifier(RegionalContentColumn())
+                                .foregroundStyle(colors.text.color)
+                        }
+                    }
+                } else {
+                    WeatherBlockView(block: .chart, content: content, theme: theme, actions: actions)
+                }
                 Spacer().frame(height: WeatherMetrics.cardPadding)
             }
             .background(colors.card.color)
@@ -95,6 +120,16 @@ struct WeatherPageView: View {
             ForEach(content.blocks.dropFirst(2), id: \.self) { block in
                 WeatherBlockView(block: block, content: content, theme: theme, actions: actions)
                 if block != .attribution { Spacer().frame(height: WeatherMetrics.gap) }
+            }
+            if let regional, let url = regional.state.officialFooter {
+                Button { regional.openURL(url) } label: {
+                    Label(regional.catalog("LOC_REGIONAL_OFFICIAL_WARNINGS"), systemImage: "arrow.up.right")
+                        .frame(minHeight: 44)
+                        .padding(.horizontal, 12)
+                }
+                .foregroundStyle(colors.text.color)
+                .accessibilityIdentifier("regional-warning-portal")
+                .modifier(RegionalContentColumn())
             }
             trackingNotice
         }

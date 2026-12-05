@@ -25,10 +25,14 @@ struct SettingsPageContent: Equatable {
     }
 
     /// S08: the list's title and choices, the stored value checked.
-    static func list(_ name: String, value: String?, catalog: Catalog) -> SettingsPageContent {
+    static func list(_ name: String, value: String?, catalog: Catalog, capabilities: ShellCapabilities? = nil) -> SettingsPageContent {
         let list = SettingLists.list(name)
-        return SettingsPageContent(title: catalog(list.title), rows: list.choices.map { choice in
-            Row(id: choice.value, label: catalog(choice.label), checked: value == choice.value)
+        let choices = list.choices.filter { choice in
+            name != "startupPage" || capabilities?.startupOptions.contains(choice.value) != false
+        }
+        let selected = name == "startupPage" && value == "3" && capabilities?.hasAirTab == false ? "0" : value
+        return SettingsPageContent(title: catalog(list.title), rows: choices.map { choice in
+            Row(id: choice.value, label: catalog(choice.label), checked: selected == choice.value)
         })
     }
 }
@@ -60,10 +64,10 @@ extension SettingsPage {
 extension SettingsScreens {
     /// What `page` shows now.
     func content(_ page: SettingsPage) -> SettingsPageContent {
-        let units = shell.holder.state?.units ?? .defaults(region: shell.locale.region)
+        let units = shell.holder.state?.units ?? .defaults(region: shell.locale.deviceRegion)
         switch page {
         case .units: return .units(units, catalog: catalog)
-        case .list(let name): return .list(name, value: actions.value(name), catalog: catalog)
+        case .list(let name): return .list(name, value: actions.value(name), catalog: catalog, capabilities: shell.capabilities)
         }
     }
 

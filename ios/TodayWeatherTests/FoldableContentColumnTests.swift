@@ -326,7 +326,7 @@ struct FoldableContentColumnTests {
         let requestsBefore = f.server.requests.count
         #expect(abs(weather.screenSize.width - 386) <= 0.5, "initial width \(weather.screenSize.width)")
 
-        let initialScroll = try #require(Self.chartScroll(in: hosted.host.view))
+        let initialScroll = try #require(HostedView.horizontalChart(in: hosted.host.view))
         try await Task.sleep(for: .milliseconds(300))
         let end = initialScroll.contentSize.width - initialScroll.bounds.width
         initialScroll.setContentOffset(CGPoint(x: end, y: 0), animated: false)
@@ -335,7 +335,7 @@ struct FoldableContentColumnTests {
         let offset = initialScroll.contentOffset
         holder.region = CGRect(x: 190, y: 0, width: 0, height: InsetCase.duoClosed.size.height)
         try await hosted.settle()
-        #expect(Self.chartScroll(in: hosted.host.view) === initialScroll)
+        #expect(HostedView.horizontalChart(in: hosted.host.view) === initialScroll)
         #expect(initialScroll.contentOffset == offset)
         #expect(f.server.requests.count == requestsBefore)
         holder.region = nil
@@ -345,7 +345,7 @@ struct FoldableContentColumnTests {
         #expect(f.server.requests.count == requestsBefore, "side-inset resize must not reload network weather")
         let opening = try #require(weather.pageContent?.hourly?.openingOffset)
         let reset = await HostedShellTests.AirLiveTests.wait(5) {
-            guard let s = Self.chartScroll(in: hosted.host.view) else { return false }
+            guard let s = HostedView.horizontalChart(in: hosted.host.view) else { return false }
             let target = min(OpeningScrollView<EmptyView>.scrollPosition(opening), max(0, s.contentSize.width - s.bounds.width))
             return abs(s.contentOffset.x - target) <= 0.5
         }
@@ -536,7 +536,7 @@ struct FoldableContentColumnTests {
         try #require(await HostedShellTests.AirLiveTests.wait(10) { weather.scope?.currentWeather != nil },
                      "two-window initial weather")
         #expect(await HostedShellTests.AirLiveTests.wait(5) {
-            guard let a = Self.chartScroll(in: hostedA.host.view), let b = Self.chartScroll(in: hostedB.host.view) else {
+            guard let a = HostedView.horizontalChart(in: hostedA.host.view), let b = HostedView.horizontalChart(in: hostedB.host.view) else {
                 return false
             }
             return abs(a.bounds.width - 386) <= 1 && abs(b.bounds.width - 871) <= 1
@@ -550,8 +550,8 @@ struct FoldableContentColumnTests {
         let h871 = try #require(HourlyChart.build(place: place, metrics: ChartMetrics(bodyWidth: 871, bodyHeight: 669),
                                                   texts: weather.texts, precipUnit: units.precipitation ?? "",
                                                   windUnit: units.windSpeed ?? ""))
-        let scrollA = try #require(Self.chartScroll(in: hostedA.host.view))
-        let scrollB = try #require(Self.chartScroll(in: hostedB.host.view))
+        let scrollA = try #require(HostedView.horizontalChart(in: hostedA.host.view))
+        let scrollB = try #require(HostedView.horizontalChart(in: hostedB.host.view))
         #expect(abs(scrollA.contentSize.width - h386.width) <= 2, "window A chart width \(scrollA.contentSize.width) != \(h386.width)")
         #expect(abs(scrollB.contentSize.width - h871.width) <= 2, "window B chart width \(scrollB.contentSize.width) != \(h871.width)")
 
@@ -567,12 +567,12 @@ struct FoldableContentColumnTests {
                                                   texts: weather.texts, precipUnit: units.precipitation ?? "",
                                                   windUnit: units.windSpeed ?? ""))
         #expect(await HostedShellTests.AirLiveTests.wait(5) {
-            guard let a = Self.chartScroll(in: hostedA.host.view), let b = Self.chartScroll(in: hostedB.host.view) else {
+            guard let a = HostedView.horizontalChart(in: hostedA.host.view), let b = HostedView.horizontalChart(in: hostedB.host.view) else {
                 return false
             }
             return abs(b.bounds.width - 811) <= 1 && abs(b.contentSize.width - h811.width) <= 2 && abs(a.bounds.width - 386) <= 1
         }, "resizing Window B updates only Window B")
-        let currentScrollA = try #require(Self.chartScroll(in: hostedA.host.view))
+        let currentScrollA = try #require(HostedView.horizontalChart(in: hostedA.host.view))
         #expect(abs(currentScrollA.contentOffset.x - endA) <= 1, "Window A keeps scroll \(currentScrollA.contentOffset.x) vs \(endA)")
         #expect(f.server.requests.count == requestsBefore, "no network reload on multi-window resize")
 
@@ -652,7 +652,7 @@ struct FoldableContentColumnTests {
         try #require(await HostedShellTests.AirLiveTests.wait(10) { weather.scope?.source == .string("VC") },
                      "initial VC source")
         #expect(await HostedShellTests.AirLiveTests.wait(5) {
-            guard let a = Self.chartScroll(in: hostedA.host.view), let b = Self.chartScroll(in: hostedB.host.view) else {
+            guard let a = HostedView.horizontalChart(in: hostedA.host.view), let b = HostedView.horizontalChart(in: hostedB.host.view) else {
                 return false
             }
             return abs(a.bounds.width - 386) <= 1 && abs(b.bounds.width - 871) <= 1
@@ -675,7 +675,7 @@ struct FoldableContentColumnTests {
         #expect(content871.metrics.bodyWidth == 871)
 
         // Resize Window B while on the second record: replayed scope must keep VC attribution and independent scroll/width.
-        let scrollAInitial = try #require(Self.chartScroll(in: hostedA.host.view))
+        let scrollAInitial = try #require(HostedView.horizontalChart(in: hostedA.host.view))
         try await Task.sleep(for: .milliseconds(300))
         let endA = scrollAInitial.contentSize.width - scrollAInitial.bounds.width
         scrollAInitial.setContentOffset(CGPoint(x: endA, y: 0), animated: false)
@@ -683,14 +683,14 @@ struct FoldableContentColumnTests {
 
         holderB.insets = ShellInsets(statusBar: 0, top: 0, bottom: 21, leading: 60, trailing: 80)
         #expect(await HostedShellTests.AirLiveTests.wait(5) {
-            guard let a = Self.chartScroll(in: hostedA.host.view), let b = Self.chartScroll(in: hostedB.host.view) else {
+            guard let a = HostedView.horizontalChart(in: hostedA.host.view), let b = HostedView.horizontalChart(in: hostedB.host.view) else {
                 return false
             }
             return abs(b.bounds.width - 811) <= 1 && abs(a.bounds.width - 386) <= 1
                 && hostedA.element("forecast-attribution") != nil
                 && hostedB.element("forecast-attribution") != nil
         }, "Window B keeps attribution and width 811 after resize")
-        let scrollAAfterResize = try #require(Self.chartScroll(in: hostedA.host.view))
+        let scrollAAfterResize = try #require(HostedView.horizontalChart(in: hostedA.host.view))
         #expect(abs(scrollAAfterResize.contentOffset.x - endA) <= 1, "Window A preserves scroll offset")
         let content811 = try #require(weather.pageContent(for: .forecast, size: CGSize(width: 811, height: 669)))
         #expect(content811.page.attribution == .visualCrossing)
@@ -989,14 +989,6 @@ struct FoldableContentColumnTests {
         try Self.assertInsideColumn(hosted, ids: ["air-info", "tracking-open-settings"],
                                     in: testCase, context: "\(testCase.name) xxxL S05 end")
         checkAllVisibleLeaves("\(testCase.name) xxxL S05 end")
-    }
-
-    private static func chartScroll(in view: UIView) -> UIScrollView? {
-        if let s = view as? UIScrollView, s.contentSize.width > s.bounds.width + 1 { return s }
-        for sub in view.subviews {
-            if let s = chartScroll(in: sub) { return s }
-        }
-        return nil
     }
 
     @MainActor @Observable fileprivate final class DynamicHost {

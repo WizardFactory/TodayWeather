@@ -36,14 +36,7 @@ struct WeatherLiveTests {
             window.isHidden = false
         }
 
-        /// The hourly chart's scroll view: the one whose content is wider than itself.
-        @MainActor var chartScroll: UIScrollView? { Self.find(host.view) }
-
-        @MainActor private static func find(_ view: UIView) -> UIScrollView? {
-            if let s = view as? UIScrollView, s.contentSize.width > s.bounds.width + 1 { return s }
-            for sub in view.subviews { if let s = find(sub) { return s } }
-            return nil
-        }
+        @MainActor var chartScroll: UIScrollView? { HostedView.horizontalChart(in: host.view) }
     }
 
     /// Polls the main actor's state (no timing is asserted: the limit only ends a failing wait).

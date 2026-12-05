@@ -1,5 +1,6 @@
 import CoreText
 import SwiftUI
+import TWData
 import TWDomain
 import TWModel
 
@@ -62,6 +63,8 @@ struct AirPageView: View {
     /// False: the blocks at the top without a scroll view (the screenshot tests render it).
     var scrolls = true
     var trackingNotice: TrackingNotice?
+    var regional: RegionalForecast?
+    var regionalCatalog: Catalog?
     @Environment(\.shellInsets) private var shellInsets
 
     var body: some View {
@@ -81,6 +84,18 @@ struct AirPageView: View {
             ForEach(content.blocks.dropFirst(2), id: \.self) { block in
                 AirBlockView(block: block, content: content, theme: theme, actions: actions)
                 Spacer().frame(height: WeatherMetrics.gap)
+            }
+            if let regional, let regionalCatalog {
+                if regional.hasAir {
+                    RegionalAirDetails(forecast: regional, catalog: regionalCatalog)
+                        .modifier(RegionalContentColumn())
+                        .foregroundStyle(colors.page.text.color)
+                } else if regional.country != "KR" {
+                    Text(regionalCatalog("LOC_REGIONAL_AIR_UNAVAILABLE"))
+                        .foregroundStyle(colors.page.text.color)
+                        .padding(12)
+                        .modifier(RegionalContentColumn())
+                }
             }
             trackingNotice
         }

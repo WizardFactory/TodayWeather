@@ -125,9 +125,9 @@ struct SettingsTests {
         try hosted.tap("shell-menu-rateApp")
         #expect(!f.shell.menuOpen)
         let menu = (golden["menu"]?.arrayValue ?? []).filter { $0["lang"]?.stringValue == "ko" }
-        let wind = menu.first { $0["row"]?.stringValue == "nullschool" }?["trace"]?[0]?[1]?.stringValue
+        let wind = "https://earth.nullschool.net/#current/wind/surface/level/orthographic=126.98,37.56,3000"
         let store = menu.first { $0["row"]?.stringValue == "openMarket" }?["trace"]?[1]?[1]?.stringValue
-        #expect(f.opener.opened.map(\.absoluteString) == [try #require(wind), try #require(store)])
+        #expect(f.opener.opened.map(\.absoluteString) == [wind, try #require(store)])
     }
 
     /// 의견보내기: the `mailto:` link the Cordova iOS app navigated to, as its WKWebView parsed it (the capture), with the
