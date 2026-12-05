@@ -4,6 +4,7 @@ import android.appwidget.AppWidgetManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.graphics.Typeface
 import android.text.TextPaint
 import android.util.TypedValue
 import android.widget.RemoteViews
@@ -14,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -196,9 +198,9 @@ private fun StyledPanel(context: Context, kind: Kind, data: Display?) {
         else -> 6.dp
     }
     val action = actionStartActivity(WidgetOptions.openIntent(context, data?.placeKey))
+    val horizontalPadding = when { compact -> 3.dp; wide -> 16.dp; else -> 10.dp }
     val frame = GlanceModifier.fillMaxSize().cornerRadius(if (style == WidgetStyle.BLUE) 24.dp else 17.dp).background(style.background).clickable(action)
-        .padding(horizontal = when { compact -> 3.dp; wide -> 16.dp; else -> 10.dp },
-            vertical = verticalPadding)
+        .padding(horizontal = horizontalPadding, vertical = verticalPadding)
     if (data == null || data.message != null) {
         val message = when {
             data == null -> R.string.app_name
@@ -285,7 +287,12 @@ private fun StyledPanel(context: Context, kind: Kind, data: Display?) {
                 }
                 Kind.FORECAST -> {
                     if (roomy) Row(verticalAlignment = Alignment.CenterVertically) { Reading(weather, 20, 25) }
-                    Cells(context, weather, data.daily, data.yesterday, wide, dense = size.height < 180.dp)
+                    val dense = size.height < 180.dp
+                    // A second date line consumes the space reserved for the low/high row in these cards.
+                    val fitWidth = (size.width - horizontalPadding * 2).takeIf {
+                        data.daily && dense && wide && context.resources.configuration.fontScale > 1f
+                    }
+                    Cells(context, weather, data.daily, data.yesterday, wide, dense = dense, fitWidth = fitWidth)
                 }
                 Kind.AIR -> {
                     Column(GlanceModifier.fillMaxWidth().defaultWeight(), verticalAlignment = Alignment.CenterVertically) {
@@ -459,7 +466,10 @@ private fun Strip(context: Context, kind: Kind, data: Display, weather: WidgetRe
 }
 
 @Composable
-private fun Cells(context: Context, weather: WidgetReadings, daily: Boolean, yesterday: Boolean, wide: Boolean, inlineIcon: Boolean = false, dense: Boolean = false) {
+private fun Cells(
+    context: Context, weather: WidgetReadings, daily: Boolean, yesterday: Boolean, wide: Boolean,
+    inlineIcon: Boolean = false, dense: Boolean = false, fitWidth: Dp? = null,
+) {
     val cells = if (daily) weather.days.filter { yesterday || it.offset != -1 } else weather.hours
     if (cells.isEmpty()) {
         Label("–", 13)
@@ -471,18 +481,39 @@ private fun Cells(context: Context, weather: WidgetReadings, daily: Boolean, yes
     val band = if (style == WidgetStyle.BLUE && !inlineIcon)
         GlanceModifier.fillMaxWidth().cornerRadius(12.dp).background(style.surface).padding(vertical = if (short) 0.dp else 3.dp)
         else GlanceModifier.fillMaxWidth()
+    val limit = when { LocalSize.current.width >= 300.dp -> 5; wide -> 4; else -> 2 }
+    val labelSize = when { strip -> 10; inlineIcon || LocalSize.current.width < 180.dp -> 12; else -> 16 }
+    val headings = cells.take(limit).map { cell ->
+        val label = when (cell.offset) {
+            -1 -> context.getString(R.string.LOC_YESTERDAY)
+            0 -> context.getString(R.string.LOC_TODAY)
+            1 -> context.getString(R.string.LOC_TOMORROW)
+            else -> cell.label
+        }
+        if (inlineIcon && daily && wide) cell.icon + label else label
+    }
+    val count = if (fitWidth == null || headings.size <= 2) headings.size else {
+        val metrics = context.resources.displayMetrics
+        val datePaint = TextPaint().apply {
+            textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, labelSize.toFloat(), metrics)
+        }
+        val rangePaint = TextPaint().apply {
+            typeface = Typeface.DEFAULT_BOLD
+            textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 13f, metrics)
+        }
+        val widths = headings.zip(cells).map { (heading, cell) ->
+            maxOf(datePaint.measureText(heading), rangePaint.measureText(cell.value.replace(" / ", "/")))
+        }
+        (widths.size downTo 2).firstOrNull { columns ->
+            val columnWidth = fitWidth.value * metrics.density / columns
+            widths.take(columns).all { it + 1f <= columnWidth }
+        } ?: 2
+    }
     Row(band) {
-        cells.take(when { LocalSize.current.width >= 300.dp -> 5; wide -> 4; else -> 2 }).forEach { cell ->
+        cells.take(count).forEachIndexed { index, cell ->
             Column(GlanceModifier.defaultWeight(), horizontalAlignment = Alignment.CenterHorizontally) {
-                val label = when (cell.offset) {
-                    -1 -> context.getString(R.string.LOC_YESTERDAY)
-                    0 -> context.getString(R.string.LOC_TODAY)
-                    1 -> context.getString(R.string.LOC_TOMORROW)
-                    else -> cell.label
-                }
                 // Narrow strips reserve the label's whole line for text; cards can use the second line.
-                val heading = if (inlineIcon && daily && wide) cell.icon + label else label
-                Label(heading, when { strip -> 10; inlineIcon || LocalSize.current.width < 180.dp -> 12; else -> 16 }, secondary,
+                Label(headings[index], labelSize, secondary,
                     lines = if (daily && !strip) 2 else 1)
                 val classicHours = !daily && style == WidgetStyle.CLASSIC
                 if (classicHours && !inlineIcon) Label(cell.value, 17, bold = true)
