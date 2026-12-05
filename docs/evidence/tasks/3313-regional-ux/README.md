@@ -5,7 +5,9 @@
 uses integration `110f1691eebf59b8fdf58f1d86b440febc8d943c`.
 The 112-original intake is in progress. The earlier `4cfb175c`
 shared run and separate scenario and larger-text sources retain
-their original receipts and revisions.
+their original receipts and revisions. Integration is now `f1da91e2`;
+[product equivalence](#product-equivalence-to-integration-f1da91e2)
+records which of those revisions it carries forward.
 
 [SC-1 through SC-8](../../../../specs/issue-2613-regional-ux.md#7-user-scenarios-sc-1sc-8) ·
 [Manuals](../../../user/regional-ux/README.md) ·
@@ -21,6 +23,32 @@ their original receipts and revisions.
 | SC-6 | Mexico City AQI 135 opens the in-place sheet. Mixed and forecast-only labels have distinct attribution, closing restores focus, and removing both feeds hides the chip. | The device Compose fixture shows separate Tokyo observations and forecast values from the station series at the same hour. JVM coverage checks the separate coordinate forecast source. | The exact iPhone suite opens Tokyo forecast-only Air through the link handler and checks OpenWeather attribution, close and Hourly selection. Separate hosted cases exercise source separation and removing expired rows. |
 | SC-7 | Sydney UV window. Santiago shows no nighttime UV chip and displays the 3–22°C range with 65% and 12 mm rain. | JVM presentation and shared policy fixtures cover UV and Daily metrics. | The exact iPhone Madrid fixture verifies 70% and 5 mm together with missing temperatures. The Tokyo fixture reaches Daily range UI. |
 | SC-8 | Keyboard navigation, focus restoration, scoped axe and measured Wind control height. German and Brazilian Portuguese labels stay separated at both narrow PWA widths at 130%. | Compose selected semantics, 48 dp tab and Feels targets, stable banner strip, and real API 36 full/split windows. | Selected accessibility traits, forecast tab and Wind targets, banner strip and injected fold exclusion. Shared iPad originals record portrait at Dynamic Type Large. See [the SC-8 evidence matrix](#sc-8-accessibility-and-window-evidence). |
+
+### Product equivalence to integration `f1da91e2`
+
+Integration `f1da91e2c7959d63a98e40aaf59e05552b660cd4` adds #3345 to
+`110f1691e`. The comparison below uses `git diff --name-only <revision>
+f1da91e2`. Product paths exclude test sources and capture tools: for Web,
+`web/` and `packages/weather-core`; for iOS, `ios/` without
+`TodayWeatherTests`, `TodayWeatherUITests` and `ios/tools`; for Android,
+`android/` without `src/test`, `src/androidTest` and `android/tools`.
+Evidence keeps its tested SHA. Equivalence lets it stand for the
+integrated revision.
+
+| Platform | Identical product paths at `f1da91e2` | Different product paths, kept as history |
+| --- | --- | --- |
+| Web | `1e3573df`, `60bd266d`, `110f1691e` | `afdc4e251` changed chart, locale, request, state and catalog sources; `7a3062b8` and `dcb757e9` predate the chart and catalog changes |
+| iOS | `3c18568e`, `3a05f3ea`, `d715ddf8`, `4ee3fc5a`, `42da31f2`, `cca5b142`, `823bfd09`, `6a9e1648`, `ad70903b`, `c836e0b8`, `60bd266d`, `969e7176`, `aef8bd2c`, `4cfb175c`, `110f1691e` | `d3e6b16d`, `b6a26d76`, `afdc4e251`, `f7f5670a`, `d5d6d834`, `8cbb33d7`, `0b150677` |
+| Android | All except `widget/WeatherWidgets.kt`: `3ab48403d`, `60bd266d`, `e1927375`, `f5cd4ef8`, `6bd5b965`, `c6fc5880`, `a60abbdd`, `91f9bda0`, `5c687815`, `4cfb175c`, `110f1691e` | `ee364fd4`, `cccae24ad`, `56bf1b16`, `a9ce122ed`, `23fa55ff5` |
+
+#3345 changes only the Android widget renderer's hourly heading fit; the
+Daily Forecast widget's cells are unchanged. Android app screens and the
+`91f9bda0` Daily widget page therefore carry forward. Hourly Forecast
+widget pages wait for launcher originals at `f1da91e2`. The Android
+guide's Pixel Fold page remains an `ee364fd4` original. That revision
+differs in the activity, shell language, regional strings and forecast
+views that render it, so it shows the earlier build until a
+`f1da91e2` Fold shell-fit original replaces it.
 
 ### Scenario evidence at integration `60bd266d`
 

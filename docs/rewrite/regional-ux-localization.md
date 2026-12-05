@@ -5,8 +5,10 @@ asks for keys introduced by the regional UX implementation. The tables
 were rechecked against integration `110f1691eebf59b8fdf58f1d86b440febc8d943c`:
 the key sets and the English and Korean values match the Web, Android and
 iOS catalogs. Japanese, French, Spanish, German and Portuguese catalogs on
-each platform carry every key in these tables. Recheck the final integration
-revision before closing the sweep. The consumer named in each
+each platform carry every key in these tables. Integration `f1da91e2`
+changes only the Android widget renderer and its test after `110f1691e`,
+so the catalogs and tables are unchanged there. Recheck any later
+integration revision before closing the sweep. The consumer named in each
 section applies to all keys in its table. Review these entries during the
 [#2612](https://github.com/WizardFactory/TodayWeather/issues/2612) sweep.
 Existing catalog entries reused by the new screens are outside these additions.

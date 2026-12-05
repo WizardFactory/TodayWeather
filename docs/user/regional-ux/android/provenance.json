@@ -2,13 +2,15 @@
   "sources": {
     "earlier-feature": {
       "revision": "ee364fd4619e27895762c57601664a3d647098f1",
-      "execution": "GitHub Actions 47411372133 attempt 2, Android Debug with Debug instrumentation, API 36"
+      "execution": "GitHub Actions 47411372133 attempt 2, Android Debug with Debug instrumentation, API 36",
+      "productEquivalence": "Not equivalent: Android activity, shell language, regional strings and forecast views differ from f1da91e2c7959d63a98e40aaf59e05552b660cd4. Kept as the earlier build until a f1da91e2c7959d63a98e40aaf59e05552b660cd4 Fold shell-fit original replaces it."
     },
     "large-text-verification": {
       "revision": "91f9bda0e3c992fe1c18dbb128d9d83011f93ad8",
       "execution": "Focused #3329 native launcher checks, Pixel 8 API 36 Google APIs emulator, 420 dpi, system font scale 1.3, offline Seoul.",
       "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47491050660/artifacts/15920199043",
-      "scope": "Actual Android Home Screen Daily Forecast widget at fr-FR. Production Android paths match integration 50f7d96c."
+      "scope": "Actual Android Home Screen Daily Forecast widget at fr-FR. Production Android paths match integration 50f7d96c.",
+      "productEquivalence": "Android app, core and resource sources match f1da91e2c7959d63a98e40aaf59e05552b660cd4 except widget/WeatherWidgets.kt (#3345), which changes hourly heading fit only; Daily Forecast cells are unchanged."
     },
     "integrated-android-ko-KR": {
       "revision": "110f1691eebf59b8fdf58f1d86b440febc8d943c",
@@ -31,7 +33,8 @@
       "receipt": "verified",
       "fixtureSha256": "af7f847b0504ebcb04ee78c53bea96327ae11cf189b9f53fcc6697ae63bb0b0d",
       "locale": "en-US",
-      "resolvedRegion": "US"
+      "resolvedRegion": "US",
+      "productEquivalence": "Android app, core and resource sources match f1da91e2c7959d63a98e40aaf59e05552b660cd4 except widget/WeatherWidgets.kt (#3345); app screens are unaffected, widget pages wait for the final capture."
     },
     "integrated-android-ja-JP": {
       "revision": "110f1691eebf59b8fdf58f1d86b440febc8d943c",
@@ -42,7 +45,8 @@
       "receipt": "verified",
       "fixtureSha256": "8bdf2f66612e2ded32f11d1b8ed58cd7e63954bba94a2fcfc3cf7c2a0a78264c",
       "locale": "ja-JP",
-      "resolvedRegion": "JP"
+      "resolvedRegion": "JP",
+      "productEquivalence": "Android app, core and resource sources match f1da91e2c7959d63a98e40aaf59e05552b660cd4 except widget/WeatherWidgets.kt (#3345); app screens are unaffected, widget pages wait for the final capture."
     },
     "integrated-android-fr-FR": {
       "revision": "110f1691eebf59b8fdf58f1d86b440febc8d943c",
@@ -53,7 +57,8 @@
       "receipt": "verified",
       "fixtureSha256": "fe23b7c1110aeb6472fd2f6c113b19b82e9a22b3640ee6c6d64f8f3d655bb1f2",
       "locale": "fr-FR",
-      "resolvedRegion": "FR"
+      "resolvedRegion": "FR",
+      "productEquivalence": "Android app, core and resource sources match f1da91e2c7959d63a98e40aaf59e05552b660cd4 except widget/WeatherWidgets.kt (#3345); app screens are unaffected, widget pages wait for the final capture."
     },
     "integrated-android-es-ES": {
       "revision": "110f1691eebf59b8fdf58f1d86b440febc8d943c",
@@ -64,7 +69,8 @@
       "receipt": "verified",
       "fixtureSha256": "476eb2c43f14acf67bc64627fdb34d08f2ca0bdf5b0b781e490943b1dd22302f",
       "locale": "es-ES",
-      "resolvedRegion": "ES"
+      "resolvedRegion": "ES",
+      "productEquivalence": "Android app, core and resource sources match f1da91e2c7959d63a98e40aaf59e05552b660cd4 except widget/WeatherWidgets.kt (#3345); app screens are unaffected, widget pages wait for the final capture."
     },
     "integrated-android-de-DE": {
       "revision": "110f1691eebf59b8fdf58f1d86b440febc8d943c",
@@ -75,7 +81,8 @@
       "receipt": "verified",
       "fixtureSha256": "7ca81e2f01586f1be06bd585a8f83b8c9c87f161a38a78aab49f872fcb36ec92",
       "locale": "de-DE",
-      "resolvedRegion": "DE"
+      "resolvedRegion": "DE",
+      "productEquivalence": "Android app, core and resource sources match f1da91e2c7959d63a98e40aaf59e05552b660cd4 except widget/WeatherWidgets.kt (#3345); app screens are unaffected, widget pages wait for the final capture."
     },
     "integrated-android-pt-BR": {
       "revision": "110f1691eebf59b8fdf58f1d86b440febc8d943c",
@@ -86,7 +93,8 @@
       "receipt": "verified",
       "fixtureSha256": "747e2518982f68efa38d022d0a3bf51952920644c75ef68b43e04e7773ec9a33",
       "locale": "pt-BR",
-      "resolvedRegion": "BR"
+      "resolvedRegion": "BR",
+      "productEquivalence": "Android app, core and resource sources match f1da91e2c7959d63a98e40aaf59e05552b660cd4 except widget/WeatherWidgets.kt (#3345); app screens are unaffected, widget pages wait for the final capture."
     },
     "scenario-supplement-e1927375": {
       "revision": "e192737513dd7e1b803e041ec5b5aad0bf09688d",
