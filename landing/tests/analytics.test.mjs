@@ -124,6 +124,11 @@ test('a visitor can decline, grant, follow store links and withdraw', async () =
             expected => document.getElementById('analytics-deny')?.textContent === expected,
             expectedWithdraw,
           );
+          await Promise.all([lp.waitForNavigation(), lp.locator('#analytics-deny').click()]);
+          await lp2.waitForFunction(
+            expected => document.getElementById('analytics-deny')?.textContent === expected,
+            expectedDeny,
+          );
           await lp2.close();
         }
       } finally {
