@@ -17,6 +17,7 @@ import android.content.res.Resources
 import com.google.firebase.FirebaseApp
 import com.google.firebase.remoteconfig.FirebaseRemoteConfig
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import kotlinx.coroutines.CoroutineScope
@@ -57,6 +58,7 @@ import net.wizardfactory.todayweather.core.data.WeatherPhotoFeed
 import net.wizardfactory.todayweather.core.data.WeatherRepository
 import net.wizardfactory.todayweather.core.storage.AppState
 import net.wizardfactory.todayweather.core.storage.AppStateStore
+import net.wizardfactory.todayweather.core.domain.shell.AppLanguage
 import net.wizardfactory.todayweather.core.domain.start.TownSearch
 import net.wizardfactory.todayweather.core.storage.CordovaMigrator
 import net.wizardfactory.todayweather.location.AndroidLocationAccess
@@ -249,10 +251,24 @@ open class TodayWeatherApp : Application() {
      * The app was opened ([MainActivity], not recreated for a configuration change): the Cordova `Push.init` of
      * every app start. A process started in the background (FCM, WorkManager) registers nothing.
      */
-    fun onOpened(): Deferred<PushSync.Outcome?> = appScope.async(Dispatchers.IO) {
-        migration.await()
+    fun onOpened(localeReady: Deferred<Boolean> = applyDeviceLocale()): Deferred<PushSync.Outcome?> = appScope.async(Dispatchers.IO) {
+        if (!localeReady.await()) return@async null
         push.onStart { tokenSource().token() }
     }.also { opened = it }
+
+    /** Apply defaults and their locale together before the app loads or reposts saved alarms. */
+    internal fun applyDeviceLocale(): Deferred<Boolean> = appScope.async(Dispatchers.IO) {
+        try {
+            appState.dataStore.updateData { state ->
+                val tags = AppLocale.systemTags()
+                state.withDeviceUnitDefaults(AppLanguage.detectRegion(tags))
+                    .copy(deviceLocaleTag = WeatherRequests.acceptLanguage(tags))
+            }
+            true
+        } catch (_: IOException) {
+            false
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()

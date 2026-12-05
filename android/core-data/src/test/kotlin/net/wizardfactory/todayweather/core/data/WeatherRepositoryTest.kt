@@ -2,6 +2,7 @@ package net.wizardfactory.todayweather.core.data
 
 import java.io.File
 import java.nio.file.Files
+import java.security.MessageDigest
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -245,6 +246,299 @@ class WeatherRepositoryTest {
         assertEquals(1, calls)
     }
 
+    private fun seoulWithSummary(summary: JsonPrimitive, responseUnits: UnitSettings? = null): String {
+        val body = Json.parseToJsonElement(seoulBody).jsonObject
+        val current = body.getValue("current").jsonObject + mapOf(
+            "summary" to summary, "summaryForDate" to JsonPrimitive("2026-11-08"))
+        val fields = body + ("current" to JsonObject(current))
+        val units = responseUnits?.let { values ->
+            JsonObject(UnitSettings.KEYS.associateWith { JsonPrimitive(values.value(it)) })
+        }
+        return JsonObject(if (units == null) fields else fields + ("units" to units)).toString()
+    }
+
+    @Test
+    fun newerCurrentPositionAtTheSameCoordinatesWinsOverAnOlderPinnedWidgetInMemoryAndOnDisk() = runTest {
+        val cache = Files.createTempDirectory("weather-widget-equivalent-keys").toFile()
+        val previous = CompletableDeferred<String>()
+        val pinned = seoul.copy(location = Location(37.56, 126.98))
+        val current = pinned.copy(currentPosition = true)
+        val french = listOf("fr-CA")
+        val canadian = UnitSettings.defaults("CA")
+        val summary = JsonPrimitive("Nuageux à Séoul")
+        val requests = mutableListOf<String>()
+        try {
+            val repo = repository({ _, headers ->
+                val locale = headers.getValue("Accept-Language")
+                requests += locale
+                if (locale == "en-US") previous.await() else seoulWithSummary(summary, canadian)
+            }, cache)
+            val widget = async { repo.loadFromWidget(pinned, UnitSettings.defaults("US"), listOf("en-US")) { true } }
+            runCurrent()
+            assertEquals(listOf("en-US"), requests)
+            assertIs<LoadResult.Loaded>(repo.load(current, canadian, french, force = false))
+            assertEquals("C", repo.cached(current)?.temperatureUnit)
+
+            now++
+            previous.complete(File(corpus, "inputs/kma-seoul-f.json").readText())
+            val earlier = widget.await()
+            val restarted = repository({ _, _ -> error("offline") }, cache)
+            val memory = repo.cachedForWidget(current)
+            val disk = restarted.cachedForWidget(current)
+            assertEquals(listOf("C", "C"), listOf(memory?.temperatureUnit, disk?.temperatureUnit))
+            assertIs<LoadResult.Superseded>(earlier)
+            val expected = WeatherRepository.summaryRequest(current, canadian, french)
+            for (entry in listOf(memory, disk, repo.cached(current), repo.cached(pinned), restarted.cached(current), restarted.cached(pinned))) {
+                assertEquals(expected, entry?.summaryRequest)
+                assertEquals(summary, currentOf(entry)["summary"])
+                assertEquals(summary, cityRecord(pinned, entry, expected)["currentWeather"]?.jsonObject?.get("summary"))
+                assertEquals("C", entry?.temperatureUnit)
+                assertEquals("km/h", entry?.windSpeedUnit)
+                assertEquals("mm", entry?.precipitationUnit)
+            }
+            assertIs<LoadResult.Skipped>(repo.load(pinned, canadian, french, force = false))
+            assertEquals(listOf("en-US", "fr-CA"), requests)
+        } finally {
+            cache.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun aForegroundCacheHitRetiresAWidgetRequestUnderAnEquivalentKey() = runTest {
+        val english = CompletableDeferred<String>()
+        val french = listOf("fr-CA")
+        val canadian = UnitSettings.defaults("CA")
+        val current = seoul.copy(currentPosition = true)
+        val requests = mutableListOf<String>()
+        val repo = repository({ _, headers ->
+            val locale = headers.getValue("Accept-Language")
+            requests += locale
+            if (locale == "en-US") english.await() else seoulWithSummary(JsonPrimitive("Nuageux"), canadian)
+        })
+        assertIs<LoadResult.Loaded>(repo.load(current, canadian, french, force = false))
+        val widget = async { repo.loadFromWidget(seoul, UnitSettings.defaults("US"), listOf("en-US")) { true } }
+        runCurrent()
+        assertFalse(repo.canLoad(current, canadian, french))
+        english.complete(File(corpus, "inputs/kma-seoul-f.json").readText())
+        assertIs<LoadResult.Superseded>(widget.await())
+        assertEquals(listOf("fr-CA", "en-US"), requests)
+        assertEquals("C", repo.cachedForWidget(current)?.temperatureUnit)
+        assertEquals("C", repo.cached(seoul)?.temperatureUnit)
+    }
+
+    @Test
+    fun movingCurrentPositionKeepsOtherCoordinatesIndependentAndUsesTheirOwnAgeGate() = runTest {
+        val previous = CompletableDeferred<String>()
+        val requests = mutableListOf<String>()
+        val canadian = UnitSettings.defaults("CA")
+        val french = listOf("fr-CA")
+        val repo = repository({ url, headers ->
+            val locale = headers.getValue("Accept-Language")
+            requests += locale
+            when {
+                locale == "en-US" -> previous.await()
+                "51.51" in url -> londonBody
+                else -> seoulBody
+            }
+        })
+        val widget = async { repo.loadFromWidget(seoul, UnitSettings.defaults("US"), listOf("en-US")) { true } }
+        runCurrent()
+        val londonCurrent = london.copy(currentPosition = true)
+        assertIs<LoadResult.Loaded>(repo.load(londonCurrent, canadian, french, force = false))
+        previous.complete(File(corpus, "inputs/kma-seoul-f.json").readText())
+        assertIs<LoadResult.Loaded>(widget.await(), "the London request cannot supersede weather at Seoul")
+        assertEquals("F", repo.cached(seoul)?.temperatureUnit)
+        assertIs<LoadResult.Skipped>(repo.load(londonCurrent, canadian, french, force = false))
+
+        val seoulCurrent = seoul.copy(currentPosition = true)
+        assertIs<LoadResult.Loaded>(repo.load(seoulCurrent, canadian, french, force = false))
+        assertEquals("C", repo.cachedForWidget(seoulCurrent)?.temperatureUnit)
+        assertEquals(listOf("en-US", "fr-CA", "fr-CA"), requests)
+    }
+
+    @Test
+    fun failureOrCancellationOfANewerEquivalentRequestCannotPublishTheOlderWidgetResponse() = runTest {
+        for (cancel in listOf(false, true)) {
+            val english = CompletableDeferred<String>()
+            val french = CompletableDeferred<String>()
+            val repo = repository({ _, headers ->
+                if (headers.getValue("Accept-Language") == "en-US") english.await() else french.await()
+            })
+            val current = seoul.copy(currentPosition = true)
+            val widget = async { repo.loadFromWidget(seoul, UnitSettings.defaults("US"), listOf("en-US")) { true } }
+            runCurrent()
+            val latest = async { repo.load(current, UnitSettings.defaults("CA"), listOf("fr-CA"), force = false) }
+            runCurrent()
+            if (cancel) {
+                latest.cancel()
+                latest.join()
+            } else {
+                french.completeExceptionally(HttpStatusException(500))
+                assertIs<LoadResult.Failed>(latest.await())
+            }
+            english.complete(File(corpus, "inputs/kma-seoul-f.json").readText())
+            assertIs<LoadResult.Superseded>(widget.await())
+            assertNull(repo.cachedForWidget(current))
+            assertTrue(repo.loading.value.isEmpty())
+            var budget = 0
+            assertIs<LoadResult.Skipped>(repo.loadFromWidget(seoul, units, listOf("ko")) { budget++; false })
+            assertEquals(1, budget, "both finished requests release their active ownership")
+        }
+    }
+
+    @Test
+    fun rejectedWidgetInAnotherLocaleLeavesTheForegroundRequestAndCacheIntact() = runTest {
+        val response = CompletableDeferred<String>()
+        val requested = mutableListOf<Pair<String, String>>()
+        var budgetChecks = 0
+        val cache = Files.createTempDirectory("weather-widget-locale").toFile()
+        val canadian = UnitSettings.defaults("CA")
+        val key = WeatherRepository.key(seoul)
+        val french = listOf("fr-CA")
+        try {
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            val repo = WeatherRepository("https://server.test.invalid", cache, { url, headers ->
+                requested += url to headers.getValue("Accept-Language")
+                response.await()
+            }, { now }, io = dispatcher, compute = dispatcher)
+            val appLoad = async { repo.load(seoul, canadian, french, force = false) }
+            runCurrent()
+            assertNull(repo.cached(seoul))
+            assertEquals(setOf(key), repo.loading.value)
+            val widgetLoad = repo.loadFromWidget(seoul, UnitSettings.defaults("US"), listOf("en-US")) {
+                budgetChecks++
+                false
+            }
+            assertIs<LoadResult.Skipped>(widgetLoad)
+            val loadingAfterWidget = repo.loading.value
+
+            val summary = JsonPrimitive("Nuageux à Séoul")
+            response.complete(seoulWithSummary(summary))
+
+            assertIs<LoadResult.Loaded>(appLoad.await())
+            assertEquals(setOf(key), loadingAfterWidget, "the app's spinner remains until its own request completes")
+            assertEquals(0, budgetChecks, "an in-flight duplicate does not reserve a widget attempt")
+            assertEquals(listOf("fr-CA"), requested.map { it.second }, "the skipped widget sends no HTTP request")
+            assertTrue(requested.single().first.contains("temperatureUnit=C&windSpeedUnit=km/h"))
+            assertTrue(repo.loading.value.isEmpty())
+            val stored = repository({ _, _ -> error("offline") }, cache).cached(seoul)
+            val request = WeatherRepository.summaryRequest(seoul, canadian, french)
+            assertEquals("C", stored?.temperatureUnit)
+            assertEquals(request, stored?.summaryRequest)
+            assertEquals(summary, currentOf(stored)["summary"])
+            assertEquals(stored?.weather, repo.cached(seoul)?.weather)
+            assertEquals(request, repo.cached(seoul)?.summaryRequest)
+        } finally {
+            cache.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun widgetCannotReplaceAForegroundRequestWhileItsHttpResponseWaitsToBeParsed() = runTest {
+        assertWidgetSkipsDuringForegroundCompletion(pauseAtDiskWrite = false)
+    }
+
+    @Test
+    fun widgetCannotReplaceAForegroundRequestBetweenMemoryPublishAndDiskWrite() = runTest {
+        assertWidgetSkipsDuringForegroundCompletion(pauseAtDiskWrite = true)
+    }
+
+    @Test
+    fun cancelledOlderRequestCannotReleaseTheNewerOwnerAndParseFailureReleasesIt() = runTest {
+        val compute = Manual()
+        val requests = mutableListOf<String>()
+        val repo = WeatherRepository("https://server.test.invalid", null, { _, headers ->
+            val locale = headers.getValue("Accept-Language")
+            requests += locale
+            if (locale == "fr-CA") seoulBody else "{not-json"
+        }, { now }, StandardTestDispatcher(testScheduler), compute)
+        val older = async { repo.load(seoul, units, listOf("fr-CA"), force = true) }
+        runCurrent()
+        val newer = async { repo.load(seoul, units, listOf("en-US"), force = true) }
+        runCurrent()
+
+        older.cancel()
+        compute.runFirst()
+        runCurrent()
+        older.join()
+
+        var attempts = 0
+        suspend fun widget() = repo.loadFromWidget(seoul, units, listOf("ja-JP")) {
+            attempts++
+            false
+        }
+        assertIs<LoadResult.Skipped>(widget())
+        assertEquals(0, attempts, "the newer request still owns the place while its JSON is queued")
+        compute.runFirst()
+        runCurrent()
+        assertIs<LoadResult.Failed>(newer.await())
+        assertIs<LoadResult.Skipped>(widget())
+        assertEquals(1, attempts, "a failed response releases ownership before the next retry")
+        assertEquals(listOf("fr-CA", "en-US"), requests)
+        assertTrue(repo.loading.value.isEmpty())
+    }
+
+    private suspend fun TestScope.assertWidgetSkipsDuringForegroundCompletion(pauseAtDiskWrite: Boolean) {
+        val cache = Files.createTempDirectory("weather-widget-in-progress").toFile()
+        val io = Manual()
+        val compute = Manual()
+        val requests = mutableListOf<String>()
+        val french = listOf("fr-CA")
+        val canadian = UnitSettings.defaults("CA")
+        val summary = JsonPrimitive("Nuageux à Séoul")
+        val frenchBody = seoulWithSummary(summary)
+        val repo = WeatherRepository("https://server.test.invalid", cache, { _, headers ->
+            val locale = headers.getValue("Accept-Language")
+            requests += locale
+            if (locale == "fr-CA") frenchBody else seoulBody
+        }, { now }, io, compute)
+        try {
+            val app = async { repo.load(seoul, canadian, french, force = false) }
+            runCurrent()
+            assertTrue(compute.pending(), "HTTP has returned and strictJson is queued")
+            assertEquals(listOf("fr-CA"), requests)
+            if (pauseAtDiskWrite) {
+                compute.runFirst()
+                runCurrent()
+                compute.runFirst()
+                runCurrent()
+                io.runFirst() // Check the previous disk entry.
+                runCurrent()
+                assertEquals(summary, currentOf(repo.weather.value[WeatherRepository.key(seoul)])["summary"])
+                assertTrue(io.pending(), "memory has been published and the write is queued")
+                assertTrue(cache.listFiles()!!.isEmpty())
+            }
+
+            var budgetChecks = 0
+            val widget = async {
+                repo.loadFromWidget(seoul, UnitSettings.defaults("US"), listOf("en-US")) {
+                    budgetChecks++
+                    true
+                }
+            }
+            runCurrent()
+            while (compute.pending() || io.pending()) {
+                compute.runAll()
+                io.runAll()
+                runCurrent()
+            }
+            val appResult = app.await()
+            assertIs<LoadResult.Loaded>(appResult)
+            assertIs<LoadResult.Skipped>(widget.await())
+            assertEquals(0, budgetChecks)
+            assertEquals(listOf("fr-CA"), requests)
+            assertTrue(repo.loading.value.isEmpty())
+            val stored = repository({ _, _ -> error("offline") }, cache).cached(seoul)
+            val context = WeatherRepository.summaryRequest(seoul, canadian, french)
+            assertEquals(context, stored?.summaryRequest)
+            assertEquals("C", stored?.temperatureUnit)
+            assertEquals(summary, currentOf(stored)["summary"])
+            assertEquals(stored?.weather, repo.cached(seoul)?.weather)
+        } finally {
+            cache.deleteRecursively()
+        }
+    }
+
     /** #3238 AC1: reserveWidgetAttempt runs outside WeatherRepository's monitor so canLoad does not block on it. */
     @Test
     fun canLoadReturnsWhileReserveWidgetAttemptIsBlocked() {
@@ -266,7 +560,7 @@ class WeatherRepositoryTest {
             val canLoadDone = CountDownLatch(1)
             val canLoadResult = AtomicReference<Boolean>()
             val mainProbe = thread(name = "main-canload-probe") {
-                canLoadResult.set(repo.canLoad(seoul))
+                canLoadResult.set(repo.canLoad(seoul, units, listOf("ko")))
                 canLoadDone.countDown()
             }
             assertTrue(canLoadDone.await(500, TimeUnit.MILLISECONDS), "canLoad must return while reserveWidgetAttempt blocks")
@@ -353,10 +647,10 @@ class WeatherRepositoryTest {
             fgThread = thread(name = "fg-same-key-race") {
                 fgResult.set(runBlocking { repo.load(seoul, units, listOf("ko"), force = true) })
             }
-            // Wait until foreground finishes HTTP (clears inFlightLocations) and queues strictJson on Manual compute.
+            // HTTP stops the spinner before strictJson is queued. The request keeps ownership through the cache write.
             assertTrue(firstParseQueued.await(5, TimeUnit.SECONDS), "foreground parse must be queued on compute")
             assertTrue(compute.pending(), "foreground parse must be queued on compute")
-            assertTrue(repo.loading.value.isEmpty(), "foreground HTTP must have completed and cleared inFlightLocations")
+            assertTrue(repo.loading.value.isEmpty(), "foreground HTTP must have completed and stopped the spinner")
 
             releaseReserve.countDown()
             widgetThread.join(5_000)
@@ -427,10 +721,13 @@ class WeatherRepositoryTest {
             assertEquals(seoulEntry.copy(liveWeather = null), reopened.cachedForWidget(seoul))
             assertNull(reopened.cachedForWidget(london))
             assertNull(reopened.cachedForWidget(moved))
-            val currentFile = dir.listFiles()!!.single()
+            val currentName = MessageDigest.getInstance("SHA-256").digest("current".toByteArray())
+                .joinToString("") { "%02x".format(it) } + ".json"
+            val currentFile = File(dir, currentName)
             val old = JsonObject(Json.parseToJsonElement(currentFile.readText()).jsonObject - "currentLocationKey")
-            currentFile.writeText(old.toString())
-            val legacy = repository({ _, _ -> londonBody }, dir)
+            val legacyDir = File(dir, "legacy").apply { mkdir() }
+            File(legacyDir, currentName).writeText(old.toString())
+            val legacy = repository({ _, _ -> londonBody }, legacyDir)
             assertNull(legacy.cachedForWidget(seoul)) // An old current cache has no proven coordinates.
             assertEquals(seoulEntry.weather, legacy.cachedForWidget(current)?.weather)
             now++
@@ -471,7 +768,7 @@ class WeatherRepositoryTest {
         assertEquals(WeatherRequests.url("https://server.test.invalid", seoul, units), seen.single().first)
         assertEquals("https://server.test.invalid/weather/v000903/coord/37.5665,126.978?temperatureUnit=C&windSpeedUnit=m/s" +
             "&pressureUnit=hPa&distanceUnit=km&precipitationUnit=mm&airUnit=airkorea&airForecastSource=kaq", seen.single().first)
-        assertEquals(mapOf("Accept-Language" to "ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7"), seen.single().second)
+        assertEquals(mapOf("Accept-Language" to "ko-KR"), seen.single().second)
     }
 
     @Test
@@ -488,15 +785,47 @@ class WeatherRepositoryTest {
         now += 1
         assertIs<LoadResult.Loaded>(repo.load(seoul, units, listOf("ko"), force = false))
         repo.invalidate(seoul)
-        assertTrue(repo.canLoad(seoul), "reloadCity")
+        assertTrue(repo.canLoad(seoul, units, listOf("ko")), "reloadCity")
         assertEquals(3, calls, "loads at 0, at 5 min (forced) and after 15 min")
-        assertFalse(repo.canLoad(seoul.copy(disable = true)))
+        assertFalse(repo.canLoad(seoul.copy(disable = true), units, listOf("ko")))
 
         // A new process shows the cached weather and loads at once (Cordova's loadTime starts null).
         val restarted = repository({ _, _ -> calls++; seoulBody }, cache)
         assertEquals(currentOf(repo.cached(seoul)), currentOf(restarted.cached(seoul)))
-        assertTrue(restarted.canLoad(seoul))
+        assertTrue(restarted.canLoad(seoul, units, listOf("ko")))
         cache.deleteRecursively()
+    }
+
+    @Test
+    fun cacheHitsSupersedeOtherLocaleErrorsAndCancellationKeepsTheCachedStamp() = runTest {
+        val french = CompletableDeferred<String>()
+        val japanese = CompletableDeferred<String>()
+        val requested = mutableListOf<String>()
+        val repository = repository({ _, headers ->
+            headers.getValue("Accept-Language").let { tag ->
+                requested += tag
+                when (tag) {
+                    "fr-CA" -> french.await()
+                    "ja-JP" -> japanese.await()
+                    else -> seoulBody
+                }
+            }
+        })
+        val english = listOf("en-US")
+        assertIs<LoadResult.Loaded>(repository.load(seoul, units, english, force = false))
+        val failed = async { repository.load(seoul, units, listOf("fr-CA"), force = false) }
+        runCurrent()
+        assertIs<LoadResult.Skipped>(repository.load(seoul, units, english, force = false))
+        french.completeExceptionally(HttpStatusException(500))
+        assertIs<LoadResult.Superseded>(failed.await())
+        val cancelled = async { repository.load(seoul, units, listOf("ja-JP"), force = false) }
+        runCurrent()
+        cancelled.cancel()
+        cancelled.join()
+        assertIs<LoadResult.Skipped>(repository.load(seoul, units, english, force = false))
+        assertEquals(listOf("en-US", "fr-CA", "ja-JP"), requested)
+        assertTrue(repository.loading.value.isEmpty())
+        assertIs<LoadResult.Loaded>(repository.load(seoul, units, english, force = true))
     }
 
     @Test

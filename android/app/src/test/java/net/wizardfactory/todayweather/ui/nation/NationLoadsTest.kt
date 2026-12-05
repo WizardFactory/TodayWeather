@@ -18,6 +18,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
  * The open pages' requests (#2892): a page loads when it opens, keeps its answer while open, drops it when it closes;
@@ -25,6 +28,8 @@ import org.junit.Test
  * language and the device's time zone.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class NationLoadsTest {
     private val project = File(System.getProperty("tw.projectDir")!!)
     private val inputs = File(project, "../core-domain/src/test/resources/corpus/inputs")
@@ -64,11 +69,15 @@ class NationLoadsTest {
 
     @Test
     fun warningTimesAreInTheAppsLanguage() = runTest {
-        for ((language, heading) in listOf("ko-KR" to "기상특보 2026. 11. 8. 오전 12:00:00", "en-KR" to "기상특보 11/8/2026 12:00:00 AM")) {
+        for ((language, heading) in listOf(
+            "ko-KR" to "기상특보 2026\\. 11\\. 8\\. 오전 12:00:00",
+            "en-KR" to "기상특보 11/8/2026,? 12:00:00 AM",
+        )) {
             val loads = loads(language = language)
             loads.open(NationRoutes.WARNINGS)
             advanceUntilIdle()
-            assertEquals(heading, (loads.pages.value[NationRoutes.WARNINGS] as NationPageState.Warnings).cards.first().heading)
+            val actual = (loads.pages.value[NationRoutes.WARNINGS] as NationPageState.Warnings).cards.first().heading
+            assertTrue(actual, Regex(heading).matches(actual.replace('\u202F', ' ').replace('\u00A0', ' ')))
         }
     }
 
@@ -104,6 +113,26 @@ class NationLoadsTest {
         loads.ensure(NationRoutes.WARNINGS)
         advanceUntilIdle()
         assertEquals("a page restored without one loads", 2, requests.size)
+    }
+
+    @Test
+    fun restoredWarningsRefetchWithTheNewLocaleAndReformatTheSameInstant() = runTest {
+        var tag = "ko-KR"
+        val headers = mutableListOf<String>()
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val source = NationSource("https://server", HttpGet { _, _ -> error("unused") },
+            HttpGet { _, h -> headers += h.getValue("Accept-Language"); specialBody }, dispatcher)
+        val loads = NationLoads(source, this, { UnitSettings.defaults("KR") }, { listOf(tag) }, { "Asia/Seoul" }, dispatcher)
+        fun heading() = (loads.pages.value[NationRoutes.WARNINGS] as NationPageState.Warnings).cards.first().heading
+        loads.open(NationRoutes.WARNINGS)
+        advanceUntilIdle()
+        val korean = heading()
+        tag = "en-KR"
+        loads.ensure(NationRoutes.WARNINGS)
+        advanceUntilIdle()
+        assertEquals(listOf("ko-KR", "en-KR"), headers)
+        assertTrue("Korean heading: $korean", korean.contains("오전"))
+        assertTrue("English-locale heading: ${heading()}", heading().contains("AM"))
     }
 
     @Test

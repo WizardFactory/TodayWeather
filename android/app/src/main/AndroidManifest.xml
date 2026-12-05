@@ -79,6 +79,12 @@
             </intent-filter>
         </activity>
 
+        <receiver android:name=".widget.WidgetLocaleReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.LOCALE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
         <receiver android:name=".widget.CurrentReceiver" android:exported="false"
             android:label="@string/widget_display_current">
             <intent-filter>

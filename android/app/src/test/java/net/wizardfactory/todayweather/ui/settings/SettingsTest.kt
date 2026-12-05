@@ -148,6 +148,21 @@ class SettingsTest {
     private fun back() = rule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }.also { rule.waitForIdle() }
 
     @Test
+    fun tappingTheAutomaticFahrenheitRowMakesItAnExplicitChoice() {
+        show()
+        rule.runOnIdle {
+            memory.change { it.copy(units = UnitSettings.defaults("US"), explicitUnitKeys = emptySet()) }
+        }
+        menu(MenuRow.UNITS)
+        rule.onNodeWithTag(SettingsTags.row(0)).performClick()
+        rule.onNodeWithTag(SettingsTags.row(1)).performClick()
+        rule.runOnIdle {
+            assertEquals("F", memory.current().withDeviceUnitDefaults("CA").units.temperatureUnit)
+            assertTrue(pushes.isEmpty())
+        }
+    }
+
+    @Test
     fun aUnitChosenOnS08IsSavedPostedAndLoadedAtOnce() {
         show()
         assertEquals(1, requests.size)

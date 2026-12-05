@@ -20,12 +20,12 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -37,12 +37,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.math.BigDecimal
 import java.text.DateFormat
-import java.text.NumberFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.serialization.json.JsonObject
+import net.wizardfactory.todayweather.AppLocale
+import net.wizardfactory.todayweather.DeviceWeatherFormats
 import net.wizardfactory.todayweather.R
 import net.wizardfactory.todayweather.core.domain.AirQuality
 import net.wizardfactory.todayweather.core.domain.HourlyPill
@@ -108,7 +109,7 @@ internal fun RegionalHourlyMetrics(
     forecast: RegionalForecast, pill: HourlyPill, colors: ForecastColors, texts: ChartTexts,
     onAir: () -> Unit, onKmaPollen: () -> Unit,
 ) {
-    val clock = DateFormat.getTimeInstance(DateFormat.SHORT, locale()).apply { timeZone = forecast.zone }
+    val clock = displayFormats().time(forecast.zone)
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (pill == HourlyPill.AIR_POLLEN) {
             if (forecast.hasAir) {
@@ -153,7 +154,7 @@ internal fun RegionalDailyRanges(forecast: RegionalForecast, colors: ForecastCol
     val highs = forecast.days.mapNotNull(RegionalDay::highC)
     val min = lows.minOrNull() ?: 0.0
     val span = max(1.0, (highs.maxOrNull() ?: min) - min)
-    val dates = DateFormat.getDateInstance(DateFormat.MEDIUM, locale()).apply { timeZone = forecast.zone }
+    val dates = displayFormats().date(forecast.zone)
     Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         for (day in forecast.days) {
             Column(Modifier.fillMaxWidth().clip(sectionShape).background(colors.card).padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -219,7 +220,7 @@ internal fun RegionalAirDetails(forecast: RegionalForecast, code: String, onClos
 
 @Composable
 internal fun RegionalAirContent(forecast: RegionalForecast, code: String, color: Color) {
-    val timeFormat = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, locale()).apply { timeZone = forecast.zone }
+    val timeFormat = displayFormats().dateTime(forecast.zone)
     val observed = forecast.airStations.filter { it.hasObservation }
     if (observed.isNotEmpty() || !forecast.airSummary.isNullOrBlank()) {
         val title = if (observed.any { it.observedHours.isNotEmpty() || it.last.text("stationName") != null }) {
@@ -299,7 +300,21 @@ private fun RegionalPopup(@StringRes title: Int, tag: String, onClose: () -> Uni
 @Composable
 private fun PollenSummary(pollen: RegionalPollen) {
     val entries = (pollen.plants + pollen.types).map { plant ->
-        val name = plant.code.lowercase().replace('_', ' ').replaceFirstChar(Char::titlecase)
+        val nameResource = when (plant.code) {
+            "ALDER" -> R.string.regional_pollen_alder
+            "BIRCH" -> R.string.regional_pollen_birch
+            "GRASS" -> R.string.regional_pollen_grass
+            "JAPANESE_CEDAR" -> R.string.regional_pollen_japanese_cedar
+            "MUGWORT" -> R.string.regional_pollen_mugwort
+            "OLIVE" -> R.string.regional_pollen_olive
+            "RAGWEED" -> R.string.regional_pollen_ragweed
+            "TREE" -> R.string.regional_pollen_tree
+            "WEED" -> R.string.LOC_POLLEN_WEEDS
+            "OAK" -> R.string.LOC_POLLEN_OAK
+            "PINE" -> R.string.LOC_POLLEN_PINE
+            else -> null
+        }
+        val name = if (nameResource == null) plant.code else stringResource(nameResource)
         val value = plant.concentration?.let { stringResource(R.string.regional_pollen_concentration, number(it)) }
             ?: plant.index?.let { stringResource(R.string.regional_pollen_index, number(it)) }.orEmpty()
         val season = when (plant.inSeason) {
@@ -321,7 +336,7 @@ private fun PollenSummary(pollen: RegionalPollen) {
 private fun RegionalForecast.validity(warning: RegionalWarning): String? {
     val start = warning.from ?: return null
     val end = warning.end ?: return null
-    val format = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, locale()).apply { timeZone = zone }
+    val format = displayFormats().dateTime(zone)
     return "${format.format(Date(start))} – ${format.format(Date(end))}"
 }
 
@@ -348,7 +363,7 @@ private fun RegionalForecast.highlightLabel(key: Tier1Key): String = when (key) 
     Tier1Key.HEAT_FEELS -> feelsPeak?.let { stringResource(R.string.regional_feels_value, temperature(it, units.temperatureUnit)) }
         ?: stringResource(R.string.regional_feels)
     Tier1Key.UV -> policy.uvWindow?.let { window ->
-        val clock = DateFormat.getTimeInstance(DateFormat.SHORT, locale()).apply { timeZone = zone }
+        val clock = displayFormats().time(zone)
         val range = "${clock.format(Date(window.startMs.toLong()))}–${clock.format(Date(window.endMs.toLong()))}"
         stringResource(R.string.regional_uv_window, range) +
             if (window.peak >= 6) " · " + stringResource(R.string.regional_uv_peak, number(window.peak)) else ""
@@ -375,11 +390,16 @@ private fun HourlyPill.label(): Int = when (this) {
     HourlyPill.AIR_POLLEN -> R.string.regional_air_pollen
 }
 
-@Composable private fun locale(): Locale = LocalConfiguration.current.locales[0]
-@Composable private fun number(value: Double, digits: Int = 1): String =
-    NumberFormat.getNumberInstance(locale()).apply { maximumFractionDigits = digits }.format(value)
+@Composable
+private fun displayFormats(): DeviceWeatherFormats {
+    val tags = AppLocale.systemTags()
+    return remember(tags) { DeviceWeatherFormats(tags) }
+}
 
-@Composable private fun percent(value: Double): String = NumberFormat.getPercentInstance(locale()).format(value / 100)
+@Composable private fun number(value: Double, digits: Int = 1): String =
+    displayFormats().number(value, digits)
+
+@Composable private fun percent(value: Double): String = displayFormats().percent(value)
 @Composable private fun temperature(celsius: Double, unit: String): String =
     if (unit == "F") "${number(celsius * 1.8 + 32)} °F" else "${number(celsius)} °C"
 

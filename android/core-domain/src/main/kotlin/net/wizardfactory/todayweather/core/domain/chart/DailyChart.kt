@@ -28,8 +28,10 @@ data class DailyChart(
                 columnWidth = c,
                 width = width,
                 dayNames = values.map { v -> DAY_NAMES.getOrNull(Js.number(v["dayOfWeek"]).let { if (it.isNaN()) -1 else it.toInt() })?.let { texts[it] } ?: "" },
-                dates = values.map { v -> v["date"].let { if (Js.present(it)) substr(Js.string(it), 6, 2) else "" } },
-                chart = chart(dayChart, values, metrics, width, height, precipUnit),
+                dates = values.map { v -> v["date"].let {
+                    if (Js.present(it)) texts.formats?.monthDay(Js.string(it)) ?: substr(Js.string(it), 6, 2) else ""
+                } },
+                chart = chart(dayChart, values, metrics, width, height, precipUnit, texts),
                 openingOffset = ChartPosition.todayOffset("mid", metrics.bodyWidth, place),
             )
         }
@@ -37,7 +39,7 @@ data class DailyChart(
         private val DAY_NAMES = listOf("LOC_SUN", "LOC_MON", "LOC_TUE", "LOC_WED", "LOC_THU", "LOC_FRI", "LOC_SAT")
 
         private fun chart(dayChart: JsonObject, values: List<JsonObject>, metrics: ChartMetrics, width: Double, height: Double,
-                          precipUnit: String): Svg {
+                          precipUnit: String, texts: ChartTexts): Svg {
             val marginTop = 18 + metrics.midTableHeight(Js.number(dayChart["displayItemCount"]))
             val marginBottom = 18.0
             val textTop = 5.0
@@ -73,7 +75,7 @@ data class DailyChart(
                     if (popShown) text(d["pop"]) else "", Tspan(if (popShown) "%" else "", "chart-unit-text"))
                 // The tspan's class went to a font-size attribute (app.js), so the unit is 13 px like its text.
                 children += SvgText("chart-sub-text", band * i + band / 2, iconsBottom + 2 + (if (popShown) 15 else 0) + 10, null,
-                    HourlyChart.precipText(precip), Tspan(if (precip != null) precipUnit else "", fontSizeAttr = "chart-unit-text"))
+                    texts.decimal(HourlyChart.precipText(precip)), Tspan(if (precip != null) precipUnit else "", fontSizeAttr = "chart-unit-text"))
                 nodes += SvgGroup("day-table", children)
             }
             nodes += SvgGroup("bar-max-value", values.mapIndexed { i, d ->

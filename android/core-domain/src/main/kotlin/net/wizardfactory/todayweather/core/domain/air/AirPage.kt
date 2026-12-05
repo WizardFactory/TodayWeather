@@ -98,9 +98,9 @@ class AirPage(private val scope: AirScope, private val texts: ChartTexts) {
     /** The gauge, always there (no bands without a standard). */
     val gauge: AirGauge = AirGauge(
         bands = standard?.grades?.map { g ->
-            AirBand(g.color, translate(g.str), ForecastPage.collapse("~ " + (g.upperBound[code]?.let { Js.numberToString(it) } ?: "")))
+            AirBand(g.color, translate(g.str), ForecastPage.collapse("~ " + (g.upperBound[code]?.let { texts.decimal(Js.numberToString(it)) } ?: "")))
         } ?: emptyList(),
-        label = ForecastPage.collapse(Js.display(scope.airCodeValue)),
+        label = ForecastPage.collapse(texts.decimal(Js.display(scope.airCodeValue))),
         color = AirQuality.gradeColor(standard, scope.airCodeGrade, "white"),
         grade = scope.airCodeGrade, value = scope.airCodeValue, code = code, scope = scope,
     )
@@ -112,7 +112,8 @@ class AirPage(private val scope: AirScope, private val texts: ChartTexts) {
     val daily: List<AirCell>? = scope.dayForecast?.takeIf { it.isNotEmpty() }?.map { day ->
         val d = day as? JsonObject
         val grade = d?.get("grade")
-        AirCell(ForecastPage.collapse(Js.display(ForecastFormat.dd(d?.get("date"))) + " " + dayLabel(d)), glyph(grade), color(grade, "white"),
+        val date = texts.formats?.monthDay(Js.display(d?.get("date"))) ?: Js.display(ForecastFormat.dd(d?.get("date")))
+        AirCell(ForecastPage.collapse(date + " " + dayLabel(d)), glyph(grade), color(grade, "white"),
             ForecastPage.collapse(Js.display(d?.get("str"))))
     }
     val dailyTitle: String = texts["LOC_DAILY_AQI_FORECAST"]
@@ -122,7 +123,7 @@ class AirPage(private val scope: AirScope, private val texts: ChartTexts) {
         val o = item as JsonObject
         val grade = o["grade"]
         val name = (o["name"] as? JsonPrimitive)?.content
-        AirCell(translate(name), glyph(grade), color(grade, null), ForecastPage.collapse(Js.display(o["value"])), selected = name == scope.airCodeName,
+        AirCell(translate(name), glyph(grade), color(grade, null), ForecastPage.collapse(texts.decimal(Js.display(o["value"]))), selected = name == scope.airCodeName,
             code = (o["code"] as? JsonPrimitive)?.content)
     }
     val detailTitle: String = texts["LOC_DETAIL_AQI"]

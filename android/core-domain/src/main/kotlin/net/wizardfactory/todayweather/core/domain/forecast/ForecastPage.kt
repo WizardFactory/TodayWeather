@@ -127,7 +127,7 @@ class ForecastPage(private val scope: ForecastScope, private val units: PageUnit
         val grade = o?.get("grade")
         val date = o?.get("date")
         AqiCell(
-            heading = if (date is JsonPrimitive && date.isString) collapse(substr(date.content, 11, 2) + texts["LOC_HOUR"]) else "",
+            heading = if (date is JsonPrimitive && date.isString) collapse(texts.hour(substr(date.content, 11, 2))) else "",
             glyph = glyph(grade), color = color(grade),
             grade = collapse(o?.get("str").let { if (!Js.present(it)) "-" else Js.display(it) }),
             action = PageAction.AirInfo("aqi"),
@@ -181,11 +181,11 @@ class ForecastPage(private val scope: ForecastScope, private val units: PageUnit
         rows += WeatherRow(icon("wind.png"), runs(TextRun(texts["LOC_WIND"] + " " + Js.display(get("wdd")) + " " + Js.display(get("wsd"))),
             TextRun(units.windSpeed.orEmpty(), RunStyle.SMALL)))
         if (Js.greater(get("visibility"), 0.0)) {
-            rows += WeatherRow(icon("visibility.png"), runs(TextRun(texts["LOC_VISIBILITY"] + " " + Js.display(get("visibility"))),
+            rows += WeatherRow(icon("visibility.png"), runs(TextRun(texts["LOC_VISIBILITY"] + " " + texts.decimal(Js.display(get("visibility")))),
                 TextRun(units.distance.orEmpty(), RunStyle.SMALL)))
         }
         if (Js.truthy(get("hPa"))) {
-            rows += WeatherRow(icon("pressure.png"), runs(TextRun(texts["LOC_PRESSURE"] + " " + Js.display(get("hPa"))),
+            rows += WeatherRow(icon("pressure.png"), runs(TextRun(texts["LOC_PRESSURE"] + " " + texts.decimal(Js.display(get("hPa")))),
                 TextRun(units.pressure.orEmpty(), RunStyle.SMALL)))
         }
         if (Js.truthy(get("dspls")) && Js.greater(get("dspls"), 60.0)) {
@@ -196,7 +196,7 @@ class ForecastPage(private val scope: ForecastScope, private val units: PageUnit
             rows += WeatherRow(icon("feels_like.png"), runs(TextRun(texts["LOC_FEELS_LIKE"] + " " + scope.temp(get("sensorytem")) + "˚")))
         }
         if (Js.truthy(get("rn1"))) {
-            rows += WeatherRow(icon("precipitation.png"), runs(TextRun(texts["LOC_HOURLY_PRECIPITATION"] + " " + Js.display(get("rn1"))),
+            rows += WeatherRow(icon("precipitation.png"), runs(TextRun(texts["LOC_HOURLY_PRECIPITATION"] + " " + texts.decimal(Js.display(get("rn1")))),
                 TextRun(units.precipitation.orEmpty(), RunStyle.SMALL)))
         }
         if (Js.present(today?.get("ultrvGrade"))) {
@@ -307,7 +307,7 @@ class ForecastPage(private val scope: ForecastScope, private val units: PageUnit
                     texts["LOC_HUMIDITY"])
             }
             if (Js.truthy(d["wsd"])) {
-                rows += DayRow(icon("wind.png"), runs(TextRun(Js.display(d["wsd"])), TextRun(units.windSpeed.orEmpty(), RunStyle.SMALL)), texts["LOC_WIND"])
+                rows += DayRow(icon("wind.png"), runs(TextRun(texts.decimal(Js.display(d["wsd"]))), TextRun(units.windSpeed.orEmpty(), RunStyle.SMALL)), texts["LOC_WIND"])
             }
             if (pop) {
                 rows += DayRow(icon("umbrella.png"), runs(TextRun(Js.display(d["pop"])), TextRun("%", RunStyle.SMALL)),
@@ -320,10 +320,11 @@ class ForecastPage(private val scope: ForecastScope, private val units: PageUnit
             if (Js.present(d["fsnGrade"])) rows += DayRow(icon("food_poisoning.png"), runs(TextRun(Js.display(d["fsnStr"]))), texts["LOC_FOOD_POISONING"])
             if (rain) {
                 val label = if (ForecastText.rainSnowFallSymbol(d) == "snow") "LOC_DAILY_SNOWFALL" else "LOC_DAILY_PRECIPITATION"
-                rows += DayRow(icon("precipitation.png"), runs(TextRun(Js.display(ForecastText.rainSnowFall(d))),
+                rows += DayRow(icon("precipitation.png"), runs(TextRun(texts.decimal(Js.display(ForecastText.rainSnowFall(d)))),
                     TextRun(units.precipitation.orEmpty(), RunStyle.SMALL)), texts[label])
             }
-            DayCell(collapse(Js.display(ForecastFormat.mmdd(d["dateObj"])) + " " + dayLabel(d)), rows)
+            val date = texts.formats?.monthDay(Js.display(d["date"])) ?: Js.display(ForecastFormat.mmdd(d["dateObj"]))
+            DayCell(collapse(date + " " + dayLabel(d)), rows)
         }
     }
 

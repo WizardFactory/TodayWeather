@@ -15,14 +15,13 @@ import kotlinx.serialization.json.jsonPrimitive
 
 /** Language, region, theme, startup page and photo feed rules of the Cordova shell (#2886). */
 class ShellLogicTest {
-    /** angular-translate with the app's keys and aliases: exact keys, aliases in order, the language part, else English. */
+    /** The first system language selects one of the seven native catalogs. */
     @Test
     fun firstSystemLanguagePicksTheCatalog() {
         val cases = mapOf(
             "ko-KR" to "ko", "ko" to "ko", "en-US" to "en", "en" to "en", "de-AT" to "de", "ja-JP" to "ja",
-            "zh-TW" to "zh-TW", "zh-HK" to "zh-TW", "zh-CN" to "zh-CN", "zh-SG" to "zh-CN",
-            "zh-Hant-TW" to "zh-CN", // "zh_Hant_TW" only matches zh_* (survey ambiguity 4)
-            "zh" to "en", "fr-FR" to "en", "pt-BR" to "en", "" to "en",
+            "zh-TW" to "en", "zh-Hant-TW" to "en", "zh-CN" to "en",
+            "fr-CA" to "fr", "es_MX" to "es", "es-ES" to "es", "pt-BR" to "pt", "it-CH" to "en", "" to "en",
         )
         cases.forEach { (tag, expected) -> assertEquals(expected, AppLanguage.catalog(tag), tag) }
         assertEquals("en", AppLanguage.catalog(null))
