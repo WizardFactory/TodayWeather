@@ -142,13 +142,56 @@ public enum WatchSnapshotProjector {
     }
 
     private static func resolveUnits(raw: JSONValue, requestedUnits: WatchUnits?) throws -> WatchUnits {
-        if let rawUnitsObj = raw["units"]?.objectValue, let echoed = WatchUnits(rawUnits: rawUnitsObj) {
-            if let requestedUnits, !requestedUnits.matchesEchoed(echoed) {
-                throw WatchProjectionError.unitMismatch(expected: requestedUnits, actual: echoed)
-            }
-            return echoed
+        guard let rawUnitsObj = raw["units"]?.objectValue else {
+            return requestedUnits ?? .mobileDefault
         }
-        return requestedUnits ?? .mobileDefault
+        let baseline = requestedUnits ?? .mobileDefault
+
+        func presentString(_ key: String) -> String? {
+            guard let val = rawUnitsObj[key]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !val.isEmpty else {
+                return nil
+            }
+            return val
+        }
+
+        let echoedTemp = presentString("temperatureUnit")
+        let echoedWind = presentString("windSpeedUnit")
+        let echoedPressure = presentString("pressureUnit")
+        let echoedDistance = presentString("distanceUnit")
+        let echoedPrecipitation = presentString("precipitationUnit")
+        let echoedAir = presentString("airUnit")
+
+        let resolved = WatchUnits(
+            temperatureUnit: echoedTemp ?? baseline.temperatureUnit,
+            windSpeedUnit: echoedWind ?? baseline.windSpeedUnit,
+            pressureUnit: echoedPressure ?? baseline.pressureUnit,
+            distanceUnit: echoedDistance ?? baseline.distanceUnit,
+            precipitationUnit: echoedPrecipitation ?? baseline.precipitationUnit,
+            airUnit: echoedAir ?? baseline.airUnit
+        )
+
+        if let requestedUnits {
+            if let echoedTemp, requestedUnits.temperatureUnit.caseInsensitiveCompare(echoedTemp) != .orderedSame {
+                throw WatchProjectionError.unitMismatch(expected: requestedUnits, actual: resolved)
+            }
+            if let echoedWind, requestedUnits.windSpeedUnit != echoedWind {
+                throw WatchProjectionError.unitMismatch(expected: requestedUnits, actual: resolved)
+            }
+            if let echoedPressure, requestedUnits.pressureUnit != echoedPressure {
+                throw WatchProjectionError.unitMismatch(expected: requestedUnits, actual: resolved)
+            }
+            if let echoedDistance, requestedUnits.distanceUnit != echoedDistance {
+                throw WatchProjectionError.unitMismatch(expected: requestedUnits, actual: resolved)
+            }
+            if let echoedPrecipitation, requestedUnits.precipitationUnit != echoedPrecipitation {
+                throw WatchProjectionError.unitMismatch(expected: requestedUnits, actual: resolved)
+            }
+            if let echoedAir, requestedUnits.airUnit != echoedAir {
+                throw WatchProjectionError.unitMismatch(expected: requestedUnits, actual: resolved)
+            }
+        }
+        return resolved
     }
 
     private static func resolveName(raw: JSONValue, converted: JSONObject, selection: WatchPlaceSelection) -> String {
@@ -345,19 +388,24 @@ public enum WatchSnapshotProjector {
     private static func parseHour(_ value: JSONValue?) -> Int? {
         switch value {
         case .number(let n):
-            guard n.double.isFinite else { return nil }
-            let intVal = Int(n.double)
-            guard Double(intVal) == n.double, (0...24).contains(intVal) else { return nil }
+            guard n.double.isFinite,
+                  (0.0...24.0).contains(n.double),
+                  let intVal = Int(exactly: n.double) else {
+                return nil
+            }
             return intVal
         case .string(let s):
             let trimmed = s.trimmingCharacters(in: .whitespacesAndNewlines)
-            if trimmed.count == 4, let hhmm = Int(trimmed) {
+            if trimmed.count == 4, trimmed.utf8.allSatisfy({ $0 >= 48 && $0 <= 57 }), let hhmm = Int(trimmed) {
                 let hour = hhmm / 100
                 let minute = hhmm % 100
                 guard (0...24).contains(hour), (0...59).contains(minute) else { return nil }
+                // Only exact 24:00 rolls over into next day 00:00; reject 24:01..24:59.
+                if hour == 24 && minute != 0 { return nil }
                 return hour
             }
-            if let hour = Int(trimmed), (0...24).contains(hour) {
+            if !trimmed.isEmpty, trimmed.utf8.allSatisfy({ $0 >= 48 && $0 <= 57 }),
+               let hour = Int(trimmed), (0...24).contains(hour) {
                 return hour
             }
             return nil
@@ -390,13 +438,45 @@ public enum WatchSnapshotProjector {
         let check = calendar.dateComponents([.year, .month, .day], from: noon)
         guard check.year == year, check.month == month, check.day == day else { return nil }
 
+        let targetYear: Int
+        let targetMonth: Int
+        let targetDay: Int
+        let targetHour: Int
         if hour == 24 {
             guard let nextDay = calendar.date(byAdding: .day, value: 1, to: noon) else { return nil }
             let next = calendar.dateComponents([.year, .month, .day], from: nextDay)
             guard let ny = next.year, let nm = next.month, let nd = next.day else { return nil }
-            return CivilSlot(year: ny, month: nm, day: nd, hour: 0)
+            targetYear = ny
+            targetMonth = nm
+            targetDay = nd
+            targetHour = 0
+        } else {
+            targetYear = year
+            targetMonth = month
+            targetDay = day
+            targetHour = hour
         }
-        return CivilSlot(year: year, month: month, day: day, hour: hour)
+
+        // Verify the civil (year, month, day, hour) actually exists in `timeZone`
+        // (rejects DST spring-forward non-existent local hours such as London 2026-03-29 01:00).
+        let targetComponents = DateComponents(
+            year: targetYear,
+            month: targetMonth,
+            day: targetDay,
+            hour: targetHour,
+            minute: 0,
+            second: 0
+        )
+        guard let instant = calendar.date(from: targetComponents) else { return nil }
+        let roundTrip = calendar.dateComponents([.year, .month, .day, .hour], from: instant)
+        guard roundTrip.year == targetYear,
+              roundTrip.month == targetMonth,
+              roundTrip.day == targetDay,
+              roundTrip.hour == targetHour else {
+            return nil
+        }
+
+        return CivilSlot(year: targetYear, month: targetMonth, day: targetDay, hour: targetHour)
     }
 
     private static func parseDateObjSlot(_ dateObj: String, timeZone: TimeZone) -> CivilSlot? {
@@ -405,7 +485,21 @@ public enum WatchSnapshotProjector {
         guard parts.count == 2 else { return nil }
         let dateDigits = parts[0].filter { $0.isNumber }
         let timeParts = parts[1].split(separator: ":")
-        guard dateDigits.count == 8, let hour = Int(timeParts.first ?? "") else { return nil }
+        guard dateDigits.count == 8,
+              let hourStr = timeParts.first,
+              let hour = Int(hourStr),
+              (0...24).contains(hour) else {
+            return nil
+        }
+        let minute: Int
+        if timeParts.count >= 2 {
+            guard let parsedMinute = Int(timeParts[1]), (0...59).contains(parsedMinute) else { return nil }
+            minute = parsedMinute
+        } else {
+            minute = 0
+        }
+        // Only exact 24:00 rolls over into next day 00:00; reject 24:01..24:59.
+        if hour == 24 && minute != 0 { return nil }
         return normalizedCivilSlot(dateYYYYMMDD: String(dateDigits), hour: hour, timeZone: timeZone)
     }
 

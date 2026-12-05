@@ -140,8 +140,13 @@ public actor WatchRefreshCoordinator {
     private let store: WatchSnapshotStore
     private let now: @Sendable () -> Date
 
+    private struct InFlightRequest {
+        let generation: UInt64
+        let task: Task<WatchWeatherSnapshot, Error>
+    }
+
     private var generations: [String: UInt64] = [:]
-    private var inFlight: [String: Task<WatchWeatherSnapshot, Error>] = [:]
+    private var inFlight: [String: InFlightRequest] = [:]
 
     public init(
         client: WatchWeatherClient,
@@ -153,17 +158,21 @@ public actor WatchRefreshCoordinator {
         self.now = now
     }
 
+    /// Refreshes weather for `selection` + `units`.
+    /// Returns `nil` when superseded by a newer refresh for the same `placeID` so stale snapshots are never applied.
     public func refresh(
         selection: WatchPlaceSelection,
         coordinate: WatchCoordinate?,
         units: WatchUnits
-    ) async throws -> WatchWeatherSnapshot {
+    ) async throws -> WatchWeatherSnapshot? {
         let placeID = selection.id
         let identity = selection.requestIdentity(resolvedFix: coordinate, units: units)
 
         // Coalesce simultaneous requests for the exact same place + location + units identity.
         if let existing = inFlight[identity] {
-            return try await existing.value
+            let snapshot = try await existing.task.value
+            guard generations[placeID] == existing.generation else { return nil }
+            return snapshot
         }
 
         let nextGeneration = (generations[placeID] ?? 0) &+ 1
@@ -179,18 +188,21 @@ public actor WatchRefreshCoordinator {
                 now: nowProvider()
             )
         }
-        inFlight[identity] = task
+        inFlight[identity] = InFlightRequest(generation: nextGeneration, task: task)
 
         defer {
-            inFlight[identity] = nil
+            if inFlight[identity]?.generation == nextGeneration {
+                inFlight[identity] = nil
+            }
         }
 
         let snapshot = try await task.value
 
-        // Only persist if no newer selection/units refresh superseded this generation for the place.
-        if generations[placeID] == nextGeneration {
-            store.saveSnapshot(snapshot)
+        // Only persist and return if no newer selection/units refresh superseded this generation.
+        guard generations[placeID] == nextGeneration else {
+            return nil
         }
+        store.saveSnapshot(snapshot)
         return snapshot
     }
 }

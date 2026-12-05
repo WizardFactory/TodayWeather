@@ -49,11 +49,11 @@ struct WatchStoreAndRefreshTests {
             )
             let coordinator = WatchRefreshCoordinator(client: client, store: store, now: { now })
 
-            let snapshot = try await coordinator.refresh(
+            let snapshot = try #require(try await coordinator.refresh(
                 selection: .currentLocation,
                 coordinate: WatchCoordinate(lat: 37.56, long: 126.98),
                 units: .mobileDefault
-            )
+            ))
             results.append(snapshot)
 
             // Stored snapshot is readable and matches identically.
@@ -142,11 +142,11 @@ struct WatchStoreAndRefreshTests {
         try await Task.sleep(for: .milliseconds(20))
 
         // Switch units to F while metric request is still in flight.
-        let fastImperial = try await coordinator.refresh(
+        let fastImperial = try #require(try await coordinator.refresh(
             selection: .currentLocation,
             coordinate: WatchCoordinate(lat: 37.56, long: 126.98),
             units: imperialUnits
-        )
+        ))
         _ = try? await slowMetricTask.value
 
         // The late metric response must NOT overwrite the newer imperial snapshot in the store.
@@ -182,6 +182,7 @@ struct WatchStoreAndRefreshTests {
             units: .mobileDefault
         )
         let (s1, s2) = try await (first, second)
+        #expect(s1 != nil)
         #expect(s1 == s2)
         let recorded = await transport.recordedRequests()
         #expect(recorded.count == 1)

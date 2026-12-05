@@ -2,9 +2,9 @@ import Foundation
 
 /// Watch-local persistence shared strictly between the Watch app and its WidgetKit extension.
 ///
-/// Uses isolated `watch.v1.*` keys in App Group `group.net.wizardfactory.todayweather` so iPhone
-/// `nativeWidget.*` keys in `WidgetStore` are never read, altered, or deleted.
-/// Intentionally contains zero phone-visit (`WidgetVisit` / 120-hour) checks.
+/// Uses isolated `watch.v1.*` keys inside App Group `group.net.wizardfactory.todayweather` so
+/// phone-owned preferences are never read, altered, or deleted.
+/// Operates with zero phone-visit gating or 120-hour inactivity expiry.
 public final class WatchSnapshotStore: @unchecked Sendable {
     public static let appGroupID = "group.net.wizardfactory.todayweather"
 
@@ -83,9 +83,19 @@ public final class WatchSnapshotStore: @unchecked Sendable {
         }
     }
 
-    public func saveSnapshot(_ snapshot: WatchWeatherSnapshot) {
+    /// Saves a snapshot monotonically for cross-process safety: refuses to overwrite an existing
+    /// snapshot for the same place and units when `existing.fetchedAt > snapshot.fetchedAt`.
+    @discardableResult
+    public func saveSnapshot(_ snapshot: WatchWeatherSnapshot) -> Bool {
         lock.withLock {
-            write(snapshot, key: Keys.snapshot(snapshot.placeID))
+            let key = Keys.snapshot(snapshot.placeID)
+            if let existing = read(WatchWeatherSnapshot.self, key: key),
+               existing.units == snapshot.units,
+               existing.fetchedAt > snapshot.fetchedAt {
+                return false
+            }
+            write(snapshot, key: key)
+            return true
         }
     }
 

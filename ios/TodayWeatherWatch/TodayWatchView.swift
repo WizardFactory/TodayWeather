@@ -3,11 +3,11 @@ import TWWatch
 
 /// W1 Today screen (entry from Watch launcher or F1 complication tap).
 struct TodayWatchView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @Bindable var model: TodayWatchModel
-    @State private var showPlaces = false
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $model.navigationPath) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     headerSection
@@ -20,11 +20,30 @@ struct TodayWatchView: View {
                 .padding(.horizontal, 4)
             }
             .navigationTitle("오늘날씨")
-            .navigationDestination(isPresented: $showPlaces) {
-                WatchPlacesView(model: model, isPresented: $showPlaces)
+            .navigationDestination(for: WatchAppDestination.self) { destination in
+                switch destination {
+                case .rain:
+                    WatchSlicePlaceholderView(
+                        title: "강수",
+                        subtitle: "시간대별 강수 확률 (W2)은 다음 단계에서 제공됩니다."
+                    )
+                case .air:
+                    WatchSlicePlaceholderView(
+                        title: "대기질",
+                        subtitle: "초미세먼지·미세먼지 상세 (W3)는 다음 단계에서 제공됩니다."
+                    )
+                }
+            }
+            .navigationDestination(isPresented: $model.showPlaces) {
+                WatchPlacesView(model: model)
             }
             .task {
-                await model.refresh()
+                await model.startIfNeeded()
+            }
+            .onChange(of: scenePhase) { _, newPhase in
+                if newPhase == .active {
+                    model.handleScenePhaseActive()
+                }
             }
         }
     }
@@ -77,7 +96,7 @@ struct TodayWatchView: View {
 
                     if let comparison = presentation.detailComparisonText {
                         HStack(spacing: 4) {
-                            comparisonIcon(model.snapshot?.departure.yesterdayComparison?.direction)
+                            comparisonIcon(presentation.comparisonDirection)
                             Text(comparison)
                                 .font(.footnote)
                         }
@@ -104,7 +123,7 @@ struct TodayWatchView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
             .accessibilityElement(children: .combine)
-            .accessibilityLabel(presentation.voiceOverText)
+            .accessibilityLabel(presentation.detailVoiceOverText)
         } else if model.failure == nil {
             VStack(alignment: .leading, spacing: 6) {
                 Text("자료 없음")
@@ -119,7 +138,7 @@ struct TodayWatchView: View {
         }
     }
 
-    private func recoverySection(_ failure: WatchFailureState) -> some View {
+    private func recoverySection(_ failure: WatchAppFailureState) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Label(failure.title, systemImage: "exclamationmark.triangle")
                 .font(.footnote.weight(.semibold))
@@ -134,7 +153,7 @@ struct TodayWatchView: View {
                 .font(.caption2)
 
                 Button("장소 선택") {
-                    showPlaces = true
+                    model.showPlaces = true
                 }
                 .buttonStyle(.bordered)
                 .font(.caption2)
@@ -147,28 +166,18 @@ struct TodayWatchView: View {
 
     private var navigationRowsSection: some View {
         VStack(spacing: 6) {
-            NavigationLink {
-                WatchSlicePlaceholderView(
-                    title: "강수",
-                    subtitle: "시간대별 강수 확률 (W2)은 다음 단계에서 제공됩니다."
-                )
-            } label: {
+            NavigationLink(value: WatchAppDestination.rain) {
                 Label("강수 예보", systemImage: "cloud.rain")
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
 
-            NavigationLink {
-                WatchSlicePlaceholderView(
-                    title: "대기질",
-                    subtitle: "초미세먼지·미세먼지 상세 (W3)는 다음 단계에서 제공됩니다."
-                )
-            } label: {
+            NavigationLink(value: WatchAppDestination.air) {
                 Label("미세먼지", systemImage: "aqi.medium")
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
 
             Button {
-                showPlaces = true
+                model.showPlaces = true
             } label: {
                 Label("장소 선택", systemImage: "list.bullet")
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -223,14 +232,20 @@ struct TodayWatchView: View {
 /// W4 Place selector allowing switch between Current Location and synced saved places.
 private struct WatchPlacesView: View {
     @Bindable var model: TodayWatchModel
-    @Binding var isPresented: Bool
 
     var body: some View {
         List {
+            if let notice = model.unknownPlaceNotice {
+                Section {
+                    Label(notice, systemImage: "exclamationmark.circle")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
             Section {
                 Button {
                     model.selectPlace(.currentLocation)
-                    isPresented = false
                 } label: {
                     HStack {
                         Label("현재 위치", systemImage: "location.fill")
@@ -252,7 +267,6 @@ private struct WatchPlacesView: View {
                     ForEach(model.savedPlaces, id: \.id) { place in
                         Button {
                             model.selectPlace(place.selection)
-                            isPresented = false
                         } label: {
                             HStack {
                                 Text(place.name)

@@ -13,10 +13,26 @@ struct WatchDepartureEntry: TimelineEntry {
     let selection: WatchPlaceSelection
     let presentation: WatchDeparturePresentation?
     let route: WatchRoute
+
+    init(date: Date, selection: WatchPlaceSelection, presentation: WatchDeparturePresentation?, route: WatchRoute) {
+        self.date = date
+        self.selection = selection
+        self.presentation = presentation
+        self.route = route
+    }
+
+    init(_ data: WatchWidgetTimelineEntryData) {
+        self.date = data.date
+        self.selection = data.selection
+        self.presentation = data.presentation
+        self.route = data.route
+    }
 }
 
 /// WidgetKit AppIntentTimelineProvider for F1 Departure complications.
-/// Reads shared Watch App Group snapshots (`TWWatch`) and refreshes without any iPhone visit gate.
+/// Reads shared Watch App Group snapshots (`TWWatch`) without any phone-visit gate.
+/// For `.currentLocation`, renders the Watch-local cached snapshot with freshness transitions
+/// rather than refetching against an old response's echoed coordinates.
 struct WatchDepartureProvider: AppIntentTimelineProvider {
     private let store = WatchSnapshotStore.shared
 
@@ -63,44 +79,38 @@ struct WatchDepartureProvider: AppIntentTimelineProvider {
 
     func snapshot(for configuration: WatchDepartureConfiguration, in context: Context) async -> WatchDepartureEntry {
         let now = Date()
-        let selection = store.selectedPlace()
-        if let cached = store.snapshot(for: selection.id) {
-            let presentation = WatchDepartureFormatter.format(snapshot: cached, now: now)
+        switch WatchTimelinePlanner.snapshotDecision(store: store, isPreview: context.isPreview, now: now) {
+        case .snapshot(let presentation, let selection):
             return WatchDepartureEntry(
                 date: now,
                 selection: selection,
                 presentation: presentation,
                 route: presentation.route
             )
+        case .previewPlaceholder:
+            return placeholder(in: context)
+        case .emptyNeedsRefresh(let selection, let route):
+            return WatchDepartureEntry(
+                date: now,
+                selection: selection,
+                presentation: nil,
+                route: route
+            )
         }
-        return placeholder(in: context)
     }
 
     func timeline(for configuration: WatchDepartureConfiguration, in context: Context) async -> Timeline<WatchDepartureEntry> {
-        let selection = store.selectedPlace()
-        let units = store.units()
-        var snapshot = store.snapshot(for: selection.id)
-
-        // Refresh when server URL and coordinates/address are available. Zero phone-visit gate.
-        if let baseURL = WatchWeatherClient.serverURL(in: .main) {
-            let coordinate = selection.savedCoordinate ?? snapshot?.coordinate
-            let canRequest = coordinate != nil || (selection.savedAddress?.isEmpty == false)
-            if canRequest {
-                let client = WatchWeatherClient(baseURL: baseURL)
-                let coordinator = WatchRefreshCoordinator(client: client, store: store)
-                if let refreshed = try? await coordinator.refresh(
-                    selection: selection,
-                    coordinate: coordinate,
-                    units: units
-                ) {
-                    snapshot = refreshed
-                }
-            }
+        let baseURL = WatchWeatherClient.serverURL(in: .main)
+        let coordinator = baseURL.map { url in
+            WatchRefreshCoordinator(client: WatchWeatherClient(baseURL: url), store: store)
         }
-
-        let evalNow = Date()
-        let entries = buildEntries(selection: selection, snapshot: snapshot, now: evalNow)
-        let nextReload = evalNow.addingTimeInterval(30 * 60)
+        let planned = await WatchTimelinePlanner.buildTimeline(
+            store: store,
+            coordinator: coordinator,
+            serverURL: baseURL
+        )
+        let entries = planned.map(WatchDepartureEntry.init)
+        let nextReload = Date().addingTimeInterval(30 * 60)
         return Timeline(entries: entries, policy: .after(nextReload))
     }
 
@@ -111,37 +121,6 @@ struct WatchDepartureProvider: AppIntentTimelineProvider {
                 description: "기온 · 어제 비교"
             )
         ]
-    }
-
-    private func buildEntries(
-        selection: WatchPlaceSelection,
-        snapshot: WatchWeatherSnapshot?,
-        now: Date
-    ) -> [WatchDepartureEntry] {
-        guard let snapshot else {
-            let route = WatchRoute.today(placeID: selection.id, metric: .temperature)
-            return [WatchDepartureEntry(date: now, selection: selection, presentation: nil, route: route)]
-        }
-
-        var dates: [Date] = [now]
-        var cursor = now
-        while let transition = WatchFreshness.nextTransition(
-            observedAt: snapshot.departure.temperatureObservedAt,
-            now: cursor
-        ) {
-            dates.append(transition)
-            cursor = transition
-        }
-
-        return dates.map { entryDate in
-            let presentation = WatchDepartureFormatter.format(snapshot: snapshot, now: entryDate)
-            return WatchDepartureEntry(
-                date: entryDate,
-                selection: selection,
-                presentation: presentation,
-                route: presentation.route
-            )
-        }
     }
 }
 
@@ -177,9 +156,11 @@ struct WatchDepartureComplicationView: View {
                 HStack(spacing: 4) {
                     rectangularIcon(for: presentation)
                         .font(.caption.weight(.semibold))
+                        .widgetAccentable()
                         .accessibilityHidden(true)
                     Text(presentation.rectangularPrimary)
                         .font(.headline)
+                        .widgetAccentable()
                         .lineLimit(2)
                         .minimumScaleFactor(0.8)
                 }
@@ -195,6 +176,7 @@ struct WatchDepartureComplicationView: View {
                     .lineLimit(1)
                 Label("갱신 필요", systemImage: "arrow.clockwise")
                     .font(.headline)
+                    .widgetAccentable()
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -207,31 +189,9 @@ struct WatchDepartureComplicationView: View {
     private var circularView: some View {
         if let presentation = entry.presentation {
             let compact = presentation.compactCircular
-            VStack(spacing: 1) {
-                if compact.isRefreshIndicator {
-                    Image(systemName: presentation.freshness == .unknownTime ? "clock.badge.questionmark" : "arrow.clockwise")
-                        .font(.caption.weight(.semibold))
-                        .accessibilityHidden(true)
-                    Text(compact.value)
-                        .font(.caption2.weight(.semibold))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
-                } else {
-                    Text(compact.label)
-                        .font(.system(size: 9, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                    Text(compact.value)
-                        .font(.system(.headline, design: .rounded).weight(.bold))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                    if let delta = compact.deltaIndicator {
-                        Text(delta)
-                            .font(.system(size: 10, weight: .semibold))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.7)
-                    }
-                }
+            ViewThatFits(in: .vertical) {
+                circularContent(compact: compact, freshness: presentation.freshness, includeLabel: true)
+                circularContent(compact: compact, freshness: presentation.freshness, includeLabel: false)
             }
             .accessibilityElement(children: .combine)
             .accessibilityLabel(presentation.voiceOverText)
@@ -239,12 +199,54 @@ struct WatchDepartureComplicationView: View {
             VStack(spacing: 1) {
                 Image(systemName: "arrow.clockwise")
                     .font(.caption)
+                    .widgetAccentable()
                     .accessibilityHidden(true)
                 Text("갱신")
                     .font(.caption2.weight(.semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
             }
             .accessibilityElement(children: .combine)
             .accessibilityLabel("\(entry.selection.displayName), 갱신 필요.")
+        }
+    }
+
+    @ViewBuilder
+    private func circularContent(
+        compact: WatchCompactCircularPresentation,
+        freshness: WatchFreshness,
+        includeLabel: Bool
+    ) -> some View {
+        VStack(spacing: 1) {
+            if compact.isRefreshIndicator {
+                Image(systemName: freshness == .unknownTime ? "clock.badge.questionmark" : "arrow.clockwise")
+                    .font(.caption.weight(.semibold))
+                    .widgetAccentable()
+                    .accessibilityHidden(true)
+                Text(compact.value)
+                    .font(.caption2.weight(.semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            } else {
+                if includeLabel {
+                    Text(compact.label)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
+                Text(compact.value)
+                    .font(.system(.headline, design: .rounded).weight(.bold))
+                    .widgetAccentable()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
+                if let delta = compact.deltaIndicator {
+                    Text(delta)
+                        .font(.caption2.weight(.semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.65)
+                }
+            }
         }
     }
 
@@ -256,13 +258,14 @@ struct WatchDepartureComplicationView: View {
         case .unknownTime:
             Image(systemName: "clock.badge.questionmark")
         case .normal, .dated:
-            if presentation.rectangularPrimary.contains("높음") {
+            switch presentation.comparisonDirection {
+            case .warmer:
                 Image(systemName: "arrow.up.right")
-            } else if presentation.rectangularPrimary.contains("낮음") {
+            case .colder:
                 Image(systemName: "arrow.down.right")
-            } else if presentation.rectangularPrimary.contains("같음") {
+            case .same:
                 Image(systemName: "equal")
-            } else {
+            case nil:
                 Image(systemName: "thermometer.medium")
             }
         }

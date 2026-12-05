@@ -3,73 +3,42 @@ import Observation
 import TWWatch
 import WidgetKit
 
-enum WatchFailureState: Equatable, Sendable {
-    case locationDenied
-    case locationRestricted
-    case locationServicesDisabled
-    case locationNoFix
-    case unconfiguredServer
-    case networkUnavailable
-
-    var title: String {
-        switch self {
-        case .locationDenied: "위치 권한 거부"
-        case .locationRestricted: "위치 접근 제한"
-        case .locationServicesDisabled: "위치 서비스 꺼짐"
-        case .locationNoFix: "현재 위치 확인 불가"
-        case .unconfiguredServer: "서버 설정 필요"
-        case .networkUnavailable: "날씨 불러오기 실패"
-        }
-    }
-
-    var detail: String {
-        switch self {
-        case .locationDenied:
-            "시계 설정 > 개인정보 보호 및 보안 > 위치 서비스에서 오늘날씨의 위치 권한을 허용하거나 저장된 장소를 선택하세요."
-        case .locationRestricted:
-            "기기 제한으로 현재 위치를 사용할 수 없습니다. 저장된 장소를 선택하세요."
-        case .locationServicesDisabled:
-            "Apple Watch 설정에서 위치 서비스를 켠 뒤 다시 시도하거나 저장된 장소를 선택하세요."
-        case .locationNoFix:
-            "현재 위치 신호를 받지 못했습니다. 잠시 후 다시 시도하거나 저장된 장소를 선택하세요."
-        case .unconfiguredServer:
-            "날씨 서버 주소가 구성되지 않았습니다. 빌드 설정을 확인하세요."
-        case .networkUnavailable:
-            "연결 상태를 확인한 뒤 다시 시도하세요."
-        }
-    }
-}
-
 @MainActor
 @Observable
 final class TodayWatchModel {
     private let store: WatchSnapshotStore
+    private let session: WatchAppSession
     private let locationAccess: WatchLocationAccess
     private let coordinator: WatchRefreshCoordinator
     private let serverConfigured: Bool
+    private var freshnessBoundaryTask: Task<Void, Never>?
 
     var selection: WatchPlaceSelection
     var savedPlaces: [WatchSavedPlace]
     var units: WatchUnits
     var snapshot: WatchWeatherSnapshot?
     var isRefreshing = false
-    var failure: WatchFailureState?
-    var activeRoute: WatchRoute?
-    var now: Date = Date()
+    var failure: WatchAppFailureState?
+    var navigationPath: [WatchAppDestination] = []
+    var showPlaces = false
+    var unknownPlaceNotice: String?
+    var now: Date
 
     init(store: WatchSnapshotStore = .shared) {
         self.store = store
+        self.session = WatchAppSession(store: store)
         self.locationAccess = WatchLocationAccess()
         let baseURL = WatchWeatherClient.serverURL(in: .main)
         self.serverConfigured = baseURL != nil
         let client = WatchWeatherClient(baseURL: baseURL)
         self.coordinator = WatchRefreshCoordinator(client: client, store: store)
 
-        let initialSelection = store.selectedPlace()
-        self.selection = initialSelection
-        self.savedPlaces = store.savedPlaces()
-        self.units = store.units()
-        self.snapshot = store.snapshot(for: initialSelection.id)
+        self.selection = session.selection
+        self.savedPlaces = session.savedPlaces
+        self.units = session.units
+        self.snapshot = session.snapshot
+        self.now = session.now
+        scheduleFreshnessBoundaryCheck()
     }
 
     var presentation: WatchDeparturePresentation? {
@@ -81,47 +50,60 @@ final class TodayWatchModel {
     }
 
     /// True when the active selection is `.currentLocation` and refresh failed,
-    /// so any displayed cached snapshot must explicitly label the last resolved area as a previous location.
+    /// so any displayed cached snapshot explicitly labels the last resolved area as a previous location.
     var showsPreviousLocationLabel: Bool {
         selection.isCurrentLocation && failure != nil && snapshot != nil
     }
 
+    func startIfNeeded() async {
+        guard session.consumeStartupRefreshEligibility() else { return }
+        await refresh()
+    }
+
     func handleURL(_ url: URL) {
         guard let route = WatchRoute(url: url) else { return }
-        activeRoute = route
-        let target: WatchPlaceSelection
-        if route.placeID == WatchPlaceSelection.currentLocationID {
-            target = .currentLocation
-        } else if let saved = savedPlaces.first(where: { $0.id == route.placeID }) {
-            target = saved.selection
-        } else if let cached = store.snapshot(for: route.placeID) {
-            target = cached.selection
-        } else {
-            target = selection
+        let shouldRefresh = session.handleRoute(route)
+        syncFromSession()
+        scheduleFreshnessBoundaryCheck()
+        if shouldRefresh {
+            WidgetCenter.shared.reloadAllTimelines()
+            Task { await refresh() }
         }
-        selectPlace(target)
+    }
+
+    func handleScenePhaseActive() {
+        let shouldRefresh = session.sceneDidBecomeActive()
+        syncFromSession()
+        scheduleFreshnessBoundaryCheck()
+        if shouldRefresh && !isRefreshing {
+            Task { await refresh() }
+        }
     }
 
     func selectPlace(_ newSelection: WatchPlaceSelection) {
-        selection = newSelection
-        store.saveSelectedPlace(newSelection)
-        snapshot = store.snapshot(for: newSelection.id)
-        failure = nil
-        now = Date()
+        session.selectPlace(newSelection)
+        syncFromSession()
+        scheduleFreshnessBoundaryCheck()
         WidgetCenter.shared.reloadAllTimelines()
         Task { await refresh() }
     }
 
     func refresh() async {
-        now = Date()
-        savedPlaces = store.savedPlaces()
-        units = store.units()
-        isRefreshing = true
-        failure = nil
-        defer { isRefreshing = false }
+        let token = session.beginRefreshToken()
+        session.now = Date()
+        session.savedPlaces = store.savedPlaces()
+        session.units = store.units()
+        session.failure = nil
+        syncFromSession()
 
-        let targetSelection = selection
-        let targetUnits = units
+        defer {
+            session.finishRefreshToken(token)
+            syncFromSession()
+            scheduleFreshnessBoundaryCheck()
+        }
+
+        let targetSelection = session.selection
+        let targetUnits = session.units
 
         var resolvedCoordinate: WatchCoordinate? = targetSelection.savedCoordinate
         if targetSelection.isCurrentLocation {
@@ -130,49 +112,77 @@ final class TodayWatchModel {
             case .success(let coordinate):
                 resolvedCoordinate = coordinate
             case .failure(let error):
-                guard selection == targetSelection else { return }
-                failure = mapLocationError(error)
+                guard session.isCurrentRefreshToken(token), session.selection == targetSelection else { return }
+                session.failure = WatchAppFailureState.from(error)
                 return
             }
         }
 
         guard serverConfigured else {
-            guard selection == targetSelection else { return }
-            failure = .unconfiguredServer
+            guard session.isCurrentRefreshToken(token), session.selection == targetSelection else { return }
+            session.failure = .unconfiguredServer
             return
         }
 
+        let expectedIdentity = targetSelection.requestIdentity(resolvedFix: resolvedCoordinate, units: targetUnits)
         do {
-            let fresh = try await coordinator.refresh(
+            let result = try await coordinator.refresh(
                 selection: targetSelection,
                 coordinate: resolvedCoordinate,
                 units: targetUnits
             )
-            guard selection == targetSelection, units == targetUnits else { return }
-            snapshot = fresh
-            now = Date()
-            failure = nil
+            guard let fresh = result,
+                  session.shouldApplySnapshot(
+                    fresh,
+                    expectedSelection: targetSelection,
+                    expectedUnits: targetUnits,
+                    expectedIdentity: expectedIdentity,
+                    token: token
+                  ) else {
+                return
+            }
+            session.snapshot = fresh
+            session.now = Date()
+            session.failure = nil
             WidgetCenter.shared.reloadAllTimelines()
         } catch let error as WatchWeatherClientError {
-            guard selection == targetSelection else { return }
+            guard session.isCurrentRefreshToken(token), session.selection == targetSelection else { return }
             switch error {
             case .missingServerURL:
-                failure = .unconfiguredServer
+                session.failure = .unconfiguredServer
             default:
-                failure = .networkUnavailable
+                session.failure = .networkUnavailable
             }
         } catch {
-            guard selection == targetSelection else { return }
-            failure = .networkUnavailable
+            guard session.isCurrentRefreshToken(token), session.selection == targetSelection else { return }
+            session.failure = .networkUnavailable
         }
     }
 
-    private func mapLocationError(_ error: WatchLocationError) -> WatchFailureState {
-        switch error {
-        case .denied: .locationDenied
-        case .restricted: .locationRestricted
-        case .servicesDisabled: .locationServicesDisabled
-        case .noFix: .locationNoFix
+    private func scheduleFreshnessBoundaryCheck() {
+        freshnessBoundaryTask?.cancel()
+        freshnessBoundaryTask = nil
+        guard let nextTransition = session.nextFreshnessTransition else { return }
+        let delay = max(0.25, nextTransition.timeIntervalSince(now))
+        freshnessBoundaryTask = Task { @MainActor [weak self] in
+            guard (try? await Task.sleep(for: .seconds(delay))) != nil, !Task.isCancelled else { return }
+            guard let self else { return }
+            self.session.recheckFreshness()
+            self.syncFromSession()
+            self.scheduleFreshnessBoundaryCheck()
         }
+    }
+
+    private func syncFromSession() {
+        selection = session.selection
+        savedPlaces = session.savedPlaces
+        units = session.units
+        snapshot = session.snapshot
+        isRefreshing = session.isRefreshing
+        failure = session.failure
+        navigationPath = session.navigationPath
+        showPlaces = session.showPlaces
+        unknownPlaceNotice = session.unknownPlaceNotice
+        now = session.now
     }
 }

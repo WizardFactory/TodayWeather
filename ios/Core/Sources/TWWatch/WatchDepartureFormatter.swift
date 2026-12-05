@@ -21,12 +21,16 @@ public struct WatchDeparturePresentation: Equatable, Sendable {
     public let rectangularPrimary: String
     public let rectangularSecondary: String?
     public let suppressesLiveValue: Bool
+    public let comparisonDirection: WatchTemperatureDirection?
     public let compactCircular: WatchCompactCircularPresentation
     public let detailTemperatureText: String?
     public let detailComparisonText: String?
     public let detailObservationTimeText: String
     public let detailRangeText: String?
+    /// F1 watch-face VoiceOver text (suppresses live-looking temperature for `.expired` and `.unknownTime`).
     public let voiceOverText: String
+    /// W1 detail-card VoiceOver text matching visible W1 content (temperature, comparison, observation time or `관측 시각 미상`, and daily low/high range).
+    public let detailVoiceOverText: String
     public let route: WatchRoute
 
     public init(
@@ -35,12 +39,14 @@ public struct WatchDeparturePresentation: Equatable, Sendable {
         rectangularPrimary: String,
         rectangularSecondary: String?,
         suppressesLiveValue: Bool,
+        comparisonDirection: WatchTemperatureDirection? = nil,
         compactCircular: WatchCompactCircularPresentation,
         detailTemperatureText: String?,
         detailComparisonText: String?,
         detailObservationTimeText: String,
         detailRangeText: String?,
         voiceOverText: String,
+        detailVoiceOverText: String,
         route: WatchRoute
     ) {
         self.freshness = freshness
@@ -48,12 +54,14 @@ public struct WatchDeparturePresentation: Equatable, Sendable {
         self.rectangularPrimary = rectangularPrimary
         self.rectangularSecondary = rectangularSecondary
         self.suppressesLiveValue = suppressesLiveValue
+        self.comparisonDirection = comparisonDirection
         self.compactCircular = compactCircular
         self.detailTemperatureText = detailTemperatureText
         self.detailComparisonText = detailComparisonText
         self.detailObservationTimeText = detailObservationTimeText
         self.detailRangeText = detailRangeText
         self.voiceOverText = voiceOverText
+        self.detailVoiceOverText = detailVoiceOverText
         self.route = route
     }
 }
@@ -70,20 +78,25 @@ public enum WatchDepartureFormatter {
 
         let tempNumberText = snapshot.departure.currentTemperature.map { formatNumber($0, isFahrenheit: isFahrenheit) }
         let tempText = tempNumberText.map { "\($0)°" }
+        let direction = snapshot.departure.yesterdayComparison?.direction
         let comparisonText = snapshot.departure.yesterdayComparison.map(formatComparison(_:))
         let spokenComparisonText = snapshot.departure.yesterdayComparison.map(formatSpokenComparison(_:))
         let obsTimeText = snapshot.departure.temperatureObservedAt.map { formatObservationTime($0, timeZone: timeZone) } ?? "시각 미상"
         let rangeText = snapshot.departure.dailyRange.flatMap { formatDailyRange($0, isFahrenheit: isFahrenheit) }
+        let spokenRangeText = snapshot.departure.dailyRange.flatMap { formatSpokenDailyRange($0, isFahrenheit: isFahrenheit) }
 
         switch freshness {
         case .normal:
             guard let tempText, let tempNumberText else {
+                var detailParts = [placeName, "기온 자료 없음", obsTimeText]
+                if let spokenRangeText { detailParts.append(spokenRangeText) }
                 return WatchDeparturePresentation(
                     freshness: freshness,
                     placeName: placeName,
                     rectangularPrimary: "자료 없음",
                     rectangularSecondary: placeName,
                     suppressesLiveValue: true,
+                    comparisonDirection: nil,
                     compactCircular: WatchCompactCircularPresentation(
                         label: "기온",
                         value: "--",
@@ -95,6 +108,7 @@ public enum WatchDepartureFormatter {
                     detailObservationTimeText: obsTimeText,
                     detailRangeText: rangeText,
                     voiceOverText: "\(placeName), 기온 자료 없음, \(obsTimeText).",
+                    detailVoiceOverText: detailParts.joined(separator: ", ") + ".",
                     route: route
                 )
             }
@@ -105,12 +119,16 @@ public enum WatchDepartureFormatter {
             if let spokenComparisonText { spokenParts.append(spokenComparisonText) }
             spokenParts.append(obsTimeText)
 
+            var detailParts = spokenParts
+            if let spokenRangeText { detailParts.append(spokenRangeText) }
+
             return WatchDeparturePresentation(
                 freshness: freshness,
                 placeName: placeName,
                 rectangularPrimary: primary,
                 rectangularSecondary: "\(placeName) · \(obsTimeText)",
                 suppressesLiveValue: false,
+                comparisonDirection: direction,
                 compactCircular: WatchCompactCircularPresentation(
                     label: "기온",
                     value: tempText,
@@ -122,17 +140,21 @@ public enum WatchDepartureFormatter {
                 detailObservationTimeText: obsTimeText,
                 detailRangeText: rangeText,
                 voiceOverText: spokenParts.joined(separator: ", ") + ".",
+                detailVoiceOverText: detailParts.joined(separator: ", ") + ".",
                 route: route
             )
 
         case .dated:
             guard let tempText, let tempNumberText else {
+                var detailParts = [placeName, "이전 관측", "갱신 필요"]
+                if let spokenRangeText { detailParts.append(spokenRangeText) }
                 return WatchDeparturePresentation(
                     freshness: freshness,
                     placeName: placeName,
                     rectangularPrimary: "갱신 필요",
                     rectangularSecondary: "\(placeName) · 이전 관측",
                     suppressesLiveValue: true,
+                    comparisonDirection: nil,
                     compactCircular: WatchCompactCircularPresentation(
                         label: "기온",
                         value: "갱신",
@@ -144,6 +166,7 @@ public enum WatchDepartureFormatter {
                     detailObservationTimeText: obsTimeText,
                     detailRangeText: rangeText,
                     voiceOverText: "\(placeName), 이전 관측, 갱신 필요.",
+                    detailVoiceOverText: detailParts.joined(separator: ", ") + ".",
                     route: route
                 )
             }
@@ -154,12 +177,16 @@ public enum WatchDepartureFormatter {
             spokenParts.append(obsTimeText)
             spokenParts.append("이전 관측")
 
+            var detailParts = spokenParts
+            if let spokenRangeText { detailParts.append(spokenRangeText) }
+
             return WatchDeparturePresentation(
                 freshness: freshness,
                 placeName: placeName,
                 rectangularPrimary: primary,
                 rectangularSecondary: "\(placeName) · 이전 관측 · \(obsTimeText)",
                 suppressesLiveValue: false,
+                comparisonDirection: direction,
                 // Compact slot cannot reliably fit a stale label alongside reading; prefer refresh indicator.
                 compactCircular: WatchCompactCircularPresentation(
                     label: "기온",
@@ -172,6 +199,7 @@ public enum WatchDepartureFormatter {
                 detailObservationTimeText: "\(obsTimeText) (이전 관측)",
                 detailRangeText: rangeText,
                 voiceOverText: spokenParts.joined(separator: ", ") + ".",
+                detailVoiceOverText: detailParts.joined(separator: ", ") + ".",
                 route: route
             )
 
@@ -184,12 +212,16 @@ public enum WatchDepartureFormatter {
                 spokenParts.append("마지막 \(obsTimeText)")
             }
 
+            var detailParts = spokenParts
+            if let spokenRangeText { detailParts.append(spokenRangeText) }
+
             return WatchDeparturePresentation(
                 freshness: freshness,
                 placeName: placeName,
                 rectangularPrimary: "갱신 필요",
                 rectangularSecondary: secondary,
                 suppressesLiveValue: true,
+                comparisonDirection: nil,
                 compactCircular: WatchCompactCircularPresentation(
                     label: "기온",
                     value: "갱신",
@@ -201,18 +233,30 @@ public enum WatchDepartureFormatter {
                 detailObservationTimeText: snapshot.departure.temperatureObservedAt != nil ? "\(obsTimeText) (만료)" : "시각 미상",
                 detailRangeText: rangeText,
                 voiceOverText: spokenParts.joined(separator: ", ") + ".",
+                detailVoiceOverText: detailParts.joined(separator: ", ") + ".",
                 route: route
             )
 
         case .unknownTime:
             // Binding rule (specs/issue-3325.md rule 3 & AK 2026-12-05 decision):
             // Suppress live-looking face current values and show explicit 시각 미상 in W1 details.
+            var detailParts = [placeName]
+            if let tempNumberText {
+                detailParts.append("현재 \(tempNumberText)도")
+            } else {
+                detailParts.append("기온 자료 없음")
+            }
+            if let spokenComparisonText { detailParts.append(spokenComparisonText) }
+            detailParts.append("관측 시각 미상")
+            if let spokenRangeText { detailParts.append(spokenRangeText) }
+
             return WatchDeparturePresentation(
                 freshness: freshness,
                 placeName: placeName,
                 rectangularPrimary: "시각 미상 · 확인 필요",
                 rectangularSecondary: placeName,
                 suppressesLiveValue: true,
+                comparisonDirection: direction,
                 compactCircular: WatchCompactCircularPresentation(
                     label: "기온",
                     value: "미상",
@@ -224,6 +268,7 @@ public enum WatchDepartureFormatter {
                 detailObservationTimeText: "시각 미상",
                 detailRangeText: rangeText,
                 voiceOverText: "\(placeName), 관측 시각 미상, 확인 필요.",
+                detailVoiceOverText: detailParts.joined(separator: ", ") + ".",
                 route: route
             )
         }
@@ -268,6 +313,14 @@ public enum WatchDepartureFormatter {
         let parts = [lowText, highText].compactMap { $0 }
         guard !parts.isEmpty else { return nil }
         return parts.joined(separator: " / ")
+    }
+
+    private static func formatSpokenDailyRange(_ range: WatchDailyTemperatureRange, isFahrenheit: Bool) -> String? {
+        let lowText = range.low.map { "최저 \(formatNumber($0, isFahrenheit: isFahrenheit))도" }
+        let highText = range.high.map { "최고 \(formatNumber($0, isFahrenheit: isFahrenheit))도" }
+        let parts = [lowText, highText].compactMap { $0 }
+        guard !parts.isEmpty else { return nil }
+        return parts.joined(separator: ", ")
     }
 
     private static func formatObservationTime(_ date: Date, timeZone: TimeZone) -> String {
