@@ -1,0 +1,62 @@
+name: iOS manual scenario evidence
+run-name: iOS manual scenario evidence ${{ github.sha }}
+
+on:
+  # Verification-only evidence for IOS-HOURLY-KO-01 (#2613 step 2) at the exact pushed head.
+  push:
+    branches: [test/2613-ios-hourly-label-evidence]
+
+permissions:
+  contents: read
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+  SIMULATOR: "platform=iOS Simulator,name=iPhone 17,OS=26.5"
+  INTEGRATION: "f1da91e2c7959d63a98e40aaf59e05552b660cd4"
+
+jobs:
+  focused:
+    if: github.repository == 'WizardFactory/TodayWeather'
+    runs-on: macos-26
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Record product source and simulator
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir -p "$RUNNER_TEMP/manual-scenarios"
+          {
+            echo "Test commit $GITHUB_SHA"
+            echo "Product changes against integration $INTEGRATION:"
+            git diff --stat "$INTEGRATION" HEAD -- ios/TodayWeather ios/WeatherWidget ios/WidgetShared ios/WidgetRefresh ios/Core/Sources ios/Support ios/provenance ios/TodayWeather.xcodeproj client/www/locales client/resources/ios
+            echo "$SIMULATOR"
+            xcodebuild -version
+          } | tee "$RUNNER_TEMP/manual-scenarios/source.txt" >> "$GITHUB_STEP_SUMMARY"
+      - name: Hourly hour-label fit (app-hosted)
+        working-directory: ios
+        run: |
+          output="$RUNNER_TEMP/manual-scenarios"
+          status=0
+          xcodebuild -project TodayWeather.xcodeproj -scheme TodayWeather -destination "$SIMULATOR" \
+            -derivedDataPath "$output/DerivedData" -resultBundlePath "$output/label-fit.xcresult" \
+            CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO \
+            '-only-testing:TodayWeatherTests/HourlyLabelFitTests' \
+            test > "$output/xcodebuild.log" 2>&1 || status=$?
+          tail -n 120 "$output/xcodebuild.log"
+          if [[ -d "$output/label-fit.xcresult" ]]; then
+            xcrun xcresulttool get test-results tests --path "$output/label-fit.xcresult" > "$output/test-results.json" || true
+            mkdir -p "$output/attachments"
+            xcrun xcresulttool export attachments --path "$output/label-fit.xcresult" --output-path "$output/attachments" > "$output/export.log" 2>&1 || true
+          fi
+          rm -rf "$output/DerivedData"
+          exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-manual-scenarios-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/manual-scenarios
+          retention-days: 30
