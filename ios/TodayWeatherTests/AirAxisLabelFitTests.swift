@@ -9,9 +9,10 @@ import UIKit
 /// IOS-HOURLY-KO-02 (#2613 step 2): the Air tab's hourly chart (`AirChartView`) draws its hour labels (CLDR hour pattern
 /// of the app's language and region, 13 pt) and its date labels completely inside the chart, separated from each other
 /// by a visible gap of at least `minimumGap`, in the seven app languages on narrow, regular and large iPhone widths and
-/// on iPad. Measured on the drawn pixels: the label rows' ink is grouped across blank runs narrower than `minimumGap`,
-/// so two labels closer than the gap form one group wider than any single label; a label cut at the chart's edge leaves
-/// ink in the edge column.
+/// on iPad. `axisLabelsAreCompleteAndSeparated` measures only the drawn pixels: a label cut at the chart's edge leaves
+/// ink in the edge column, and ink grouped across blank runs narrower than `minimumGap` must not form a group wider than
+/// the widest label (a blank inside a label can split one, so this catches only some collisions).
+/// `theDrawnLabelsAreTheFittedOnes` checks every gap on the label extents and that the drawn ink lies within them.
 @MainActor
 struct AirAxisLabelFitTests {
     /// The same gap as the Hourly chart's hour labels (`rem / 4` on the Web, dcb757e9a; 4 dp on Android #3351).
@@ -78,6 +79,60 @@ struct AirAxisLabelFitTests {
             }
         }
         Attachment.record(Data(lines.joined(separator: "\n").utf8), named: "air-axis-\(tag).txt")
+    }
+
+    /// The labels as the view builds them (`AirChartView`: `AirChartCanvas.labelWidth`) against the Cordova step: every
+    /// drawn label lies inside the chart and at least `minimumGap` from its neighbours, and every inked column of the
+    /// rendered hour row lies inside a drawn label's extent. The Cordova frames' narrowest gap and edge overflow are
+    /// recorded for comparison.
+    @Test(arguments: ["ko-KR", "en-US", "ja-JP", "de-DE", "es-ES", "fr-FR", "pt-BR"])
+    func theDrawnLabelsAreTheFittedOnes(_ tag: String) throws {
+        let region = try #require(Self.locales.first { $0.tag == tag }?.region)
+        var lines: [String] = []
+        for width in [375.0, 393.0, 402.0, 440.0, 1032.0] {
+            let content = try Self.content(tag, region: region, width: width)
+            let series = try #require(content.series)
+            func build(_ measure: ((String) -> Double)?) -> AirChart {
+                AirChart.build(series, standard: content.standard, hour: content.hour, width: width,
+                               localization: content.localization, labelWidth: measure)
+            }
+            func frames(_ chart: AirChart, _ text: (AirChart.Tick) -> String?) -> [ClosedRange<Double>] {
+                chart.ticks.compactMap { tick in
+                    guard let t = text(tick), !t.isEmpty else { return nil }
+                    let half = AirChartCanvas.labelWidth(t) / 2
+                    return (tick.x - half)...(tick.x + half)
+                }
+            }
+            func narrowest(_ f: [ClosedRange<Double>]) -> Double {
+                zip(f, f.dropFirst()).map { $1.lowerBound - $0.upperBound }.min() ?? .infinity
+            }
+            let cordova = frames(build(nil), { $0.label })
+            let chart = build(AirChartCanvas.labelWidth)
+            let fitted = frames(chart, { $0.label })
+            let dates = frames(chart, { $0.date })
+            let report = chart.ticks.filter { !$0.label.isEmpty }.map { "\($0.label)@\(String(format: "%.1f", $0.x))" }
+            let before = String(format: "cordova: %d labels, narrowest gap %.1f, first starts at %.1f, last ends %.1f past the edge",
+                                cordova.count, narrowest(cordova), cordova.first?.lowerBound ?? 0,
+                                (cordova.last?.upperBound ?? 0) - width)
+            let after = String(format: "fitted: %d labels, narrowest gap %.1f", fitted.count, narrowest(fitted))
+            lines.append("\(tag)\t\(width)\t\(before)\t\(after)\t\(report)")
+            #expect(fitted.count >= 2, "\(tag) \(width): \(report)")
+            #expect((fitted + dates).allSatisfy { $0.lowerBound >= 0 && $0.upperBound <= width }, "\(tag) \(width): \(report)")
+            #expect(narrowest(fitted) >= Self.minimumGap - 0.01, "\(tag) \(width): \(report)")
+
+            let view = AirChartView(series: series, standard: content.standard, hour: content.hour,
+                                    colors: AirColors.of(.light), localization: content.localization)
+                .frame(width: width)
+                .background(Color.white)
+            let renderer = ImageRenderer(content: view)
+            renderer.proposedSize = ProposedViewSize(width: width, height: 100)
+            renderer.scale = 3
+            let ink = try AirAxisInk(try #require(renderer.uiImage), rows: (chart.bottom + 8)...(chart.bottom + 22))
+            let stray = ink.inked.indices.filter { ink.inked[$0] }.map { (Double($0) + 0.5) / ink.scale }
+                .filter { x in !fitted.contains { ($0.lowerBound - 1)...($0.upperBound + 1) ~= x } }
+            #expect(stray.isEmpty, "\(tag) \(width): ink outside the drawn labels at \(stray.prefix(5)) \(report)")
+        }
+        Attachment.record(Data(lines.joined(separator: "\n").utf8), named: "air-axis-frames-\(tag).txt")
     }
 }
 

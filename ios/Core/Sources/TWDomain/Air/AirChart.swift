@@ -40,9 +40,13 @@ public struct AirChart: Sendable, Equatable {
     static let marginBottom = 35.0
     static let marginTop = -5.0
 
-    /// The chart of `series` with the colors of `standard`; `hour` is `LOC_HOUR` (`strHour`).
+    /// The narrowest blank between two axis labels in points, as between the Hourly chart's hour labels.
+    public static let minimumLabelGap = 4.0
+
+    /// The chart of `series` with the colors of `standard`; `hour` is `LOC_HOUR` (`strHour`). With `labelWidth` (the
+    /// drawn width of a 13 pt label), the labels fit the chart: see `fitLabels`.
     public static func build(_ series: AirSeries, standard: AirStandard?, hour: String, width: Double, height: Double = 100,
-                             localization: NativeLocale? = nil) -> AirChart {
+                             localization: NativeLocale? = nil, labelWidth: ((String) -> Double)? = nil) -> AirChart {
         let bottom = height - marginBottom
         let slots = series.data
         if slots.contains(where: { $0 == nil || $0 == .null }) {
@@ -63,7 +67,8 @@ public struct AirChart: Sendable, Equatable {
         var domain: [String] = []
         for d in dates where !domain.contains(where: { JSString.equal($0, d) }) { domain.append(d) }
         let band = D3.band(side, width - side, domain.count)
-        let ticks = domain.enumerated().map { i, date -> Tick in
+        let hours = domain.map { parseInt(substring($0, 11, 13)) }
+        let cordovaTicks = domain.enumerated().map { i, date -> Tick in
             let hourOfDay = parseInt(substring(date, 11, 13))
             let shown = hourOfDay == 0 || (!hourOfDay.isNaN && hourOfDay.truncatingRemainder(dividingBy: 3) == 0)
             let at = localization == nil ? nil : NativeLocale.wallClock(dateTime: date)
@@ -76,6 +81,7 @@ public struct AirChart: Sendable, Equatable {
                         date: hourOfDay == 0 ? displayDay : nil,
                         current: i == 12)
         }
+        let ticks = labelWidth.map { fitLabels(cordovaTicks, hours: hours, width: width, labelWidth: $0) } ?? cordovaTicks
         let bars = slots.enumerated().map { i, slot -> Bar in
             let row = slot?.objectValue
             let v = row?["val"]
@@ -90,6 +96,32 @@ public struct AirChart: Sendable, Equatable {
         }
         return AirChart(width: width, height: height, bottom: bottom, ticks: ticks, domainStart: side, domainEnd: width - side,
                         bars: bars)
+    }
+
+    /// The labels the chart can draw whole and apart (IOS-HOURLY-KO-02): the Cordova chart labels every third hour,
+    /// whatever its width. A label is centered on its tick; one whose extent would leave the chart (`0...width`) is not
+    /// drawn, and the step grows from 3 to 6, 12 and 24 hours (midnight, which carries the date, always stays a step)
+    /// until every two neighbouring labels are at least `minimumLabelGap` apart. Dates follow the edge rule alone: they
+    /// are a day apart. The ticks themselves stay.
+    static func fitLabels(_ ticks: [Tick], hours: [Double], width: Double, labelWidth: (String) -> Double) -> [Tick] {
+        func inside(_ text: String, _ x: Double) -> Bool {
+            let half = labelWidth(text) / 2
+            return x - half >= 0 && x + half <= width
+        }
+        var kept: [Int] = []
+        for step in [3.0, 6, 12, 24] {
+            kept = ticks.indices.filter { i in
+                !ticks[i].label.isEmpty && hours[i].truncatingRemainder(dividingBy: step) == 0 && inside(ticks[i].label, ticks[i].x)
+            }
+            let apart = zip(kept, kept.dropFirst()).allSatisfy { a, b in
+                (ticks[b].x - labelWidth(ticks[b].label) / 2) - (ticks[a].x + labelWidth(ticks[a].label) / 2) >= minimumLabelGap
+            }
+            if apart { break }
+        }
+        return ticks.enumerated().map { i, tick in
+            Tick(x: tick.x, label: kept.contains(i) ? tick.label : "",
+                 date: tick.date.flatMap { inside($0, tick.x) ? $0 : nil }, current: tick.current)
+        }
     }
 
     /// `d.val` as the arithmetic reads it (the server sends numbers): NaN for undefined, 0 for null.
