@@ -7,7 +7,12 @@
   const readChoice = () => document.cookie.match(/(?:^|; )tw_consent=(granted|denied)(?:;|$)/)?.[1];
   const page = new URL(location.pathname, location.origin);
   const incoming = new URLSearchParams(location.search);
-  const campaigns = {utm_source: ['google', 'todayweather.ai'], utm_medium: ['cpc', 'web'], utm_campaign: ['landing']};
+  const campaigns = {
+    utm_source: ['google', 'todayweather.ai'],
+    utm_medium: ['cpc', 'web'],
+    utm_campaign: ['landing', 'winter_2026_12'],
+    utm_content: ['gloves', 'daycare', 'snow'],
+  };
   for (const [field, allowed] of Object.entries(campaigns)) {
     const value = incoming.get(field);
     if (allowed.includes(value)) page.searchParams.set(field, value);

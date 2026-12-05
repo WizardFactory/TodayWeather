@@ -46,7 +46,8 @@ the two drift apart. It is shown only on wide windows with a mouse or trackpad.
 
 | Landing asset | Source | Visible evidence |
 | --- | --- | --- |
-| Hourly chart | [iOS current location](../docs/user/ios-app/screenshots/03-current-location.png) | Crop at (0, 742), 720 × 492. Midnight, the two series and the legend remain visible. The location, temperature and comparison above the crop come from the same capture. |
+| Hourly chart (evergreen) | [iOS current location](../docs/user/ios-app/screenshots/03-current-location.png) (2026-11-17) | Crop at (0, 742), 720 × 492. Midnight, the two series and the legend remain visible. Retained as `assets/ios-hourly.webp` for seasonal reversion. |
+| Hourly chart (December winter campaign, #3331) | [iOS current location](../docs/user/ios-app/screenshots/03-current-location.png) (2026-11-22 10:01 KST) | Crop at (0, 646), 720 × 486 (`assets/winter-hourly.webp`). Seoul Myeongdong `-1.1°`, feels like `-4°`, yesterday `+0.6°`; 6시 (`-5°` vs `-4°`), 9시 (`-4°` vs `-3°`), both series and the legend remain visible. |
 | Daily chart | [Android daily forecast](../docs/user/android-app/screenshots/09-daily.png) | Crop at (0, 746), 720 × 530. The current dot, both temperature bounds and adjacent days remain visible. |
 | iOS widget | [Temperature Curve on the iPhone simulator](../docs/user/ios-app/widgets/screenshots/curve-hourly-comparison.png) | Hourly forecast and previous-day comparison from the November 19 style update. Lossy WebP at quality 90. |
 | Android widget | [City clocks on Galaxy S21+](../docs/user/android-app/widgets/screenshots/place-clocks.png) | New York Blue Hour widget from the November 20 guide update. Crop at (0, 530), 967 × 518. |
@@ -81,3 +82,9 @@ controls on the Korean page. Every region requires an explicit grant.
 Only the root and index document need the landing-specific response headers.
 Use a separate header policy for them and preserve the default on other paths.
 The first rollout and its verification are tracked in [#3288](https://github.com/WizardFactory/TodayWeather/issues/3288).
+
+### Seasonal campaign UTM parameters and reversion (#3331)
+
+- `assets/landing-analytics.js` allows `utm_campaign` values `landing` and `winter_2026_12` and `utm_content` values `gloves`, `daycare`, and `snow` alongside `utm_source` (`google`, `todayweather.ai`) and `utm_medium` (`cpc`, `web`). Unlisted parameters continue to be stripped before loading `gtag/js`.
+- `root/og/ko-d785e0ab.png` and `assets/ios-hourly.webp` stay evergreen so reverting after winter requires only restoring the evergreen hero headline, supporting line, and `../assets/ios-hourly.webp` reference in `ko/index.html`, then re-running `scripts/landing-font-subset.py` and `npm run test:landing`.
+- Before production S3/CloudFront deployment, render `index.html` through `landing/src/analytics/render.mjs` with `LANDING_GA_ID`, hash-publish `landing.css`, `landing-analytics.js`, and new `winter-hourly.webp` under `/landing-assets/<release>/`, record the prior `index.html` S3 version ID/ETag for rollback, and invalidate `/` and `/index.html`.
