@@ -166,7 +166,9 @@ struct WatchRainProjectionAndFormattingTests {
 
     // MARK: - VC
 
-    @Test func vcLondonShowsCoverageGapUnattributedCycleAndExpiresAfterOneHour() throws {
+    /// CODEX-C-1: the server builds VC `hourly[]` slot H from H-2..H, so the 21:00 row covers 19-22 and
+    /// there is no false 19-21 uncovered gap after the 16-18 fine rows.
+    @Test func vcLondonCoarseRowsCoverTheirAggregatedHoursUnattributedCycleExpiresAfterOneHour() throws {
         let snapshot = try RainAirFixture.project(RainAirFixture.raw("inputs/vc-london.json"), fetchedAt: londonFetch)
         let rain = try #require(snapshot.rain)
         #expect(rain.issuedAt == nil)
@@ -175,22 +177,31 @@ struct WatchRainProjectionAndFormattingTests {
         let fine = rain.intervals.filter { $0.cadence == .hourly }
         #expect(fine.map(\.start) == [16, 17, 18].map { RainAirFixture.zoned("Europe/London", 2026, 11, 7, $0) })
         #expect(fine.allSatisfy { $0.probability == .known(3) && !$0.hasExplicitIntervalBounds && $0.issuedAt == nil })
+        // Coarse rows ending within fine coverage (the 18:00 slot covers 16-19) are dropped.
         let firstCoarse = try #require(rain.intervals.first { $0.cadence == .threeHour })
-        #expect(firstCoarse.start == RainAirFixture.zoned("Europe/London", 2026, 11, 7, 21))
+        let nine = RainAirFixture.zoned("Europe/London", 2026, 11, 7, 21)
+        #expect(firstCoarse.displayTime == nine)
+        #expect(firstCoarse.start == nine.addingTimeInterval(-2 * 3_600))
+        #expect(firstCoarse.end == nine.addingTimeInterval(3_600))
+        #expect(firstCoarse.coverageStart == RainAirFixture.zoned("Europe/London", 2026, 11, 7, 19))
+        #expect(firstCoarse.localHour == 21)
+        #expect(firstCoarse.civilDate == "2026-11-07")
+        #expect(firstCoarse.id == WatchRainInterval.identifier(start: nine, cadence: .threeHour))
         #expect(!firstCoarse.hasExplicitIntervalBounds)
+        #expect(fine.allSatisfy { $0.displayTime == $0.start && $0.coverageStart == $0.start })
 
         let presentation = WatchRainFormatter.format(snapshot: snapshot, now: londonFetch)
         #expect(presentation.status == .normal)
-        #expect(presentation.slots.map(\.timeLabel) == ["16시", "17시", "18시", "19–21시", "21시"])
-        #expect(presentation.slots.map(\.valueText) == ["3%", "3%", "3%", "예보 범위 밖", "3%"])
-        #expect(presentation.slots[3].kind == .outOfCoverage)
-        #expect(presentation.slots[3].intervalID == nil)
+        #expect(presentation.slots.map(\.timeLabel) == ["16시", "17시", "18시", "21시"])
+        #expect(presentation.slots.map(\.valueText) == ["3%", "3%", "3%", "3%"])
+        #expect(!presentation.slots.contains { $0.kind == .outOfCoverage })
+        #expect(presentation.slots[3].intervalID == firstCoarse.id)
+        #expect(presentation.slots[3].voiceOverText == "21시, 강수 확률 3퍼센트")
         #expect(presentation.rectangularPrimary == "16시 · 강수 3%")
         #expect(presentation.rectangularSecondary == "런던")
         #expect(presentation.issueTimeText == nil)
         #expect(presentation.detailIssueTimeText == "발표 시각 미상")
         #expect(presentation.voiceOverText == "런던, 강수 확률, 16시 3퍼센트, 발표 시각 미상.")
-        #expect(presentation.slots[3].voiceOverText == "19시부터 21시까지, 예보 범위 밖")
 
         // `pubDate.VC` is a fetch marker; the unattributed cycle expires one hour after the local fetch.
         #expect(WatchRainFormatter.format(snapshot: snapshot, now: londonFetch.addingTimeInterval(3_600)).status == .normal)
@@ -198,7 +209,9 @@ struct WatchRainProjectionAndFormattingTests {
         #expect(expired.status == .expired)
         #expect(expired.rectangularPrimary == "갱신 필요")
 
-        #expect(WatchRainFormatter.nextTransition(snapshot: snapshot, now: londonFetch) == RainAirFixture.zoned("Europe/London", 2026, 11, 7, 16))
+        // The next change is the 00:00 slot (covering 22-01) entering the window one second after 16:00.
+        #expect(WatchRainFormatter.nextTransition(snapshot: snapshot, now: londonFetch)
+            == RainAirFixture.zoned("Europe/London", 2026, 11, 7, 16).addingTimeInterval(1))
         let late = londonFetch.addingTimeInterval(3_000)
         #expect(WatchRainFormatter.nextTransition(snapshot: snapshot, now: late) == londonFetch.addingTimeInterval(3_601))
         #expect(WatchRainFormatter.nextTransition(snapshot: snapshot, now: londonFetch.addingTimeInterval(3_602)) == nil)
@@ -210,8 +223,8 @@ struct WatchRainProjectionAndFormattingTests {
         #expect(fine.map(\.probability) == [.known(0), .known(0), .known(0)])
 
         let presentation = WatchRainFormatter.format(snapshot: snapshot, now: newYorkFetch)
-        #expect(presentation.slots.map(\.timeLabel) == ["11시", "12시", "13시", "14–15시", "15시"])
-        #expect(presentation.slots.map(\.valueText) == ["0%", "0%", "0%", "예보 범위 밖", "0%"])
+        #expect(presentation.slots.map(\.timeLabel) == ["11시", "12시", "13시", "15시", "18시"])
+        #expect(presentation.slots.map(\.valueText) == ["0%", "0%", "0%", "0%", "0%"])
         #expect(presentation.rectangularPrimary == "11시 · 강수 0%")
         #expect(presentation.highlightedIntervalID == fine[0].id)
     }
@@ -300,7 +313,8 @@ struct WatchRainProjectionAndFormattingTests {
         // The session schedules local midnight so "내일" labels roll over.
         let snapshot = RainAirFixture.baseSnapshot(fetchedAt: now, rain: forecast(explicit: true, cadence: .hourly))
         let afterLastBoundary = now.addingTimeInterval(4 * 3_600)
-        #expect(WatchRainFormatter.nextTransition(snapshot: snapshot, now: now) == starts[0])
+        // Nothing changes at 22:00 (a ten-minute lead gets no row); the first row ending at 23:00 does.
+        #expect(WatchRainFormatter.nextTransition(snapshot: snapshot, now: now) == starts[1])
         #expect(WatchRainFormatter.nextTransition(snapshot: snapshot, now: afterLastBoundary) == nil)
 
         // KMA `24:00` rows roll into the next local date.

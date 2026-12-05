@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 import TWModel
-import TWWatch
+@testable import TWWatch
 
 /// Slice C (#3338): snapshot compatibility, F2/F3 routes, W2/W3 navigation, shared refreshes and no visit gate.
 struct WatchRainAirRoutingAndTimelineTests {
@@ -21,14 +21,6 @@ struct WatchRainAirRoutingAndTimelineTests {
         defaults.removePersistentDomain(forName: suite)
         try? FileManager.default.removeItem(at: lockURL)
         try? FileManager.default.removeItem(atPath: lockURL.path + ".leases")
-    }
-
-    private func slowTransport(_ data: Data) -> RecordingWatchTransport {
-        RecordingWatchTransport { request in
-            try await Task.sleep(for: .milliseconds(150))
-            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
-            return (data, response)
-        }
     }
 
     // MARK: - Snapshot schema compatibility
@@ -168,8 +160,8 @@ struct WatchRainAirRoutingAndTimelineTests {
         )
         #expect(session.rainPresentation(focusedIntervalID: nil)?.status == .normal)
         #expect(session.airPresentation(primaryPollutant: .pm25)?.rectangularPrimary == "초미세 좋음")
-        // The next rain row boundary (01:00) precedes departure (01:39:01) and air (01:00:01) transitions.
-        #expect(session.nextDisplayTransition == WatchTestCorpus.kstDate(year: 2026, month: 11, day: 8, hour: 1, minute: 0))
+        // Air (01:00:01) precedes the first rain row ending (02:00) and departure (01:39:01).
+        #expect(session.nextDisplayTransition == WatchTestCorpus.kstDate(year: 2026, month: 11, day: 8, hour: 1, minute: 0, second: 1))
 
         store.saveUnits(WatchUnits(temperatureUnit: "F"))
         #expect(session.rainPresentation(focusedIntervalID: nil) == nil)
@@ -178,7 +170,9 @@ struct WatchRainAirRoutingAndTimelineTests {
 
     // MARK: - Shared refresh and no phone-visit gate
 
-    @Test func concurrentF1F2F3TimelinesShareOneRequest() async throws {
+    /// CODEX-C-9: deterministic. F1 holds the only HTTP request open until F2 and F3 are confirmed
+    /// to be awaiting the same in-flight request, then the response is released.
+    @Test func f1F2F3ShareOneInFlightHTTPRequestWhenSimultaneous() async throws {
         let (defaults, suite, lockURL) = makeIsolatedDefaults()
         defer { cleanup(defaults: defaults, suite: suite, lockURL: lockURL) }
 
@@ -187,16 +181,24 @@ struct WatchRainAirRoutingAndTimelineTests {
         store.saveSelectedPlace(seoul)
         store.saveUnits(.mobileDefault)
 
-        let transport = slowTransport(try WatchTestCorpus.readData("inputs/kma-seoul.json"))
+        let gate = TransportGate()
+        let transport = gate.transport(try WatchTestCorpus.readData("inputs/kma-seoul.json"))
         let client = WatchWeatherClient(baseURL: serverURL, transport: transport)
         let coordinator = WatchRefreshCoordinator(client: client, store: store, now: { self.baseNow })
         let now = baseNow
         let url = serverURL
 
-        async let departure = WatchTimelinePlanner.buildTimeline(store: store, coordinator: coordinator, serverURL: url, now: { now })
-        async let rain = WatchTimelinePlanner.buildRainTimeline(store: store, coordinator: coordinator, serverURL: url, now: { now })
-        async let air = WatchTimelinePlanner.buildAirTimeline(store: store, coordinator: coordinator, serverURL: url, pollutant: .pm10, now: { now })
-        let (departureEntries, rainEntries, airEntries) = await (departure, rain, air)
+        let departure = Task { await WatchTimelinePlanner.buildTimeline(store: store, coordinator: coordinator, serverURL: url, now: { now }) }
+        await gate.sendStarted.wait()
+        let rain = Task { await WatchTimelinePlanner.buildRainTimeline(store: store, coordinator: coordinator, serverURL: url, now: { now }) }
+        let air = Task {
+            await WatchTimelinePlanner.buildAirTimeline(store: store, coordinator: coordinator, serverURL: url, pollutant: .pm10, now: { now })
+        }
+        #expect(await TransportGate.waitUntil { await coordinator.joinedWaiterCount == 2 })
+        await gate.release()
+        let departureEntries = await departure.value
+        let rainEntries = await rain.value
+        let airEntries = await air.value
 
         #expect(await transport.recordedRequests().count == 1)
         #expect(departureEntries.first?.presentation?.detailTemperatureText == "3.3°")
@@ -225,12 +227,19 @@ struct WatchRainAirRoutingAndTimelineTests {
         appStore.saveSelectedPlace(seoul)
         appStore.saveUnits(.mobileDefault)
 
-        let transport = slowTransport(try WatchTestCorpus.readData("inputs/kma-seoul.json"))
+        let gate = TransportGate()
+        let transport = gate.transport(try WatchTestCorpus.readData("inputs/kma-seoul.json"))
         let client = WatchWeatherClient(baseURL: serverURL, transport: transport)
         let now = baseNow
         let url = serverURL
         let appCoordinator = WatchRefreshCoordinator(client: client, store: appStore, now: { now })
-        let widgetCoordinator = WatchRefreshCoordinator(client: client, store: widgetStore, now: { now })
+        let widgetCoordinator = WatchRefreshCoordinator(
+            client: client,
+            store: widgetStore,
+            now: { now },
+            sleep: gate.peerSleep,
+            maxPeerWaitAttempts: 100_000
+        )
         let session = WatchAppSession(
             store: appStore,
             now: { now },
@@ -239,11 +248,24 @@ struct WatchRainAirRoutingAndTimelineTests {
             serverConfigured: true
         )
 
+        // CODEX-C-9: the app holds the lease and its request open until the widget's F2/F3 are
+        // confirmed waiting (one polling the peer lease, the other joined to it), then it is released.
         let appTask = Task { @MainActor in await session.refresh() }
-        try await Task.sleep(for: .milliseconds(25))
-        async let rain = WatchTimelinePlanner.buildRainTimeline(store: widgetStore, coordinator: widgetCoordinator, serverURL: url, now: { now })
-        async let air = WatchTimelinePlanner.buildAirTimeline(store: widgetStore, coordinator: widgetCoordinator, serverURL: url, pollutant: .pm25, now: { now })
-        let (rainEntries, airEntries) = await (rain, air)
+        await gate.sendStarted.wait()
+        let rain = Task {
+            await WatchTimelinePlanner.buildRainTimeline(store: widgetStore, coordinator: widgetCoordinator, serverURL: url, now: { now })
+        }
+        let air = Task {
+            await WatchTimelinePlanner.buildAirTimeline(store: widgetStore, coordinator: widgetCoordinator, serverURL: url, pollutant: .pm25, now: { now })
+        }
+        #expect(await TransportGate.waitUntil {
+            let polling = await gate.peerPolls.value >= 1
+            let joined = await widgetCoordinator.joinedWaiterCount == 1
+            return polling && joined
+        })
+        await gate.release()
+        let rainEntries = await rain.value
+        let airEntries = await air.value
         await appTask.value
 
         #expect(await transport.recordedRequests().count == 1)

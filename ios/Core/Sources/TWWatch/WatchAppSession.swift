@@ -85,6 +85,10 @@ public final class WatchAppSession {
     public var savedPlaces: [WatchSavedPlace]
     public var units: WatchUnits
     public var snapshot: WatchWeatherSnapshot?
+    /// `false` only while `snapshot` is the one a live `refresh()` just applied. Store reads (launch,
+    /// place selection, unit reconciliation, scene activation, peer fallback) set it to `true`, so an
+    /// unattributed (VC) rain cycle is never reused from storage.
+    public private(set) var snapshotLoadedFromCache = true
     public var isRefreshing = false
     public var failure: WatchAppFailureState?
     public var activeRoute: WatchRoute?
@@ -166,7 +170,12 @@ public final class WatchAppSession {
     /// W2 rows for the selected place, hidden while the cached snapshot's units are stale.
     public func rainPresentation(focusedIntervalID: String?) -> WatchRainPresentation? {
         guard let snapshot = unitConsistentSnapshot else { return nil }
-        return WatchRainFormatter.format(snapshot: snapshot, now: now, focusedIntervalID: focusedIntervalID)
+        return WatchRainFormatter.format(
+            snapshot: snapshot,
+            now: now,
+            focusedIntervalID: focusedIntervalID,
+            fromPersistedCache: snapshotLoadedFromCache
+        )
     }
 
     /// W3 cards for the selected place with `primaryPollutant` first, hidden while units are stale.
@@ -201,7 +210,7 @@ public final class WatchAppSession {
         let candidates: [Date?] = [
             WatchFreshness.nextTransition(observedAt: snapshot.departure.temperatureObservedAt, now: now),
             nextLocalMidnightTransition(),
-            WatchRainFormatter.nextTransition(snapshot: snapshot, now: now),
+            WatchRainFormatter.nextTransition(snapshot: snapshot, now: now, fromPersistedCache: snapshotLoadedFromCache),
             WatchAirFormatter.nextTransition(snapshot: snapshot, primaryPollutant: .pm25, now: now),
             WatchAirFormatter.nextTransition(snapshot: snapshot, primaryPollutant: .pm10, now: now),
         ]
@@ -284,6 +293,7 @@ public final class WatchAppSession {
         store.saveSelectedPlace(newSelection)
         units = store.units()
         snapshot = store.snapshot(for: newSelection.id)
+        snapshotLoadedFromCache = true
         reconcileSnapshotWithActiveUnits()
         failure = nil
         unknownPlaceNotice = nil
@@ -310,6 +320,7 @@ public final class WatchAppSession {
     @discardableResult
     public func sceneDidBecomeActive() -> Bool {
         now = nowProvider()
+        snapshotLoadedFromCache = true
         savedPlaces = store.savedPlaces()
         reconcileSnapshotWithActiveUnits()
         scheduleDisplayBoundaryCheck()
@@ -427,6 +438,7 @@ public final class WatchAppSession {
                     token: token
                 ) {
                     snapshot = fresh
+                    snapshotLoadedFromCache = false
                     now = nowProvider()
                     failure = nil
                     onReloadWidgets?()
@@ -458,6 +470,7 @@ public final class WatchAppSession {
                       stored.requestIdentity == expectedIdentity,
                       pollState.sequence > preSeq {
                 snapshot = stored
+                snapshotLoadedFromCache = true
                 now = nowProvider()
                 failure = nil
             } else {
@@ -543,6 +556,7 @@ public final class WatchAppSession {
         units = latestUnits
         if snapshot?.units != units {
             snapshot = store.snapshot(for: selection.id)
+            snapshotLoadedFromCache = true
         }
     }
 

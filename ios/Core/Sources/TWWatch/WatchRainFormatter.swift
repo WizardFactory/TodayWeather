@@ -61,19 +61,23 @@ public enum WatchRainFormatter {
     public static let windowDuration: TimeInterval = 6 * 3_600
     /// Uncovered spans shorter than this (e.g. the minutes before the first hourly row) get no row.
     public static let minimumGapDuration: TimeInterval = 30 * 60
-    /// Unattributed cycles (VC) are reused for one hour after the local fetch; no persistent fallback.
+    /// Unattributed cycles (VC) are reused for one hour after a live fetch in the same presentation
+    /// context. A persisted copy (store, cold app launch, widget snapshot) is never reused.
     public static let unattributedCycleMaxAge: TimeInterval = 3_600
     /// Attributed KMA cycles are reused for twelve hours after their oldest issue time.
     public static let attributedCycleMaxAge: TimeInterval = 12 * 3_600
 
+    /// - Parameter fromPersistedCache: `true` when `snapshot` was read back from storage rather than
+    ///   just returned by a live refresh. An unattributed cycle read from storage formats as `.expired`.
     public static func format(
         snapshot: WatchWeatherSnapshot,
         now: Date,
-        focusedIntervalID: String? = nil
+        focusedIntervalID: String? = nil,
+        fromPersistedCache: Bool = false
     ) -> WatchRainPresentation {
         let clock = LocalClock(timeZone: snapshot.placeTimeZone, now: now)
         let placeName = snapshot.resolvedName.isEmpty ? snapshot.selection.displayName : snapshot.resolvedName
-        let evaluation = evaluate(snapshot: snapshot, now: now)
+        let evaluation = evaluate(snapshot: snapshot, now: now, fromPersistedCache: fromPersistedCache)
         let rain = snapshot.rain
 
         let attributedIssue: Date? = rain.flatMap { $0.hasAttributedForecastCycle ? $0.issuedAt : nil }
@@ -119,8 +123,8 @@ public enum WatchRainFormatter {
         var drafts: [SlotDraft] = []
         var cursor = now
         for interval in evaluation.windowIntervals {
-            if interval.start.timeIntervalSince(cursor) >= minimumGapDuration {
-                drafts.append(.gap(start: cursor, end: interval.start, leading: cursor == now, trailing: false))
+            if interval.coverageStart.timeIntervalSince(cursor) >= minimumGapDuration {
+                drafts.append(.gap(start: cursor, end: interval.coverageStart, leading: cursor == now, trailing: false))
             }
             drafts.append(.interval(interval))
             cursor = max(cursor, interval.end)
@@ -157,19 +161,29 @@ public enum WatchRainFormatter {
         )
     }
 
-    /// The earliest upcoming instant at which F2/W2 output changes: an interval boundary, a row
-    /// entering the window, a trailing gap appearing, cycle expiry or the local midnight that
-    /// changes 내일 labels. `nil` once the forecast is empty or expired.
-    public static func nextTransition(snapshot: WatchWeatherSnapshot, now: Date) -> Date? {
+    /// The earliest upcoming instant at which F2/W2 output changes, or `nil` once the forecast is
+    /// empty or expired. Every candidate is the first instant at which `format` already differs:
+    /// - a row entering the window (`coverageStart - window + 1`; the window test is `coverageStart < now + window`),
+    /// - a leading gap vanishing (`coverageStart - minimumGap + 1` of the first upcoming row),
+    /// - a trailing gap appearing (`end + minimumGap - window`), a row ending (`end`),
+    /// - cycle expiry (`format` is `.expired` from `cycleExpiry`) and the local midnight that changes 내일 labels.
+    public static func nextTransition(
+        snapshot: WatchWeatherSnapshot,
+        now: Date,
+        fromPersistedCache: Bool = false
+    ) -> Date? {
         guard let rain = snapshot.rain else { return nil }
-        let status = evaluate(snapshot: snapshot, now: now).status
+        let status = evaluate(snapshot: snapshot, now: now, fromPersistedCache: fromPersistedCache).status
         guard status == .normal || status == .outOfCoverage else { return nil }
 
         var candidates: [Date] = [cycleExpiry(snapshot: snapshot, rain: rain)]
-        for interval in rain.intervals {
-            candidates.append(interval.start)
+        let upcoming = WatchSnapshotProjector.sortedForWindow(rain.intervals.filter { $0.end > now })
+        if let first = upcoming.first {
+            candidates.append(first.coverageStart.addingTimeInterval(1 - minimumGapDuration))
+        }
+        for interval in upcoming {
+            candidates.append(interval.coverageStart.addingTimeInterval(1 - windowDuration))
             candidates.append(interval.end)
-            candidates.append(interval.start.addingTimeInterval(-windowDuration))
             candidates.append(interval.end.addingTimeInterval(minimumGapDuration - windowDuration))
         }
         var calendar = Calendar(identifier: .gregorian)
@@ -187,25 +201,29 @@ public enum WatchRainFormatter {
         let windowIntervals: [WatchRainInterval]
     }
 
-    private static func evaluate(snapshot: WatchWeatherSnapshot, now: Date) -> Evaluation {
+    private static func evaluate(snapshot: WatchWeatherSnapshot, now: Date, fromPersistedCache: Bool) -> Evaluation {
         guard let rain = snapshot.rain, !rain.intervals.isEmpty else {
             return Evaluation(status: .empty, windowIntervals: [])
         }
-        if now > cycleExpiry(snapshot: snapshot, rain: rain).addingTimeInterval(-1) {
+        // No persistent unattributed fallback: a stored VC cycle cannot prove its age is reusable.
+        if fromPersistedCache && !rain.hasAttributedForecastCycle {
+            return Evaluation(status: .expired, windowIntervals: [])
+        }
+        if now >= cycleExpiry(snapshot: snapshot, rain: rain) {
             return Evaluation(status: .expired, windowIntervals: [])
         }
         let windowEnd = now.addingTimeInterval(windowDuration)
-        let inWindow = rain.intervals
-            .filter { $0.end > now && $0.start < windowEnd }
-            .sorted { $0.start < $1.start }
+        let inWindow = WatchSnapshotProjector.sortedForWindow(
+            rain.intervals.filter { $0.end > now && $0.coverageStart < windowEnd }
+        )
         if !inWindow.isEmpty {
             return Evaluation(status: .normal, windowIntervals: inWindow)
         }
-        let hasFuture = rain.intervals.contains { $0.start >= windowEnd }
+        let hasFuture = rain.intervals.contains { $0.end > now && $0.coverageStart >= windowEnd }
         return Evaluation(status: hasFuture ? .outOfCoverage : .expired, windowIntervals: [])
     }
 
-    /// First instant at which the cycle can no longer be reused.
+    /// First instant at which the cycle can no longer be reused (one second past its maximum age).
     private static func cycleExpiry(snapshot: WatchWeatherSnapshot, rain: WatchRainForecast) -> Date {
         if rain.hasAttributedForecastCycle, let issuedAt = rain.issuedAt {
             return issuedAt.addingTimeInterval(attributedCycleMaxAge + 1)
@@ -362,16 +380,17 @@ struct LocalClock {
         return p.minute == 0 ? "\(p.hour)시" : "\(p.hour)시 \(p.minute)분"
     }
 
+    /// Bounded (KMA) rows read as their range; slot (VC) rows as their own `displayTime`.
     func label(for interval: WatchRainInterval) -> String {
         interval.hasExplicitIntervalBounds
             ? rangeLabel(start: interval.start, end: interval.end)
-            : pointLabel(interval.start)
+            : pointLabel(interval.displayTime)
     }
 
     func spokenTime(for interval: WatchRainInterval) -> String {
         interval.hasExplicitIntervalBounds
             ? spokenRange(start: interval.start, end: interval.end)
-            : spokenPoint(interval.start)
+            : spokenPoint(interval.displayTime)
     }
 
     func pointLabel(_ date: Date) -> String {

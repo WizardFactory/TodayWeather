@@ -134,7 +134,8 @@ public enum WatchTimelinePlanner {
     ) -> WatchRainWidgetSnapshotDecision {
         let (selection, cached) = cachedValidSnapshot(store: store)
         if let cached {
-            return .snapshot(WatchRainFormatter.format(snapshot: cached, now: now), selection)
+            // A widget snapshot always renders a stored copy.
+            return .snapshot(WatchRainFormatter.format(snapshot: cached, now: now, fromPersistedCache: true), selection)
         }
         if isPreview {
             return .previewPlaceholder
@@ -179,14 +180,18 @@ public enum WatchTimelinePlanner {
     /// Shared cached/in-flight loader for F1, F2 and F3. Refreshes through `coordinator` when allowed
     /// (deduplicating with every concurrent caller of the same identity), then re-reads the active
     /// selection and units after the `await` and discards a snapshot that no longer matches them.
+    ///
+    /// `fromPersistedCache` is `false` only when `coordinator.refresh` just returned the snapshot and it
+    /// still matches the latest selection and units; every store read reports `true`.
     private static func loadValidSnapshot(
         store: WatchSnapshotStore,
         coordinator: WatchRefreshCoordinator?,
         serverURL: String?
-    ) async -> (WatchPlaceSelection, WatchWeatherSnapshot?) {
+    ) async -> (selection: WatchPlaceSelection, snapshot: WatchWeatherSnapshot?, fromPersistedCache: Bool) {
         let selection = store.selectedPlace()
         let units = store.units()
         var snapshot = store.snapshot(for: selection.id)
+        var fromPersistedCache = true
 
         if shouldRefreshInWidget(selection: selection, serverURL: serverURL),
            let coordinator {
@@ -198,6 +203,7 @@ public enum WatchTimelinePlanner {
                 retryAfterPeerFailure: false
             ) {
                 snapshot = refreshed
+                fromPersistedCache = false
             } else {
                 snapshot = store.snapshot(for: selection.id)
             }
@@ -208,8 +214,9 @@ public enum WatchTimelinePlanner {
         if !isValidSnapshot(snapshot, for: latestSelection, units: latestUnits) {
             let reloaded = store.snapshot(for: latestSelection.id)
             snapshot = isValidSnapshot(reloaded, for: latestSelection, units: latestUnits) ? reloaded : nil
+            fromPersistedCache = true
         }
-        return (latestSelection, snapshot)
+        return (latestSelection, snapshot, fromPersistedCache)
     }
 
     // MARK: - F1 departure
@@ -220,8 +227,8 @@ public enum WatchTimelinePlanner {
         serverURL: String?,
         now: @Sendable () -> Date = { Date() }
     ) async -> [WatchWidgetTimelineEntryData] {
-        let (selection, snapshot) = await loadValidSnapshot(store: store, coordinator: coordinator, serverURL: serverURL)
-        return entries(selection: selection, snapshot: snapshot, now: now())
+        let loaded = await loadValidSnapshot(store: store, coordinator: coordinator, serverURL: serverURL)
+        return entries(selection: loaded.selection, snapshot: loaded.snapshot, now: now())
     }
 
     public static func entries(
@@ -256,24 +263,35 @@ public enum WatchTimelinePlanner {
         serverURL: String?,
         now: @Sendable () -> Date = { Date() }
     ) async -> [WatchRainTimelineEntryData] {
-        let (selection, snapshot) = await loadValidSnapshot(store: store, coordinator: coordinator, serverURL: serverURL)
-        return rainEntries(selection: selection, snapshot: snapshot, now: now())
+        let loaded = await loadValidSnapshot(store: store, coordinator: coordinator, serverURL: serverURL)
+        return rainEntries(
+            selection: loaded.selection,
+            snapshot: loaded.snapshot,
+            now: now(),
+            fromPersistedCache: loaded.fromPersistedCache
+        )
     }
 
+    /// - Parameter fromPersistedCache: see `WatchRainFormatter.format`; stored copies default to `true`.
     public static func rainEntries(
         selection: WatchPlaceSelection,
         snapshot: WatchWeatherSnapshot?,
-        now: Date
+        now: Date,
+        fromPersistedCache: Bool = true
     ) -> [WatchRainTimelineEntryData] {
         guard let snapshot else {
             let route = WatchRoute.rain(placeID: selection.id, intervalID: nil)
             return [WatchRainTimelineEntryData(date: now, selection: selection, presentation: nil, route: route)]
         }
         let dates = transitionDates(from: now) { cursor in
-            WatchRainFormatter.nextTransition(snapshot: snapshot, now: cursor)
+            WatchRainFormatter.nextTransition(snapshot: snapshot, now: cursor, fromPersistedCache: fromPersistedCache)
         }
         return dates.map { entryDate in
-            let presentation = WatchRainFormatter.format(snapshot: snapshot, now: entryDate)
+            let presentation = WatchRainFormatter.format(
+                snapshot: snapshot,
+                now: entryDate,
+                fromPersistedCache: fromPersistedCache
+            )
             return WatchRainTimelineEntryData(
                 date: entryDate,
                 selection: selection,
@@ -292,8 +310,8 @@ public enum WatchTimelinePlanner {
         pollutant: WatchPollutant,
         now: @Sendable () -> Date = { Date() }
     ) async -> [WatchAirTimelineEntryData] {
-        let (selection, snapshot) = await loadValidSnapshot(store: store, coordinator: coordinator, serverURL: serverURL)
-        return airEntries(selection: selection, snapshot: snapshot, pollutant: pollutant, now: now())
+        let loaded = await loadValidSnapshot(store: store, coordinator: coordinator, serverURL: serverURL)
+        return airEntries(selection: loaded.selection, snapshot: loaded.snapshot, pollutant: pollutant, now: now())
     }
 
     public static func airEntries(

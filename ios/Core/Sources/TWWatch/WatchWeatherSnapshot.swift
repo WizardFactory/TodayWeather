@@ -107,11 +107,21 @@ public enum WatchRainProbability: Codable, Hashable, Sendable {
 }
 
 /// One forecast interval in the place's validated IANA time zone.
+///
+/// `start..<end` is the span the source value describes. `displayTime` is the source row's own
+/// time (the label of a VC slot whose value aggregates earlier hours), and `coverageStart` is where
+/// this interval starts to supply the window once a finer interval already covers its beginning.
 public struct WatchRainInterval: Codable, Hashable, Identifiable, Sendable {
-    /// Start epoch seconds plus cadence, unique across DST fall-back repeated local hours.
+    /// `displayTime` epoch seconds plus cadence, unique across DST fall-back repeated local hours.
     public let id: String
     public let start: Date
     public let end: Date
+    /// The source row's own instant. Equal to `start` for KMA rows; the slot hour for VC coarse rows.
+    public let displayTime: Date
+    /// First instant this interval supplies the window (`>= start`); later than `start` only for a
+    /// coarse interval whose beginning a fine interval already covers.
+    public let coverageStart: Date
+    /// Civil fields of `displayTime` in the place's time zone.
     public let civilDate: String
     public let localHour: Int
     public let localMinute: Int
@@ -126,6 +136,8 @@ public struct WatchRainInterval: Codable, Hashable, Identifiable, Sendable {
         id: String,
         start: Date,
         end: Date,
+        displayTime: Date? = nil,
+        coverageStart: Date? = nil,
         civilDate: String,
         localHour: Int,
         localMinute: Int,
@@ -137,6 +149,8 @@ public struct WatchRainInterval: Codable, Hashable, Identifiable, Sendable {
         self.id = id
         self.start = start
         self.end = end
+        self.displayTime = displayTime ?? start
+        self.coverageStart = coverageStart ?? start
         self.civilDate = civilDate
         self.localHour = localHour
         self.localMinute = localMinute
@@ -146,7 +160,7 @@ public struct WatchRainInterval: Codable, Hashable, Identifiable, Sendable {
         self.issuedAt = issuedAt
     }
 
-    /// Builds an interval whose civil fields and identifier derive from `start` in `timeZone`.
+    /// Builds an interval spanning `start` plus one cadence, displayed at `start`.
     public init(
         start: Date,
         cadence: WatchRainSourceCadence,
@@ -155,16 +169,85 @@ public struct WatchRainInterval: Codable, Hashable, Identifiable, Sendable {
         issuedAt: Date?,
         timeZone: TimeZone
     ) {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
-        let comps = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: start)
         self.init(
-            id: Self.identifier(start: start, cadence: cadence),
             start: start,
             end: start.addingTimeInterval(cadence.duration),
+            displayTime: start,
+            cadence: cadence,
+            hasExplicitIntervalBounds: hasExplicitIntervalBounds,
+            probability: probability,
+            issuedAt: issuedAt,
+            timeZone: timeZone
+        )
+    }
+
+    /// Builds an interval whose civil fields and identifier derive from `displayTime` in `timeZone`.
+    public init(
+        start: Date,
+        end: Date,
+        displayTime: Date,
+        coverageStart: Date? = nil,
+        cadence: WatchRainSourceCadence,
+        hasExplicitIntervalBounds: Bool,
+        probability: WatchRainProbability,
+        issuedAt: Date?,
+        timeZone: TimeZone
+    ) {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let comps = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: displayTime)
+        self.init(
+            id: Self.identifier(start: displayTime, cadence: cadence),
+            start: start,
+            end: end,
+            displayTime: displayTime,
+            coverageStart: coverageStart ?? start,
             civilDate: String(format: "%04d-%02d-%02d", comps.year ?? 0, comps.month ?? 0, comps.day ?? 0),
             localHour: comps.hour ?? 0,
             localMinute: comps.minute ?? 0,
+            cadence: cadence,
+            hasExplicitIntervalBounds: hasExplicitIntervalBounds,
+            probability: probability,
+            issuedAt: issuedAt
+        )
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, start, end, displayTime, coverageStart, civilDate, localHour, localMinute
+        case cadence, hasExplicitIntervalBounds, probability, issuedAt
+    }
+
+    /// Intervals cached before `displayTime`/`coverageStart` existed decode both as `start`.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let start = try container.decode(Date.self, forKey: .start)
+        self.init(
+            id: try container.decode(String.self, forKey: .id),
+            start: start,
+            end: try container.decode(Date.self, forKey: .end),
+            displayTime: try container.decodeIfPresent(Date.self, forKey: .displayTime) ?? start,
+            coverageStart: try container.decodeIfPresent(Date.self, forKey: .coverageStart) ?? start,
+            civilDate: try container.decode(String.self, forKey: .civilDate),
+            localHour: try container.decode(Int.self, forKey: .localHour),
+            localMinute: try container.decode(Int.self, forKey: .localMinute),
+            cadence: try container.decode(WatchRainSourceCadence.self, forKey: .cadence),
+            hasExplicitIntervalBounds: try container.decode(Bool.self, forKey: .hasExplicitIntervalBounds),
+            probability: try container.decode(WatchRainProbability.self, forKey: .probability),
+            issuedAt: try container.decodeIfPresent(Date.self, forKey: .issuedAt)
+        )
+    }
+
+    /// A copy that starts supplying the window at `coverageStart`.
+    public func covering(from coverageStart: Date) -> WatchRainInterval {
+        WatchRainInterval(
+            id: id,
+            start: start,
+            end: end,
+            displayTime: displayTime,
+            coverageStart: coverageStart,
+            civilDate: civilDate,
+            localHour: localHour,
+            localMinute: localMinute,
             cadence: cadence,
             hasExplicitIntervalBounds: hasExplicitIntervalBounds,
             probability: probability,

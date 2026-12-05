@@ -9,13 +9,16 @@ import TWModel
 extension WatchSnapshotProjector {
     // MARK: - Rain
 
-    /// Projects fine `shortest[]` rows followed by coarse three-hour rows (KMA `short[]`, VC `hourly[]`)
-    /// that start at or after the end of fine coverage, so a six-hour window can continue past
-    /// the three (VC) or five-six (KMA) fine rows.
+    /// Projects fine `shortest[]` rows plus the coarse three-hour rows (KMA `short[]`, VC `hourly[]`)
+    /// that still extend past the end of fine coverage, so a six-hour window can continue past the
+    /// three (VC) or five-six (KMA) fine rows without a false uncovered gap.
     ///
-    /// VC coarse rows aggregate the slot hour with the two preceding hours and carry no bounds
-    /// (`hasExplicitIntervalBounds == false`). VC never exposes a forecast issue time:
-    /// `pubDate.VC` is a fetch marker, so `issuedAt` stays `nil` for every VC row.
+    /// A coarse row overlapping the fine coverage keeps its own bounds, label and probability; its
+    /// `coverageStart` moves to the fine coverage end. Only coarse rows ending at or before it are dropped.
+    ///
+    /// The server builds a VC `hourly[]` slot at hour H from H, H-1 and H-2, so a VC coarse row covers
+    /// `H-2h ..< H+1h`, is displayed at H and carries no bounds (`hasExplicitIntervalBounds == false`).
+    /// VC never exposes a forecast issue time: `pubDate.VC` is a fetch marker, so `issuedAt` stays `nil`.
     static func projectRain(raw: JSONValue, source: WatchWeatherSource, timeZone: TimeZone) -> WatchRainForecast? {
         guard source == .kma || source == .vc else { return nil }
         let fineRows = raw["shortest"]?.arrayValue
@@ -39,11 +42,13 @@ extension WatchSnapshotProjector {
         )
         let coarse: [WatchRainInterval]
         if let fineEnd = fine.map(\.end).max() {
-            coarse = allCoarse.filter { $0.start >= fineEnd }
+            coarse = allCoarse
+                .filter { $0.end > fineEnd }
+                .map { $0.covering(from: max($0.start, fineEnd)) }
         } else {
             coarse = allCoarse
         }
-        let intervals = (fine + coarse).sorted { $0.start < $1.start }
+        let intervals = sortedForWindow(fine + coarse)
 
         let issueTimes = intervals.map(\.issuedAt)
         let attributed = isKMA && !intervals.isEmpty && issueTimes.allSatisfy { $0 != nil }
@@ -54,6 +59,17 @@ extension WatchSnapshotProjector {
         )
     }
 
+    /// Window order: coverage start, then fine before coarse, then source start.
+    static func sortedForWindow(_ intervals: [WatchRainInterval]) -> [WatchRainInterval] {
+        intervals.sorted { lhs, rhs in
+            if lhs.coverageStart != rhs.coverageStart { return lhs.coverageStart < rhs.coverageStart }
+            let lhsRank = lhs.cadence == .hourly ? 0 : 1
+            let rhsRank = rhs.cadence == .hourly ? 0 : 1
+            if lhsRank != rhsRank { return lhsRank < rhsRank }
+            return lhs.start < rhs.start
+        }
+    }
+
     private static func rainIntervals(
         _ rows: [JSONValue],
         cadence: WatchRainSourceCadence,
@@ -61,21 +77,26 @@ extension WatchSnapshotProjector {
         fallbackIssue: Date?,
         timeZone: TimeZone
     ) -> [WatchRainInterval] {
-        var seenStarts = Set<Date>()
+        var seenTimes = Set<Date>()
         var intervals: [WatchRainInterval] = []
         for value in rows {
-            // Rows without a valid local civil time (including the unconverted single VC
-            // `shortest[]` row, DST gaps and malformed dates) cannot be placed and are dropped.
+            // Rows without a single valid instant (the unconverted single VC `shortest[]` row, DST gaps,
+            // fall-back repeated local times without absolute evidence, malformed dates) are dropped.
             guard let row = value.objectValue,
-                  let start = parseCivilInstant(from: row, timeZone: timeZone)?.instant,
-                  seenStarts.insert(start).inserted else {
+                  let rowTime = parseRowInstant(row, timeZone: timeZone),
+                  seenTimes.insert(rowTime).inserted else {
                 continue
             }
             let probabilityValue: JSONValue? = source == .kma
                 ? row["pop"]
                 : firstPresent(row["pop"], row["precProb"])
+            let isVCCoarse = source == .vc && cadence == .threeHour
+            let start = isVCCoarse ? rowTime.addingTimeInterval(-2 * 3_600) : rowTime
+            let end = isVCCoarse ? rowTime.addingTimeInterval(3_600) : rowTime.addingTimeInterval(cadence.duration)
             intervals.append(WatchRainInterval(
                 start: start,
+                end: end,
+                displayTime: rowTime,
                 cadence: cadence,
                 hasExplicitIntervalBounds: source == .kma,
                 probability: rainProbability(probabilityValue),
@@ -84,6 +105,36 @@ extension WatchSnapshotProjector {
             ))
         }
         return intervals.sorted { $0.start < $1.start }
+    }
+
+    /// The row's absolute instant: an epoch field (`forecastAtMs` milliseconds, `datetimeEpoch`
+    /// seconds) or an ISO-8601 `dateObj`/`date` with a `Z`/`±HH:MM` offset first, so both rows of a
+    /// fall-back fold stay distinct; otherwise the unambiguous local civil time.
+    static func parseRowInstant(_ row: JSONObject, timeZone: TimeZone) -> Date? {
+        if let milliseconds = finiteNumber(row["forecastAtMs"]), milliseconds > 0 {
+            return Date(timeIntervalSince1970: (milliseconds / 1_000).rounded(.down))
+        }
+        if let seconds = finiteNumber(row["datetimeEpoch"]), seconds > 0 {
+            return Date(timeIntervalSince1970: seconds.rounded(.down))
+        }
+        for key in ["dateObj", "date"] {
+            if let text = row[key]?.stringValue, let instant = parseOffsetDateTime(text) {
+                return instant
+            }
+        }
+        return parseCivilInstant(from: row, timeZone: timeZone)?.instant
+    }
+
+    /// An ISO-8601 local date-time with an explicit `Z` or `±HH:MM` offset; `nil` without one.
+    static func parseOffsetDateTime(_ text: String) -> Date? {
+        guard let parsed = parseDateTimeText(text),
+              let offset = parsed.offsetSeconds,
+              let utc = TimeZone(secondsFromGMT: 0),
+              let rolled = rollCivilDateHour(dateYYYYMMDD: parsed.dateYYYYMMDD, hour: parsed.hour, timeZone: utc),
+              let civil = validateCivilSlot(rolled, minute: parsed.minute, timeZone: utc) else {
+            return nil
+        }
+        return civil.instant.addingTimeInterval(TimeInterval(parsed.second - offset))
     }
 
     /// A finite number in `0...100`; everything else (absent, `null`, strings, NaN/Infinity, `-1`,
@@ -120,15 +171,17 @@ extension WatchSnapshotProjector {
         }
     }
 
-    /// Parses `yyyy-MM-dd HH:mm` (or `yyyy.MM.dd HH:mm`) strictly in `timeZone`, rolling exact `24:00`
-    /// into the next local date and rejecting non-existent local times (DST gaps).
+    /// Parses a strict local date-time (`parseDateObjComponents` grammar) in `timeZone`, rolling exact
+    /// `24:00` into the next local date and rejecting non-existent (DST gap) and repeated (fall-back
+    /// fold) local times, which have no single instant.
     static func parseLocalDateTime(_ text: String, timeZone: TimeZone) -> Date? {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let parts = parseDateObjComponents(trimmed),
-              let rolled = rollCivilDateHour(dateYYYYMMDD: parts.dateYYYYMMDD, hour: parts.hour, timeZone: timeZone) else {
+        guard let parts = parseDateObjComponents(text),
+              let rolled = rollCivilDateHour(dateYYYYMMDD: parts.dateYYYYMMDD, hour: parts.hour, timeZone: timeZone),
+              let civil = validateCivilSlot(rolled, minute: parts.minute, timeZone: timeZone),
+              !isRepeatedCivilTime(civil.slot, minute: parts.minute, instant: civil.instant, timeZone: timeZone) else {
             return nil
         }
-        return validateCivilSlot(rolled, minute: parts.minute, timeZone: timeZone)?.instant
+        return civil.instant
     }
 
     // MARK: - Air
@@ -143,19 +196,20 @@ extension WatchSnapshotProjector {
     ]
 
     /// Projects PM2.5/PM10 from ONE self-consistent record, never mixing two records:
-    /// - KMA: `airInfoList[0]` (station list) when it has `last`, else `current.arpltn`.
+    /// - KMA: the `airInfoList[0]` (station list) reading when it yields one, else the whole `current.arpltn`.
     /// - VC: `airInfo.last`; the shell `airInfo` VC always emits is ignored unless a pollutant has a
     ///   valid value or grade.
-    /// Grades are labelled only under the response's own validated standard (`units.airUnit`).
+    /// Grades are labelled only under the response's own echoed standard (raw `units.airUnit`); a
+    /// missing, empty or unsupported echo keeps concentrations and times but drops every grade.
     static func projectAir(
         raw: JSONValue,
         converted: JSONObject,
         source: WatchWeatherSource,
-        units: WatchUnits,
         timeZone: TimeZone
     ) -> WatchAirQualityReading? {
-        let standard = AirQuality.standard(units.airUnit)
-        let standardID = standard == nil ? nil : units.airUnit
+        let echoedAirUnit = raw["units"]?["airUnit"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let standard = echoedAirUnit.flatMap { $0.isEmpty ? nil : AirQuality.standard($0) }
+        let standardID = standard == nil ? nil : echoedAirUnit
 
         switch source {
         case .kma:
@@ -174,13 +228,15 @@ extension WatchSnapshotProjector {
                     }
                     return pollutantReading(last, pollutant, standard: standard, observedAt: observedAt)
                 }
-                return airReading(
+                if let stationReading = airReading(
                     standardID: standardID,
                     source: nonEmptyString(station["source"]) ?? nonEmptyString(last["source"]),
                     stationName: nonEmptyString(last["stationName"]),
                     pm25: reading(.pm25),
                     pm10: reading(.pm10)
-                )
+                ) {
+                    return stationReading
+                }
             }
             guard let arpltn = raw["current"]?["arpltn"]?.objectValue else { return nil }
             let shared = kmaSharedObservationTime(arpltn, timeZone: kst)
