@@ -734,12 +734,15 @@ final class ManualUITests: XCTestCase {
     }
 
     private func frenchStoreGalleryConfirmation() -> NSPredicate {
-        NSPredicate(format: "label ==[c] %@", "Ajouter le widget")
+        // SpringBoard includes a leading space in the accessibility label next to the plus icon.
+        NSPredicate(format: "label MATCHES[c] %@", #"\s*Ajouter le widget\s*"#)
     }
 
     func testStoreFrenchGalleryConfirmationIsDistinctFromTheMenu() {
         let query = frenchStoreGalleryConfirmation()
         XCTAssertTrue(query.evaluate(with: ["label": "Ajouter le widget"]))
+        XCTAssertTrue(query.evaluate(with: ["label": " Ajouter le widget"]))
+        XCTAssertTrue(query.evaluate(with: ["label": "\u{00A0}Ajouter le widget "]))
         XCTAssertFalse(query.evaluate(with: ["label": "Ajouter un widget"]))
         XCTAssertFalse(query.evaluate(with: ["label": "Add Widget"]))
         XCTAssertFalse(query.evaluate(with: ["label": "Ne pas ajouter le widget"]))
