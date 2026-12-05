@@ -28,8 +28,8 @@
   },
   {
    "path": "client/www/locales/de.json",
-   "commit": "4a165ecd3877f44ce5592d22f75f850bd47d87e4",
-   "sha256": "d87e5f95b8ca0543e3715aea8d9588cd2b53aa504701e377941f397251670cdd"
+   "commit": "06acb52963c546cb44f764f2621bf1061ce75753",
+   "sha256": "89a7f5cb9751253c27e6bd33e0ed9389ce8d2afca5823575b03fd90266209e54"
   },
   {
    "path": "client/www/locales/es.json",

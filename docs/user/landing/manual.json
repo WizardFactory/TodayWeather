@@ -1,0 +1,34 @@
+{
+  "title": "Korean winter landing page (#3331) visual guide",
+  "scenario": "Local static and packaged verification of landing/ko/index.html on branch feat/3331-winter-glove-landing with the Seoul Myeongdong -1.1C winter capture.",
+  "steps": [
+    {
+      "title": "Mobile hero and winter hourly chart (360 px light)",
+      "instruction": "Open the Korean landing page on a 360 x 800 mobile viewport in light mode.",
+      "screenshot": "screenshots/mobile-360-light.png",
+      "caption": "Hero glove question, supporting comparison line, primary Open CTA, and -1.1C Seoul Myeongdong hourly chart with both temperature series and legend.",
+      "expected": "Zero horizontal overflow; hero headline, primary CTA, and both chart series remain readable on mobile."
+    },
+    {
+      "title": "Mobile dark mode rendering (390 px dark)",
+      "instruction": "Switch prefers-color-scheme to dark at a 390 x 844 mobile viewport.",
+      "screenshot": "screenshots/mobile-390-dark.png",
+      "caption": "Dark surface tokens apply across header, hero copy, CTA, and card footer while dimming the native light chart capture.",
+      "expected": "All text, chart lines, hour labels, and links remain legible without clipped edges."
+    },
+    {
+      "title": "Desktop two-column hero (1280 px light)",
+      "instruction": "Open the Korean landing page at a 1280 x 800 desktop viewport.",
+      "screenshot": "screenshots/desktop-1280-light.png",
+      "caption": "Desktop layout pairs the winter glove hero copy and CTA beside the Seoul Myeongdong hourly comparison card.",
+      "expected": "Balanced two-column grid with zero horizontal scroll and crisp Pretendard subset typography."
+    },
+    {
+      "title": "Packaged consent notice with campaign UTMs",
+      "instruction": "Render the landing page through landing/src/analytics/render.mjs with a synthetic LANDING_GA_ID and visit with winter campaign UTMs.",
+      "screenshot": "screenshots/mobile-390-packaged-consent.png",
+      "caption": "Explicit opt-in preference banner shown before any Google Analytics request loads.",
+      "expected": "GA4 stays blocked until consent is granted; allowlisted winter UTMs survive URL scrubbing while unreviewed params are dropped."
+    }
+  ]
+}

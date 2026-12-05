@@ -10,7 +10,7 @@ Private inputs are the build and release files that stay out of Git: ad unit IDs
 | Native iOS build inputs (`Private.xcconfig`, `GoogleService-Info.plist`) | `~/.config/todayweather/ios/` | [iOS private inputs](../../ios/README.md#private-inputs) |
 | Release files of the store builds (Android keystore, Firebase files, ad client configuration) | The directory named by `TW_RELEASE_LOCAL_DIR` in the release workspace's `client/.env` | [Cordova store release](cordova-store-release.md) |
 | iOS distribution signing | Keychain, plus the signing backup | [Cordova store release](cordova-store-release.md) |
-| GTM access files | `~/.config/todayweather/gtm/` | [GTM sources](../../gtm/sources.md) |
+| GTM access files | `~/.config/todayweather/gtm/` | [GTM access snapshot](#the-gtm-access-snapshot) |
 
 Directories are mode 0700 and files 0600. A worktree only ever holds a copy for one build; remove it after the build.
 
@@ -45,7 +45,7 @@ TW_RELEASE_ENV='<release workspace>/client/.env' python3 scripts/private-inputs.
   gtm/gtm.env "${KEY:?}" gtm/admob-oauth-client.json gtm/admob-oauth.json gtm/README.md
 ```
 
-Never add `gtm/aws-credentials`. When that key is replaced or lost, follow [running on another host](../../gtm/sources.md#running-on-another-host) instead.
+Never add `gtm/aws-credentials`. The GTM operator rotates or reissues this key using the private access runbook.
 
 The native Android build's `google-services.json` is the store build's Firebase file, `release/tw-google-services.json` under `~/.config/todayweather/` (the directory `TW_RELEASE_LOCAL_DIR` names). The tool always includes a label's files, even when you name others.
 
