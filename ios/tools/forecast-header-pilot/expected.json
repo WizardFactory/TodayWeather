@@ -58,6 +58,72 @@
   "RegionalForecastTests/coordinateForecastUsesCanonicalConcentrationUnits()": [],
   "RegionalForecastTests/airWithoutAStationPreservesModelValuesAndProvenance()": [],
   "RegionalForecastTests/airForecastBoundaryMovesWithRowsThenUsesPayloadExpiry()": [],
+  "HostedShellTests/NativeLocalizationTests/widgetUsesShippingResourcesAndFrenchDecimalTemperatures()": [],
+  "HostedShellTests/NativeLocalizationTests/unitPickerMakesAutomaticValueExplicitBeforeRegionChange()": [],
+  "HostedShellTests/NativeLocalizationTests/openNationalWarningsRefetchWithNewLanguage()": [],
+  "HostedShellTests/NativeLocalizationTests/unsupportedLanguageRetainsSwissHeaderForNativeRequests()": [],
+  "HostedShellTests/NativeLocalizationTests/startupLocationAndSearchFitTheSmallViewport()": [],
+  "HostedShellTests/RegionalWeatherTests/localizedRegionalScenes()": [],
+  "AdPrivacyBundleTests/builtAppHasTheLocalizedTrackingPurposeStrings()": [],
+  "PushServiceTests/languageChangeRepostsWhileRunningAndAfterReopen()": [],
+  "NativeLocaleTests/explicitRegionWinsAndCityTimeZoneIsIndependent()": [],
+  "NativeLocaleTests/resolution(_:_:_:_:_:)": [
+    "\"fr-CA\", \"fr\", \"CA\", \"fr-CA\", \"0,5\"",
+    "\"es-MX\", \"es\", \"MX\", \"es-MX\", \"0.5\"",
+    "\"es-ES\", \"es\", \"ES\", \"es-ES\", \"0,5\"",
+    "\"en-US\", \"en\", \"US\", \"en-US\", \"0.5\"",
+    "\"en-GB\", \"en\", \"GB\", \"en-GB\", \"0.5\"",
+    "\"pt-BR\", \"pt\", \"BR\", \"pt-BR\", \"0,5\"",
+    "\"it-CH\", \"en\", \"CH\", \"en-CH\", \"0.5\"",
+    "\"zh-TW\", \"en\", \"\", \"en\", \"0.5\"",
+    "\"zh-CN\", \"en\", \"\", \"en\", \"0.5\""
+  ],
+  "LocalizationUnitTests/approvedCountryDefaults()": [],
+  "LocalizationUnitTests/automaticDefaultsAndExplicitSelectionsSurviveStorage()": [],
+  "HostedShellTests/NativeLocalizationTests/koreanShellAndAmericanDefaultsResolveIndependently()": [],
+  "HostedShellTests/NativeLocalizationTests/frenchPlacesAndWeatherActionsUseCompleteVoiceOverLabels()": [],
+  "HostedShellTests/RegionalWeatherTests/weatherDetailsAndHourlyAQIUseTheResolvedFormat()": [],
+  "HostedShellTests/RegionalWeatherTests/fractionalTemperatureUsesTheResolvedRegionInTheAppHeader(_:_:)": [
+    "\"fr-FR\", \"3,3\"",
+    "\"fr-CA\", \"3,3\"",
+    "\"es-ES\", \"3,3\"",
+    "\"es-MX\", \"3.3\"",
+    "\"de-DE\", \"3,3\"",
+    "\"pt-BR\", \"3,3\"",
+    "\"en-US\", \"3.3\"",
+    "\"zh-CN\", \"3.3\"",
+    "\"ko-KR\", \"3.3\"",
+    "\"ja-JP\", \"3.3\""
+  ],
+  "HostedShellTests/RegionalWeatherTests/untaggedLegacyAirDoesNotInheritTheNewResponseLanguage()": [],
+  "HostedShellTests/AlarmsScreenTests/savingTheDefaultsRegistersThemOnce()": [],
+  "HostedShellTests/AlarmsScreenTests/aNotificationTapOpensItsPlace()": [],
+  "HostedShellTests/PlacesScreenTests/theListShowsThePlacesAndARowOpensTheStartupPage()": [],
+  "HostedShellTests/FoldableContentColumnTests/bookPlacesAndOverlaysAvoidTheEightPointCreaseClearance()": [],
+  "HostedShellTests/FoldableContentColumnTests/popupsNoticeAndLoadingOverlaysCenterInContentColumn(_:)": [
+    "Duo W1 (466x678, trailing 80)",
+    "Duo W3 (951x669, trailing 80)"
+  ],
+  "HostedShellTests/FoldableContentColumnTests/weatherAndAirTabsStayInsideContentColumn(_:)": [
+    "Duo W1 (466x678, trailing 80)",
+    "Duo W3 (951x669, trailing 80)",
+    "Landscape (852x393, sides 59)"
+  ],
+  "HostedShellTests/NationTests/theRowsOpenTheirPagesWithTheirAnswers()": [],
+  "HostedShellTests/ShellTests/menuRowsAndValues()": [],
+  "WidgetWeatherIntegrationTests/rendersFutureForecastsFromNativeResponses(_:)": [
+    "\"kma-seoul\"",
+    "\"vc-london\""
+  ],
+  "HostedShellTests/NativeLocalizationTests/loadingAndAirChartVoiceOverUseAllSevenLanguages(_:_:_:_:)": [
+    "\"en\", \"en-US\", \"Loading\", \"Air quality chart\"",
+    "\"es\", \"es-ES\", \"Cargando\", \"Gráfico de calidad del aire\"",
+    "\"ja\", \"ja-JP\", \"読み込み中\", \"大気質グラフ\"",
+    "\"de\", \"de-DE\", \"Wird geladen\", \"Luftqualitätsdiagramm\"",
+    "\"pt\", \"pt-BR\", \"Carregando\", \"Gráfico de qualidade do ar\"",
+    "\"fr\", \"fr-CA\", \"Chargement\", \"Graphique de la qualité de l’air\"",
+    "\"ko\", \"ko-KR\", \"불러오는 중\", \"대기질 그래프\""
+  ],
   "MatrixScreenshotTests/sideMenu(size:language:)": [
     "\"375x667\", \"ko-KR\"",
     "\"375x667\", \"en-US\"",

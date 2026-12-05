@@ -138,7 +138,10 @@ struct ImportedClientAssetsTests {
             #expect(record.native_source == "ios/Support/native-strings.json" && record.native_sha256 == nativeHash, "\(code)")
             // The German client catalog carries the consent popup in English; the native texts translate it.
             let consent = code == "de" ? ["LOC_ANALYTICS_ALLOW", "LOC_ANALYTICS_DENY", "LOC_ANALYTICS_DETAIL"] : []
-            #expect(record.native_overrides == (consent + ["LOC_ANALYTICS_ALLOWED", "LOC_ANALYTICS_CHOICE", "LOC_ANALYTICS_DISABLED"]).sorted(),
+            let accessGuide = ["de", "ja"].contains(code)
+                ? ["LOC_CALL_INFORMATION", "LOC_LOCATION_ACCESS", "LOC_NEEDS_ACCESS_TO", "LOC_STORAGE_SPACE"] : []
+            let analytics = ["LOC_ANALYTICS_ALLOWED", "LOC_ANALYTICS_CHOICE", "LOC_ANALYTICS_DISABLED"]
+            #expect(record.native_overrides == (consent + accessGuide + analytics).sorted(),
                     "\(code): the client keys the native texts replace")
         }
         let ko = try #require(TWResources.strings(catalog: "ko"))

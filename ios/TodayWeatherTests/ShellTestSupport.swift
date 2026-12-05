@@ -123,6 +123,28 @@ final class HostedView {
         elements().first { Self.identifier($0) == identifier }
     }
 
+    /// Scroll the weather page's vertical list until an accessibility element is visible.
+    func visibleElement(_ identifier: String) async throws -> NSObject {
+        if let target = element(identifier), target.accessibilityFrame.intersects(window.frame) { return target }
+        var views = [host.view!]
+        var vertical: UIScrollView?
+        while let view = views.popLast() {
+            if let scroll = view as? UIScrollView, scroll.contentSize.height > scroll.bounds.height,
+               scroll.contentSize.height > (vertical?.contentSize.height ?? 0) { vertical = scroll }
+            views.append(contentsOf: view.subviews)
+        }
+        let scroll = try #require(vertical)
+        let maximum = max(0, scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom)
+        for offset in stride(from: 0.0, through: Double(maximum), by: 160) {
+            scroll.setContentOffset(CGPoint(x: 0, y: offset), animated: false)
+            try await settle(50)
+            if let target = element(identifier), target.accessibilityFrame.intersects(window.frame) { return target }
+        }
+        scroll.setContentOffset(CGPoint(x: 0, y: maximum), animated: false)
+        try await settle()
+        return try #require(element(identifier))
+    }
+
     /// Taps the element as VoiceOver's activation does (the button's action).
     func tap(_ identifier: String) throws {
         let all = elements()

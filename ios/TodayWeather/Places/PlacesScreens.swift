@@ -21,7 +21,7 @@ import UIKit
 final class PlacesScreens {
     @ObservationIgnored let shell: ShellModel
     @ObservationIgnored let session: WeatherSession
-    @ObservationIgnored let catalog: Catalog
+    var catalog: Catalog { Catalog(locale: shell.locale) }
     @ObservationIgnored private let makePage: () -> PlacesPage
     @ObservationIgnored private let search: (any PlaceSearch)?
     @ObservationIgnored private let towns: BundledTownLoader
@@ -64,7 +64,6 @@ final class PlacesScreens {
         self.search = search
         self.towns = towns
         self.openURL = openURL
-        catalog = Catalog(code: shell.locale.catalog)
         page = makePage()
         query = PlaceQuery(search: search, towns: towns, scansTowns: true, keepsLastTowns: false)
         shownFinds = page.finds
@@ -163,7 +162,8 @@ final class PlacesScreens {
     /// The rows of the list: each place with its stored weather and the visit's bell.
     var rows: [PlaceRow] {
         guard let state = shell.holder.state else { return [] }
-        let texts = PlaceRows.Texts(current: catalog("LOC_CURRENT"), location: catalog("LOC_LOCATION"))
+        let texts = PlaceRows.Texts(current: catalog("LOC_CURRENT"), location: catalog("LOC_LOCATION"),
+                                    currentPosition: catalog("LOC_NATIVE_CURRENT_LOCATION"))
         return state.places.enumerated().map { i, place in
             let weather = session.repository.weather[WeatherRepository.key(place)]?.weather["currentWeather"]?.objectValue
             return PlaceRows.row(name: place.name, address: place.address, currentPosition: place.currentPosition, disable: place.disable,
@@ -315,7 +315,7 @@ final class PlacesScreens {
         return TabContent(
             page: AnyView(PlacesPageView(screens: self, theme: theme, scrolls: live)),
             titleView: AnyView(PlacesHeader(screens: self, colors: colors, live: live)),
-            overlay: page.loading ? AnyView(IonicLoadingView()) : nil,
+            overlay: page.loading ? AnyView(IonicLoadingView(label: catalog("LOC_NATIVE_LOADING"))) : nil,
             // BA-6 (#3261): editing the saved places hides the banner. A search hides it only while the keyboard is up (in
             // the shell, BA-11): with the keyboard closed and the query kept, the strip returns at a stable transition.
             hidesBanner: editing)

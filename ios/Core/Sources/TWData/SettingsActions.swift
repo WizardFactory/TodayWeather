@@ -56,9 +56,11 @@ public final class SettingsActions {
         guard let s = holder.state else { return }
         if SettingLists.units.contains(name) {
             // `Units.setUnit` saves and posts only a changed unit.
-            if !JSString.equal(s.units.value(name), value) {
-                holder.change { $0.units.set(name, value) }
-                if let push, let state = holder.state { push.updateUnits(state) }
+            guard UnitSettings.options[name]?.contains(value) == true else { return }
+            let changed = !JSString.equal(s.units.value(name), value)
+            if changed || s.automaticUnitKeys.contains(name) {
+                holder.change { $0.selectUnit(name, value: value) }
+                if changed, let push, let state = holder.state { push.updateUnits(state) }
             }
         } else if SettingLists.settings.contains(name) {
             holder.change { st in
@@ -73,20 +75,5 @@ public final class SettingsActions {
             return
         }
         session.settingChanged()
-    }
-}
-
-extension UnitSettings {
-    /// Sets the unit `key` (one of `UnitSettings.keys`).
-    mutating func set(_ key: String, _ value: String) {
-        switch key {
-        case "temperatureUnit": temperatureUnit = value
-        case "windSpeedUnit": windSpeedUnit = value
-        case "pressureUnit": pressureUnit = value
-        case "distanceUnit": distanceUnit = value
-        case "precipitationUnit": precipitationUnit = value
-        case "airUnit": airUnit = value
-        default: preconditionFailure("unknown unit \(key)")
-        }
     }
 }

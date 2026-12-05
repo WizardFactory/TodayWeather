@@ -43,7 +43,7 @@ final class NationScreens {
 
     @ObservationIgnored let shell: ShellModel
     @ObservationIgnored let source: NationSource
-    @ObservationIgnored let catalog: Catalog
+    var catalog: Catalog { Catalog(locale: shell.locale) }
     /// The rows this does not handle: the shell's hook as it was before.
     @ObservationIgnored private let otherRows: (MenuRow) -> Void
     /// Counts the openings: an answer counts only for the opening that sent it.
@@ -56,7 +56,6 @@ final class NationScreens {
     init(shell: ShellModel, source: NationSource) {
         self.shell = shell
         self.source = source
-        catalog = Catalog(code: shell.locale.catalog)
         otherRows = shell.onMenuRow
         shell.onMenuRow = { [weak self] row in self?.menuRow(row) }
     }
@@ -83,7 +82,7 @@ final class NationScreens {
     }
 
     /// Opens `page` (`$location.path('/' + menu)`): a new controller, which requests its answer.
-    func open(_ page: NationPage) {
+    func open(_ page: NationPage, refresh: Bool = false) {
         request?.cancel()
         visit += 1
         let visit = self.visit
@@ -97,7 +96,7 @@ final class NationScreens {
         let source = self.source
         switch page {
         case .nation, .nationAir:
-            let units = shell.holder.state?.units ?? .defaults(region: locale.deviceRegion)
+            let units = shell.holder.state?.units ?? .defaults(region: locale.unitRegion)
             request = Task { [weak self] in
                 let load = await source.nation(region: locale.deviceRegion, units: units, acceptLanguage: locale.acceptLanguage)
                 guard let self, self.visit == visit else { return }
@@ -106,15 +105,19 @@ final class NationScreens {
             }
         case .warnings:
             request = Task { [weak self] in
-                let load = await source.special(acceptLanguage: locale.acceptLanguage)
+                let load = await source.special(acceptLanguage: locale.acceptLanguage, refresh: refresh)
                 guard let self, self.visit == visit else { return }
-                // `toLocaleDateString()` and `toLocaleTimeString()` in the WebView's language and the device's zone.
                 if case .loaded(let list) = load {
-                    cards = WarningCards.cards(Warnings.parse(list, languageTag: locale.webLanguage,
-                                                              timeZoneId: TimeZone.current.identifier))
+                    cards = WarningCards.cards(Warnings.parse(list, languageTag: locale.acceptLanguage,
+                                                              timeZoneId: "Asia/Seoul", localization: locale.resolved))
                 }
             }
         }
+    }
+
+    func localizationChanged() {
+        guard let page else { return }
+        if shell.locale.deviceRegion == "KR" { open(page, refresh: true) } else { closePage() }
     }
 
     /// The page's back button (`onClose`, `$ionicHistory.goBack()`): the tabs as they were, and the page's request is
@@ -141,7 +144,7 @@ final class NationScreens {
 
     /// What the page shows now.
     var content: NationContent {
-        let units = shell.holder.state?.units ?? .defaults(region: shell.locale.deviceRegion)
+        let units = shell.holder.state?.units ?? .defaults(region: shell.locale.unitRegion)
         switch page {
         case .nation?, nil:
             return .weather(response, mode: mode, units: units, region: shell.locale.deviceRegion, catalog: catalog)

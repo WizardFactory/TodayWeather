@@ -129,21 +129,21 @@ struct RegionalForecastStrip: View {
             case .danger: rank = "LOC_REGIONAL_WBGT_DANGER"
             }
             return String(format: catalog("LOC_REGIONAL_WBGT_PEAK"),
-                          displayTemperature(peak, forecast.units.temperatureUnit), catalog(rank))
+                          displayTemperature(peak, forecast.units.temperatureUnit, catalog: catalog), catalog(rank))
         case .heatFeels:
             let current = forecast.weather.currentWeather
             let currentTemp = current?.num("temp_c") ?? current?.t1h
             let currentFeels = current?.num("ftemp_c") ?? current?.sensorytem
             let peaks = near.filter { $0.at.timeIntervalSince(forecast.now) <= 43200 }.compactMap { hour -> (Double, String)? in
                 guard let temp = hour.sample.tempC, let feels = hour.sample.feelsLikeC else { return nil }
-                return (abs(feels - temp), displayTemperature(feels, forecast.units.temperatureUnit))
+                return (abs(feels - temp), displayTemperature(feels, forecast.units.temperatureUnit, catalog: catalog))
             }
             var candidates = peaks
             if let currentTemp, let currentFeels {
                 let canonical = current?.num("ftemp_c") != nil
                 let temp = canonical || forecast.units.temperatureUnit != "F" ? currentFeels : (currentFeels - 32) * 5 / 9
                 candidates.append((abs(currentFeels - currentTemp) * (canonical || forecast.units.temperatureUnit != "F" ? 1 : 5 / 9),
-                                   displayTemperature(temp, forecast.units.temperatureUnit)))
+                                   displayTemperature(temp, forecast.units.temperatureUnit, catalog: catalog)))
             }
             return [catalog("LOC_REGIONAL_FEELS"), candidates.max(by: { $0.0 < $1.0 })?.1].compactMap { $0 }.joined(separator: " · ")
         case .windGust:
@@ -153,16 +153,16 @@ struct RegionalForecastStrip: View {
             let title = catalog(sustained ? "LOC_REGIONAL_STRONG_WIND" : "LOC_REGIONAL_GUSTS")
             let beaufort = sustained && forecast.units.windSpeedUnit == "bft"
                 ? near.filter { $0.sample.windGustMps == nil }.compactMap(\.sample.windBeaufort).max() : nil
-            let value = beaufort.map { "\(numberText($0)) Bft" } ?? values.max().map { displayWind($0, forecast.units.windSpeedUnit) }
+            let value = beaufort.map { "\(catalog.number($0)) Bft" } ?? values.max().map { displayWind($0, forecast.units.windSpeedUnit, catalog: catalog) }
             return [title, value].compactMap { $0 }.joined(separator: " · ")
         case .uv:
             guard let window = forecast.policy.uvWindow else { return "UV ≥ 6" }
             let start = Date(timeIntervalSince1970: window.startMs / 1000)
             let end = Date(timeIntervalSince1970: window.endMs / 1000)
             let times = "\(localTime(start, zone: forecast.zone, catalog: catalog))–\(localTime(end, zone: forecast.zone, catalog: catalog))"
-            return "UV ≥ 3 · \(times)" + (window.peak >= 6 ? " · \(catalog("LOC_REGIONAL_PEAK")) \(numberText(window.peak))" : "")
+            return "UV ≥ 3 · \(times)" + (window.peak >= 6 ? " · \(catalog("LOC_REGIONAL_PEAK")) \(catalog.number(window.peak))" : "")
         case .nightHeat:
-            let low = forecast.weather.currentWeather?.today?.tmn.map { "\(numberText($0))°\(forecast.units.temperatureUnit)" }
+            let low = forecast.weather.currentWeather?.today?.tmn.map { "\(catalog.number($0))°\(forecast.units.temperatureUnit)" }
             return [catalog("LOC_REGIONAL_WARM_NIGHT"), low].compactMap { $0 }.joined(separator: " · ")
         }
     }
@@ -235,7 +235,7 @@ struct HourlyMetricRows: View {
                     ForEach(["pollenOak", "pollenPine", "pollenWeeds"], id: \.self) { key in
                         if let value = RegionalForecast.number(forecast.weather.currentWeather?.num(key), 0, 3) {
                             let label = key == "pollenOak" ? "LOC_POLLEN_OAK" : key == "pollenPine" ? "LOC_POLLEN_PINE" : "LOC_POLLEN_WEEDS"
-                            Text("\(catalog(label)) · \(numberText(value)) / 3")
+                            Text("\(catalog(label)) · \(catalog.number(value)) / 3")
                         }
                     }
                 }
@@ -256,22 +256,22 @@ struct HourlyMetricRows: View {
                         Text(localTime(hour.at, zone: forecast.zone, catalog: catalog, date: true)).font(.subheadline.weight(.semibold))
                         if wind {
                             if let speed = s.windMps {
-                                Text("\(catalog("LOC_WIND_SPEED")) · \(displayWind(speed, forecast.units.windSpeedUnit))")
+                                Text("\(catalog("LOC_WIND_SPEED")) · \(displayWind(speed, forecast.units.windSpeedUnit, catalog: catalog))")
                             } else if let bft = s.windBeaufort {
-                                Text("\(catalog("LOC_WIND_SPEED")) · \(numberText(bft)) Bft")
+                                Text("\(catalog("LOC_WIND_SPEED")) · \(catalog.number(bft)) Bft")
                             }
                             if let gust = s.windGustMps {
-                                Text("\(catalog("LOC_REGIONAL_GUSTS")) · \(displayWind(gust, forecast.units.windSpeedUnit))")
+                                Text("\(catalog("LOC_REGIONAL_GUSTS")) · \(displayWind(gust, forecast.units.windSpeedUnit, catalog: catalog))")
                             }
                             if let degrees = s.windDegrees {
-                                Label("\(catalog("LOC_WIND_DIRECTION")) · \(numberText(degrees))°", systemImage: "location.north")
+                                Label("\(catalog("LOC_WIND_DIRECTION")) · \(catalog.number(degrees))°", systemImage: "location.north")
                                     .labelStyle(DirectionLabel(degrees: degrees))
                             }
                         } else {
-                            if let feels = s.feelsLikeC { Text("\(catalog("LOC_REGIONAL_FEELS")) · \(displayTemperature(feels, forecast.units.temperatureUnit))") }
-                            if let humidity = s.humidity { Text("\(catalog("LOC_HUMIDITY")) · \(numberText(humidity))%") }
-                            if let uv = s.uvIndex { Text("UV · \(numberText(uv))") }
-                            if let wbgt = s.wbgtC { Text("\(catalog("LOC_REGIONAL_WBGT")) · \(displayTemperature(wbgt, forecast.units.temperatureUnit))") }
+                            if let feels = s.feelsLikeC { Text("\(catalog("LOC_REGIONAL_FEELS")) · \(displayTemperature(feels, forecast.units.temperatureUnit, catalog: catalog))") }
+                            if let humidity = s.humidity { Text("\(catalog("LOC_HUMIDITY")) · \(catalog.number(humidity))%") }
+                            if let uv = s.uvIndex { Text("UV · \(catalog.number(uv))") }
+                            if let wbgt = s.wbgtC { Text("\(catalog("LOC_REGIONAL_WBGT")) · \(displayTemperature(wbgt, forecast.units.temperatureUnit, catalog: catalog))") }
                         }
                     }
                     .font(.subheadline)
@@ -324,7 +324,7 @@ struct RegionalDailyRows: View {
             if let date { Text(localTime(date, zone: forecast.zone, catalog: catalog, date: true, time: false)).font(.headline) }
             if let scale, let range = temperatureRange(day) {
                 let low = range.lowerBound, high = range.upperBound
-                Text("\(numberText(low))–\(numberText(high))°\(forecast.units.temperatureUnit)").font(.subheadline)
+                Text("\(catalog.number(low))–\(catalog.number(high))°\(forecast.units.temperatureUnit)").font(.subheadline)
                     .accessibilityIdentifier("regional-daily-temperature")
                 GeometryReader { geometry in
                     let span = Swift.max(1, scale.upperBound - scale.lowerBound)
@@ -345,7 +345,7 @@ struct RegionalDailyRows: View {
                 Text(rain).font(.subheadline).accessibilityIdentifier("regional-daily-precipitation")
             }
             if let uv = RegionalForecast.number(day.num("uvIndex") ?? day.ultrv, 6) {
-                Text("UV \(numberText(uv))").font(.caption.bold()).accessibilityIdentifier("regional-daily-uv")
+                Text("UV \(catalog.number(uv))").font(.caption.bold()).accessibilityIdentifier("regional-daily-uv")
             }
             if let date {
                 if warns(on: date) {
@@ -376,8 +376,8 @@ struct RegionalDailyRows: View {
         let observed = day.fromToday.map { $0 < 0 } ?? false
         let reported = kma && !observed ? (day.num("r06Hours") == 0 ? nil : day.r06) : day.rn1 ?? day.r06
         let amount = RegionalForecast.number(reported, 0)
-        let bits = [probability.map { "\(numberText($0))%" }, amount.map {
-            "\(numberText($0, digits: 2)) \(forecast.units.precipitationUnit)"
+        let bits = [probability.map { "\(catalog.number($0))%" }, amount.map {
+            "\(catalog.number($0, digits: 2)) \(forecast.units.precipitationUnit)"
         }].compactMap { $0 }
         guard !bits.isEmpty else { return nil }
         let basis = day.str("precipitationBasis") ?? (kma ? observed ? "observed" : "forecast" : nil)
@@ -417,7 +417,7 @@ struct RegionalWeatherSheet: ViewModifier {
 
     private func presentable(_ content: Content, screens: WeatherScreens) -> some View {
         @Bindable var state = screens.regional
-        let catalog = Catalog(code: screens.shell.locale.catalog)
+        let catalog = Catalog(locale: screens.shell.locale)
         return content.sheet(item: $state.sheet) { sheet in
             VStack(spacing: 0) {
                 HStack {
@@ -591,7 +591,7 @@ struct RegionalAirDetails: View {
         return ForEach(order, id: \.self) { code in
             if let value = values[code] {
                 let unit = code.hasPrefix("pm") ? " µg/m³" : code == "aqi" ? "" : " ppm"
-                Text("\(pollutantLabel(code)) · \(numberText(value, digits: 3))\(unit)")
+                Text("\(pollutantLabel(code)) · \(catalog.number(value, digits: 3))\(unit)")
             }
         }
     }
@@ -621,7 +621,7 @@ struct AirForecastRows: View {
                         Text(localTime(row.at, zone: forecast.zone, catalog: catalog, date: true)).font(.subheadline.bold())
                         let readings = RegionalForecast.airReadings(indexes: row.indexes, pollutants: row.pollutants)
                         ForEach(Array(readings.enumerated()), id: \.offset) { _, reading in
-                            Text("\(reading.0) · \(numberText(reading.1, digits: 3)) \(reading.2)")
+                            Text("\(reading.0) · \(catalog.number(reading.1, digits: 3)) \(reading.2)")
                         }
                     }
                     .font(.subheadline)
@@ -647,8 +647,8 @@ private struct PollenSummary: View {
                 let key = "LOC_REGIONAL_POLLEN_" + entry.code
                 let localized = catalog(key)
                 let label = localized == key ? entry.code.replacingOccurrences(of: "_", with: " ").capitalized : localized
-                let concentration = entry.concentration.map { "\(numberText($0)) grains/m³" }
-                let index = entry.index.map { "\(numberText($0)) / 5" }
+                let concentration = entry.concentration.map { "\(catalog.number($0)) grains/m³" }
+                let index = entry.index.map { "\(catalog.number($0)) / 5" }
                 let season = entry.inSeason.map { catalog($0 ? "LOC_REGIONAL_IN_SEASON" : "LOC_REGIONAL_OUT_OF_SEASON") }
                 Text([label, concentration ?? index, season].compactMap { $0 }.joined(separator: " · "))
             }
@@ -665,32 +665,24 @@ private struct PollenSummary: View {
     }
 }
 
-private func displayTemperature(_ celsius: Double, _ unit: String) -> String {
-    "\(numberText(unit == "F" ? celsius * 9 / 5 + 32 : celsius))°\(unit == "F" ? "F" : "C")"
+private func displayTemperature(_ celsius: Double, _ unit: String, catalog: Catalog) -> String {
+    "\(catalog.number(unit == "F" ? celsius * 9 / 5 + 32 : celsius))°\(unit == "F" ? "F" : "C")"
 }
 
-private func displayWind(_ mps: Double, _ unit: String) -> String {
+private func displayWind(_ mps: Double, _ unit: String, catalog: Catalog) -> String {
     switch unit {
-    case "km/h": "\(numberText(mps * 3.6)) km/h"
-    case "mph": "\(numberText(mps / 0.44704)) mph"
-    case "kt": "\(numberText(mps / 0.514444)) kt"
+    case "km/h": "\(catalog.number(mps * 3.6)) km/h"
+    case "mph": "\(catalog.number(mps / 0.44704)) mph"
+    case "kt": "\(catalog.number(mps / 0.514444)) kt"
     case "bft":
         "\([0.3, 1.6, 3.4, 5.5, 8, 10.8, 13.9, 17.2, 20.8, 24.5, 28.5, 32.7].filter { mps >= $0 }.count) Bft"
-    default: "\(numberText(mps)) m/s"
+    default: "\(catalog.number(mps)) m/s"
     }
 }
 
-private func numberText(_ value: Double, digits: Int = 1) -> String {
-    value.formatted(.number.precision(.fractionLength(0...digits)))
-}
-
 private func localTime(_ value: Date, zone: TimeZone, catalog: Catalog, date: Bool = false, time: Bool = true) -> String {
-    let formatter = DateFormatter()
-    formatter.locale = Locale(identifier: catalog.code)
-    formatter.timeZone = zone
-    formatter.dateStyle = date ? .medium : .none
-    formatter.timeStyle = time ? .short : .none
-    return formatter.string(from: value)
+    let style: NativeLocale.TimestampStyle = date ? (time ? .dateTime : .date) : .time
+    return catalog.localization.timestamp(value, zone: zone, style: style)
 }
 
 private func warningIssuer(_ warning: CoordinateWarnings.Warning) -> String {

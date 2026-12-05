@@ -22,6 +22,9 @@
 		7A1000000000000000200101 /* TWModel in Frameworks */ = {isa = PBXBuildFile; productRef = 7A1000000000000000200601 /* TWModel */; };
 		7A1000000000000000200102 /* TWDomain in Frameworks */ = {isa = PBXBuildFile; productRef = 7A1000000000000000200602 /* TWDomain */; };
 		7A1000000000000000200103 /* WeatherWidget.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = 7A1000000000000000200301 /* WeatherWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		7A1000000000000000270101 /* WidgetPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1000000000000000270301 /* WidgetPresentation.swift */; };
+		7A1000000000000000270102 /* TemperatureCurve.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1000000000000000270302 /* TemperatureCurve.swift */; };
+		7A1000000000000000270103 /* WeatherWidgetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1000000000000000270303 /* WeatherWidgetView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -70,6 +73,9 @@
 		7A1000000000000000040301 /* App.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Support/App.xcconfig; sourceTree = "<group>"; };
 		7A1000000000000000200301 /* WeatherWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = WeatherWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		7A1000000000000000200302 /* Widget.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Support/Widget.xcconfig; sourceTree = "<group>"; };
+		7A1000000000000000270301 /* WidgetPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = WidgetPresentation.swift; path = WeatherWidget/WidgetPresentation.swift; sourceTree = SOURCE_ROOT; };
+		7A1000000000000000270302 /* TemperatureCurve.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = TemperatureCurve.swift; path = WeatherWidget/TemperatureCurve.swift; sourceTree = SOURCE_ROOT; };
+		7A1000000000000000270303 /* WeatherWidgetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = WeatherWidgetView.swift; path = WeatherWidget/WeatherWidgetView.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -156,6 +162,9 @@
 			children = (
 				7A1000000000000000000701 /* TodayWeather */,
 				7A1000000000000000000702 /* TodayWeatherTests */,
+				7A1000000000000000270303 /* WeatherWidgetView.swift */,
+				7A1000000000000000270302 /* TemperatureCurve.swift */,
+				7A1000000000000000270301 /* WidgetPresentation.swift */,
 				7A1000000000000000200701 /* WeatherWidget */,
 				7A1000000000000000200702 /* WidgetShared */,
 				7A1000000000000000200703 /* WidgetRefresh */,
@@ -316,8 +325,9 @@
 				ko,
 				ja,
 				de,
-				"zh-Hans",
-				"zh-Hant",
+				es,
+				fr,
+				pt,
 			);
 			mainGroup = 7A1000000000000000000901;
 			minimizedProjectReferenceProxies = 1;
@@ -384,6 +394,9 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				7A1000000000000000270103 /* WeatherWidgetView.swift in Sources */,
+				7A1000000000000000270102 /* TemperatureCurve.swift in Sources */,
+				7A1000000000000000270101 /* WidgetPresentation.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -546,6 +559,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				MARKETING_VERSION = 2.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = net.wizardfactory.todayweather.tests;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) WIDGET_PRESENTATION_TEST";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
@@ -564,6 +578,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				MARKETING_VERSION = 2.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = net.wizardfactory.todayweather.tests;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) WIDGET_PRESENTATION_TEST";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;

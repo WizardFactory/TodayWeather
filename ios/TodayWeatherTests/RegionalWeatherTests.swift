@@ -56,6 +56,179 @@ struct RegionalWeatherTests {
         #expect(opener.opened.map(\.absoluteString) == ["https://earth.nullschool.net/"])
     }
 
+    @Test func localizedRegionalScenes() async throws {
+        for tag in ["ko-KR", "en-US", "ja-JP", "fr-FR", "es-ES", "de-DE", "pt-BR", "fr-CA"] {
+            let at = Date()
+            let f = fixture(places: [Self.madrid], tag: tag) { url in
+                switch url.lastPathComponent {
+                case "warnings": .answer(0.01, Self.warning(at, expires: 60))
+                case "air-forecast": .answer(0.01, Self.air(at))
+                case "pollen-forecast": .answer(0.01, Self.pollen(at))
+                default: .answer(0.01, Self.weather(at, country: "ES", air: true, modeledAir: true,
+                                                   dailyTemperatures: false))
+                }
+            }
+            let catalog = Catalog(locale: f.shell.locale)
+            let type: DynamicTypeSize = ["es-ES", "fr-FR"].contains(tag) ? .xxxLarge : .large
+            let hosted = try HostedView(ShellView(model: f.shell, content: f.screens.content)
+                                            .modifier(RegionalWeatherSheet(screens: f.screens))
+                                            .environment(\.locale, f.shell.locale.resolved.formatLocale),
+                                        size: CGSize(width: 375, height: 667), dynamicType: type)
+            defer { hosted.close() }
+            f.screens.handle(.launch)
+            try await wait(hosted, "regional-warning")
+            let paths = ["warnings", "air-forecast", "pollen-forecast"]
+            #expect(await AirLiveTests.wait(5) { paths.allSatisfy { path in
+                f.server.requests.contains { $0.0.lastPathComponent == path && $0.1["Accept-Language"] == tag }
+            } })
+            #expect(f.server.requests.allSatisfy { $0.1["Accept-Language"] == tag })
+            let tab = try #require(hosted.element("shell-tab-forecast"))
+            let wind = try #require(hosted.element("regional-pill-wind"))
+            #expect(tab.accessibilityFrame.height >= 48)
+            #expect(wind.accessibilityFrame.width >= 44 && wind.accessibilityFrame.height >= 44)
+            #expect(wind.accessibilityLabel == catalog("LOC_REGIONAL_WIND_PILL"))
+            let tabFrame = tab.accessibilityFrame, windFrame = wind.accessibilityFrame
+            try capture(hosted, "localized-hourly-madrid-\(tag)")
+            try hosted.tap("regional-warning")
+            try await wait(hosted, "regional-warning-source")
+            let source = try #require(hosted.element("regional-warning-source"))
+            let sourceFrame = source.accessibilityFrame
+            try capture(hosted, "localized-warning-madrid-\(tag)")
+            try hosted.tap("regional-sheet-close")
+            try await hosted.settle(450)
+            f.screens.openLinkTab(.air, pollutant: "o3")
+            if f.shell.capabilities.hasAirTab {
+                #expect(f.shell.selected == .air)
+                try await hosted.settle()
+                try capture(hosted, "localized-air-madrid-\(tag)")
+            } else {
+                try await wait(hosted, "regional-air-current-heading")
+                #expect(hosted.element("regional-air-current-heading")?.accessibilityLabel == catalog("LOC_REGIONAL_MODELED"))
+                try capture(hosted, "localized-air-madrid-\(tag)")
+                try hosted.tap("regional-sheet-close")
+                try await hosted.settle(450)
+            }
+            f.shell.openMenu()
+            #expect(try await hosted.menuInPlace())
+            let menuID = f.shell.capabilities.hasAirTab ? "shell-menu-specialWeather" : "shell-menu-officialWarningsLink"
+            let menu = try #require(hosted.element(menuID))
+            try capture(hosted, "localized-menu-madrid-\(tag)")
+            let slots = [("hourly", tabFrame), ("wind", windFrame), ("warning-source", sourceFrame),
+                         ("menu-warnings", menu.accessibilityFrame)]
+                .map { name, frame in "\(name)\t\(frame.width)\t\(frame.height)" }
+            let report = (["slot\twidth_pt\theight_pt"] + slots).joined(separator: "\n")
+            Attachment.record(Data(report.utf8), named: "localized-slots-\(tag).tsv")
+        }
+    }
+
+    @Test(arguments: [
+        ("fr-FR", "3,3"), ("fr-CA", "3,3"), ("es-ES", "3,3"), ("es-MX", "3.3"),
+        ("de-DE", "3,3"), ("pt-BR", "3,3"), ("en-US", "3.3"), ("zh-CN", "3.3"),
+        ("ko-KR", "3.3"), ("ja-JP", "3.3")
+    ])
+    func fractionalTemperatureUsesTheResolvedRegionInTheAppHeader(_ tag: String, _ expected: String) async throws {
+        let body = try References.data("air-kma-seoul.input.json")
+        let f = fixture(places: [PlacesFixture.seoul], tag: tag) { _ in .answer(0.01, body) }
+        let size = CGSize(width: 375, height: 667)
+        let hosted = try HostedView(ShellView(model: f.shell, content: f.screens.content), size: size)
+        defer { hosted.close() }
+        f.screens.handle(.launch)
+        try await wait(hosted, "forecast-hero-temperature")
+
+        #expect(f.server.requests.first?.0.query?.contains("temperatureUnit=C") == true)
+        let hero = try #require(f.screens.pageContent(for: .forecast, size: size)?.page.hero)
+        let runs = WeatherMetrics.temperatureRuns(hero.temperature, size: 80, decimalSeparator: hero.decimalSeparator)
+        #expect(hero.temperature == expected)
+        #expect(runs.map(\.text) == ["3", String(expected.dropFirst()), "˚"])
+        #expect(runs.map(\.size) == [80, 56, 40])
+        let heading = try #require(hosted.element("forecast-hero-temperature"))
+        #expect(heading.accessibilityLabel == expected + "°")
+        try capture(hosted, "localized-current-temperature-seoul-\(tag)")
+
+        if tag == "fr-FR" {
+            try hosted.tap("shell-tab-dailyforecast")
+            try #require(await AirLiveTests.wait(5) { f.shell.selected == .dailyforecast && f.screens.scope?.type == .mid })
+            try await wait(hosted, "forecast-hero-temperature")
+            #expect(hosted.element("forecast-hero-temperature")?.accessibilityLabel == expected + "°")
+            try capture(hosted, "localized-daily-current-temperature-seoul-\(tag)")
+        }
+    }
+
+    @Test func weatherDetailsAndHourlyAQIUseTheResolvedFormat() async throws {
+        for tag in ["fr-CA", "en-US"] {
+            let at = Date()
+            let f = fixture(places: [Self.madrid], tag: tag) { url in
+                url.path.hasSuffix("/warnings") ? .answer(0.01, Self.warning(at, expires: 60))
+                    : .answer(0.01, Self.weather(at, country: "ES", reviewMetrics: true))
+            }
+            let viewport = CGSize(width: 375, height: 667)
+            let hosted = try HostedView(ShellView(model: f.shell, content: f.screens.content), size: viewport)
+            defer { hosted.close() }
+            f.screens.handle(.launch)
+            try await wait(hosted, "regional-warning")
+            let page = try #require(f.screens.pageContent(for: .forecast, size: viewport)?.page)
+            let catalog = Catalog(locale: f.shell.locale)
+            let expander = try await hosted.visibleElement("chart-expander")
+            #expect(expander.accessibilityLabel == catalog("LOC_NATIVE_EXPAND_HOURLY"))
+            try hosted.tap("chart-expander")
+            try await hosted.settle()
+            let expanded = try #require(f.screens.pageContent(for: .forecast, size: viewport))
+            #expect(expanded.expanded)
+            #expect(hosted.element("chart-expander")?.accessibilityLabel == catalog("LOC_NATIVE_COLLAPSE_HOURLY"))
+            let graph = try #require(expanded.hourly)
+            let winds = graph.detail.children.flatMap { node -> [String] in
+                guard case .group(let group) = node else { return [] }
+                return group.children.compactMap { child in
+                    guard case .text(let value) = child, value.tspan?.text == f.shell.holder.state?.units.windSpeedUnit else { return nil }
+                    return value.text
+                }
+            }
+            #expect(winds.contains(tag == "fr-CA" ? "8,5" : "8.5"))
+            if tag == "fr-CA" { #expect(!winds.contains("8.5")) }
+            try capture(hosted, "localized-expanded-hourly-madrid-\(tag)")
+            let separator = tag == "fr-CA" ? "," : "."
+            let numbers = ["precipitation.png": "0\(separator)5", "wind.png": "8\(separator)5",
+                           "visibility.png": "3\(separator)5",
+                           "pressure.png": catalog.localization.number(1002.5, maximumFractionDigits: 1)]
+            for (image, number) in numbers {
+                let row = try #require(page.detailWeather?.first { $0.image.name == image })
+                #expect(row.text.map(\.text).joined().contains(number))
+            }
+            let displayedHour = try #require(page.hourlyAqi?.first?.heading)
+            let wallTime = try #require(NativeLocale.wallClock(date: "20261204", hour: 13))
+            #expect(displayedHour == catalog.localization.timestamp(wallTime, zone: .gmt, style: .hour))
+            #expect(tag != "en-US" || displayedHour.contains("PM"))
+            let aqi = try await hosted.visibleElement("forecast-hourly-aqi-0")
+            #expect(aqi.accessibilityLabel?.contains(displayedHour) == true)
+            let precipitation = try await hosted.visibleElement("forecast-detail-precipitation.png")
+            #expect(precipitation.accessibilityLabel?.contains("0\(separator)5") == true)
+            try capture(hosted, "localized-weather-details-madrid-\(tag)")
+        }
+    }
+
+    @Test func untaggedLegacyAirDoesNotInheritTheNewResponseLanguage() async throws {
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent("tw-localized-cache-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: path) }
+        let at = Date()
+        let old = WeatherTabTests.Server { _ in .answer(0.01, Self.weather(at, country: "ES", reviewMetrics: true)) }
+        let legacy = WeatherRepository(baseURL: "https://offline-fixture.test", cacheDirectory: path, http: old)
+        let units = UnitSettings.defaults(region: "CA")
+        _ = await legacy.load(Self.madrid, units: units, acceptLanguage: "en-US", force: true)
+        let cache = try #require(FileManager.default.contentsOfDirectory(at: path, includingPropertiesForKeys: nil).first)
+        var record = try #require(try JSONValue.parse(Data(contentsOf: cache)).objectValue)
+        #expect(record["weather"]?["airInfoList"] != nil)
+        record["requestLanguage"] = nil
+        try Data(JSONValue.object(record).jsonText.utf8).write(to: cache, options: .atomic)
+        let fresh = WeatherTabTests.Server { _ in .answer(0.01, Self.weather(at, country: "ES", modeledAir: true)) }
+        let reopened = WeatherRepository(baseURL: "https://offline-fixture.test", cacheDirectory: path, http: fresh)
+        #expect(reopened.cached(Self.madrid)?.weather["airInfoList"] != nil, "offline still keeps legacy data")
+        _ = await reopened.load(Self.madrid, units: units, acceptLanguage: "fr-CA", force: true)
+        let entry = try #require(reopened.cached(Self.madrid))
+        #expect(entry.requestLanguage == "fr-CA")
+        #expect(entry.weather["airInfoList"] == nil)
+        #expect(entry.weather["currentWeather"]?["arpltn"]?["pm25Value"]?.numberValue?.double == 18)
+    }
+
     @Test func SC_3_SC_4_warningExpiresAndRevealsAgencyLink() async throws {
         let start = Date()
         let warning = Self.warning(start, expires: 10)
@@ -268,7 +441,8 @@ struct RegionalWeatherTests {
         let shell = ShellFixture.shell(state, languages: [tag])
         let server = WeatherTabTests.Server(behavior)
         let repository = WeatherRepository(baseURL: "https://offline-fixture.test", cacheDirectory: nil, http: server)
-        let session = WeatherSession(repository: repository, holder: shell.holder, acceptLanguage: { "en-US" })
+        let language = shell.locale.acceptLanguage
+        let session = WeatherSession(repository: repository, holder: shell.holder, acceptLanguage: { language })
         return (server, shell, WeatherScreens(session: session, shell: shell, screenSize: CGSize(width: 393, height: 852)))
     }
 
@@ -342,25 +516,41 @@ struct RegionalWeatherTests {
     }
 
     nonisolated private static func weather(_ now: Date, country: String, air: Bool = false, modeledAir: Bool = false,
-                                             dailyTemperatures: Bool = true) -> Data {
+                                             dailyTemperatures: Bool = true, reviewMetrics: Bool = false) -> Data {
         let at = iso(now.addingTimeInterval(3600))
-        let row: [String: Any] = ["at": at, "time": 14, "fromToday": 0, "skyIcon": "sun", "t3h": 24, "t1h": 24,
+        var row: [String: Any] = ["at": at, "time": 14, "fromToday": 0, "skyIcon": "sun", "t3h": 24, "t1h": 24,
                                   "sensorytem": 26, "temp_c": 24, "ftemp_c": 26, "windSpd_ms": 8, "wsd": 8, "reh": 60]
         var daily: [String: Any] = ["at": at, "fromToday": 0, "skyIcon": "sun", "pop": 70, "rn1": 5, "uvIndex": 8]
         if dailyTemperatures {
             daily["tmn"] = 21
             daily["tmx"] = 29
         }
+        if reviewMetrics { row["wsd"] = 8.5 }
         var current = row
         if modeledAir {
             current["arpltn"] = ["source": "openweather", "attribution": "OpenWeather", "observedAt": iso(now),
                                  "o3Value": 0.041, "pm25Value": 18]
         }
-        let json: [String: Any] = ["country": country, "daily": [daily], "hourly": Array(repeating: row, count: 10),
+        var airInfo: [[String: Any]]?
+        if reviewMetrics {
+            current["date"] = "20261204"
+            current["time"] = 13
+            current["wsd"] = 8.5
+            current["visibility"] = 3.5
+            current["hPa"] = 1002.5
+            current["rn1"] = 0.5
+            airInfo = [["last": ["dataTime": "2026-12-04 12:00"],
+                        "pollutants": ["aqi": ["hourly": [
+                            ["date": "2026-12-04 13:00", "grade": 2, "str": "Moderate"],
+                            ["date": "2026-12-04 14:00", "grade": 2, "str": "Moderate"]
+                        ]]]]]
+        }
+        var json: [String: Any] = ["country": country, "daily": [daily], "hourly": Array(repeating: row, count: 10),
                                    "thisTime": [row, current], "air": [], "airForecastAvailable": air,
                                    "pollenForecastAvailable": !dailyTemperatures,
                                    "timezone": ["timezoneId": country == "JP" ? "Asia/Tokyo" : "Europe/Madrid"],
                                    "hourlyDetails": [["at": at, "wbgtC": 27.5, "uvIndex": 7, "windGustMps": 11.0]]]
+        if let airInfo { json["airInfoList"] = airInfo }
         return (try? JSONSerialization.data(withJSONObject: json)) ?? Data()
     }
 }

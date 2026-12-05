@@ -121,6 +121,10 @@ struct RootView: View {
                 SplashView()
             }
         }
+        .environment(\.locale, launch.locale.resolved.formatLocale)
+        .onReceive(NotificationCenter.default.publisher(for: NSLocale.currentLocaleDidChangeNotification)) { _ in
+            launch.refreshSystemLocale()
+        }
         .onChange(of: phase, initial: true) { _, phase in
             if phase == .active { Monetization.shared.refreshEligibility() }
         }
@@ -255,7 +259,7 @@ struct ShellFrame: View {
         insets.top = max(0, division.y.firstPane.lowerBound - insets.statusBar)
         insets.bottom = size.height - division.y.lastPane.upperBound
         let colors = ShellColors.of(model.theme, tab: model.selected)
-        let catalog = Catalog(code: model.locale.catalog)
+        let catalog = Catalog(locale: model.locale)
         let tab = content.flatMap { $0(model.selected) } ?? defaultContent(model.selected)
         let reservation = self.reservation ?? ownReservation
         // BA-6: what hides the banner. The user's action (a tap, the keyboard's field) comes first, so the strip goes at
@@ -288,7 +292,7 @@ struct ShellFrame: View {
                         .accessibilityIdentifier("shell-page-\(model.selected.rawValue)")
                     HeaderBar(colors: colors, title: tab.title, titleLeading: tab.titleLeading, titleAccessory: tab.titleAccessory,
                               titleClearance: tab.titleClearance, titleView: tab.titleView,
-                              insets: insets, onMenu: model.openMenu) { tab.actions }
+                              insets: insets, menuLabel: catalog("LOC_NATIVE_MENU"), onMenu: model.openMenu) { tab.actions }
                 }
                 .frame(minHeight: 0, maxHeight: .infinity)
                 // The page: a page scrolled up must not draw over the status bar (IN-18), and with the keyboard up it ends
@@ -480,6 +484,7 @@ struct HeaderBar<Actions: View>: View {
     var titleClearance: CGFloat = 0
     var titleView: AnyView? = nil
     let insets: ShellInsets
+    var menuLabel = "Menu"
     let onMenu: () -> Void
     @ViewBuilder let actions: () -> Actions
 
@@ -488,7 +493,7 @@ struct HeaderBar<Actions: View>: View {
                  titleClearance: titleClearance, titleView: titleView, insets: insets,
                  titleIdentifier: "shell-title", usesCordovaTitleSize: true) {
             BarButton(glyph: Glyphs.navicon, colors: colors, width: 40, action: onMenu)
-                .accessibilityLabel("menu")
+                .accessibilityLabel(menuLabel)
                 .accessibilityIdentifier("shell-menu-button")
         } trailing: {
             HStack(alignment: .top, spacing: 0) { actions() }
@@ -547,7 +552,7 @@ struct SideMenu: View {
             BarFrame(colors: colors, title: catalog("LOC_TODAYWEATHER"), insets: insets, titleIdentifier: "shell-menu-title",
                      titleOffset: ShellMetrics.menuTitleBaseline) {
                 BarButton(glyph: Glyphs.arrowBack, colors: colors, width: 32, action: model.closeMenu)
-                    .accessibilityLabel("back")
+                    .accessibilityLabel(catalog("LOC_NATIVE_BACK"))
                     .accessibilityIdentifier("shell-menu-back")
             } trailing: {
                 EmptyView()

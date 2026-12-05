@@ -22,7 +22,7 @@ final class AlarmsScreens {
     private(set) var page: AlarmPage?
 
     @ObservationIgnored let shell: ShellModel
-    @ObservationIgnored let catalog: Catalog
+    var catalog: Catalog { Catalog(locale: shell.locale) }
     @ObservationIgnored private let makePage: () -> AlarmPage
     /// Posts the whole list after O06's OK (`PushSync.postList` through the app's push service).
     @ObservationIgnored private let postList: () -> Void
@@ -39,7 +39,6 @@ final class AlarmsScreens {
         self.shell = shell
         self.makePage = makePage
         self.postList = postList
-        catalog = Catalog(code: shell.locale.catalog)
     }
 
     // MARK: S09

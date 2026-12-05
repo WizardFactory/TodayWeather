@@ -404,10 +404,11 @@ private struct PlaceRowView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(row.hasPush ? "alarm on" : "alarm off")
+            .accessibilityLabel(screens.catalog("LOC_WEATHER_ALARM"))
+            .accessibilityAddTraits(row.hasPush ? [.isSelected] : [])
             .accessibilityIdentifier("places-bell-\(index)")
         } else if row.currentPosition {
-            SearchToggle(on: !row.disabled) { screens.page.setCurrentPosition($0) }
+            SearchToggle(on: !row.disabled, label: screens.catalog("LOC_NATIVE_CURRENT_LOCATION")) { screens.page.setCurrentPosition($0) }
                 .accessibilityIdentifier("places-toggle")
         } else {
             Button { screens.page.delete(index) } label: {
@@ -418,7 +419,7 @@ private struct PlaceRowView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("delete")
+            .accessibilityLabel(screens.catalog("LOC_DELETE"))
             .accessibilityIdentifier("places-delete-\(index)")
         }
     }
@@ -428,6 +429,7 @@ private struct PlaceRowView: View {
 /// white 20 pt handle with Ionic's shadow at the track's left (off) or right (on).
 private struct SearchToggle: View {
     let on: Bool
+    let label: String
     let change: (Bool) -> Void
 
     var body: some View {
@@ -447,7 +449,7 @@ private struct SearchToggle: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("current location")
+        .accessibilityLabel(label)
         .accessibilityValue(on ? "1" : "0")
     }
 }

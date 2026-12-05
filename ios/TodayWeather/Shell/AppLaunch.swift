@@ -7,6 +7,7 @@ import TWDomain
 import TWModel
 import TWStorage
 import UIKit
+import WidgetKit
 
 /// An event that opens the app or brings it forward (IN-07, #2956). Each waits in `AppLaunch.entries` until the
 /// Cordova migration has finished, then is handled in arrival order.
@@ -33,7 +34,7 @@ final class AppLaunch {
     let holder: AppStateHolder
     @ObservationIgnored let entries = EntryQueue<EntryEvent>()
     /// The language and region of the shell, from the system languages as the Cordova app chose them.
-    let locale: ShellLocale
+    private(set) var locale: ShellLocale
     /// The photo theme's feed (IN-08 shows the photos).
     @ObservationIgnored let photos: WeatherPhotoFeed
     /// The feed once loaded, for the weather pages (`window.weatherPhotos`).
@@ -90,6 +91,8 @@ final class AppLaunch {
         var serverURL: String? = nil
         /// The feedback address (Cordova `clientConfig.mailTo`, Info.plist `TWMailTo`); empty without the private input.
         var mailTo: String = ""
+        var deviceRegion: String? = nil
+        var followsSystemLocale = false
 
         static var system: Environment {
             let info = Bundle.main.infoDictionary ?? [:]
@@ -97,7 +100,8 @@ final class AppLaunch {
             let server = (info["TWServerURL"] as? String).flatMap { $0.isEmpty ? nil : $0 }
             return Environment(preferredLanguages: Locale.preferredLanguages, photosURL: photos,
                                version: info["CFBundleShortVersionString"] as? String ?? "", serverURL: server,
-                               mailTo: info["TWMailTo"] as? String ?? "")
+                               mailTo: info["TWMailTo"] as? String ?? "",
+                               deviceRegion: Locale.autoupdatingCurrent.region?.identifier, followsSystemLocale: true)
         }
     }
 
@@ -158,7 +162,7 @@ final class AppLaunch {
         self.weatherHTTP = weatherHTTP
         makeLocation = location
         makePlaceSearch = placeSearch
-        locale = ShellLocale(preferredLanguages: environment.preferredLanguages)
+        locale = ShellLocale(preferredLanguages: environment.preferredLanguages, region: environment.deviceRegion)
         photos = WeatherPhotoFeed(url: environment.photosURL, http: http)
         // `weather_fetch` and `weather_load` go to the usage analytics (IN-15; sent only while the user opted in).
         repository = WeatherRepository(baseURL: environment.serverURL, cacheDirectory: weatherCache, http: weatherHTTP,
@@ -183,16 +187,18 @@ final class AppLaunch {
     func migrationFinished(_ state: AppState) {
         guard shell == nil else { return }
         holder.load(state)
+        var current = state
+        current.updateAutomaticUnits(region: locale.unitRegion)
+        if current.units != state.units { holder.change { $0.units = current.units } }
         let shell = ShellModel(holder: holder, locale: locale, version: environment.version)
         self.shell = shell
-        let locale = self.locale
         // IN-10: the current position's lookup on the weather pages, `locationOn` reloading it.
         let location = makeLocation()
         self.location = location
         let unsaved = UnsavedPlaces(holder: holder)
         self.unsaved = unsaved
         shell.shownState = { [weak unsaved] in unsaved?.state }
-        let session = WeatherSession(repository: repository, holder: unsaved, acceptLanguage: { locale.acceptLanguage },
+        let session = WeatherSession(repository: repository, holder: unsaved, acceptLanguage: { [weak self] in self?.locale.acceptLanguage ?? NativeLocale.system.acceptLanguage },
                                      photos: { [weak self] in self?.loadedPhotos }, loadPhotos: { [weak self] in self?.loadPhotos() },
                                      telemetry: AppLaunch.weatherTelemetry, location: location)
         location.onLocationOn = { [weak session] in session?.reload(.locationOn) }
@@ -323,8 +329,37 @@ final class AppLaunch {
             return
         }
         // `checkLocationMode` on each return to the foreground (app.js `resume`), IN-10.
-        if event == .resume { location?.check() }
+        if event == .resume {
+            refreshSystemLocale()
+            location?.check()
+        }
         shell?.handle(event)
+    }
+
+    func refreshSystemLocale() {
+        guard environment.followsSystemLocale else { return }
+        setDeviceLocale(ShellLocale(preferredLanguages: Locale.preferredLanguages,
+                                    region: Locale.autoupdatingCurrent.region?.identifier))
+    }
+
+    func setDeviceLocale(_ updated: ShellLocale) {
+        guard updated.resolved != locale.resolved || updated.deviceRegion != locale.deviceRegion else { return }
+        locale = updated
+        shell?.updateLocale(updated)
+        if let state = holder.state {
+            var current = state
+            current.updateAutomaticUnits(region: updated.unitRegion)
+            if current.units != state.units { holder.change { $0.units = current.units } }
+            nation?.localizationChanged()
+            weather?.localizationChanged()
+            weather?.session.settingChanged()
+            weather?.regional.synchronize(active: shell?.selected != .search, refresh: true)
+            if environment.followsSystemLocale { AppPushUnits().updateUnits(current) }
+            if environment.followsSystemLocale {
+                WidgetSharing.publish(current, base: environment.serverURL)
+                WidgetCenter.shared.reloadAllTimelines()
+            }
+        }
     }
 
     /// A link closes the menu, the settings stack, a nationwide or warning page and the alarm page (an edited alarm keeps
@@ -378,10 +413,9 @@ final class AppLaunch {
     /// S01 for a new shell (IN-10): its adds through `StartFlow`, the Places search with the private key (else the
     /// bundled towns), and its close.
     private func makeStartPage(_ shell: ShellModel, location: any AppLocation) -> StartPage {
-        let locale = self.locale
         let flow = StartFlow(holder: holder, repository: repository,
                              geocode: GeocodeClient(baseURL: environment.serverURL, http: weatherHTTP),
-                             location: location, acceptLanguage: { locale.acceptLanguage }, telemetry: AppLaunch.weatherTelemetry)
+                             location: location, acceptLanguage: { [weak self] in self?.locale.acceptLanguage ?? NativeLocale.system.acceptLanguage }, telemetry: AppLaunch.weatherTelemetry)
         return StartPage(shell: shell, flow: flow, search: makePlaceSearch(), towns: towns, closed: { [weak self] in self?.startClosed() })
     }
 
@@ -389,14 +423,14 @@ final class AppLaunch {
     /// and the alarms' removal through IN-04's push service.
     private func makePlaces(_ shell: ShellModel, session: WeatherSession, location: any AppLocation,
                             unsaved: UnsavedPlaces) -> PlacesScreens {
-        let locale = self.locale, repository = self.repository
+        let repository = self.repository
         let geocode = GeocodeClient(baseURL: environment.serverURL, http: weatherHTTP)
         // S02 changes the saved places through the saved view, which keeps the place to return to while an unsaved place
         // is selected (CODEX-3190-2).
         let saved = unsaved.savedAccess
-        return PlacesScreens(shell: shell, session: session, makePage: {
+        return PlacesScreens(shell: shell, session: session, makePage: { [weak self] in
             PlacesPage(holder: saved, repository: repository, session: session, geocode: geocode, location: location,
-                       acceptLanguage: { locale.acceptLanguage }, telemetry: AppLaunch.weatherTelemetry,
+                       acceptLanguage: { [weak self] in self?.locale.acceptLanguage ?? NativeLocale.system.acceptLanguage }, telemetry: AppLaunch.weatherTelemetry,
                        removeAlarms: { AppPushRemoval().removeCity($0) })
         }, search: makePlaceSearch(), towns: towns)
     }
@@ -421,26 +455,24 @@ final class AppLaunch {
     }
 }
 
-/// The shell's language as the Cordova app chooses it (V24): `navigator.language` of the WKWebView for the system's
-/// preferred languages picks one of the six catalogs, `navigator.languages` gives the region (the Korea-only menu
-/// rows), and the WebView's `Accept-Language` goes with the server requests (IN-08).
+/// Native language and regional preferences with the historical web tag kept for compatibility tests.
 struct ShellLocale: Equatable {
     let preferredLanguages: [String]
-    /// The managed region from the raw device language tags.
-    let deviceRegion: String?
-    /// `navigator.language`.
     let webLanguage: String
-    /// The catalog code (`en`, `ko`, …, `zh-TW`).
-    let catalog: String
-    /// The `Accept-Language` header of the WKWebView's requests.
-    let acceptLanguage: String
+    let resolved: NativeLocale
 
-    init(preferredLanguages: [String]) {
+    /// RX feature availability follows raw preferred-language tags. Units and formatting
+    /// follow the system country when iOS supplies one.
+    let deviceRegion: String?
+    var unitRegion: String? { resolved.region }
+    var catalog: String { resolved.language }
+    var acceptLanguage: String { resolved.acceptLanguage }
+
+    init(preferredLanguages: [String], region: String? = nil) {
         self.preferredLanguages = preferredLanguages
         deviceRegion = AppLanguage.detectRegion(preferredLanguages)
         webLanguage = AppLanguage.webLanguage(preferredLanguages)
-        catalog = AppLanguage.catalog(webLanguage)
-        acceptLanguage = AppLanguage.acceptLanguage(preferredLanguages)
+        resolved = NativeLocale(preferredLanguages: preferredLanguages, region: region)
     }
 }
 

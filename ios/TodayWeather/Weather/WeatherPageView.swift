@@ -18,6 +18,7 @@ struct WeatherPageContent {
     /// Per-window resize counter so simultaneous windows re-open at today's position independently on resize.
     var windowResize = 0
     var expanded = false
+    let chartToggleLabel: String
     /// The photo theme's picture of the place (`[photo-url]`), nil without one.
     var photo: URL? = nil
 
@@ -35,6 +36,7 @@ struct WeatherPageContent {
             : nil
         scrolls = scope.scrolls
         expanded = scope.expand
+        chartToggleLabel = texts[scope.expand ? "LOC_NATIVE_COLLAPSE_HOURLY" : "LOC_NATIVE_EXPAND_HOURLY"]
         self.photo = scope.photoTheme ? photo : nil
     }
 
@@ -186,7 +188,7 @@ struct WeatherBlockView: View {
                 .padding(.trailing, insets.trailing)
         case .hourlyAqi:
             Card(title: page.hourlyAqiTitle, colors: colors, s: s, action: { actions.perform(.airInfo("aqi")) }) {
-                AqiTable(cells: page.hourlyAqi ?? [], colors: colors, s: s, perform: nil)
+                AqiTable(cells: page.hourlyAqi ?? [], colors: colors, s: s, perform: nil, accessibilityPrefix: "forecast-hourly-aqi")
             }
         case .currentAir:
             Card(title: nil, colors: colors, s: s) {
@@ -233,7 +235,7 @@ struct WeatherBlockView: View {
                 HourlyChartFrame(chart: hourly, expanded: content.expanded, offset: offset, colors: colors.chart)
             } else {
                 HourlyChartView(chart: hourly, expanded: content.expanded, applyCount: content.scrolls, colors: colors.chart,
-                                onToggleExpanded: actions.toggleExpanded)
+                                toggleLabel: content.chartToggleLabel, onToggleExpanded: actions.toggleExpanded)
                     .id(ChartVisitKey(visit: content.visit, resize: content.windowResize))
                     // IN-11's UI test drags it sideways.
                     .accessibilityElement(children: .contain)
@@ -400,8 +402,13 @@ struct MainBox: View {
             let big = metrics.bigFontSize
             VStack(spacing: 0) {
                 HStack(spacing: 0) {
-                    CssLine(runs: WeatherMetrics.temperatureRuns(hero.temperature, size: big),
+                    CssLine(runs: WeatherMetrics.temperatureRuns(hero.temperature, size: big,
+                                                               decimalSeparator: hero.decimalSeparator),
                             color: colors.headerText, outline: colors.headerOutline, raise: [2: WeatherMetrics.superRaise(big)])
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(Text(verbatim: hero.temperature + "°"))
+                        .accessibilityIdentifier("forecast-hero-temperature")
+                        .accessibilityHidden(hero.temperature.isEmpty)
                     ThemeImage(image: hero.sky, theme: theme, height: metrics.bigImageSize)
                 }
                 if hero.rankedSummary {
@@ -527,22 +534,49 @@ struct ThemeImage: View {
 /// A `.card`: 10 pt of padding above and below, the title (15 pt, `.card-title`, 5 pt from the sides, 10 pt above the
 /// table) and the table.
 struct Card<Body: View>: View {
+    struct Accessibility {
+        let identifier: String
+        let label: String
+        let value: String
+    }
+
     let title: String?
     let colors: WeatherColors
     let s: TextScale
     var action: (() -> Void)? = nil
+    private let accessibility: Accessibility?
     @ViewBuilder let body_: () -> Body
     @Environment(\.shellInsets) private var insets
 
-    init(title: String?, colors: WeatherColors, s: TextScale, action: (() -> Void)? = nil, @ViewBuilder _ body: @escaping () -> Body) {
+    init(title: String?, colors: WeatherColors, s: TextScale, action: (() -> Void)? = nil,
+         accessibility: Accessibility? = nil, @ViewBuilder _ body: @escaping () -> Body) {
         self.title = title
         self.colors = colors
         self.s = s
         self.action = action
+        self.accessibility = accessibility
         self.body_ = body
     }
 
     var body: some View {
+        Group {
+            if let accessibility {
+                content
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(accessibility.label)
+                    .accessibilityValue(accessibility.value)
+                    .accessibilityIdentifier(accessibility.identifier)
+            } else {
+                content
+            }
+        }
+        .padding(.leading, insets.leading)
+        .padding(.trailing, insets.trailing)
+        .background(colors.card.color)
+        .cardShadow()
+    }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let title {
                 FitLine(runs: [CssRun(text: title, size: s(WeatherMetrics.cardTitle))], color: colors.cardTitle, alignment: .leading)
@@ -560,10 +594,6 @@ struct Card<Body: View>: View {
         }
         .padding(.vertical, WeatherMetrics.cardPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.leading, insets.leading)
-        .padding(.trailing, insets.trailing)
-        .background(colors.card.color)
-        .cardShadow()
     }
 }
 
@@ -574,10 +604,11 @@ private struct AqiTable: View {
     let colors: WeatherColors
     let s: TextScale
     let perform: ((PageAction) -> Void)?
+    var accessibilityPrefix: String? = nil
 
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
-            ForEach(Array(cells.enumerated()), id: \.offset) { _, cell in
+            ForEach(Array(cells.enumerated()), id: \.offset) { index, cell in
                 let grade = colors.forced ?? WeatherColors.grade(cell.color) ?? colors.text
                 VStack(spacing: 0) {
                     FitLine(runs: [CssRun(text: cell.heading, size: s(15))], color: colors.text)
@@ -592,6 +623,9 @@ private struct AqiTable: View {
                 .frame(maxWidth: .infinity)
                 .contentShape(Rectangle())
                 .onTapGesture { if let perform, let action = cell.action { perform(action) } }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(([cell.heading, cell.grade] + cell.value.map(\.text)).joined(separator: " "))
+                .accessibilityIdentifier(accessibilityPrefix.map { "\($0)-\(index)" } ?? "forecast-air-value")
             }
         }
     }
@@ -698,6 +732,9 @@ private struct WeatherRows: View {
                             .padding(.top, WeatherMetrics.rowTextTop)
                     }
                     .frame(minHeight: height, alignment: .top)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(row.text.map(\.text).joined())
+                    .accessibilityIdentifier("forecast-detail-\(row.image.name)")
                 }
             }
         }

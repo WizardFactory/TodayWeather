@@ -57,10 +57,12 @@ public struct NationSource: Sendable {
 
     /// `getData(url)` of KmaSpecialCtrl: one GET with `$http`'s 3 s timeout and `responseType: 'json'`. A body that is
     /// not JSON reads as null, as the WebView gives it, and shows no card.
-    public func special(acceptLanguage: String) async -> PageLoad<JSONValue> {
+    public func special(acceptLanguage: String, refresh: Bool = false) async -> PageLoad<JSONValue> {
         guard let baseURL, let url = WeatherRequests.requestURL(Self.specialURL(base: baseURL)) else { return .failed }
         let http = self.http
-        let headers = ["Accept-Language": acceptLanguage]
+        let headers = refresh
+            ? ["Accept-Language": acceptLanguage, "Cache-Control": "no-cache"]
+            : ["Accept-Language": acceptLanguage]
         Self.log.info("special request")
         let body = await withTimeout(Self.specialTimeout, clock: clock) { try await http.get(url, headers: headers) }
         guard case .success(let data) = body else {

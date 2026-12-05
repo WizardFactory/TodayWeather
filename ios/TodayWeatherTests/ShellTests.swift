@@ -128,7 +128,7 @@ struct ShellTests {
         let english = ShellFixture.shell(languages: ["en-US"])
         #expect(english.menuRows.first == .nullschoolWind, "region US: no Korea-only rows")
         #expect(english.locale.catalog == "en")
-        #expect(english.locale.acceptLanguage == "en-US,en;q=0.9")
+        #expect(english.locale.acceptLanguage == "en-US")
         let englishInKorea = ShellFixture.shell(languages: ["en-KR"])
         #expect(englishInKorea.locale.deviceRegion == "KR" && englishInKorea.locale.webLanguage == "en-US")
     }
