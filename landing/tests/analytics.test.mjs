@@ -27,7 +27,7 @@ test('a visitor can decline, grant, follow store links and withdraw', async () =
       if (url.pathname === '/') return route.fulfill({contentType: 'text/html', body: html});
       await route.abort();
     });
-    await page.goto('https://todayweather.ai/?utm_source=google&unreviewed=private');
+    await page.goto('https://todayweather.ai/?utm_source=google&utm_medium=cpc&utm_campaign=winter_2026_12&utm_content=gloves&unreviewed=private&gclid=test123');
     await page.context().addCookies(['_ga','_ga_TEST123'].map(name => ({
       name, value: 'stale', domain: '.todayweather.ai', path: '/', secure: true,
     })));
@@ -44,12 +44,97 @@ test('a visitor can decline, grant, follow store links and withdraw', async () =
     assert.deepEqual(commands.filter(([type]) => type === 'event').map(([,name,params]) => [name,params.target]),
       [['cta_click','app_store'],['cta_click','google_play']]);
     assert.equal(commands.filter(([type,,params]) => type === 'config' && params.send_page_view).length, 1);
-    assert.equal(commands.find(([type]) => type === 'set')[1].page_location, 'https://todayweather.ai/?utm_source=google');
-    assert.doesNotMatch(JSON.stringify(commands), /private|unreviewed/);
+    assert.equal(
+      commands.find(([type]) => type === 'set')[1].page_location,
+      'https://todayweather.ai/?utm_source=google&utm_medium=cpc&utm_campaign=winter_2026_12&utm_content=gloves',
+    );
+    assert.doesNotMatch(JSON.stringify(commands), /private|unreviewed|gclid/);
     await page.locator('#analytics-settings').click();
     await Promise.all([page.waitForNavigation(), page.locator('#analytics-deny').click()]);
     assert.equal(await page.evaluate(() => typeof window.dataLayer), 'undefined');
     assert.equal(tags.length, 1);
+
+    for (const [campaign, content, expectedQuery] of [
+      ['winter_2026_12', 'daycare', 'utm_source=google&utm_medium=cpc&utm_campaign=winter_2026_12&utm_content=daycare'],
+      ['winter_2026_12', 'snow', 'utm_source=google&utm_medium=cpc&utm_campaign=winter_2026_12&utm_content=snow'],
+      ['winter_2026_12', 'unlisted', 'utm_source=google&utm_medium=cpc&utm_campaign=winter_2026_12'],
+      ['unlisted', 'gloves', 'utm_source=google&utm_medium=cpc&utm_content=gloves'],
+    ]) {
+      const p = await browser.newPage();
+      await p.route('**/*', async route => {
+        const url = new URL(route.request().url());
+        if (url.hostname === 'www.googletagmanager.com') {
+          return route.fulfill({contentType: 'text/javascript', body: ''});
+        }
+        if (url.pathname === '/assets/landing-analytics.js') {
+          return route.fulfill({contentType: 'text/javascript', path: 'landing/assets/landing-analytics.js'});
+        }
+        if (url.pathname === '/') return route.fulfill({contentType: 'text/html', body: html});
+        await route.abort();
+      });
+      await p.context().addCookies([{name: 'tw_consent', value: 'granted', domain: 'todayweather.ai', path: '/', secure: true}]);
+      await p.goto(`https://todayweather.ai/?utm_source=google&utm_medium=cpc&utm_campaign=${campaign}&utm_content=${content}&gclid=ignore`);
+      await p.waitForFunction(() => Array.isArray(window.dataLayer) && window.dataLayer.some(a => a[0] === 'set'));
+      const setArgs = await p.evaluate(() => window.dataLayer.map(a => Array.from(a)).find(a => a[0] === 'set'));
+      assert.equal(setArgs[1].page_location, `https://todayweather.ai/?${expectedQuery}`);
+      await p.close();
+    }
+
+    for (const [locale, expectedLang, expectedSettings, expectedGrant, expectedDeny, expectedWithdraw, excluded] of [
+      ['ko-KR', 'ko', '분석 설정', '동의', '거부', '동의 철회', ['Accept', 'Decline', '拒否', '解析設定']],
+      ['en-US', 'en', 'Analytics settings', 'Accept', 'Decline', 'Withdraw consent', ['동의', '거부', '拒否', '解析設定']],
+      ['ja-JP', 'ja', '解析設定', '同意', '拒否', '同意を撤回', ['Accept', 'Decline', '거부', '분석 설정']],
+      ['fr-FR', 'ko', '분석 설정', '동의', '거부', '동의 철회', ['Accept', 'Decline', '拒否']],
+    ]) {
+      const context = await browser.newContext({locale});
+      try {
+        await context.route('**/*', async route => {
+          const url = new URL(route.request().url());
+          if (url.hostname === 'www.googletagmanager.com') {
+            return route.fulfill({contentType: 'text/javascript', body: ''});
+          }
+          if (url.pathname === '/assets/landing-analytics.js') {
+            return route.fulfill({contentType: 'text/javascript', path: 'landing/assets/landing-analytics.js'});
+          }
+          if (url.pathname === '/') return route.fulfill({contentType: 'text/html', body: html});
+          await route.abort();
+        });
+        const lp = await context.newPage();
+        await lp.goto('https://todayweather.ai/');
+        assert.equal(await lp.locator('#analytics-preferences').getAttribute('lang'), expectedLang);
+        assert.equal(await lp.locator('#analytics-settings').textContent(), expectedSettings);
+        assert.equal(await lp.locator('#analytics-notice').getAttribute('lang'), expectedLang);
+        assert.equal(await lp.locator('#analytics-grant').textContent(), expectedGrant);
+        assert.equal(await lp.locator('#analytics-deny').textContent(), expectedDeny);
+        const prefsText = await lp.locator('#analytics-preferences').textContent();
+        for (const forbidden of excluded) {
+          assert.ok(!prefsText.includes(forbidden), `${locale} should not show ${forbidden}`);
+        }
+        const lp2 = locale === 'ja-JP' ? await context.newPage() : null;
+        if (lp2) {
+          await lp2.goto('https://todayweather.ai/');
+          assert.equal(await lp2.locator('#analytics-deny').textContent(), expectedDeny);
+        }
+        await lp.locator('#analytics-grant').click();
+        await lp.waitForFunction(() => performance.getEntriesByType('resource').some(x => x.name.includes('googletagmanager.com')));
+        await lp.locator('#analytics-settings').click();
+        assert.equal(await lp.locator('#analytics-deny').textContent(), expectedWithdraw);
+        if (lp2) {
+          await lp2.waitForFunction(
+            expected => document.getElementById('analytics-deny')?.textContent === expected,
+            expectedWithdraw,
+          );
+          await Promise.all([lp.waitForNavigation(), lp.locator('#analytics-deny').click()]);
+          await lp2.waitForFunction(
+            expected => document.getElementById('analytics-deny')?.textContent === expected,
+            expectedDeny,
+          );
+          await lp2.close();
+        }
+      } finally {
+        await context.close();
+      }
+    }
   } finally {
     await browser.close();
   }
