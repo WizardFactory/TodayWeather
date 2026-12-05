@@ -9,16 +9,16 @@ screens retain their original source revisions.
 [Manuals](../../../user/regional-ux/README.md) ·
 [Localization key handoff and slot measurements](../../../rewrite/regional-ux-localization.md)
 
-| Scenario | Web at baseline | Android interim | iOS interim |
+| Scenario | Web evidence | Android evidence | iOS evidence |
 | --- | --- | --- | --- |
 | SC-1 | Four Korean tabs, Korean menu, Seoul Air and Tokyo keeps Air, JMA footer and city-centered map. | API 36 Seoul four-tab shell, menu and Air. Korean abroad PNG pending. | Korean device showing Tokyo with four tabs and Air selected. Korean iPhone and iPad preparation captures also show four tabs for Seoul in both Hourly and Air. |
-| SC-2 | Three tabs across en-US, ja-JP, fr-FR and es-ES in desktop and installed PWA layouts. Stored Air opens Hourly, is omitted from the chooser and stays stored. Direct/shared Air routes redirect to Hourly and retain the link marker. The detail opens automatically with eligible air data and stays closed when both observation and coordinate forecast data are absent. Automatic opening with forecast data alone remains unverified. | English three-tab image has no recorded raw tag. The API 24 runtime test records tab labels for en-US and ja-JP. The later API 36 supplement measures exact es-ES, fr-FR, de-DE and pt-BR at 1.3. Integrated locale and persisted-startup PNGs are pending. | The locale runtime pilot shows three tabs for en-US, ja-JP, fr-FR and es-ES. The separate crossed-city test exercises the saved Air preference. A later exact-source pilot shows the corrected Japanese startup guide. |
+| SC-2 | Three tabs across en-US, ja-JP, fr-FR and es-ES in desktop and installed PWA layouts. Stored Air opens Hourly, is omitted from the chooser and stays stored. Direct/shared Air routes redirect to Hourly and retain the link marker. The detail opens automatically with eligible air data and stays closed when both observation and coordinate forecast data are absent. Automatic opening with forecast data alone remains unverified. | The shared capture records the three-tab en-US shell on API 36. The API 24 runtime test records tab labels for en-US and ja-JP. The API 36 supplement measures es-ES, fr-FR, de-DE and pt-BR at 1.3. The other integrated locale and persisted-startup pictures remain open. | The shared capture records three tabs in all six non-Korean locales. A separate crossed-city test exercises the saved Air preference, and the exact-source pilot shows the corrected Japanese startup guide. |
 | SC-3 | Madrid AEMET fixture, detail and expiry of the detail, banner and daily marker. Switching from Madrid to London rejects a delayed result. Paris Météo-France detail retains issuer French and clears when the source becomes stale, with `endsAt` omitted. | Instrumented fixture warning color, expiry and detail tests. Matching images and final rerun pending. | The Madrid AEMET fixture shows localized controls and dates. The pilot also exercises expiry and a late response from a previous city. Paris warning UI and final rerun pending. |
 | SC-4 | JMA, AEMET and Met Office target attributes, signed coordinates and map root checked. Footer reappears after expiry. | Korean menu and JVM/device handoff checks. International location cases pending. | Madrid official portal and wind map rows in menu. Final mixed locale and country sweep pending. |
 | SC-5 | Tokyo WBGT, wind pills and units. Berlin CAMS 85 grains/m³, attribution and stale-pollen omission. Google UTC date is asserted separately. | JVM presentation evidence. Matching pollen, wind and WBGT device images pending. | Tokyo Wind & Gusts at xxxLarge and Madrid expanded Hourly with 8,5 m/s in fr-CA. CAMS and Google adapter evidence. Representative pollen provider views are pending. |
 | SC-6 | Tokyo forecast-only OpenWeather sheet, distinct station/model rows tested separately, and Escape restores focus. An en-MX Mexico City journey opens the AQI 135 chip, shows station and forecast groups, restores focus, and omits the chip after both feeds are removed. | Instrumented distinct air rows, with exact AQI journey and missing data variants pending. | Tokyo forecast-only sheet in the sync simulator. Exact Mexico City/Santiago elevated-AQI and missing-data variants remain pending. |
 | SC-7 | Sydney coordinate UV window and separate Daily range with 65% and 0.47 in sample. The Santiago case verifies no nighttime UV chip and a 3–22°C range with 65% and 12 mm of rain. | JVM range/precipitation presentation evidence. Sydney and Santiago on-device journeys pending. | The sync simulator checked Madrid daily metrics with missing temperature ranges. Sydney and Santiago UI journeys remain pending. |
-| SC-8 | Arrow-key selection, focus restoration, regional Wind control height >=44 CSS px, and axe scoped to Hourly. At 130% app text size, German and Brazilian Portuguese forecast tabs and metric controls fit. After #3326 the hourly labels also stay separated at both narrow PWA widths. | Phone split/rotation, Fold and Tablet. API 24 recorded native tab bounds and a French Canadian widget label at enlarged type. The #3329 Android Launcher case shows the full fr-FR daily ranges at 1.3. Spoken TalkBack is pending. | The later exact iPhone pilot passed the Air accessibility-tree case for seven languages. #3327 adds xxxLarge German and Brazilian Portuguese menu and startup evidence. The fr-CA widget results are hosted WidgetKit. Actual Korean iPhone and iPad prep receipts use default type. Spoken VoiceOver and integrated iPad/window evidence remain open. |
+| SC-8 | Arrow-key selection, focus restoration, regional Wind control height >=44 CSS px, and axe scoped to Hourly. At 130% app text size, German and Brazilian Portuguese forecast tabs and metric controls fit. After #3326 the hourly labels also stay separated at both narrow PWA widths. | Phone split/rotation, Fold and Tablet. API 24 recorded native tab bounds and a French Canadian widget label at enlarged type. The #3329 Android Launcher case shows the full fr-FR daily ranges at 1.3. Spoken TalkBack is pending. | The later exact iPhone pilot passed the Air accessibility-tree case for seven languages. #3327 adds xxxLarge German and Brazilian Portuguese menu and startup evidence. The fr-CA widget results are hosted WidgetKit. The shared run includes iPad portrait originals at Dynamic Type Large. Spoken VoiceOver and integrated iPad split-window evidence remain open. |
 
 ## Executions and provenance
 
@@ -96,7 +96,7 @@ screens retain their original source revisions.
   `0b150677bfff84e5d38407d81468988d00f40c4b`. The iPad Pro 13-inch M5
   simulator on iOS 26.5 shows two Seoul widgets reading 3° on the first
   Home Screen page. It uses unmeasured default type and the offline Seoul
-  fixture. The seven-locale integrated iPad capture remains pending.
+  fixture. The [shared integration capture](#shared-integration-capture) records the later iPad outcomes.
 - iOS reused the exact [#3315 sync simulator run](https://github.com/WizardFactory/TodayWeather/actions/runs/47422110025)
   and its [PNG originals and xcresult](https://github.com/WizardFactory/TodayWeather/actions/runs/47422110025/artifacts/15890922671).
   Xcode 26.6 built TodayWeather without code signing and ran iPhone 17 with
@@ -148,6 +148,20 @@ screens retain their original source revisions.
 The [#3318 shared run](https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247)
 used the clean `integration/2613-localization` commit
 `4cfb175ce292276252cf31d1621427edc2fa4a24` with offline Seoul weather.
+The run finished with a failing matrix overall. Eight device-locale sets
+produced 41 distinct originals that match the native file and decoded-pixel
+receipts. Five additional Apple sets produced 20 distinct app-only originals.
+
+| Locale | Android Pixel 8 | iPhone 17 Pro Max | iPad Pro 13-inch M5 |
+| --- | --- | --- | --- |
+| ko-KR | Unattempted | App and Home Screen | App and Home Screen |
+| en-US | App and both launcher pages | App and Home Screen | Logs only |
+| ja-JP | Unattempted | App only | Logs only |
+| fr-FR | Unattempted | App only | App only |
+| es-ES | Launcher selector failure | App and Home Screen | App only |
+| de-DE | Unattempted | App and Home Screen | App and Home Screen |
+| pt-BR | Unattempted | App and Home Screen | App only |
+
 The [Android job](https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/job/145590845893)
 produced six accepted en-US originals. The file and decoded-pixel SHA-256
 hashes matched the exact-SHA native receipt for all six distinct files. The
@@ -174,6 +188,14 @@ tabs, the localized SpringBoard control `위젯 추가` and two Seoul widgets
 that each show 3.3°. [Raw originals and receipt](https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/artifacts/15921917678) ·
 [Dynamic Type readback](https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/artifacts/15921379844)
 
+The ko-KR and en-US iPhone 17 Pro Max cases on iOS 26.5 produced five
+accepted 1320 × 2868 px originals each at Dynamic Type Large. The Korean
+app shows four tabs and both Seoul widgets show 3.3°. The English app
+shows three tabs and both widgets show 37°. [Korean iPhone originals and receipt](https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/artifacts/15923093715) ·
+[Korean readback](https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/artifacts/15923565151) ·
+[English iPhone originals and receipt](https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/artifacts/15923063710) ·
+[English readback](https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/artifacts/15923311272)
+
 The ja-JP iPhone 17 Pro Max simulator on iOS 26.5 captured four distinct
 1320 × 2868 px app originals at Dynamic Type Large. The shell observation
 records three tabs for ソウル. SpringBoard remained in edit mode, so
@@ -197,8 +219,8 @@ evidence only. [App originals and diagnostic log](https://github.com/WizardFacto
 
 The en-US iPad test did not export any originals. Its result bundle lacked
 the metadata required to retrieve attachments. [Diagnostic logs](https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/artifacts/15922915583)
-The ja-JP iPad published a successful test-build log; its artifact contains
-no app or Home Screen originals. [Build log](https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/artifacts/15923121349)
+The ja-JP iPad built the test app, then timed out during simulator install.
+Its artifact contains no app or Home Screen originals. [Build log](https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/artifacts/15923121349)
 
 The es-ES iPad produced four distinct app originals at Dynamic Type Large,
 with Seúl and the three forecast tabs. Its final Home Screen observation
@@ -219,6 +241,17 @@ Seul in Brazilian Portuguese. [German originals and receipt](https://github.com/
 [German readback](https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/artifacts/15922242673) ·
 [Brazilian Portuguese originals and receipt](https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/artifacts/15922353623) ·
 [Brazilian Portuguese readback](https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/artifacts/15923076757)
+The de-DE iPad also produced five accepted 2064 × 2752 px originals at
+Dynamic Type Large. Its two Seoul widgets show 3,3° alongside the German
+SpringBoard control `Widget hinzufügen`. [iPad originals and receipt](https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/artifacts/15923400989) ·
+[iPad readback](https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/artifacts/15922754525)
+
+In the integrated en-US Android Hourly original, the chart legend overlaps
+the blue `39` point label. In the fr-FR iPhone Hourly original, the legend
+swatch covers a blue temperature point. Both effects are visible in the
+raw PNGs and match the PDF render. These captures demonstrate the
+forecast state and locale. Chart readability at the affected points
+remains a fit limitation.
 
 The Web source and build inputs used for the illustrated guides are
 identical between `7a3062b887d3187930b7b3c1309e3aa3697f7ca7` and the
@@ -228,25 +261,13 @@ The existing Web PDF and the dated chart-overlap reproduction are retained.
 
 ### Remaining integration checks
 
-Keep the five detailed regional journeys for ko-KR, en-US, ja-JP, fr-FR and
-es-ES. Add de-DE and pt-BR coverage for the same integrated revision. The
-Android and iOS owners supply the native scenario and fit evidence. Reuse
-the app and widget originals, device settings and receipts from one shared
-[#3318 capture](https://github.com/WizardFactory/TodayWeather/issues/3318)
-on the integration commit that contains both the merged iOS changes and
-the capture tooling.
-Capture missing scenario-specific states in that same verification lane.
-The [#3318 preparation run](https://github.com/WizardFactory/TodayWeather/actions/runs/47465213845)
-uses a Korean-only matrix. Still needed are the final iPhone and iPad
-viewport and type checks, accepted seven-locale Home Screen widgets, and
-the remaining integrated native warning, pollen and AQI cases listed
-above. For German and Brazilian Portuguese, verify the actual
-tab, startup and menu labels, hourly and daily labels and widget text.
-Record line count, available width and overflow at normal and larger type.
-For each retained image record the product revision, source artifact, raw
-locale, resolved region, viewport/type settings, city, fixture state and
-observed result in the manual provenance.
-The evidence here uses offline fixtures. Real warning-provider
+The shared capture provides iOS app examples for all seven locales and
+accepted iOS Home Screen examples for five locales. The French and
+Japanese Home Screen rows still need accepted originals. The Apple
+device-level gaps and six incomplete Android rows are listed above.
+The smaller, larger-text app and widget suites below retain their own
+revisions. Wider type coverage and the native warning, pollen and AQI
+cases listed in the scenario matrix remain open. Real warning-provider
 availability remains unverified.
 
 ### German and Brazilian Portuguese interim checks
@@ -330,8 +351,8 @@ at system font scales 1.0 and 1.3. At 1.3 the card is 838 x 394 px, and
 Aujourd’hui 2/8° and Demain 4/11° are fully visible. The test image used
 by the [Android manual](../../../user/regional-ux/android/manual.pdf)
 is the 1.3 original. #3327 and #3329 are in integration at `50f7d96c`.
-Default screenshots and receipts for all seven locales still come from
-the single approved #3318 integration run.
+The [shared integration capture](#shared-integration-capture) records
+which default-type cases have accepted originals.
 
 ### Web verification before the hourly chart fix, 2026-12-05
 
@@ -390,8 +411,8 @@ metric at 130% app text, with Berlin and São Paulo held constant.
 
 | Locale | Minimum adjacent hour-label gap on desktop | PWA at 390 CSS px | PWA at 320 CSS px | Result at 320 CSS px |
 | --- | ---: | ---: | ---: | --- |
-| de-DE | 25.28 px | 5.78 px | 5.78 px | [End-key capture](../../../user/regional-ux/web/screenshots/de-DE-large-type-hourly.png) |
-| pt-BR | 46.14 px | 19.89 px | 6.88 px | [São Paulo chart](../../../user/regional-ux/web/screenshots/pt-BR-large-type-hourly.png) |
+| de-DE | 25.28 px | 5.78 px | 5.78 px | [End-key capture at #3326](https://github.com/WizardFactory/TodayWeather/blob/42c31ee0777975bc0b52bab30996e2118e0d32ed/docs/user/regional-ux/web/screenshots/de-DE-large-type-hourly.png) |
+| pt-BR | 46.14 px | 19.89 px | 6.88 px | [São Paulo chart at #3326](https://github.com/WizardFactory/TodayWeather/blob/42c31ee0777975bc0b52bab30996e2118e0d32ed/docs/user/regional-ux/web/screenshots/pt-BR-large-type-hourly.png) |
 
 Forecast tab navigation and metric keyboard selection passed at all three
 widths for both locales. In the 320 CSS px German PWA, pressing End
@@ -399,3 +420,33 @@ scrolls the chart to show the last hour completely. The
 [exact-head Web job](https://github.com/WizardFactory/TodayWeather/actions/runs/47484188863/job/145561907128)
 also passed the hosted browser checks. The previous captures and
 measurements above preserve the reproduction.
+
+### Reviewed Web regional wording and request locales, 2026-12-05
+
+[#3342](https://github.com/WizardFactory/TodayWeather/pull/3342) at
+`1e3573df0b54dbe98b4c9b4b2b4584ee1eb814e4` addresses the non-Korean English
+fallback on regional controls and preserves the managed region in
+outgoing locale headers. The capture build and the clean ad-free build
+at that commit share every browser file except `release.json`. Both desktop
+and installed Chromium show the translated Japanese, French, Spanish,
+German and Brazilian Portuguese controls. The historical Web fallback
+described above preceded this fix. The five existing English values in
+the separate German iOS catalog remain as documented under native larger text.
+
+The guide updates ten default desktop and installed PWA examples, two
+320 × 844 installed PWA examples at 130% app text and the Paris warning.
+The German and Brazilian Portuguese hourly labels show minimum adjacent
+gaps of 5.78 and 6.88 CSS px. After End in the German chart, the focused
+last hour `14Uhr` spans x=203.61 to 259.39 CSS px inside the chart's
+x=42.59 to 262.59 CSS px bounds. The Paris warning shows the localized
+title, source and close controls alongside the original Météo-France
+bulletin text. The English Madrid example stays as captured.
+
+The browser logs for the five replaced locale pairs show their full
+regional tags on weather and warning requests. Korean and US English
+desktop and installed controls were pixel-identical before and after the
+fix under the held fixtures. The existing Mexico City and Santiago pages
+retain their English-rendered samples. The transport verification covers
+`en-MX` and `en-CL` with the actual server locale resolver and offline
+fixtures. Independent verification on the exact Web commit passed
+17 Chromium cases and 11 unit cases.

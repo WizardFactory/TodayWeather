@@ -32,73 +32,73 @@
     },
     {
       "title": "ja-JP forecast tabs",
-      "instruction": "Open Tokyo and select Hourly. On a narrow screen, open the menu to switch saved places.",
+      "instruction": "Open Tokyo and select the hourly forecast.",
       "screenshot": "screenshots/ja-JP-desktop.png",
-      "caption": "SC-2 | ja-JP | Tokyo | desktop, 1280 x 900.",
-      "expected": "Hourly, Daily and Overview are available."
+      "caption": "SC-2 | ja-JP | Tokyo | desktop Chromium, 1280 x 900, 100% app text.",
+      "expected": "The forecast tabs and hourly metric controls appear in Japanese."
     },
     {
       "title": "ja-JP forecast tabs",
-      "instruction": "Open Tokyo and select Hourly. On a narrow screen, open the menu to switch saved places.",
+      "instruction": "Open Tokyo and select the hourly forecast.",
       "screenshot": "screenshots/ja-JP-installed-pwa.png",
-      "caption": "SC-2 | ja-JP | Tokyo | installed Chromium PWA, 390 x 844.",
-      "expected": "Hourly, Daily and Overview are available."
+      "caption": "SC-2 | ja-JP | Tokyo | installed Chromium PWA, 390 x 844, 100% app text.",
+      "expected": "The forecast tabs and hourly metric controls appear in Japanese."
     },
     {
       "title": "fr-FR forecast tabs",
-      "instruction": "Open Paris and select Hourly. On a narrow screen, open the menu to switch saved places.",
+      "instruction": "Open Paris and select Par heure.",
       "screenshot": "screenshots/fr-FR-desktop.png",
-      "caption": "SC-2 | fr-FR | Paris | desktop, 1280 x 900.",
-      "expected": "Hourly, Daily and Overview are available."
+      "caption": "SC-2 | fr-FR | Paris | desktop Chromium, 1280 x 900, 100% app text.",
+      "expected": "The tabs read Par heure, Par jour, Aperçu. The metric row includes Météo and Vent et rafales."
     },
     {
       "title": "fr-FR forecast tabs",
-      "instruction": "Open Paris and select Hourly. On a narrow screen, open the menu to switch saved places.",
+      "instruction": "Open Paris and select Par heure.",
       "screenshot": "screenshots/fr-FR-installed-pwa.png",
-      "caption": "SC-2 | fr-FR | Paris | installed Chromium PWA, 390 x 844.",
-      "expected": "Hourly, Daily and Overview are available."
+      "caption": "SC-2 | fr-FR | Paris | installed Chromium PWA, 390 x 844, 100% app text.",
+      "expected": "The tabs read Par heure, Par jour, Aperçu. The metric row includes Météo and Vent et rafales."
     },
     {
       "title": "es-ES forecast tabs",
-      "instruction": "Open Madrid and select Hourly. On a narrow screen, open the menu to switch saved places.",
+      "instruction": "Open Madrid and select Por hora.",
       "screenshot": "screenshots/es-ES-desktop.png",
-      "caption": "SC-2 | es-ES | Madrid | desktop, 1280 x 900.",
-      "expected": "Hourly, Daily and Overview are available."
+      "caption": "SC-2 | es-ES | Madrid | desktop Chromium, 1280 x 900, 100% app text.",
+      "expected": "The tabs read Por hora, Por día, Resumen. The metric row includes Tiempo and Viento y rachas."
     },
     {
       "title": "es-ES forecast tabs",
-      "instruction": "Open Madrid and select Hourly. On a narrow screen, open the menu to switch saved places.",
+      "instruction": "Open Madrid and select Por hora.",
       "screenshot": "screenshots/es-ES-installed-pwa.png",
-      "caption": "SC-2 | es-ES | Madrid | installed Chromium PWA, 390 x 844.",
-      "expected": "Hourly, Daily and Overview are available."
+      "caption": "SC-2 | es-ES | Madrid | installed Chromium PWA, 390 x 844, 100% app text.",
+      "expected": "The tabs read Por hora, Por día, Resumen. The metric row includes Tiempo and Viento y rachas."
     },
     {
       "title": "de-DE forecast tabs",
       "instruction": "Open Berlin and select Stündlich.",
       "screenshot": "screenshots/de-DE-desktop.png",
-      "caption": "SC-2 | de-DE | Berlin | desktop, 1280 x 900, 100% app text.",
-      "expected": "The tabs read Stündlich, Täglich, Überblick. The offline current condition reads Sonnig."
+      "caption": "SC-2 | de-DE | Berlin | desktop Chromium, 1280 x 900, 100% app text.",
+      "expected": "The tabs read Stündlich, Täglich, Überblick. The metric row includes Wetter and Wind und Böen."
     },
     {
       "title": "de-DE forecast tabs",
       "instruction": "Open Berlin and select Stündlich.",
       "screenshot": "screenshots/de-DE-installed-pwa.png",
       "caption": "SC-2 | de-DE | Berlin | installed Chromium PWA, 390 x 844, 100% app text.",
-      "expected": "The tabs read Stündlich, Täglich, Überblick. The offline current condition reads Sonnig."
+      "expected": "The tabs read Stündlich, Täglich, Überblick. The metric row includes Wetter and Wind und Böen."
     },
     {
       "title": "pt-BR forecast tabs",
       "instruction": "Open São Paulo and select Por hora.",
       "screenshot": "screenshots/pt-BR-desktop.png",
-      "caption": "SC-2 | pt-BR | São Paulo | desktop, 1280 x 900.",
-      "expected": "The tabs read Por hora, Por dia, Resumo. The offline current condition reads Ensolarado."
+      "caption": "SC-2 | pt-BR | São Paulo | desktop Chromium, 1280 x 900, 100% app text.",
+      "expected": "The tabs read Por hora, Por dia, Resumo. The metric row includes Tempo and Vento e rajadas."
     },
     {
       "title": "pt-BR forecast tabs",
       "instruction": "Open São Paulo and select Por hora.",
       "screenshot": "screenshots/pt-BR-installed-pwa.png",
-      "caption": "SC-2 | pt-BR | São Paulo | installed Chromium PWA, 390 x 844.",
-      "expected": "The tabs read Por hora, Por dia, Resumo. The offline current condition reads Ensolarado."
+      "caption": "SC-2 | pt-BR | São Paulo | installed Chromium PWA, 390 x 844, 100% app text.",
+      "expected": "The tabs read Por hora, Por dia, Resumo. The metric row includes Tempo and Vento e rajadas."
     },
     {
       "title": "Read hourly times at larger text size (de-DE)",
@@ -137,10 +137,10 @@
     },
     {
       "title": "Read a warning for Paris",
-      "instruction": "Open Hourly and select the warning to read its original issuer text and official source.",
+      "instruction": "Open Par heure and select the Paris warning. Read the original Météo-France text and choose Source officielle for updates.",
       "screenshot": "screenshots/fr-paris-warning.png",
-      "caption": "SC-3 | fr-FR | Paris | Meteo-France example warning, 390 x 844.",
-      "expected": "The forecast removes the warning when the source becomes stale."
+      "caption": "SC-3 | fr-FR | Paris | Météo-France thunderstorm fixture | installed Chromium PWA, 390 x 844.",
+      "expected": "The warning shows Orages and the original French advice. The forecast removes it when the source becomes stale."
     },
     {
       "title": "Find the official warning portal",

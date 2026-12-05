@@ -150,18 +150,18 @@
       "expected": "The widget shows 12,5° and a 16,5° / 9,2° range. The view was captured outside the Home Screen."
     },
     {
-      "title": "Read Seoul weather on the iPhone Home Screen",
-      "instruction": "Find the TodayWeather widgets on your Home Screen. Read the current temperature beside the weather icon and the daily ranges below it.",
+      "title": "Read the Home Screen weather widgets (ko-KR)",
+      "instruction": "Find the TodayWeather widgets on your Home Screen and read the temperature beside the weather icon.",
       "screenshot": "screenshots/iphone-ko-KR-seoul-home-widgets.png",
-      "caption": "SC-8 | ko-KR | Seoul | iPhone 17 Pro Max simulator, 1320 x 2868 px, default type.",
-      "expected": "Both widgets show 3° for Seoul. One shows daily temperature lines and the other lists days with weather icons."
+      "caption": "SC-8 | ko-KR | Seoul | iPhone 17 Pro Max simulator, 1320 x 2868 px, Dynamic Type large.",
+      "expected": "Both widgets show Seoul and the fixture temperature 3.3°. One displays temperature lines and the other lists days with weather icons."
     },
     {
-      "title": "Expand the Seoul hourly forecast on iPhone",
-      "instruction": "On an iPhone set to Korea, choose Seoul and open Hourly. Expand the chart to see more conditions for each hour.",
+      "title": "Read the hourly forecast (ko-KR)",
+      "instruction": "Choose Seoul and select the hourly forecast. Expand the chart to see additional details.",
       "screenshot": "screenshots/iphone-ko-KR-seoul-expanded-hourly.png",
-      "caption": "SC-1 | ko-KR | Seoul | iPhone 17 Pro Max simulator, 1320 x 2868 px, default type.",
-      "expected": "The expanded chart shows additional hourly rows while the four Korean tabs remain visible."
+      "caption": "SC-1 | ko-KR | Seoul | iPhone 17 Pro Max simulator, 1320 x 2868 px, Dynamic Type large.",
+      "expected": "The forecast shows four tabs, including Air."
     },
     {
       "title": "Read Seoul air quality on iPad",
@@ -171,11 +171,11 @@
       "expected": "The wider portrait view keeps four tabs and shows the available Seoul station readings."
     },
     {
-      "title": "Read the hourly forecast (ko-KR)",
+      "title": "Read the hourly forecast (en-US)",
       "instruction": "Choose Seoul and select the hourly forecast. Expand the chart to see additional details.",
-      "screenshot": "screenshots/integrated-ipad13-ko-KR-02-hourly.png",
-      "caption": "SC-1 | ko-KR | Seoul | iPad Pro 13-inch M5 simulator, 2064 x 2752 px, Dynamic Type large.",
-      "expected": "The forecast shows four tabs, including Air."
+      "screenshot": "screenshots/integrated-iphone69-en-US-02-hourly.png",
+      "caption": "SC-2 | en-US | Seoul | iPhone 17 Pro Max simulator, 1320 x 2868 px, Dynamic Type large.",
+      "expected": "The forecast shows three tabs. Air details can be opened from the forecast when available."
     },
     {
       "title": "Read the hourly forecast (ja-JP)",
@@ -213,11 +213,11 @@
       "expected": "The forecast shows three tabs. Air details can be opened from the forecast when available."
     },
     {
-      "title": "Read the Home Screen weather widgets (ko-KR)",
+      "title": "Read the Home Screen weather widgets (en-US)",
       "instruction": "Find the TodayWeather widgets on your Home Screen and read the temperature beside the weather icon.",
-      "screenshot": "screenshots/integrated-ipad13-ko-KR-05-widgets.png",
-      "caption": "SC-8 | ko-KR | Seoul | iPad Pro 13-inch M5 simulator, 2064 x 2752 px, Dynamic Type large.",
-      "expected": "Both widgets show Seoul and the fixture temperature 3.3°. One displays temperature lines and the other lists days with weather icons."
+      "screenshot": "screenshots/integrated-iphone69-en-US-05-widgets.png",
+      "caption": "SC-8 | en-US | Seoul | iPhone 17 Pro Max simulator, 1320 x 2868 px, Dynamic Type large.",
+      "expected": "Both widgets show Seoul and the fixture temperature 37°. One displays temperature lines and the other lists days with weather icons."
     },
     {
       "title": "Read the Home Screen weather widgets (es-ES)",
@@ -239,6 +239,20 @@
       "screenshot": "screenshots/integrated-iphone69-pt-BR-05-widgets.png",
       "caption": "SC-8 | pt-BR | Seul | iPhone 17 Pro Max simulator, 1320 x 2868 px, Dynamic Type large.",
       "expected": "Both widgets show Seul and the fixture temperature 3,3°. One displays temperature lines and the other lists days with weather icons."
+    },
+    {
+      "title": "Read Seoul weather on the iPad Home Screen",
+      "instruction": "Find the TodayWeather widgets on the iPad Home Screen and read the current temperature and daily ranges.",
+      "screenshot": "screenshots/integrated-ipad13-ko-KR-05-widgets.png",
+      "caption": "SC-8 | ko-KR | Seoul | iPad Pro 13-inch M5 simulator, 2064 x 2752 px, Dynamic Type large.",
+      "expected": "The widgets on the iPad show Seoul and the sample temperature 3.3°."
+    },
+    {
+      "title": "Read German weather widgets on iPad",
+      "instruction": "On the iPad Home Screen, find the two TodayWeather widgets for Seoul.",
+      "screenshot": "screenshots/integrated-ipad13-de-DE-05-widgets.png",
+      "caption": "SC-8 | de-DE | Seoul | iPad Pro 13-inch M5 simulator, 2064 x 2752 px, Dynamic Type large.",
+      "expected": "Both widgets show 3,3°. The wider layout keeps the chart and daily ranges visible."
     },
     {
       "title": "Read air-quality observations on iPad (fr-FR)",
