@@ -1,11 +1,11 @@
 import Foundation
 
 public enum WatchRainStatus: String, Equatable, Sendable {
-    /// At least one forecast interval overlaps the six-hour window.
+    /// At least one forecast interval whose own time is inside the six-hour window overlaps it.
     case normal
     /// No usable rain rows: shown as 자료 없음, never as dry.
     case empty
-    /// Rows exist, but none overlaps the six-hour window yet.
+    /// Rows exist, but none whose own time is inside the six-hour window overlaps it yet.
     case outOfCoverage
     /// Every row has ended or the forecast cycle can no longer be reused: 갱신 필요.
     case expired
@@ -26,6 +26,8 @@ public struct WatchRainSlot: Equatable, Sendable, Identifiable {
     public let end: Date
     public let cadence: WatchRainSourceCadence?
     public let timeLabel: String
+    /// The hours a VC slot's value aggregates (`22–내일 01시 집계`); `nil` for bounded rows and gaps.
+    public let aggregationText: String?
     public let valueText: String
     public let kind: WatchRainSlotKind
     public let isHighlighted: Bool
@@ -81,7 +83,7 @@ public enum WatchRainFormatter {
         let rain = snapshot.rain
 
         let attributedIssue: Date? = rain.flatMap { $0.hasAttributedForecastCycle ? $0.issuedAt : nil }
-        let highlighted = evaluation.status == .normal ? highlight(evaluation.windowIntervals) : nil
+        let highlighted = evaluation.status == .normal ? highlight(evaluation.highlightCandidates) : nil
         let issueDate = highlighted?.issuedAt ?? attributedIssue
         let issueText = issueDate.map { clock.issueLabel($0) }
         let spokenIssue = issueDate.map { clock.spokenIssueLabel($0) } ?? "발표 시각 미상"
@@ -127,7 +129,7 @@ public enum WatchRainFormatter {
                 drafts.append(.gap(start: cursor, end: interval.coverageStart, leading: cursor == now, trailing: false))
             }
             drafts.append(.interval(interval))
-            cursor = max(cursor, interval.end)
+            cursor = max(cursor, interval.coverageEnd)
         }
         if windowEnd.timeIntervalSince(cursor) >= minimumGapDuration {
             drafts.append(.gap(start: cursor, end: windowEnd, leading: cursor == now, trailing: true))
@@ -162,11 +164,14 @@ public enum WatchRainFormatter {
     }
 
     /// The earliest upcoming instant at which F2/W2 output changes, or `nil` once the forecast is
-    /// empty or expired. Every candidate is the first instant at which `format` already differs:
-    /// - a row entering the window (`coverageStart - window + 1`; the window test is `coverageStart < now + window`),
-    /// - a leading gap vanishing (`coverageStart - minimumGap + 1` of the first upcoming row),
-    /// - a trailing gap appearing (`end + minimumGap - window`), a row ending (`end`),
-    /// - cycle expiry (`format` is `.expired` from `cycleExpiry`) and the local midnight that changes 내일 labels.
+    /// empty or expired.
+    ///
+    /// Derived from `format` itself: of the instants at which output can change, it returns the first
+    /// whose formatted output differs from the output at `now`, so no candidate that changes nothing
+    /// becomes a timeline entry. Candidates per interval: its coverage or own time entering the window
+    /// (`coverageStart`/`displayTime` - 6 h + 1 s), a leading gap vanishing (`coverageStart` - 30 min
+    /// + 1 s), a trailing gap appearing (`coverageEnd` + 30 min - 6 h) and its coverage ending; plus
+    /// cycle expiry and the local midnight that changes 내일 labels.
     public static func nextTransition(
         snapshot: WatchWeatherSnapshot,
         now: Date,
@@ -176,51 +181,114 @@ public enum WatchRainFormatter {
         let status = evaluate(snapshot: snapshot, now: now, fromPersistedCache: fromPersistedCache).status
         guard status == .normal || status == .outOfCoverage else { return nil }
 
-        var candidates: [Date] = [cycleExpiry(snapshot: snapshot, rain: rain)]
-        let upcoming = WatchSnapshotProjector.sortedForWindow(rain.intervals.filter { $0.end > now })
-        if let first = upcoming.first {
-            candidates.append(first.coverageStart.addingTimeInterval(1 - minimumGapDuration))
-        }
-        for interval in upcoming {
-            candidates.append(interval.coverageStart.addingTimeInterval(1 - windowDuration))
-            candidates.append(interval.end)
-            candidates.append(interval.end.addingTimeInterval(minimumGapDuration - windowDuration))
+        var candidates: Set<Date> = [cycleExpiry(snapshot: snapshot, rain: rain)]
+        for interval in rain.intervals where interval.coverageEnd > now {
+            candidates.insert(interval.coverageStart.addingTimeInterval(1 - windowDuration))
+            candidates.insert(interval.displayTime.addingTimeInterval(1 - windowDuration))
+            candidates.insert(interval.coverageStart.addingTimeInterval(1 - minimumGapDuration))
+            candidates.insert(interval.coverageEnd.addingTimeInterval(minimumGapDuration - windowDuration))
+            candidates.insert(interval.coverageEnd)
         }
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = snapshot.placeTimeZone
         if let midnight = calendar.dateInterval(of: .day, for: now)?.end {
-            candidates.append(midnight)
+            candidates.insert(midnight)
         }
-        return candidates.filter { $0 > now }.min()
+
+        let current = TransitionSignature(format(snapshot: snapshot, now: now, fromPersistedCache: fromPersistedCache))
+        for candidate in candidates.filter({ $0 > now }).sorted() {
+            let next = format(snapshot: snapshot, now: candidate, fromPersistedCache: fromPersistedCache)
+            if TransitionSignature(next) != current {
+                return candidate
+            }
+        }
+        return nil
+    }
+
+    /// Everything a viewer can see or hear; a leading gap's start (always `now`) is excluded.
+    struct TransitionSignature: Equatable {
+        struct Slot: Equatable {
+            let id: String
+            let intervalID: String?
+            let timeLabel: String
+            let aggregationText: String?
+            let valueText: String
+            let kind: WatchRainSlotKind
+            let isHighlighted: Bool
+            let isFocused: Bool
+            let voiceOverText: String
+        }
+
+        let status: WatchRainStatus
+        let slots: [Slot]
+        let highlightedIntervalID: String?
+        let focusedSlotID: String?
+        let texts: [String?]
+        let route: WatchRoute
+
+        init(_ presentation: WatchRainPresentation) {
+            status = presentation.status
+            slots = presentation.slots.map {
+                Slot(
+                    id: $0.id,
+                    intervalID: $0.intervalID,
+                    timeLabel: $0.timeLabel,
+                    aggregationText: $0.aggregationText,
+                    valueText: $0.valueText,
+                    kind: $0.kind,
+                    isHighlighted: $0.isHighlighted,
+                    isFocused: $0.isFocused,
+                    voiceOverText: $0.voiceOverText
+                )
+            }
+            highlightedIntervalID = presentation.highlightedIntervalID
+            focusedSlotID = presentation.focusedSlotID
+            texts = [
+                presentation.placeName,
+                presentation.rectangularPrimary,
+                presentation.rectangularSecondary,
+                presentation.issueTimeText,
+                presentation.detailIssueTimeText,
+                presentation.windowText,
+                presentation.voiceOverText,
+                presentation.detailVoiceOverText,
+            ]
+            route = presentation.route
+        }
     }
 
     // MARK: - Evaluation
 
     private struct Evaluation {
         let status: WatchRainStatus
+        /// Intervals whose coverage overlaps the window, in window order (W2 rows).
         let windowIntervals: [WatchRainInterval]
+        /// Window intervals F2 may name: bounded rows, or slots whose own time is inside the window.
+        let highlightCandidates: [WatchRainInterval]
     }
 
     private static func evaluate(snapshot: WatchWeatherSnapshot, now: Date, fromPersistedCache: Bool) -> Evaluation {
-        guard let rain = snapshot.rain, !rain.intervals.isEmpty else {
-            return Evaluation(status: .empty, windowIntervals: [])
-        }
+        let none = Evaluation(status: .empty, windowIntervals: [], highlightCandidates: [])
+        guard let rain = snapshot.rain, !rain.intervals.isEmpty else { return none }
         // No persistent unattributed fallback: a stored VC cycle cannot prove its age is reusable.
         if fromPersistedCache && !rain.hasAttributedForecastCycle {
-            return Evaluation(status: .expired, windowIntervals: [])
+            return Evaluation(status: .expired, windowIntervals: [], highlightCandidates: [])
         }
         if now >= cycleExpiry(snapshot: snapshot, rain: rain) {
-            return Evaluation(status: .expired, windowIntervals: [])
+            return Evaluation(status: .expired, windowIntervals: [], highlightCandidates: [])
         }
         let windowEnd = now.addingTimeInterval(windowDuration)
         let inWindow = WatchSnapshotProjector.sortedForWindow(
-            rain.intervals.filter { $0.end > now && $0.coverageStart < windowEnd }
+            rain.intervals.filter { $0.coverageEnd > now && $0.coverageStart < windowEnd }
         )
-        if !inWindow.isEmpty {
-            return Evaluation(status: .normal, windowIntervals: inWindow)
+        // A VC slot aggregating hours that reach into the window is listed, but its own time may lie
+        // past the window; F2 never names such a time as the next six hours' forecast.
+        let candidates = inWindow.filter { $0.hasExplicitIntervalBounds || $0.displayTime < windowEnd }
+        if !candidates.isEmpty {
+            return Evaluation(status: .normal, windowIntervals: inWindow, highlightCandidates: candidates)
         }
-        let hasFuture = rain.intervals.contains { $0.end > now && $0.coverageStart >= windowEnd }
-        return Evaluation(status: hasFuture ? .outOfCoverage : .expired, windowIntervals: [])
+        let hasFuture = rain.intervals.contains { $0.coverageEnd > now }
+        return Evaluation(status: hasFuture ? .outOfCoverage : .expired, windowIntervals: [], highlightCandidates: [])
     }
 
     /// First instant at which the cycle can no longer be reused (one second past its maximum age).
@@ -231,18 +299,24 @@ public enum WatchRainFormatter {
         return snapshot.fetchedAt.addingTimeInterval(unattributedCycleMaxAge + 1)
     }
 
-    /// Highest known probability above zero (earliest on tie), else the earliest explicit 0%,
-    /// else the earliest unavailable interval.
+    /// Highest known probability above zero, else the earliest explicit 0%, else the earliest
+    /// unavailable interval. "Earliest" is by the interval's own time (`displayTime`), fine before
+    /// coarse, so a coarse row filling the minutes before the first fine row never wins a tie by
+    /// naming a later hour.
     private static func highlight(_ intervals: [WatchRainInterval]) -> WatchRainInterval? {
+        let ordered = intervals.sorted { lhs, rhs in
+            if lhs.displayTime != rhs.displayTime { return lhs.displayTime < rhs.displayTime }
+            return lhs.cadence == .hourly && rhs.cadence != .hourly
+        }
         var best: WatchRainInterval?
-        for interval in intervals {
+        for interval in ordered {
             guard let value = interval.probability.knownValue, value > 0 else { continue }
             if let current = best?.probability.knownValue, current >= value { continue }
             best = interval
         }
         return best
-            ?? intervals.first { $0.probability == .known(0) }
-            ?? intervals.first { $0.probability == .unavailable }
+            ?? ordered.first { $0.probability == .known(0) }
+            ?? ordered.first { $0.probability == .unavailable }
     }
 
     static func valueText(_ probability: WatchRainProbability) -> String {
@@ -265,10 +339,12 @@ public enum WatchRainFormatter {
         case interval(WatchRainInterval)
         case gap(start: Date, end: Date, leading: Bool, trailing: Bool)
 
+        /// A leading gap starts at `now`, so it is identified by its end to stay stable as time passes.
         var id: String {
             switch self {
             case .interval(let interval): interval.id
-            case .gap(let start, _, _, _): "gap-\(Int64(start.timeIntervalSince1970.rounded(.down)))"
+            case .gap(_, let end, true, _): "gap-until-\(WatchRainInterval.epochKey(end))"
+            case .gap(let start, _, false, _): "gap-\(WatchRainInterval.epochKey(start))"
             }
         }
 
@@ -283,6 +359,7 @@ public enum WatchRainFormatter {
                 case .known(let value): "강수 확률 \(value)퍼센트"
                 case .unavailable: "강수 확률 자료 없음"
                 }
+                let spokenAggregation = clock.spokenAggregation(for: interval).map { "\($0), " } ?? ""
                 return WatchRainSlot(
                     id: interval.id,
                     intervalID: interval.id,
@@ -290,11 +367,12 @@ public enum WatchRainFormatter {
                     end: interval.end,
                     cadence: interval.cadence,
                     timeLabel: clock.label(for: interval),
+                    aggregationText: clock.aggregationLabel(for: interval),
                     valueText: WatchRainFormatter.valueText(interval.probability),
                     kind: kind,
                     isHighlighted: interval.id == highlightedID,
                     isFocused: interval.id == focusedID,
-                    voiceOverText: "\(clock.spokenTime(for: interval)), \(spokenValue)"
+                    voiceOverText: "\(clock.spokenTime(for: interval)), \(spokenAggregation)\(spokenValue)"
                 )
             case .gap(let start, let end, let leading, let trailing):
                 let label: String
@@ -316,6 +394,7 @@ public enum WatchRainFormatter {
                     end: end,
                     cadence: nil,
                     timeLabel: label,
+                    aggregationText: nil,
                     valueText: "예보 범위 밖",
                     kind: .outOfCoverage,
                     isHighlighted: false,
@@ -391,6 +470,22 @@ struct LocalClock {
         interval.hasExplicitIntervalBounds
             ? spokenRange(start: interval.start, end: interval.end)
             : spokenPoint(interval.displayTime)
+    }
+
+    /// A slot (VC) row whose value aggregates hours other than its own: `22–내일 01시 집계`.
+    func aggregationLabel(for interval: WatchRainInterval) -> String? {
+        guard isAggregated(interval) else { return nil }
+        return "\(rangeLabel(start: interval.start, end: interval.end)) 집계"
+    }
+
+    func spokenAggregation(for interval: WatchRainInterval) -> String? {
+        guard isAggregated(interval) else { return nil }
+        return "\(spokenRange(start: interval.start, end: interval.end)) 집계"
+    }
+
+    private func isAggregated(_ interval: WatchRainInterval) -> Bool {
+        !interval.hasExplicitIntervalBounds
+            && (interval.start != interval.displayTime || interval.end != interval.displayTime.addingTimeInterval(3_600))
     }
 
     func pointLabel(_ date: Date) -> String {

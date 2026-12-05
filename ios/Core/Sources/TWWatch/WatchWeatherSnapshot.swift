@@ -109,8 +109,8 @@ public enum WatchRainProbability: Codable, Hashable, Sendable {
 /// One forecast interval in the place's validated IANA time zone.
 ///
 /// `start..<end` is the span the source value describes. `displayTime` is the source row's own
-/// time (the label of a VC slot whose value aggregates earlier hours), and `coverageStart` is where
-/// this interval starts to supply the window once a finer interval already covers its beginning.
+/// time (the label of a VC slot whose value aggregates earlier hours). `coverageStart..<coverageEnd`
+/// is the part of the window this interval supplies once finer intervals cover the rest of it.
 public struct WatchRainInterval: Codable, Hashable, Identifiable, Sendable {
     /// `displayTime` epoch seconds plus cadence, unique across DST fall-back repeated local hours.
     public let id: String
@@ -119,8 +119,11 @@ public struct WatchRainInterval: Codable, Hashable, Identifiable, Sendable {
     /// The source row's own instant. Equal to `start` for KMA rows; the slot hour for VC coarse rows.
     public let displayTime: Date
     /// First instant this interval supplies the window (`>= start`); later than `start` only for a
-    /// coarse interval whose beginning a fine interval already covers.
+    /// coarse interval whose beginning fine intervals already cover.
     public let coverageStart: Date
+    /// End of the span this interval supplies (`<= end`); earlier than `end` only for a coarse
+    /// interval whose end fine intervals already cover.
+    public let coverageEnd: Date
     /// Civil fields of `displayTime` in the place's time zone.
     public let civilDate: String
     public let localHour: Int
@@ -138,6 +141,7 @@ public struct WatchRainInterval: Codable, Hashable, Identifiable, Sendable {
         end: Date,
         displayTime: Date? = nil,
         coverageStart: Date? = nil,
+        coverageEnd: Date? = nil,
         civilDate: String,
         localHour: Int,
         localMinute: Int,
@@ -151,6 +155,7 @@ public struct WatchRainInterval: Codable, Hashable, Identifiable, Sendable {
         self.end = end
         self.displayTime = displayTime ?? start
         self.coverageStart = coverageStart ?? start
+        self.coverageEnd = coverageEnd ?? end
         self.civilDate = civilDate
         self.localHour = localHour
         self.localMinute = localMinute
@@ -213,20 +218,23 @@ public struct WatchRainInterval: Codable, Hashable, Identifiable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, start, end, displayTime, coverageStart, civilDate, localHour, localMinute
+        case id, start, end, displayTime, coverageStart, coverageEnd, civilDate, localHour, localMinute
         case cadence, hasExplicitIntervalBounds, probability, issuedAt
     }
 
-    /// Intervals cached before `displayTime`/`coverageStart` existed decode both as `start`.
+    /// Intervals cached before `displayTime`/`coverageStart`/`coverageEnd` existed decode them as
+    /// `start`, `start` and `end`.
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let start = try container.decode(Date.self, forKey: .start)
+        let end = try container.decode(Date.self, forKey: .end)
         self.init(
             id: try container.decode(String.self, forKey: .id),
             start: start,
-            end: try container.decode(Date.self, forKey: .end),
+            end: end,
             displayTime: try container.decodeIfPresent(Date.self, forKey: .displayTime) ?? start,
             coverageStart: try container.decodeIfPresent(Date.self, forKey: .coverageStart) ?? start,
+            coverageEnd: try container.decodeIfPresent(Date.self, forKey: .coverageEnd) ?? end,
             civilDate: try container.decode(String.self, forKey: .civilDate),
             localHour: try container.decode(Int.self, forKey: .localHour),
             localMinute: try container.decode(Int.self, forKey: .localMinute),
@@ -237,14 +245,15 @@ public struct WatchRainInterval: Codable, Hashable, Identifiable, Sendable {
         )
     }
 
-    /// A copy that starts supplying the window at `coverageStart`.
-    public func covering(from coverageStart: Date) -> WatchRainInterval {
+    /// A copy that supplies the window only over `coverageStart..<coverageEnd`.
+    public func covering(from coverageStart: Date, to coverageEnd: Date) -> WatchRainInterval {
         WatchRainInterval(
             id: id,
             start: start,
             end: end,
             displayTime: displayTime,
             coverageStart: coverageStart,
+            coverageEnd: coverageEnd,
             civilDate: civilDate,
             localHour: localHour,
             localMinute: localMinute,
@@ -256,7 +265,15 @@ public struct WatchRainInterval: Codable, Hashable, Identifiable, Sendable {
     }
 
     public static func identifier(start: Date, cadence: WatchRainSourceCadence) -> String {
-        "\(Int64(start.timeIntervalSince1970.rounded(.down)))-\(cadence.rawValue)"
+        "\(epochKey(start))-\(cadence.rawValue)"
+    }
+
+    /// Whole epoch seconds of `date`, clamped to `Int64`, so no `Date` can trap an identifier.
+    public static func epochKey(_ date: Date) -> Int64 {
+        let seconds = date.timeIntervalSince1970.rounded(.down)
+        guard seconds.isFinite else { return seconds.isNaN ? 0 : (seconds > 0 ? .max : .min) }
+        if let exact = Int64(exactly: seconds) { return exact }
+        return seconds > 0 ? .max : .min
     }
 }
 

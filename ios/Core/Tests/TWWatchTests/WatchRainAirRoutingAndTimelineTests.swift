@@ -112,7 +112,7 @@ struct WatchRainAirRoutingAndTimelineTests {
             sleep: { _ in try await Task.sleep(for: .seconds(3_600)) }
         )
 
-        let intervalID = try #require(snapshot.rain?.intervals[2].id)
+        let intervalID = try #require(WatchRainFormatter.format(snapshot: snapshot, now: baseNow).slots[2].intervalID)
         #expect(session.handleRoute(.rain(placeID: "seoul", intervalID: intervalID)))
         #expect(session.selection == seoul.selection)
         #expect(session.navigationPath == [.rain(focusedIntervalID: intervalID)])
@@ -160,8 +160,8 @@ struct WatchRainAirRoutingAndTimelineTests {
         )
         #expect(session.rainPresentation(focusedIntervalID: nil)?.status == .normal)
         #expect(session.airPresentation(primaryPollutant: .pm25)?.rectangularPrimary == "초미세 좋음")
-        // Air (01:00:01) precedes the first rain row ending (02:00) and departure (01:39:01).
-        #expect(session.nextDisplayTransition == WatchTestCorpus.kstDate(year: 2026, month: 11, day: 8, hour: 1, minute: 0, second: 1))
+        // The 00-03 rain row's coverage ending (01:00) precedes air (01:00:01) and departure (01:39:01).
+        #expect(session.nextDisplayTransition == WatchTestCorpus.kstDate(year: 2026, month: 11, day: 8, hour: 1, minute: 0))
 
         store.saveUnits(WatchUnits(temperatureUnit: "F"))
         #expect(session.rainPresentation(focusedIntervalID: nil) == nil)

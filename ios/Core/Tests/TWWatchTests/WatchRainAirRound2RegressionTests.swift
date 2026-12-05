@@ -99,14 +99,15 @@ struct WatchRainAirRound2RegressionTests {
         let intervals = try #require(snapshot.rain?.intervals)
         let six = WatchTestCorpus.kstDate(year: 2026, month: 11, day: 8, hour: 6, minute: 0)
         let seven = WatchTestCorpus.kstDate(year: 2026, month: 11, day: 8, hour: 7, minute: 0)
-        let overlapping = try #require(intervals.first { $0.cadence == .threeHour })
+        let overlapping = try #require(intervals.first { $0.cadence == .threeHour && $0.start == six })
         #expect(overlapping.start == six)
         #expect(overlapping.end == six.addingTimeInterval(3 * 3_600))
         #expect(overlapping.displayTime == six)
         #expect(overlapping.coverageStart == seven)
+        #expect(overlapping.coverageEnd == six.addingTimeInterval(3 * 3_600))
         #expect(overlapping.probability == .known(30))
-        // Coarse rows ending at or before the fine end (07:00) are dropped.
-        #expect(!intervals.contains { $0.cadence == .threeHour && $0.end <= seven })
+        // The 03-06 coarse row lies inside the fine rows (01-07) and is dropped.
+        #expect(!intervals.contains { $0.cadence == .threeHour && $0.start == six.addingTimeInterval(-3 * 3_600) })
 
         let twoAM = WatchTestCorpus.kstDate(year: 2026, month: 11, day: 8, hour: 2, minute: 0)
         let presentation = WatchRainFormatter.format(snapshot: snapshot, now: twoAM)
@@ -358,10 +359,10 @@ struct WatchRainAirRound2RegressionTests {
         #expect(session.rainPresentation(focusedIntervalID: nil)?.status == .normal)
         #expect(session.nextDisplayTransition != nil)
 
-        // Returning to the foreground re-reads the snapshot as a stored copy.
+        // CODEX-C-4 (round 3): a warm foreground return keeps the in-memory live snapshot.
         session.sceneDidBecomeActive()
-        #expect(session.snapshotLoadedFromCache)
-        #expect(session.rainPresentation(focusedIntervalID: nil)?.status == .expired)
+        #expect(session.snapshotLoadedFromCache == false)
+        #expect(session.rainPresentation(focusedIntervalID: nil)?.status == .normal)
     }
 
     // MARK: - CODEX-C-5: DST fall-back folds
@@ -484,7 +485,8 @@ struct WatchRainAirRound2RegressionTests {
             ("2026.11.07 24:00", WatchTestCorpus.kstDate(year: 2026, month: 11, day: 8, hour: 0, minute: 0)),
             ("2026-11-07 24:00:00", WatchTestCorpus.kstDate(year: 2026, month: 11, day: 8, hour: 0, minute: 0)),
             ("2026.11.07 15:00", WatchTestCorpus.kstDate(year: 2026, month: 11, day: 7, hour: 15, minute: 0)),
-            ("2026-11-07 15:04:59", WatchTestCorpus.kstDate(year: 2026, month: 11, day: 7, hour: 15, minute: 4)),
+            ("2026-11-07 15:04:59", WatchTestCorpus.kstDate(year: 2026, month: 11, day: 7, hour: 15, minute: 4, second: 59)),
+            ("2026-11-07 15:00:00.5", WatchTestCorpus.kstDate(year: 2026, month: 11, day: 7, hour: 15, minute: 0).addingTimeInterval(0.5)),
             ("20261107 15:00", WatchTestCorpus.kstDate(year: 2026, month: 11, day: 7, hour: 15, minute: 0)),
             ("2026-11-07T15:00", WatchTestCorpus.kstDate(year: 2026, month: 11, day: 7, hour: 15, minute: 0)),
         ]
@@ -506,7 +508,10 @@ struct WatchRainAirRound2RegressionTests {
             "2026-11-07 25:00",
             "2026-11-07 24:30",
             "2026-11-07 24:00:01",
-            "2026-11-07 15:00:00.5",
+            "2026-11-07 15:00:00.",
+            "2026-11-07 15:00.5",
+            "2026-11-07 15:00:00.1234567890",
+            "2026-11-07 24:00:00.5",
             "2026-11-07 15:00+09:00",
             "2026-13-07 15:00",
             "2026-02-30 15:00",

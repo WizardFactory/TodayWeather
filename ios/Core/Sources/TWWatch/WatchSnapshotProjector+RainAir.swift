@@ -10,11 +10,12 @@ extension WatchSnapshotProjector {
     // MARK: - Rain
 
     /// Projects fine `shortest[]` rows plus the coarse three-hour rows (KMA `short[]`, VC `hourly[]`)
-    /// that still extend past the end of fine coverage, so a six-hour window can continue past the
-    /// three (VC) or five-six (KMA) fine rows without a false uncovered gap.
+    /// that cover any span the fine rows leave open: after them, before them, or between them when a
+    /// fine row is missing. No uncovered span that a coarse row covers becomes a false gap.
     ///
-    /// A coarse row overlapping the fine coverage keeps its own bounds, label and probability; its
-    /// `coverageStart` moves to the fine coverage end. Only coarse rows ending at or before it are dropped.
+    /// A coarse row keeps its own bounds, label and probability; `coverageStart..<coverageEnd` spans
+    /// its first through last span outside the union of fine rows. A coarse row the fine rows cover
+    /// entirely is dropped.
     ///
     /// The server builds a VC `hourly[]` slot at hour H from H, H-1 and H-2, so a VC coarse row covers
     /// `H-2h ..< H+1h`, is displayed at H and carries no bounds (`hasExplicitIntervalBounds == false`).
@@ -40,13 +41,11 @@ extension WatchSnapshotProjector {
             fallbackIssue: isKMA ? parsePublication(raw["shortPubDate"]) : nil,
             timeZone: timeZone
         )
-        let coarse: [WatchRainInterval]
-        if let fineEnd = fine.map(\.end).max() {
-            coarse = allCoarse
-                .filter { $0.end > fineEnd }
-                .map { $0.covering(from: max($0.start, fineEnd)) }
-        } else {
-            coarse = allCoarse
+        let fineUnion = mergedSpans(fine.map { ($0.start, $0.end) })
+        let coarse = allCoarse.compactMap { row -> WatchRainInterval? in
+            let uncovered = subtract(fineUnion, from: (row.start, row.end))
+            guard let first = uncovered.first, let last = uncovered.last else { return nil }
+            return row.covering(from: first.start, to: last.end)
         }
         let intervals = sortedForWindow(fine + coarse)
 
@@ -57,6 +56,35 @@ extension WatchSnapshotProjector {
             issuedAt: attributed ? issueTimes.compactMap { $0 }.min() : nil,
             hasAttributedForecastCycle: attributed
         )
+    }
+
+    /// Sorted, disjoint union of half-open spans.
+    static func mergedSpans(_ spans: [(start: Date, end: Date)]) -> [(start: Date, end: Date)] {
+        var merged: [(start: Date, end: Date)] = []
+        for span in spans.filter({ $0.start < $0.end }).sorted(by: { $0.start < $1.start }) {
+            if let last = merged.last, span.start <= last.end {
+                merged[merged.count - 1].end = max(last.end, span.end)
+            } else {
+                merged.append(span)
+            }
+        }
+        return merged
+    }
+
+    /// The parts of `span` that `union` (sorted, disjoint) does not cover, in order.
+    static func subtract(_ union: [(start: Date, end: Date)], from span: (start: Date, end: Date)) -> [(start: Date, end: Date)] {
+        var remaining: [(start: Date, end: Date)] = []
+        var cursor = span.start
+        for covered in union where covered.end > cursor && covered.start < span.end {
+            if covered.start > cursor {
+                remaining.append((cursor, covered.start))
+            }
+            cursor = max(cursor, covered.end)
+        }
+        if cursor < span.end {
+            remaining.append((cursor, span.end))
+        }
+        return remaining
     }
 
     /// Window order: coverage start, then fine before coarse, then source start.
@@ -110,12 +138,14 @@ extension WatchSnapshotProjector {
     /// The row's absolute instant: an epoch field (`forecastAtMs` milliseconds, `datetimeEpoch`
     /// seconds) or an ISO-8601 `dateObj`/`date` with a `Z`/`±HH:MM` offset first, so both rows of a
     /// fall-back fold stay distinct; otherwise the unambiguous local civil time.
+    ///
+    /// An epoch outside 2000-01-01 ..< 2100-01-01 is not forecast evidence and drops the row.
     static func parseRowInstant(_ row: JSONObject, timeZone: TimeZone) -> Date? {
-        if let milliseconds = finiteNumber(row["forecastAtMs"]), milliseconds > 0 {
-            return Date(timeIntervalSince1970: (milliseconds / 1_000).rounded(.down))
+        if let milliseconds = finiteNumber(row["forecastAtMs"]) {
+            return supportedEpoch(milliseconds / 1_000)
         }
-        if let seconds = finiteNumber(row["datetimeEpoch"]), seconds > 0 {
-            return Date(timeIntervalSince1970: seconds.rounded(.down))
+        if let seconds = finiteNumber(row["datetimeEpoch"]) {
+            return supportedEpoch(seconds)
         }
         for key in ["dateObj", "date"] {
             if let text = row[key]?.stringValue, let instant = parseOffsetDateTime(text) {
@@ -123,6 +153,16 @@ extension WatchSnapshotProjector {
             }
         }
         return parseCivilInstant(from: row, timeZone: timeZone)?.instant
+    }
+
+    static let supportedEpochRange: ClosedRange<Double> = 946_684_800...4_102_444_800
+
+    private static func supportedEpoch(_ seconds: Double) -> Date? {
+        let floored = seconds.rounded(.down)
+        guard floored.isFinite, supportedEpochRange.contains(floored), Int64(exactly: floored) != nil else {
+            return nil
+        }
+        return Date(timeIntervalSince1970: floored)
     }
 
     /// An ISO-8601 local date-time with an explicit `Z` or `±HH:MM` offset; `nil` without one.
@@ -134,7 +174,7 @@ extension WatchSnapshotProjector {
               let civil = validateCivilSlot(rolled, minute: parsed.minute, timeZone: utc) else {
             return nil
         }
-        return civil.instant.addingTimeInterval(TimeInterval(parsed.second - offset))
+        return civil.instant.addingTimeInterval(TimeInterval(parsed.second - offset) + parsed.fraction)
     }
 
     /// A finite number in `0...100`; everything else (absent, `null`, strings, NaN/Infinity, `-1`,
@@ -175,13 +215,19 @@ extension WatchSnapshotProjector {
     /// `24:00` into the next local date and rejecting non-existent (DST gap) and repeated (fall-back
     /// fold) local times, which have no single instant.
     static func parseLocalDateTime(_ text: String, timeZone: TimeZone) -> Date? {
-        guard let parts = parseDateObjComponents(text),
+        guard let parts = parseDateTimeText(text), parts.offsetSeconds == nil,
               let rolled = rollCivilDateHour(dateYYYYMMDD: parts.dateYYYYMMDD, hour: parts.hour, timeZone: timeZone),
-              let civil = validateCivilSlot(rolled, minute: parts.minute, timeZone: timeZone),
-              !isRepeatedCivilTime(civil.slot, minute: parts.minute, instant: civil.instant, timeZone: timeZone) else {
+              let civil = validateCivilSlot(rolled, minute: parts.minute, second: parts.second, timeZone: timeZone),
+              !isRepeatedCivilTime(
+                  civil.slot,
+                  minute: parts.minute,
+                  second: parts.second,
+                  instant: civil.instant,
+                  timeZone: timeZone
+              ) else {
             return nil
         }
-        return civil.instant
+        return civil.instant.addingTimeInterval(parts.fraction)
     }
 
     // MARK: - Air

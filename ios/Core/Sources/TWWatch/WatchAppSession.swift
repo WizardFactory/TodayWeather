@@ -85,9 +85,10 @@ public final class WatchAppSession {
     public var savedPlaces: [WatchSavedPlace]
     public var units: WatchUnits
     public var snapshot: WatchWeatherSnapshot?
-    /// `false` only while `snapshot` is the one a live `refresh()` just applied. Store reads (launch,
-    /// place selection, unit reconciliation, scene activation, peer fallback) set it to `true`, so an
-    /// unattributed (VC) rain cycle is never reused from storage.
+    /// `false` only while `snapshot` is the one a live `refresh()` applied in this process. Every store
+    /// read assigned to `snapshot` (launch, place selection, unit reconciliation, peer fallback) sets
+    /// it to `true`, so an unattributed (VC) rain cycle is never reused from storage. A warm scene
+    /// activation keeps the in-memory snapshot and its origin.
     public private(set) var snapshotLoadedFromCache = true
     public var isRefreshing = false
     public var failure: WatchAppFailureState?
@@ -320,7 +321,6 @@ public final class WatchAppSession {
     @discardableResult
     public func sceneDidBecomeActive() -> Bool {
         now = nowProvider()
-        snapshotLoadedFromCache = true
         savedPlaces = store.savedPlaces()
         reconcileSnapshotWithActiveUnits()
         scheduleDisplayBoundaryCheck()

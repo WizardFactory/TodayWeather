@@ -105,10 +105,19 @@ private struct WatchRainRow: View {
                 .font(.system(size: slot.isFocused ? 9 : 4))
                 .foregroundStyle(slot.isFocused ? Color.accentColor : Color.secondary)
                 .accessibilityHidden(true)
-            Text(slot.timeLabel)
-                .font(.footnote.monospacedDigit())
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(slot.timeLabel)
+                    .font(.footnote.monospacedDigit())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                if let aggregation = slot.aggregationText {
+                    Text(aggregation)
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
+            }
             Spacer(minLength: 4)
             if slot.kind == .outOfCoverage {
                 Image(systemName: "questionmark.circle")

@@ -24,15 +24,21 @@ struct WatchRainProjectionAndFormattingTests {
         #expect(fine[0].civilDate == "2026-11-08")
         #expect(fine[0].localHour == 1)
 
-        // Coarse rows begin only at the end of shortest coverage (06:00), never overlapping it.
+        // Coarse rows supply only what the fine rows (01-06) leave open; 03-06 is fully covered.
+        func kst(_ hour: Int) -> Date { WatchTestCorpus.kstDate(year: 2026, month: 11, day: 8, hour: hour, minute: 0) }
         let coarse = intervals.filter { $0.cadence == .threeHour }
-        let firstCoarse = try #require(coarse.first)
-        #expect(firstCoarse.start == WatchTestCorpus.kstDate(year: 2026, month: 11, day: 8, hour: 6, minute: 0))
-        #expect(firstCoarse.end == WatchTestCorpus.kstDate(year: 2026, month: 11, day: 8, hour: 9, minute: 0))
-        #expect(firstCoarse.probability == .known(30))
-        #expect(firstCoarse.hasExplicitIntervalBounds)
-        #expect(intervals.prefix(5).allSatisfy { $0.cadence == .hourly })
-        #expect(zip(intervals, intervals.dropFirst()).allSatisfy { $0.start < $1.start })
+        #expect(!coarse.contains { $0.start == kst(3) })
+        let beforeFine = try #require(coarse.first { $0.start == kst(0) })
+        #expect(beforeFine.coverageStart == kst(0))
+        #expect(beforeFine.coverageEnd == kst(1))
+        #expect(beforeFine.end == kst(3))
+        let afterFine = try #require(coarse.first { $0.start == kst(6) })
+        #expect(afterFine.end == kst(9))
+        #expect(afterFine.coverageStart == kst(6))
+        #expect(afterFine.coverageEnd == kst(9))
+        #expect(afterFine.probability == .known(30))
+        #expect(afterFine.hasExplicitIntervalBounds)
+        #expect(zip(intervals, intervals.dropFirst()).allSatisfy { $0.coverageStart <= $1.coverageStart })
         #expect(Set(intervals.map(\.id)).count == intervals.count)
 
         let issued = WatchTestCorpus.kstDate(year: 2026, month: 11, day: 7, hour: 23, minute: 0)
@@ -46,9 +52,10 @@ struct WatchRainProjectionAndFormattingTests {
         let presentation = WatchRainFormatter.format(snapshot: snapshot, now: seoulFetch)
 
         #expect(presentation.status == .normal)
-        #expect(presentation.slots.map(\.timeLabel) == ["01–02시", "02–03시", "03–04시", "04–05시", "05–06시", "06–09시"])
-        #expect(presentation.slots.map(\.valueText) == ["0%", "20%", "30%", "30%", "30%", "30%"])
-        #expect(presentation.slots.map(\.kind) == [.known(0), .known(20), .known(30), .known(30), .known(30), .known(30)])
+        // The 00-03 row fills 00:45-01:00 before the first fine row.
+        #expect(presentation.slots.map(\.timeLabel) == ["00–03시", "01–02시", "02–03시", "03–04시", "04–05시", "05–06시", "06–09시"])
+        #expect(presentation.slots.map(\.valueText) == ["0%", "0%", "20%", "30%", "30%", "30%", "30%"])
+        #expect(presentation.slots.map(\.kind) == [.known(0), .known(0), .known(20), .known(30), .known(30), .known(30), .known(30)])
 
         let highlightStart = WatchTestCorpus.kstDate(year: 2026, month: 11, day: 8, hour: 3, minute: 0)
         let expectedID = WatchRainInterval.identifier(start: highlightStart, cadence: .hourly)
@@ -60,7 +67,8 @@ struct WatchRainProjectionAndFormattingTests {
         #expect(presentation.detailIssueTimeText == "23시 발표")
         #expect(presentation.route == WatchRoute.rain(placeID: "current", intervalID: expectedID))
         #expect(presentation.voiceOverText == "회현동, 강수 확률, 3시부터 4시까지 30퍼센트, 23시 발표.")
-        #expect(presentation.slots[0].voiceOverText == "1시부터 2시까지, 강수 확률 0퍼센트")
+        #expect(presentation.slots[1].voiceOverText == "1시부터 2시까지, 강수 확률 0퍼센트")
+        #expect(presentation.slots.allSatisfy { $0.aggregationText == nil })
 
         // Onset-free wording: no slot or label promises when rain starts.
         for text in RainAirFixture.allTexts(presentation) {
@@ -114,23 +122,29 @@ struct WatchRainProjectionAndFormattingTests {
             let sixAM = try #require(shortRows.firstIndex { $0["date"]?.stringValue == "20261108" && $0["time"]?.numberValue?.double == 6 })
             let nineAM = try #require(shortRows.firstIndex { $0["date"]?.stringValue == "20261108" && $0["time"]?.numberValue?.double == 9 })
             let noon = try #require(shortRows.firstIndex { $0["date"]?.stringValue == "20261108" && $0["time"]?.numberValue?.double == 12 })
+            let midnight = try #require(shortRows.firstIndex { $0["date"]?.stringValue == "20261107" && $0["time"]?.numberValue?.double == 24 })
+            try RainAirFixture.setRow(&root, "short", midnight, "pop", .string(""))
             try RainAirFixture.setRow(&root, "short", sixAM, "pop", .string("30"))
             try RainAirFixture.setRow(&root, "short", nineAM, "pop", .number(JSONNumber(.nan)))
             try RainAirFixture.setRow(&root, "short", noon, "pop", .number(29.6))
         }
         let snapshot = try RainAirFixture.project(raw, fetchedAt: seoulFetch)
         let intervals = try #require(snapshot.rain?.intervals)
-        #expect(intervals.prefix(5).map(\.probability) == Array(repeating: .unavailable, count: 5))
-        #expect(intervals[5].probability == .unavailable) // "30" string
-        #expect(intervals[6].probability == .unavailable) // NaN
-        #expect(intervals[7].probability == .known(30))   // 29.6 rounds
+        func coarse(_ hour: Int) -> WatchRainInterval? {
+            intervals.first { $0.cadence == .threeHour && $0.start == WatchTestCorpus.kstDate(year: 2026, month: 11, day: 8, hour: hour, minute: 0) }
+        }
+        #expect(intervals.filter { $0.cadence == .hourly }.map(\.probability) == Array(repeating: .unavailable, count: 5))
+        #expect(coarse(0)?.probability == .unavailable) // "" string
+        #expect(coarse(6)?.probability == .unavailable) // "30" string
+        #expect(coarse(9)?.probability == .unavailable) // NaN
+        #expect(coarse(12)?.probability == .known(30))  // 29.6 rounds
 
         let presentation = WatchRainFormatter.format(snapshot: snapshot, now: seoulFetch)
         #expect(presentation.status == .normal)
-        #expect(presentation.slots.map(\.valueText) == Array(repeating: "자료 없음", count: 6))
+        #expect(presentation.slots.map(\.valueText) == Array(repeating: "자료 없음", count: 7))
         #expect(presentation.slots.allSatisfy { $0.kind == .unavailable })
-        #expect(presentation.highlightedIntervalID == intervals[0].id)
-        #expect(presentation.rectangularPrimary == "01–02시 · 강수 자료 없음")
+        #expect(presentation.highlightedIntervalID == coarse(0)?.id)
+        #expect(presentation.rectangularPrimary == "00–03시 · 강수 자료 없음")
         #expect(presentation.voiceOverText.contains("강수 확률 자료 없음") || presentation.voiceOverText.contains("자료 없음"))
         #expect(!presentation.slots.contains { $0.valueText == "0%" })
     }
@@ -178,8 +192,9 @@ struct WatchRainProjectionAndFormattingTests {
         #expect(fine.map(\.start) == [16, 17, 18].map { RainAirFixture.zoned("Europe/London", 2026, 11, 7, $0) })
         #expect(fine.allSatisfy { $0.probability == .known(3) && !$0.hasExplicitIntervalBounds && $0.issuedAt == nil })
         // Coarse rows ending within fine coverage (the 18:00 slot covers 16-19) are dropped.
-        let firstCoarse = try #require(rain.intervals.first { $0.cadence == .threeHour })
         let nine = RainAirFixture.zoned("Europe/London", 2026, 11, 7, 21)
+        let firstCoarse = try #require(rain.intervals.first { $0.cadence == .threeHour && $0.displayTime == nine })
+        #expect(!rain.intervals.contains { $0.cadence == .threeHour && $0.displayTime == RainAirFixture.zoned("Europe/London", 2026, 11, 7, 18) })
         #expect(firstCoarse.displayTime == nine)
         #expect(firstCoarse.start == nine.addingTimeInterval(-2 * 3_600))
         #expect(firstCoarse.end == nine.addingTimeInterval(3_600))
@@ -192,11 +207,13 @@ struct WatchRainProjectionAndFormattingTests {
 
         let presentation = WatchRainFormatter.format(snapshot: snapshot, now: londonFetch)
         #expect(presentation.status == .normal)
-        #expect(presentation.slots.map(\.timeLabel) == ["16시", "17시", "18시", "21시"])
-        #expect(presentation.slots.map(\.valueText) == ["3%", "3%", "3%", "3%"])
+        // The 15:00 slot (13-16) fills 15:41-16:00 before the first fine row.
+        #expect(presentation.slots.map(\.timeLabel) == ["15시", "16시", "17시", "18시", "21시"])
+        #expect(presentation.slots.map(\.aggregationText) == ["13–16시 집계", nil, nil, nil, "19–22시 집계"])
+        #expect(presentation.slots.map(\.valueText) == ["0%", "3%", "3%", "3%", "3%"])
         #expect(!presentation.slots.contains { $0.kind == .outOfCoverage })
-        #expect(presentation.slots[3].intervalID == firstCoarse.id)
-        #expect(presentation.slots[3].voiceOverText == "21시, 강수 확률 3퍼센트")
+        #expect(presentation.slots[4].intervalID == firstCoarse.id)
+        #expect(presentation.slots[4].voiceOverText == "21시, 19시부터 22시까지 집계, 강수 확률 3퍼센트")
         #expect(presentation.rectangularPrimary == "16시 · 강수 3%")
         #expect(presentation.rectangularSecondary == "런던")
         #expect(presentation.issueTimeText == nil)
@@ -209,9 +226,9 @@ struct WatchRainProjectionAndFormattingTests {
         #expect(expired.status == .expired)
         #expect(expired.rectangularPrimary == "갱신 필요")
 
-        // The next change is the 00:00 slot (covering 22-01) entering the window one second after 16:00.
+        // The next change is the 15:00 slot's coverage ending at 16:00.
         #expect(WatchRainFormatter.nextTransition(snapshot: snapshot, now: londonFetch)
-            == RainAirFixture.zoned("Europe/London", 2026, 11, 7, 16).addingTimeInterval(1))
+            == RainAirFixture.zoned("Europe/London", 2026, 11, 7, 16))
         let late = londonFetch.addingTimeInterval(3_000)
         #expect(WatchRainFormatter.nextTransition(snapshot: snapshot, now: late) == londonFetch.addingTimeInterval(3_601))
         #expect(WatchRainFormatter.nextTransition(snapshot: snapshot, now: londonFetch.addingTimeInterval(3_602)) == nil)
@@ -223,16 +240,19 @@ struct WatchRainProjectionAndFormattingTests {
         #expect(fine.map(\.probability) == [.known(0), .known(0), .known(0)])
 
         let presentation = WatchRainFormatter.format(snapshot: snapshot, now: newYorkFetch)
-        #expect(presentation.slots.map(\.timeLabel) == ["11시", "12시", "13시", "15시", "18시"])
-        #expect(presentation.slots.map(\.valueText) == ["0%", "0%", "0%", "0%", "0%"])
+        // The 12:00 slot (10-13) fills 10:42-11:00; ties name the earliest own time, 11시.
+        #expect(presentation.slots.map(\.timeLabel) == ["12시", "11시", "12시", "13시", "15시", "18시"])
+        #expect(presentation.slots.map(\.valueText) == ["0%", "0%", "0%", "0%", "0%", "0%"])
         #expect(presentation.rectangularPrimary == "11시 · 강수 0%")
         #expect(presentation.highlightedIntervalID == fine[0].id)
     }
 
+    /// A single VC `shortest[]` row keeps the server's local `date` string but gets no `time`
+    /// (`controller.ww.units.js` sets it only when there are two or more rows), so it has no row time.
     @Test func unconvertedSingleVcShortestRowIsDroppedForThreeHourRows() throws {
         let raw = try RainAirFixture.mutated("inputs/vc-london.json") { root in
             root["shortest"] = .array([
-                RainAirFixture.object([("date", .string("2026-11-07T16:00:00.000Z")), ("precProb", .number(50))]),
+                RainAirFixture.object([("date", .string("2026.11.07 16:00")), ("precProb", .number(50))]),
             ])
         }
         let snapshot = try RainAirFixture.project(raw, fetchedAt: londonFetch)
@@ -365,7 +385,7 @@ struct WatchRainProjectionAndFormattingTests {
 
     @Test func focusedIntervalFromRouteOverridesHighlightForScrolling() throws {
         let snapshot = try RainAirFixture.project(RainAirFixture.raw("inputs/kma-seoul.json"), fetchedAt: seoulFetch)
-        let firstID = try #require(snapshot.rain?.intervals.first?.id)
+        let firstID = try #require(WatchRainFormatter.format(snapshot: snapshot, now: seoulFetch).slots.first?.intervalID)
         let focused = WatchRainFormatter.format(snapshot: snapshot, now: seoulFetch, focusedIntervalID: firstID)
         #expect(focused.focusedSlotID == firstID)
         #expect(focused.slots.first?.isFocused == true)
