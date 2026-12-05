@@ -4,7 +4,7 @@
 | --- | --- | --- | --- |
 | Web desktop and installed PWA | [PDF](web/manual.pdf) | [JSON](web/manual.json) | Baseline `afdc4e251` and reviewed regional-language build `1e3573df` |
 | Android | [PDF](android/manual.pdf) | [JSON](android/manual.json) | Feature `ee364fd46`, larger-text widget `91f9bda0` and shared seven-locale capture `110f1691e` |
-| iOS | [PDF](ios/manual.pdf) | [JSON](ios/manual.json) | Sync build `d3e6b16d`, runtime pilot `b6a26d76`, larger-text checks `3c18568e`, shared captures `4cfb175c` and `110f1691e`, and Korean Tokyo scenario `969e7176` |
+| iOS | [PDF](ios/manual.pdf) | [JSON](ios/manual.json) | Pilot `4ee3fc5a`, larger-text checks `3c18568e`, shared captures `4cfb175c` and `110f1691e`, and Korean Tokyo scenario `969e7176` |
 
 A device set to Korea retains Air alongside the other tabs. Elsewhere, open
 air information from the forecast when available. Change the viewed city

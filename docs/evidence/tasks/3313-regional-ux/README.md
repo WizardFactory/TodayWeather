@@ -360,6 +360,17 @@ interaction check.
   hosted WidgetKit captures and simulator tests leave real Home Screen
   placement and the shared seven-locale capture open.
   [Path comparison](https://github.com/WizardFactory/TodayWeather/compare/4ee3fc5aed0d3154f547a6453e3ec5779d01a9c3...d715ddf8cda61b4335d073a8e3a779f766f0336a)
+- The iOS guide's 18 app-hosted pages from `d3e6b16d` and `b6a26d76`
+  now use the same-named originals from the
+  [`4ee3fc5a` pilot artifact](https://github.com/WizardFactory/TodayWeather/actions/runs/47479520318/artifacts/15917045068).
+  The iOS app and widget sources at `4ee3fc5a` match `110f1691e`; only
+  test and capture-tool files under `ios/` differ. Each replacement was
+  extracted from the artifact's xcresult and matches the iOS owner's
+  retained copy by SHA-256. The window size and Dynamic Type of each
+  test case match the existing captions. Six originals are byte-identical
+  to the earlier pages. The other twelve differ in run-time fixture dates
+  and in the current numeric date and hour formats. Pages 1–10, 14–21
+  were rebuilt, rendered and visually checked.
 - [Regional diagram](../../../architecture/diagrams/regional-ux-2613.html)
   was regenerated with Archify 3.2.0. Showcase validation, delivery, strict
   artifact check and live Chromium interaction passed. The separate visual
@@ -603,8 +614,8 @@ The [iOS Madrid pilot originals and slot measurements](https://github.com/Wizard
 are from `b6a26d76d`. Each locale has four app originals at 375 x 667 pt,
 Large Dynamic Type. In both, the warning validity wraps to two lines.
 The hourly tab and official-warning menu label each occupy one line.
-The [iOS guide](../../../user/regional-ux/ios/manual.pdf) includes the
-Hourly and menu states. That pilot lacked the startup chooser, actual
+The [iOS guide](../../../user/regional-ux/ios/manual.pdf) now shows the
+same Hourly and menu states from the `4ee3fc5a` pilot below. That pilot lacked the startup chooser, actual
 Home Screen captures and larger-type checks for those two locales. The
 focused supplement below extends its coverage.
 
