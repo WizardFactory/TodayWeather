@@ -88,6 +88,15 @@ class TwAds(
      */
     val held: StateFlow<Boolean> = heldFlow.asStateFlow()
 
+    private val presentedFlow = MutableStateFlow(false)
+
+    /** A full-screen ad is presented over the app now: from its presentation to its dismissal or failure. */
+    val presented: StateFlow<Boolean> = presentedFlow.asStateFlow()
+
+    /** The full-screen ad was dismissed or failed: it no longer covers the app; the hold lasts until the next interaction. */
+    fun fullScreenEnded() {
+    }
+
     init {
         config.load()
         scope.launch { config.policy.collect { evaluate() } }
@@ -212,6 +221,7 @@ class TwAds(
         when (action) {
             is BannerDecision.Action.Show -> setShown(true)
             BannerDecision.Action.Hide -> if (gate != null) setShown(false)
+            BannerDecision.Action.Held -> if (gate != null) setShown(false)
             is BannerDecision.Action.Wait -> {
                 if (gate != null) setShown(false)
                 waitTimer?.cancel()

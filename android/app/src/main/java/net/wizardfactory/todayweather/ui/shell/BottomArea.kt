@@ -55,6 +55,8 @@ class ShellBanner(
     val heightDp: (Int) -> Int,
     val place: (slot: Strip?, reserved: Strip?, covered: Boolean) -> Unit,
     val held: Boolean = false,
+    /** A full-screen ad is presented over the app now (from its presentation to its dismissal). */
+    val presented: Boolean = false,
     val content: @Composable () -> Unit,
 )
 

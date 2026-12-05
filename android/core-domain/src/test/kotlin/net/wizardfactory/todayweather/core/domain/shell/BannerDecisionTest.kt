@@ -54,6 +54,13 @@ class BannerDecisionTest {
             "not eligible while loading: discard" to (open.copy(eligible = false, load = loading) to Action.Discard),
             "not eligible after a no-fill: discard, forgetting it" to (open.copy(eligible = false, noFillWidths = setOf(a.widthDp)) to Action.Discard),
             "not eligible, nothing held: hide" to (open.copy(eligible = false) to Action.Hide),
+            // PR-4, #3297 design F: a full-screen ad's hold hides the view, requests nothing and keeps what is loaded or
+            // loading; the strip's plan is not an input here (wantsStrip has no hold).
+            "held: no request" to (open.copy(held = true) to Action.Held),
+            "held, loaded: hide the view, keep it" to (open.copy(held = true, load = loaded) to Action.Held),
+            "held, loading: keep it" to (open.copy(held = true, load = loading) to Action.Held),
+            "held, covered: held" to (open.copy(held = true, covered = true) to Action.Held),
+            "held, not eligible: discard first" to (open.copy(held = true, eligible = false, load = loaded) to Action.Discard),
         )
         val wrong = cases.mapNotNull { (name, case) ->
             val (inputs, action) = case

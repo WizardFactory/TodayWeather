@@ -30,6 +30,8 @@ class TestBanner(wanted: Boolean = true, loaded: Boolean = true, heightDp: Int =
     var heightDp by mutableIntStateOf(heightDp)
     /** TwAds's hold for a full-screen App Open ad (PR-4), from its presentation to the next interaction. */
     var held by mutableStateOf(false)
+    /** A full-screen ad is presented over the app (between its show and dismiss callbacks). */
+    var presented by mutableStateOf(false)
     var slotStrip by mutableStateOf<Strip?>(null)
         private set
     var reservedStrip by mutableStateOf<Strip?>(null)
@@ -46,8 +48,8 @@ class TestBanner(wanted: Boolean = true, loaded: Boolean = true, heightDp: Int =
     /** The laid-out strip's width (null: none). */
     val reserved: Int? get() = reservedStrip?.widthDp
 
-    /** TwAds's `shown`: loaded, wanted, in a laid-out strip the window still has a slot for, uncovered. */
-    val shown: Boolean get() = wanted && loaded && reservedStrip != null && reservedStrip == slotStrip && !covered
+    /** TwAds's `shown`: loaded, wanted, in a laid-out strip the window still has a slot for, uncovered and not held. */
+    val shown: Boolean get() = wanted && loaded && reservedStrip != null && reservedStrip == slotStrip && !covered && !held
 
     /** The host to pass to the shell; call it in composition so the shell follows these states. */
     fun host(content: @Composable () -> Unit = { defaultContent() }) =
@@ -57,7 +59,7 @@ class TestBanner(wanted: Boolean = true, loaded: Boolean = true, heightDp: Int =
             reservedStrip = r
             covered = c
             if (r != null && r != before) onReserved(r)
-        }, held = held, content = content)
+        }, held = held, presented = presented, content = content)
 
     @Composable
     private fun defaultContent() {

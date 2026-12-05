@@ -44,6 +44,25 @@ class BannerStripTest {
         assertEquals(null, machine.quiet())
     }
 
+    /**
+     * #3297 design F, CODEX-3348-4: while a full-screen ad is presented no moment is stable: a release queued before it
+     * waits, and runs at the first quiet period after it.
+     */
+    @Test
+    fun aFullScreenAdHoldsEveryTransitionUntilItIsGone() {
+        val machine = BannerStrip()
+        machine.target(strip)
+        machine.touchDown()
+        machine.target(null)
+        machine.touchUp()
+        machine.presented(true)
+        assertFalse(machine.stable)
+        assertEquals(strip, machine.quiet(), "the ad is presented: the release waits")
+        assertEquals(strip, machine.target(null))
+        machine.presented(false)
+        assertEquals(null, machine.quiet(), "after the ad, at the quiet period")
+    }
+
     @Test
     fun BA_5_aQuietPeriodDuringATouchDoesNotCount() {
         val machine = BannerStrip()

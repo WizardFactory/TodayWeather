@@ -115,17 +115,27 @@ class ShellScrollOffsetTest {
     private fun viewportBottom() = node(ShellTags.PAGE_VIEWPORT).boundsInRoot.bottom
     private fun stripTop() = node(ShellTags.BANNER_STRIP).boundsInRoot.top
 
-    /** App Open is presented: TwAds holds the banner and no longer wants its strip (PR-4). */
+    /**
+     * App Open is presented (#3297 design F): TwAds holds the banner, which hides its view while it still wants its strip,
+     * and the ad covers the app until its dismissal.
+     */
     private fun present() {
         banner.held = true
-        banner.wanted = false
+        banner.presented = true
         rule.waitForIdle()
     }
 
-    /** The next interaction ends the hold: the banner wants its strip again. */
+    /** The ad is dismissed: the bars come back and it no longer covers the app; the hold lasts until the next interaction. */
+    private fun dismiss() {
+        systemBars(shown = true)
+        banner.presented = false
+        rule.waitForIdle()
+        quiet()
+    }
+
+    /** The next interaction ends the hold: the banner shows again. */
     private fun endHold() {
         banner.held = false
-        banner.wanted = true
         rule.waitForIdle()
         quiet()
     }
@@ -179,7 +189,7 @@ class ShellScrollOffsetTest {
         assertEquals("under the ad", before, offset(), 0.5f)
         assertEmptyStripAt("under the ad", viewport, strip)
         // Dismissed: the bars come back; the banner stays hidden until the next interaction.
-        systemBars(shown = true)
+        dismiss()
         assertEquals("after the dismissal", before, offset(), 0.5f)
         assertEmptyStripAt("after the dismissal", viewport, strip)
         endHold()
@@ -239,7 +249,7 @@ class ShellScrollOffsetTest {
         // The new window: the ad still shows over it and hides the bars.
         systemBars(shown = false)
         assertEquals("recreated under the ad", before, offset(), 0.5f)
-        systemBars(shown = true)
+        dismiss()
         assertEquals("after the dismissal", before, offset(), 0.5f)
         endHold()
         assertEquals("after the hold", before, offset(), 0.5f)
@@ -262,7 +272,7 @@ class ShellScrollOffsetTest {
         present()
         systemBars(shown = false)
         assertEquals("under the ad", end, menuRange().value(), 0.5f)
-        systemBars(shown = true)
+        dismiss()
         assertEquals("after the dismissal", end, menuRange().value(), 0.5f)
     }
 
@@ -279,15 +289,15 @@ class ShellScrollOffsetTest {
         rule.waitForIdle()
         assertFalse("omitted in the new window at once", exists(ShellTags.BANNER_STRIP))
         assertEquals(null, banner.slot)
-        systemBars(shown = true)
+        dismiss()
         assertFalse("still omitted after the dismissal", exists(ShellTags.BANNER_STRIP))
         endHold()
         assertFalse("and after the hold", exists(ShellTags.BANNER_STRIP))
     }
 
     /**
-     * CODEX-3348-8: during the hold the window goes 832 -> 400 -> 832 dp: the strip is omitted at 400 dp (BA-7) and placed
-     * again at 832 dp, as the hold started with one.
+     * CODEX-3348-3: while the ad is presented the window goes 832 -> 400 -> 832 dp: the strip is omitted at 400 dp (BA-7)
+     * and placed again at 832 dp, at once, as for any wanted strip.
      */
     @Test
     fun aWindowThatShrinksAndGrowsBackUnderTheAdGetsItsStripBack() {
@@ -298,6 +308,29 @@ class ShellScrollOffsetTest {
         height = 400.dp
         rule.waitForIdle()
         assertFalse("omitted at 400 dp", exists(ShellTags.BANNER_STRIP))
+        height = null
+        rule.waitForIdle()
+        assertEmptyStripAt("832 dp again", viewport, strip)
+    }
+
+    /**
+     * CODEX-3348-8: hold at 832 dp, the window shrinks to 400 dp, the activity is recreated at 400 dp, then the window is
+     * 832 dp again: the strip returns, empty. The hold is TwAds's, which outlives the activity.
+     */
+    @Test
+    fun aRecreationAtTheNarrowWindowUnderTheAdKeepsTheStripToReturn() {
+        show(RobolectricSystemUi.THREE_BUTTON_NAVIGATION)
+        val strip = stripTop()
+        val viewport = viewportBottom()
+        present()
+        systemBars(shown = false)
+        height = 400.dp
+        rule.waitForIdle()
+        assertFalse("omitted at 400 dp", exists(ShellTags.BANNER_STRIP))
+        rule.activityRule.scenario.recreate()
+        setContent()
+        systemBars(shown = false)
+        assertFalse("still omitted after the recreation", exists(ShellTags.BANNER_STRIP))
         height = null
         rule.waitForIdle()
         assertEmptyStripAt("832 dp again", viewport, strip)
@@ -315,16 +348,19 @@ class ShellScrollOffsetTest {
         quiet()
         assertFalse("omitted in the new window", exists(ShellTags.BANNER_STRIP))
         assertEquals(null, banner.slot)
-        // And in a window that fits again, the strip the hold started with returns, empty.
+        // And in a window that fits again, the wanted strip returns, empty.
         height = null
         rule.waitForIdle()
         assertTrue("placed again", exists(ShellTags.BANNER_STRIP))
         assertFalse("empty", exists(ShellTags.BANNER))
     }
 
-    /** CODEX-3348-4: a release queued by a lift before the presentation does not run during the hold. */
+    /**
+     * CODEX-3348-4: a release queued by a lift before the presentation does not run while the ad is presented, and runs
+     * at the stable moment after it.
+     */
     @Test
-    fun aReleaseQueuedBeforeThePresentationDoesNotRunDuringTheHold() {
+    fun aReleaseQueuedBeforeThePresentationWaitsForTheAdToEnd() {
         show(RobolectricSystemUi.THREE_BUTTON_NAVIGATION)
         scrollBy(1_000_000f)
         scrollBy(-150f)
@@ -337,15 +373,15 @@ class ShellScrollOffsetTest {
         rule.waitForIdle()
         rule.onNodeWithTag(ShellTags.page(Tab.HOURLY)).performTouchInput { up() }
         rule.waitForIdle()
-        banner.held = true
-        rule.waitForIdle()
+        present()
         quiet()
-        assertEmptyStripAt("the quiet moment during the hold", viewport, strip)
+        assertEmptyStripAt("the quiet moment under the ad", viewport, strip)
         assertEquals(before, offset(), 0.5f)
         systemBars(shown = false)
-        systemBars(shown = true)
-        assertEmptyStripAt("after the dismissal", viewport, strip)
-        assertEquals(before, offset(), 0.5f)
+        quiet()
+        assertEmptyStripAt("the bars hidden", viewport, strip)
+        dismiss()
+        assertFalse("released after the ad", exists(ShellTags.BANNER_STRIP))
     }
 
     @Test

@@ -197,6 +197,9 @@ class BannerStrip(initial: Strip? = null) {
         return reserved
     }
 
+    /** A full-screen ad is presented over the app ([on]) or no longer is. */
+    fun presented(on: Boolean): Strip? = reserved
+
     /** The quiet period after the last lift or scroll has passed; returns the reservation. */
     fun quiet(): Strip? {
         moving = false

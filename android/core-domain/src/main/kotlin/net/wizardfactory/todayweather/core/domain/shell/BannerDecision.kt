@@ -38,6 +38,8 @@ object BannerDecision {
         /** The previous request's time plus the spacing; null: no previous request. */
         val requestNotBefore: Long?,
         val now: Long,
+        /** A full-screen ad holds the banner (PR-4): from its presentation to the next deliberate interaction. */
+        val held: Boolean = false,
     )
 
     sealed interface Action {
@@ -51,6 +53,8 @@ object BannerDecision {
         data object Hide : Action
         /** Hide, destroy the banner and forget the no-fills. */
         data object Discard : Action
+        /** Hide while a full-screen ad holds the banner; keep the strip's plan and whatever is loaded or loading. */
+        data object Held : Action
     }
 
     fun decide(inputs: Inputs): Action = with(inputs) {
