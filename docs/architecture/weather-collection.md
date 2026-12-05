@@ -84,6 +84,14 @@ The special-weather job no longer scrapes: the KMA warning status page was retir
 
 In `gather` mode, two opt-in collectors (#2573) run outside that task array. `KMA_STN_MINUTE_ENABLED=true` starts `startMinuteScrape()`, which polls AWS minute observations every `KMA_STN_MINUTE_INTERVAL` minutes (default 2). `KMA_STN_HOURLY_ENABLED=true` starts `startHourlyScrape()`, which runs the AWS hourly table plus city observation page at UTC minutes `KMA_STN_HOURLY_MINUTES` (default `4,9,15,30`). Each keeps one run in flight and logs failures without stopping. Both flags default off; `scrape`/`local` scheduling is unchanged. The city page is decoded by its declared charset (UTF-8 since 2021) and parsed in either layout. If it fails, the AWS hourly rows are still saved. New stations get a `KmaStnInfo` row through Kakao geocoding or, without a Kakao key, the product geocode API at `API_SERVER/geocode/v000903/addr` (unversioned before #2606). New AWS-only stations then feed the nearby-station rain check and `nearStnName`; current `t1h/reh/vec/wsd` still come from city stations. Stations that neither can geocode are saved as observations only and retried at the next hourly run. Storage keeps the legacy KST-as-UTC timestamps and existing retention. See the [operator runbook](../operations/kma-station-observations.md).
 
+With `PUSH_WARNING_FEED_ENABLED=true`, the warning collector exports the raw
+regional warning feed before scheduling translated push preparation. It starts
+reconciliation after raw publication and on later collection cycles even when
+no source row changed. The worker shares the existing warning Mongo connection
+and the private S3 prefix. Korean delivery reads the raw feed independently.
+[Durable warning readiness](push-s3-design.md#durable-warning-readiness-2612)
+describes the translation lease, usage budget, write order, and recovery.
+
 The forecast narrative extension (#2798) is collected independently after warning work.
 `kmaForecastNarrative` collects national (108) and all nine regional `getWthrSituation`
 offices from the official guide. After warning work finishes, the collector dispatches

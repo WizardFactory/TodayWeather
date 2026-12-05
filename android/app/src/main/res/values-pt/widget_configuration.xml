@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_cfg_title">Configurações do widget</string>
+    <string name="widget_cfg_place">Local</string>
+    <string name="widget_cfg_follow">Usar o local selecionado no aplicativo</string>
+    <string name="widget_cfg_position">Localização atual</string>
+    <string name="widget_cfg_missing">Este local está indisponível. Escolha outro.</string>
+    <string name="widget_cfg_forecast">Previsão</string>
+    <string name="widget_cfg_hourly">Por hora</string>
+    <string name="widget_cfg_daily">Por dia</string>
+    <string name="widget_cfg_compare">Comparar com ontem</string>
+    <string name="widget_cfg_yesterday">Incluir ontem</string>
+    <string name="widget_cfg_visit">Abra o aplicativo pelo menos uma vez a cada cinco dias para continuar vendo o tempo no widget.</string>
+    <string name="widget_cfg_save">Salvar</string>
+</resources>

@@ -17,7 +17,7 @@ import UIKit
 /// The window gets `xxxLarge` both in SwiftUI's environment and as the hosting controller's trait, so UIKit's metrics
 /// see it too. In each state every accessibility element with an identifier that shows in the window must lie inside it:
 /// across its whole width (rows that scroll sideways, as the Cordova tables did, are exempt: the air detail and station
-/// cells and S11's pollutant tabs), and from its top; popups and the time picker also above the window's bottom (the
+/// cells, S11's pollutant tabs and S03's regional metric picker), and from its top; popups and the time picker also above the window's bottom (the
 /// pages scroll, so their content may continue below). Each state's window is drawn to the app's
 /// `tmp/ipad-fit/<language>-<window>-<state>.png` for a visual check.
 ///
@@ -35,7 +35,7 @@ struct IPadFitTests {
     ]
 
     /// Identifier prefixes of rows that scroll sideways.
-    static let sideways = ["air-code-", "air-station-", "nation-tab-"]
+    static let sideways = ["air-code-", "air-station-", "nation-tab-", "regional-pill-"]
     /// Identifiers of dialogs, which must fit the window whole.
     static let dialogs = ["popup", "picker"]
 
@@ -78,6 +78,10 @@ struct IPadFitTests {
                 "a row scrolled above the window")
         #expect(Self.problems(id: "air-code-pm25", frame: CGRect(x: 300, y: 300, width: 81, height: 54), size: size).isEmpty,
                 "a sideways row may leave at the side")
+        #expect(Self.problems(id: "regional-pill-feels", frame: CGRect(x: 278, y: 435, width: 213, height: 48), size: size).isEmpty,
+                "the metric picker scrolls horizontally")
+        #expect(!Self.problems(id: "regional-warning", frame: CGRect(x: 278, y: 435, width: 213, height: 48), size: size).isEmpty,
+                "the fixed regional warning still has to fit")
         #expect(Self.problems(id: "places-row-1", frame: CGRect(x: 0, y: 100, width: 320, height: 60), size: size).isEmpty)
     }
 
@@ -98,6 +102,7 @@ struct IPadFitTests {
     @MainActor
     final class App {
         let launch: AppLaunch
+        let server: NationTests.Server
         let hosted: HostedView
         let language: String
         var size: CGSize
@@ -105,10 +110,12 @@ struct IPadFitTests {
         var checked: [String] = []
 
         init(language: String, size: (String, CGSize)) throws {
+            let server = try IPadFitTests.server()
+            self.server = server
             launch = AppLaunch(store: MemoryStore(),
                                environment: .init(preferredLanguages: [language], photosURL: nil, version: "2.0.0",
                                                   serverURL: "https://server.test.invalid"),
-                               weatherHTTP: try IPadFitTests.server(), weatherCache: nil,
+                               weatherHTTP: server, weatherCache: nil,
                                location: { TestLocation(system: .authorizedWhenInUse) }, placeSearch: { nil })
             hosted = try HostedView(RootView(launch: launch), size: size.1, dynamicType: .xxxLarge)
             hosted.host.traitOverrides.preferredContentSizeCategory = .extraExtraExtraLarge
@@ -314,6 +321,62 @@ struct IPadFitTests {
         let expected = ShellColors.of(.light, tab: .forecast).statusBar
         let rgb = [expected.red, expected.green, expected.blue].map { UInt8(($0 * 255).rounded()) }
         #expect(Array(pixel[0..<3]) == rgb, "the status bar's color at its middle: \(pixel)")
+    }
+
+    @Test func thirdWidthHourlyPickerScrollsAndSelectsItsLastControl() async throws {
+        let third = try #require(Self.sizes.first { $0.0 == "third" })
+        let app = try App(language: "en-US", size: third)
+        defer { app.close() }
+        try #require(try await app.wait("start-page"))
+        try await app.tap("popup-button-0")
+        try await app.tap("start-shortcut-0")
+        let last = "regional-pill-airPollen"
+        try #require(try await app.wait(last))
+        #expect(app.launch.shell?.selected == .forecast)
+        #expect(app.hosted.window.bounds.size == third.1)
+        try app.check("S03")
+        let first = try #require(app.hosted.element("regional-pill-weather"))
+        let before = try #require(app.hosted.element(last))
+        #expect(first.accessibilityTraits.contains(.selected))
+        #expect(before.accessibilityFrame.maxX > third.1.width)
+
+        // Locate the actual horizontal scroll view around the visible first pill, independently of the weather chart.
+        let firstCenter = CGPoint(x: first.accessibilityFrame.midX, y: first.accessibilityFrame.midY)
+        var descendants = [app.hosted.host.view!]
+        var picker: UIScrollView?
+        while let view = descendants.popLast() {
+            if let scroll = view as? UIScrollView, scroll.contentSize.width > scroll.bounds.width + 1,
+               scroll.convert(scroll.bounds, to: nil).contains(firstCenter) {
+                picker = scroll
+                break
+            }
+            descendants.append(contentsOf: view.subviews)
+        }
+        let scroll = try #require(picker)
+        let viewport = scroll.convert(scroll.bounds, to: nil)
+        #expect(app.hosted.window.bounds.insetBy(dx: -0.5, dy: -0.5).contains(viewport))
+        let requests = app.server.requests.count
+        let end = scroll.contentSize.width - scroll.bounds.width + scroll.adjustedContentInset.right
+        scroll.setContentOffset(CGPoint(x: end, y: scroll.contentOffset.y), animated: false)
+        try await app.hosted.settle()
+
+        let reachable = try #require(app.hosted.element(last))
+        let frame = reachable.accessibilityFrame
+        #expect(frame.width >= 44 && frame.height >= 44)
+        #expect(app.hosted.window.bounds.insetBy(dx: -0.5, dy: -0.5).contains(frame))
+        #expect(viewport.insetBy(dx: -0.5, dy: -0.5).contains(frame))
+        let hit = try #require(app.hosted.window.hitTest(CGPoint(x: frame.midX, y: frame.midY), with: nil))
+        #expect(hit === scroll || hit.isDescendant(of: scroll))
+        try await app.tap(last)
+        #expect(app.hosted.element(last)?.accessibilityTraits.contains(.selected) == true)
+        let regional = try #require(app.launch.weather?.regional)
+        let forecast = try #require(regional.forecast)
+        #expect(regional.pill(in: forecast.policy) == .airPollen)
+        #expect(app.server.requests.count == requests)
+        let image = UIGraphicsImageRenderer(bounds: app.hosted.window.bounds).image { _ in
+            app.hosted.window.drawHierarchy(in: app.hosted.window.bounds, afterScreenUpdates: true)
+        }
+        Attachment.record(try #require(image.pngData()), named: "three-tabs-narrow-hourly-picker.png")
     }
 
     /// Each window size on its own, from the first launch through every screen, in Korean (with the Korea-only pages),

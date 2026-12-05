@@ -2,12 +2,13 @@ package net.wizardfactory.todayweather.core.data
 
 import java.math.BigDecimal
 import net.wizardfactory.todayweather.core.domain.AddressFormat
+import net.wizardfactory.todayweather.core.domain.shell.AppLanguage
 import net.wizardfactory.todayweather.core.storage.Place
 import net.wizardfactory.todayweather.core.storage.UnitSettings
 
 /**
  * The weather requests of the Cordova app (`getWeatherByGeoInfo` and its URL builders in service.weatherutil.js), with
- * path version `v000903` for every call (AN-06) and the `Accept-Language` of a WebView.
+ * path version `v000903` for every call (AN-06) and the native app's resolved locale.
  */
 object WeatherRequests {
     const val VERSION = "v000903"
@@ -58,22 +59,7 @@ object WeatherRequests {
         return "$baseUrl/weather/$VERSION/coord/${jsNumber(location.lat)},${jsNumber(location.long)}/$product"
     }
 
-    /**
-     * The `Accept-Language` a WebView sends for [languageTags] (the app's languages, first preferred), as Chrome builds
-     * it: each tag, followed by its base language when the next tag does not share it and the list does not name it,
-     * with q-values falling by 0.1 from the second entry (never below 0.1). The weather gateway reads the first
-     * language's primary subtag.
-     */
-    fun acceptLanguage(languageTags: List<String>): String {
-        val expanded = mutableListOf<String>()
-        languageTags.forEachIndexed { i, tag ->
-            if (tag !in expanded) expanded += tag
-            val base = tag.substringBefore('-')
-            val nextBase = languageTags.getOrNull(i + 1)?.substringBefore('-')
-            if (base != tag && nextBase != base && base !in expanded && base !in languageTags) expanded += base
-        }
-        return expanded.mapIndexed { i, tag -> if (i == 0) tag else "$tag;q=0.${maxOf(10 - i, 1)}" }.joinToString(",")
-    }
+    fun acceptLanguage(languageTags: List<String>): String = AppLanguage.requestTag(languageTags)
 
     /** A number as JavaScript prints it in a string: no `.0` for integers, no exponent for small fractions. */
     internal fun jsNumber(value: Double): String = BigDecimal(value.toString()).stripTrailingZeros().toPlainString()

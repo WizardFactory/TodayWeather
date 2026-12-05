@@ -379,7 +379,8 @@ class SettingsScreenshotTest {
         val record = Json.parseToJsonElement(File(references, "$lang/$name/$page.json").readText()).jsonObject
         val photo = BitmapFactory.decodeFile(File(project, "src/test/resources/settings-reference/photo.png").path).asImageBitmap()
         rule.setContent {
-            val texts = forecastTexts(LocalContext.current)
+            // The Cordova images record the historical date and number formats.
+            val texts = forecastTexts(LocalContext.current).copy(formats = null)
             val metrics = ChartMetrics(dimensions[0], dimensions[1])
             val scope = ForecastScope(type, metrics, fahrenheit, theme == Theme.PHOTO,
                 YesterdayText(texts["LOC_SAME_AS_YESTERDAY"], texts["LOC_THAN_YESTERDAY"]), expandShortChart = false)

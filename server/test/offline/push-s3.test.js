@@ -171,6 +171,67 @@ runner.test('warning audience respects enabled regional alerts and their time wi
     assert.equal(r.warningRefs(['37'], new Date('2026-09-28T01:30:00Z')).length, 1);
     assert.equal(r.warningRefs(['37'], new Date('2026-09-28T03:00:00Z')).length, 0);
 });
+runner.test('S3 IPC preserves registration locale and units across token rotation', async function () {
+    var fs = require('fs');
+    var path = require('path');
+    var h = require('./push-harness');
+    var ipc = feature('ipc');
+    var storage = memory();
+    var r = await registry(storage, async function () {
+        return { country: 'KR', weatherKey: 'Seoul', zones: ['37'] };
+    });
+    var directory = fs.mkdtempSync(path.join(require('os').tmpdir(), 'tw-locale-'));
+    var socket = path.join(directory, 'push.sock');
+    var previousStore = process.env.PUSH_STORE;
+    var previousSocket = process.env.PUSH_SOCKET_PATH;
+    process.env.PUSH_STORE = 's3';
+    process.env.PUSH_SOCKET_PATH = socket;
+    var server = await ipc.listen(socket, r);
+    var app = require('express')();
+    app.use(require('body-parser').json());
+    app.use('/push-list', ipc.middleware(true));
+    app.use('/push', ipc.middleware(false));
+    var http = app.listen(0, '127.0.0.1');
+    try {
+        await new Promise((resolve, reject) => http.on('listening', resolve).on('error', reject));
+        var units = {temperatureUnit: 'F', windSpeedUnit: 'mph', precipitationUnit: 'in', airUnit: 'airnow'};
+        var payload = record({units: units, lang: 'ko', region: 'KR'});
+        function send(method, url, body, lang) {
+            var headers = lang ? {'Accept-Language': lang, Cookie: 'twcookie=ko'} : {};
+            return h.send(http.address().port, method, url, body, headers);
+        }
+        assert.equal((await send('POST', '/push-list', [payload], 'es-MX')).status, 200);
+        await r.settled();
+        var saved = () => Array.from(r.records.values())[0];
+        assert.deepEqual([saved().lang, saved().region, saved().country, saved().units], ['es', 'MX', 'KR', units]);
+        assert.equal((await send('PUT', '/push', {oldToken: 'token1', newToken: 'renewed'})).status, 200);
+        assert.deepEqual([saved().lang, saved().region, saved().fcmToken], ['es', 'MX', 'renewed']);
+        payload.fcmToken = 'renewed';
+        delete payload.units;
+        assert.equal((await send('POST', '/push-list', [payload], 'es-MX')).status, 200);
+        assert.deepEqual(saved().units, units, 'S1-003 same-key POST preserves units');
+        var fresh = record({cityIndex: 2, id: 2, fcmToken: 'renewed'});
+        assert.equal((await send('POST', '/push-list', [fresh], 'es-MX')).status, 200);
+        var created = Array.from(r.records.values()).find(row => row.id === 2);
+        assert.deepEqual(created.units, require('../../lib/unitConverter').initUnits(), 'S1-003 create defaults');
+        var restored = await registry(storage);
+        var persisted = Array.from(restored.records.values())[0];
+        assert.equal(require('../../lib/i18n/locale').fromPush(persisted).tag, 'es-MX');
+        assert.deepEqual(persisted.units, units);
+        payload.fcmToken = 'renewed';
+        assert.equal((await send('POST', '/push', payload, 'pt')).status, 200);
+        assert.deepEqual([saved().lang, saved().region], ['pt', null]);
+    } finally {
+        await new Promise(resolve => http.close(resolve));
+        await new Promise(resolve => server.close(resolve));
+        fs.rmdirSync(directory);
+        for (var pair of [['PUSH_STORE', previousStore], ['PUSH_SOCKET_PATH', previousSocket]]) {
+            if (pair[1] === undefined) delete process.env[pair[0]];
+            else process.env[pair[0]] = pair[1];
+        }
+    }
+});
+
 runner.test(
     'priority sender admits warnings before normal queue drains, with bounded concurrency',
     async function () {
@@ -406,6 +467,128 @@ runner.test(
         assert.equal(n, 1);
     }
 );
+runner.test('S1-001 legacy warning manifest cannot send after original issue time plus five minutes', async function () {
+    var storage = memory();
+    var now = Date.parse('2026-09-28T08:04:00Z'); // 17:04 KST observation
+    var r = await registry(storage);
+    await r.upsert([record()]);
+    await r.settled();
+    var recipient = Array.from(r.records.values())[0];
+    var warnings = feature('warningFeed');
+    var feed = new warnings.Feed({storage: storage, now: () => now});
+    await feed.publish([], {bootstrap: true});
+    await feed.publish([{areaCode: '37', warnVar: 2, warnStress: 1, command: 1, tmFc: 202609281700, tmSeq: 1}], {});
+    var source = (await feed.read())[0];
+    var event = Object.assign({}, source.event, {zones: ['37']});
+    var id = feature('registry').hash([event.tmFc, event.tmSeq, event.warnVar, event.warnStress, event.command, event.endTime]);
+    var path = 'campaigns/2026-09-28/' + id;
+    await storage.put(path + '/manifest.json', {schemaVersion: 1, id: id, path: path, kind: 'warning',
+        event: event, createdAt: now, deadline: Date.parse('2026-09-28T08:09:00Z'), parts: 1});
+    await storage.put(path + '/parts/0.json', [{ref: recipient.ref, status: 'pending'}]);
+    now = Date.parse('2026-09-28T08:06:00Z'); // 17:06 KST restart
+    var sent = [];
+    var dispatcher = new (feature('dispatcher').Dispatcher)({
+        now: () => now, send: async payload => { sent.push(payload.notification); }
+    });
+    try {
+        var engine = new (feature('engine').Engine)({registry: r, storage: storage, feed: feed,
+            dispatcher: dispatcher, warnings: true, now: () => now,
+            runtime: {warning: feature('warningContent').create()}});
+        await engine.init();
+        await engine.tick();
+        await dispatcher.idle();
+        assert.deepEqual(sent, [], '17:06 restart never sends the 17:00 event');
+        assert.equal(engine.campaigns.has(id), false, 'expired legacy checkpoint was not restored');
+    } finally { dispatcher.close(); }
+});
+
+runner.test('warning readiness admits source and matching saved bundles, expires and cancels pending', async function () {
+    var content = feature('warningContent');
+    var storage = memory();
+    var now = Date.parse('2026-09-28T08:01:00Z');
+    var r = await registry(storage);
+    var bundle;
+    var sent = [];
+    var dispatcher = new (feature('dispatcher').Dispatcher)({
+        now: () => now,
+        send: async function (payload) {
+            sent.push([payload.record.lang, payload.notification, payload.urgent]);
+        }
+    });
+    var feed = new (feature('warningFeed').Feed)({storage: storage, now: () => now});
+    var engine = new (feature('engine').Engine)({
+        registry: r, storage: storage, dispatcher: dispatcher, warnings: true, feed: feed, now: () => now,
+        runtime: {
+            warning: content.create((sourceHash, target) => bundle),
+            authorize: async function () { return {projectId: 'fixture', token: 'fixture'}; }
+        }
+    });
+    var event = {areaCode: '37', warnVar: 2, warnStress: 1, command: 1, tmFc: 202609281701, tmSeq: 1};
+    var source = content.source(event);
+    try {
+        await r.upsert([
+            record({uuid: 'ko', fcmToken: 'ko', lang: 'ko-KR'}),
+            record({uuid: 'es', fcmToken: 'es', lang: 'es', region: 'MX'}),
+            record({uuid: 'fr', fcmToken: 'fr', lang: 'fr-CA'}),
+            record({uuid: 'en', fcmToken: 'en', lang: 'en'})
+        ]);
+        await r.settled();
+        await feed.publish([], {bootstrap: true});
+        await engine.init();
+        await feed.publish([event], {});
+        await engine.pollWarnings();
+        await engine.tick();
+        await dispatcher.idle();
+        var campaign = Array.from(engine.campaigns.values()).find(c => c.kind === 'warning');
+        assert.equal(campaign.jobs.filter(j => j.reason === 'waiting-translation').length, 3);
+        assert.deepEqual(sent, [['ko-KR', {title: source.title, text: source.text}, true]]);
+        assert.equal(source.title, '호우 경보');
+
+        // Incorrect source, wrong-language and partial records cannot unblock the send.
+        bundle = {state: 'ready', target: 'es', sourceHash: 'wrong', title: 'Alerta por lluvia intensa', body: 'Zona afectada'};
+        await engine.tick();
+        await dispatcher.idle();
+        assert.equal(sent.length, 1);
+        bundle.sourceHash = source.sourceHash;
+        delete bundle.body;
+        await engine.tick();
+        await dispatcher.idle();
+        assert.equal(sent.length, 1);
+
+        bundle.body = source.text || 'Zona afectada';
+        await engine.tick();
+        await dispatcher.idle();
+        assert.deepEqual(sent[1], ['es', {title: bundle.title, text: bundle.body}, true]);
+        assert.equal(sent.length, 2, 'the Spanish bundle did not authorize French or English');
+        var expiresAt = campaign.deadline;
+        now = expiresAt;
+        await engine.tick();
+        assert.equal(campaign.jobs.filter(j => j.status === 'expired' && j.reason === 'waiting-translation').length, 2);
+
+        // A later warning can be released while waiting. A matching bundle after the release
+        // does not reopen that campaign.
+        now += 60000;
+        var next = Object.assign({}, event, {tmFc: 202609281707, tmSeq: 2, warnStress: 0});
+        bundle = null;
+        await feed.publish([next], {});
+        await engine.pollWarnings();
+        await engine.tick();
+        await dispatcher.idle();
+        var second = Array.from(engine.campaigns.values()).find(c => c.kind === 'warning' && c !== campaign);
+        assert(second.jobs.some(j => j.reason === 'waiting-translation'));
+        await feed.publish([Object.assign({}, next, {command: 2, tmSeq: 3})], {});
+        await engine.pollWarnings();
+        var afterRelease = sent.length;
+        bundle = {state: 'ready', target: 'es', sourceHash: content.source(next).sourceHash, title: 'Aviso', body: 'Zona'};
+        await engine.tick();
+        await dispatcher.idle();
+        assert.equal(sent.length, afterRelease);
+        assert(second.jobs.some(j => j.status === 'cancelled'));
+    } finally {
+        dispatcher.close();
+    }
+});
+
 runner.test(
     'warning campaign uses latest matching city, persists completion, and honors release on recovery',
     async function () {
@@ -600,6 +783,258 @@ runner.test(
         assert.deepEqual(sent, ['a', 'b']);
     }
 );
+runner.test('grouped warning waiting jobs honor each zone end in either feed order and after restart', async function () {
+    for (var reverse of [false, true]) {
+        var storage = memory();
+        var r = await registry(storage, async function (loc) {
+            var zoneIds = loc.lat === 39 ? ['37', '38'] : [String(loc.lat)];
+            return {weatherKey: String(loc.lat), zones: zoneIds};
+        });
+        await r.upsert([37, 38, 39].map(function (lat) {
+            return record({uuid: String(lat), fcmToken: String(lat), lang: 'en', location: {lat: lat, long: 127}});
+        }));
+        await r.settled();
+        var now = Date.parse('2026-09-28T08:00:00Z');
+        var ready = false;
+        var sent = [];
+        var dispatch = new (feature('dispatcher').Dispatcher)({now: () => now,
+            send: async function (payload) { sent.push([payload.record.fcmToken, payload.notification.text]); }});
+        function boot() {
+            return new (feature('engine').Engine)({registry: r, storage: storage, dispatcher: dispatch, warnings: true,
+                feed: new (feature('warningFeed').Feed)({storage: storage, now: () => now}), now: () => now,
+                runtime: {warning: function (event) { return ready ? {title: 'fixture', text: event.areaCode} : null; }}});
+        }
+        try {
+            var engine = boot();
+            await engine.feed.publish([]);
+            var a = {areaCode: '37', warnVar: 2, warnStress: 1, command: 1, tmFc: 202609281700, tmSeq: 20,
+                allEndTime: 202609281701};
+            var b = Object.assign({}, a, {areaCode: '38', allEndTime: 202609281710});
+            await engine.feed.publish(reverse ? [b, a] : [a, b]);
+            await engine.init();
+            await engine.tick();
+            await engine.flush();
+            assert.deepStrictEqual(sent, []);
+            if (!reverse) {
+                var previousCampaign = Array.from(engine.campaigns.values()).find(c => c.kind === 'warning');
+                var checkpointPath = previousCampaign.path + '/manifest.json';
+                var checkpoint = await storage.get(checkpointPath);
+                // Emulate an earlier grouped manifest that inherited A's end.
+                checkpoint.deadline = Date.parse('2026-09-28T08:01:00Z');
+                await storage.put(checkpointPath, checkpoint);
+            }
+            now += 120000;
+            ready = true;
+            engine = boot();
+            await engine.init();
+            await engine.tick();
+            await dispatch.idle();
+            assert.deepStrictEqual(sent.sort(), [['38', '38'], ['39', '38']], 'feed order ' + reverse);
+            assert.strictEqual(Array.from(engine.campaigns.values()).find(c => c.kind === 'warning').deadline,
+                Date.parse('2026-09-28T08:05:00Z'));
+            now += 180000;
+            await r.upsert([record({uuid: 'late', fcmToken: 'late', lang: 'en', location: {lat: 38, long: 127}})]);
+            await r.settled();
+            await engine.tick();
+            await dispatch.idle();
+            assert.strictEqual(sent.length, 2);
+        } finally { dispatch.close(); }
+    }
+});
+runner.test('overlapping recipients use a ready matching zone in either order and send once', async function () {
+    var bundles = feature('warningBundle');
+    var source = feature('warningContent').source;
+    for (var reverse of [false, true]) {
+        var storage = memory();
+        var now = Date.parse('2026-09-28T08:01:00Z');
+        var feed = new (feature('warningFeed').Feed)({storage: storage, now: () => now});
+        var runtime = feature('runtime').createWarning({warningStorage: storage, now: () => now});
+        var r = await registry(storage, async function (loc) {
+            return {weatherKey: String(loc.lat), zones: loc.lat === 39 ? ['37', '38'] : [String(loc.lat)]};
+        });
+        await r.upsert([
+            record({uuid: 'a', fcmToken: 'a', lang: 'en', location: {lat: 37, long: 127}}),
+            record({uuid: 'b', fcmToken: 'b', lang: 'en', location: {lat: 38, long: 127}}),
+            record({uuid: 'both', fcmToken: 'both', lang: 'en', location: {lat: 39, long: 127}}),
+            record({uuid: 'split', fcmToken: 'split', lang: 'en', location: {lat: 37, long: 127}}),
+            record({uuid: 'split', fcmToken: 'split', cityIndex: 1, lang: 'en', location: {lat: 38, long: 127}}),
+            record({uuid: 'other-language', fcmToken: 'other-language', lang: 'fr', location: {lat: 39, long: 127}})
+        ]);
+        await r.settled();
+        var sent = [];
+        var dispatch = new (feature('dispatcher').Dispatcher)({now: () => now,
+            send: async function (payload) { sent.push([payload.record.fcmToken, payload.notification.text]); }});
+        var engine = new (feature('engine').Engine)({registry: r, storage: storage, dispatcher: dispatch, warnings: true,
+            feed: feed, runtime: runtime, now: () => now});
+        try {
+            await feed.publish([]);
+            var a = {areaCode: '37', areaName: '구역 가', warnVar: 2, warnStress: 1, command: 1,
+                tmFc: 202609281700, tmSeq: 20};
+            var b = Object.assign({}, a, {areaCode: '38', areaName: '구역 나'});
+            await feed.publish(reverse ? [b, a] : [a, b]);
+            await engine.init();
+            await engine.tick();
+            assert.deepStrictEqual(sent, []);
+
+            var items = await feed.read();
+            var associations = [];
+            for (var area of ['38', '37']) {
+                var item = items.find(row => row.event.areaCode === area);
+                var original = source(item.event);
+                var saved = bundles.fromResult(original, 'en', ['Warning: Heavy rain', bundles.area]);
+                await storage.put('warning-feed/translations/bundles/' + saved.bundleId + '.json', saved);
+                associations.push({eventId: item.id, sourceHash: original.sourceHash, target: 'en',
+                    bundleId: saved.bundleId, expiresAt: now + 60000});
+                await storage.put('warning-feed/translations/head.json', {schemaVersion: 1, entries: associations});
+                await runtime.pollWarningReadiness();
+                await engine.tick();
+                await dispatch.idle();
+                var expected = [['b', '구역 나'], ['both', '구역 나'], ['split', '구역 나']];
+                if (area === '37') expected.unshift(['a', '구역 가']);
+                assert.deepStrictEqual(sent.slice().sort(), expected, 'feed reversed ' + reverse + ', ready zone ' + area);
+            }
+        } finally { dispatch.close(); }
+    }
+});
+async function preparedZoneRecovery(options) {
+    var bundles = feature('warningBundle');
+    var source = feature('warningContent').source;
+    var storage = memory();
+    var now = Date.parse('2026-09-28T08:00:10Z');
+    var r = await registry(storage);
+    await r.upsert([
+        record({uuid: 'split', fcmToken: 'split', lang: 'en', location: {lat: 37, long: 127}}),
+        record({uuid: 'split', fcmToken: 'split', cityIndex: 1, lang: 'en', location: {lat: 38, long: 127}}),
+        record({uuid: 'split', fcmToken: 'split', cityIndex: 2, lang: 'fr', location: {lat: 37, long: 127}}),
+        record({uuid: 'control', fcmToken: 'control', lang: 'fr', location: {lat: 37, long: 127}})
+    ]);
+    await r.settled();
+    var feed = new (feature('warningFeed').Feed)({storage: storage, now: () => now});
+    await feed.publish([]);
+    var a = {areaCode: '37', areaName: '구역 가', warnVar: 2, warnStress: 1, command: 1,
+        tmFc: 202609281700, tmSeq: 21, allEndTime: 202609281704};
+    var b = Object.assign({}, a, {areaCode: '38', areaName: '구역 나', allEndTime: 202609281701});
+    await feed.publish(options.reverse ? [b, a] : [a, b]);
+    var items = await feed.read();
+    var entries = [];
+    var titles = {en: 'Warning: Heavy rain', fr: 'Alerte : Fortes pluies'};
+    async function ready(area, target) {
+        var item = items.find(row => row.event.areaCode === area);
+        var original = source(item.event);
+        var saved = bundles.fromResult(original, target, [titles[target], bundles.area]);
+        entries.push({eventId: item.id, bundleId: saved.bundleId, sourceHash: original.sourceHash,
+            target: target, expiresAt: now + 120000});
+        await storage.put('warning-feed/translations/bundles/' + saved.bundleId + '.json', saved);
+        await storage.put('warning-feed/translations/head.json', {schemaVersion: 1, entries: entries});
+    }
+    await ready('38', 'en');
+    var sent = [];
+    var entered;
+    var release;
+    var started = new Promise(resolve => { entered = resolve; });
+    var heldAuth = new Promise(resolve => { release = resolve; });
+    var d;
+    async function boot(block) {
+        var runtime = feature('runtime').createWarning({warningStorage: storage, now: () => now});
+        runtime.authorize = async function () {
+            if (block) { entered(); await heldAuth; }
+            return {projectId: 'fixture', token: 'fixture'};
+        };
+        d = new (feature('dispatcher').Dispatcher)({now: () => now, send: async function (payload) {
+            sent.push([payload.record.fcmToken, payload.record.cityIndex, payload.notification.title, payload.notification.text]);
+        }});
+        var engine = new (feature('engine').Engine)({registry: r, storage: storage, dispatcher: d,
+            warnings: true, feed: new (feature('warningFeed').Feed)({storage: storage, now: () => now}),
+            runtime: runtime, now: () => now});
+        await engine.init();
+        await runtime.pollWarningReadiness();
+        return engine;
+    }
+    var endpoint = feature('registry').hash(['todayWeather', 'split']);
+    function campaign(engine) { return Array.from(engine.campaigns.values()).find(c => c.kind === 'warning'); }
+    function job(engine) { return campaign(engine).jobs.find(entry => entry.endpoint === endpoint); }
+    try {
+        var engine = await boot(true);
+        await engine.tick();
+        await started;
+        if (options.inflight) {
+            await engine.flush();
+            var partPath = campaign(engine).path + '/parts/0.json';
+            var part = await storage.get(partPath);
+            assert.strictEqual(part.find(entry => entry.endpoint === endpoint).status, 'sending');
+            assert.strictEqual(part.find(entry => entry.endpoint === endpoint).warningCatalog, 'en');
+            if (options.legacy) {
+                var legacy = require('./fixtures/warning-legacy-sending-checkpoints.json').snapshots.find(entry =>
+                    entry.reverse === options.reverse);
+                assert.strictEqual(legacy.manifest.path, campaign(engine).path);
+                await storage.put(legacy.manifest.path + '/manifest.json', legacy.manifest);
+                await storage.put(partPath, legacy.part);
+            }
+            d.close();
+            release();
+            if (options.removePreferred || options.removeEnglish) {
+                await r.remove({fcmToken: 'split', cityIndex: 1, id: 1});
+                if (options.removeEnglish) await r.remove({fcmToken: 'split', cityIndex: 0, id: 1});
+                await r.settled();
+            }
+        }
+        now = Date.parse('2026-09-28T08:01:05Z');
+        await ready('37', 'fr');
+        if (options.englishReady) await ready('37', 'en');
+        if (!options.inflight) {
+            await engine.runtime.pollWarningReadiness();
+            release();
+            await d.idle();
+            await engine.flush();
+            d.close();
+        }
+        assert.deepStrictEqual(sent, [], 'expired B never reaches transport');
+
+        var expected = [['control', 0, titles.fr, '구역 가']];
+        var sendsEnglish = options.englishReady && !options.removeEnglish;
+        if (sendsEnglish) expected.push(['split', 0, titles.en, '구역 가']);
+        for (var restart = 0; restart < 2; restart++) {
+            engine = await boot(false);
+            await engine.tick();
+            await d.idle();
+            assert.deepStrictEqual(sent.slice().sort(), expected, JSON.stringify(options));
+            assert.strictEqual(job(engine).status, sendsEnglish ? 'accepted' : 'pending');
+            await engine.flush();
+            if (restart === 0) d.close();
+        }
+        if (!sendsEnglish) {
+            now = Date.parse('2026-09-28T08:04:59Z');
+            await engine.tick();
+            assert.strictEqual(job(engine).status, 'pending', 'English waits until the original cutoff');
+            if (options.removeEnglish && options.legacy) assert.strictEqual(job(engine).reason, 'waiting-catalog');
+            else if (!options.removeEnglish) assert.strictEqual(job(engine).reason, 'waiting-translation');
+            now += 1000;
+            await engine.tick();
+            assert.strictEqual(job(engine).status, 'expired');
+            assert.deepStrictEqual(sent, expected);
+        }
+    } finally { release(); if (d) d.close(); }
+}
+runner.test('prepared zone expiry reselects an eligible same-token place across checkpoint recovery', async function () {
+    for (var reverse of [false, true]) await preparedZoneRecovery({reverse: reverse, englishReady: true});
+});
+runner.test('in-flight warning checkpoints preserve the selected catalog through repeated restarts', async function () {
+    for (var reverse of [false, true]) {
+        for (var englishReady of [true, false]) {
+            for (var legacy of [false, true]) {
+                await preparedZoneRecovery({reverse: reverse, inflight: true, englishReady: englishReady, legacy: legacy});
+            }
+            await preparedZoneRecovery({reverse: reverse, inflight: true, englishReady: englishReady, removePreferred: true});
+        }
+    }
+});
+runner.test('a surviving French place alone does not determine the lost catalog of a legacy job', async function () {
+    for (var reverse of [false, true]) {
+        for (var legacy of [true, false]) {
+            await preparedZoneRecovery({reverse: reverse, inflight: true, englishReady: true, legacy: legacy, removeEnglish: true});
+        }
+    }
+});
 runner.test('review R2: continuing backfill does not reset the durable feed baseline', async function () {
     var f = new (feature('warningFeed').Feed)({
         storage: memory(),

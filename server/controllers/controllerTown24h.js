@@ -5,6 +5,8 @@
 
 'use strict';
 
+var formatLocaleNumber = require('../lib/i18n/locale').formatNumber;
+var warningTitle = require('../lib/i18n/kmaWarning').title;
 var async = require('async');
 var request = require('request');
 
@@ -1485,37 +1487,37 @@ function ControllerTown24h() {
         var locStr;
         if (airInfo.pm25Value) {
             locStr = ts.__('LOC_PM25');
-            str = locStr + " " + airInfo.pm25Value + " " + airInfo.pm25Str;
+            str = locStr + " " + formatLocaleNumber(airInfo.pm25Value, ts.localeInfo) + " " + airInfo.pm25Str;
             item = {str: str, grade: airInfo.pm25Index};
             itemList.push(item);
         }
         if (airInfo.pm10Value) {
             locStr = ts.__('LOC_PM10');
-            str = locStr + " " + airInfo.pm10Value + " " + airInfo.pm10Str;
+            str = locStr + " " + formatLocaleNumber(airInfo.pm10Value, ts.localeInfo) + " " + airInfo.pm10Str;
             item = {str: str, grade: airInfo.pm10Index};
             itemList.push(item);
         }
         if (airInfo.o3Value) {
             locStr = ts.__('LOC_O3');
-            str = locStr + " " + airInfo.o3Value + " " + airInfo.o3Str;
+            str = locStr + " " + formatLocaleNumber(airInfo.o3Value, ts.localeInfo) + " " + airInfo.o3Str;
             item = {str: str, grade: airInfo.o3Index};
             itemList.push(item);
         }
         if (airInfo.no2Grade) {
             locStr = ts.__('LOC_NO2');
-            str = locStr + " " + airInfo.no2Value + " " + airInfo.no2Str;
+            str = locStr + " " + formatLocaleNumber(airInfo.no2Value, ts.localeInfo) + " " + airInfo.no2Str;
             item = {str: str, grade: airInfo.no2Index};
             itemList.push(item);
         }
         if (airInfo.so2Grade) {
             locStr = ts.__('LOC_SO2');
-            str = locStr + " " + airInfo.so2Value + " " + airInfo.so2Str;
+            str = locStr + " " + formatLocaleNumber(airInfo.so2Value, ts.localeInfo) + " " + airInfo.so2Str;
             item = {str: str, grade: airInfo.so2Index};
             itemList.push(item);
         }
         if (airInfo.coGrade) {
             locStr = ts.__('LOC_CO');
-            str = locStr + " " + airInfo.coValue + " " + airInfo.coStr;
+            str = locStr + " " + formatLocaleNumber(airInfo.coValue, ts.localeInfo) + " " + airInfo.coStr;
             item = {str: str, grade: airInfo.coIndex};
             itemList.push(item);
         }
@@ -1572,7 +1574,7 @@ function ControllerTown24h() {
 
         if (current.hasOwnProperty('specialInfo')) {
             var obj = current.specialInfo[0];
-            item = {str: obj.weatherStr+obj.levelStr, grade: obj.weather+5};
+            item = {str: warningTitle(obj, ts), grade: obj.weather+5};
             itemList.push(item);
         }
 
@@ -1591,7 +1593,7 @@ function ControllerTown24h() {
                     current.ptyStr = "";
             }
 
-            current.rn1Str = current.rn1 + units.precipitationUnit;
+            current.rn1Str = formatLocaleNumber(current.rn1, ts.localeInfo) + units.precipitationUnit;
             item = {str: current.ptyStr + " " + current.rn1Str, grade: current.rn1+3};
             itemList.push(item);
         }
@@ -1605,7 +1607,7 @@ function ControllerTown24h() {
 
         if (current.sensorytem && current.sensorytem !== current.t1h) {
             diffTemp = Math.round(current.sensorytem - current.t1h);
-            str = ts.__('LOC_FEELS_LIKE') + ' ' + current.sensorytem +"˚";
+            str = ts.__('LOC_FEELS_LIKE') + ' ' + formatLocaleNumber(current.sensorytem, ts.localeInfo) +"˚";
             item = {str : str, grade: Math.abs(diffTemp)};
             itemList.push(item);
         }

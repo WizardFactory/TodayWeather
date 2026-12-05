@@ -74,7 +74,7 @@ class ImportedClientAssetsTest {
         val names = setOf("analytics_label", "analytics_on", "analytics_off", "analytics_detail", "analytics_turn_off", "analytics_turn_on",
             "analytics_consent_detail", "analytics_consent_deny", "analytics_consent_allow")
         val imported = stringNames(File(res, "values/client_strings.xml"))
-        for (dir in listOf("values", "values-ko", "values-ja", "values-de", "values-zh-rCN", "values-zh-rTW")) {
+        for (dir in mobileValueDirectories) {
             assertEquals(dir, names, stringNames(File(res, "$dir/analytics_strings.xml")))
         }
         assertTrue(names.none { it in imported })
@@ -87,7 +87,7 @@ class ImportedClientAssetsTest {
 
     /**
      * The opt-in regions' consent popup (AK 2026-11-24): en, ko and ja keep the imported Cordova texts word for word; de,
-     * zh-CN and zh-TW retain their independently maintained translations.
+     * es, fr and pt use independently maintained translations.
      */
     @Test
     fun theConsentTextsKeepTheCordovaWordingOrTranslateIt() {
@@ -95,7 +95,7 @@ class ImportedClientAssetsTest {
         val pairs = mapOf("analytics_consent_detail" to "LOC_ANALYTICS_DETAIL", "analytics_consent_deny" to "LOC_ANALYTICS_DENY",
             "analytics_consent_allow" to "LOC_ANALYTICS_ALLOW")
         val english = stringValues(File(res, "values/client_strings.xml"))
-        for (dir in listOf("values", "values-ko", "values-ja", "values-de", "values-zh-rCN", "values-zh-rTW")) {
+        for (dir in mobileValueDirectories) {
             val native = stringValues(File(res, "$dir/analytics_strings.xml"))
             val imported = if (dir in listOf("values", "values-ko", "values-ja"))
                 stringValues(File(res, "$dir/client_strings.xml")) else null
@@ -108,6 +108,29 @@ class ImportedClientAssetsTest {
             }
         }
     }
+
+    @Test
+    fun nativeAppWidgetAndRegionalResourcesCoverTheSevenMobileLanguages() {
+        val res = File(appDir, "src/main/res")
+        val formats = Regex("""%\d+\$[sd]""")
+        for (name in listOf("analytics_strings", "link_strings", "widget_configuration", "widget_display", "regional")) {
+            val base = stringValues(File(res, "values/$name.xml"))
+            for (dir in mobileValueDirectories.drop(1)) {
+                // Korean overrides the default alias with a deliberate line break for the narrow expired card.
+                val localized = stringValues(File(res, "$dir/$name.xml")).filterKeys {
+                    dir != "values-ko" || name != "widget_display" || it != "widget_display_expired_card"
+                }
+                assertEquals("$dir/$name", base.keys, localized.keys)
+                for ((key, text) in base) {
+                    fun arguments(value: String) = formats.findAll(value).map { it.value }.toList().sorted()
+                    assertEquals("$dir/$name/$key", arguments(text), arguments(localized.getValue(key)))
+                }
+            }
+        }
+        assertTrue(res.listFiles().orEmpty().none { it.name.startsWith("values-zh") && it.listFiles().orEmpty().any { file -> file.extension == "xml" } })
+    }
+
+    private val mobileValueDirectories = listOf("values", "values-ko", "values-ja", "values-de", "values-es", "values-fr", "values-pt")
 
     private fun stringValues(file: File): Map<String, String> {
         val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file)

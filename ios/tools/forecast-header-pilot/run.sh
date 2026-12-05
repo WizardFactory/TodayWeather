@@ -27,9 +27,15 @@ xcodebuild -project TodayWeather.xcodeproj -scheme TodayWeather -destination "$d
   -only-testing:TodayWeatherTests/ShellLocaleTests \
   -only-testing:TodayWeatherTests/WeatherScreenshotTests \
   '-only-testing:TodayWeatherTests/MatrixScreenshotTests/weatherPages(size:language:)' \
+  '-only-testing:TodayWeatherTests/MatrixScreenshotTests/sideMenu(size:language:)' \
+  '-only-testing:TodayWeatherTests/MatrixScreenshotTests/settingsPages(size:language:)' \
+  '-only-testing:TodayWeatherTests/SettingsScreenshotTests/aboutMatchesTheCordovaPopup(language:)' \
+  '-only-testing:TodayWeatherTests/HostedShellTests/IPadFitTests/theOracleCatchesWhatLeavesTheWindow()' \
+  '-only-testing:TodayWeatherTests/HostedShellTests/IPadFitTests/thirdWidthHourlyPickerScrollsAndSelectsItsLastControl()' \
   '-only-testing:TodayWeatherTests/WeatherTabTests/rankedSummaryUsesTheWeatherRequestAndKeepsAirAccessible()' \
   '-only-testing:TWDomainTests/ForecastScopeTests/rankedSummaryExpiresAtSeoulMidnight()' \
   '-only-testing:TWDataTests/ClockedDataTests/WeatherRequestTests/datedSummaryKeepsItsRequestWhenReopeningOffline()' \
+  '-only-testing:TWDataTests/ClockedDataTests/WeatherSessionTests/theOpeningLoadsAndAResumeWaitsForTheGate()' \
   test > "$output/xcodebuild.log" 2>&1 || status=$?
 tail -n 50 "$output/xcodebuild.log"
 if [[ -d "$output/selected.xcresult" ]]; then

@@ -45,6 +45,7 @@ struct WeatherSessionTests {
         let f = try Fixture()
         f.session.reload(.initial)
         #expect(f.session.applies == 1, "loadWeatherData fires applyEvent at once")
+        try #require(await due(f.clock, within: 200) { f.requests == 1 })
         await f.clock.advance(by: 1000)
         #expect(f.requests == 1)
         #expect(await eventually { f.session.applies == 2 }, "and again after the response applied")
@@ -58,13 +59,14 @@ struct WeatherSessionTests {
         #expect(f.session.applies == 2, "and fires no applyEvent")
 
         let pull = Task { await f.session.refresh() }
-        #expect(await eventually { f.requests == 2 }, "pulling bypasses the ten-minute gate")
+        try #require(await due(f.clock, within: 200) { f.requests == 2 }, "pulling bypasses the ten-minute gate")
         await f.clock.advance(by: 1000)
         await pull.value
         #expect(f.session.applies == 4, "refresh completes after applying the new weather")
 
         await f.clock.advance(to: f.minutes(17))
         f.session.reload(.resume)
+        try #require(await due(f.clock, within: 200) { f.requests == 3 })
         await f.clock.advance(by: 1000)
         #expect(f.requests == 3, "more than ten minutes after the last load a resume loads")
     }

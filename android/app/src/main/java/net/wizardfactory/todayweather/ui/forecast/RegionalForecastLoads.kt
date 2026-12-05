@@ -11,7 +11,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
@@ -20,12 +19,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.launch
+import net.wizardfactory.todayweather.AppLocale
 import net.wizardfactory.todayweather.core.data.CoordinateAirForecast
 import net.wizardfactory.todayweather.core.data.CoordinatePollenForecast
 import net.wizardfactory.todayweather.core.data.CoordinateWarnings
 import net.wizardfactory.todayweather.core.data.LoadResult
 import net.wizardfactory.todayweather.core.data.WeatherEntry
 import net.wizardfactory.todayweather.core.data.WeatherRepository
+import net.wizardfactory.todayweather.core.data.WeatherRequests
 import net.wizardfactory.todayweather.core.storage.Place
 import net.wizardfactory.todayweather.core.storage.UnitSettings
 
@@ -53,7 +54,8 @@ internal fun rememberRegionalForecast(
     units: UnitSettings,
 ): RegionalForecast {
     val context = LocalContext.current
-    val language = LocalConfiguration.current.locales[0].toLanguageTag()
+    // The resource context contains the catalog language. Network negotiation also needs the raw device region.
+    val language = WeatherRequests.acceptLanguage(AppLocale.systemTags())
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val foreground = lifecycle.isAtLeast(Lifecycle.State.RESUMED)
     val manager = remember(context) { context.getSystemService(ConnectivityManager::class.java) }

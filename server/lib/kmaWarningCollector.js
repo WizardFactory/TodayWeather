@@ -86,6 +86,7 @@ function latestItem(items) {
 function KmaWarningCollector(options) {
     options = options || {};
     this.requester = options.requester || new KmaWarningRequester();
+    this.warningPushOptions = options.warningPush;
     this.pending = null;
 }
 
@@ -415,6 +416,7 @@ KmaWarningCollector.prototype.gather = function (callback) {
             done();
         });
     }, function () {
+        self._kickWarningTranslations();
         // Independent background batch: never hold warning results or the shared scrape queue.
         // Also dispatch after a warning-service quota abort; the notification service is separate.
         try {
@@ -434,18 +436,36 @@ KmaWarningCollector.prototype.gather = function (callback) {
     });
 };
 
+KmaWarningCollector.prototype._warningFeed = function () {
+    if (!this.pushFeed) {
+        var storage = require('./pushCoordinator/storage').create({bucket: process.env.PUSH_S3_BUCKET,
+            prefix: process.env.PUSH_S3_PREFIX, region: process.env.AWS_REGION});
+        this.pushFeed = new (require('./pushCoordinator/warningFeed').Feed)({storage: storage});
+    }
+    return this.pushFeed;
+};
+
+KmaWarningCollector.prototype._kickWarningTranslations = function () {
+    if (process.env.PUSH_WARNING_FEED_ENABLED !== 'true' && !this.warningPushOptions) return;
+    var self = this;
+    setImmediate(function () {
+        try {
+            if (!self.pushTranslations)
+                self.pushTranslations = require('./translation/warningPush').create(self._warningFeed(), self.warningPushOptions);
+            self.pushTranslations.kick();
+        } catch (error) { log.warn('warning push translation: configuration failed'); }
+    });
+};
+
 // Opt-in private S3 event export. A failure leaves pending rows for the next gather cycle.
 KmaWarningCollector.prototype._publishPushFeed = function (rows, bootstrap, callback) {
     var self = this;
     try {
-        if (!self.pushFeed) {
-            var storage = require('./pushCoordinator/storage').create({bucket: process.env.PUSH_S3_BUCKET,
-                prefix: process.env.PUSH_S3_PREFIX, region: process.env.AWS_REGION});
-            self.pushFeed = new (require('./pushCoordinator/warningFeed').Feed)({storage: storage});
-        }
         self.pushFeedPending = {rows: rows, bootstrap: bootstrap};
-        self.pushFeed.publish(rows, {bootstrap: bootstrap}).then(function () {
-            self.pushFeedPending = null; callback();
+        self._warningFeed().publish(rows, {bootstrap: bootstrap}).then(function () {
+            self.pushFeedPending = null;
+            self._kickWarningTranslations();
+            callback();
         }, function () { callback(new Error('Push warning feed publication failed')); });
     } catch (err) { callback(new Error('Push warning feed configuration failed')); }
 };

@@ -9,8 +9,17 @@ import net.wizardfactory.todayweather.core.domain.ChartPosition
 import net.wizardfactory.todayweather.core.domain.Js
 
 /** Translated catalog strings of the charts (`LOC_*` keys); a missing key shows itself, as `$translate` does. */
-data class ChartTexts(private val strings: Map<String, String>) {
+data class ChartTexts(private val strings: Map<String, String>, val formats: ChartFormats? = null) {
     operator fun get(key: String): String = strings[key] ?: key
+
+    fun hour(value: String): String = value.toIntOrNull()?.let { formats?.hour(it) } ?: (value + get("LOC_HOUR"))
+    fun decimal(value: String): String = formats?.decimal(value) ?: value
+}
+
+interface ChartFormats {
+    fun hour(hour: Int): String
+    fun monthDay(text: String): String?
+    fun decimal(text: String): String
 }
 
 /** A day label of the hourly header: [left] edge in dp from the start of the scrolling content. */
@@ -53,9 +62,9 @@ data class HourlyChart(
                 width = width,
                 dayLabels = dayLabels(timeTable, c, texts),
                 // Angular's `value.time + strHour` drops an undefined operand.
-                hourLabels = timeTable.map { t -> t.jsonObjectOrEmpty()["time"].let { if (it == null) "" else Js.string(it) } + texts["LOC_HOUR"] },
-                chart = chart(timeChart, current, metrics, width, metrics.hourlyChartHeight(dic), precipUnit),
-                detail = detail(timeChart, metrics, width, metrics.detailChartHeight, windUnit),
+                hourLabels = timeTable.map { t -> texts.hour(t.jsonObjectOrEmpty()["time"]?.let(Js::string).orEmpty()) },
+                chart = chart(timeChart, current, metrics, width, metrics.hourlyChartHeight(dic), precipUnit, texts),
+                detail = detail(timeChart, metrics, width, metrics.detailChartHeight, windUnit, texts),
                 legendToday = texts["LOC_THIS_DAY_TEMP"],
                 legendYesterday = texts["LOC_PREVIOUS_DAY_TEMP"],
                 openingOffset = ChartPosition.todayOffset("short", metrics.bodyWidth, place),
@@ -77,7 +86,8 @@ data class HourlyChart(
                 val key = if (day >= -3 && day <= 3) DAY_FROM_TODAY[(day + 3).toInt()] else DAY_FROM_TODAY.last()
                 val d = Js.string(date)
                 val left = c / 2 + (if (Js.greater(value["time"], 0.0)) index - 1 else index) * c
-                labels += DayLabel(texts[key] + " " + substr(d, 4, 2) + "." + substr(d, 6, 2), left)
+                val dateLabel = texts.formats?.monthDay(d) ?: (substr(d, 4, 2) + "." + substr(d, 6, 2))
+                labels += DayLabel(texts[key] + " " + dateLabel, left)
             }
             return labels
         }
@@ -87,7 +97,7 @@ data class HourlyChart(
 
         /** `ngShortChart`. */
         private fun chart(timeChart: JsonArray, current: JsonObject, metrics: ChartMetrics, width: Double, height: Double,
-                          precipUnit: String): Svg {
+                          precipUnit: String, texts: ChartTexts): Svg {
             val series = timeChart.map { it.jsonObjectOrEmpty() }
             val today = series[1]
             var dic = Js.number(today["displayItemCount"])
@@ -129,7 +139,7 @@ data class HourlyChart(
                 nodes += SvgGroup("hourly-table", listOf(
                     SvgImage(null, "$WEATHER_IMAGES/${Js.string(v["skyIcon"])}.png", band * i - s / 2, 0.0, s, s),
                     SvgText("chart-text", band * i, if (dic >= 1) s + 12 else null, null, text(v["pop"]), Tspan("%", "chart-unit-text")),
-                    SvgText("chart-sub-text", band * i, subY - 3, null, precipText(precip),
+                    SvgText("chart-sub-text", band * i, subY - 3, null, texts.decimal(precipText(precip)),
                         Tspan(if (precip != null) precipUnit else "", "chart-unit-text")),
                 ))
             }
@@ -167,7 +177,7 @@ data class HourlyChart(
         }
 
         /** `ngShortDetailChart`. */
-        private fun detail(timeChart: JsonArray, metrics: ChartMetrics, width: Double, height: Double, windUnit: String): Svg {
+        private fun detail(timeChart: JsonArray, metrics: ChartMetrics, width: Double, height: Double, windUnit: String, texts: ChartTexts): Svg {
             val margin = 12.0
             val textTop = 12.0
             val s = metrics.iconSize
@@ -188,7 +198,7 @@ data class HourlyChart(
                 nodes += SvgGroup("hourly-table", listOf(
                     SvgImage(null, "$ICON_IMAGES/wind_direction.png", cx - s / 2, margin / 2, s, s,
                         Rotation(angle(v["vec"]), cx, (margin + s) / 2)),
-                    SvgText("chart-text", cx, margin / 2 + s + textTop, null, text(v["wsd"]), Tspan(windUnit, "chart-unit-text")),
+                    SvgText("chart-text", cx, margin / 2 + s + textTop, null, texts.decimal(text(v["wsd"])), Tspan(windUnit, "chart-unit-text")),
                     SvgImage(null, "$ICON_IMAGES/humidity_$reh.png", cx - s / 2, margin / 2 + s + textTop + margin, s, s),
                     SvgText("chart-text", cx, margin / 2 + s * 2 + textTop + margin + textTop, null, text(v["reh"]), Tspan("%", "chart-unit-text")),
                 ))

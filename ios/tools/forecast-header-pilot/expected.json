@@ -105,5 +105,25 @@
     "\"pt\", \"pt-BR\", \"Carregando\", \"Gráfico de qualidade do ar\"",
     "\"fr\", \"fr-CA\", \"Chargement\", \"Graphique de la qualité de l’air\"",
     "\"ko\", \"ko-KR\", \"불러오는 중\", \"대기질 그래프\""
-  ]
+  ],
+  "MatrixScreenshotTests/sideMenu(size:language:)": [
+    "\"375x667\", \"ko-KR\"",
+    "\"375x667\", \"en-US\"",
+    "\"440x956\", \"ko-KR\"",
+    "\"440x956\", \"en-US\""
+  ],
+  "MatrixScreenshotTests/settingsPages(size:language:)": [
+    "\"375x667\", \"ko-KR\"",
+    "\"375x667\", \"en-US\"",
+    "\"440x956\", \"ko-KR\"",
+    "\"440x956\", \"en-US\"",
+    "\"393x852\", \"en-US\""
+  ],
+  "SettingsScreenshotTests/aboutMatchesTheCordovaPopup(language:)": [
+    "\"ko-KR\"",
+    "\"en-US\""
+  ],
+  "HostedShellTests/IPadFitTests/theOracleCatchesWhatLeavesTheWindow()": [],
+  "HostedShellTests/IPadFitTests/thirdWidthHourlyPickerScrollsAndSelectsItsLastControl()": [],
+  "ClockedDataTests/WeatherSessionTests/theOpeningLoadsAndAResumeWaitsForTheGate()": []
 }

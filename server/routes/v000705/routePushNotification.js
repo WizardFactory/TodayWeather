@@ -4,6 +4,7 @@
 
 var express = require('express');
 var async = require('async');
+var locale = require('../../lib/i18n/locale');
 
 var router = express.Router();
 // S3 mode forwards the complete mutation to its single state owner before legacy controllers run.
@@ -32,27 +33,7 @@ router.post('/', function(req, res) {
     //update modelPush
     //return _id
 
-    var language = req.headers['accept-language'] || req.headers['Accept-Language'];
-    if (language == undefined) {
-        log.warn("accept-language is undefined");
-        language = 'en';
-    }
-    else {
-        language = language.split(',')[0];
-        if (language) {
-            if ( language.indexOf('ko') >= 0 ||
-                language.indexOf('en') >= 0 ||
-                language.indexOf('ja') >= 0 ||
-                language.indexOf('de') >= 0 )
-            {
-                language = language.substr(0, 2);
-            }
-        }
-        else {
-            log.error("Fail to parse language="+req.headers['accept-language']);
-            language = 'en';
-        }
-    }
+    var selected = locale.fromRequest(req);
 
     var pushInfo;
 
@@ -71,7 +52,7 @@ router.post('/', function(req, res) {
             throw new Error('invalid push info location or town is empty');
         }
 
-        pushInfo.lang = language;
+        locale.setRegistrationLocale(pushInfo, selected);
         if (pushInfo.location && pushInfo.location.hasOwnProperty('long') && pushInfo.location.hasOwnProperty('lat')) {
             pushInfo.geo = [pushInfo.location.long, pushInfo.location.lat];
         }
