@@ -1,6 +1,8 @@
-# Apple Watch qualification · slice A
+# Apple Watch qualification
 
-[#3336](https://github.com/WizardFactory/TodayWeather/issues/3336) · [Spec](../../../specs/issue-3325.md) · [Delivery plan](../../../plans/issue-3325.md)
+[#3336](https://github.com/WizardFactory/TodayWeather/issues/3336) · [#3340](https://github.com/WizardFactory/TodayWeather/issues/3340) · [Spec](../../../specs/issue-3325.md) · [Delivery plan](../../../plans/issue-3325.md) · [Korean user guide](../../user/ios-app/apple-watch/README.md)
+
+Slice A (#3336) set the deployment floor and the field-to-screen contract below. Slice E (#3340) records the [release qualification](#release-qualification): what was executed, the per-scenario findings, the default slot and freshness decisions, the rain-alert evidence gate and the TestFlight acceptance guide.
 
 ## Deployment floor
 
@@ -80,3 +82,99 @@ xcodebuild test -scheme WatchQualification \
 ```
 
 The simulator run succeeded as `arm64-apple-watchos10.0-simulator`, with six Swift Testing cases and zero failures. The result covers decoding and request construction. The deployment target and the executing runtime are separate evidence. App installation, WidgetKit, pairing, background refresh and location remain downstream checks.
+
+## Release qualification
+
+Slice E ([#3340](https://github.com/WizardFactory/TodayWeather/issues/3340)), 2026-12-06. Source: `feature/3325-apple-watch` at `f0084e6ee` (slices A–D) with this slice's commits. On 2026-12-05 AK recorded that a physical Watch and Korean trial participants are unavailable ([decision](https://github.com/WizardFactory/TodayWeather/issues/3340#issuecomment-7434763843)): development qualification uses simulators, isolated fixtures and actual app screenshots; physical, VoiceOver, cellular and participant results stay pending until exercised; the six-person study remains a proposal; master needs AK's approval of the final SHA.
+
+### Executed checks
+
+Run on this Mac with Xcode 27.2 (27B52), Swift 6.4.2, watchOS SDK 27.2. No provider, legacy server, secret or private input was used.
+
+| Check | Environment | Observed result |
+| --- | --- | --- |
+| Core package tests (`swift test --package-path ios/Core`) | macOS | 886 passed, 0 failed (155 of them in `TWWatchTests`) |
+| `TWWatchTests` on a watchOS simulator (`TodayWeatherWatch` scheme, `test-without-building`) | Apple Watch SE 3 (40mm), watchOS 27.2 (24S118) | 155 passed, 0 failed, 0 skipped; the test bundle reads its own `Corpus` copy |
+| Watch app, complication extension and test bundle, `build-for-testing` | generic watchOS Simulator, `arm64` | Succeeded |
+| Generic watchOS device build (`CODE_SIGNING_ALLOWED=NO`) | generic watchOS | Succeeded; app, `TodayWeatherWatch.debug.dylib` and complication extension `arm64_32` slices declare `minos 10.0` (`otool -l`); the extra `arm64` slice declares 26.0, as in slice A |
+| Release build leaves out the Debug capture launch arguments | Release, generic watchOS Simulator | Succeeded; `strings` finds no `TWWatchCapture` in the Release app binary (4 in the Debug dylib) |
+| iPhone app and test bundles, `build-for-testing`; `WatchSharingTests`, `WidgetVisitTests` (app-hosted) and `RequestSitesTests` | iPhone 17 simulator, iOS 27.2 | Build succeeded; 22 passed, 0 failed (13 `WatchSharingTests`, 1 `WidgetVisitTests`, 8 `RequestSitesTests`) |
+| Corpus copy is current (`python3 ios/tools/import_corpus.py && git diff --exit-code -- ios`) | macOS | No difference; 65 + 8 files recorded in `ios/provenance/corpus.json` |
+| Fixture shift cases (`ios/tools/watch-manual/test_fixture_server.py`) | macOS | 6 passed |
+| Release CI simulator choice (`ios/tools/watch-simulator.py --no-create`) | this Mac | Apple Watch SE 3 (40mm), watchOS 27.2, nothing created |
+| Actual app screenshots for the [Korean guide](../../user/ios-app/apple-watch/README.md) | SE 3 (40mm), Korean, local fixture server | 14 screens captured, 13 used; 11 weather GETs to the local server, all 200 |
+| Forbidden references in `TWWatch`, `TodayWeatherWatch`, `TodayWeatherWatchWidget` (`UIKit`, `TWStorage`, `TWData`, `WidgetStore`, `WidgetVisit`, `nativeWidget.`, `applewatch/`, `client/`, `android/`) | `rg` | 0 matches; `TWWatch` depends on `TWModel` and `TWDomain` only |
+
+The release workflow's new `watch-simulator` job and its `Verified commit` requirement have not run yet; their first run is this slice's pull request run of iOS release verification.
+
+### Pending and proposed
+
+| Item | State | Needed to close |
+| --- | --- | --- |
+| Install, launch and complications on a physical Watch from TestFlight | Pending | AK's TestFlight acceptance below |
+| WatchConnectivity catalog delivery between a real phone and Watch | Pending (sender and receiver covered by unit tests) | Paired devices |
+| GPS-only with the phone out of reach; cellular-only; airplane mode on hardware | Pending | A GPS model, a cellular model |
+| VoiceOver speech | Pending. Spoken strings are unit-tested (`detailVoiceOverSpeaksVisibleW1ContentIncludingUnknownTimeAndDailyRange`, `f2NamingAnAggregatedVcSlotSaysSoInTextAndVoiceOver`); no speech was heard | A device with VoiceOver |
+| Always On and tinted faces | Pending. Complication text marks its key reading `widgetAccentable()`; nothing was rendered dimmed or tinted | A device |
+| watchOS 10 runtime | Pending. This Mac cannot download a watchOS 10 simulator (slice A); binaries declare 10.0 | A watchOS 10 device |
+| Signed archive with the embedded Watch app | Pending. App IDs, profiles and `[sdk=watchos*]` signing lines are prerequisites ([iOS README](../../../ios/README.md#app-store-release-in-19)) | Release operator |
+| On-device energy and network cost | Pending. Only simulator request counts exist | A device over a day |
+| Six-person Korean formative study and the rain-alert trial (S7) | Proposed; no participant has been tested | AK's go-ahead and participants |
+
+### Findings per scenario
+
+| Scenario | Evidence | Finding |
+| --- | --- | --- |
+| S1 Departure (F1 → W1) | Screens [W1](../../user/ios-app/apple-watch/screenshots/w1-current.png) and [larger text](../../user/ios-app/apple-watch/screenshots/w1-current-large.png); `formatsF1DepartureForNormalWarmerColderEqualAndMissingYesterday`, `detailVoiceOverSpeaksVisibleW1ContentIncludingUnknownTimeAndDailyRange` | The first screen on 40 mm shows mode, place, 3.3° and “어제 이맘때보다 2.3° 낮음” with an arrow and text. **E-2:** the observation time starts at the bottom edge and the low/high and rows are below it. Keep for the trial: ask whether wearers find the time without scrolling. |
+| S2 Rain (F2 → W2) | Screens [KMA](../../user/ios-app/apple-watch/screenshots/w2-rain.png) and [VC](../../user/ios-app/apple-watch/screenshots/w2-london.png); `freshForecastStartingAfterTheWindowIsOutOfCoverageNotExpired`, `storedVcRainIsExpiredOnEveryCachedPathButStoredKmaStillDisplays` | Hourly rows, then three-hour rows, each with its interval; 0% and 자료 없음 differ; VC says 발표 시각 미상 and uses local time. **E-3:** W2 centers the highlighted interval, so on 40 mm the place and issue line scroll above the first view when the highlight is not the first row. Keep for the trial; if wearers misplace the forecast, pin the place in the header. |
+| S3 Air (F3 → W3) | Screens [PM2.5 first](../../user/ios-app/apple-watch/screenshots/w3-air-pm25.png), [PM10 first](../../user/ios-app/apple-watch/screenshots/w3-air-pm10.png); `currentAndAirReadingsAreDatedAtThreeHoursAndExpiredOneSecondLater` | Pollutant, grade word, concentration and observation hour are on the first screen; the route opens the configured pollutant first. A trial capture made more than an hour after the reading showed “(이전 관측)”, as specified. |
+| S4 Phone-free, six days | `watchStoreAndRefreshIgnorePhoneVisitTimestampsCompletely`, `phoneVisitStateNeverChangesWatchSelectionRefreshOrRecovery`; iPhone `WidgetVisitTests` | The Watch never reads the phone visit time; first use, 120 h and day six behave alike; the iPhone widget's five-day rule is unchanged. Physical phone-out-of-reach runs are pending. |
+| S5 Offline | Screen [offline](../../user/ios-app/apple-watch/screenshots/w5-offline.png); `offlineCacheShowsItsPlaceAndTimeSuppressesExpiredCurrentAndKeepsValidRows`, `currentLocationWithoutCacheOfflineOffersRetryAndPlaces` | With the server unreachable the card reads 저장된 날씨 · 이전 위치 · 회현동 with the observation and save times; expired values are hidden; no cache offers retry and places. |
+| S6 Permission, deleted place | Screens [prompt](../../user/ios-app/apple-watch/screenshots/permission-prompt.png), [denied](../../user/ios-app/apple-watch/screenshots/w5-denied.png), [removed](../../user/ios-app/apple-watch/screenshots/w5-removed.png), [W4 notice](../../user/ios-app/apple-watch/screenshots/w4-removed.png); `deniedPermissionAndNoFixOfferSavedPlacesOrIphoneGuidance`, `lateHttpResponseAfterPlaceSwitchAndAfterDeletionIsDiscarded` | **E-1 (fixed here):** on a Korean Watch the system prompt showed the app's English reason; `TodayWeatherWatch/ko.lproj/InfoPlist.strings` now gives the Korean reason (recaptured). Denial labels the previous position and never substitutes another city; a removed place is named and W4 asks for another. |
+| S7 Rain-alert experiment | None | Not run: no participants and no notification implementation. See the evidence gate below. |
+| Smallest size, text size | Every screen at 40 mm; AccessibilityL text | Content wraps and scrolls; no truncation was seen on the captured first screens. |
+| Refresh cost | `f1F2F3ShareOneInFlightHTTPRequestWhenSimultaneous`, `appRefreshAndWidgetF2F3AcrossTwoCoordinatorsShareOneRequest`, `aRealPeerLeaseStillBlocksAWidgetThatDoesNotRetry` | Simultaneous face and app requests share one HTTP request in a process and across the app and extension (15 s lease). Complications fetch only for saved places and ask to reload after 30 min. The scripted capture (14 fresh launches in 3 min) sent 11 GETs; its log keeps paths without coordinates. |
+
+**Simulator limits (E-4).** watchOS Simulators refuse `simctl openurl` for the app scheme, take no touch or crown input and reject `simctl ui content_size`; a location grant takes effect after a reboot. The capture therefore relaunches the Debug app with its capture arguments for each screen, sets the text size preference and reboots. Complications on a face and content below the first screen were not captured.
+
+### Default slot and freshness
+
+Recommended for AK's review, pending the proposed study:
+
+- **Default slot.** Suggest 기온 · 어제 비교 (rectangular) as the departure default. Rain stays a selectable rectangular complication; it has no circular family. Air stays selectable in both families, with PM2.5 first unless the wearer picks PM10 when configuring it. The wearer's face configuration always wins.
+- **Freshness.** Keep the implemented thresholds: current temperature and air normal through 1 hour, dated through 3 hours, then 갱신 필요; unknown observation time (VC) suppresses the face value, shows 시각 미상 in W1 and expires 3 hours after the fetch; rain rows end with their own interval, KMA cycles are reused up to 12 hours after issue, unattributed VC cycles only for 1 hour after a live fetch and never from a stored copy.
+- **Advance rule.** When the study runs, five of six participants must read each glance correctly. Reading an expired value as current, or the home city as the runner's location, triggers a label or recovery revision and a retest. E-2 and E-3 are the first questions to ask.
+
+### Rain-alert evidence gate
+
+Rain notifications are a separate product experiment (spec follow-up scope). Before scheduling an implementation, collect and review with AK:
+
+1. **Notice time.** For each simulated or trial alert: forecast cycle and issue time, the interval and probability that triggered it, the delivery time on the wrist, the actual onset from a station or radar record, and whether the wearer changed plans. Report the lead time before onset and the share delivered after onset over enough rain episodes to choose a lead-time target; no target is set yet.
+2. **Duplicates and turning off.** Count alerts per rain episode and place. Decide the rule for a repeat (for example only when probability rises past a threshold or the interval moves earlier) and show that after turning alerts off no scheduled or pending alert is delivered.
+3. **Forecast changes.** Replay successive cycles where probability falls, rises or the interval moves, and record whether the alert is updated, withdrawn or left standing, and how wearers read each case.
+4. **Source limits.** Only KMA rows carry an issue time; VC rows lack it, and missing VC probabilities arrive as 0 ([field contract](#field-to-screen-contract)). Alerts for overseas places need AK's scope or backend decision first.
+5. **Delivery and location.** The Watch has no guaranteed periodic wake-up and asks for location only while in use. Decide between locally scheduled notifications from the last forecast and server push (a backend change), which places can be alerted (saved places, the last fix), and measure the added requests and energy on a device.
+
+### TestFlight acceptance by AK
+
+Use the exact internal TestFlight candidate of the final native beta. The [Korean guide](../../user/ios-app/apple-watch/README.md#testflight-베타로-설치하고-확인하기) has the wearer's steps in Korean.
+
+1. **Identify the build.** In TestFlight (or App Store Connect) note the version and build number. The release record maps them to the archived commit ([iOS App Store release](../../../ios/README.md#app-store-release-in-19)); check that this SHA is the approved candidate on `feature/3325-apple-watch` (or its master merge), that iOS release verification passed on it with the `watch-simulator` job, and that the archive's `Watch/TodayWeatherWatch.app` has the same version and build.
+2. **Install.** Install the beta on the iPhone. On the iPhone open Watch > My Watch > Available Apps and install TodayWeather if it is not installed automatically. Record the Watch model, watchOS version and connectivity (GPS or cellular).
+3. **Exercise** each row and record pass, fail or not run, with the time and what was seen. Do not record addresses or coordinates.
+
+| Check | Action | Expected |
+| --- | --- | --- |
+| Location | Open the Watch app; allow location | Korean reason; W1 for 현재 위치 without opening the iPhone app |
+| Departure | Read W1; scroll | Temperature, difference vs yesterday, observation time, low/high |
+| Rain, air | Open 시간별 강수 and 대기질 | Intervals with probabilities; PM2.5 and PM10 with grade, value and time |
+| Places | iPhone: add or edit saved places; Watch: 장소 선택 | Catalog arrives; choosing a place shows its weather; an iPhone selection change does not move the Watch |
+| Complications | Add 기온 · 어제 비교, 강수 and 대기질 to a face; tap each | W1, W2 and W3 of the same place; stale data shows 갱신 필요 or 시각 미상 · 확인 필요 |
+| Phone-free | Leave the iPhone behind (GPS: Wi-Fi; cellular: no Wi-Fi); move; reopen | Current position refreshes from the Watch; saved places still work |
+| Offline | Airplane mode; reopen; turn it off | 저장된 날씨 with place and times; refresh after reconnection |
+| Permission | Watch Settings > Privacy & Security > Location Services: deny, reopen, allow | 위치 권한 거부 with the previous position; current position after allowing |
+| Deleted place | Delete the Watch-selected place on the iPhone | 삭제된 장소 notice; W4 offers another place |
+| Accessibility | Larger text, VoiceOver, wrist down (Always On), a tinted face | Readable text and order; no meaning by color only |
+| Six days | Do not open the iPhone app for six days; use the Watch | Same behavior; no request to open the phone |
+
+AK's TestFlight results and the final SHA approval close the physical rows above; the study results close the proposed rows.
