@@ -25,10 +25,12 @@ public struct ChartTexts: Sendable {
         return localization.timestamp(date, zone: .gmt, style: .shortDate)
     }
 
+    /// A number as the response or `toFixed` wrote it, in the app's number format: the same digits (trailing zeros
+    /// included, as `0.600`), with the locale's separator. Anything but a finite number stays as it is.
     func decimal(_ raw: String) -> String {
         guard let localization, let value = Double(raw), value.isFinite else { return raw }
-        let digits = raw.split(separator: ".", maxSplits: 1).dropFirst().first?.count ?? 0
-        return localization.number(value, maximumFractionDigits: min(8, digits))
+        let digits = min(8, raw.split(separator: ".", maxSplits: 1).dropFirst().first?.count ?? 0)
+        return localization.number(value, minimumFractionDigits: digits, maximumFractionDigits: digits)
     }
 
     public subscript(key: String) -> String { strings[key] ?? key }
@@ -100,22 +102,23 @@ public struct HourlyChart: Sendable {
 
     /// IOS-HOURLY-KO-01 (#2613): the locale's hour pattern (CLDR `j`) can be wider than the Cordova column, such as
     /// `오후 12시` at 17 pt in a 56 pt column. The columns then widen so that each is at least the widest label plus
-    /// ``minimumHourLabelGap``, and the chart scrolls further; text size, pattern and data stay as they are. A column
-    /// that already fits keeps its width.
+    /// ``minimumHourLabelGap``, and the chart scrolls further; text size, pattern and data stay as they are.
     ///
-    /// IOS-HOURLY-KO-03: a widened column is `bodyWidth` (the visible chart) divided by the whole number of such columns
-    /// that fit in it, as the Android chart does (4dbf2d8d), so the opening scroll, a whole number of columns, shows whole
-    /// columns and no label is cut at either edge. Only a body narrower than one such column takes the needed width.
-    /// Unlike Android, a column that fits is not snapped: above 420 pt the Cordova column stays 60 pt and its partial
-    /// trailing column with it, so locales whose labels fit keep the Cordova chart exactly.
+    /// IOS-HOURLY-KO-03/05: the column is `bodyWidth` (the visible chart) divided by the whole number of columns of at
+    /// least the Cordova column and the widest label plus the gap that fit in it, as the Android chart does (#3351), so
+    /// the opening scroll, a whole number of columns, shows whole columns and no label is cut at either edge. Up to
+    /// 420 pt, labels that fit keep the Cordova column (a seventh of the body) exactly; above it, the 60 pt Cordova
+    /// column, which left a partial column at the right edge, becomes the body over its whole number of columns. Only a
+    /// body narrower than one such column takes the needed width. Without a measurer the Cordova column stays.
     public static func fittedColumnWidth(_ column: Double, bodyWidth: Double, labels: [String],
                                          labelWidth: ((String) -> Double)?) -> Double {
-        guard let labelWidth, let widest = labels.map(labelWidth).max(), widest + minimumHourLabelGap > column else {
-            return column
-        }
-        let needed = widest + minimumHourLabelGap
+        guard let labelWidth else { return column }
+        let needed = max(column, (labels.map(labelWidth).max() ?? 0) + minimumHourLabelGap)
         let columns = (bodyWidth / needed + 1e-9).rounded(.down)
-        return columns >= 1 ? bodyWidth / columns : needed
+        guard columns >= 1 else { return needed }
+        // Already whole columns that fit (every body up to 420 pt): the Cordova column itself.
+        if needed == column && abs(bodyWidth / columns - column) < 1e-9 { return column }
+        return bodyWidth / columns
     }
 
     /// `isNextDay` and `getDayPosition` (controller.forecastctrl.js), not in the last two columns.

@@ -423,7 +423,7 @@ public struct ForecastPage: Sendable {
             }
             if Js.truthy(get("sensorytem")) {
                 rows.append(WeatherRow(image: icon("feels_like.png"),
-                                       text: runs(TextRun(texts["LOC_FEELS_LIKE"] + " " + scope.temp(get("sensorytem")) + "˚"))))
+                                       text: runs(TextRun(texts["LOC_FEELS_LIKE"] + " " + texts.decimal(scope.temp(get("sensorytem"))) + "˚"))))
             }
             if Js.truthy(get("rn1")) {
                 rows.append(WeatherRow(image: icon("precipitation.png"),
@@ -433,7 +433,7 @@ public struct ForecastPage: Sendable {
             if Js.present(today?["ultrvGrade"]) {
                 rows.append(WeatherRow(image: icon("ultrv.png"),
                                        text: runs(TextRun(texts["LOC_UV"] + " " + Js.display(today?["ultrvStr"]) + " "),
-                                                  TextRun("(" + Js.display(today?["ultrv"]) + ")", .sub))))
+                                                  TextRun("(" + texts.decimal(Js.display(today?["ultrv"])) + ")", .sub))))
             }
             if Js.present(today?["pollenGrade"]) {
                 rows.append(WeatherRow(image: icon("pollen.png"),
@@ -474,7 +474,7 @@ public struct ForecastPage: Sendable {
                 if !Js.present(a["\(code)Value"]) { continue }
                 let grade = a["\(code)Grade"]
                 let pm = code == "pm25" || code == "pm10"
-                let value = fixed(a["\(code)Value"], pm ? 0 : 3)
+                let value = fixed(a["\(code)Value"], pm ? 0 : 3).map(texts.decimal)
                 let stationValue = a["\(code)StationName"]
                 let station = Js.truthy(stationValue) ? " " + Js.display(stationValue) : ""
                 rows.append(AirRow(label: texts[AirQuality.codeName(code)], glyph: glyph(grade), color: color(grade), text: runs(
@@ -562,7 +562,7 @@ public struct ForecastPage: Sendable {
                 func icon(_ name: String) -> PageImage { PageImage(weather: false, name: name) }
                 if Js.truthy(d["reh"]) {
                     rows.append(DayRow(image: icon("humidity_\(humidityBucket(d["reh"])).png"),
-                                       value: runs(TextRun(Js.display(d["reh"])), TextRun("%", .small)), label: texts["LOC_HUMIDITY"]))
+                                       value: runs(TextRun(texts.decimal(Js.display(d["reh"]))), TextRun("%", .small)), label: texts["LOC_HUMIDITY"]))
                 }
                 if Js.truthy(d["wsd"]) {
                     rows.append(DayRow(image: icon("wind.png"),
@@ -570,12 +570,12 @@ public struct ForecastPage: Sendable {
                                        label: texts["LOC_WIND"]))
                 }
                 if pop {
-                    rows.append(DayRow(image: icon("umbrella.png"), value: runs(TextRun(Js.display(d["pop"])), TextRun("%", .small)),
+                    rows.append(DayRow(image: icon("umbrella.png"), value: runs(TextRun(texts.decimal(Js.display(d["pop"]))), TextRun("%", .small)),
                                        label: texts["LOC_PROBABILITY_OF_PRECIPITATION"]))
                 }
                 if uv {
                     rows.append(DayRow(image: icon("ultrv.png"),
-                                       value: runs(TextRun(Js.display(d["ultrvStr"]) + " "), TextRun("(" + Js.display(d["ultrv"]) + ")", .small)),
+                                       value: runs(TextRun(Js.display(d["ultrvStr"]) + " "), TextRun("(" + texts.decimal(Js.display(d["ultrv"])) + ")", .small)),
                                        label: texts["LOC_UV"]))
                 }
                 if Js.present(d["fsnGrade"]) {
