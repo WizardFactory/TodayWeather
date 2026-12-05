@@ -15,6 +15,10 @@ on:
       full:
         required: true
         type: boolean
+      android_only:
+        required: false
+        type: boolean
+        default: false
       smoke_locale:
         required: false
         type: string
@@ -71,6 +75,7 @@ jobs:
           echo "Candidate $SHA; locales $locales" >> "$GITHUB_STEP_SUMMARY"
 
   ios:
+    if: ${{ inputs.android_only != true || inputs.full == true }}
     needs: candidate
     runs-on: macos-26
     timeout-minutes: 50

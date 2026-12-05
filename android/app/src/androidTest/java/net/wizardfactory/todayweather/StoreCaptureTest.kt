@@ -94,20 +94,34 @@ class StoreCaptureTest {
     @Test fun widgets() {
         val manager = android.appwidget.AppWidgetManager.getInstance(walk.app)
         assertTrue("the launcher can pin widgets", manager.isRequestPinAppWidgetSupported)
-        for (receiver in listOf(net.wizardfactory.todayweather.widget.ForecastReceiver::class.java,
+        val receivers = listOf(net.wizardfactory.todayweather.widget.ForecastReceiver::class.java,
             net.wizardfactory.todayweather.widget.ClockReceiver::class.java,
             net.wizardfactory.todayweather.widget.CurrentReceiver::class.java,
-            net.wizardfactory.todayweather.widget.AirReceiver::class.java)) {
-            rule.runOnUiThread { manager.requestPinAppWidget(android.content.ComponentName(walk.app, receiver), null, null) }
-            walk.launcherAdd()
+            net.wizardfactory.todayweather.widget.AirReceiver::class.java)
+        val confirmations = JSONArray()
+        val pinObservation = JSONObject().put("confirmed", confirmations)
+        if (fixture && locale == "es-ES") {
+            val forecast = android.content.ComponentName(walk.app, receivers.first())
+            val before = manager.getAppWidgetIds(forecast).toSet()
+            rule.runOnUiThread { check(manager.requestPinAppWidget(forecast, null, null)) }
+            val label = walk.storeLauncherPin("es-ES", cancel = true)
+            val after = manager.getAppWidgetIds(forecast).toSet()
+            assertEquals("Cancelar must leave the forecast widget placement unchanged", before, after)
+            pinObservation.put("cancelled", JSONObject().put("label", label)
+                .put("before", JSONArray(before.toList())).put("after", JSONArray(after.toList())))
         }
-        for (receiver in listOf(net.wizardfactory.todayweather.widget.ForecastReceiver::class.java,
-            net.wizardfactory.todayweather.widget.ClockReceiver::class.java,
-            net.wizardfactory.todayweather.widget.CurrentReceiver::class.java,
-            net.wizardfactory.todayweather.widget.AirReceiver::class.java)) {
+        for (receiver in receivers) {
+            rule.runOnUiThread { manager.requestPinAppWidget(android.content.ComponentName(walk.app, receiver), null, null) }
+            if (fixture) {
+                val label = walk.storeLauncherPin(checkNotNull(locale))
+                confirmations.put(JSONObject().put("provider", receiver.simpleName).put("label", label))
+            } else walk.launcherAdd()
+        }
+        for (receiver in receivers) {
             assertTrue("${receiver.simpleName} is placed",
                 manager.getAppWidgetIds(android.content.ComponentName(walk.app, receiver)).size == 1)
         }
+        if (fixture) saveObservation("store-launcher-pin-observation.json", pinObservation)
         // Home twice: the first returns to the page of the last placed widget, the second to the first page. The launcher
         // puts the two wide widgets on the next page and the current and air widgets on the one after it.
         repeat(2) {

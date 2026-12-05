@@ -9,9 +9,9 @@ on:
         required: false
         type: string
       store_capture_mode:
-        description: Korean smoke or full seven-language package
+        description: Single-language smoke, Android-only smoke or full seven-language package
         type: choice
-        options: [smoke, full]
+        options: [smoke, android-smoke, full]
         default: smoke
       store_capture_locale:
         description: Device locale for a single-language smoke
@@ -32,6 +32,7 @@ jobs:
     with:
       candidate: ${{ inputs.store_capture_sha }}
       full: ${{ inputs.store_capture_mode == 'full' }}
+      android_only: ${{ inputs.store_capture_mode == 'android-smoke' }}
       smoke_locale: ${{ inputs.store_capture_locale }}
   artifact-policy:
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.store_capture_sha == '' }}
