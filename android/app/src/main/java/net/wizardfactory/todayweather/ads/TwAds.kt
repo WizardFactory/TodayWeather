@@ -150,8 +150,8 @@ class TwAds(
 
     /**
      * A full-screen App Open ad is presented (#3258, spec PR-4): the banner is hidden, and stays loaded, until
-     * [releaseFullScreenHold]; its strip stays planned (#3297). The presentation itself is process state, owned by
-     * App Open's owner (`AppOpenService`), which tells the shells' strips.
+     * [releaseFullScreenHold]; its strip stays planned (#3297). The presentation itself is owned by App Open's owner
+     * (`AppOpenService`), which tells the presenting activity's shell only.
      */
     fun holdForFullScreen() {
         if (held) return

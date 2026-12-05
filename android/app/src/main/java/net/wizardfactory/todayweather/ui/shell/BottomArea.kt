@@ -56,9 +56,9 @@ class ShellBanner(
     val heightDp: (Int) -> Int,
     val place: (slot: Strip?, reserved: Strip?, covered: Boolean) -> Unit,
     /**
-     * The full-screen ad's presentation (#3297), process state from its owner (App Open's `AppOpenService`): the shell's
-     * strip reservation listens to its start and end, delivered at once, and reads whether one is under way when it is
-     * created; null: none.
+     * The presentation of a full-screen ad that covers this shell's activity (#3297, CODEX-3348-21), from its owner (App
+     * Open's `AppOpenService`, for the activity's view model token): the shell's strip reservation listens to its start
+     * and end, delivered at once, and reads whether one is under way when it is created; null: none.
      */
     val presentation: FullScreenPresentation? = null,
     val content: @Composable () -> Unit,
@@ -89,7 +89,7 @@ internal class StripReservation(private val scope: CoroutineScope, initial: Stri
         private set
 
     /**
-     * A presentation started, delivered at once by its process owner (CODEX-3348-4, -17, -18, -19): it covers the window
+     * A presentation started, delivered at once by its owner (CODEX-3348-4, -17, -18, -19, -21): it covers the window
      * of the last plan, so nothing is reserved or released there until its end ([BannerStrip]'s hold). Timers keep their
      * deadlines (CODEX-3348-20).
      */

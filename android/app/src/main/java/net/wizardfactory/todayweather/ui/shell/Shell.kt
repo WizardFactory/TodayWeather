@@ -286,8 +286,8 @@ fun TodayWeatherShell(
 
     val covers = remember { BannerCovers() }
     val reservation = rememberStripReservation()
-    // App Open's presentation reaches the reservation as it starts and ends, at once (#3297); a shell created under it
-    // (a recreation) starts from its state now.
+    // The presentation of an App Open ad over this shell's activity reaches the reservation as it starts and ends, at once
+    // (#3297, CODEX-3348-21); a shell created under it (a recreation) starts from its state now.
     val presentation = banner?.presentation
     DisposableEffect(reservation, presentation) {
         presentation?.addListener(reservation)

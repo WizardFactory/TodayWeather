@@ -294,10 +294,11 @@ class MainActivity : ComponentActivity() {
                 val bannerWanted by opened.ads.wanted.collectAsState()
                 val bannerShown by opened.ads.shown.collectAsState()
                 // #3259, #3270: the shell reserves the banner's strip directly above the menu and tells TwAds what it reserved;
-                // App Open's presentation, process state, reaches the shell's strip from its owner as it starts and ends, at
-                // once, whichever activity presents it: while the ad covers the window no strip is reserved or released (#3297).
+                // App Open's presentation by this activity reaches the shell's strip from its owner as it starts and ends, at
+                // once: while that ad covers the window no strip is reserved or released; another activity's ad changes
+                // nothing here (#3297, CODEX-3348-21).
                 val shellBanner = ShellBanner(bannerWanted, bannerShown, heightDp = banner::heightDp, place = opened.ads::place,
-                    presentation = app.appOpen) { BannerSlot(banner) }
+                    presentation = opened.appOpenPresentation) { BannerSlot(banner) }
                 AppContent(s, entries, loading, retry, session, host, BuildConfig.VERSION_NAME, onExit = ::finish, settings = opened.settings,
                     handoffs = handoffs, nation = opened.nation, privacy = privacy, banner = shellBanner,
                     onScreen = app.analytics::screen, startTab = if (afterStart) Tab.HOURLY else null,
@@ -963,6 +964,12 @@ class OpenedModel(app: Application) : AndroidViewModel(app) {
 
     /** This app open's identity for App Open's owner: the end of a presentation reaches its next activity (PR-3, PR-4). */
     val appOpenToken = Any()
+
+    /**
+     * App Open's presentation as this app open's shell sees it (#3297, CODEX-3348-21): only an ad its own activity
+     * presented covers it. Created once, so the shell's registration is stable across recompositions and recreations.
+     */
+    val appOpenPresentation = twApp.appOpen.presentation(appOpenToken)
 
     /** The activity's resume reload around App Open: the weather resumes once per entry (PR-3). */
     val appOpenResume = AppOpenResume()
