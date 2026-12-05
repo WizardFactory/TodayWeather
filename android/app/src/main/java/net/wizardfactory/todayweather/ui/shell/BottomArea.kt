@@ -46,16 +46,15 @@ import net.wizardfactory.todayweather.core.domain.shell.Strip
  * app's [net.wizardfactory.todayweather.ads.TwAds] reports it: whether it [wanted]s a strip, whether it is [shown] in
  * the reserved one (then [content] is drawn), the adaptive banner's height for a strip width ([heightDp], both dp), and
  * [place], which hears the layout's strip: the width that fits (null: omitted, BA-7), the reserved width (null: none)
- * and whether something covers it (BA-6). [held]: a full-screen ad holds the banner, from its presentation to the next
- * interaction (PR-4); the shell keeps its bottom geometry meanwhile (#3297).
+ * and whether something covers it (BA-6). [presented]: a full-screen ad covers the app, during which the shell reserves
+ * or releases no strip but for a new window (#3297).
  */
 class ShellBanner(
     val wanted: Boolean,
     val shown: Boolean,
     val heightDp: (Int) -> Int,
     val place: (slot: Strip?, reserved: Strip?, covered: Boolean) -> Unit,
-    val held: Boolean = false,
-    /** A full-screen ad is presented over the app now (from its presentation to its dismissal). */
+    /** A full-screen ad is presented over the app now (from its presentation to its dismissal; #3297). */
     val presented: Boolean = false,
     val content: @Composable () -> Unit,
 )
@@ -74,39 +73,26 @@ internal class StripReservation(private val scope: CoroutineScope, initial: Stri
     var reserved: Strip? by mutableStateOf(initial)
         private set
 
-    fun target(strip: Strip?) {
-        reserved = machine.target(strip)
-    }
-
-    /** App Open's hold: whether a strip was reserved when it started (its intent); null: no hold. */
-    private var holdIntent: Boolean? = null
-
-    /** The window the strip was last placed for during the hold. */
-    private var holdWindow: Any? = null
+    /** The window of the last plan, and whether a full-screen ad was presented over the app then. */
+    private var window: Any? = null
+    private var presented = false
 
     /**
-     * App Open's hold (PR-4, #3297). Its first call records the intent, whether a strip is reserved, and makes the
-     * reservation the target, so a change queued before the hold does not run (CODEX-3348-4). Then for each new [window]
-     * (the real window: its size, insets and menu; the first call's too, which after a recreation is a new window) the
-     * strip is placed at once from the intent: what the window can host, [slot] (BA-7: null, omitted), if the hold
-     * started with a strip, else none (CODEX-3348-3, -8). The same window keeps its strip, empty.
+     * The layout's plan: [strip] (null: none) for [window] (the real window: its size, insets and menu), and whether a
+     * full-screen ad is [presented] over the app (#3297 design F). While it is presented no moment is stable, so a change
+     * queued before it waits until after it (CODEX-3348-4); a new window during it, the first plan after a recreation
+     * included, gets its strip at once (BA-7, BA-9; CODEX-3348-3, -8). Its end is like a lift: the plan applies at the
+     * quiet moment after it.
      */
-    fun hold(window: Any, slot: Strip?) {
-        val intent = holdIntent ?: (reserved != null).also {
-            holdIntent = it
-            reserved = machine.force(reserved)
+    fun target(strip: Strip?, window: Any, presented: Boolean) {
+        if (presented != this.presented) {
+            this.presented = presented
+            machine.presented(presented)
+            if (!presented) restartQuiet()
         }
-        if (window == holdWindow) return
-        holdWindow = window
-        reserved = machine.force(if (intent) slot else null)
-    }
-
-    /** The hold ended, at an interaction: the layout's plan applies at the next stable transition, as after a scroll. */
-    fun endHold() {
-        if (holdIntent == null) return
-        holdIntent = null
-        holdWindow = null
-        scrolled()
+        val changed = window != this.window
+        this.window = window
+        reserved = if (presented && changed) machine.force(strip) else machine.target(strip)
     }
 
     fun touchDown() {

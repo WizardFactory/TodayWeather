@@ -25,7 +25,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import net.wizardfactory.todayweather.reportsLongClick
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -353,7 +352,7 @@ private fun SearchHeader(colors: ShellColors, field: TextFieldValue, onHeight: (
                 Icon { LineText(Glyphs.IOS_SEARCH, line(14.sp, TextUnit.Unspecified, Color(0xFF444444), family = Glyphs.ionicons)) }
                 Spacer(Modifier.width(4.dp))
                 val style = line(17.sp, TextUnit.Unspecified, Color(0xFF111111))
-                BasicTextField(field, onChange, Modifier.weight(1f).focusRequester(focus).onFocusChanged { if (it.isFocused) onFocus() }.reportsLongClick()
+                BasicTextField(field, onChange, Modifier.weight(1f).focusRequester(focus).onFocusChanged { if (it.isFocused) onFocus() }
                     .testTag(PlacesTags.INPUT), singleLine = true, textStyle = style, cursorBrush = SolidColor(Color(0xFF111111)),
                     decorationBox = { inner ->
                         Box(contentAlignment = Alignment.CenterStart) {

@@ -34,7 +34,6 @@ import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import net.wizardfactory.todayweather.reportsLongClick
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -287,7 +286,7 @@ private fun SearchRow(field: TextFieldValue, onChange: (TextFieldValue) -> Unit,
         Spacer(Modifier.width(6.dp))
         // The font's own line, centered: a Korean word keeps the Latin font's baseline, as Chrome draws a fallback font.
         val style = line(14.sp, TextUnit.Unspecified, Color(0xFF111111))
-        BasicTextField(field, onChange, Modifier.weight(1f).reportsLongClick().testTag(StartTags.INPUT), singleLine = true, textStyle = style,
+        BasicTextField(field, onChange, Modifier.weight(1f).testTag(StartTags.INPUT), singleLine = true, textStyle = style,
             cursorBrush = SolidColor(Color(0xFF111111)), decorationBox = { inner ->
                 Box(Modifier.fillMaxWidth().padding(end = 44.dp), contentAlignment = Alignment.CenterStart) {
                     if (field.text.isEmpty()) FixedLine(16.dp) { LineText(stringResource(R.string.LOC_ENTER_CITY), style.copy(color = PLACEHOLDER)) }

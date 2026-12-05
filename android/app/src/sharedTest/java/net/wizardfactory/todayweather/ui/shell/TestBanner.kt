@@ -28,7 +28,7 @@ class TestBanner(wanted: Boolean = true, loaded: Boolean = true, heightDp: Int =
     var wanted by mutableStateOf(wanted)
     var loaded by mutableStateOf(loaded)
     var heightDp by mutableIntStateOf(heightDp)
-    /** TwAds's hold for a full-screen App Open ad (PR-4), from its presentation to the next interaction. */
+    /** TwAds's hold for a full-screen App Open ad (PR-4), from its presentation to the next interaction: the view hides. */
     var held by mutableStateOf(false)
     /** A full-screen ad is presented over the app (between its show and dismiss callbacks). */
     var presented by mutableStateOf(false)
@@ -59,7 +59,7 @@ class TestBanner(wanted: Boolean = true, loaded: Boolean = true, heightDp: Int =
             reservedStrip = r
             covered = c
             if (r != null && r != before) onReserved(r)
-        }, held = held, presented = presented, content = content)
+        }, presented = presented, content = content)
 
     @Composable
     private fun defaultContent() {

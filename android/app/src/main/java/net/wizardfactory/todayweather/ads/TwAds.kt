@@ -31,8 +31,8 @@ interface BannerAdapter {
  * - eligible: the Ads SDK has started and consent permits requests ([setPermitted]; [onSdkReady] is the first permit),
  *   the Remote Config policy is final, and both `tw_banner_enabled` (every format) and `tw_app_banner_enabled` (this
  *   format) are on;
- * - wanted: [BannerGate] allows it (after `tw_banner_delay_seconds`), no page hides it ([setShowAds]) and no full-screen
- *   ad covers the app (App Open's hold, [holdForFullScreen]; the build has no other full-screen format since #3262);
+ * - wanted: [BannerGate] allows it (after `tw_banner_delay_seconds`) and no page hides it ([setShowAds]); App Open's hold
+ *   ([holdForFullScreen], the build's only full-screen format since #3262) hides the view and keeps the strip's plan;
  * - the shell's strip ([place]): the reserved width, whether the window has a slot of that width now, and whether
  *   something covers it (BA-6);
  * - the no-fill widths of this activity, the load (none, loading or loaded at a width) and the 5 s spacing.
@@ -74,7 +74,6 @@ class TwAds(
     private var covered = false
     private val shownFlow = MutableStateFlow(false)
     private val wantedFlow = MutableStateFlow(false)
-    private val heldFlow = MutableStateFlow(false)
 
     /** The banner shows in its reserved strip (the plugin's `showBannerAd`). */
     val shown: StateFlow<Boolean> = shownFlow.asStateFlow()
@@ -82,11 +81,8 @@ class TwAds(
     /** The banner wants a strip: the shell reserves one at the next stable transition when the layout fits it (BA-3, BA-7). */
     val wanted: StateFlow<Boolean> = wantedFlow.asStateFlow()
 
-    /**
-     * Hidden for a full-screen App Open ad until the next interaction ([holdForFullScreen]); the shell keeps its bottom
-     * geometry meanwhile, so the page under the ad keeps its scroll offset (#3297).
-     */
-    val held: StateFlow<Boolean> = heldFlow.asStateFlow()
+    /** Hidden for a full-screen App Open ad until the next interaction ([holdForFullScreen]). */
+    private var held = false
 
     private val presentedFlow = MutableStateFlow(false)
 
@@ -95,6 +91,7 @@ class TwAds(
 
     /** The full-screen ad was dismissed or failed: it no longer covers the app; the hold lasts until the next interaction. */
     fun fullScreenEnded() {
+        presentedFlow.value = false
     }
 
     init {
@@ -163,18 +160,19 @@ class TwAds(
 
     /**
      * A full-screen App Open ad is presented (#3258, spec PR-4): the banner is hidden, and stays loaded, until
-     * [releaseFullScreenHold].
+     * [releaseFullScreenHold]; its strip stays planned (#3297). The ad covers the app until [fullScreenEnded].
      */
     fun holdForFullScreen() {
-        if (heldFlow.value) return
-        heldFlow.value = true
+        presentedFlow.value = true
+        if (held) return
+        held = true
         evaluate()
     }
 
     /** The next deliberate weather interaction (a tap, a scroll, a tab switch) after a hold shows the banner again. */
     fun releaseFullScreenHold() {
-        if (!heldFlow.value) return
-        heldFlow.value = false
+        if (!held) return
+        held = false
         evaluate()
     }
 
@@ -201,7 +199,8 @@ class TwAds(
             exposed = true
             track("ad_policy_exposure", mapOf("delay_seconds" to config.policy.value.policy.delaySeconds))
         }
-        val wanted = gate(loaded = true)?.show == true && !heldFlow.value
+        // The hold is no input of the strip's plan: it only hides the view (Held), so the strip stays reserved (#3297).
+        val wanted = gate(loaded = true)?.show == true
         wantedFlow.value = BannerDecision.wantsStrip(eligible() && wanted, slot, noFillWidths)
         val action = BannerDecision.decide(BannerDecision.Inputs(
             reserved = reserved,
@@ -213,6 +212,7 @@ class TwAds(
             load = load,
             requestNotBefore = lastRequestAt?.let { it + SPACING_MS },
             now = now,
+            held = held,
         ))
         if (action !is BannerDecision.Action.Wait) {
             waitTimer?.cancel()

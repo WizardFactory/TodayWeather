@@ -43,8 +43,6 @@ import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
@@ -187,6 +185,7 @@ class MainActivity : ComponentActivity() {
 
         override fun ended(failed: Boolean) {
             opened.appOpenResume.ended(failed)
+            opened.ads.fullScreenEnded()
             if (failed) opened.ads.releaseFullScreenHold()
         }
     }
@@ -295,11 +294,11 @@ class MainActivity : ComponentActivity() {
                 }
                 val bannerWanted by opened.ads.wanted.collectAsState()
                 val bannerShown by opened.ads.shown.collectAsState()
-                val bannerHeld by opened.ads.held.collectAsState()
+                val adPresented by opened.ads.presented.collectAsState()
                 // #3259, #3270: the shell reserves the banner's strip directly above the menu and tells TwAds what it reserved;
-                // App Open's hold keeps the shell's bottom geometry (#3297).
+                // While App Open's ad is presented the shell reserves or releases no strip but for a new window (#3297).
                 val shellBanner = ShellBanner(bannerWanted, bannerShown, heightDp = banner::heightDp, place = opened.ads::place,
-                    held = bannerHeld) { BannerSlot(banner) }
+                    presented = adPresented) { BannerSlot(banner) }
                 AppContent(s, entries, loading, retry, session, host, BuildConfig.VERSION_NAME, onExit = ::finish, settings = opened.settings,
                     handoffs = handoffs, nation = opened.nation, privacy = privacy, banner = shellBanner,
                     onScreen = app.analytics::screen, startTab = if (afterStart) Tab.HOURLY else null,
@@ -1069,31 +1068,14 @@ fun DeliberateInteractions(onInteraction: () -> Unit, content: @Composable () ->
         val key = event.nativeKeyEvent
         if (key.action == KeyEvent.ACTION_DOWN && isContentKey(key.keyCode)) report()
         false
-    }, propagateMinConstraints = true) {
-        CompositionLocalProvider(LocalDeliberateInteraction provides { report() }) { content() }
-    }
-}
-
-/** The deliberate interaction of the screens inside [DeliberateInteractions] (PR-4): it ends App Open's hold. */
-val LocalDeliberateInteraction = staticCompositionLocalOf<() -> Unit> { {} }
-
-/**
- * The one wrapper for the app's elements with a long-click action (CODEX-3348-9): Compose reports no event for an
- * accessibility service's long click, so the element reports it. The app defines no long-click handler of its own; its
- * only long-click actions are the text fields' (S02's search field), which take the focus with it: the field reports
- * gaining the focus, which only the user gives it (a tap, a long click, a key or the header's search button, itself a
- * click), as a deliberate interaction.
- */
-@Composable
-fun Modifier.reportsLongClick(): Modifier {
-    val report = LocalDeliberateInteraction.current
-    return onFocusChanged { if (it.isFocused) report() }
+    }, propagateMinConstraints = true) { content() }
 }
 
 /**
  * Whether [keyCode] is a key of the app's content (CODEX-3348-10): every key but those that act outside it, by an
  * explicit list that does not rely on `KeyEvent.isSystem` (false for some media keys): media and headset keys, volume,
- * mute, power, sleep and wake, brightness, camera and focus, calls, assistants, notifications, home and app switch.
+ * mute, the device's and a set-top box's or receiver's power, sleep and wake, brightness, camera and focus, calls,
+ * assistants, notifications, home, recent apps and app switch.
  */
 internal fun isContentKey(keyCode: Int): Boolean = keyCode !in NON_CONTENT_KEYS
 
@@ -1108,7 +1090,8 @@ private val NON_CONTENT_KEYS = setOf(
     KeyEvent.KEYCODE_SOFT_SLEEP, KeyEvent.KEYCODE_BRIGHTNESS_UP, KeyEvent.KEYCODE_BRIGHTNESS_DOWN, KeyEvent.KEYCODE_CAMERA,
     KeyEvent.KEYCODE_FOCUS, KeyEvent.KEYCODE_CALL, KeyEvent.KEYCODE_ENDCALL, KeyEvent.KEYCODE_ASSIST,
     KeyEvent.KEYCODE_VOICE_ASSIST, KeyEvent.KEYCODE_NOTIFICATION, KeyEvent.KEYCODE_HOME, KeyEvent.KEYCODE_APP_SWITCH,
-    KeyEvent.KEYCODE_MUSIC, KeyEvent.KEYCODE_TV_POWER, KeyEvent.KEYCODE_ALL_APPS, KeyEvent.KEYCODE_SYSRQ,
+    KeyEvent.KEYCODE_MUSIC, KeyEvent.KEYCODE_TV_POWER, KeyEvent.KEYCODE_STB_POWER, KeyEvent.KEYCODE_AVR_POWER,
+    KeyEvent.KEYCODE_RECENT_APPS, KeyEvent.KEYCODE_ALL_APPS, KeyEvent.KEYCODE_SYSRQ,
     KeyEvent.KEYCODE_SYSTEM_NAVIGATION_UP, KeyEvent.KEYCODE_SYSTEM_NAVIGATION_DOWN,
     KeyEvent.KEYCODE_SYSTEM_NAVIGATION_LEFT, KeyEvent.KEYCODE_SYSTEM_NAVIGATION_RIGHT,
 )
@@ -1116,8 +1099,7 @@ private val NON_CONTENT_KEYS = setOf(
 /**
  * Reports every click an accessibility service performs in the views under [root] to [onAction] (PR-4, CODEX-3348-5):
  * the view (Compose's node provider for its nodes) reports the click it performed as a clicked event, which passes
- * [root] on its way to the window. Such an action makes no touch and no key event in the activity. Compose reports no
- * event for a long click: the app's elements with a long-click action report it themselves ([reportsLongClick]).
+ * [root] on its way to the window. Such an action makes no touch and no key event in the activity.
  */
 fun observeAccessibilityActions(root: android.view.ViewGroup, onAction: () -> Unit) {
     root.accessibilityDelegate = object : android.view.View.AccessibilityDelegate() {

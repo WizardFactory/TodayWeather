@@ -294,7 +294,6 @@ fun TodayWeatherShell(
     fun Int.dp() = this / density.density
     // The system bars the whole layout uses, the side menu's too (#3297): ignoring their visibility, so a full-screen ad
     // that hides them changes nothing, and for a recreated activity's first frame those from before.
-    val held = banner?.held == true
     val bars = rememberShellBars()
     val window = WindowSize(windowPx.width.dp(), windowPx.height.dp(), bars.top.dp(), bars.bottom.dp(), (bars.left + bars.right).dp())
     // Compose's keyboard insets, or the window's where Compose does not report them (API 24 to 29).
@@ -336,15 +335,9 @@ fun TodayWeatherShell(
             report.slot = plan.slot
             report.hidden = hidden
             if (measured) {
-                // App Open's hold keeps the strip reserved and empty until the next interaction, except in a new window,
-                // which gets what it can host at once (#3297): a release and return around the ad would clamp the offset
-                // of a page near its end. After it the plan applies at the next stable transition (BA-4, BA-5).
-                if (held) {
-                    reservation.hold(Triple(window, menuBlockPx, bannerHeight), plan.slot)
-                } else {
-                    reservation.endHold()
-                    reservation.target(plan.target)
-                }
+                // App Open's hold only hides the banner's view (TwAds), so its strip stays planned and reserved, empty; while
+                // the ad is presented nothing is reserved or released but for a new window (#3297 design F, BA-4, BA-5).
+                reservation.target(plan.target, Triple(window, menuBlockPx, bannerHeight), banner?.presented == true)
                 // The banner hears of a strip once it is laid out with the pages' padding (BannerStripBox), so a request
                 // waits for a strip on screen (BA-3, CODEX-3271-2); a release needs no layout and is heard at once.
                 report.send()
