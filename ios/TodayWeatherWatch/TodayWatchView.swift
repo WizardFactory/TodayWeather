@@ -133,7 +133,7 @@ struct TodayWatchView: View {
             }
 
             Button {
-                Task { await session.refresh() }
+                session.perform(.retry)
             } label: {
                 if session.isRefreshing {
                     HStack(spacing: 6) {

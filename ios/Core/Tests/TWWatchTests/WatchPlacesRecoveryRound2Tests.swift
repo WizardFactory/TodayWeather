@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import TWWatch
 
-/// Slice D round-2 and round-3 review regressions (#3339, CODEX-D-1 … CODEX-D-9 except the phone-only
+/// Slice D round-2 to round-4 review regressions (#3339, CODEX-D-1 … CODEX-D-11 except the phone-only
 /// D-3/D-6 sender checks, which live in `WatchSharingTests`).
 struct WatchPlacesRecoveryRound2Tests {
     private typealias F = WatchRecoveryFixture
@@ -292,6 +292,40 @@ struct WatchPlacesRecoveryRound2Tests {
         #expect(await transport.recordedRequests().count == 1)
     }
 
+    // MARK: CODEX-D-10
+
+    @Test func aLatePreEditRequestNeverDisturbsTheValidInFlightRequest() async throws {
+        let (defaults, suite, lockURL) = F.isolated("d10")
+        defer { F.cleanup(defaults, suite, lockURL) }
+        let store = WatchSnapshotStore(defaults: defaults, lockFileURL: lockURL)
+        let now = F.seoulKST.addingTimeInterval(300)
+        let alpha = WatchSavedPlace(id: "p", name: "Alpha", lat: 37.56, long: 126.98, address: nil)
+        let gamma = WatchSavedPlace(id: "p", name: "Gamma", lat: 37.56, long: 126.98, address: nil)
+        store.applyPhoneSync(F.catalog([gamma], revision: 2))
+        let gate = TransportGate()
+        let transport = gate.transport(try WatchTestCorpus.readData("inputs/kma-seoul.json"))
+        let client = WatchWeatherClient(baseURL: "https://weather.example", transport: transport)
+        let coordinator = WatchRefreshCoordinator(client: client, store: store, now: { now }, sleep: gate.peerSleep)
+
+        let valid = Task {
+            try await coordinator.refresh(selection: gamma.selection, coordinate: nil, units: .mobileDefault, contextToken: 3)
+        }
+        await gate.sendStarted.wait()
+        // A caller that still holds the pre-edit selection (or old units) arrives late.
+        #expect(try await coordinator.refresh(selection: alpha.selection, coordinate: nil, units: .mobileDefault,
+                                              retryAfterPeerFailure: false) == nil)
+        #expect(try await coordinator.refresh(selection: alpha.selection, coordinate: nil, units: .mobileDefault,
+                                              contextToken: 4) == nil)
+        #expect(try await coordinator.refresh(selection: gamma.selection, coordinate: nil, units: F.imperial) == nil)
+        #expect(await coordinator.latestContextToken == 3, "a refused request does not supersede the valid context")
+        #expect(await gate.peerPolls.value == 0)
+        await gate.release()
+
+        #expect(try await valid.value?.selection == gamma.selection, "the valid request still commits")
+        #expect(store.snapshot(for: "p")?.selection == gamma.selection)
+        #expect(await transport.recordedRequests().count == 1)
+    }
+
     // MARK: CODEX-D-4
 
     @Test @MainActor func reconnectionDuringAFailingRequestRetriesOnceForTheSamePlaceAndMetric() async throws {
@@ -426,6 +460,35 @@ struct WatchPlacesRecoveryRound2Tests {
         #expect(session.selection == F.busan.selection)
     }
 
+    @Test @MainActor func aManualRetryTappedForOnePlaceNeverRequestsThePlaceSelectedBeforeItStarts() async throws {
+        let (defaults, suite, lockURL) = F.isolated("d4-manual")
+        defer { F.cleanup(defaults, suite, lockURL) }
+        let store = WatchSnapshotStore(defaults: defaults, lockFileURL: lockURL)
+        let now = F.seoulKST.addingTimeInterval(300)
+        store.applyPhoneSync(F.catalog([F.hapjeong, F.busan], revision: 1))
+        let transport = RecordingWatchTransport { _ in throw URLError(.notConnectedToInternet) }
+        let client = WatchWeatherClient(baseURL: "https://weather.example", transport: transport)
+        let coordinator = WatchRefreshCoordinator(client: client, store: store, now: { now })
+        let session = WatchAppSession(store: store, now: { now }, sleep: { _ in try await Task.sleep(for: .seconds(3_600)) },
+                                      coordinator: coordinator, serverConfigured: true)
+        session.selectPlace(F.hapjeong.selection)
+        await session.refresh()
+        #expect(session.failure == .networkUnavailable)
+
+        // W5 다시 시도 (also used by the W1/W2/W3 refresh rows), then Busan before the retry starts.
+        session.perform(.retry)
+        session.selectPlace(F.busan.selection)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(await transport.recordedRequests().count == 1, "the Hapjeong retry never requests Busan")
+        #expect(!session.isRefreshing)
+
+        // Control: a retry that is still current runs.
+        session.perform(.retry)
+        let ran = await TransportGate.waitUntil(limit: .seconds(5)) { await transport.recordedRequests().count == 2 }
+        #expect(ran)
+        #expect(await transport.recordedRequests().last?.url?.absoluteString.contains("35.179") == true)
+    }
+
     // MARK: CODEX-D-5
 
     @Test func recoveryCardsUseEachMetricsOwnSourceAndReferenceTime() throws {
@@ -546,6 +609,41 @@ struct WatchPlacesRecoveryRound2Tests {
         #expect(session.recovery(for: .departure)?.kind == .offlineExpired)
         #expect(session.recovery(for: .rain)?.sourceTimeLine == "기상청 · 05시 발표 · 오전 10시 12분 저장")
         #expect(session.recovery(for: .air(.pm25))?.sourceTimeLine == "에어코리아 · 오전 9시 관측 · 오전 10시 12분 저장")
+    }
+
+    // MARK: CODEX-D-11
+
+    @Test func freshForecastStartingAfterTheWindowIsOutOfCoverageNotExpired() throws {
+        let observed = WatchTestCorpus.kstDate(year: 2026, month: 11, day: 8, hour: 10, minute: 0)
+        let fetched = observed.addingTimeInterval(5 * 60)
+        let now = fetched.addingTimeInterval(60)
+        let issued = WatchTestCorpus.kstDate(year: 2026, month: 11, day: 8, hour: 10, minute: 0)
+        // Just issued; the first row starts 7 h from now.
+        let rain = F.hourlyRain(from: now.addingTimeInterval(7 * 3_600), count: 3, issuedAt: issued)
+        let snapshot = F.snapshot(selection: F.hapjeong.selection, name: "합정동", fetchedAt: fetched, observedAt: observed, rain: rain)
+        #expect(WatchRainFormatter.format(snapshot: snapshot, now: now, fromPersistedCache: true).status == .outOfCoverage)
+        func make(_ snapshot: WatchWeatherSnapshot, at now: Date) -> WatchRecoveryPresentation? {
+            WatchRecoveryPlanner.make(selection: F.hapjeong.selection, isSelectionRemoved: false, savedPlaces: [F.hapjeong],
+                                      failure: .networkUnavailable, snapshot: snapshot, fromPersistedCache: true,
+                                      now: now, metric: .rain)
+        }
+
+        let card = try #require(make(snapshot, at: now))
+        #expect(card.kind == .offlineOutOfCoverage)
+        #expect(card.title == "다음 6시간 예보 없음")
+        #expect(card.placeLine == "저장된 장소 · 합정동")
+        #expect(card.sourceTimeLine == "기상청 · 10시 발표 · 오전 10시 5분 저장", "the future rows keep their issue time")
+        #expect(card.primaryAction == .retry && card.secondaryActions == [.choosePlace])
+
+        // Priority across metrics: valid > outOfCoverage > expired > none.
+        #expect(WatchRecoveryPlanner.cacheValidity(snapshot: snapshot, fromPersistedCache: true, now: now) == .valid)
+        let oldTemperature = F.snapshot(selection: F.hapjeong.selection, name: "합정동", fetchedAt: fetched,
+                                        observedAt: now.addingTimeInterval(-4 * 3_600), rain: rain)
+        #expect(WatchRecoveryPlanner.cacheValidity(snapshot: oldTemperature, metric: .departure, fromPersistedCache: true, now: now) == .expired)
+        #expect(WatchRecoveryPlanner.cacheValidity(snapshot: oldTemperature, fromPersistedCache: true, now: now) == .outOfCoverage)
+        // Once the cycle can no longer be reused, the rows are expired.
+        let lapsed = issued.addingTimeInterval(12 * 3_600 + 1)
+        #expect(make(snapshot, at: lapsed)?.kind == .offlineExpired)
     }
 
     // MARK: CODEX-D-6 (Watch side)

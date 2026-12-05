@@ -406,11 +406,12 @@ public final class WatchAppSession {
     }
 
     /// Performs a W5 recovery action. `.retry` keeps the current navigation, so the wearer stays on the
-    /// metric and place being viewed.
+    /// metric and place being viewed; it refreshes the place selected when it was tapped, and is dropped
+    /// if another place, catalog or units take over before it starts (see `startRetry`).
     public func perform(_ action: WatchRecoveryAction) {
         switch action {
         case .retry:
-            Task { await refresh() }
+            startRetry(expectedContext: contextGeneration, expectedSelection: selection, isConnectivityRetry: false)
         case .choosePlace:
             showPlaces = true
         case .useCurrentLocation:
@@ -436,9 +437,10 @@ public final class WatchAppSession {
         return true
     }
 
-    /// Starts a retry for the context and place it was decided for. When the task starts, a place
-    /// switch, catalog or units change or a removal since then cancels it: a retry never requests a
-    /// place it was not decided for.
+    /// Starts a retry for the context and place it was decided for (W5 `다시 시도`, the refresh rows,
+    /// reconnection and late location authorization). When the task starts, a place switch, catalog or
+    /// units change or a removal since then cancels it: a retry never requests a place it was not
+    /// decided for. Only `isConnectivityRetry` retries are the single automatic reconnection retry.
     private func startRetry(expectedContext: UInt64, expectedSelection: WatchPlaceSelection, isConnectivityRetry: Bool) {
         Task { @MainActor [weak self] in
             guard let self,
@@ -489,9 +491,7 @@ public final class WatchAppSession {
         guard failure == .locationAuthorizationTimedOut || failure == .locationDenied else {
             return false
         }
-        Task { @MainActor [weak self] in
-            await self?.refresh()
-        }
+        startRetry(expectedContext: contextGeneration, expectedSelection: selection, isConnectivityRetry: false)
         return true
     }
 
@@ -542,9 +542,7 @@ public final class WatchAppSession {
                     && requestedContext == contextGeneration
                     && requestedSelection == selection
                 if shouldRecover {
-                    Task { @MainActor [weak self] in
-                        await self?.refresh()
-                    }
+                    startRetry(expectedContext: contextGeneration, expectedSelection: selection, isConnectivityRetry: false)
                 } else if shouldRetryAfterReconnect, let requestedContext, let requestedSelection {
                     startRetry(expectedContext: requestedContext, expectedSelection: requestedSelection, isConnectivityRetry: true)
                 }

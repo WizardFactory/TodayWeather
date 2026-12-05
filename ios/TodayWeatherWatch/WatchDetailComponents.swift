@@ -128,6 +128,7 @@ struct WatchRecoveryCard: View {
             "location.slash"
         case .locationNoFix: "location.magnifyingglass"
         case .offlineCached: "tray.full"
+        case .offlineOutOfCoverage: "calendar.badge.clock"
         case .offlineExpired: "clock.arrow.circlepath"
         case .offlineNoCache: "wifi.slash"
         case .unconfiguredServer: "exclamationmark.triangle"
@@ -142,7 +143,7 @@ struct WatchRefreshRow: View {
     var body: some View {
         VStack(spacing: 6) {
             Button {
-                Task { await session.refresh() }
+                session.perform(.retry)
             } label: {
                 if session.isRefreshing {
                     HStack(spacing: 6) {

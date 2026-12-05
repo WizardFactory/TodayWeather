@@ -29,6 +29,9 @@ public enum WatchRecoveryKind: Equatable, Sendable {
     case locationNoFix
     /// Refresh failed; a same-place cache still has at least one valid metric.
     case offlineCached
+    /// Refresh failed; the cached rain forecast is still reusable but has no interval in the next six
+    /// hours (W2 shows 예보 범위 밖). Nothing has expired.
+    case offlineOutOfCoverage
     /// Refresh failed; the same-place cache has no metric left within its validity.
     case offlineExpired
     /// Refresh failed and there is no cache for the selected place (or, per metric, the cache never
@@ -44,6 +47,8 @@ public enum WatchCacheValidity: Equatable, Sendable {
     /// At least one metric is within its own validity (current reading ≤ 3 h, an unexpired forecast
     /// row, or a pollutant reading ≤ 3 h).
     case valid
+    /// The rain forecast is still reusable, but none of its intervals reaches the next six hours yet.
+    case outOfCoverage
     case expired
 }
 
@@ -171,6 +176,17 @@ public enum WatchRecoveryPlanner {
                     primary: .retry,
                     secondary: [.choosePlace]
                 )
+            case .outOfCoverage:
+                return presentation(
+                    kind: .offlineOutOfCoverage,
+                    title: "다음 6시간 예보 없음",
+                    detail: "연결할 수 없고, 저장된 예보에는 다음 6시간 구간이 없습니다.",
+                    placeLine: cache.placeLine,
+                    sourceTimeLine: cache.sourceTimeLine,
+                    guidance: nil,
+                    primary: .retry,
+                    secondary: [.choosePlace]
+                )
             case .expired:
                 return presentation(
                     kind: .offlineExpired,
@@ -197,8 +213,8 @@ public enum WatchRecoveryPlanner {
         }
     }
 
-    /// Whether any metric of `snapshot` is still within its own validity at `now`: `.valid` when one
-    /// is, `.expired` when records exist but all have expired, `.none` when there is no record at all.
+    /// Whether any metric of `snapshot` is still within its own validity at `now`, by priority:
+    /// `.valid` > `.outOfCoverage` > `.expired` > `.none` (no record at all).
     public static func cacheValidity(
         snapshot: WatchWeatherSnapshot?,
         fromPersistedCache: Bool,
@@ -206,13 +222,16 @@ public enum WatchRecoveryPlanner {
     ) -> WatchCacheValidity {
         let metrics: [WatchRecoveryMetric] = [.departure, .rain] + WatchPollutant.allCases.map { .air($0) }
         let each = metrics.map { cacheValidity(snapshot: snapshot, metric: $0, fromPersistedCache: fromPersistedCache, now: now) }
-        if each.contains(.valid) { return .valid }
-        return each.contains(.expired) ? .expired : .none
+        for validity in [WatchCacheValidity.valid, .outOfCoverage, .expired] where each.contains(validity) {
+            return validity
+        }
+        return .none
     }
 
     /// `metric`'s own record in `snapshot`: `.none` when the snapshot never carried it (no current
     /// temperature; no rain rows; no grade or concentration for the pollutant), otherwise `.valid` or
-    /// `.expired` by that record's validity at `now`.
+    /// `.expired` by that record's validity at `now`; rain whose reusable rows all start after the
+    /// six-hour window is `.outOfCoverage`.
     public static func cacheValidity(
         snapshot: WatchWeatherSnapshot?,
         metric: WatchRecoveryMetric,
@@ -228,7 +247,8 @@ public enum WatchRecoveryPlanner {
             switch WatchRainFormatter.format(snapshot: snapshot, now: now, fromPersistedCache: fromPersistedCache).status {
             case .empty: return .none
             case .normal: return .valid
-            case .expired, .outOfCoverage: return .expired
+            case .outOfCoverage: return .outOfCoverage
+            case .expired: return .expired
             }
         case .air(let pollutant):
             guard let reading = snapshot.air?.reading(for: pollutant),

@@ -205,6 +205,7 @@ public actor WatchRefreshCoordinator {
     /// - Returns `nil` when superseded by a newer generation OR when `store.saveSnapshot` rejects the write.
     /// - `contextToken` (app callers): a token older than one already seen returns `nil` without any
     ///   request; a newer one supersedes in-flight work from older contexts (see `advanceContext(to:)`).
+    /// - A request `store.acceptsRequest` refuses returns `nil` before touching any coordinator state.
     public func refresh(
         selection: WatchPlaceSelection,
         coordinate: WatchCoordinate?,
@@ -213,8 +214,12 @@ public actor WatchRefreshCoordinator {
         retryAfterPeerFailure: Bool = true,
         contextToken: UInt64? = nil
     ) async throws -> WatchWeatherSnapshot? {
+        // Refused before any state changes: a stale app context, or a request the store would not keep
+        // (removed or edited place, old units) never bumps the generation, joins, takes over a lease or
+        // supersedes a valid in-flight request. `executeFetch` checks again right before sending.
+        if let contextToken, contextToken < latestContextToken { return nil }
+        guard store.acceptsRequest(for: selection, units: units) else { return nil }
         if let contextToken {
-            guard contextToken >= latestContextToken else { return nil }
             advanceContext(to: contextToken)
         }
         let placeID = selection.id
