@@ -787,4 +787,46 @@ struct AppOpenServiceTests {
         f.turn()
         #expect(s.shown.count == 1 && f.draws == 1 && f.disk?.count == 1)
     }
+
+    /// The app's wiring (`Monetization.startAdsIfShown`) over the real `RemoteBannerConfig` and the repo's
+    /// `FakeRemoteConfig` on one clock. Each Realtime update is activated and its completion callback delivered at once:
+    /// the owner acts on the values of the last delivered callback.
+    @Test("#3349: a Realtime update of the chance alone, activated and delivered, drops the ad and a load's late answer; 100 loads and shows")
+    func chanceThroughRealtimeUpdates() throws {
+        let clock = VirtualClock()
+        let source = FakeRemoteConfig()
+        let f = Fixture(clock: clock)
+        let s = Scene("s")
+        source.activated = values(chance: "100", cap: "5")
+        let config = RemoteBannerConfig(source: source, clock: clock)
+        config.onActivated = { [reader = f.reader] values in reader.activated(values) }
+        config.load()
+        f.service.sdkReady()
+        f.warm(s)
+        f.load()
+        // A return; chance 0 is activated and delivered 1 ms before its evaluation.
+        f.background(s)
+        f.service.activated(s)
+        clock.advance(AppOpenService.routeSettleMs - 1)
+        source.publish(["tw_app_open_chance": "0"])
+        #expect(!f.service.ads.hasFreshAd, "the loaded ad is discarded at the callback")
+        clock.advance(1)
+        #expect(s.shown.isEmpty && f.draws == 0 && f.disk == nil)
+        #expect(f.started == 1, "no request while the chance is 0")
+        // 100 again starts a load; 0 delivered while it is in flight drops its late answer.
+        source.publish(["tw_app_open_chance": "100"])
+        #expect(f.started == 2)
+        let pending = try #require(f.loads.last)
+        source.publish(["tw_app_open_chance": "0"])
+        pending.loaded(Ad())
+        #expect(!f.service.ads.hasFreshAd && !f.service.ads.loading)
+        // 100 again: a new load, and the next return shows it.
+        source.publish(["tw_app_open_chance": "100"])
+        #expect(f.started == 3)
+        f.load()
+        f.background(s)
+        f.service.activated(s)
+        clock.advance(AppOpenService.routeSettleMs)
+        #expect(s.shown.count == 1 && f.draws == 1 && f.disk?.count == 1)
+    }
 }

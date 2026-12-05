@@ -718,4 +718,18 @@ struct AppOpenAdsTests {
         #expect(f.loads.count == 1 && f.listened == ["presenting", "ended failed=false"])
         #expect(f.disk == AllowanceDay(date: a, count: 1), "the shown ad keeps its charge")
     }
+
+    @Test("#3349: the failure of a load dropped at chance 0 sets no retry wait; a positive chance loads at once")
+    func failureOfADroppedLoad() throws {
+        let f = Fixture().warm()
+        f.allow(true)
+        let pending = try #require(f.loads.last)
+        f.settings.chance = 0
+        f.ads.refresh()
+        pending.failed(3)
+        #expect(f.lifecycle == ["request"] && !f.events.contains { $0.0 == "ad_load_error" }, "the dropped load's failure is not reported")
+        f.settings.chance = 100
+        f.ads.refresh()
+        #expect(f.loads.count == 2, "no 60 s wait after a failure that was not this coordinator's load any more")
+    }
 }
