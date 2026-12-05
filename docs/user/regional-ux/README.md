@@ -4,7 +4,7 @@
 | --- | --- | --- | --- |
 | Web desktop and installed PWA | [PDF](web/manual.pdf) | [JSON](web/manual.json) | Baseline `afdc4e251` and reviewed regional-language build `1e3573df` |
 | Android | [PDF](android/manual.pdf) | [JSON](android/manual.json) | Feature `ee364fd46`, larger-text widget `91f9bda0` and shared seven-locale capture `110f1691e` |
-| iOS | [PDF](ios/manual.pdf) | [JSON](ios/manual.json) | Sync build `d3e6b16d`, runtime pilot `b6a26d76`, larger-text checks `3c18568e` and integrated captures `4cfb175c` |
+| iOS | [PDF](ios/manual.pdf) | [JSON](ios/manual.json) | Sync build `d3e6b16d`, runtime pilot `b6a26d76`, larger-text checks `3c18568e` and shared captures `4cfb175c` and `110f1691e` |
 
 A device set to Korea retains Air alongside the other tabs. Elsewhere, open
 air information from the forecast when available. Change the viewed city
@@ -19,7 +19,8 @@ recorded candidate builds. The iOS
 Madrid warning uses sample English agency text alongside localized controls
 and dates. The Canadian French iOS widget uses a hosted WidgetKit view.
 The iOS guide includes integrated app views in all seven languages and
-Home Screen widgets in five. The Android draft includes Hourly and Home
+Home Screen widgets in all seven across the two shared runs. The Android
+draft includes Hourly and Home
 Screen examples in all seven languages from the shared integration run.
 It shows both widget pages for Korean and US English. The Korean
 Forecast widget's last hour is shortened in the captured build and is

@@ -174,7 +174,7 @@
       "title": "Read the hourly forecast (en-US)",
       "instruction": "Choose Seoul and select the hourly forecast. Expand the chart to see additional details.",
       "screenshot": "screenshots/integrated-iphone69-en-US-02-hourly.png",
-      "caption": "SC-2 | en-US | Seoul | iPhone 17 Pro Max simulator, 1320 x 2868 px, Dynamic Type large.",
+      "caption": "SC-2 | en-US | Seoul | iPhone 17 Pro Max simulator, 1320 x 2868 px, Dynamic Type Large.",
       "expected": "The forecast shows three tabs. Air details can be opened from the forecast when available."
     },
     {
@@ -195,49 +195,49 @@
       "title": "Read the hourly forecast (es-ES)",
       "instruction": "Choose Seúl and select the hourly forecast. Expand the chart to see additional details.",
       "screenshot": "screenshots/integrated-iphone69-es-ES-02-hourly.png",
-      "caption": "SC-2 | es-ES | Seúl | iPhone 17 Pro Max simulator, 1320 x 2868 px, Dynamic Type large.",
+      "caption": "SC-2 | es-ES | Seúl | iPhone 17 Pro Max simulator, 1320 x 2868 px, Dynamic Type Large.",
       "expected": "The forecast shows three tabs. Air details can be opened from the forecast when available."
     },
     {
       "title": "Read the hourly forecast (de-DE)",
       "instruction": "Choose Seoul and select the hourly forecast. Expand the chart to see additional details.",
       "screenshot": "screenshots/integrated-iphone69-de-DE-02-hourly.png",
-      "caption": "SC-2 | de-DE | Seoul | iPhone 17 Pro Max simulator, 1320 x 2868 px, Dynamic Type large.",
+      "caption": "SC-2 | de-DE | Seoul | iPhone 17 Pro Max simulator, 1320 x 2868 px, Dynamic Type Large.",
       "expected": "The forecast shows three tabs. Air details can be opened from the forecast when available."
     },
     {
       "title": "Read the hourly forecast (pt-BR)",
       "instruction": "Choose Seul and select the hourly forecast. Expand the chart to see additional details.",
       "screenshot": "screenshots/integrated-iphone69-pt-BR-02-hourly.png",
-      "caption": "SC-2 | pt-BR | Seul | iPhone 17 Pro Max simulator, 1320 x 2868 px, Dynamic Type large.",
+      "caption": "SC-2 | pt-BR | Seul | iPhone 17 Pro Max simulator, 1320 x 2868 px, Dynamic Type Large.",
       "expected": "The forecast shows three tabs. Air details can be opened from the forecast when available."
     },
     {
       "title": "Read the Home Screen weather widgets (en-US)",
       "instruction": "Find the TodayWeather widgets on your Home Screen and read the temperature beside the weather icon.",
       "screenshot": "screenshots/integrated-iphone69-en-US-05-widgets.png",
-      "caption": "SC-8 | en-US | Seoul | iPhone 17 Pro Max simulator, 1320 x 2868 px, Dynamic Type large.",
+      "caption": "SC-8 | en-US | Seoul | iPhone 17 Pro Max simulator, 1320 x 2868 px, Dynamic Type Large.",
       "expected": "Both widgets show Seoul and the fixture temperature 37°. One displays temperature lines and the other lists days with weather icons."
     },
     {
       "title": "Read the Home Screen weather widgets (es-ES)",
       "instruction": "Find the TodayWeather widgets on your Home Screen and read the temperature beside the weather icon.",
       "screenshot": "screenshots/integrated-iphone69-es-ES-05-widgets.png",
-      "caption": "SC-8 | es-ES | Seúl | iPhone 17 Pro Max simulator, 1320 x 2868 px, Dynamic Type large.",
+      "caption": "SC-8 | es-ES | Seúl | iPhone 17 Pro Max simulator, 1320 x 2868 px, Dynamic Type Large.",
       "expected": "Both widgets show Seúl and the fixture temperature 3,3°. One displays temperature lines and the other lists days with weather icons."
     },
     {
       "title": "Read the Home Screen weather widgets (de-DE)",
       "instruction": "Find the TodayWeather widgets on your Home Screen and read the temperature beside the weather icon.",
       "screenshot": "screenshots/integrated-iphone69-de-DE-05-widgets.png",
-      "caption": "SC-8 | de-DE | Seoul | iPhone 17 Pro Max simulator, 1320 x 2868 px, Dynamic Type large.",
+      "caption": "SC-8 | de-DE | Seoul | iPhone 17 Pro Max simulator, 1320 x 2868 px, Dynamic Type Large.",
       "expected": "Both widgets show Seoul and the fixture temperature 3,3°. One displays temperature lines and the other lists days with weather icons."
     },
     {
       "title": "Read the Home Screen weather widgets (pt-BR)",
       "instruction": "Find the TodayWeather widgets on your Home Screen and read the temperature beside the weather icon.",
       "screenshot": "screenshots/integrated-iphone69-pt-BR-05-widgets.png",
-      "caption": "SC-8 | pt-BR | Seul | iPhone 17 Pro Max simulator, 1320 x 2868 px, Dynamic Type large.",
+      "caption": "SC-8 | pt-BR | Seul | iPhone 17 Pro Max simulator, 1320 x 2868 px, Dynamic Type Large.",
       "expected": "Both widgets show Seul and the fixture temperature 3,3°. One displays temperature lines and the other lists days with weather icons."
     },
     {
@@ -258,8 +258,22 @@
       "title": "Read air-quality observations on iPad (fr-FR)",
       "instruction": "Open Hourly for Séoul and select the air-quality summary.",
       "screenshot": "screenshots/integrated-ipad13-fr-FR-04-air.png",
-      "caption": "SC-6 | fr-FR | Séoul | iPad Pro 13-inch M5 simulator, 2064 x 2752 px, Dynamic Type large.",
+      "caption": "SC-6 | fr-FR | Séoul | iPad Pro 13-inch M5 simulator, 2064 x 2752 px, Dynamic Type Large.",
       "expected": "The sheet shows the station observations and pollutant concentrations. Tap Fermer to return to the forecast."
+    },
+    {
+      "title": "Read the Home Screen weather widgets (ja-JP)",
+      "instruction": "Find the TodayWeather widgets on the Home Screen and read the temperature beside the weather icon.",
+      "screenshot": "screenshots/shared-ipad13-ja-JP-05-widgets.png",
+      "caption": "SC-8 | ja-JP | Seoul | iPad Pro 13-inch M5 simulator, 2064 x 2752 px, Dynamic Type Large.",
+      "expected": "Both widgets show Seoul and the fixture temperature 3.3°."
+    },
+    {
+      "title": "Read the Home Screen weather widgets (fr-FR)",
+      "instruction": "Find the TodayWeather widgets on the Home Screen and read the temperature beside the weather icon.",
+      "screenshot": "screenshots/shared-ipad13-fr-FR-05-widgets.png",
+      "caption": "SC-8 | fr-FR | Séoul | iPad Pro 13-inch M5 simulator, 2064 x 2752 px, Dynamic Type Large.",
+      "expected": "Both widgets show Séoul and the fixture temperature 3,3°."
     }
   ]
 }

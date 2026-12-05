@@ -364,7 +364,17 @@ was dispatched once from integration at
 `110f1691eebf59b8fdf58f1d86b440febc8d943c`, tree
 `8ca71db8153010d307c698875301bd36b8d2ebb9`. The coordinator's
 capture target is 21 device/locale receipts and 112 genuine originals.
-This interim intake verifies 57 originals across ten accepted receipts.
+The current intake verifies 77 originals across 14 accepted device/locale receipts.
+
+| Locale | iPhone 17 Pro Max | iPad Pro 13-inch M5 |
+| --- | --- | --- |
+| ko-KR | No accepted receipt · [Diagnostic 15926955169](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926955169) · [Layout 15926214197](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926214197) | Pending |
+| en-US | 5 verified · [Raw 15927491271](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15927491271) · [Layout 15927575832](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15927575832) | 5 verified · [Raw 15927731938](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15927731938) · [Layout 15928125171](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15928125171) |
+| ja-JP | Pending | 5 verified · [Raw 15927232352](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15927232352) · [Layout 15927421365](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15927421365) |
+| fr-FR | Pending | 5 verified · [Raw 15926770344](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926770344) · [Layout 15926735472](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926735472) |
+| es-ES | 5 verified · [Raw 15925888782](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15925888782) · [Layout 15925549606](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15925549606) | Pending |
+| de-DE | 5 verified · [Raw 15927995082](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15927995082) · [Layout 15927537357](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15927537357) | No accepted receipt · [Diagnostic 15926579059](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926579059) · [Layout 15926479399](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926479399) |
+| pt-BR | 5 verified · [Raw 15925444395](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15925444395) · [Layout 15926510618](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926510618) | No accepted receipt · [Diagnostic 15926692257](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926692257) |
 
 - Android supplied all seven accepted receipts and 42 distinct original
   1080 × 1920 px files. The Pixel 8 emulator ran API 36 at 420 dpi with
@@ -372,7 +382,9 @@ This interim intake verifies 57 originals across ten accepted receipts.
   observation **AND-HOME-KO-01** is a product finding. In
   `ko-KR/store-05-widgets.png`, the Forecast widget truncates the last
   hour to `오후 12…`; the Clock widget below shows `오후 12시`.
-  This fails the [place-name-only ellipsis rule](../../../../specs/design-system.md#33-type-roles).
+  The other six locales show complete hour labels in the original
+  owner's visual review. The Korean truncation fails the
+  [place-name-only ellipsis rule](../../../../specs/design-system.md#33-type-roles).
   The original remains accepted as authentic and the affected guide
   screenshot is marked for refresh after independent verification of
   the Android author's fix.
@@ -384,33 +396,29 @@ This interim intake verifies 57 originals across ten accepted receipts.
   against their editable copy, source file hashes and embedded pixels.
   The en-US Hourly image on page 9 still shows the legend crossing the
   blue `39` label. The source PNG and rendered page match.
-- The first verified pt-BR iPhone receipt covers five 1320 × 2868 px
-  originals and measured Dynamic Type Large on iPhone 17 Pro Max,
-  iOS 26.5. The three forecast tabs remain readable on one line.
-  The first Home Screen shows two TodayWeather widgets at Seul,
-  each reading 3,3°. The Hourly legend overlaps a blue forecast marker
-  in the original. [Raw and receipt 15925444395](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15925444395) ·
-  [Device and font 15926510618](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926510618)
-- The es-ES iPhone set has five verified originals at 1320 × 2868 px,
-  Dynamic Type Large and two first-page Seúl widgets reading 3,3°.
-  The Hourly legend also overlaps a temperature marker in this original.
-  [Raw and receipt 15925888782](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15925888782) ·
-  [Device and font 15925549606](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15925549606)
-- The fr-FR iPad set has five verified original 2064 × 2752 px
-  portrait files, Dynamic Type Large, and two first-page Séoul
-  widgets reading 3,3°. The Air detail uses the iPad sheet.
-  [Raw and receipt 15926770344](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926770344) ·
-  [Device and font 15926735472](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926735472)
+- Accepted Apple rows capture the actual first Home Screen with two
+  populated widgets and four distinct forecast app screens on iOS 26.5.
+  Verified Apple device samples recorded Dynamic Type Large. The iPhone
+  originals are 1320 × 2868 px and the iPad originals 2064 × 2752 px.
+  The Hourly chart legend overlaps a temperature marker in the es-ES
+  and pt-BR iPhone originals. The 39-page interim
+  [iOS guide](../../../user/regional-ux/ios/manual.pdf) refreshes selected
+  examples and adds French and Japanese iPad Home Screen examples.
+  All pages were rendered, visually reviewed and checked for editable
+  text, source hashes and embedded pixels.
 - The ko-KR iPhone did not issue a receipt on its first attempt. The
   diagnostic shows the localized weather-load error and an empty
   Hourly title where XCTest expected 서울. All three loopback fixture
   requests logged HTTP 200 and the client transport logged cancellation.
   The diagnostic stays outside the verified-original count.
   [Diagnostic 15926955169](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926955169)
-- The pt-BR iPad emitted no accepted capture after its app-install
-  timeout and built-in recovery attempt. The de-DE iPad timed out on
-  the initial forecast chart accessibility query. Both rows stay
+- The pt-BR iPad first timed out during the gallery accessibility query.
+  The interrupted export left no usable attachments. The built-in
+  recovery then timed out on app installation without an accepted
+  capture. The de-DE iPad timed out on the initial forecast chart
+  accessibility query. Both rows stay
   outside the verified-original count.
+  [PT first attempt 15927410430](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15927410430) ·
   [PT installation diagnostic 15926692257](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926692257) ·
   [DE chart diagnostic 15926579059](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926579059)
 
@@ -532,12 +540,13 @@ manifests, toolchain pins and shared action definitions. The
 [pre-#3342 Web PDF](https://github.com/WizardFactory/TodayWeather/blob/308a71bd34061959d802d4025f185284c2461b36/docs/user/regional-ux/web/manual.pdf)
 and the dated chart-overlap reproduction document that earlier build.
 
-### Remaining integration checks
+### Coverage of the earlier `4cfb175c` run
 
-The shared capture provides iOS app examples for all seven locales and
+That shared capture provides iOS app examples for all seven locales and
 accepted iOS Home Screen examples for five locales. The French and
-Japanese Home Screen rows still need accepted originals. The Apple
-device-level gaps and six incomplete Android rows are listed above.
+Japanese Home Screen rows were incomplete in that run. The later
+[`110f1691e` capture](#approved-shared-capture-at-110f1691e) adds both
+Home Screen examples on iPad and completes Android across seven locales.
 The [targeted scenario checks](#scenario-evidence-at-integration-60bd266d) use
 the existing fixture suites. The smaller larger-text app and widget
 suites below retain their own revisions. Live provider availability
