@@ -8,7 +8,8 @@ on:
     branches: [verify/3313-android-scenarios]
     paths:
       - ".github/workflows/android-regional-scenarios.yml"
-      - "android/app/src/androidTest/java/net/wizardfactory/todayweather/RegionalScenarioEvidenceDeviceTest.kt"
+      - "android/app/src/androidTest/java/net/wizardfactory/todayweather/RegionalColdStartDeviceTest.kt"
+      - "android/tools/release-ci/run-regional-cold-start-evidence.sh"
 
 permissions:
   contents: read
@@ -33,7 +34,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Run offline Android scenarios
+      - name: Run offline Android process restart
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         env:
           ANDROID_SERIAL: emulator-5554
@@ -47,7 +48,7 @@ jobs:
           ram-size: 4096M
           disable-animations: false
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
-          script: bash android/tools/release-ci/run-regional-scenario-evidence.sh "$RUNNER_TEMP/android-regional-scenarios"
+          script: bash android/tools/release-ci/run-regional-cold-start-evidence.sh "$RUNNER_TEMP/android-regional-scenarios"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
