@@ -798,10 +798,10 @@ extension HostedShellTests {
             let stripe = try BannerLayoutTests.frame(hosted, "test-banner")
             let frames = try tabIDs.map { try BannerLayoutTests.frame(hosted, $0) }
             let surface = frames.reduce(CGRect.null) { $0.union($1) }.insetBy(dx: -ShellMetrics.menuInset, dy: -ShellMetrics.menuInset)
-            var rows = ["phase\tid\tx_pt\ty_pt\twidth_pt\theight_pt\tselected\tbutton\tcenter_hit"]
+            var rows = ["phase\tid\tx_pt\ty_pt\twidth_pt\theight_pt\tselected\tbutton\tcenter_hit\tlabel"]
             func record(_ phase: String, _ id: String, _ frame: CGRect,
-                        selected: Bool = false, button: Bool = false, hit: String = "") {
-                rows.append("\(phase)\t\(id)\t\(frame.minX)\t\(frame.minY)\t\(frame.width)\t\(frame.height)\t\(selected)\t\(button)\t\(hit)")
+                        selected: Bool = false, button: Bool = false, hit: String = "", label: String = "") {
+                rows.append("\(phase)\t\(id)\t\(frame.minX)\t\(frame.minY)\t\(frame.width)\t\(frame.height)\t\(selected)\t\(button)\t\(hit)\t\(label.replacingOccurrences(of: "\n", with: " / "))")
             }
             func check(_ phase: String, _ id: String, floor: CGFloat, selected: Bool? = nil) throws {
                 let element = try #require(hosted.element(id), "\(id)")
@@ -810,7 +810,8 @@ extension HostedShellTests {
                 let hit = BottomAreaFitTests.accessibilityHit(at: center, in: hosted.window).ids
                 let isSelected = element.accessibilityTraits.contains(.selected)
                 let button = element.accessibilityTraits.contains(.button)
-                record(phase, id, frame, selected: isSelected, button: button, hit: hit.joined(separator: ","))
+                record(phase, id, frame, selected: isSelected, button: button, hit: hit.joined(separator: ","),
+                       label: element.accessibilityLabel ?? "")
                 #expect(frame.width >= floor && frame.height >= floor, "\(id) \(frame)")
                 #expect(safeArea.insetBy(dx: -0.5, dy: -0.5).contains(frame), "\(id) \(frame)")
                 #expect(button && hit.contains(id), "\(id) \(hit)")
@@ -825,6 +826,9 @@ extension HostedShellTests {
             #expect(abs(surface.maxY + BottomArea.menuPadding - safeArea.maxY) < 0.6)
             #expect(abs(stripe.minX - surface.minX) < 0.6 && abs(stripe.maxX - surface.maxX) < 0.6)
             #expect(!surface.intersects(stripe))
+            let ordered = frames.sorted { $0.minX < $1.minX }
+            #expect(frames.allSatisfy { abs($0.width - ordered[0].width) < 0.6 })
+            #expect(abs((ordered[2].midX - ordered[1].midX) - (ordered[1].midX - ordered[0].midX)) < 0.6)
             #expect(hosted.element("shell-tab-air") == nil)
             try fixtures.capture(hosted, "localized-sc8-ios-forecast")
 
@@ -839,16 +843,6 @@ extension HostedShellTests {
             try await fixtures.wait(hosted, "regional-highlight-aqi")
             try check("tier1", "regional-warning", floor: 44, selected: false)
             try check("tier1", "regional-highlight-aqi", floor: 44, selected: false)
-            try hosted.tap("regional-warning")
-            try await fixtures.wait(hosted, "regional-warning-source")
-            try hosted.tap("regional-sheet-close")
-            try await hosted.settle(500)
-            try hosted.tap("regional-highlight-aqi")
-            try await fixtures.wait(hosted, "regional-air-forecast-heading")
-            try fixtures.capture(hosted, "localized-sc8-ios-aqi-sheet")
-            try hosted.tap("regional-sheet-close")
-            try await hosted.settle(500)
-
             let weatherID = "regional-pill-weather"
             let windID = "regional-pill-wind"
             try check("tier2-before-switch", weatherID, floor: 44, selected: true)
@@ -880,6 +874,26 @@ extension HostedShellTests {
             #expect(hosted.element(weatherID)?.accessibilityTraits.contains(.selected) == false)
             #expect(f.shell.selected == .forecast)
             try fixtures.capture(hosted, "localized-sc8-ios-wind")
+            let speedUnit = try #require(f.shell.holder.state?.units.windSpeedUnit)
+            let catalog = Catalog(locale: f.shell.locale)
+            let windLabel = catalog("LOC_WIND_SPEED")
+            let gustLabel = catalog("LOC_REGIONAL_GUSTS")
+            let windReadout = try #require(hosted.elements().first {
+                guard let title = $0.accessibilityLabel else { return false }
+                return title.contains(windLabel) && title.contains(gustLabel) && title.contains(speedUnit)
+            })
+            record("tier2-readout", "wind-metric-and-unit", windReadout.accessibilityFrame, label: windReadout.accessibilityLabel ?? "")
+            try check("tier1-after-switch", "regional-warning", floor: 44, selected: false)
+            try check("tier1-after-switch", "regional-highlight-aqi", floor: 44, selected: false)
+            try hosted.tap("regional-warning")
+            try await fixtures.wait(hosted, "regional-warning-source")
+            try hosted.tap("regional-sheet-close")
+            try await hosted.settle(500)
+            try hosted.tap("regional-highlight-aqi")
+            try await fixtures.wait(hosted, "regional-air-forecast-heading")
+            try fixtures.capture(hosted, "localized-sc8-ios-aqi-sheet")
+            try hosted.tap("regional-sheet-close")
+            try await hosted.settle(500)
         }
 
         private func host(_ f: RegionalWeatherTests.Fixture) throws -> HostedView {
