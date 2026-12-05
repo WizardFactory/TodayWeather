@@ -1,17 +1,26 @@
 import XCTest
 
-/// IOS-HOURLY-KO-01 evidence (#2613 step 2): the Hourly tab of a fresh ko-KR install with Seoul saved, as the running
+/// IOS-HOURLY-KO-01/03 evidence (#2613 step 2): the Hourly tab of a fresh ko-KR or de-DE install with Seoul saved, as the running
 /// app draws it on the Simulator, so the hour row can be measured in the original screenshot. Run by
 /// ios/tools/hourly-labels/run-capture.sh (loopback fixture server, ad-free build, seeded state); without
 /// `TEST_RUNNER_TW_HOURLY_LABELS=1` it skips.
 @MainActor
 final class HourlyLabelCaptureUITests: XCTestCase {
     func testKoreanSeoulHourlyLabels() throws {
+        try capture(language: "ko-KR", locale: "ko_KR", prefix: "ko-seoul-hourly")
+    }
+
+    /// IOS-HOURLY-KO-03: German labels widen the columns; the opening scroll shows whole columns.
+    func testGermanSeoulHourlyLabels() throws {
+        try capture(language: "de-DE", locale: "de_DE", prefix: "de-seoul-hourly")
+    }
+
+    private func capture(language: String, locale: String, prefix: String) throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["TW_HOURLY_LABELS"] == "1",
                           "run by ios/tools/hourly-labels/run-capture.sh")
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments += ["-AppleLanguages", "(ko-KR)", "-AppleLocale", "ko_KR"]
+        app.launchArguments += ["-AppleLanguages", "(\(language))", "-AppleLocale", locale]
         app.launch()
         let chart = app.descendants(matching: .any).matching(identifier: "forecast-chart").firstMatch
         XCTAssertTrue(chart.waitForExistence(timeout: 60), "the Hourly chart")
@@ -28,14 +37,15 @@ final class HourlyLabelCaptureUITests: XCTestCase {
             shot.lifetime = .keepAlways
             add(shot)
         }
-        record("ko-seoul-hourly")
+        // The opening scroll, as the app opens the tab.
+        record(prefix)
         // A user's sideways drag on the chart shows the following hours.
         chart.swipeLeft(velocity: .slow)
         Thread.sleep(forTimeInterval: 1.5)
-        record("ko-seoul-hourly-scrolled")
+        record("\(prefix)-scrolled")
         let data = try JSONSerialization.data(withJSONObject: frames, options: [.sortedKeys, .prettyPrinted])
         let geometry = XCTAttachment(data: data, uniformTypeIdentifier: "public.json")
-        geometry.name = "ko-seoul-hourly-geometry"
+        geometry.name = "\(prefix)-geometry"
         geometry.lifetime = .keepAlways
         add(geometry)
     }

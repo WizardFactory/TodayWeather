@@ -1,18 +1,18 @@
 #!/bin/sh
-# IOS-HOURLY-KO-01 evidence (#2613 step 2) on an iPhone simulator the caller holds:
+# IOS-HOURLY-KO-01/03 evidence (#2613 step 2) on an iPhone simulator the caller holds:
 #   run-capture.sh <out-dir> <tw* simulator udid>
 # Builds the app and UI tests ad hoc signed and ad-free (empty TW_ADMOB_* units) with TW_SERVER_URL on the loopback
 # fixture server of the Places UI test (ios/tools/places-ui/fixture_server.py: kma-seoul for every coordinate), no
 # Places key, photo feed or mail address and no Firebase file. Seeds Seoul (회현동, KR) as the selected place with a
 # recorded migration and startup Hourly, writes "Ask App Not to Track" to TCC, and runs
-# HourlyLabelCaptureUITests.testKoreanSeoulHourlyLabels in ko-KR. Keeps the xcresult, logs, fixture requests and
+# HourlyLabelCaptureUITests.testKoreanSeoulHourlyLabels (ko-KR) and testGermanSeoulHourlyLabels (de-DE). Keeps the xcresult, logs, fixture requests and
 # exported attachments in <out-dir>.
 set -eu
 OUT=$1
 UDID=$2
 BUNDLE=net.wizardfactory.todayweather
 PORT=18472
-TEST=testKoreanSeoulHourlyLabels
+TESTS="testKoreanSeoulHourlyLabels testGermanSeoulHourlyLabels"
 HERE=$(cd "$(dirname "$0")" && pwd)
 IOS=$(cd "$HERE/../.." && pwd)
 NAME=$(xcrun simctl list devices | grep "$UDID" | sed 's/ (.*//; s/^ *//')
@@ -59,14 +59,17 @@ rm -rf "$OUT/capture.xcresult"
 TEST_RUNNER_TW_HOURLY_LABELS=1 xcodebuild -project "$IOS/TodayWeather.xcodeproj" -scheme TodayWeatherUITests \
   -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath "$IOS/build/DerivedData" \
   -resultBundlePath "$OUT/capture.xcresult" \
-  test-without-building -only-testing:"TodayWeatherUITests/HourlyLabelCaptureUITests/$TEST" > "$OUT/xcodebuild.log" 2>&1 || STATUS=$?
+  test-without-building $(for t in $TESTS; do printf -- '-only-testing:TodayWeatherUITests/HourlyLabelCaptureUITests/%s ' "$t"; done) \
+  > "$OUT/xcodebuild.log" 2>&1 || STATUS=$?
 mkdir -p "$OUT/attachments"
 xcrun xcresulttool export attachments --path "$OUT/capture.xcresult" --output-path "$OUT/attachments" > "$OUT/export.log" 2>&1 || true
 grep -E "Test Case|passed|failed|skipped|error:" "$OUT/xcodebuild.log" | tail -8
-if ! grep -q "Test Case .*$TEST.* passed" "$OUT/xcodebuild.log"; then
-  echo "the UI capture did not pass (or was skipped)" >&2
-  [ "$STATUS" -ne 0 ] || STATUS=1
-fi
+for TEST in $TESTS; do
+  if ! grep -q "Test Case .*$TEST.* passed" "$OUT/xcodebuild.log"; then
+    echo "the UI capture $TEST did not pass (or was skipped)" >&2
+    [ "$STATUS" -ne 0 ] || STATUS=1
+  fi
+done
 python3 - "$OUT/fixture-requests.json" <<'PY' || STATUS=1
 import json, os, sys
 requests = json.load(open(sys.argv[1])) if os.path.exists(sys.argv[1]) else []
