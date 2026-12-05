@@ -23,10 +23,10 @@
   },
   {
    "source": "client/www/locales/de.json",
-   "commit": "4a165ecd3877f44ce5592d22f75f850bd47d87e4",
-   "source_sha256": "d87e5f95b8ca0543e3715aea8d9588cd2b53aa504701e377941f397251670cdd",
+   "commit": "06acb52963c546cb44f764f2621bf1061ce75753",
+   "source_sha256": "89a7f5cb9751253c27e6bd33e0ed9389ce8d2afca5823575b03fd90266209e54",
    "output": "Core/Sources/TWResources/Client/de.lproj/Localizable.strings",
-   "output_sha256": "b95661d56e9e5cf9b6897332e13327e95efa414f5f66a7cb9aa6fb38103f69dd",
+   "output_sha256": "8307bf6e3721a464fcdf95f0639d91b59053fc12970c5a7bad2a924af7bcd92f",
    "tracking_source": "client/resources/ios/tracking-settings/strings.json",
    "tracking_commit": "0fb9fb2dc8561ee7b20b0a7dcf4a9cea6309760c",
    "tracking_sha256": "772e1b2eaa68bcbb1411e07f1364c7e30749a13ef639f7e96d0c0ad80120fc13",

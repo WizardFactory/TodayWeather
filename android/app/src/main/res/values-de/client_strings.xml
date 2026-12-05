@@ -62,7 +62,7 @@
     <string name="LOC_COMPARE_THE_GRAPH_WITH_YESTERDAY_AT_A_GLANCE" formatted="false">Vergleichen Sie auf einen Blick mit Gestern</string>
     <string name="LOC_COMPARE_YESTERDAY_TODAY_TOMORROW" formatted="false">Gestern, Heute, Morgen vergleichen</string>
     <string name="LOC_CURRENT" formatted="false">Jetzt</string>
-    <string name="LOC_DAILY_AQI_FORECAST" formatted="false">Tägliche Atmosphären-Vorhersage</string>
+    <string name="LOC_DAILY_AQI_FORECAST" formatted="false">Luftqualität täglich</string>
     <string name="LOC_DAILY_FORECAST" formatted="false">Täglich</string>
     <string name="LOC_DAILY_PRECIPITATION" formatted="false">Täglicher Niederschlag</string>
     <string name="LOC_DAILY_SNOWFALL" formatted="false">Tägliche Schneehöhe</string>
@@ -71,7 +71,7 @@
     <string name="LOC_DELETE" formatted="false">Löschen</string>
     <string name="LOC_DENSE_FOG" formatted="false">Nebel dichter geworden</string>
     <string name="LOC_DETAIL_AQI" formatted="false">Genaues AQI</string>
-    <string name="LOC_DETAIL_WEATHER" formatted="false">Genaues Wetter</string>
+    <string name="LOC_DETAIL_WEATHER" formatted="false">Wetterdetails</string>
     <string name="LOC_DEW_POINT" formatted="false">Taupunkt</string>
     <string name="LOC_DISABLE_UPDATE_POPUP" formatted="false">Deaktivieren Sie die Update-Info</string>
     <string name="LOC_DISCOMFORT_INDEX" formatted="false">Verdruss-Index</string>
@@ -124,7 +124,7 @@
     <string name="LOC_HIGH" formatted="false">hoch</string>
     <string name="LOC_HIGHEST" formatted="false">höchste</string>
     <string name="LOC_HOUR" formatted="false">Uhr</string>
-    <string name="LOC_HOURLY_AQI_FORECAST" formatted="false">Stündliche Atmosphären-Vorhersage</string>
+    <string name="LOC_HOURLY_AQI_FORECAST" formatted="false">Luftqualität stündlich</string>
     <string name="LOC_HOURLY_AQI_INFORMATION" formatted="false">Stündliche Atmosphären</string>
     <string name="LOC_HOURLY_FORECAST" formatted="false">Stündlich</string>
     <string name="LOC_HOURLY_PRECIPITATION" formatted="false">Stündlicher Niederschlag</string>
@@ -227,7 +227,7 @@
     <string name="LOC_SAT" formatted="false">Sa.</string>
     <string name="LOC_SATURDAY" formatted="false">Samstag</string>
     <string name="LOC_SAVE" formatted="false">Sparen</string>
-    <string name="LOC_SAVED_LOCATIONS" formatted="false">Niederlassungen</string>
+    <string name="LOC_SAVED_LOCATIONS" formatted="false">Orte</string>
     <string name="LOC_SAVE_CHANGES" formatted="false">Änderungen speichern?</string>
     <string name="LOC_SEARCH" formatted="false">Suchen</string>
     <string name="LOC_SEND_FEEDBACK" formatted="false">Meinung schicken</string>

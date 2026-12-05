@@ -63,7 +63,7 @@
 "LOC_COMPARE_THE_GRAPH_WITH_YESTERDAY_AT_A_GLANCE" = "Vergleichen Sie auf einen Blick mit Gestern";
 "LOC_COMPARE_YESTERDAY_TODAY_TOMORROW" = "Gestern, Heute, Morgen vergleichen";
 "LOC_CURRENT" = "Jetzt";
-"LOC_DAILY_AQI_FORECAST" = "Tägliche Atmosphären-Vorhersage";
+"LOC_DAILY_AQI_FORECAST" = "Luftqualität täglich";
 "LOC_DAILY_FORECAST" = "Täglich";
 "LOC_DAILY_PRECIPITATION" = "Täglicher Niederschlag";
 "LOC_DAILY_SNOWFALL" = "Tägliche Schneehöhe";
@@ -72,7 +72,7 @@
 "LOC_DELETE" = "Löschen";
 "LOC_DENSE_FOG" = "Nebel dichter geworden";
 "LOC_DETAIL_AQI" = "Genaues AQI";
-"LOC_DETAIL_WEATHER" = "Genaues Wetter";
+"LOC_DETAIL_WEATHER" = "Wetterdetails";
 "LOC_DEW_POINT" = "Taupunkt";
 "LOC_DISABLE_UPDATE_POPUP" = "Deaktivieren Sie die Update-Info";
 "LOC_DISCOMFORT_INDEX" = "Verdruss-Index";
@@ -125,7 +125,7 @@
 "LOC_HIGH" = "hoch";
 "LOC_HIGHEST" = "höchste";
 "LOC_HOUR" = "Uhr";
-"LOC_HOURLY_AQI_FORECAST" = "Stündliche Atmosphären-Vorhersage";
+"LOC_HOURLY_AQI_FORECAST" = "Luftqualität stündlich";
 "LOC_HOURLY_AQI_INFORMATION" = "Stündliche Atmosphären";
 "LOC_HOURLY_FORECAST" = "Stündlich";
 "LOC_HOURLY_PRECIPITATION" = "Stündlicher Niederschlag";
@@ -271,7 +271,7 @@
 "LOC_SAT" = "Sa.";
 "LOC_SATURDAY" = "Samstag";
 "LOC_SAVE" = "Sparen";
-"LOC_SAVED_LOCATIONS" = "Niederlassungen";
+"LOC_SAVED_LOCATIONS" = "Orte";
 "LOC_SAVE_CHANGES" = "Änderungen speichern?";
 "LOC_SEARCH" = "Suchen";
 "LOC_SEND_FEEDBACK" = "Meinung schicken";
