@@ -34,6 +34,7 @@ public enum WatchInFlightLeaseAcquisition: Equatable, Sendable {
 public final class WatchSnapshotStore: @unchecked Sendable {
     public static let appGroupID = "group.net.wizardfactory.todayweather"
     public static let defaultInFlightLeaseTTL: TimeInterval = 15
+    public static let unitsDidChangeNotification = Notification.Name("WatchSnapshotStore.unitsDidChange")
 
     private enum StoreLockError: Error {
         case lockUnavailable
@@ -104,10 +105,14 @@ public final class WatchSnapshotStore: @unchecked Sendable {
 
     @discardableResult
     public func saveUnits(_ units: WatchUnits) -> Bool {
-        (try? withStrictStoreLock {
+        let saved = (try? withStrictStoreLock {
             try write(units, key: Keys.units)
             return true
         }) ?? false
+        if saved {
+            NotificationCenter.default.post(name: Self.unitsDidChangeNotification, object: nil)
+        }
+        return saved
     }
 
     public func savedPlaces() -> [WatchSavedPlace] {
@@ -120,7 +125,7 @@ public final class WatchSnapshotStore: @unchecked Sendable {
     /// Never overrides the Watch's active `selectedPlace()`.
     @discardableResult
     public func applyPhoneSync(_ payload: WatchSettingsSyncPayload) -> Bool {
-        (try? withStrictStoreLock {
+        let applied = (try? withStrictStoreLock {
             guard payload.schemaVersion >= 1,
                   payload.schemaVersion <= WatchSettingsSyncPayload.currentSchemaVersion else {
                 return false
@@ -136,6 +141,10 @@ public final class WatchSnapshotStore: @unchecked Sendable {
             defaults.set(payload.updatedAt, forKey: Keys.syncUpdatedAt)
             return true
         }) ?? false
+        if applied && payload.units != nil {
+            NotificationCenter.default.post(name: Self.unitsDidChangeNotification, object: nil)
+        }
+        return applied
     }
 
     /// Reads the stored snapshot for `placeID` ONLY when its units match the currently active
@@ -154,9 +163,13 @@ public final class WatchSnapshotStore: @unchecked Sendable {
     }
 
     public func snapshotSequence(for placeID: String) -> UInt64 {
-        (try? withStrictStoreLock {
+        snapshotSequenceIfAccessible(for: placeID) ?? 0
+    }
+
+    public func snapshotSequenceIfAccessible(for placeID: String) -> UInt64? {
+        try? withStrictStoreLock {
             readSequenceLocked(for: placeID)
-        }) ?? 0
+        }
     }
 
     /// Saves a snapshot monotonically with strict unit-consistency and fail-closed cross-process locking:

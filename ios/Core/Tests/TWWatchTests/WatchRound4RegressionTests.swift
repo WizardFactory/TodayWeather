@@ -448,19 +448,25 @@ struct WatchRound4RegressionTests {
         #expect(projected.units == .mobileDefault)
         #expect(store.saveSnapshot(projected) == true)
 
-        // Part B: When coordinator.refresh returns nil because store already holds a newer snapshot,
-        // WatchAppSession adopts the store's latest snapshot and clears failure.
+        // Part B: When coordinator.refresh returns nil because a peer committed a newer matching snapshot
+        // while this refresh was in flight (same requestIdentity + incremented sequence),
+        // WatchAppSession adopts the peer's newly stored snapshot and clears failure.
+        let expectedIdentity = WatchPlaceSelection.currentLocation.requestIdentity(
+            resolvedFix: WatchCoordinate(lat: 37.56, long: 126.98),
+            units: .mobileDefault
+        )
         let newerPeerSnap = try WatchSnapshotProjector.project(
             raw: rawKMA,
             selection: .currentLocation,
             requestedUnits: .mobileDefault,
-            requestIdentity: "peer-newer",
+            requestIdentity: expectedIdentity,
             fetchedAt: baseNow.addingTimeInterval(600)
         )
-        #expect(store.saveSnapshot(newerPeerSnap) == true)
 
         let seoulData = try WatchTestCorpus.readData("inputs/kma-seoul.json")
         let olderTransport = RecordingWatchTransport { request in
+            // Simulate a peer committing a newer snapshot with the same requestIdentity while this request is in flight.
+            _ = store.saveSnapshot(newerPeerSnap)
             let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
             return (seoulData, response)
         }

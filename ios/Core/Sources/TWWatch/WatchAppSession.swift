@@ -57,6 +57,18 @@ public enum WatchAppFailureState: Equatable, Sendable {
     }
 }
 
+private final class UnitsObserverToken: @unchecked Sendable {
+    private let token: NSObjectProtocol
+
+    init(_ token: NSObjectProtocol) {
+        self.token = token
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(token)
+    }
+}
+
 /// Single source of truth for Watch W1/W4/W5 state, navigation, refresh orchestration,
 /// freshness & local-midnight boundary scheduling, and late-authorization recovery.
 ///
@@ -96,6 +108,7 @@ public final class WatchAppSession {
     @ObservationIgnored private var hasInitiatedStartupRefresh = false
     @ObservationIgnored private var pendingLateAuthorizationRecovery = false
     @ObservationIgnored private var displayBoundaryTask: Task<Void, Never>?
+    @ObservationIgnored private var unitsObserver: UnitsObserverToken?
     @ObservationIgnored public private(set) var lastScheduledBoundaryDate: Date?
     @ObservationIgnored public private(set) var lastScheduledBoundaryDelay: TimeInterval?
 
@@ -124,10 +137,28 @@ public final class WatchAppSession {
         self.now = now()
         reconcileSnapshotWithActiveUnits()
         scheduleDisplayBoundaryCheck()
+
+        let observer = NotificationCenter.default.addObserver(
+            forName: WatchSnapshotStore.unitsDidChangeNotification,
+            object: nil,
+            queue: nil
+        ) { [weak self] _ in
+            if Thread.isMainThread {
+                MainActor.assumeIsolated {
+                    self?.handleStoreUnitsChanged()
+                }
+            } else {
+                Task { @MainActor [weak self] in
+                    self?.handleStoreUnitsChanged()
+                }
+            }
+        }
+        self.unitsObserver = UnitsObserverToken(observer)
     }
 
     public var presentation: WatchDeparturePresentation? {
-        guard let snapshot, snapshot.units == units else { return nil }
+        let liveUnits = store.unitsIfAccessible() ?? units
+        guard let snapshot, snapshot.units == units, snapshot.units == liveUnits else { return nil }
         return WatchDepartureFormatter.format(snapshot: snapshot, now: now)
     }
 
@@ -138,13 +169,16 @@ public final class WatchAppSession {
     /// True when the active selection is `.currentLocation` and refresh failed,
     /// so any displayed cached snapshot explicitly labels the last resolved area as a previous location.
     public var showsPreviousLocationLabel: Bool {
-        selection.isCurrentLocation && failure != nil && snapshot != nil
+        let liveUnits = store.unitsIfAccessible() ?? units
+        guard let snapshot, snapshot.units == units, snapshot.units == liveUnits else { return false }
+        return selection.isCurrentLocation && failure != nil
     }
 
     /// Earliest upcoming display boundary between freshness degradation and next local midnight
     /// (when today's daily range is currently displayed).
     public var nextDisplayTransition: Date? {
-        guard let snapshot, snapshot.units == units else { return nil }
+        let liveUnits = store.unitsIfAccessible() ?? units
+        guard let snapshot, snapshot.units == units, snapshot.units == liveUnits else { return nil }
         let freshnessTransition = WatchFreshness.nextTransition(
             observedAt: snapshot.departure.temperatureObservedAt,
             now: now
@@ -342,6 +376,7 @@ public final class WatchAppSession {
         }
 
         let expectedIdentity = targetSelection.requestIdentity(resolvedFix: resolvedCoordinate, units: targetUnits)
+        let preRefreshSequence = store.snapshotSequenceIfAccessible(for: targetSelection.id)
         do {
             let result = try await coordinator.refresh(
                 selection: targetSelection,
@@ -374,21 +409,30 @@ public final class WatchAppSession {
                 return
             }
 
-            // Coordinator returned `nil` (peer already saved newer snapshot, units switched mid-flight,
-            // or shared store lock failed).
-            guard let latestUnits = store.unitsIfAccessible() else {
+            // Coordinator returned `nil` (peer already saved a newer matching snapshot, units switched
+            // mid-flight, peer wait timed out, or shared store lock failed).
+            guard let latestUnits = store.unitsIfAccessible(),
+                  let preSeq = preRefreshSequence,
+                  let pollState = store.peerPollState(
+                    for: targetSelection.id,
+                    identity: expectedIdentity,
+                    units: latestUnits,
+                    now: nowProvider()
+                  ) else {
                 failure = .networkUnavailable
                 return
             }
             units = latestUnits
-            if let stored = store.snapshot(for: targetSelection.id),
-               stored.units == latestUnits,
-               stored.selection == targetSelection {
+            if latestUnits != targetUnits {
+                reconcileSnapshotWithActiveUnits()
+            } else if let stored = pollState.snapshot,
+                      stored.selection == targetSelection,
+                      stored.units == latestUnits,
+                      stored.requestIdentity == expectedIdentity,
+                      pollState.sequence > preSeq {
                 snapshot = stored
                 now = nowProvider()
                 failure = nil
-            } else if latestUnits != targetUnits {
-                reconcileSnapshotWithActiveUnits()
             } else {
                 failure = .networkUnavailable
             }
@@ -454,6 +498,15 @@ public final class WatchAppSession {
             && selection == expectedSelection
             && units == expectedUnits
             && candidate.requestIdentity == expectedIdentity
+    }
+
+    private func handleStoreUnitsChanged() {
+        let previousUnits = units
+        let previousSnapshot = snapshot
+        reconcileSnapshotWithActiveUnits()
+        if units != previousUnits || snapshot != previousSnapshot {
+            scheduleDisplayBoundaryCheck()
+        }
     }
 
     private func reconcileSnapshotWithActiveUnits() {

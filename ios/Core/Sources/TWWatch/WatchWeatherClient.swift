@@ -137,6 +137,10 @@ public struct WatchWeatherClient: Sendable {
 /// acquisition/consumption, and generation-based staleness rejection.
 /// Never checks any phone-visit timestamp or 120-hour gate.
 public actor WatchRefreshCoordinator {
+    public static let defaultPeerPollInterval: Duration = .milliseconds(50)
+    /// 320 * 50ms = 16s, covering both the 10s HTTP timeout and the 15s cross-process lease TTL.
+    public static let defaultMaxPeerWaitAttempts: Int = 320
+
     private let client: WatchWeatherClient
     private let store: WatchSnapshotStore
     private let now: @Sendable () -> Date
@@ -157,8 +161,8 @@ public actor WatchRefreshCoordinator {
         store: WatchSnapshotStore,
         now: @escaping @Sendable () -> Date = { Date() },
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
-        peerPollInterval: Duration = .milliseconds(50),
-        maxPeerWaitAttempts: Int = 60
+        peerPollInterval: Duration = WatchRefreshCoordinator.defaultPeerPollInterval,
+        maxPeerWaitAttempts: Int = WatchRefreshCoordinator.defaultMaxPeerWaitAttempts
     ) {
         self.client = client
         self.store = store

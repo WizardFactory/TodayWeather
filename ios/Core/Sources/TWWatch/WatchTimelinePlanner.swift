@@ -27,6 +27,26 @@ public struct WatchWidgetTimelineEntryData: Equatable, Sendable {
 
 /// Pure WidgetKit snapshot and timeline planning shared with `TodayWeatherWatchWidget`.
 public enum WatchTimelinePlanner {
+    private static func isValidSnapshot(
+        _ candidate: WatchWeatherSnapshot?,
+        for selection: WatchPlaceSelection,
+        units: WatchUnits
+    ) -> Bool {
+        guard let candidate,
+              candidate.selection == selection,
+              candidate.units == units else {
+            return false
+        }
+        if selection.isCurrentLocation {
+            return true
+        }
+        let expectedIdentity = selection.requestIdentity(
+            resolvedFix: selection.savedCoordinate,
+            units: units
+        )
+        return candidate.requestIdentity == expectedIdentity
+    }
+
     /// Non-preview empty caches return `.emptyNeedsRefresh` (`갱신 필요`);
     /// gallery previews (`isPreview == true`) return `.previewPlaceholder`.
     public static func snapshotDecision(
@@ -36,7 +56,8 @@ public enum WatchTimelinePlanner {
     ) -> WatchWidgetSnapshotDecision {
         let selection = store.selectedPlace()
         let activeUnits = store.units()
-        if let cached = store.snapshot(for: selection.id), cached.units == activeUnits {
+        if let cached = store.snapshot(for: selection.id),
+           isValidSnapshot(cached, for: selection, units: activeUnits) {
             let presentation = WatchDepartureFormatter.format(snapshot: cached, now: now)
             return .snapshot(presentation, selection)
         }
@@ -90,12 +111,14 @@ public enum WatchTimelinePlanner {
             }
         }
 
-        let activeUnits = store.units()
-        if snapshot?.units != activeUnits {
-            snapshot = store.snapshot(for: selection.id)
+        let latestSelection = store.selectedPlace()
+        let latestUnits = store.units()
+        if !isValidSnapshot(snapshot, for: latestSelection, units: latestUnits) {
+            let reloaded = store.snapshot(for: latestSelection.id)
+            snapshot = isValidSnapshot(reloaded, for: latestSelection, units: latestUnits) ? reloaded : nil
         }
 
-        return entries(selection: selection, snapshot: snapshot, now: now())
+        return entries(selection: latestSelection, snapshot: snapshot, now: now())
     }
 
     public static func entries(
