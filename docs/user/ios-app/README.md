@@ -33,6 +33,10 @@ The pull-to-refresh page uses a Korean hourly forecast from an offline test fixt
 
 **[iPhone Duo용 오늘날씨 사용 안내 (한국어 PDF)](duo/manual.pdf)** covers choosing a city, reading forecasts on the outer and inner displays, using the two tab groups in book posture, setting an alarm in tabletop posture, and opening Files beside TodayWeather. [Editable guide](duo/manual.json) · [Capture details](duo/provenance.json)
 
+## Apple Watch
+
+**[Apple Watch용 오늘날씨 사용 안내 (한국어 PDF)](apple-watch/manual.pdf)** covers the Watch app (#3325) in 13 steps: the first location prompt, today's temperature against the same hour yesterday, the next six hours of rain, PM2.5 and PM10, choosing a place, an overseas place whose observation time is unknown (시각 미상), larger text, saved weather when offline, a refused location permission and a place removed on the iPhone. The screens come from the actual Watch app on an Apple Watch SE 3 (40mm) simulator (watchOS 27.2, Korean) with offline weather fixtures (6 December 2026). Complications, VoiceOver speech and physical-device checks are not shown; the guide also explains how to install a TestFlight build on the Watch. [Editable guide](apple-watch/manual.json) · [Capture details](apple-watch/provenance.json) · [About the guide](apple-watch/README.md)
+
 ## Ads in weather and saved places
 
 From iOS 2.2.0 (#3263) the pages carry no ads and tab switches open their tab directly. When the operator turns them

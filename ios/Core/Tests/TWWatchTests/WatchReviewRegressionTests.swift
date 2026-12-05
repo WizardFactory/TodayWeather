@@ -62,7 +62,8 @@ struct WatchReviewRegressionTests {
 
         driver.onRequestLocation = {
             Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(40))
+                // Wide enough that the second caller has joined on a loaded host (fix timeout 5 s).
+                try? await Task.sleep(for: .milliseconds(500))
                 session.handleLocations([
                     WatchLocationFixSample(coordinate: expected, timestamp: fixedNow, horizontalAccuracy: 25)
                 ])
@@ -84,7 +85,8 @@ struct WatchReviewRegressionTests {
         let session = WatchLocationSession(
             driver: driver,
             now: { fixedNow },
-            fixTimeout: .milliseconds(80)
+            // The fixes arrive after 15 and 40 ms; a 5 s timeout keeps a loaded host from timing out first.
+            fixTimeout: .seconds(5)
         )
         let firstCoord = WatchCoordinate(lat: 37.56, long: 126.98)
         let secondCoord = WatchCoordinate(lat: 35.17, long: 129.07)
@@ -122,7 +124,8 @@ struct WatchReviewRegressionTests {
         let session = WatchLocationSession(
             driver: driver,
             now: { self.baseNow },
-            authorizationTimeout: .milliseconds(40)
+            // Both callers must join one prompt before it times out, also on a loaded host.
+            authorizationTimeout: .milliseconds(500)
         )
 
         async let first = session.requestCurrentCoordinate()
@@ -286,11 +289,15 @@ struct WatchReviewRegressionTests {
             airUnit: "airnow"
         )
 
+        let metricStarted = AsyncSignal()
+        let metricReleased = AsyncSignal()
         let transport = RecordingWatchTransport { request in
             let url = request.url!
             let isMetric = url.absoluteString.contains("temperatureUnit=C")
             if isMetric {
-                try await Task.sleep(for: .milliseconds(120))
+                // The metric response arrives only after the imperial refresh finished.
+                await metricStarted.signal()
+                await metricReleased.wait()
             }
             let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
             return (isMetric ? seoulData : imperialData, response)
@@ -305,7 +312,7 @@ struct WatchReviewRegressionTests {
                 units: .mobileDefault
             )
         }
-        try await Task.sleep(for: .milliseconds(20))
+        #expect(await metricStarted.wait(atLeast: 1, within: .seconds(60)), "the metric request is in flight")
 
         store.saveUnits(imperialUnits)
         let newer = try await coordinator.refresh(
@@ -316,6 +323,7 @@ struct WatchReviewRegressionTests {
         #expect(newer != nil)
 
         // Superseded fetch MUST return nil instead of returning stale snapshot.
+        await metricReleased.signal()
         let staleResult = try await slowTask.value
         #expect(staleResult == nil)
 

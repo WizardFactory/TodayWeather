@@ -32,9 +32,10 @@ private final class Round3LocationDriver: WatchLocationDriver {
     var servicesEnabled = true
     var cached: WatchLocationFixSample?
     var onRequestLocation: (() -> Void)?
+    var requestAuthorizationCount = 0
 
     func locationServicesEnabled() async -> Bool { servicesEnabled }
-    func requestWhenInUseAuthorization() {}
+    func requestWhenInUseAuthorization() { requestAuthorizationCount += 1 }
     func cachedLocation() -> WatchLocationFixSample? { cached }
     func requestLocation() { onRequestLocation?() }
 }
@@ -299,19 +300,15 @@ struct WatchRound3RegressionTests {
         let coordA = WatchCoordinate(lat: 37.56, long: 126.98)
         let coordB = WatchCoordinate(lat: 35.18, long: 129.08)
 
+        // Each send waits for its own release, so the order is set by the test, not by timing:
+        // A1 starts, then B, then A2; B answers first, then the slow A1, then A2.
         let counter = Round3CallCounter()
+        let started = AsyncSignal()
+        let releases = [AsyncSignal(), AsyncSignal(), AsyncSignal()]
         let transport = RecordingWatchTransport { request in
             let seq = counter.next()
-            if seq == 1 {
-                // A1 stays slow
-                try await Task.sleep(for: .milliseconds(160))
-            } else if seq == 2 {
-                // B finishes in the middle
-                try await Task.sleep(for: .milliseconds(90))
-            } else {
-                // A2 finishes cleanly
-                try await Task.sleep(for: .milliseconds(120))
-            }
+            await started.signal()
+            if seq <= releases.count { await releases[seq - 1].wait() }
             let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
             return (seoulData, response)
         }
@@ -326,16 +323,23 @@ struct WatchRound3RegressionTests {
         let taskA1 = Task {
             try await coordinator.refresh(selection: .currentLocation, coordinate: coordA, units: .mobileDefault)
         }
-        try await Task.sleep(for: .milliseconds(20))
+        #expect(await started.wait(atLeast: 1, within: .seconds(60)))
 
         let taskB = Task {
             try await coordinator.refresh(selection: .currentLocation, coordinate: coordB, units: .mobileDefault)
         }
-        try await Task.sleep(for: .milliseconds(20))
+        #expect(await started.wait(atLeast: 2, within: .seconds(60)))
 
         let taskA2 = Task {
             try await coordinator.refresh(selection: .currentLocation, coordinate: coordA, units: .mobileDefault)
         }
+        #expect(await started.wait(atLeast: 3, within: .seconds(60)), "A2 sends its own request")
+
+        await releases[1].signal()
+        _ = try await taskB.value
+        await releases[0].signal()
+        _ = try await taskA1.value
+        await releases[2].signal()
 
         let resultA1 = try await taskA1.value
         let resultB = try await taskB.value
@@ -593,7 +597,8 @@ struct WatchRound3RegressionTests {
         locationSession.handleAuthorizationChange(.authorized)
         #expect(lateGrantCalls == 1)
 
-        try await Task.sleep(for: .milliseconds(100))
+        // The grant starts the recovery refresh in a task of its own; wait for its result, not a fixed time.
+        #expect(await TransportGate.waitUntil { @MainActor in appSession.snapshot != nil && !appSession.isRefreshing })
         #expect(appSession.snapshot != nil)
         #expect(appSession.failure == nil)
 
@@ -621,7 +626,8 @@ struct WatchRound3RegressionTests {
         let inFlightTask = Task { @MainActor in
             await locationSession2.requestCurrentCoordinate()
         }
-        try await Task.sleep(for: .milliseconds(20))
+        // Grant only once the prompt is actually in flight.
+        #expect(await TransportGate.waitUntil { @MainActor in driver2.requestAuthorizationCount == 1 })
         driver2.authorizationStatus = .authorized
         locationSession2.handleAuthorizationChange(.authorized)
         let inFlightResult = await inFlightTask.value

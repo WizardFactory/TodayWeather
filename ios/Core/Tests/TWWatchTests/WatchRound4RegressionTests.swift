@@ -423,12 +423,7 @@ struct WatchRound4RegressionTests {
         sessionBox.session = session
 
         await session.refresh()
-        for _ in 0..<200 {
-            if session.snapshot != nil && !session.isRefreshing {
-                break
-            }
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        #expect(await TransportGate.waitUntil { @MainActor in session.snapshot != nil && !session.isRefreshing })
 
         #expect(lateAccepted.value == true)
         #expect(calls.current == 2)

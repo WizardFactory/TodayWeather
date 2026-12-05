@@ -457,6 +457,62 @@
    "source_sha256": "a5a5569cfbd067085610ac88160943e454aa56df1d5811291c6600767cfbec84",
    "output": "Core/Tests/TWDomainTests/Corpus/weather-info.json",
    "output_sha256": "a5a5569cfbd067085610ac88160943e454aa56df1d5811291c6600767cfbec84"
+  },
+  {
+   "source": "android/core-domain/src/test/resources/corpus/conversion/kma-no-air.json",
+   "commit": "687b26f34f18397989c8e7c57200a26092e74c2e",
+   "source_sha256": "1f9f7b4cc8dafef725a86f618fd240205a305d849d2e714870366398b511baed",
+   "output": "Core/Tests/TWWatchTests/Corpus/conversion/kma-no-air.json",
+   "output_sha256": "1f9f7b4cc8dafef725a86f618fd240205a305d849d2e714870366398b511baed"
+  },
+  {
+   "source": "android/core-domain/src/test/resources/corpus/conversion/kma-sentinels.json",
+   "commit": "687b26f34f18397989c8e7c57200a26092e74c2e",
+   "source_sha256": "6afa58af0faf06ab86e4a280e70995b2892f85f9b3ec46b2c4eedb4579630a7e",
+   "output": "Core/Tests/TWWatchTests/Corpus/conversion/kma-sentinels.json",
+   "output_sha256": "6afa58af0faf06ab86e4a280e70995b2892f85f9b3ec46b2c4eedb4579630a7e"
+  },
+  {
+   "source": "android/core-domain/src/test/resources/corpus/inputs/kma-seoul-aqicn.json",
+   "commit": "fcd7c6ee7caa829c38730611131dc95b252fcd34",
+   "source_sha256": "deb812fa8d38acaac28929a8b438109dee17159c036a1afbc036ac78324ffb5d",
+   "output": "Core/Tests/TWWatchTests/Corpus/inputs/kma-seoul-aqicn.json",
+   "output_sha256": "deb812fa8d38acaac28929a8b438109dee17159c036a1afbc036ac78324ffb5d"
+  },
+  {
+   "source": "android/core-domain/src/test/resources/corpus/inputs/kma-seoul-imperial.json",
+   "commit": "fcd7c6ee7caa829c38730611131dc95b252fcd34",
+   "source_sha256": "90062d522028e0d9fbbb3e744b9b88477ce9f9f08b708ad4ea72dfdfaef99bb6",
+   "output": "Core/Tests/TWWatchTests/Corpus/inputs/kma-seoul-imperial.json",
+   "output_sha256": "90062d522028e0d9fbbb3e744b9b88477ce9f9f08b708ad4ea72dfdfaef99bb6"
+  },
+  {
+   "source": "android/core-domain/src/test/resources/corpus/inputs/kma-seoul-who.json",
+   "commit": "fcd7c6ee7caa829c38730611131dc95b252fcd34",
+   "source_sha256": "eb39c612a0e51619c3a3d845fb91b8fb184fbf9f9b01144a0c4fb6677cc8d9c9",
+   "output": "Core/Tests/TWWatchTests/Corpus/inputs/kma-seoul-who.json",
+   "output_sha256": "eb39c612a0e51619c3a3d845fb91b8fb184fbf9f9b01144a0c4fb6677cc8d9c9"
+  },
+  {
+   "source": "android/core-domain/src/test/resources/corpus/inputs/kma-seoul.json",
+   "commit": "687b26f34f18397989c8e7c57200a26092e74c2e",
+   "source_sha256": "75b92bbcfca72d79438021b4245c4efab4502f5954ba991d3b8c9e70d9578b17",
+   "output": "Core/Tests/TWWatchTests/Corpus/inputs/kma-seoul.json",
+   "output_sha256": "75b92bbcfca72d79438021b4245c4efab4502f5954ba991d3b8c9e70d9578b17"
+  },
+  {
+   "source": "android/core-domain/src/test/resources/corpus/inputs/vc-london.json",
+   "commit": "687b26f34f18397989c8e7c57200a26092e74c2e",
+   "source_sha256": "9cf2af74931fac468eff165adbae38e33200faa99c142820d9fa0ddc0b247611",
+   "output": "Core/Tests/TWWatchTests/Corpus/inputs/vc-london.json",
+   "output_sha256": "9cf2af74931fac468eff165adbae38e33200faa99c142820d9fa0ddc0b247611"
+  },
+  {
+   "source": "android/core-domain/src/test/resources/corpus/inputs/vc-newyork.json",
+   "commit": "687b26f34f18397989c8e7c57200a26092e74c2e",
+   "source_sha256": "7897c52da7d6193142d64d39aff787a07995d25ba21e9cf8414c05191217ce1d",
+   "output": "Core/Tests/TWWatchTests/Corpus/inputs/vc-newyork.json",
+   "output_sha256": "7897c52da7d6193142d64d39aff787a07995d25ba21e9cf8414c05191217ce1d"
   }
  ]
 }

@@ -368,8 +368,11 @@ struct WatchRound5RegressionTests {
             store.saveSelectedPlace(placeA)
             store.saveUnits(.mobileDefault)
 
+            let started = AsyncSignal()
+            let released = AsyncSignal()
             let transport = RecordingWatchTransport { request in
-                try await Task.sleep(for: .milliseconds(120))
+                await started.signal()
+                await released.wait()
                 let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
                 return (seoulData, response)
             }
@@ -384,9 +387,10 @@ struct WatchRound5RegressionTests {
                     now: { baseNow }
                 )
             }
-            try await Task.sleep(for: .milliseconds(30))
+            #expect(await started.wait(atLeast: 1, within: .seconds(60)), "A's request is in flight")
             // User switches selected place from A to B while A's network call is in flight.
             store.saveSelectedPlace(placeB)
+            await released.signal()
 
             let entries = await timelineTask.value
             #expect(entries.isEmpty == false)
@@ -419,8 +423,11 @@ struct WatchRound5RegressionTests {
             )
             #expect(store.saveSnapshot(snapB) == true)
 
+            let started = AsyncSignal()
+            let released = AsyncSignal()
             let transport = RecordingWatchTransport { request in
-                try await Task.sleep(for: .milliseconds(120))
+                await started.signal()
+                await released.wait()
                 let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
                 return (seoulData, response)
             }
@@ -435,8 +442,9 @@ struct WatchRound5RegressionTests {
                     now: { baseNow }
                 )
             }
-            try await Task.sleep(for: .milliseconds(30))
+            #expect(await started.wait(atLeast: 1, within: .seconds(60)), "A's request is in flight")
             store.saveSelectedPlace(placeB)
+            await released.signal()
 
             let entries = await timelineTask.value
             #expect(entries.isEmpty == false)

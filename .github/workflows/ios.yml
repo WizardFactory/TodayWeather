@@ -210,6 +210,14 @@ jobs:
         run: |
           python3 ios/tools/ads/test_check_release.py
           python3 ios/tools/ads/test_check_tab_switch.py
+      # #3340: the Watch manual's fixture server (time shift, readiness, log masking) reads the TWWatchTests corpus
+      # copy; the release job's watchOS simulator choice and its test-count verdict are judged from JSON fixtures.
+      # Standard library, seconds, no simulator.
+      - name: Watch tool cases
+        run: |
+          python3 ios/tools/watch-manual/test_fixture_server.py
+          python3 ios/tools/test_watch_simulator.py
+          python3 ios/tools/test_watch_test_summary.py
       # Cache cloned SwiftPM checkouts and binary artifacts separately from DerivedData so every run does not
       # re-fetch all 16 remote repositories while keeping incremental build intermediates clean (#3089).
       - uses: actions/cache@v4

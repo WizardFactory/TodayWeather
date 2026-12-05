@@ -3,11 +3,14 @@ import TWModel
 import TWWatch
 
 enum WatchTestCorpus {
+    /// The test bundle's own copy of the corpus subset (`resources: [.copy("Corpus")]`), written by
+    /// ios/tools/import_corpus.py. Reading the bundle rather than the source tree keeps the tests runnable on a
+    /// watchOS Simulator, where the source checkout is not part of the installed test bundle.
     static var root: URL {
-        URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent() // TWWatchTests
-            .deletingLastPathComponent() // Tests
-            .appendingPathComponent("TWDomainTests/Corpus", isDirectory: true)
+        guard let url = Bundle.module.url(forResource: "Corpus", withExtension: nil) else {
+            fatalError("TWWatchTests bundle has no Corpus folder; run python3 ios/tools/import_corpus.py")
+        }
+        return url
     }
 
     static func read(_ relativePath: String) throws -> JSONValue {
@@ -58,12 +61,37 @@ actor RecordingWatchTransport: WatchHTTPTransport {
 actor AsyncSignal {
     private var count = 0
     private var waiters: [(target: Int, continuation: CheckedContinuation<Void, Never>)] = []
+    private var boundedWaiters: [UUID: (target: Int, continuation: CheckedContinuation<Bool, Never>, timer: Task<Void, Never>)] = [:]
 
     func signal() {
         count += 1
         let ready = waiters.filter { $0.target <= count }
         waiters.removeAll { $0.target <= count }
         ready.forEach { $0.continuation.resume() }
+        for (id, waiter) in boundedWaiters where waiter.target <= count {
+            boundedWaiters[id] = nil
+            waiter.timer.cancel()
+            waiter.continuation.resume(returning: true)
+        }
+    }
+
+    /// Resumes with `true` as soon as the count reaches `target` (no polling), or with `false` after
+    /// `limit`, so a regression fails the test instead of hanging it. The limit is a hang guard, not a
+    /// timing assumption: keep it far above any run time seen under load.
+    func wait(atLeast target: Int, within limit: Duration) async -> Bool {
+        guard count < target else { return true }
+        let id = UUID()
+        return await withCheckedContinuation { continuation in
+            let timer = Task { [weak self] in
+                guard (try? await Task.sleep(for: limit)) != nil else { return }
+                await self?.expire(id)
+            }
+            boundedWaiters[id] = (target, continuation, timer)
+        }
+    }
+
+    private func expire(_ id: UUID) {
+        boundedWaiters.removeValue(forKey: id)?.continuation.resume(returning: false)
     }
 
     func wait(atLeast target: Int = 1) async {
@@ -105,9 +133,10 @@ final class TransportGate: Sendable {
         await released.signal()
     }
 
-    /// Waits until `condition` holds, yielding between checks; fails the wait after `limit`.
+    /// Waits until `condition` holds, yielding between checks; fails the wait after `limit`. The limit
+    /// only stops a regression from hanging the run; it is far above run times seen on loaded CI hosts.
     static func waitUntil(
-        limit: Duration = .seconds(20),
+        limit: Duration = .seconds(60),
         _ condition: @Sendable () async -> Bool
     ) async -> Bool {
         let clock = ContinuousClock()

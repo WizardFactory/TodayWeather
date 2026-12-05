@@ -23,7 +23,10 @@ let package = Package(
         .target(name: "TWWatch", dependencies: ["TWModel", "TWDomain"]),
         .target(name: "TWData", dependencies: ["TWModel", "TWDomain", "TWStorage"]),
         .target(name: "TWStorage", dependencies: ["TWModel"]),
-        .testTarget(name: "TWWatchTests", dependencies: ["TWWatch", "TWModel", "TWDomain"]),
+        // Corpus: the subset of the golden corpus the Watch tests read, copied by ios/tools/import_corpus.py, so the
+        // tests read their own bundle on macOS and on a watchOS Simulator (#3340).
+        .testTarget(name: "TWWatchTests", dependencies: ["TWWatch", "TWModel", "TWDomain"],
+                    resources: [.copy("Corpus")]),
         // Images, translations, the town list and fonts copied from client/ by ios/tools/import_client_assets.py.
         // `.copy` keeps the directory tree and the bytes, so the provenance hashes hold in the built bundle.
         // The folder must not be called `Resources`: on iOS a top-level `Resources` folder makes CFBundle
