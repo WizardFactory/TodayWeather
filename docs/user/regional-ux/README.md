@@ -2,7 +2,7 @@
 
 | Surface | Illustrated guide | Editable source | Capture revision |
 | --- | --- | --- | --- |
-| Web desktop and installed PWA | [PDF](web/manual.pdf) | [JSON](web/manual.json) | Baseline `afdc4e251` and reviewed regional-language build `1e3573df` |
+| Web desktop and installed PWA | [PDF](web/manual.pdf) | [JSON](web/manual.json) | Integration `f1da91e2` recapture of the `afdc4e251` baseline pages and reviewed regional-language build `1e3573df` |
 | Android | [PDF](android/manual.pdf) | [JSON](android/manual.json) | Fold shell `ee364fd46`, larger-text widget `91f9bda0`, shared seven-locale capture `110f1691e` and Korean Tokyo menu `e1927375` |
 | iOS | [PDF](ios/manual.pdf) | [JSON](ios/manual.json) | Pilot `4ee3fc5a`, larger-text checks `3c18568e`, shared captures `4cfb175c` and `110f1691e`, and Korean Tokyo scenario `969e7176` |
 

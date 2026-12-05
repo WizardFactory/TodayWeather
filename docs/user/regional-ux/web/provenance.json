@@ -1,26 +1,50 @@
 {
-  "revision": "afdc4e251b5ada92e598b81f6cb336781ea1a41f",
-  "execution": "Playwright Chromium; desktop, installed standalone PWA, and offline weather, warning, air and pollen fixtures",
+  "revision": "f1da91e2c7959d63a98e40aaf59e05552b660cd4",
+  "execution": "Playwright Chromium; desktop, installed standalone PWA, and offline weather, warning, air and pollen fixtures. Each screenshot names its source.",
   "screenshots": [
     {
       "path": "screenshots/ko-KR-desktop.png",
       "sha256": "4a76159ae50fddbac877cf15f9cf5c950b49028160006e8f7d996ecaea0c65e9",
-      "context": "SC-1 | ko-KR | Seoul | desktop, 1280 x 900."
+      "context": "SC-1 | ko-KR | Seoul | desktop, 1280 x 900.",
+      "source": "integration-f1da91e2",
+      "pixels": [
+        1280,
+        900
+      ],
+      "recaptureIdentical": true
     },
     {
       "path": "screenshots/ko-KR-installed-pwa.png",
       "sha256": "4755ebedad83eb5dce3f482ee7a79cc145c4b0b1aa52b9ae9712c2878352e37d",
-      "context": "SC-1 | ko-KR | Seoul | installed Chromium PWA, 390 x 844."
+      "context": "SC-1 | ko-KR | Seoul | installed Chromium PWA, 390 x 844.",
+      "source": "integration-f1da91e2",
+      "pixels": [
+        390,
+        844
+      ],
+      "recaptureIdentical": true
     },
     {
       "path": "screenshots/en-US-desktop.png",
       "sha256": "6f0aec2a61a73a3bb1c128deb946c3965e27cd14cca86495a8a8dd106a3631d0",
-      "context": "SC-2 | en-US | Tokyo | desktop, 1280 x 900."
+      "context": "SC-2 | en-US | Tokyo | desktop, 1280 x 900.",
+      "source": "integration-f1da91e2",
+      "pixels": [
+        1280,
+        900
+      ],
+      "recaptureIdentical": true
     },
     {
       "path": "screenshots/en-US-installed-pwa.png",
       "sha256": "b05b78555de0709d58b5eaa62c4f78cb023d518d297a3126cf16eceb541e7a7a",
-      "context": "SC-2 | en-US | Tokyo | installed Chromium PWA, 390 x 844."
+      "context": "SC-2 | en-US | Tokyo | installed Chromium PWA, 390 x 844.",
+      "source": "integration-f1da91e2",
+      "pixels": [
+        390,
+        844
+      ],
+      "recaptureIdentical": true
     },
     {
       "path": "screenshots/ja-JP-desktop.png",
@@ -488,17 +512,35 @@
     {
       "path": "screenshots/kr-tokyo-air.png",
       "sha256": "a063f91d8cc029b6ec8db4a9583101257f9ec52ce63885588898aaeb1e7bbbef",
-      "context": "SC-1 | ko-KR | Tokyo | desktop; air readings are absent in this forecast fixture."
+      "context": "SC-1 | ko-KR | Tokyo | desktop; air readings are absent in this forecast fixture.",
+      "source": "integration-f1da91e2",
+      "pixels": [
+        1280,
+        720
+      ],
+      "recaptureIdentical": true
     },
     {
       "path": "screenshots/us-startup.png",
       "sha256": "349af4b93229c720116d28670ded39f824d8bbc896d3d0714bc7a85cc2b0530a",
-      "context": "SC-2 | en-US | desktop; startup options."
+      "context": "SC-2 | en-US | desktop; startup options.",
+      "source": "integration-f1da91e2",
+      "pixels": [
+        1280,
+        720
+      ],
+      "recaptureIdentical": true
     },
     {
       "path": "screenshots/warning-detail.png",
-      "sha256": "af9428ea895a3504b62fdcd0f4914bd55c09de46cb6ea210331835c78092dbba",
-      "context": "SC-3 | en-US | Madrid | AEMET fixture; example advisory only."
+      "sha256": "96eb1d62cb19bd64b1c11a93e6e4031a1b58fedcc0bcaa9ce9f9024672055f37",
+      "context": "SC-3 | en-US | Madrid | AEMET fixture; example advisory only.",
+      "source": "integration-f1da91e2",
+      "pixels": [
+        1280,
+        720
+      ],
+      "recaptureIdentical": false
     },
     {
       "path": "screenshots/fr-paris-warning.png",
@@ -522,37 +564,79 @@
     {
       "path": "screenshots/warning-expired.png",
       "sha256": "819cad1effe611165a47c799a661fac95ea0ac5477e79f573dacd3ed9546c2bf",
-      "context": "SC-4 | en-US | Madrid | forecast after fixture expiry."
+      "context": "SC-4 | en-US | Madrid | forecast after fixture expiry.",
+      "source": "integration-f1da91e2",
+      "pixels": [
+        1280,
+        720
+      ],
+      "recaptureIdentical": true
     },
     {
       "path": "screenshots/wind-pill.png",
       "sha256": "33781e71df4ea6ee144dfcfca559fd29de191728ab2d6585ddf6b41afa7d83f4",
-      "context": "SC-5 and SC-8 | en-US | Tokyo | offline gust and heat data."
+      "context": "SC-5 and SC-8 | en-US | Tokyo | offline gust and heat data.",
+      "source": "integration-f1da91e2",
+      "pixels": [
+        1280,
+        720
+      ],
+      "recaptureIdentical": true
     },
     {
       "path": "screenshots/cams-pollen.png",
       "sha256": "125fc938fd5a16f55b4d248d573232a523d54d07b806a92dfb34907a4181c398",
-      "context": "SC-5 | international English | Berlin | CAMS fixture."
+      "context": "SC-5 | international English | Berlin | CAMS fixture.",
+      "source": "integration-f1da91e2",
+      "pixels": [
+        390,
+        844
+      ],
+      "recaptureIdentical": true
     },
     {
       "path": "screenshots/air-detail.png",
       "sha256": "91577a101e6325a2877d17e149f19fc9d337ff488ef67d25c47f4a8f7f96c957",
-      "context": "SC-6 | en-US | Tokyo | OpenWeather forecast-only fixture."
+      "context": "SC-6 | en-US | Tokyo | OpenWeather forecast-only fixture.",
+      "source": "integration-f1da91e2",
+      "pixels": [
+        1280,
+        720
+      ],
+      "recaptureIdentical": true
     },
     {
       "path": "screenshots/mx-aqi-mixed.png",
       "sha256": "6d4fe669f9a3d968cce918337347a85f0d014e03b7ccd649ab03707aa642fa69",
-      "context": "SC-6 | en-MX | Mexico City | EPA AQI 135 sample station and OpenWeather forecast, 540 x 1100."
+      "context": "SC-6 | en-MX | Mexico City | EPA AQI 135 sample station and OpenWeather forecast, 540 x 1100.",
+      "source": "integration-f1da91e2",
+      "pixels": [
+        540,
+        1100
+      ],
+      "recaptureIdentical": true
     },
     {
       "path": "screenshots/uv-window.png",
       "sha256": "bba725619958a8351218f4f14f3427742c5e05f4253cc3375c8d943952db17b6",
-      "context": "SC-7 | international English | Sydney coordinates | 390 x 844."
+      "context": "SC-7 | international English | Sydney coordinates | 390 x 844.",
+      "source": "integration-f1da91e2",
+      "pixels": [
+        390,
+        844
+      ],
+      "recaptureIdentical": true
     },
     {
       "path": "screenshots/cl-daily-metric.png",
       "sha256": "4ab6a844f58b4b66a2518253e0090f6216f3e66f07c0fa2b33a5c994a3d561ae",
-      "context": "SC-7 | en-CL | Santiago | fixture with a 3 to 22 C range, 65% chance and 12 mm rain."
+      "context": "SC-7 | en-CL | Santiago | fixture with a 3 to 22 C range, 65% chance and 12 mm rain.",
+      "source": "integration-f1da91e2",
+      "pixels": [
+        390,
+        844
+      ],
+      "recaptureIdentical": true
     }
   ],
   "sources": {
@@ -563,6 +647,15 @@
       "pullRequest": "https://github.com/WizardFactory/TodayWeather/pull/3342",
       "execution": "Offline fixture responses, desktop Chromium and installed standalone Chromium PWA. The measured browser assets and static shell are byte-identical to the clean ad-free build.",
       "capturedReleaseCommit": "4cfb175ce292276252cf31d1621427edc2fa4a24-dirty"
+    },
+    "integration-f1da91e2": {
+      "revision": "f1da91e2c7959d63a98e40aaf59e05552b660cd4",
+      "webTree": "470503d75691cfc7284b7c26ceed75a139de98f7",
+      "weatherCoreTree": "7c9dc11080694dc51ce626bf344c4208657cf00d",
+      "build": "Clean worktree; npm ci --ignore-scripts (offline cache, lockfile-checked); env -u VITE_ADSENSE_CLIENT -u VITE_ADSENSE_UNITS SOURCE_DATE_EPOCH=1796428800 npm run build; release.json commit f1da91e2, ads false. Node 22.23.3, npm 10.9.9.",
+      "execution": "Local Playwright 1.63.0 with Chromium 1243 (Chrome for Testing 153.0.8010.12) under scripts/web-e2e-offline.sh, 2026-12-05. The original named-capture spec and installed standalone PWA script, offline weather, warning, air and pollen fixtures; PWA clock pinned to the original capture moments.",
+      "originalCapture": "afdc4e251b5ada92e598b81f6cb336781ea1a41f",
+      "result": "13 of 14 recaptured pages are byte-identical to the afdc4e251 originals and keep those files. warning-detail differs only in the page scrolled behind the dialog; an afdc4e251 rebuild reproduces the new image byte for byte, so the earlier frame reflects capture timing, not source. The new image replaces it."
     }
   }
 }

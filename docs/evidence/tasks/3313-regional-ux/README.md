@@ -654,7 +654,8 @@ remains outside the offline fixture results.
 
 The [Web manual](../../../user/regional-ux/web/manual.pdf) and
 [capture provenance](../../../user/regional-ux/web/provenance.json) record
-the four screens from the Web baseline `afdc4e251`. On desktop and in the
+the four screens first captured at the Web baseline `afdc4e251` and
+recaptured at `f1da91e2`. On desktop and in the
 installed Chromium PWA, all three forecast tabs stayed on one line and
 their scroll widths matched their client widths at normal type.
 
@@ -733,6 +734,38 @@ by the [Android manual](../../../user/regional-ux/android/manual.pdf)
 is the 1.3 original. #3327 and #3329 are in integration at `50f7d96c`.
 The [shared integration capture](#shared-integration-capture) records
 which default-type cases have accepted originals.
+
+### Web recapture at integration `f1da91e2`, 2026-12-05
+
+The 14 Web guide pages first captured at `afdc4e251` were recaptured
+from a clean, ad-free build of `f1da91e2`. That build has the same
+`web/` and Weather Core trees as `1e3573df` and includes the #3326 and
+#3342 chart, locale, request, state and catalog changes. Its browser
+files differ from an `afdc4e251` build. The original named-capture
+spec and the installed-PWA script ran under `scripts/web-e2e-offline.sh`
+with the same offline fixtures, Node 22.23.3, npm 10.9.9, Playwright
+1.63.0 and Chromium 1243. The PWA clock was pinned to the original
+capture moments, which the page shows as its date. No weather provider
+was contacted.
+
+- 13 pages are byte-identical to the `afdc4e251` originals, so the
+  guide keeps those files under the `f1da91e2` source.
+- The Madrid warning detail differs only in the forecast behind the
+  dialog, which sits 37 px further down. The dialog and sidebar
+  match. An `afdc4e251` rebuild captured the same way produces the new
+  image byte for byte, and seven runs gave identical bytes. The earlier
+  frame therefore reflects that run's timing, not the source. The guide
+  now uses the `f1da91e2` image.
+- 24 of 25 spec cases passed. The US startup case captured its page and
+  then failed the later Air details assertion after the shared
+  `from=link` redirect (spec line 187), as the original runs did. The
+  separate `1e3573df` check above verifies automatic opening on both
+  shared entry forms. Both PWA runs passed in standalone mode with four
+  and three tabs.
+- Tab widths at 1280 and 390 CSS px match the original log for ko-KR,
+  en-US, ja-JP, fr-FR and es-ES, with no overflow. The German and
+  Brazilian Portuguese slot measurements come from `1e3573df`, which
+  has the same Web sources.
 
 ### Web verification before the hourly chart fix, 2026-12-05
 
