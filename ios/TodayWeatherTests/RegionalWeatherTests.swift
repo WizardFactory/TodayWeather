@@ -442,7 +442,7 @@ struct RegionalWeatherTests {
 
     typealias Fixture = (server: WeatherTabTests.Server, shell: ShellModel, screens: WeatherScreens)
 
-    private func fixture(places: [Place], tag: String,
+    fileprivate func fixture(places: [Place], tag: String,
                          behavior: @escaping @Sendable (URL) -> WeatherTabTests.Server.Behavior) -> Fixture {
         var state = ShellFixture.state()
         state.places = [.currentPositionPlaceholder] + places
@@ -454,19 +454,19 @@ struct RegionalWeatherTests {
         return (server, shell, WeatherScreens(session: session, shell: shell, screenSize: CGSize(width: 393, height: 852)))
     }
 
-    private func wait(_ hosted: HostedView, _ id: String) async throws {
+    fileprivate func wait(_ hosted: HostedView, _ id: String) async throws {
         try #require(await AirLiveTests.wait(8) { hosted.element(id) != nil }, "\(id)")
         try await hosted.settle(200)
     }
 
-    private func capture(_ hosted: HostedView, _ name: String) throws {
+    fileprivate func capture(_ hosted: HostedView, _ name: String) throws {
         let image = UIGraphicsImageRenderer(bounds: hosted.window.bounds).image { _ in
             hosted.window.drawHierarchy(in: hosted.window.bounds, afterScreenUpdates: true)
         }
         Attachment.record(try #require(image.pngData()), named: "\(name).png")
     }
 
-    nonisolated private static func iso(_ date: Date) -> String {
+    nonisolated fileprivate static func iso(_ date: Date) -> String {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions.insert(.withFractionalSeconds)
         return formatter.string(from: date)
@@ -483,7 +483,7 @@ struct RegionalWeatherTests {
             """.utf8)
     }
 
-    nonisolated private static func air(_ now: Date, offsets: [TimeInterval] = [3600]) -> Data {
+    nonisolated fileprivate static func air(_ now: Date, offsets: [TimeInterval] = [3600]) -> Data {
         let rows = offsets.enumerated().map { index, offset in
             """
             {"at":"\(iso(now.addingTimeInterval(offset)))","indexes":{"owm":4},
@@ -523,7 +523,7 @@ struct RegionalWeatherTests {
             """.utf8)
     }
 
-    nonisolated private static func weather(_ now: Date, country: String, air: Bool = false, modeledAir: Bool = false,
+    nonisolated fileprivate static func weather(_ now: Date, country: String, air: Bool = false, modeledAir: Bool = false,
                                              dailyTemperatures: Bool = true, reviewMetrics: Bool = false) -> Data {
         let at = iso(now.addingTimeInterval(3600))
         var row: [String: Any] = ["at": at, "time": 14, "fromToday": 0, "skyIcon": "sun", "t3h": 24, "t1h": 24,
@@ -562,4 +562,233 @@ struct RegionalWeatherTests {
         return (try? JSONSerialization.data(withJSONObject: json)) ?? Data()
     }
 }
+}
+
+extension HostedShellTests {
+    /// Named offline scenarios for the #3313 manual. Results are captured from production views.
+    @MainActor
+    struct ManualScenarioTests {
+        private let fixtures = RegionalWeatherTests()
+
+        @Test func parisWarningExpiresAtSourceFreshness() async throws {
+            let city = Self.place("Paris", "FR", 48.86, 2.35)
+            let now = Date()
+            let from = RegionalWeatherTests.iso(now.addingTimeInterval(-3600))
+            let fresh = RegionalWeatherTests.iso(now.addingTimeInterval(30))
+            let expires = RegionalWeatherTests.iso(now.addingTimeInterval(3600))
+            let uri = "https://vigilance.meteofrance.fr/fr"
+            let reply = Data("""
+                {"location":{"lat":48.86,"lon":2.35},"checkedAt":"\(RegionalWeatherTests.iso(now))",
+                 "sources":[{"issuer":"METEOFRANCE","state":"current","asOf":"\(from)","freshUntil":"\(fresh)"}],
+                 "warnings":[{"id":"fr-red","issuer":"METEOFRANCE","issuerLabel":"Météo-France",
+                   "event":"Vent violent","level":"rouge","description":"Restez à l’abri.",
+                   "effectiveAt":"\(from)","expiresAt":"\(expires)","sourceUrl":"\(uri)"}]}
+                """.utf8)
+            let f = fixtures.fixture(places: [city], tag: "fr-FR") { url in
+                url.lastPathComponent == "warnings" ? .answer(0.01, reply)
+                    : .answer(0.01, RegionalWeatherTests.weather(now, country: "FR"))
+            }
+            let hosted = try host(f)
+            defer { hosted.close() }
+            try await fixtures.wait(hosted, "regional-warning")
+            let forecast = try #require(f.screens.regional.forecast)
+            let warning = try #require(forecast.warnings.first)
+            #expect(warning.endsAt == nil && RegionalForecast.WarningLevel(warning.payload["level"]?.stringValue) == .red)
+            #expect(hosted.element("regional-warning")?.accessibilityLabel?.contains("Vent violent") == true)
+            #expect(f.screens.regional.officialFooter == nil)
+            try fixtures.capture(hosted, "localized-sc3-paris-banner")
+            try hosted.tap("shell-tab-dailyforecast")
+            try await fixtures.wait(hosted, "regional-daily-warning")
+            try hosted.tap("shell-tab-forecast")
+            try await fixtures.wait(hosted, "regional-warning")
+            var opened: URL?
+            f.screens.openURL = { opened = $0 }
+            try hosted.tap("regional-warning")
+            try await fixtures.wait(hosted, "regional-warning-source")
+            #expect(label(hosted, containing: "Restez à l’abri."))
+            try fixtures.capture(hosted, "localized-sc3-paris-detail")
+            try hosted.tap("regional-warning-source")
+            #expect(opened?.absoluteString == uri)
+            try #require(await AirLiveTests.wait(38) {
+                f.screens.regional.sheet == nil && f.screens.regional.forecast?.hasWarning == false
+            })
+            try await hosted.settle(500)
+            #expect(hosted.element("regional-warning") == nil)
+            #expect(f.screens.regional.officialFooter?.absoluteString == uri)
+            try fixtures.capture(hosted, "localized-sc3-paris-after-expiry")
+            try hosted.tap("shell-tab-dailyforecast")
+            try await fixtures.wait(hosted, "regional-daily-ranges")
+            #expect(hosted.element("regional-daily-warning") == nil)
+        }
+
+        @Test(arguments: [
+            ("Chicago", "US", 41.88, -87.63, "en-US", "https://www.weather.gov/alerts"),
+            ("Buenos Aires", "AR", -34.60, -58.38, "es-ES", "https://www.smn.gob.ar/alertas")
+        ])
+        func overseasPortalsAndWind(_ name: String, _ country: String, _ lat: Double, _ lon: Double,
+                                    _ locale: String, _ portal: String) async throws {
+            let now = Date()
+            let f = fixtures.fixture(places: [Self.place(name, country, lat, lon)], tag: locale) { url in
+                url.lastPathComponent == "warnings" ? .fail(0.01, 404)
+                    : .answer(0.01, RegionalWeatherTests.weather(now, country: country))
+            }
+            let opener = RecordingOpener()
+            let actions = SettingsActions(holder: f.shell.holder, session: f.screens.session, push: nil)
+            let settings = SettingsScreens(shell: f.shell, actions: actions, opener: opener,
+                mail: FeedbackMail(to: "", version: "", deviceId: { "" }, userAgent: FixedUserAgent(text: "")))
+            f.shell.onMenuRow = settings.menuRow
+            f.screens.openURL = { opener.open($0) }
+            let hosted = try host(f)
+            defer { hosted.close() }
+            try await fixtures.wait(hosted, "regional-warning-portal")
+            #expect(hosted.element("regional-warning") == nil)
+            try hosted.tap("regional-warning-portal")
+            try hosted.tap("shell-menu-button")
+            try #require(try await hosted.menuInPlace())
+            try fixtures.capture(hosted, "localized-sc4-\(country)-menu")
+            try hosted.tap("shell-menu-officialWarningsLink")
+            try hosted.tap("shell-menu-nullschoolWind")
+            let coordinates = String(format: "%.2f,%.2f,3000", locale: Locale(identifier: "en_US_POSIX"), lon, lat)
+            #expect(opener.opened.map(\.absoluteString) == [
+                portal, portal, "https://earth.nullschool.net/#current/wind/surface/level/orthographic=\(coordinates)"
+            ])
+        }
+
+        @Test(arguments: ["cams_europe", "google"])
+        func berlinPollenUsesProviderScale(_ provider: String) async throws {
+            let now = Date()
+            let reference = RegionalWeatherTests.iso(now)
+            let cams = provider == "cams_europe"
+            let day = Self.wall(now, cams ? "Europe/Berlin" : "UTC", "yyyy-MM-dd")
+            let attribution = cams ? "CAMS · CC BY 4.0" : "Google Maps"
+            let payload = cams ? """
+                {"source":"cams_europe","region":"DE","attribution":"\(attribution)","retrievedAt":"\(reference)",
+                 "timeZone":"Europe/Berlin","unit":"grains/m3","aggregation":"daily-max","referenceTime":"\(reference)",
+                 "days":[{"dateLocal":"\(day)","hours":24,"plants":[{"code":"BIRCH","concentration":85}]}]}
+                """ : """
+                {"source":"google","region":"DE","attribution":"\(attribution)","retrievedAt":"\(reference)",
+                 "days":[{"dateUtc":"\(day)","plants":[{"code":"BIRCH","index":4,"inSeason":true}]}]}
+                """
+            let f = fixtures.fixture(places: [Self.place("Berlin", "DE", 52.52, 13.41)], tag: "de-DE") { url in
+                if url.lastPathComponent == "pollen-forecast" { return .answer(0.01, Data(payload.utf8)) }
+                return .answer(0.01, RegionalWeatherTests.weather(now, country: "DE", dailyTemperatures: false))
+            }
+            let hosted = try host(f)
+            defer { hosted.close() }
+            try await fixtures.wait(hosted, "regional-highlight-pollen")
+            try hosted.tap("regional-highlight-pollen")
+            try await fixtures.wait(hosted, "regional-pollen")
+            #expect(f.screens.regional.pill == .airPollen)
+            #expect(label(hosted, containing: attribution))
+            #expect(label(hosted, containing: cams ? "85 grains/m³" : "4 / 5"))
+            #expect(label(hosted, containing: "(UTC)") == !cams)
+            try fixtures.capture(hosted, "localized-sc5-berlin-\(provider)")
+        }
+
+        @Test(arguments: ["station-and-forecast", "forecast-only", "neither"])
+        func mexicoCityAndSantiagoAir(_ availability: String) async throws {
+            let now = Date()
+            let station = availability == "station-and-forecast"
+            let forecast = availability != "neither"
+            let country = station ? "MX" : "CL"
+            let place = station ? Self.place("Ciudad de México", country, 19.43, -99.13)
+                                : Self.place("Santiago", country, -33.45, -70.67)
+            let zone = station ? "America/Mexico_City" : "America/Santiago"
+            var json = try Self.weather(now, country: country, timezone: zone, air: forecast)
+            if station {
+                let observed = RegionalWeatherTests.iso(now.addingTimeInterval(-1200))
+                json["airInfoList"] = [["stationName": "Centro", "attribution": "Station fixture", "last": ["dataTime": observed],
+                    "pollutants": ["aqi": ["hourly": [["date": observed, "val": 135]]]]]]
+            }
+            let data = try JSONSerialization.data(withJSONObject: json)
+            let f = fixtures.fixture(places: [place], tag: "en-MX") { url in
+                if url.lastPathComponent == "air-forecast", forecast { return .answer(0.01, RegionalWeatherTests.air(now)) }
+                return .answer(0.01, data)
+            }
+            let hosted = try host(f)
+            defer { hosted.close() }
+            try await fixtures.wait(hosted, "regional-pill-weather")
+            #expect(hosted.element("shell-tab-air") == nil)
+            if forecast {
+                try await fixtures.wait(hosted, "regional-highlight-aqi")
+                try fixtures.capture(hosted, "localized-sc6-\(country)-\(availability)-chip")
+                try hosted.tap("regional-highlight-aqi")
+                try await fixtures.wait(hosted, "regional-air-forecast-heading")
+                #expect(label(hosted, containing: "OpenWeather"))
+                #expect((hosted.element("regional-station-observed-0") != nil) == station)
+                if station {
+                    let observed = try #require(hosted.element("regional-station-observed-0")?.accessibilityLabel)
+                    #expect(observed.contains("135"))
+                    #expect(label(hosted, containing: "Centro"))
+                }
+                try fixtures.capture(hosted, "localized-sc6-\(country)-\(availability)-sheet")
+                try hosted.tap("regional-sheet-close")
+                try await hosted.settle(500)
+                #expect(f.screens.regional.sheet == nil && f.shell.selected == .forecast)
+            } else {
+                #expect(f.screens.regional.forecast?.hasAir == false)
+                #expect(hosted.element("regional-highlight-aqi") == nil)
+                #expect(hosted.element("regional-pill-airPollen") == nil)
+                try fixtures.capture(hosted, "localized-sc6-\(country)-\(availability)")
+            }
+        }
+
+        @Test(arguments: [true, false])
+        func sydneyUVAndSantiagoDaily(_ daytime: Bool) async throws {
+            let now = Date()
+            let country = daytime ? "AU" : "CL"
+            let zone = daytime ? "Australia/Sydney" : "America/Santiago"
+            let city = daytime ? Self.place("Sydney", country, -33.87, 151.21) : Self.place("Santiago", country, -33.45, -70.67)
+            let day = Self.wall(now, zone, "yyyy.MM.dd")
+            var json = try Self.weather(now, country: country, timezone: zone)
+            let at = RegionalWeatherTests.iso(now.addingTimeInterval(600))
+            json["hourlyDetails"] = [["at": at, "uvIndex": daytime ? 4 : 0]]
+            json["daily"] = [["at": at, "fromToday": 0, "skyIcon": "sun", "pop": 65, "rn1": 12, "tmn": 3, "tmx": 22,
+                              "sunrise": day + " 00:00", "sunset": day + " 23:59"]]
+            let data = try JSONSerialization.data(withJSONObject: json)
+            let f = fixtures.fixture(places: [city], tag: daytime ? "en-AU" : "es-ES") { _ in .answer(0.01, data) }
+            let hosted = try host(f)
+            defer { hosted.close() }
+            try await fixtures.wait(hosted, "regional-pill-weather")
+            #expect((hosted.element("regional-highlight-uv") != nil) == daytime)
+            #expect((f.screens.regional.forecast?.policy.uvWindow != nil) == daytime)
+            try fixtures.capture(hosted, "localized-sc7-\(country)-hourly")
+            try hosted.tap("shell-tab-dailyforecast")
+            try await fixtures.wait(hosted, "regional-daily-temperature")
+            #expect(hosted.element("regional-daily-temperature")?.accessibilityLabel == "3–22°C")
+            let rain = try #require(hosted.element("regional-daily-precipitation")?.accessibilityLabel)
+            #expect(rain.contains("65%") && rain.contains("12 mm"))
+            try fixtures.capture(hosted, "localized-sc7-\(country)-daily")
+        }
+
+        private func host(_ f: RegionalWeatherTests.Fixture) throws -> HostedView {
+            let hosted = try HostedView(ShellView(model: f.shell, content: f.screens.content)
+                .modifier(RegionalWeatherSheet(screens: f.screens))
+                .environment(\.locale, f.shell.locale.resolved.formatLocale), size: CGSize(width: 393, height: 852))
+            f.screens.handle(.launch)
+            return hosted
+        }
+
+        private func label(_ hosted: HostedView, containing text: String) -> Bool {
+            hosted.elements().contains { $0.accessibilityLabel?.contains(text) == true }
+        }
+
+        nonisolated private static func place(_ name: String, _ country: String, _ lat: Double, _ lon: Double) -> Place {
+            Place(currentPosition: false, disable: false, name: name, country: country, location: Location(lat: lat, long: lon))
+        }
+
+        private static func weather(_ at: Date, country: String, timezone: String, air: Bool = false) throws -> [String: Any] {
+            var json = try #require(JSONSerialization.jsonObject(with: RegionalWeatherTests.weather(at, country: country, air: air)) as? [String: Any])
+            json["timezone"] = ["timezoneId": timezone]
+            return json
+        }
+
+        private static func wall(_ at: Date, _ zone: String, _ pattern: String) -> String {
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.timeZone = TimeZone(identifier: zone)
+            formatter.dateFormat = pattern
+            return formatter.string(from: at)
+        }
+    }
 }

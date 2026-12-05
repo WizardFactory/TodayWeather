@@ -1,0 +1,64 @@
+name: iOS manual scenario evidence
+run-name: iOS manual scenario evidence ${{ github.sha }}
+
+on:
+  # Run supplementary fixtures on this work branch at the exact head.
+  push:
+    branches: [test/3313-ios-scenario-evidence]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+  SIMULATOR: "platform=iOS Simulator,name=iPhone 17,OS=26.5"
+  JOINT_PRODUCT: "60bd266dd2c90277b6c2802f68bb6f52828b0987"
+
+jobs:
+  focused:
+    if: github.repository == 'WizardFactory/TodayWeather'
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Record product source and simulator
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git diff --exit-code "$JOINT_PRODUCT" HEAD -- ios/TodayWeather ios/WeatherWidget ios/WidgetShared ios/WidgetRefresh ios/Core ios/Support ios/provenance ios/TodayWeather.xcodeproj
+          mkdir -p "$RUNNER_TEMP/manual-scenarios"
+          {
+            echo "Test commit $GITHUB_SHA"
+            echo "Identical iOS app and WidgetKit product sources to $JOINT_PRODUCT"
+            echo "$SIMULATOR"
+            xcodebuild -version
+          } | tee "$RUNNER_TEMP/manual-scenarios/source.txt" >> "$GITHUB_STEP_SUMMARY"
+      - name: Run the focused app-hosted checks
+        working-directory: ios
+        run: |
+          output="$RUNNER_TEMP/manual-scenarios"
+          status=0
+          xcodebuild -project TodayWeather.xcodeproj -scheme TodayWeather -destination "$SIMULATOR" \
+            -derivedDataPath "$output/DerivedData" -resultBundlePath "$output/selected.xcresult" \
+            CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO \
+            -only-testing:TodayWeatherTests/HostedShellTests/ManualScenarioTests \
+            test > "$output/xcodebuild.log" 2>&1 || status=$?
+          tail -n 100 "$output/xcodebuild.log"
+          if [[ -d "$output/selected.xcresult" ]]; then
+            xcrun xcresulttool get test-results tests --path "$output/selected.xcresult" > "$output/test-results.json"
+          fi
+          exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-manual-scenarios-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/manual-scenarios/source.txt
+            ${{ runner.temp }}/manual-scenarios/xcodebuild.log
+            ${{ runner.temp }}/manual-scenarios/selected.xcresult
+            ${{ runner.temp }}/manual-scenarios/test-results.json
+          retention-days: 30
