@@ -47,9 +47,10 @@ object NationPages {
 
     /**
      * nation.html in [mode]: each city of NationCtrl's list with its icon and values. Without a response (while
-     * loading, after a failure), only the names. [unit] is `Units.getUnit` (the stored unit value).
+     * loading, after a failure), only the names. [unit] is `Units.getUnit` (the stored unit value); [decimal] writes a
+     * value with the locale's decimal separator.
      */
-    fun weather(nation: NationResponse?, mode: Nationwide.Mode, unit: (String) -> String?): List<NationLabel> {
+    fun weather(nation: NationResponse?, mode: Nationwide.Mode, decimal: (String) -> String = { it }, unit: (String) -> String?): List<NationLabel> {
         val (unit1, unit2) = Nationwide.unitKeys(mode)
         return Nationwide.WEATHER_CITIES.map { city ->
             val label = nation?.let { Nationwide.weatherLabel(it, mode, city.name) }
@@ -57,18 +58,21 @@ object NationPages {
                 name = city.name, top = city.top, left = city.left,
                 icon = label?.icon,
                 lines = listOfNotNull(
-                    label?.text1?.let { LabelLine(Js.display(it), unit1?.let(unit) ?: "") },
-                    label?.text2?.let { LabelLine(Js.display(it), unit2?.let(unit) ?: "") },
+                    label?.text1?.let { LabelLine(decimal(Js.display(it)), unit1?.let(unit) ?: "") },
+                    label?.text2?.let { LabelLine(decimal(Js.display(it)), unit2?.let(unit) ?: "") },
                 ),
             )
         }
     }
 
-    /** nation-air.html for the pollutant [type] (`pm2.5`, `pm10`, `o3`, `no2`, `so2`, `co`) in the air standard [airUnit]. */
-    fun air(nation: NationResponse?, type: String, airUnit: String?): List<NationLabel> = Nationwide.AIR_CITIES.map { city ->
+    /**
+     * nation-air.html for the pollutant [type] (`pm2.5`, `pm10`, `o3`, `no2`, `so2`, `co`) in the air standard [airUnit];
+     * [decimal] writes a value with the locale's decimal separator.
+     */
+    fun air(nation: NationResponse?, type: String, airUnit: String?, decimal: (String) -> String = { it }): List<NationLabel> = Nationwide.AIR_CITIES.map { city ->
         NationLabel(
             name = city.name, top = city.top, left = city.left,
-            lines = listOfNotNull(nation?.let { Nationwide.airValue(it, type, city.name) }?.let { LabelLine(Js.display(it)) }),
+            lines = listOfNotNull(nation?.let { Nationwide.airValue(it, type, city.name) }?.let { LabelLine(decimal(Js.display(it))) }),
             background = nation?.let { Nationwide.airColor(it, type, city.name, airUnit) } ?: Nationwide.NO_GRADE,
         )
     }
