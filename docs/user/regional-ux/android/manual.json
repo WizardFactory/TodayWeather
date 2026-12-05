@@ -1,6 +1,6 @@
 {
   "title": "TodayWeather regional forecasts on Android",
-  "scenario": "Interim device guide. Open a saved place in TodayWeather. The emulator captures show an offline Seoul fixture or the app's start screen.",
+  "scenario": "Open a saved place in TodayWeather. The emulator captures show an offline Seoul example, the start screen or the Android Home Screen.",
   "steps": [
     {
       "title": "Use the Korean shell",
@@ -29,6 +29,20 @@
       "screenshot": "screenshots/natural-main.png",
       "caption": "SC-2 and SC-8 | English UI; full locale tag unrecorded | Pixel Fold, no saved place.",
       "expected": "The international shell has three tabs. A saved Air startup resolves to Hourly."
+    },
+    {
+      "title": "Read the forecast and clock widgets",
+      "instruction": "On the Home Screen, find the TodayWeather Forecast or Clock widget for your saved city. Read the times above each hourly icon.",
+      "screenshot": "screenshots/ko-KR-forecast-clock-widgets.png",
+      "caption": "ko-KR | Seoul | Pixel 8 emulator, API 36, 1080 x 1920 px, font scale unmeasured.",
+      "expected": "Both widgets show Seoul and the sample current temperature of 3.3 °C."
+    },
+    {
+      "title": "Check current weather and air quality",
+      "instruction": "On the Home Screen, look for the Current Weather and Air widgets. In the Air widget, read AQI separately from the pollutant concentrations.",
+      "screenshot": "screenshots/ko-KR-current-air-widgets.png",
+      "caption": "ko-KR | Seoul | Pixel 8 emulator, API 36, 1080 x 1920 px, font scale unmeasured.",
+      "expected": "The fixture shows 3.3 °C for Seoul and AQI 40 alongside PM10 and PM2.5."
     }
   ]
 }

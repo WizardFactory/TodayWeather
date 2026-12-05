@@ -1,6 +1,6 @@
 # #3313 regional UX verification
 
-**Status, 2026-12-04:** Work candidate. Initial integration baseline
+**Status, 2026-12-05:** Work candidate. Initial integration baseline
 `afdc4e251b5ada92e598b81f6cb336781ea1a41f`. Native screenshots below are
 interim and have their own source revisions. Final signoff requires rechecking
 against the integration commit that contains the regional UX and locale
@@ -12,14 +12,14 @@ runtime for all three clients.
 
 | Scenario | Web at baseline | Android interim | iOS interim |
 | --- | --- | --- | --- |
-| SC-1 | Four Korean tabs, Korean menu, Seoul Air and Tokyo keeps Air, JMA footer and city-centered map. | API 36 Seoul four-tab shell, menu and Air. Korean abroad PNG pending. | Korean device showing Tokyo with four tabs and Air selected. Seoul journey pending. |
-| SC-2 | Three tabs across en-US, ja-JP, fr-FR and es-ES in desktop and installed PWA layouts. Stored Air opens Hourly, is omitted from the chooser and stays stored. Direct/shared Air routes redirect to Hourly and retain the link marker. The detail opens automatically with eligible air data and stays closed when both observation and coordinate forecast data are absent. Automatic opening with forecast data alone remains unverified. | English three-tab image has no recorded raw tag. JVM/device settings checks support filtering. Exact locale and persisted-startup captures pending. | en-US and language-only ja menu, Hourly fallback in pilot. Exact ja-JP runtime was checked as locale logic only. fr-FR and es-ES images pending. |
-| SC-3 | Madrid AEMET fixture, detail and expiry of the detail, banner and daily marker. Switching from Madrid to London rejects a delayed result. Paris Météo-France detail retains issuer French and clears when the source becomes stale, with `endsAt` omitted. | Instrumented fixture warning color, expiry and detail tests. Matching images and final rerun pending. | Madrid warning detail and expiry in the pilot. Paris warning UI and final rerun pending. |
+| SC-1 | Four Korean tabs, Korean menu, Seoul Air and Tokyo keeps Air, JMA footer and city-centered map. | API 36 Seoul four-tab shell, menu and Air. Korean abroad PNG pending. | Korean device showing Tokyo with four tabs and Air selected. The iPad preparation capture also shows the four-tab Seoul Air view. |
+| SC-2 | Three tabs across en-US, ja-JP, fr-FR and es-ES in desktop and installed PWA layouts. Stored Air opens Hourly, is omitted from the chooser and stays stored. Direct/shared Air routes redirect to Hourly and retain the link marker. The detail opens automatically with eligible air data and stays closed when both observation and coordinate forecast data are absent. Automatic opening with forecast data alone remains unverified. | English three-tab image has no recorded raw tag. The API 24 runtime test records tab labels for en-US and ja-JP. The French and Spanish tab measurements use fr-CA and es-MX. Integrated locale and persisted-startup PNGs are pending. | The locale runtime pilot shows three tabs for en-US, ja-JP, fr-FR and es-ES. The separate crossed-city test exercises the saved Air preference. The Japanese startup guide still shows inherited English copy. |
+| SC-3 | Madrid AEMET fixture, detail and expiry of the detail, banner and daily marker. Switching from Madrid to London rejects a delayed result. Paris Météo-France detail retains issuer French and clears when the source becomes stale, with `endsAt` omitted. | Instrumented fixture warning color, expiry and detail tests. Matching images and final rerun pending. | The Madrid AEMET fixture shows localized controls and dates. The pilot also exercises expiry and a late response from a previous city. Paris warning UI and final rerun pending. |
 | SC-4 | JMA, AEMET and Met Office target attributes, signed coordinates and map root checked. Footer reappears after expiry. | Korean menu and JVM/device handoff checks. International location cases pending. | Madrid official portal and wind map rows in menu. Final mixed locale and country sweep pending. |
-| SC-5 | Tokyo WBGT, wind pills and units. Berlin CAMS 85 grains/m³, attribution and stale-pollen omission. Google UTC date is asserted separately. | JVM presentation evidence. Matching pollen, wind and WBGT device images pending. | Tokyo Wind & Gusts at xxxLarge. CAMS and Google adapter evidence; representative provider views pending. |
+| SC-5 | Tokyo WBGT, wind pills and units. Berlin CAMS 85 grains/m³, attribution and stale-pollen omission. Google UTC date is asserted separately. | JVM presentation evidence. Matching pollen, wind and WBGT device images pending. | Tokyo Wind & Gusts at xxxLarge and Madrid expanded Hourly with 8,5 m/s in fr-CA. CAMS and Google adapter evidence. Representative pollen provider views are pending. |
 | SC-6 | Tokyo forecast-only OpenWeather sheet, distinct station/model rows tested separately, and Escape restores focus. An en-MX Mexico City journey opens the AQI 135 chip, shows station and forecast groups, restores focus, and omits the chip after both feeds are removed. | Instrumented distinct air rows, with exact AQI journey and missing data variants pending. | Tokyo forecast-only sheet in the sync simulator. Exact Mexico City/Santiago elevated-AQI and missing-data variants remain pending. |
 | SC-7 | Sydney coordinate UV window and separate Daily range with 65% and 0.47 in sample. The Santiago case verifies no nighttime UV chip and a 3–22°C range with 65% and 12 mm of rain. | JVM range/precipitation presentation evidence. Sydney and Santiago on-device journeys pending. | The sync simulator checked Madrid daily metrics with missing temperature ranges. Sydney and Santiago UI journeys remain pending. |
-| SC-8 | Arrow-key selection, focus restoration, regional Wind control height >=44 CSS px, and axe scoped to Hourly. Browser viewport sizes are 1280 x 900 and 390 x 844 for locale tabs. | Phone split/rotation, Fold and Tablet. Tests assert 48 dp targets and tab selection. Spoken TalkBack pending. | iPhone and simulated fold sizes, larger text, target bounds and no overlap assertions. Spoken VoiceOver and final iPad runtime evidence pending. |
+| SC-8 | Arrow-key selection, focus restoration, regional Wind control height >=44 CSS px, and axe scoped to Hourly. Browser viewport sizes are 1280 x 900 and 390 x 844 for locale tabs. | Phone split/rotation, Fold and Tablet. API 24 recorded native tab bounds and a French Canadian widget label at enlarged type. The Korean Home Screen preparation captures add four real widget layouts. Spoken TalkBack is pending. | iPhone and simulated fold sizes, larger text and measured native accessibility frames. The iPad preparation photo covers default type. WidgetKit views were hosted outside SpringBoard. The Air chart accessibility-tree test failed in the runtime pilot. Spoken VoiceOver and integrated iPad/window evidence remain open. |
 
 ## Executions and provenance
 
@@ -54,6 +54,24 @@ runtime for all three clients.
   came from a separate feature head `a9ce122ed`. The French preview failed
   localization/capture checks at `23fa55ff5`. These runs establish no final
   multi-locale fit result.
+- Android API 24 [candidate run 47439942949](https://github.com/WizardFactory/TodayWeather/actions/runs/47439942949)
+  checked out `56bf1b169fc6c1cab7d35a7abcc1955cb7a5fde5`. The phone archive
+  contains instrumentation logs and no PNGs. Three locale runtime cases and
+  the two-city reopen case passed. The runner supplied the raw locale at
+  Activity creation and verified `en-US` to `fr-CA` requests for Seoul and
+  London with Canadian units after reopening in one process. The Android
+  owner also reported the later candidate
+  [`cccae24ad` exact run](https://github.com/WizardFactory/TodayWeather/actions/runs/47442733274)
+  passed JVM, lint and API 24/36 phones, Fold and Tablet. Each run belongs to
+  its feature revision.
+- The [Korean Android preparation artifact](https://github.com/WizardFactory/TodayWeather/actions/runs/47435813127/artifacts/15894862774)
+  and the [Korean iPad preparation artifact](https://github.com/WizardFactory/TodayWeather/actions/runs/47435813127/artifacts/15897544264)
+  come from `f4fbf3e0a22a3709e63ff26a04f6a51ab5031c3e` with the offline Seoul
+  fixture. Android provided six accepted original PNGs, including its Home
+  Screen Forecast, Clock, Current Weather and Air widgets. The iPad provided
+  four distinct app-only PNGs at 2064 x 2752 px. The iPhone sample at that SHA
+  repeats the first two app rasters. The paired iOS Home Screen checks
+  failed the widget reading criterion.
 - iOS reused the exact [#3315 sync simulator run](https://github.com/WizardFactory/TodayWeather/actions/runs/47422110025)
   and its [PNG originals and xcresult](https://github.com/WizardFactory/TodayWeather/actions/runs/47422110025/artifacts/15890922671).
   Xcode 26.6 built TodayWeather without code signing and ran iPhone 17 with
@@ -62,13 +80,22 @@ runtime for all three clients.
   Test windows injected the locale and served offline fixture responses.
   The original [earlier pilot](https://github.com/WizardFactory/TodayWeather/actions/runs/47415292630)
   remains attributable to its PR merge checkout `acb8d4f89`.
-  The final integrated seven-language runtime still needs fresh captures.
+  The [`b6a26d76d` runtime pilot](https://github.com/WizardFactory/TodayWeather/actions/runs/47436302861)
+  provides [44 original PNGs and test results](https://github.com/WizardFactory/TodayWeather/actions/runs/47436302861/artifacts/15897931939).
+  All 44 local PNG hashes match the extraction inventory. The five requested
+  locales have native Madrid Hourly, warning, Air and menu captures, plus app
+  startup samples. The French and Spanish Madrid views use xxxLarge. The
+  Korean, English and Japanese Madrid views use Large. The warning preview
+  retains the offline issuer's English event copy. The selected expanded chart,
+  regional scenes, startup slot checks and Canadian French widget render passed.
+  The pilot failed its Air chart accessibility-tree assertion.
 - [Regional diagram](../../../architecture/diagrams/regional-ux-2613.html)
   was regenerated with Archify 3.2.0. Showcase validation, delivery, strict
   artifact check and live Chromium interaction passed. The separate visual
   run covered both themes at 1440 x 900 and 2048 x 1320.
-- The manuals use selected, visually screened fixture images. All 32 pages
-  (21 Web, four Android, seven iOS) were rendered and visually inspected.
+- The Android and iOS manuals use selected, visually screened fixture images
+  and were rebuilt and visually checked (six Android and 15 iOS pages). The
+  21-page Web manual retains its previously rendered and inspected baseline.
   PDF text, page count, screenshot paths and PNG hashes were checked.
   The [mobile catalog check](../../../../scripts/verification/mobile-catalogs.py)
   passed all seven shared catalogs, 328 keys and the 33 existing length
@@ -81,7 +108,12 @@ runtime for all three clients.
 Use one shared capture run per native platform and exact integrated build.
 The Android and iOS owners supply the native scenario and fit evidence.
 Reuse the capture owner's original screenshots as applicable. Capture missing
-scenario-specific states in the same verification lane. Before updating the
+scenario-specific states in the same verification lane. The five-locale
+integrated capture is pending. The [current #3318 preparation run](https://github.com/WizardFactory/TodayWeather/actions/runs/47465213845)
+uses a Korean-only matrix. Still needed are the final iPhone and iPad
+viewport and type checks, accepted iOS Home Screen widgets, the corrected
+Japanese startup guide, and the remaining native warning, pollen and AQI
+cases listed above. Before updating the
 manual manifests, check the exact product revision, raw locale, resolved
 region, viewport/type settings, city, fixture state and observed result.
 Re-run the relevant browser checks against integrated Web inputs, or

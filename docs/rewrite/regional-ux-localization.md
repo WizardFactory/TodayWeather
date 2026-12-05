@@ -161,12 +161,12 @@ a scrollable row when real wording exceeds the available space.
 
 | Slot | Layout budget and checks | Evidence and remaining work |
 | --- | --- | --- |
-| App navigation | Android and iOS tab targets must be at least 48 x 48 dp and pt, respectively. Web forecast tabs use single-line labels and can flow onto a second row. | Web tested at 1280 and 390 CSS px with normal type. Android phone, split, Fold and Tablet checks covered Korean at 1.0 and 1.3. iOS interim tested iPhone, a simulated fold and Accessibility 1. Full native locale and per-label fit receipts are pending. |
-| Startup chooser and side menu | Show the complete selected label and each option. Keep the external arrow and agency label readable together. Place options on separate rows. | Web verified the stored Air fallback and omitted option. Android has Korean startup and menu images. iOS has the interim English and Japanese menus. Width, line count and long localized options are pending in the native runs. |
-| Warning title, validity and detail | Support a wrapping title and body, scroll where necessary, and preserve the issuer and official-source action. Use at least 44 CSS px on Web and 48 dp on Android for the warning and other regional actions. | Web verified the AEMET dialog and expiry. iOS and Android interim device tests used simulated deadlines. Measure long localized dates, issuer text and action fit in the integrated builds. |
-| Hourly metric and context controls | Web uses at least 44 x 44 CSS px and wraps the row. Android hourly labels use 48 x 48 dp minimum, a 230 dp maximum and a scrolling row. iOS regional controls require at least 44 x 44 pt. | Chromium asserted Wind & Gusts height and keyboard selection. The iOS pilot asserted the Wind control at xxxLarge. Measure the stack at native large type with the French and Spanish runtime overlays. |
+| App navigation | Android and iOS tab targets must be at least 48 x 48 dp and pt, respectively. Web forecast tabs use single-line labels and can flow onto a second row. | Web tested at 1280 and 390 CSS px with normal type. Android phone, split, Fold and Tablet checks covered Korean at 1.0 and 1.3. The API 24 Android and iOS evidence below adds interim native bounds. Final multi-window and locale receipts are pending. |
+| Startup chooser and side menu | Show the complete selected label and each option. Keep the external arrow and agency label readable together. Place options on separate rows. | Web verified the stored Air fallback and omitted option. Android has Korean startup and menu images. The iOS pilot measured startup controls and menu rows. Integrated native option lists and the corrected Japanese startup guide remain pending. |
+| Warning title, validity and detail | Support a wrapping title and body, scroll where necessary, and preserve the issuer and official-source action. Use at least 44 CSS px on Web and 48 dp on Android for the warning and other regional actions. | Web verified the AEMET dialog and expiry. The iOS runtime pilot shows French and Spanish warning dates and provider actions at xxxLarge with sample English issuer wording. Measure integrated long issuer text and action fit. |
+| Hourly metric and context controls | Web uses at least 44 x 44 CSS px and wraps the row. Android hourly labels use 48 x 48 dp minimum, a 230 dp maximum and a scrolling row. iOS regional controls require at least 44 x 44 pt. | Chromium asserted Wind & Gusts height and keyboard selection. The iOS pilot measured the French and Spanish Wind pills at xxxLarge and the Android API 24 fixture verified French and German precipitation. Integrated window sweeps remain pending. |
 | AQI, pollen and attribution | Preserve the complete source and unit, including forecast or observation context, UTC/local date, maximum and license. Use a growing/scrolling detail section. | Web has an OpenWeather forecast-only example and a CAMS example. Native localization fit must exercise station and forecast rows with long issuer names and actual values. |
-| Native widget | Exercise each supported widget family with the longest natural labels and actual temperature, weekday and update-time samples. Android's 130 dp daily widget allocates roughly 55 dp per two-column cell after 10 dp side insets. Target at most two lines for its daily labels. | Android owner is checking the 130 dp widget at enlarged font. iOS owner is checking WidgetKit families and Dynamic Type. The interim app screenshots provide no widget fit result. |
+| Native widget | Exercise each supported widget family with the longest natural labels and actual temperature, weekday and update-time samples. Android's 130 dp daily widget allocates roughly 55 dp per two-column cell after 10 dp side insets. Target at most two lines for its daily labels. | Android API 24 measured a French Canadian label at 1.3 font scale. The #3318 Korean Android images show four Home Screen widgets. iOS hosted Small and Medium WidgetKit views show Canadian French decimals. The Medium widget's daily ranges are tightly adjacent. Integrated fit and accepted iOS Home Screen placement are pending. |
 
 Web tab widths below are observed button border-box widths in CSS pixels, in
 display order. At normal page zoom heights were 46.69 px on desktop and
@@ -181,6 +181,39 @@ client widths. This measures single-line label fit. It does not certify a
 | ja-JP | 44 / 30 / 30 | 47 / 32 / 32 |
 | fr-FR | 71 / 57 / 52 | 72 / 58 / 54 |
 | es-ES | 62 / 51 / 67 | 63 / 53 / 70 |
+
+### Native candidate measurements
+
+The [iOS runtime pilot at `b6a26d76d`](https://github.com/WizardFactory/TodayWeather/actions/runs/47436302861/artifacts/15897931939)
+recorded accessibility frames in points from the original measurement TSVs.
+The Hourly, Wind, warning and menu slots use native Madrid views at 375 x
+667 pt. The first three rows use Large and the last two use xxxLarge. The
+startup location and search frames all use xxxLarge at the same window size.
+Korean measures the nationwide special-weather row. The others measure the
+official-warning link.
+
+| Injected locale / region | Hourly tab | Wind pill | Warning source | Menu row | Startup location | Search input |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| ko-KR / KR | 82.3 x 48 | 93 x 48 | 151.3 x 44 | 375 x 55 | 169 x 62.7 | 259 x 23 |
+| en-US / US | 110.3 x 48 | 117.7 x 48 | 222.7 x 44 | 375 x 55 | 262.7 x 62.7 | 259 x 23 |
+| ja-JP / JP | 110.3 x 48 | 83 x 48 | 208.7 x 44 | 375 x 55 | 179 x 62.7 | 259 x 23 |
+| fr-FR / FR | 110.3 x 48 | 154.3 x 48 | 208 x 44 | 375 x 62 | 306 x 62.7 | 259 x 23 |
+| es-ES / ES | 110.3 x 48 | 164.7 x 48 | 263 x 44 | 375 x 62 | 252.3 x 62.7 | 259 x 23 |
+
+French and Spanish warning source actions and official-warning menu labels
+each occupy one visible line. The measurements record accessibility frames.
+The startup search measurement covers the field content, so it does not
+establish a touch target size. The startup guide from this revision still
+shows English copy on ja-JP. The fr-CA WidgetKit Medium family is 338 x
+158 pt. Its one-line daily ranges have little visual separation in the
+hosted render. Small is 158 x 158 pt.
+
+The [Android API 24 phone suite at `56bf1b169`](https://github.com/WizardFactory/TodayWeather/actions/runs/47439942949)
+logged an Hourly hit box of 240 x 126 px for ko-KR and 321 x 126 px for
+en-US, ja-JP, fr-CA and es-MX. Its widget at 130 x 100 dp and font scale
+1.3 reported a 144 px, two-line label for `Aujourd’hui`. The forecast
+recorded dates `8.11.` in de-DE and `08/11` in fr-FR, with `0,5 mm`
+in both. The device report contains measurements and no screenshots.
 
 For final native verification, the Android and iOS owners supply the exact
 build SHA, raw locale tag, resolved region, window geometry, type scale, and

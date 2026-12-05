@@ -1,41 +1,181 @@
 {
-  "revision": "d3e6b16d179292c1824bf316b339369994af5e60",
-  "execution": "GitHub Actions 47422110025, exact sync candidate, Xcode 26.6, iOS 26.5",
+  "sources": {
+    "earlier-feature": {
+      "revision": "d3e6b16d179292c1824bf316b339369994af5e60",
+      "execution": "GitHub Actions 47422110025, exact sync candidate, Xcode 26.6, iOS 26.5"
+    },
+    "locale-runtime": {
+      "revision": "b6a26d76d2c9d40a0b91867ac30e826b59b0c97d",
+      "execution": "Exact Debug pilot 47436302861, Xcode 26.6, iPhone 17/iOS 26.5, native hosted views and offline fixtures",
+      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47436302861/artifacts/15897931939",
+      "scope": "Selected passing cases. A separate Air chart accessibility-tree test failed."
+    },
+    "ipad-preparation": {
+      "revision": "f4fbf3e0a22a3709e63ff26a04f6a51ab5031c3e",
+      "execution": "Capture preparation run 47435813127, iPad Pro 13-inch M5 Simulator, Xcode 26.6/iOS 26.5, Debug, offline Seoul",
+      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47435813127/artifacts/15897544264",
+      "scope": "App-only preparation evidence, default Dynamic Type without measured scale."
+    }
+  },
   "screenshots": [
     {
       "path": "screenshots/kr-device-tokyo-four-tabs.png",
       "sha256": "0ee7428c6f99fcd612afe1f9cd62fd3713109bddb5661916ea7630f9564786fb",
-      "context": "SC-1 | ko-KR | Tokyo | iPhone 17 simulated window, 375 x 667 pt."
+      "context": "SC-1 | ko-KR | Tokyo | iPhone 17 simulated window, 375 x 667 pt.",
+      "source": "earlier-feature",
+      "pixels": [
+        1125,
+        2001
+      ]
     },
     {
       "path": "screenshots/non-kr-city-menu-en-US.png",
       "sha256": "33335b8eebe80333d942fbaaaadcbcc0decd4ae292c24b70e20cc4cb2390eec7",
-      "context": "SC-2 and SC-4 | en-US | Madrid | 375 x 667 pt."
+      "context": "SC-2 and SC-4 | en-US | Madrid | 375 x 667 pt.",
+      "source": "earlier-feature",
+      "pixels": [
+        1125,
+        2001
+      ]
     },
     {
-      "path": "screenshots/non-kr-city-menu-ja.png",
-      "sha256": "57dc7c0c7e1037ee1dbf8899f43191ae04d70650bc026cf80771dc8039d55e78",
-      "context": "SC-2 and SC-4 | language-only ja, no region supplied | Madrid | 375 x 667 pt."
+      "path": "screenshots/localized-hourly-madrid-en-US.png",
+      "sha256": "73f13bd7f11398b4d2238d85f8e8b3966f996d8e7c8b7fba811c13680a5111a7",
+      "context": "SC-2 and SC-8 | en-US | Madrid | 375 x 667 pt, Large.",
+      "source": "locale-runtime",
+      "original": "localized-hourly-madrid-en-US.png",
+      "pixels": [
+        1125,
+        2001
+      ]
+    },
+    {
+      "path": "screenshots/localized-hourly-madrid-ja-JP.png",
+      "sha256": "f47115055ee71ac9937903f779c030ca9736f67390cfd421152b5dd97c276996",
+      "context": "SC-2 and SC-8 | ja-JP | Madrid | 375 x 667 pt, Large.",
+      "source": "locale-runtime",
+      "original": "localized-hourly-madrid-ja-JP.png",
+      "pixels": [
+        1125,
+        2001
+      ]
+    },
+    {
+      "path": "screenshots/localized-hourly-madrid-fr-FR.png",
+      "sha256": "0402d06e05f77082cc0d3da442e16bafd123a581355d7d34d3afc2a7bcd52f5d",
+      "context": "SC-2 and SC-8 | fr-FR | Madrid | 375 x 667 pt, xxxLarge.",
+      "source": "locale-runtime",
+      "original": "localized-hourly-madrid-fr-FR.png",
+      "pixels": [
+        1125,
+        2001
+      ]
+    },
+    {
+      "path": "screenshots/localized-hourly-madrid-es-ES.png",
+      "sha256": "b76eb8974a99344424bfd99062b0f1af8d54b33bf8199e42097bdcb1975206d4",
+      "context": "SC-2 and SC-8 | es-ES | Madrid | 375 x 667 pt, xxxLarge.",
+      "source": "locale-runtime",
+      "original": "localized-hourly-madrid-es-ES.png",
+      "pixels": [
+        1125,
+        2001
+      ]
+    },
+    {
+      "path": "screenshots/localized-menu-madrid-es-ES.png",
+      "sha256": "e52c4412bf8b66dbc2c884772b73343b00b02073ec0f43e3e59c17a6627c1170",
+      "context": "SC-4 | es-ES | Madrid | 375 x 667 pt, xxxLarge.",
+      "source": "locale-runtime",
+      "original": "localized-menu-madrid-es-ES.png",
+      "pixels": [
+        1125,
+        2001
+      ]
     },
     {
       "path": "screenshots/madrid-warning-details.png",
       "sha256": "ba08669edba1bd0850275053a89a3d5ea40e15e4addeae3fe02d63444bdc5472",
-      "context": "SC-3 | en-US | Madrid | 393 x 852 pt; AEMET fixture, not a current advisory."
+      "context": "SC-3 | en-US | Madrid | 393 x 852 pt; AEMET fixture, not a current advisory.",
+      "source": "earlier-feature",
+      "pixels": [
+        1179,
+        2556
+      ]
+    },
+    {
+      "path": "screenshots/localized-warning-madrid-fr-FR.png",
+      "sha256": "415bd946ebf4029083ef50ee83c11a0ad4540e8e371633aed51ae3351283606a",
+      "context": "SC-3 and SC-4 | fr-FR | Madrid | 375 x 667 pt, xxxLarge; AEMET fixture.",
+      "source": "locale-runtime",
+      "original": "localized-warning-madrid-fr-FR.png",
+      "pixels": [
+        1125,
+        2001
+      ]
     },
     {
       "path": "screenshots/tokyo-hourly-wind-large-type.png",
       "sha256": "45d2f9788d81f978deaf03fcb602acbde32e9d50a15e2d43a3a1e77e850287be",
-      "context": "SC-5 and SC-8 | en-US | Tokyo | 393 x 852 pt, xxxLarge."
+      "context": "SC-5 and SC-8 | en-US | Tokyo | 393 x 852 pt, xxxLarge.",
+      "source": "earlier-feature",
+      "pixels": [
+        1179,
+        2556
+      ]
     },
     {
       "path": "screenshots/tokyo-air-forecast-sheet.png",
       "sha256": "e75b86d6d8e1bfcd2e11ac7be7f5df1f3efeaa698a96d7e2c3716ea95b1fa3f7",
-      "context": "SC-6 | en-US | Tokyo | 393 x 852 pt, xxxLarge; forecast-only fixture."
+      "context": "SC-6 | en-US | Tokyo | 393 x 852 pt, xxxLarge; forecast-only fixture.",
+      "source": "earlier-feature",
+      "pixels": [
+        1179,
+        2556
+      ]
     },
     {
       "path": "screenshots/three-tabs-book-fold.png",
       "sha256": "8c4f5ab2856689bae08d624c53e55fb2404f3e010ff18684ae368c918cb98389",
-      "context": "SC-8 | en-US | Tokyo | 951 x 669 pt, Accessibility 1; simulated 31 pt fold."
+      "context": "SC-8 | en-US | Tokyo | 951 x 669 pt, Accessibility 1; simulated 31 pt fold.",
+      "source": "earlier-feature",
+      "pixels": [
+        2853,
+        2007
+      ]
+    },
+    {
+      "path": "screenshots/localized-expanded-hourly-madrid-fr-CA.png",
+      "sha256": "396294a658c6612f9dc76d9445d16c7755be7f20c0e2b4ea440d0577156a4f75",
+      "context": "SC-5 | fr-CA | Madrid | 375 x 667 pt, default type.",
+      "source": "locale-runtime",
+      "original": "localized-expanded-hourly-madrid-fr-CA.png",
+      "pixels": [
+        1125,
+        2001
+      ]
+    },
+    {
+      "path": "screenshots/widget-small-fr-CA.png",
+      "sha256": "cc86489ca06fde1f16e0e5a4073d7f3009db62b79e2186a9477899484ee22442",
+      "context": "fr-CA | Montreal | Small WidgetKit view, 158 x 158 pt; hosted render.",
+      "source": "locale-runtime",
+      "original": "widget-small-fr-CA.png",
+      "pixels": [
+        474,
+        474
+      ]
+    },
+    {
+      "path": "screenshots/ipad-ko-KR-seoul-air.png",
+      "sha256": "ead8647d3776bd8571eaf87b3e08caa5284fc7c375ae4a8251ce55fcbb6a732b",
+      "context": "SC-1 and SC-8 | ko-KR | Seoul | iPad Pro 13-inch simulator, 2064 x 2752 px, default type.",
+      "source": "ipad-preparation",
+      "original": "store-04-air.png",
+      "pixels": [
+        2064,
+        2752
+      ]
     }
   ]
 }

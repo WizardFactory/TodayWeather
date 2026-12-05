@@ -3,8 +3,8 @@
 | Surface | Illustrated guide | Editable source | Capture revision |
 | --- | --- | --- | --- |
 | Web desktop and installed PWA | [PDF](web/manual.pdf) | [JSON](web/manual.json) | Integration baseline `afdc4e251` |
-| Android | [PDF](android/manual.pdf) | [JSON](android/manual.json) | Interim Android feature `ee364fd46` |
-| iOS | [PDF](ios/manual.pdf) | [JSON](ios/manual.json) | Interim iOS sync build `d3e6b16d` |
+| Android | [PDF](android/manual.pdf) | [JSON](android/manual.json) | Feature `ee364fd46` and capture preparation `f4fbf3e0` |
+| iOS | [PDF](ios/manual.pdf) | [JSON](ios/manual.json) | Sync build `d3e6b16d`, runtime pilot `b6a26d76` and iPad preparation `f4fbf3e0` |
 
 A device set to Korea retains Air alongside the other tabs. Elsewhere, open
 air information from the forecast when available. Change the viewed city
@@ -14,7 +14,10 @@ The device region still controls which tabs you see.
 Screens show real app controls with offline sample data. The PWA screens show
 the installed app in a Chromium standalone window. Some new regional
 labels still use their English fallback in the Japanese, French and Spanish
-Web UI. The native guides illustrate the recorded candidate builds.
+Web UI. The native guides illustrate the recorded candidate builds. The iOS
+Madrid warning uses sample English agency text alongside localized controls
+and dates. The iOS widget is a hosted WidgetKit view and the Android widgets
+appear on the emulator's Home Screen.
 See the [scenario evidence and remaining verification](../../evidence/tasks/3313-regional-ux/README.md).
 
 Each platform directory contains the PDF, editable JSON, the screenshots

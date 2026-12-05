@@ -1,6 +1,6 @@
 {
   "title": "TodayWeather regional forecasts on iOS",
-  "scenario": "Interim simulator guide. Open a place in a native forecast test window. The screenshots show offline sample conditions.",
+  "scenario": "Open a saved place in TodayWeather. The app and widget views show offline examples from iOS simulator builds.",
   "steps": [
     {
       "title": "Open Air for another country",
@@ -17,11 +17,39 @@
       "expected": "The international shell provides three tabs. External links follow the viewed city."
     },
     {
-      "title": "Recognize the international shell in Japanese",
-      "instruction": "Open Madrid and use the same menu to find links for Spain.",
-      "screenshot": "screenshots/non-kr-city-menu-ja.png",
-      "caption": "SC-2 and SC-4 | language-only ja, no region supplied | Madrid | 375 x 667 pt.",
-      "expected": "The menu shows both external links. Close it to return to the three-tab shell."
+      "title": "Open the hourly forecast (en-US)",
+      "instruction": "Choose Madrid, then choose Hourly in the tab bar. Swipe the row above the chart to find more metrics.",
+      "screenshot": "screenshots/localized-hourly-madrid-en-US.png",
+      "caption": "SC-2 and SC-8 | en-US | Madrid | 375 x 667 pt, Large.",
+      "expected": "Locations, Hourly and Daily are available. The orange banner contains sample AEMET alert text in English."
+    },
+    {
+      "title": "Open the hourly forecast (ja-JP)",
+      "instruction": "Choose Madrid, then choose the clock tab in the tab bar. Swipe the row above the chart to find more metrics.",
+      "screenshot": "screenshots/localized-hourly-madrid-ja-JP.png",
+      "caption": "SC-2 and SC-8 | ja-JP | Madrid | 375 x 667 pt, Large.",
+      "expected": "Locations, Hourly and Daily are available. The orange banner contains sample AEMET alert text in English."
+    },
+    {
+      "title": "Open the hourly forecast (fr-FR)",
+      "instruction": "Choose Madrid, then choose Par heure in the tab bar. Swipe the row above the chart to find more metrics.",
+      "screenshot": "screenshots/localized-hourly-madrid-fr-FR.png",
+      "caption": "SC-2 and SC-8 | fr-FR | Madrid | 375 x 667 pt, xxxLarge.",
+      "expected": "Locations, Hourly and Daily are available. The orange banner contains sample AEMET alert text in English."
+    },
+    {
+      "title": "Open the hourly forecast (es-ES)",
+      "instruction": "Choose Madrid, then choose Por hora in the tab bar. Swipe the row above the chart to find more metrics.",
+      "screenshot": "screenshots/localized-hourly-madrid-es-ES.png",
+      "caption": "SC-2 and SC-8 | es-ES | Madrid | 375 x 667 pt, xxxLarge.",
+      "expected": "Locations, Hourly and Daily are available. The orange banner contains sample AEMET alert text in English."
+    },
+    {
+      "title": "Find the official warning link in Spanish",
+      "instruction": "Open the menu from Madrid. Choose Avisos meteorológicos oficiales to visit the agency for the viewed city.",
+      "screenshot": "screenshots/localized-menu-madrid-es-ES.png",
+      "caption": "SC-4 | es-ES | Madrid | 375 x 667 pt, xxxLarge.",
+      "expected": "The menu displays the official warning and Wind Map links on separate rows."
     },
     {
       "title": "Open the warning detail",
@@ -29,6 +57,13 @@
       "screenshot": "screenshots/madrid-warning-details.png",
       "caption": "SC-3 | en-US | Madrid | 393 x 852 pt; AEMET fixture, not a current advisory.",
       "expected": "The detail follows the city and closes when the warning expires."
+    },
+    {
+      "title": "Read an official warning with French controls",
+      "instruction": "Open the orange warning above the hourly forecast. Check the date range and choose Alertes météo officielles for the source.",
+      "screenshot": "screenshots/localized-warning-madrid-fr-FR.png",
+      "caption": "SC-3 and SC-4 | fr-FR | Madrid | 375 x 667 pt, xxxLarge; AEMET fixture.",
+      "expected": "The controls and date format follow French. The sample warning wording is English and the AEMET severity is naranja."
     },
     {
       "title": "Switch to wind",
@@ -50,6 +85,27 @@
       "screenshot": "screenshots/three-tabs-book-fold.png",
       "caption": "SC-8 | en-US | Tokyo | 951 x 669 pt, Accessibility 1; simulated 31 pt fold.",
       "expected": "Controls avoid the simulated fold exclusion area."
+    },
+    {
+      "title": "Read decimals in the expanded chart",
+      "instruction": "Open Hourly and use the chart's expand control. Read the wind values beneath the temperature chart.",
+      "screenshot": "screenshots/localized-expanded-hourly-madrid-fr-CA.png",
+      "caption": "SC-5 | fr-CA | Madrid | 375 x 667 pt, default type.",
+      "expected": "The expanded chart uses a decimal comma, as in 8,5 m/s."
+    },
+    {
+      "title": "Read the temperature in a small widget",
+      "instruction": "Read the current temperature beside the weather icon. Use the high and low values for the daily range.",
+      "screenshot": "screenshots/widget-small-fr-CA.png",
+      "caption": "fr-CA | Montreal | Small WidgetKit view, 158 x 158 pt; hosted render.",
+      "expected": "The widget shows 12,5° and a 16,5° / 9,2° range. The view was captured outside the Home Screen."
+    },
+    {
+      "title": "Read Seoul air quality on iPad",
+      "instruction": "On an iPad set to Korea, choose Seoul and open the Air tab. Scroll down to find pollutant readings and the station source.",
+      "screenshot": "screenshots/ipad-ko-KR-seoul-air.png",
+      "caption": "SC-1 and SC-8 | ko-KR | Seoul | iPad Pro 13-inch simulator, 2064 x 2752 px, default type.",
+      "expected": "The wider portrait view keeps four tabs and shows the available Seoul station readings."
     }
   ]
 }

@@ -1,26 +1,78 @@
 {
-  "revision": "ee364fd4619e27895762c57601664a3d647098f1",
-  "execution": "GitHub Actions 47411372133 attempt 2, Android Debug with Debug instrumentation, API 36",
+  "sources": {
+    "earlier-feature": {
+      "revision": "ee364fd4619e27895762c57601664a3d647098f1",
+      "execution": "GitHub Actions 47411372133 attempt 2, Android Debug with Debug instrumentation, API 36"
+    },
+    "widget-preparation": {
+      "revision": "f4fbf3e0a22a3709e63ff26a04f6a51ab5031c3e",
+      "execution": "Capture preparation run 47435813127, Pixel 8 API 36 Google APIs emulator, Debug, 420 dpi, offline Seoul",
+      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47435813127/artifacts/15894862774",
+      "scope": "Original Home Screen captures. Font scale was unmeasured."
+    }
+  },
   "screenshots": [
     {
       "path": "screenshots/full-tab-forecast-display.png",
       "sha256": "6a5e1a24d04d2a6162e8ae0d5699977dca063dd27231d3ae32b80cb7dae3f9eb",
-      "context": "SC-1 | ko-KR | Seoul | Pixel 8, 411 x 914 dp, font scale 1.0."
+      "context": "SC-1 | ko-KR | Seoul | Pixel 8, 411 x 914 dp, font scale 1.0.",
+      "source": "earlier-feature",
+      "pixels": [
+        1080,
+        2400
+      ]
     },
     {
       "path": "screenshots/full-tab-air-display.png",
       "sha256": "eea5baad7482467f001b42e728a3c356c850a337a4083962a944c0712d586c99",
-      "context": "SC-1 | ko-KR | Seoul | Pixel 8, 411 x 914 dp, font scale 1.0."
+      "context": "SC-1 | ko-KR | Seoul | Pixel 8, 411 x 914 dp, font scale 1.0.",
+      "source": "earlier-feature",
+      "pixels": [
+        1080,
+        2400
+      ]
     },
     {
       "path": "screenshots/full-menu-display.png",
       "sha256": "e286b9c00c86856cf8918c659d0e6c629479f30a209f862a2091bbecd0b86365",
-      "context": "SC-1 and SC-4 | ko-KR | Seoul | Pixel 8, 411 x 914 dp, font scale 1.0."
+      "context": "SC-1 and SC-4 | ko-KR | Seoul | Pixel 8, 411 x 914 dp, font scale 1.0.",
+      "source": "earlier-feature",
+      "pixels": [
+        1080,
+        2400
+      ]
     },
     {
       "path": "screenshots/natural-main.png",
       "sha256": "6b0d76e86e7008ee7f2d2d56779a7017b84bf17fd3355763b39a698ba844b3f8",
-      "context": "SC-2 and SC-8 | English UI; full locale tag unrecorded | Pixel Fold, no saved place."
+      "context": "SC-2 and SC-8 | English UI; full locale tag unrecorded | Pixel Fold, no saved place.",
+      "source": "earlier-feature",
+      "pixels": [
+        2208,
+        1840
+      ]
+    },
+    {
+      "path": "screenshots/ko-KR-forecast-clock-widgets.png",
+      "sha256": "ee1d11bb10bea76b09c567c05b9173bc3f6ea39aae50599030ed3dbd0d961708",
+      "context": "ko-KR | Seoul | Pixel 8 emulator, API 36, 1080 x 1920 px, font scale unmeasured.",
+      "source": "widget-preparation",
+      "original": "store-05-widgets.png",
+      "pixels": [
+        1080,
+        1920
+      ]
+    },
+    {
+      "path": "screenshots/ko-KR-current-air-widgets.png",
+      "sha256": "54a2f603ab1ef43ef2a43be6f5cfd486e5e7ce3db14d03d4d4176ac853c25588",
+      "context": "ko-KR | Seoul | Pixel 8 emulator, API 36, 1080 x 1920 px, font scale unmeasured.",
+      "source": "widget-preparation",
+      "original": "store-06-widgets.png",
+      "pixels": [
+        1080,
+        1920
+      ]
     }
   ]
 }
