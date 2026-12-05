@@ -3,8 +3,8 @@
 | Surface | Illustrated guide | Editable source | Capture revision |
 | --- | --- | --- | --- |
 | Web desktop and installed PWA | [PDF](web/manual.pdf) | [JSON](web/manual.json) | Integration baseline `afdc4e251` |
-| Android | [PDF](android/manual.pdf) | [JSON](android/manual.json) | Feature `ee364fd46` and capture preparation `f4fbf3e0` |
-| iOS | [PDF](ios/manual.pdf) | [JSON](ios/manual.json) | Sync build `d3e6b16d`, runtime pilot `b6a26d76` and iPad preparation `f4fbf3e0` |
+| Android | [PDF](android/manual.pdf) | [JSON](android/manual.json) | Feature `ee364fd46` and capture preparation `f7f5670a` |
+| iOS | [PDF](ios/manual.pdf) | [JSON](ios/manual.json) | Sync build `d3e6b16d`, runtime pilot `b6a26d76` and Korean iPhone/iPad preparation `f7f5670a` |
 
 A device set to Korea retains Air alongside the other tabs. Elsewhere, open
 air information from the forecast when available. Change the viewed city

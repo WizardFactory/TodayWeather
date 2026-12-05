@@ -11,9 +11,15 @@
       "scope": "Selected passing cases. A separate Air chart accessibility-tree test failed."
     },
     "ipad-preparation": {
-      "revision": "f4fbf3e0a22a3709e63ff26a04f6a51ab5031c3e",
-      "execution": "Capture preparation run 47435813127, iPad Pro 13-inch M5 Simulator, Xcode 26.6/iOS 26.5, Debug, offline Seoul",
-      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47435813127/artifacts/15897544264",
+      "revision": "f7f5670a262fcc3dafcf477011c5e131d6aa2fac",
+      "execution": "Capture preparation run 47465213845, iPad Pro 13-inch M5 Simulator, Xcode 26.6/iOS 26.5, Debug, offline Seoul",
+      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47465213845/artifacts/15910071384",
+      "scope": "App-only preparation evidence, default Dynamic Type without measured scale."
+    },
+    "iphone-preparation": {
+      "revision": "f7f5670a262fcc3dafcf477011c5e131d6aa2fac",
+      "execution": "Capture preparation run 47465213845, iPhone 17 Pro Max Simulator, Xcode 26.6/iOS 26.5, Debug, offline Seoul",
+      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47465213845/artifacts/15909417316",
       "scope": "App-only preparation evidence, default Dynamic Type without measured scale."
     }
   },
@@ -167,11 +173,22 @@
       ]
     },
     {
+      "path": "screenshots/iphone-ko-KR-seoul-expanded-hourly.png",
+      "context": "SC-1 and SC-5 | ko-KR | Seoul | iPhone 17 Pro Max simulator, 1320 x 2868 px, default type.",
+      "source": "iphone-preparation",
+      "original": "raw/store-02-hourly.png",
+      "pixels": [
+        1320,
+        2868
+      ],
+      "sha256": "fe8b9223878948043c15d1051600f3898bfe74cc63a4d52ef5ec14cafd3a0714"
+    },
+    {
       "path": "screenshots/ipad-ko-KR-seoul-air.png",
-      "sha256": "ead8647d3776bd8571eaf87b3e08caa5284fc7c375ae4a8251ce55fcbb6a732b",
+      "sha256": "716ff45c98febc14ccb2edb59e276907b08be56133aef7e0fa623abf605139f1",
       "context": "SC-1 and SC-8 | ko-KR | Seoul | iPad Pro 13-inch simulator, 2064 x 2752 px, default type.",
       "source": "ipad-preparation",
-      "original": "store-04-air.png",
+      "original": "raw/store-04-air.png",
       "pixels": [
         2064,
         2752

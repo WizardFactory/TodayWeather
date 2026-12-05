@@ -101,6 +101,13 @@
       "expected": "The widget shows 12,5° and a 16,5° / 9,2° range. The view was captured outside the Home Screen."
     },
     {
+      "title": "Expand the Seoul hourly forecast on iPhone",
+      "instruction": "On an iPhone set to Korea, choose Seoul and open Hourly. Expand the chart to see more conditions for each hour.",
+      "screenshot": "screenshots/iphone-ko-KR-seoul-expanded-hourly.png",
+      "caption": "SC-1 and SC-5 | ko-KR | Seoul | iPhone 17 Pro Max simulator, 1320 x 2868 px, default type.",
+      "expected": "The expanded chart shows additional hourly rows while the four Korean tabs remain visible."
+    },
+    {
       "title": "Read Seoul air quality on iPad",
       "instruction": "On an iPad set to Korea, choose Seoul and open the Air tab. Scroll down to find pollutant readings and the station source.",
       "screenshot": "screenshots/ipad-ko-KR-seoul-air.png",
