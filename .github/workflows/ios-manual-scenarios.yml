@@ -1,10 +1,10 @@
-name: iOS manual scenario evidence
-run-name: iOS manual scenario evidence ${{ github.sha }}
+name: iOS SC-8 target evidence
+run-name: iOS SC-8 target evidence ${{ github.sha }}
 
 on:
   # Run supplementary fixtures on this work branch at the exact head.
   push:
-    branches: [test/3313-ios-scenario-evidence]
+    branches: [test/3323-ios-sc8-bounds]
   workflow_dispatch:
 
 permissions:
@@ -30,22 +30,22 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           git diff --exit-code "$JOINT_PRODUCT" HEAD -- ios/TodayWeather ios/WeatherWidget ios/WidgetShared ios/WidgetRefresh ios/Core ios/Support ios/provenance ios/TodayWeather.xcodeproj
-          mkdir -p "$RUNNER_TEMP/manual-scenarios"
+          mkdir -p "$RUNNER_TEMP/sc8-targets"
           {
             echo "Test commit $GITHUB_SHA"
             echo "Identical iOS app and WidgetKit product sources to $JOINT_PRODUCT"
             echo "$SIMULATOR"
             xcodebuild -version
-          } | tee "$RUNNER_TEMP/manual-scenarios/source.txt" >> "$GITHUB_STEP_SUMMARY"
+          } | tee "$RUNNER_TEMP/sc8-targets/source.txt" >> "$GITHUB_STEP_SUMMARY"
       - name: Run the focused app-hosted checks
         working-directory: ios
         run: |
-          output="$RUNNER_TEMP/manual-scenarios"
+          output="$RUNNER_TEMP/sc8-targets"
           status=0
           xcodebuild -project TodayWeather.xcodeproj -scheme TodayWeather -destination "$SIMULATOR" \
             -derivedDataPath "$output/DerivedData" -resultBundlePath "$output/selected.xcresult" \
             CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO \
-            -only-testing:TodayWeatherTests/HostedShellTests/ManualScenarioTests \
+            '-only-testing:TodayWeatherTests/HostedShellTests/ManualScenarioTests/sc8ThreeTabHitTargets()' \
             test > "$output/xcodebuild.log" 2>&1 || status=$?
           tail -n 100 "$output/xcodebuild.log"
           if [[ -d "$output/selected.xcresult" ]]; then
@@ -55,10 +55,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ios-manual-scenarios-${{ github.run_id }}-${{ github.run_attempt }}
+          name: ios-sc8-targets-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
-            ${{ runner.temp }}/manual-scenarios/source.txt
-            ${{ runner.temp }}/manual-scenarios/xcodebuild.log
-            ${{ runner.temp }}/manual-scenarios/selected.xcresult
-            ${{ runner.temp }}/manual-scenarios/test-results.json
+            ${{ runner.temp }}/sc8-targets/source.txt
+            ${{ runner.temp }}/sc8-targets/xcodebuild.log
+            ${{ runner.temp }}/sc8-targets/selected.xcresult
+            ${{ runner.temp }}/sc8-targets/test-results.json
           retention-days: 30
