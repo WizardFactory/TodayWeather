@@ -247,9 +247,11 @@ internal fun rememberWeatherTab(tab: Tab, state: AppState, entries: Map<String, 
         }
     }
     val chartPlace = visit.chartPlace
-    val content = remember(page, chartPlace, metrics) {
+    // Measures the hour labels in the current density and font scale, so the columns fit them (#2613).
+    val labelMeasurer = rememberTextMeasurer()
+    val content = remember(page, chartPlace, metrics, labelMeasurer) {
         val hourly = if (type == ForecastType.SHORT) {
-            charts.hourly(chartPlace, metrics, texts, units.precipitationUnit, units.windSpeedUnit)
+            charts.hourly(chartPlace, metrics, texts, units.precipitationUnit, units.windSpeedUnit, labelMeasurer)
         } else null
         val daily = if (type == ForecastType.MID) charts.daily(chartPlace, metrics, texts, units.precipitationUnit) else null
         WeatherPageContent(type, page, metrics, hourly, daily, visit.scrolls)
