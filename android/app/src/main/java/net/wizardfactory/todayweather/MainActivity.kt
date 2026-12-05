@@ -185,7 +185,6 @@ class MainActivity : ComponentActivity() {
 
         override fun ended(failed: Boolean) {
             opened.appOpenResume.ended(failed)
-            opened.ads.fullScreenEnded()
             if (failed) opened.ads.releaseFullScreenHold()
         }
     }
@@ -295,10 +294,10 @@ class MainActivity : ComponentActivity() {
                 val bannerWanted by opened.ads.wanted.collectAsState()
                 val bannerShown by opened.ads.shown.collectAsState()
                 // #3259, #3270: the shell reserves the banner's strip directly above the menu and tells TwAds what it reserved;
-                // App Open's presentation reaches the shell's strip as it starts and ends, at once: while the ad covers the
-                // window no strip is reserved or released (#3297).
+                // App Open's presentation, process state, reaches the shell's strip from its owner as it starts and ends, at
+                // once, whichever activity presents it: while the ad covers the window no strip is reserved or released (#3297).
                 val shellBanner = ShellBanner(bannerWanted, bannerShown, heightDp = banner::heightDp, place = opened.ads::place,
-                    presentation = opened.ads) { BannerSlot(banner) }
+                    presentation = app.appOpen) { BannerSlot(banner) }
                 AppContent(s, entries, loading, retry, session, host, BuildConfig.VERSION_NAME, onExit = ::finish, settings = opened.settings,
                     handoffs = handoffs, nation = opened.nation, privacy = privacy, banner = shellBanner,
                     onScreen = app.analytics::screen, startTab = if (afterStart) Tab.HOURLY else null,

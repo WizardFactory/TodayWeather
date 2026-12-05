@@ -82,12 +82,16 @@ class AppOpenService(
         config.onChange = ::refresh
         ads.listener = object : AppOpenAds.Listener {
             override fun presenting() {
+                // Process state, to every registered shell at once (CODEX-3348-19); the presenter's own handling follows.
+                presentationListeners.toList().forEach { it.presentationStarted() }
                 val current = presenter ?: return
                 presentedToken = current.token
                 current.presenting()
             }
 
             override fun ended(failed: Boolean) {
+                // At the SDK's end, whether or not the presenting activity has resumed (PR-3 waits for that, not this).
+                presentationListeners.toList().forEach { it.presentationEnded() }
                 val token = presentedToken ?: return
                 presentedToken = null
                 val current = presenter

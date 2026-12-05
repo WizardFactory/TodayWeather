@@ -15,6 +15,7 @@ import net.wizardfactory.todayweather.analytics.RemoteConfigSource
 import net.wizardfactory.todayweather.core.domain.ads.AllowanceDay
 import net.wizardfactory.todayweather.core.domain.shell.Strip
 import net.wizardfactory.todayweather.core.domain.ads.DailyAllowance
+import net.wizardfactory.todayweather.core.domain.shell.FullScreenPresentation
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -352,6 +353,42 @@ class AppOpenServiceTest {
         owner.service.attach(recreated)
         assertEquals(listOf("ended failed=false"), recreated.calls, "once")
         assertEquals(listOf("presenting"), calls)
+    }
+
+    /**
+     * CODEX-3348-19: the presentation is process state: every registered listener (each activity's shell) hears its start
+     * and its end at the SDK's moments, also while the presenting activity is detached; its presenter's end still waits
+     * for that activity's return.
+     */
+    @Test fun thePresentationsStartAndEndReachEveryListenerAtOnce() {
+        val owner = Owner(answerLoads = true)
+        owner.reader.activated(pair + appOpenOn)
+        owner.service.sdkReady()
+        owner.warm()
+        val heard = mutableListOf<String>()
+        fun listener(name: String) = object : FullScreenPresentation.Listener {
+            override fun presentationStarted() {
+                heard += "$name started presenting=${owner.service.presenting}"
+            }
+            override fun presentationEnded() {
+                heard += "$name ended presenting=${owner.service.presenting}"
+            }
+        }
+        val a = listener("A")
+        val b = listener("B")
+        owner.service.addListener(a)
+        owner.service.addListener(b)
+        val calls = mutableListOf<String>()
+        var events: AppOpenEvents? = null
+        presentAndDetach(owner, Any(), calls) { events = it }
+        assertEquals(listOf("A started presenting=true", "B started presenting=true"), heard)
+        owner.service.attach(Presenter())
+        events!!.dismissed()
+        assertEquals(listOf("A started presenting=true", "B started presenting=true", "A ended presenting=false", "B ended presenting=false"), heard)
+        assertEquals(listOf("presenting"), calls, "the presenter's own end waits for its activity")
+        owner.service.removeListener(b)
+        owner.service.entry(owner.service.heldPresenter!!, opportunity = true, cold = false)
+        assertEquals(listOf("A started presenting=true"), heard.drop(4))
     }
 
     /** Presents from a presenter of [token] and detaches it. */

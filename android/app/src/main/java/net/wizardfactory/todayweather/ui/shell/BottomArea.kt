@@ -56,8 +56,9 @@ class ShellBanner(
     val heightDp: (Int) -> Int,
     val place: (slot: Strip?, reserved: Strip?, covered: Boolean) -> Unit,
     /**
-     * The full-screen ad's presentation (#3297): the shell's strip reservation listens to its start and end, delivered at
-     * once, and reads whether one is under way when it is created; null: none.
+     * The full-screen ad's presentation (#3297), process state from its owner (App Open's `AppOpenService`): the shell's
+     * strip reservation listens to its start and end, delivered at once, and reads whether one is under way when it is
+     * created; null: none.
      */
     val presentation: FullScreenPresentation? = null,
     val content: @Composable () -> Unit,
@@ -88,14 +89,12 @@ internal class StripReservation(private val scope: CoroutineScope, initial: Stri
         private set
 
     /**
-     * A presentation started, delivered at once by its owner (CODEX-3348-4, -17, -18): it covers the window of the last
-     * plan; a quiet timer pending is cancelled and the transition stays pending until after the presentation.
+     * A presentation started, delivered at once by its process owner (CODEX-3348-4, -17, -18, -19): it covers the window
+     * of the last plan, so nothing is reserved or released there until its end ([BannerStrip]'s hold). Timers keep their
+     * deadlines (CODEX-3348-20).
      */
     override fun presentationStarted() {
-        val over = window ?: return presentationOngoing()
-        presentedOver = over
-        quietJob?.cancel()
-        machine.scrolled()
+        presentedOver = window ?: ELSEWHERE
     }
 
     /** It ended, dismissed or failed: a fresh quiet period starts, so the pending plan applies 300 ms after the end, never sooner. */
@@ -111,15 +110,11 @@ internal class StripReservation(private val scope: CoroutineScope, initial: Stri
 
     /**
      * The layout's plan: [strip] (null: none) for [window]. It follows at a stable transition ([BannerStrip]). A plan for
-     * another window than the one an ad is presented over follows the normal rules, as later ones do, until the
-     * presentation ends (CODEX-3348-14).
+     * another window than the one an ad is presented over only ends the protection: it and later ones follow the rules
+     * as without an ad, pending timers with their deadlines, until the presentation ends (CODEX-3348-14, -20).
      */
     fun target(strip: Strip?, window: Any) {
-        if (presentedOver != null && presentedOver !== ELSEWHERE && presentedOver != window) {
-            presentedOver = ELSEWHERE
-            quietJob?.cancel()
-            machine.quiet()
-        }
+        if (presentedOver != null && presentedOver !== ELSEWHERE && presentedOver != window) presentedOver = ELSEWHERE
         this.window = window
         reserved = machine.target(strip)
     }

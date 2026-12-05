@@ -104,7 +104,6 @@ class ShellTwAdsTest {
         override fun presenting() = ads.holdForFullScreen()
         override fun ended(failed: Boolean) {
             ends++
-            ads.fullScreenEnded()
             if (failed) ads.releaseFullScreenHold()
         }
     }
@@ -133,7 +132,7 @@ class ShellTwAdsTest {
     )
 
     /** The presentation the shell listens to, as MainActivity wires it. */
-    private val presentation: FullScreenPresentation get() = ads
+    private val presentation: FullScreenPresentation get() = appOpen
 
     private fun show(adapter: Adapter) {
         ads.attach(adapter)

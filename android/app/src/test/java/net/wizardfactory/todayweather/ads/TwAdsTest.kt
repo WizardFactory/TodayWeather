@@ -454,10 +454,7 @@ class TwAdsTest {
         assertFalse(ads.shown.value)
         // #3297 design F: the hold hides the view only; the banner still wants its strip, so the shell keeps it reserved.
         assertTrue(ads.wanted.value, "the strip's plan is kept while held")
-        assertTrue(ads.presented.value, "the ad covers the app")
         // The ad's dismissal alone does not bring it back; the policy and loads go on underneath.
-        ads.fullScreenEnded()
-        assertFalse(ads.presented.value)
         ads.setPermitted(true)
         runCurrent()
         assertFalse(ads.shown.value)
