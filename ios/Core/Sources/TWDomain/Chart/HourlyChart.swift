@@ -25,10 +25,12 @@ public struct ChartTexts: Sendable {
         return localization.timestamp(date, zone: .gmt, style: .shortDate)
     }
 
+    /// A number as the response or `toFixed` wrote it, in the app's number format: the same digits (trailing zeros
+    /// included, as `0.600`), with the locale's separator. Anything but a finite number stays as it is.
     func decimal(_ raw: String) -> String {
         guard let localization, let value = Double(raw), value.isFinite else { return raw }
-        let digits = raw.split(separator: ".", maxSplits: 1).dropFirst().first?.count ?? 0
-        return localization.number(value, maximumFractionDigits: min(8, digits))
+        let digits = min(8, raw.split(separator: ".", maxSplits: 1).dropFirst().first?.count ?? 0)
+        return localization.number(value, minimumFractionDigits: digits, maximumFractionDigits: digits)
     }
 
     public subscript(key: String) -> String { strings[key] ?? key }
