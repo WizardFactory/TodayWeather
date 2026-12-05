@@ -17,6 +17,34 @@ struct HourlyColumnFitTests {
         #expect(HourlyChart.fittedColumnWidth(column, labels: ["오후 12시"], labelWidth: { _ in 74.2 }) == 79)
     }
 
+    static func place() throws -> JSONObject {
+        let root = ChartReference.root.appendingPathComponent("ios", isDirectory: true)
+        let size = try #require(try FileManager.default.contentsOfDirectory(atPath: root.path).filter { $0.contains("x") }.sorted().first)
+        let dir = root.appendingPathComponent(size, isDirectory: true)
+        let capture = try JSONValue.parse(Data(contentsOf: dir.appendingPathComponent("capture.json")))
+        let fixture = try #require(capture["fixtures"]?.arrayValue?.first?.stringValue)
+        let record = try JSONValue.parse(Data(contentsOf: dir.appendingPathComponent("\(fixture).json")))
+        return try #require(try WeatherConverter.convert(ChartReference.input(record)))
+    }
+
+    /// IOS-HOURLY-KO-03: a widened column is the visible chart divided by the whole number of columns of at least the
+    /// widest label plus the gap that fit in it, so the opening scroll (a whole number of columns) ends on a column
+    /// edge; labels that fit keep the Cordova column (seven whole columns up to 420 pt, 60 pt above).
+    @Test(arguments: [
+        (375.0, 20.0, 375.0 / 7), (393, 20, 393.0 / 7), (440, 20, 60), (1032, 20, 60),
+        (393, 52.73, 393.0 / 6), (375, 52.73, 375.0 / 6), (320, 44, 320.0 / 6),
+        (402, 65.75, 402.0 / 5), (393, 65.75, 393.0 / 5), (375, 65.75, 375.0 / 5), (440, 65.75, 440.0 / 6),
+        (1032, 65.75, 1032.0 / 14), (60, 65.75, 69.75),
+    ])
+    func widenedColumnsAreWholeColumnsOfTheVisibleChart(_ width: Double, _ label: Double, _ expected: Double) throws {
+        let place = try Self.place()
+        let texts = try ChartReference.texts("ko")
+        let chart = try #require(HourlyChart.build(place: place, metrics: ChartMetrics(bodyWidth: width, bodyHeight: 852), texts: texts,
+                                                   precipUnit: "mm", windUnit: "m/s", hourLabelWidth: { _ in label }))
+        #expect(abs(chart.columnWidth - expected) < 1e-9, "\(width) pt, \(label) pt labels: column \(chart.columnWidth)")
+        #expect(chart.columnWidth >= label + HourlyChart.minimumHourLabelGap - 1e-9)
+    }
+
     @Test func theWidenedColumnMovesTheChartDayLabelsAndOpening() throws {
         let root = ChartReference.root.appendingPathComponent("ios", isDirectory: true)
         let size = try #require(try FileManager.default.contentsOfDirectory(atPath: root.path).filter { $0.contains("x") }.sorted().first)
