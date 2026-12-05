@@ -1,8 +1,8 @@
 // swift-tools-version:6.0
 // The core of the native iOS app (#2948). TWModel and TWDomain use Foundation only, so they can be
 // tested on macOS with `swift test` as well as on an iOS Simulator.
-// `.watchOS(.v10)` is for TWModel and TWDomain only, the Apple Watch dependency chain (#3336). TWStorage, TWData and
-// TWResources remain iOS/macOS targets: TWStorage uses `UIDevice`, and TWData depends on TWStorage.
+// `.watchOS(.v10)` is for TWModel, TWDomain and TWWatch, the Apple Watch dependency chain (#3336, #3337).
+// TWStorage, TWData and TWResources remain iOS/macOS targets: TWStorage uses `UIDevice`, and TWData depends on TWStorage.
 import PackageDescription
 
 let package = Package(
@@ -12,6 +12,7 @@ let package = Package(
     products: [
         .library(name: "TWModel", targets: ["TWModel"]),
         .library(name: "TWDomain", targets: ["TWDomain"]),
+        .library(name: "TWWatch", targets: ["TWWatch"]),
         .library(name: "TWData", targets: ["TWData"]),
         .library(name: "TWStorage", targets: ["TWStorage"]),
         .library(name: "TWResources", targets: ["TWResources"]),
@@ -19,8 +20,10 @@ let package = Package(
     targets: [
         .target(name: "TWModel"),
         .target(name: "TWDomain", dependencies: ["TWModel"]),
+        .target(name: "TWWatch", dependencies: ["TWModel", "TWDomain"]),
         .target(name: "TWData", dependencies: ["TWModel", "TWDomain", "TWStorage"]),
         .target(name: "TWStorage", dependencies: ["TWModel"]),
+        .testTarget(name: "TWWatchTests", dependencies: ["TWWatch", "TWModel", "TWDomain"]),
         // Images, translations, the town list and fonts copied from client/ by ios/tools/import_client_assets.py.
         // `.copy` keeps the directory tree and the bytes, so the provenance hashes hold in the built bundle.
         // The folder must not be called `Resources`: on iOS a top-level `Resources` folder makes CFBundle

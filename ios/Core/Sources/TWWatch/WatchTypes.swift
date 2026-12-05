@@ -1,0 +1,271 @@
+import Foundation
+import TWDomain
+import TWModel
+
+public struct WatchCoordinate: Codable, Hashable, Sendable {
+    public let lat: Double
+    public let long: Double
+
+    public init(lat: Double, long: Double) {
+        self.lat = lat
+        self.long = long
+    }
+
+    public var normalized: WatchCoordinate {
+        let pair = GeoLocation.normalize(lat: lat, long: long)
+        return WatchCoordinate(lat: pair.lat, long: pair.long)
+    }
+}
+
+public enum WatchPlaceSelection: Codable, Hashable, Sendable {
+    case currentLocation
+    case saved(id: String, name: String, lat: Double?, long: Double?, address: String?)
+
+    public static let currentLocationID = "current"
+
+    public var id: String {
+        switch self {
+        case .currentLocation: Self.currentLocationID
+        case .saved(let id, _, _, _, _): id
+        }
+    }
+
+    public var isCurrentLocation: Bool {
+        if case .currentLocation = self { return true }
+        return false
+    }
+
+    public var displayName: String {
+        switch self {
+        case .currentLocation: "현재 위치"
+        case .saved(_, let name, _, _, _): name
+        }
+    }
+
+    public var savedCoordinate: WatchCoordinate? {
+        switch self {
+        case .currentLocation:
+            return nil
+        case .saved(_, _, let lat, let long, _):
+            guard let lat, let long, lat.isFinite, long.isFinite else { return nil }
+            return WatchCoordinate(lat: lat, long: long)
+        }
+    }
+
+    public var savedAddress: String? {
+        switch self {
+        case .currentLocation: return nil
+        case .saved(_, _, _, _, let address): return address
+        }
+    }
+
+    /// Stable request identity binding place selection, effective coordinates/address, and units.
+    public func requestIdentity(resolvedFix: WatchCoordinate?, units: WatchUnits) -> String {
+        let locationPart: String
+        switch self {
+        case .currentLocation:
+            if let fix = resolvedFix?.normalized {
+                locationPart = "fix:\(Js.numberToString(fix.lat)),\(Js.numberToString(fix.long))"
+            } else {
+                locationPart = "fix:none"
+            }
+        case .saved(_, _, let lat, let long, let address):
+            if let lat, let long, WeatherRequests.usesCoordinates(lat: lat, address: address) {
+                locationPart = "coord:\(Js.numberToString(lat)),\(Js.numberToString(long))"
+            } else if let address, !address.isEmpty {
+                locationPart = "addr:\(address)"
+            } else {
+                locationPart = "none"
+            }
+        }
+        return "\(id)|\(locationPart)|\(units.identityKey)"
+    }
+}
+
+public struct WatchUnits: Codable, Hashable, Sendable {
+    public let temperatureUnit: String
+    public let windSpeedUnit: String
+    public let pressureUnit: String
+    public let distanceUnit: String
+    public let precipitationUnit: String
+    public let airUnit: String
+
+    public static let mobileDefault = WatchUnits(
+        temperatureUnit: "C",
+        windSpeedUnit: "m/s",
+        pressureUnit: "hPa",
+        distanceUnit: "km",
+        precipitationUnit: "mm",
+        airUnit: "airkorea"
+    )
+
+    public init(
+        temperatureUnit: String = "C",
+        windSpeedUnit: String = "m/s",
+        pressureUnit: String = "hPa",
+        distanceUnit: String = "km",
+        precipitationUnit: String = "mm",
+        airUnit: String = "airkorea"
+    ) {
+        self.temperatureUnit = temperatureUnit
+        self.windSpeedUnit = windSpeedUnit
+        self.pressureUnit = pressureUnit
+        self.distanceUnit = distanceUnit
+        self.precipitationUnit = precipitationUnit
+        self.airUnit = airUnit
+    }
+
+    public init?(rawUnits: JSONObject) {
+        guard let temp = rawUnits["temperatureUnit"]?.stringValue, !temp.isEmpty,
+              let wind = rawUnits["windSpeedUnit"]?.stringValue, !wind.isEmpty,
+              let pressure = rawUnits["pressureUnit"]?.stringValue, !pressure.isEmpty,
+              let distance = rawUnits["distanceUnit"]?.stringValue, !distance.isEmpty,
+              let precipitation = rawUnits["precipitationUnit"]?.stringValue, !precipitation.isEmpty,
+              let air = rawUnits["airUnit"]?.stringValue, !air.isEmpty else {
+            return nil
+        }
+        self.init(
+            temperatureUnit: temp,
+            windSpeedUnit: wind,
+            pressureUnit: pressure,
+            distanceUnit: distance,
+            precipitationUnit: precipitation,
+            airUnit: air
+        )
+    }
+
+    public var isFahrenheit: Bool {
+        temperatureUnit.uppercased() == "F"
+    }
+
+    /// The six v000903 query unit pairs in `Units.getAllUnits()` order.
+    public var queryPairs: [(String, String)] {
+        [
+            ("temperatureUnit", temperatureUnit),
+            ("windSpeedUnit", windSpeedUnit),
+            ("pressureUnit", pressureUnit),
+            ("distanceUnit", distanceUnit),
+            ("precipitationUnit", precipitationUnit),
+            ("airUnit", airUnit),
+        ]
+    }
+
+    public var identityKey: String {
+        queryPairs.map { "\($0.0)=\($0.1)" }.joined(separator: "&")
+    }
+
+    public func matchesEchoed(_ echoed: WatchUnits) -> Bool {
+        temperatureUnit.caseInsensitiveCompare(echoed.temperatureUnit) == .orderedSame
+            && windSpeedUnit == echoed.windSpeedUnit
+            && pressureUnit == echoed.pressureUnit
+            && distanceUnit == echoed.distanceUnit
+            && precipitationUnit == echoed.precipitationUnit
+            && airUnit == echoed.airUnit
+    }
+}
+
+public struct WatchSavedPlace: Codable, Hashable, Sendable {
+    public let id: String
+    public let name: String
+    public let lat: Double?
+    public let long: Double?
+    public let address: String?
+
+    public init(id: String, name: String, lat: Double?, long: Double?, address: String?) {
+        self.id = id
+        self.name = name
+        self.lat = lat
+        self.long = long
+        self.address = address
+    }
+
+    public var selection: WatchPlaceSelection {
+        .saved(id: id, name: name, lat: lat, long: long, address: address)
+    }
+}
+
+/// Optional, versioned phone-to-Watch payload that seeds saved places and units.
+/// A phone selection change never overrides the Watch's active selection.
+public struct WatchSettingsSyncPayload: Codable, Equatable, Sendable {
+    public static let currentSchemaVersion = 1
+
+    public let schemaVersion: Int
+    public let updatedAt: Date
+    public let units: WatchUnits?
+    public let savedPlaces: [WatchSavedPlace]
+
+    public init(
+        schemaVersion: Int = WatchSettingsSyncPayload.currentSchemaVersion,
+        updatedAt: Date,
+        units: WatchUnits?,
+        savedPlaces: [WatchSavedPlace]
+    ) {
+        self.schemaVersion = schemaVersion
+        self.updatedAt = updatedAt
+        self.units = units
+        self.savedPlaces = savedPlaces
+    }
+}
+
+public struct WatchRoute: Hashable, Sendable {
+    public enum Screen: String, Codable, Hashable, Sendable {
+        case today
+        case rain
+        case air
+        case places
+    }
+
+    public enum Metric: String, Codable, Hashable, Sendable {
+        case temperature
+        case rain
+        case air
+    }
+
+    public static let scheme = "todayweather-watch"
+
+    public let screen: Screen
+    public let placeID: String
+    public let metric: Metric?
+
+    public init(screen: Screen, placeID: String, metric: Metric? = nil) {
+        self.screen = screen
+        self.placeID = placeID
+        self.metric = metric
+    }
+
+    public static func today(placeID: String, metric: Metric = .temperature) -> WatchRoute {
+        WatchRoute(screen: .today, placeID: placeID, metric: metric)
+    }
+
+    public var url: URL {
+        var components = URLComponents()
+        components.scheme = Self.scheme
+        components.host = screen.rawValue
+        var items = [URLQueryItem(name: "place", value: placeID)]
+        if let metric {
+            items.append(URLQueryItem(name: "metric", value: metric.rawValue))
+        }
+        components.queryItems = items
+        return components.url!
+    }
+
+    public init?(url: URL) {
+        guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              components.scheme?.lowercased() == Self.scheme,
+              let host = components.host?.lowercased(),
+              let screen = Screen(rawValue: host) else {
+            return nil
+        }
+        let queryItems = components.queryItems ?? []
+        guard let placeID = queryItems.first(where: { $0.name == "place" })?.value,
+              !placeID.isEmpty else {
+            return nil
+        }
+        let metricValue = queryItems.first(where: { $0.name == "metric" })?.value
+        let metric = metricValue.flatMap { Metric(rawValue: $0.lowercased()) }
+        if metricValue != nil && metric == nil {
+            return nil
+        }
+        self.init(screen: screen, placeID: placeID, metric: metric)
+    }
+}
