@@ -47,13 +47,17 @@ data class HourlyChart(
 
         /**
          * Builds the chart for a converted place (WeatherConverter: `timeTable`, `timeChart`,
-         * `currentWeather`), with the unit labels of the units settings.
+         * `currentWeather`), with the unit labels of the units settings. [columnWidth] widens the columns beyond the
+         * screen's when a localized hour label needs more room (#2613); icons and heights keep the screen's sizes.
          */
-        fun build(place: JsonObject, metrics: ChartMetrics, texts: ChartTexts, precipUnit: String, windUnit: String): HourlyChart {
+        fun build(
+            place: JsonObject, metrics: ChartMetrics, texts: ChartTexts, precipUnit: String, windUnit: String,
+            columnWidth: Double = metrics.columnWidth,
+        ): HourlyChart {
             val timeTable = place["timeTable"] as? JsonArray ?: JsonArray(emptyList())
             val timeChart = place["timeChart"] as JsonArray
             val current = place["currentWeather"] as? JsonObject ?: JsonObject(emptyMap())
-            val c = metrics.columnWidth
+            val c = columnWidth
             val width = c * timeTable.size
             val today = timeChart[1].jsonObjectOrEmpty()
             val dic = Js.number(today["displayItemCount"])
@@ -61,15 +65,20 @@ data class HourlyChart(
                 columnWidth = c,
                 width = width,
                 dayLabels = dayLabels(timeTable, c, texts),
-                // Angular's `value.time + strHour` drops an undefined operand.
-                hourLabels = timeTable.map { t -> texts.hour(t.jsonObjectOrEmpty()["time"]?.let(Js::string).orEmpty()) },
+                hourLabels = hourLabels(place, texts),
                 chart = chart(timeChart, current, metrics, width, metrics.hourlyChartHeight(dic), precipUnit, texts),
                 detail = detail(timeChart, metrics, width, metrics.detailChartHeight, windUnit, texts),
                 legendToday = texts["LOC_THIS_DAY_TEMP"],
                 legendYesterday = texts["LOC_PREVIOUS_DAY_TEMP"],
-                openingOffset = ChartPosition.todayOffset("short", metrics.bodyWidth, place),
+                openingOffset = ChartPosition.todayOffset("short", metrics.bodyWidth, place, c),
             )
         }
+
+        /** The header's hour labels, one per `timeTable` column. */
+        fun hourLabels(place: JsonObject, texts: ChartTexts): List<String> =
+            (place["timeTable"] as? JsonArray ?: JsonArray(emptyList()))
+                // Angular's `value.time + strHour` drops an undefined operand.
+                .map { t -> texts.hour(t.jsonObjectOrEmpty()["time"]?.let(Js::string).orEmpty()) }
 
         /** `isNextDay` and `getDayPosition` (controller.forecastctrl.js), not in the last two columns. */
         private fun dayLabels(timeTable: JsonArray, c: Double, texts: ChartTexts): List<DayLabel> {

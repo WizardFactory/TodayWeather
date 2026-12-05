@@ -23,6 +23,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -267,6 +268,17 @@ class WeatherTabTest {
         assertEquals(hourlyStart, offset(), 0f)
         tab(Tab.DAILY)
         assertEquals(dailyStart, offset(), 0f)
+    }
+
+    /** AND-NUM-04: the Weather tab hands the locale's formats to the page, the yesterday difference included. */
+    @Test
+    @Config(qualifiers = "de-rDE-w384dp-h832dp-xhdpi")
+    fun commaLocaleWritesTheTemperatureAndYesterdayDifferenceWithTheComma() {
+        show(languageTags = listOf("de-DE"))
+        fun shown(text: String) = rule.onAllNodesWithText(text, substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        assertTrue("3,3 temperature", shown("3,3"))
+        assertTrue("-2,3 yesterday difference", shown("-2,3"))
+        assertTrue("no point decimals", !shown("3.3") && !shown("-2.3"))
     }
 
     @Test
