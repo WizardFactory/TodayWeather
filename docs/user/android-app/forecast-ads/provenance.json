@@ -49,38 +49,38 @@
       "capture": "Same test, after its first Hourly -> Daily switch (taken after a read past the chart). Raw file retired-daily-direct.png."
     },
     "screenshots/app-open-shown.png": {
-      "sha256": "7ec5396f95bd0a0dcbe8847f3d7f1746eaa421716ce43375dec0ce3cc4578fe1",
+      "sha256": "087cd37ef4590b8870e385f259f896596bd827bc74329f9a955d765b6d3750b1",
       "size": [
         720,
         1600
       ],
-      "raw_sha256": "62b67dc4a5dff89c3e8bed694c463b42b4617cf6663f45079737819f1d742859",
+      "raw_sha256": "df1d4df2d70259bae57075db82873dfe06ca724e854e28ddc2a19acdab77dc02",
       "raw_size": [
         1080,
         2400
       ],
-      "capture": "AppOpenOnlineDeviceTest#PR_2_PR_3_PR_4_googlesTestAdShowsOnAReturnAndClosesToTheSameTab: Google's App Open test ad on the return from Home, after the impression callback. Raw file app-open-shown.png."
+      "capture": "AppOpenOnlineDeviceTest#PR_2_PR_3_PR_4_googlesTestAdShowsOnAReturnAndClosesToTheSameTab at 4cb838cf6 (#3297): Google's App Open test ad on the return from Home, after the impression callback. Raw file app-open-shown.png."
     },
     "screenshots/app-open-closed.png": {
-      "sha256": "994b7534a33ff63e9b9d6f9b261fa44cb0cd50a96f83d2fc9613847fd8b72a2d",
+      "sha256": "b4c4870a4df6d47470b0c97836550f7d5a517c2bab0e01da2be891affd2856bd",
       "size": [
         720,
         1600
       ],
-      "raw_sha256": "12e1426d957e682e5ff4059287d7be9bc922b5655eba2a6f81c2f67adb1e0503",
+      "raw_sha256": "5c9d74ef7428ed4c1e315c83d8878d601ff931f0b94c44d1d341b61d66f6c3f8",
       "raw_size": [
         1080,
         2400
       ],
-      "capture": "Same test, after the ad closed and the resume reload's retry dialog was closed with an accessibility click (the banner is held until the next deliberate interaction). Raw file app-open-closed.png."
+      "capture": "Same test, after the ad closed and the resume reload's retry dialog was closed with an accessibility click: Daily at the offset it had before the ad (the test reads it 300 px from the page's end), the banner held until the next deliberate interaction and its strip reserved and empty above the menu (#3297). Raw file app-open-closed.png."
     },
     "screenshots/app-open-banner-back.png": {
-      "sha256": "c667931da82209e3ca2430650d17a02b5de48d65d679086ba3a2f793a47cf5c1",
+      "sha256": "ab62b0c60fcc9eb5109dde96e630c44ee9bbee7b3cfe220314e015276a41f185",
       "size": [
         720,
         1600
       ],
-      "raw_sha256": "96c4c16b036ad8b0dfaffa816a7aa7e5c740a30013acbd2438c7bbd121e12a89",
+      "raw_sha256": "a1efe4810d483b3192f19add8dc431ec5bfcedf205b22652e7d6ad216f7382e2",
       "raw_size": [
         1080,
         2400
@@ -90,23 +90,23 @@
   },
   "sources": {
     "android/app/src/androidTest/java/net/wizardfactory/todayweather/AdsDeviceTest.kt": "dcb34411c205c37813b8fabdf92a54e05216beb3949e8010e691ba6089d623b5",
-    "android/app/src/androidTest/java/net/wizardfactory/todayweather/AppOpenOnlineDeviceTest.kt": "8a7bd6d47164421375206a9093ada137fd4656ab5e2f73b2bc7024d964df9a8e",
+    "android/app/src/androidTest/java/net/wizardfactory/todayweather/AppOpenOnlineDeviceTest.kt": "8484a997dc1ab5ab05658563cff161cf4ad5b9787edef9f05627df7fffb4ce5a",
     "android/app/src/androidTest/java/net/wizardfactory/todayweather/AppOpenDeviceTest.kt": "0bcc310d1d2055275f367eddba007af084f55eee7479e22647cebc39a3bb2e80",
     "android/app/src/androidTest/java/net/wizardfactory/todayweather/TestRunner.kt": "43e81574d960a0fccd96e97d23506a508b668909e70db58675c93873416e38cf",
     "android/app/src/androidTest/java/net/wizardfactory/todayweather/ScreenFitWalk.kt": "d042197900e5c2b77305a550682625d8e7b250ddc8cf8784d5426dfa1d7fa2f1",
     "android/tools/emulator/run-ads-check.sh": "dd944b727f7d4b76f1b99e78232f4bf899f2b0b3ec4c2d52313e51d552cd9d87",
-    "android/app/src/main/java/net/wizardfactory/todayweather/MainActivity.kt": "255eac74ae51713426d3d126e5501335b4245f615f889278aa8644c77fc552e6",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ads/TwAds.kt": "fafbd42c3e80296bfbff498835a9bacc926074ef6ac4cb9682561a92cb147741",
+    "android/app/src/main/java/net/wizardfactory/todayweather/MainActivity.kt": "4381d36bae17dbfe0bb1b9b4ba286fb731b4af811708a7a9e1557f261a591c88",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ads/TwAds.kt": "e23bbd0e0caf9761c827c1e27443ef0dc1997794d77e1defffbe8aed7cbd786a",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AdMobBanner.kt": "197d0df2728a3b5cb9206435f85d6b70ec8c09f157a02b2951d0b351e03025b4",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenAds.kt": "9c8194af471da6c9ae3a93a64dfa10c6b713da53647770d46e1c04e3cab8806a",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenService.kt": "e05c143761026cc1a39f74fa99d3df8b4a0e2dc1cf5b06042e0e67b45ef61868",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt": "b27b0ea04a8af4ac27e05409a6fbf2916210b0af29d5c4b458f1a1025fba6f03",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt": "b9792ead984fec75552f438e32b9c8cf9ec69313265f637423bdc9e8601acd9b",
-    "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BannerDecision.kt": "0f4c52c67badbf96f5b4a5890cad1cf0729b70719f07361499c70f0b47dcd6bc",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenAds.kt": "0482f403482c3872c4a918367e7dd60e8d1266c820ffe3e2df98eccb6e48ed1d",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenService.kt": "24d8ffe0460da9e8c61fbb41084a78dc9f6ff1c023eb05238270e635ff47c58e",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt": "6474391d6f4f10596915424cdea5c5413731efd1a40842fba0e562763a23a59d",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt": "27dab2c8a954da55ef6c8d1cca77e1398b06eac086beeb929b575499f39aa446",
+    "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BannerDecision.kt": "594e7a89d735b49bc9a4aa7df0d9c90dad802b7c31a7edda81e6c19ee1ebbb3d",
     "android/app/build.gradle.kts": "7ae65d881d0b92c9a93498e427e9bcab10f13b4f9b69e3a947803a7973e406ae"
   },
-  "manual_sha256": "2a029e142456d6b9829cb21a7cefdac2031e732c852d31ba32c962970566a101",
-  "pdf_sha256": "e6df211f50371250ea3e3452d205d9a795bd61527d656dbc12188c42110521ee",
+  "manual_sha256": "503adf11ec455c7a325a242b30c9dbf9e4ccbbeccef878420384411789ad0818",
+  "pdf_sha256": "9a9b068022c0ac4df1ea4ea3872bb88773682f114cdb17888f32a6e20a11b44c",
   "limitations": [
     "Google test ads on an emulator; real creatives, fill, paid impressions and revenue are outside these screenshots.",
     "The App Open captures show App Open on every eligible entry (chance 100); the published default is off, chance 30, cap 1.",
@@ -249,6 +249,27 @@
         "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt"
       ],
       "scope": "After the capture, round 14 kept the pages still while a surface outside the page registry (the side menu, also as it leaves; a dialog; a page over the tabs for the tab layer) may hold the accessibility focus, and reworded the covered menu's comments. None of these changes what these light-theme phone captures show; the hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "issue-3297-app-open-recapture",
+      "issue": 3297,
+      "date": "2026-12-06 (Asia/Seoul)",
+      "product_commit": "4cb838cf6",
+      "changed_sources": [
+        "android/app/src/androidTest/java/net/wizardfactory/todayweather/AppOpenOnlineDeviceTest.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/MainActivity.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ads/TwAds.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenAds.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenService.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt",
+        "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BannerDecision.kt"
+      ],
+      "apk_sha256": {
+        "app-debug.apk": "b8836d6e7d1146c1ac27dd88357609e93919364d58b8646c3b0df7b7dfa57bf8",
+        "app-debug-androidTest.apk": "82304f38b692732549bc0fc4b4d935f57ec144e9c66392abba3daa9df694ce7e"
+      },
+      "scope": "#3297 keeps the strip reserved and empty while App Open's hold hides the banner, so the page no longer reaches down to the menu after the ad closes, and AppOpenOnlineDeviceTest now reads the page 300 px from its end before the ad. The three App Open screenshots were captured again at 4cb838cf6 with #3270's capture-supplement.sh (paths only adapted; both tests OK (1 test)) and process_supplement.py's processing (Lanczos 1080x2400 -> 720x1600, 256-color MEDIANCUT, no dithering), on the same device profile: a task-owned API 36 emulator (AVD tw_issue3297, google_apis arm64-v8a, pixel_6, 1080x2400 at 420 dpi), headless with SwiftShader, three-button navigation, system locale en-US, timezone Asia/Seoul, the Seoul corpus fixture. The debug build carried the private Firebase configuration (analytics stays off for the DE region the test passes; the file was removed after the run). Android's one-time 'Viewing full screen' hint was marked as seen on the emulator beforehand (settings secure immersive_mode_confirmations), as a used device has; nothing was done to the ad by hand. Google's App Open test creative differs from the earlier capture (the test unit rotates its creatives). The closed step's caption now says the banner's space above the menu stays empty. The Hourly and Daily banner screenshots were not replaced: the same run's banner captures show the same layout, and #3297 does not change a shown banner; the manual's text and PDF were rebuilt and every page was rendered and looked at."
     }
   ]
 }
