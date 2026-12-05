@@ -31,6 +31,9 @@ public struct WatchRainSlot: Equatable, Sendable, Identifiable {
     public let timeLabel: String
     /// The hours a VC slot's value aggregates (`22–내일 01시 집계`); `nil` for bounded rows and gaps.
     public let aggregationText: String?
+    /// The row's own issue time (`23시 발표`) or 발표 시각 미상, only when the window's rows do not
+    /// all share one; `nil` otherwise and for gaps.
+    public let issueText: String?
     public let valueText: String
     public let kind: WatchRainSlotKind
     public let isHighlighted: Bool
@@ -48,9 +51,10 @@ public struct WatchRainPresentation: Equatable, Sendable {
     public let focusedSlotID: String?
     public let rectangularPrimary: String
     public let rectangularSecondary: String?
-    /// Attributable issue time for F2 (`nil` when the cycle is unattributed, e.g. VC).
+    /// F2 issue time: the named row's own (`nil` when it has none, e.g. VC); never another row's.
     public let issueTimeText: String?
-    /// W2 issue line: the attributable time or 발표 시각 미상.
+    /// W2 issue line covering every listed row: one time, several (`13시 발표 · 23시 발표`),
+    /// 발표 시각 미상, or `일부 발표 시각 미상 · 23시 발표` when only some rows have one.
     public let detailIssueTimeText: String
     public let windowText: String
     /// F2 grouped VoiceOver: place, interval, probability or state, issue time or expiry.
@@ -87,13 +91,23 @@ public enum WatchRainFormatter {
         let rain = snapshot.rain
 
         let highlighted = evaluation.status == .normal ? highlight(evaluation.highlightCandidates) : nil
-        let highlightedIssue: Date? = if let highlighted, let rain { cycleIssue(of: highlighted, in: rain) } else { nil }
-        let issueDate = highlightedIssue ?? evaluation.issueDate
+        let windowIssues: [Date?] = rain.map { rain in evaluation.windowIntervals.map { cycleIssue(of: $0, in: rain) } } ?? []
+        // F2 states only the named row's own issue time, never one borrowed from another row. With no
+        // named row it states one only when every listed row has one (the oldest).
+        let issueDate: Date? = if evaluation.status != .normal {
+            evaluation.issueDate
+        } else if let highlighted, let rain {
+            cycleIssue(of: highlighted, in: rain)
+        } else if !windowIssues.isEmpty, windowIssues.allSatisfy({ $0 != nil }) {
+            windowIssues.compactMap { $0 }.min()
+        } else {
+            nil
+        }
         let issueText = issueDate.map { clock.issueLabel($0) }
         let spokenIssue = issueDate.map { clock.spokenIssueLabel($0) } ?? "발표 시각 미상"
-        let detailIssueText = issueText ?? "발표 시각 미상"
 
         guard evaluation.status == .normal else {
+            let detailIssueText = issueText ?? "발표 시각 미상"
             let primary: String
             let spokenState: String
             switch evaluation.status {
@@ -138,14 +152,22 @@ public enum WatchRainFormatter {
             drafts.append(.gap(start: cursor, end: windowEnd, leading: cursor == now, trailing: true))
         }
 
+        let detailIssue = windowIssueSummary(windowIssues, clock: clock)
+        // Per-row issue times only when the listed rows do not all share one issue state.
+        let showsRowIssues = Set(windowIssues).count > 1
         let slotIDs = drafts.map(\.id)
         // Without a nameable row, W2 opens on the first listed row the window overlaps.
         let defaultFocus = highlighted?.id ?? evaluation.windowIntervals.first?.id
         let focusedSlotID = focusedIntervalID.flatMap { slotIDs.contains($0) ? $0 : nil } ?? defaultFocus
         let slots = drafts.map { draft in
-            draft.slot(clock: clock, highlightedID: highlighted?.id, focusedID: focusedSlotID)
+            draft.slot(
+                clock: clock,
+                highlightedID: highlighted?.id,
+                focusedID: focusedSlotID,
+                rowIssue: showsRowIssues ? { interval in rain.map { cycleIssue(of: interval, in: $0) } ?? nil } : nil
+            )
         }
-        let detailParts = [placeName, "시간별 강수", spokenIssue] + slots.map(\.voiceOverText)
+        let detailParts = [placeName, "시간별 강수", detailIssue.spoken] + slots.map(\.voiceOverText)
         let secondaryWithIssue = issueText.map { "\(placeName) · \($0)" } ?? placeName
 
         let primary: String
@@ -184,7 +206,7 @@ public enum WatchRainFormatter {
             rectangularPrimary: primary,
             rectangularSecondary: secondary,
             issueTimeText: issueText,
-            detailIssueTimeText: detailIssueText,
+            detailIssueTimeText: detailIssue.text,
             windowText: "다음 6시간",
             voiceOverText: voiceOver,
             detailVoiceOverText: detailParts.joined(separator: ", ") + ".",
@@ -201,7 +223,8 @@ public enum WatchRainFormatter {
     /// becomes a timeline entry. Candidates per interval: its coverage or own time entering the window
     /// (`coverageStart`/`displayTime` - 6 h + 1 s), a leading gap vanishing (`coverageStart` - 30 min
     /// + 1 s), a trailing gap appearing (`coverageEnd` + 30 min - 6 h), its coverage ending and its
-    /// own cycle expiring; plus the local midnight that changes 내일 labels.
+    /// own cycle expiring; plus the local midnight that changes 내일 labels. Because overlaps are
+    /// resolved at display time, every raw row bound and cycle expiry is such a point.
     public static func nextTransition(
         snapshot: WatchWeatherSnapshot,
         now: Date,
@@ -212,16 +235,24 @@ public enum WatchRainFormatter {
             return nil
         }
 
-        var candidates: Set<Date> = []
-        for interval in rain.intervals where interval.coverageEnd > now {
+        // Shown coverage starts and ends at raw row bounds, and changes when a row ends or its cycle
+        // lapses; each such point may matter as itself, entering the window, ending a leading gap or
+        // opening a trailing one.
+        var points: Set<Date> = []
+        for interval in rain.intervals where interval.end > now || interval.coverageEnd > now {
+            points.formUnion([interval.start, interval.end, interval.displayTime, interval.coverageStart, interval.coverageEnd])
             if let expiry = cycleExpiry(of: interval, snapshot: snapshot, rain: rain, fromPersistedCache: fromPersistedCache) {
-                candidates.insert(expiry)
+                points.insert(expiry)
             }
-            candidates.insert(interval.coverageStart.addingTimeInterval(1 - windowDuration))
-            candidates.insert(interval.displayTime.addingTimeInterval(1 - windowDuration))
-            candidates.insert(interval.coverageStart.addingTimeInterval(1 - minimumGapDuration))
-            candidates.insert(interval.coverageEnd.addingTimeInterval(minimumGapDuration - windowDuration))
-            candidates.insert(interval.coverageEnd)
+        }
+        var candidates: Set<Date> = []
+        for point in points {
+            candidates.formUnion([
+                point,
+                point.addingTimeInterval(1 - windowDuration),
+                point.addingTimeInterval(1 - minimumGapDuration),
+                point.addingTimeInterval(minimumGapDuration - windowDuration),
+            ])
         }
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = snapshot.placeTimeZone
@@ -246,6 +277,7 @@ public enum WatchRainFormatter {
             let intervalID: String?
             let timeLabel: String
             let aggregationText: String?
+            let issueText: String?
             let valueText: String
             let kind: WatchRainSlotKind
             let isHighlighted: Bool
@@ -268,6 +300,7 @@ public enum WatchRainFormatter {
                     intervalID: $0.intervalID,
                     timeLabel: $0.timeLabel,
                     aggregationText: $0.aggregationText,
+                    issueText: $0.issueText,
                     valueText: $0.valueText,
                     kind: $0.kind,
                     isHighlighted: $0.isHighlighted,
@@ -299,8 +332,8 @@ public enum WatchRainFormatter {
         let windowIntervals: [WatchRainInterval]
         /// Window intervals F2 may name: bounded rows, or slots whose own time is inside the window.
         let highlightCandidates: [WatchRainInterval]
-        /// Issue time shown when F2 names no row: the oldest among the window's rows, else among the
-        /// reusable rows still ahead, else the newest cycle that expired.
+        /// Issue time for `.outOfCoverage` (the oldest among reusable rows ahead) and `.expired` (the
+        /// newest cycle that lapsed); `nil` otherwise. `.normal` issue times come from the rows shown.
         let issueDate: Date?
     }
 
@@ -316,11 +349,12 @@ public enum WatchRainFormatter {
         func oldestIssue(_ intervals: [WatchRainInterval]) -> Date? {
             intervals.compactMap { cycleIssue(of: $0, in: rain) }.min()
         }
-        // Ended rows never matter; each remaining row stands or falls with its own cycle.
-        let ahead = rain.intervals.filter { $0.coverageEnd > now }
-        let reusable = ahead.filter(isReusable)
-        let overlapsWindow = { (interval: WatchRainInterval) in interval.coverageStart < windowEnd }
-        let inWindow = WatchSnapshotProjector.sortedForWindow(reusable.filter(overlapsWindow))
+        // Ended rows never matter; each remaining row stands or falls with its own cycle. Overlaps are
+        // resolved only among reusable rows, so a coarse row hidden under a fine row of a lapsed cycle
+        // shows again.
+        let ahead = rain.intervals.filter { $0.end > now }
+        let reusable = WatchSnapshotProjector.resolveOverlaps(ahead.filter(isReusable)).filter { $0.coverageEnd > now }
+        let inWindow = reusable.filter { $0.coverageStart < windowEnd }
         let expired = Evaluation(
             status: .expired,
             windowIntervals: [],
@@ -329,13 +363,32 @@ public enum WatchRainFormatter {
         )
         guard !inWindow.isEmpty else {
             // Window rows whose cycle can no longer be reused need a refresh, not 범위 밖.
-            if reusable.isEmpty || ahead.contains(where: overlapsWindow) { return expired }
+            if reusable.isEmpty || ahead.contains(where: { $0.start < windowEnd }) { return expired }
             return Evaluation(status: .outOfCoverage, windowIntervals: [], highlightCandidates: [], issueDate: oldestIssue(reusable))
         }
         // A VC slot aggregating hours that reach into the window is listed, but its own time may lie
         // past the window; F2 never names such a time as the next six hours' forecast.
         let candidates = inWindow.filter { $0.hasExplicitIntervalBounds || $0.displayTime < windowEnd }
-        return Evaluation(status: .normal, windowIntervals: inWindow, highlightCandidates: candidates, issueDate: oldestIssue(inWindow))
+        return Evaluation(status: .normal, windowIntervals: inWindow, highlightCandidates: candidates, issueDate: nil)
+    }
+
+    /// W2 issue line for the listed rows' own issue times (`nil` = 발표 시각 미상), oldest first.
+    private static func windowIssueSummary(_ issues: [Date?], clock: LocalClock) -> (text: String, spoken: String) {
+        let known = Array(Set(issues.compactMap { $0 })).sorted()
+        var labels: [String] = []
+        var spoken: [String] = []
+        if issues.contains(where: { $0 == nil }) {
+            labels.append(known.isEmpty ? "발표 시각 미상" : "일부 발표 시각 미상")
+            spoken.append(labels[0])
+        }
+        for date in known {
+            let label = clock.issueLabel(date)
+            guard !labels.contains(label) else { continue }
+            labels.append(label)
+            spoken.append(clock.spokenIssueLabel(date))
+        }
+        if labels.isEmpty { return ("발표 시각 미상", "발표 시각 미상") }
+        return (labels.joined(separator: " · "), spoken.joined(separator: ", "))
     }
 
     /// The row's own attributable issue time; a forecast attributed as a whole lends its issue time
@@ -408,7 +461,13 @@ public enum WatchRainFormatter {
             }
         }
 
-        func slot(clock: LocalClock, highlightedID: String?, focusedID: String?) -> WatchRainSlot {
+        /// - Parameter rowIssue: the row's own issue time when rows show theirs, else `nil`.
+        func slot(
+            clock: LocalClock,
+            highlightedID: String?,
+            focusedID: String?,
+            rowIssue: ((WatchRainInterval) -> Date?)?
+        ) -> WatchRainSlot {
             switch self {
             case .interval(let interval):
                 let kind: WatchRainSlotKind = switch interval.probability {
@@ -420,6 +479,9 @@ public enum WatchRainFormatter {
                 case .unavailable: "강수 확률 자료 없음"
                 }
                 let spokenAggregation = clock.spokenAggregation(for: interval).map { "\($0), " } ?? ""
+                let issue: (text: String, spoken: String)? = rowIssue.map { lookup in
+                    lookup(interval).map { (clock.issueLabel($0), clock.spokenIssueLabel($0)) } ?? ("발표 시각 미상", "발표 시각 미상")
+                }
                 return WatchRainSlot(
                     id: interval.id,
                     intervalID: interval.id,
@@ -428,11 +490,13 @@ public enum WatchRainFormatter {
                     cadence: interval.cadence,
                     timeLabel: clock.label(for: interval),
                     aggregationText: clock.aggregationLabel(for: interval),
+                    issueText: issue?.text,
                     valueText: WatchRainFormatter.valueText(interval.probability),
                     kind: kind,
                     isHighlighted: interval.id == highlightedID,
                     isFocused: interval.id == focusedID,
                     voiceOverText: "\(clock.spokenTime(for: interval)), \(spokenAggregation)\(spokenValue)"
+                        + (issue.map { ", \($0.spoken)" } ?? "")
                 )
             case .gap(let start, let end, let leading, let trailing):
                 let label: String
@@ -455,6 +519,7 @@ public enum WatchRainFormatter {
                     cadence: nil,
                     timeLabel: label,
                     aggregationText: nil,
+                    issueText: nil,
                     valueText: "예보 범위 밖",
                     kind: .outOfCoverage,
                     isHighlighted: false,

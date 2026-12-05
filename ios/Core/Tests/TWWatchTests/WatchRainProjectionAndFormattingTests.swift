@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 import TWModel
-import TWWatch
+@testable import TWWatch
 
 /// Slice C (#3338) F2/W2 rain projection and formatting.
 struct WatchRainProjectionAndFormattingTests {
@@ -24,9 +24,12 @@ struct WatchRainProjectionAndFormattingTests {
         #expect(fine[0].civilDate == "2026-11-08")
         #expect(fine[0].localHour == 1)
 
-        // Coarse rows supply only what the fine rows (01-06) leave open; 03-06 is fully covered.
+        // The snapshot keeps every row with its own full coverage; overlaps resolve at display time.
         func kst(_ hour: Int) -> Date { WatchTestCorpus.kstDate(year: 2026, month: 11, day: 8, hour: hour, minute: 0) }
-        let coarse = intervals.filter { $0.cadence == .threeHour }
+        #expect(intervals.allSatisfy { $0.coverageStart == $0.start && $0.coverageEnd == $0.end })
+        #expect(intervals.contains { $0.cadence == .threeHour && $0.start == kst(3) })
+        // Resolved, coarse rows supply only what the fine rows (01-06) leave open; 03-06 is fully covered.
+        let coarse = WatchSnapshotProjector.resolveOverlaps(intervals).filter { $0.cadence == .threeHour }
         #expect(!coarse.contains { $0.start == kst(3) })
         let beforeFine = try #require(coarse.first { $0.start == kst(0) })
         #expect(beforeFine.coverageStart == kst(0))
@@ -191,10 +194,14 @@ struct WatchRainProjectionAndFormattingTests {
         let fine = rain.intervals.filter { $0.cadence == .hourly }
         #expect(fine.map(\.start) == [16, 17, 18].map { RainAirFixture.zoned("Europe/London", 2026, 11, 7, $0) })
         #expect(fine.allSatisfy { $0.probability == .known(3) && !$0.hasExplicitIntervalBounds && $0.issuedAt == nil })
-        // Coarse rows ending within fine coverage (the 18:00 slot covers 16-19) are dropped.
+        // Resolved, coarse rows ending within fine coverage (the 18:00 slot covers 16-19) are dropped;
+        // the snapshot itself keeps them.
         let nine = RainAirFixture.zoned("Europe/London", 2026, 11, 7, 21)
-        let firstCoarse = try #require(rain.intervals.first { $0.cadence == .threeHour && $0.displayTime == nine })
-        #expect(!rain.intervals.contains { $0.cadence == .threeHour && $0.displayTime == RainAirFixture.zoned("Europe/London", 2026, 11, 7, 18) })
+        let eighteen = RainAirFixture.zoned("Europe/London", 2026, 11, 7, 18)
+        #expect(rain.intervals.contains { $0.cadence == .threeHour && $0.displayTime == eighteen })
+        let resolved = WatchSnapshotProjector.resolveOverlaps(rain.intervals)
+        let firstCoarse = try #require(resolved.first { $0.cadence == .threeHour && $0.displayTime == nine })
+        #expect(!resolved.contains { $0.cadence == .threeHour && $0.displayTime == eighteen })
         #expect(firstCoarse.displayTime == nine)
         #expect(firstCoarse.start == nine.addingTimeInterval(-2 * 3_600))
         #expect(firstCoarse.end == nine.addingTimeInterval(3_600))

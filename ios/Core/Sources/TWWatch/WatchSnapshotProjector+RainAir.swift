@@ -9,13 +9,12 @@ import TWModel
 extension WatchSnapshotProjector {
     // MARK: - Rain
 
-    /// Projects fine `shortest[]` rows plus the coarse three-hour rows (KMA `short[]`, VC `hourly[]`)
-    /// that cover any span the fine rows leave open: after them, before them, or between them when a
-    /// fine row is missing. No uncovered span that a coarse row covers becomes a false gap.
+    /// Projects fine `shortest[]` rows and coarse three-hour rows (KMA `short[]`, VC `hourly[]`), each
+    /// with its own full coverage (`coverageStart == start`, `coverageEnd == end`).
     ///
-    /// A coarse row keeps its own bounds, label and probability; `coverageStart..<coverageEnd` spans
-    /// its first through last span outside the union of fine rows. A coarse row the fine rows cover
-    /// entirely is dropped.
+    /// Overlaps are resolved when the forecast is shown, not here (`WatchRainFormatter`): fine and
+    /// coarse rows can come from different forecast cycles, so a coarse row hidden under a fine row
+    /// must still be in the snapshot when that fine row's cycle can no longer be reused.
     ///
     /// The server builds a VC `hourly[]` slot at hour H from H, H-1 and H-2, so a VC coarse row covers
     /// `H-2h ..< H+1h`, is displayed at H and carries no bounds (`hasExplicitIntervalBounds == false`).
@@ -51,13 +50,7 @@ extension WatchSnapshotProjector {
             fallbackIssue: isKMA ? parsePublication(raw["shortPubDate"]) : nil,
             timeZone: timeZone
         )
-        let fineUnion = mergedSpans(fine.map { ($0.start, $0.end) })
-        let coarse = allCoarse.compactMap { row -> WatchRainInterval? in
-            let uncovered = subtract(fineUnion, from: (row.start, row.end))
-            guard let first = uncovered.first, let last = uncovered.last else { return nil }
-            return row.covering(from: first.start, to: last.end)
-        }
-        let intervals = sortedForWindow(fine + coarse)
+        let intervals = sortedForWindow(fine + allCoarse)
 
         let issueTimes = intervals.filter { $0.coverageEnd > fetchedAt }.map(\.issuedAt)
         let attributed = isKMA && !issueTimes.isEmpty && issueTimes.allSatisfy { $0 != nil }
@@ -66,6 +59,22 @@ extension WatchSnapshotProjector {
             issuedAt: attributed ? issueTimes.compactMap { $0 }.min() : nil,
             hasAttributedForecastCycle: attributed
         )
+    }
+
+    /// Fine rows as given; each coarse row narrowed to its first through last span outside the union
+    /// of fine rows (`coverageStart..<coverageEnd`), or dropped when the fine rows cover it entirely.
+    /// Coverage is recomputed from each row's own `start..<end`. No uncovered span that a coarse row
+    /// covers becomes a false gap: before, between or after the fine rows.
+    static func resolveOverlaps(_ intervals: [WatchRainInterval]) -> [WatchRainInterval] {
+        let fine = intervals.filter { $0.cadence == .hourly }
+        let fineUnion = mergedSpans(fine.map { ($0.start, $0.end) })
+        let ownFine = fine.map { $0.covering(from: $0.start, to: $0.end) }
+        let coarse = intervals.filter { $0.cadence != .hourly }.compactMap { row -> WatchRainInterval? in
+            let uncovered = subtract(fineUnion, from: (row.start, row.end))
+            guard let first = uncovered.first, let last = uncovered.last else { return nil }
+            return row.covering(from: first.start, to: last.end)
+        }
+        return sortedForWindow(ownFine + coarse)
     }
 
     /// Sorted, disjoint union of half-open spans.

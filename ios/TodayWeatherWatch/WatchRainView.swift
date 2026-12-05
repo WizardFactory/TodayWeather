@@ -117,6 +117,14 @@ private struct WatchRainRow: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                 }
+                // Shown only when the listed rows come from different (or unknown) issue times.
+                if let issue = slot.issueText {
+                    Text(issue)
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
             }
             Spacer(minLength: 4)
             if slot.kind == .outOfCoverage {

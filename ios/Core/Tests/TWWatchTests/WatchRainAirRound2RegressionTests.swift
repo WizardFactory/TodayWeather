@@ -96,7 +96,9 @@ struct WatchRainAirRound2RegressionTests {
 
     @Test func kmaImperialCoarseRowOverlappingFineCoverageContinuesAfterIt() throws {
         let snapshot = try RainAirFixture.project(RainAirFixture.raw("inputs/kma-seoul-imperial.json"), fetchedAt: seoulFetch)
-        let intervals = try #require(snapshot.rain?.intervals)
+        let raw = try #require(snapshot.rain?.intervals)
+        #expect(raw.allSatisfy { $0.coverageStart == $0.start && $0.coverageEnd == $0.end })
+        let intervals = WatchSnapshotProjector.resolveOverlaps(raw)
         let six = WatchTestCorpus.kstDate(year: 2026, month: 11, day: 8, hour: 6, minute: 0)
         let seven = WatchTestCorpus.kstDate(year: 2026, month: 11, day: 8, hour: 7, minute: 0)
         let overlapping = try #require(intervals.first { $0.cadence == .threeHour && $0.start == six })
@@ -141,15 +143,14 @@ struct WatchRainAirRound2RegressionTests {
         #expect(presentation.slots.map(\.timeLabel) == ["01–02시", "01–04시", "04시 이후"])
         #expect(presentation.highlightedIntervalID == coarse.id)
 
-        // A coarse row whose coverage starts beyond the window is not shown yet.
-        let early = WatchRainFormatter.format(
-            snapshot: RainAirFixture.baseSnapshot(
-                fetchedAt: issued,
-                rain: WatchRainForecast(intervals: [coarse], issuedAt: issued, hasAttributedForecastCycle: true)
-            ),
-            now: one.addingTimeInterval(-5 * 3_600)
+        // A coarse row whose coverage starts beyond the window is not shown yet. Coverage is resolved
+        // at display time from the row's own bounds, so alone it covers 01-04.
+        let alone = RainAirFixture.baseSnapshot(
+            fetchedAt: issued,
+            rain: WatchRainForecast(intervals: [coarse], issuedAt: issued, hasAttributedForecastCycle: true)
         )
-        #expect(early.status == .outOfCoverage)
+        #expect(WatchRainFormatter.format(snapshot: alone, now: one.addingTimeInterval(-6 * 3_600)).status == .outOfCoverage)
+        #expect(WatchRainFormatter.format(snapshot: alone, now: one.addingTimeInterval(1 - 6 * 3_600)).status == .normal)
     }
 
     // MARK: - CODEX-C-3: transitions land on the first instant `format` already differs

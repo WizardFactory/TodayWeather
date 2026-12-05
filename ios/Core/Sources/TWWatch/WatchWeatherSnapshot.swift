@@ -110,7 +110,9 @@ public enum WatchRainProbability: Codable, Hashable, Sendable {
 ///
 /// `start..<end` is the span the source value describes. `displayTime` is the source row's own
 /// time (the label of a VC slot whose value aggregates earlier hours). `coverageStart..<coverageEnd`
-/// is the part of the window this interval supplies once finer intervals cover the rest of it.
+/// is the part of the window this interval supplies once finer intervals cover the rest of it. The
+/// snapshot stores each row with its full span; the formatter derives coverage at display time from
+/// the rows whose forecast cycle is still reusable (`WatchSnapshotProjector.resolveOverlaps`).
 public struct WatchRainInterval: Codable, Hashable, Identifiable, Sendable {
     /// `displayTime` epoch seconds plus cadence, unique across DST fall-back repeated local hours.
     public let id: String

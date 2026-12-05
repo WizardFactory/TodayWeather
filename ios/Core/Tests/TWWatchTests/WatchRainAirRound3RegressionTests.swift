@@ -145,7 +145,8 @@ struct WatchRainAirRound3RegressionTests {
 
     @Test func missingInteriorFineRowIsFilledByTheCoarseRowWithoutAFalseGap() throws {
         let snapshot = try imperial(removingFineHours: ["0400"])
-        let threeToSix = try #require(snapshot.rain?.intervals.first { $0.cadence == .threeHour && $0.start == kstTime(3) })
+        let resolved = WatchSnapshotProjector.resolveOverlaps(try #require(snapshot.rain?.intervals))
+        let threeToSix = try #require(resolved.first { $0.cadence == .threeHour && $0.start == kstTime(3) })
         #expect(threeToSix.end == kstTime(6))
         #expect(threeToSix.displayTime == kstTime(3))
         #expect(threeToSix.coverageStart == kstTime(4))
@@ -163,7 +164,8 @@ struct WatchRainAirRound3RegressionTests {
 
     @Test func coarseRowWithTwoUncoveredPiecesIsListedOnceAcrossBoth() throws {
         let snapshot = try imperial(removingFineHours: ["0300", "0500"])
-        let threeToSix = try #require(snapshot.rain?.intervals.first { $0.cadence == .threeHour && $0.start == kstTime(3) })
+        let resolved = WatchSnapshotProjector.resolveOverlaps(try #require(snapshot.rain?.intervals))
+        let threeToSix = try #require(resolved.first { $0.cadence == .threeHour && $0.start == kstTime(3) })
         #expect(threeToSix.coverageStart == kstTime(3))
         #expect(threeToSix.coverageEnd == kstTime(6))
 
