@@ -57,8 +57,8 @@ class NationSourceTest {
             .replace("<server>", "https://server")
         assertEquals(sent("open nation-air"), nation.requests.single().first)
         assertEquals(sent("open warnings"), special.requests.single().first)
-        assertEquals("ko-KR,ko;q=0.9", nation.requests.single().second["Accept-Language"])
-        assertEquals("ko-KR,ko;q=0.9", special.requests.single().second["Accept-Language"])
+        assertEquals("ko-KR", nation.requests.single().second["Accept-Language"])
+        assertEquals("ko-KR", special.requests.single().second["Accept-Language"])
     }
 
     @Test

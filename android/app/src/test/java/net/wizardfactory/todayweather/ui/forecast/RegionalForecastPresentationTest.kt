@@ -1,0 +1,145 @@
+package net.wizardfactory.todayweather.ui.forecast
+
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import java.time.Instant
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import net.wizardfactory.todayweather.core.data.CoordinateWarnings
+import net.wizardfactory.todayweather.core.data.WeatherEntry
+import net.wizardfactory.todayweather.core.domain.HourlyPill
+import net.wizardfactory.todayweather.core.domain.shell.Theme
+import net.wizardfactory.todayweather.core.storage.UnitSettings
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "en-rUS-w384dp-h832dp-xhdpi")
+class RegionalForecastPresentationTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+    private val now = Instant.parse("2026-04-15T08:30:00Z").toEpochMilli()
+    private val colors = ForecastColors.of(Theme.LIGHT, daily = false)
+
+    @Test
+    fun aemetWarningsUseProviderLevelsInAccessibleBannerAndDetails() {
+        assertEquals(Color(0xFFFCE5E5), warningColors("rojo").second)
+        assertEquals(Color(0xFFFFE6CC), warningColors("naranja").second)
+
+        val source = CoordinateWarnings.Source("AEMET", CoordinateWarnings.State.Current, now, now + 60_000, json("{}"))
+        val red = CoordinateWarnings.Warning("AEMET", "one", "Wind", now, now + 60_000, null,
+            json("""{"level":"rojo","area":{"name":"Madrid"}}"""))
+        val orange = red.copy(id = "two", event = "Rain", payload = json("""{"level":"naranja"}"""))
+        val warnings = CoordinateWarnings(40.4, -3.7, now, listOf(source), listOf(red, orange))
+        val forecast = forecast("ES", "{}", warnings = warnings)
+        val open = mutableStateOf(false)
+        rule.setContent {
+            RegionalHighlights(forecast, colors, onWarning = { open.value = true }, onAir = {}, onMetric = {})
+            if (open.value) RegionalWarningDetails(forecast, onClose = {}, onExternal = {})
+        }
+        rule.onNodeWithText("Wind · rojo", substring = true).assertHasClickAction().performClick()
+        rule.onNodeWithText("rojo").assertExists()
+        rule.onNodeWithText("naranja").assertExists()
+        rule.onNodeWithText("Madrid").assertExists()
+    }
+
+    @Test
+    fun stationOnlyHoursEnableAirAndKeepSameTimeObservationAndForecastSeparate() {
+        val forecast = forecast("JP", stationAir(modelHours = true))
+        assertTrue(forecast.hasAir)
+        assertTrue(HourlyPill.AIR_POLLEN in forecast.policy.pills)
+        rule.setContent { RegionalAirDetails(forecast, "aqi", onClose = {}) }
+        rule.onNodeWithText("Observed air quality").assertExists()
+        rule.onNodeWithText("Tokyo station · 2026-04-15T08:00:00Z", substring = true).assertExists()
+        rule.onNodeWithText("AQI 47", substring = true).assertExists()
+        rule.onNodeWithText("PM₂.₅ 12.5 µg/m³", substring = true).assertExists()
+        rule.onNodeWithText("O₃ 0.041 ppm", substring = true).assertExists()
+        rule.onNodeWithText("Air quality forecast").assertExists()
+        rule.onNodeWithText("AQI 89", substring = true).assertExists()
+    }
+
+    @Test
+    fun observationOnlyStillEnablesAirDetailsAndPreservesOzonePrecision() {
+        val forecast = forecast("JP", stationAir(modelHours = false))
+        rule.setContent { RegionalAirDetails(forecast, "o3", onClose = {}) }
+        rule.onNodeWithText("O₃ 0.041 ppm", substring = true).assertExists()
+        rule.onNodeWithText("Air quality forecast").assertDoesNotExist()
+        assertTrue(forecast.hasAir)
+    }
+
+    @Test
+    fun wbgtPeakUsesTheNext24HoursAndAppliesCelsiusBoundaryInFahrenheit() {
+        rule.setContent { highlights(wbgt(25.0, "F")) }
+        rule.onNodeWithText("WBGT · 24h peak 77 °F · Warning").assertExists()
+    }
+
+    @Test
+    @Config(qualifiers = "ko-rKR-w384dp-h832dp-xhdpi")
+    fun wbgtSevereWarningStartsAt28CInKorean() {
+        rule.setContent { highlights(wbgt(28.0, "C")) }
+        rule.onNodeWithText("습구흑구온도(WBGT) · 24시간 최고 28 °C · 엄중 경계").assertExists()
+    }
+
+    @Test
+    fun wbgtDangerStartsAt31C() {
+        rule.setContent { highlights(wbgt(31.0, "C")) }
+        rule.onNodeWithTag("regional-highlight-wbgt_heat").assertExists()
+        rule.onNodeWithText("WBGT · 24h peak 31 °C · Danger").assertExists()
+    }
+
+    @Test
+    fun domesticWarningDetailsDistinguishTheTwoSeogwipoZones() {
+        val forecast = forecast("KR", """
+            {"currentWeather":{"specialInfo":[
+                {"weather":3,"weatherStr":"호우","level":2,"levelStr":"경보","locationName":"서귀포시남부"},
+                {"weather":3,"weatherStr":"호우","level":2,"levelStr":"경보","locationName":"서귀포시동부"}
+            ]}}
+        """.trimIndent())
+        rule.setContent { RegionalWarningDetails(forecast, onClose = {}, onExternal = {}) }
+        rule.onNodeWithText("서귀포시남부").assertExists()
+        rule.onNodeWithText("서귀포시동부").assertExists()
+    }
+
+    @Composable
+    private fun highlights(forecast: RegionalForecast) =
+        RegionalHighlights(forecast, colors, onWarning = {}, onAir = {}, onMetric = {})
+
+    private fun wbgt(value: Double, unit: String) = forecast("JP", """
+        {"hourlyDetails":[
+            {"at":"2026-04-15T08:00:00Z","wbgtC":35},
+            {"at":"2026-04-16T08:30:00Z","wbgtC":$value},
+            {"at":"2026-04-16T09:00:00Z","wbgtC":35}
+        ]}
+    """.trimIndent(), unit)
+
+    private fun stationAir(modelHours: Boolean): String {
+        val modelRow = if (modelHours) """,{"date":"2026-04-15T08:00:00Z","val":89,"pubDate":"2026-04-15T06:00:00Z"}""" else ""
+        return """
+            {"airInfoList":[{"last":{"stationName":"Tokyo station","source":"airnow","observedAt":"2026-04-15T08:00:00Z"},
+                "pollutants":{
+                    "aqi":{"hourly":[{"date":"2026-04-15T08:00:00Z","val":47}$modelRow]},
+                    "pm25":{"hourly":[{"date":"2026-04-15T08:00:00Z","val":12.5}]},
+                    "o3":{"hourly":[{"date":"2026-04-15T08:00:00Z","val":0.041}]}
+                }}]}
+        """.trimIndent()
+    }
+
+    private fun forecast(country: String, data: String, unit: String = "C", warnings: CoordinateWarnings? = null): RegionalForecast {
+        val weather = json(data)
+        return RegionalForecast.of(WeatherEntry(weather, now, liveWeather = weather, timeZoneId = "UTC"), country,
+            UnitSettings.defaults(country).copy(temperatureUnit = unit), now, true, warnings, null, null)
+    }
+
+    private fun json(body: String) = Json.parseToJsonElement(body).jsonObject
+}

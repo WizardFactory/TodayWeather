@@ -130,10 +130,9 @@ async function main() {
     assert.equal(await Situation.count({}).exec(), 4);
 
     // S3: the real /v000903/kma router and i18n serve the stored bulletins.
-    i18n.configure({locales: ['en', 'ko', 'ja', 'zh-CN', 'de', 'zh-TW'], cookie: 'twcookie', directory: path.join(server, 'locales'), register: global});
     const app = express();
     app.use((req, res, next) => { res.setHeader('Access-Control-Allow-Origin', '*'); next(); });
-    app.use(i18n.init);
+    app.use(require('../../lib/i18n/translation').middleware);
     app.use('/v000903/kma', require('../../routes/v000903/route.kma.v000903'));
 
     // S4: the full v000903 coordinate middleware for a 서귀포시 town, with the real special weather controller

@@ -20,11 +20,9 @@ class SettingsActions(private val state: StateAccess, private val session: Weath
     fun choose(name: String, value: String) {
         val s = state.current() ?: return
         if (name in SettingLists.UNITS) {
-            // `Units.setUnit` saves and posts only a changed unit.
-            if (s.units.value(name) != value) {
-                state.change { it.copy(units = it.units.with(name, value)) }
-                updateUnits()
-            }
+            // A selection commits the unit even when it happens to match today's default.
+            state.change { it.withUnitChoice(name, value) }
+            if (s.units.value(name) != value) updateUnits()
         } else {
             state.change { it.copy(settings = it.settings.with(name, value)) }
             if (name == "refreshInterval") session.reload(WeatherSession.Sender.REFRESH_INTERVAL)

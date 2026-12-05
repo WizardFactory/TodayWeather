@@ -87,7 +87,7 @@ class PullRefreshDeviceTest {
             val entries by repository.weather.collectAsState()
             val loading by repository.loading.collectAsState()
             val retry by session.retry.collectAsState()
-            AppContent(model, entries, loading, retry, session, host, "test", onExit = {})
+            AppContent(model, entries, loading, retry, session, host, "test", onExit = {}, deviceRegion = "KR")
         }
         rule.runOnUiThread { session.reload(WeatherSession.Sender.INIT) }
         // The repository's loading ends with the HTTP answer; parsing and conversion run after it, and the session

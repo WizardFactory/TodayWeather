@@ -32,14 +32,19 @@
    "sha256": "d87e5f95b8ca0543e3715aea8d9588cd2b53aa504701e377941f397251670cdd"
   },
   {
-   "path": "client/www/locales/zh-CN.json",
-   "commit": "4a165ecd3877f44ce5592d22f75f850bd47d87e4",
-   "sha256": "05f74f251cb93017af9ecf1a3a952036414c826ba89c1500219e25d6c3b575ba"
+   "path": "client/www/locales/es.json",
+   "commit": "361ea0537e6aa5ed2ce1f5287735f4a7a3f8a413",
+   "sha256": "5cb17ac70da1de358bf6198968463597e9d96432c9c348601cd3728511d6c084"
   },
   {
-   "path": "client/www/locales/zh-TW.json",
-   "commit": "4a165ecd3877f44ce5592d22f75f850bd47d87e4",
-   "sha256": "fb4ad905f6afdfafca79b204415532a6429a5f4ab1d3897e2d61c749da43adae"
+   "path": "client/www/locales/fr.json",
+   "commit": "361ea0537e6aa5ed2ce1f5287735f4a7a3f8a413",
+   "sha256": "d48c3815d69d4605a80a189d4471fb9b3787ac8bd6c514bdd62ec8a77895aa11"
+  },
+  {
+   "path": "client/www/locales/pt.json",
+   "commit": "361ea0537e6aa5ed2ce1f5287735f4a7a3f8a413",
+   "sha256": "83c5e67f0a12f8e35dc1ba476321b0ecec1bf0c2a39ffaf60e9ea0fc543f4b97"
   }
  ],
  "note": "doTabShare for the selected city record `city` (absent: no city) with Util.language `language` and the catalog `catalog` (`texts`): `message` is what window.plugins.socialsharing.share received (with `shareArguments`, its subject, file and url), `startPopup` that the start choice opened instead, `threw` the error that ended the weather lines (the message then holds the city line).",
@@ -72,19 +77,26 @@
    "LOC_WEATHER": "Wetter",
    "LOC_TODAYWEATHER": "HeuteWetter"
   },
-  "zh-CN": {
-   "LOC_CURRENT": "现在",
-   "LOC_HIGHEST": "最高",
-   "LOC_LOWEST": "最低",
-   "LOC_WEATHER": "天气",
-   "LOC_TODAYWEATHER": "今日天气"
+  "es": {
+   "LOC_CURRENT": "Actual",
+   "LOC_HIGHEST": "Máxima",
+   "LOC_LOWEST": "Mínima",
+   "LOC_WEATHER": "Tiempo",
+   "LOC_TODAYWEATHER": "TodayWeather"
   },
-  "zh-TW": {
-   "LOC_CURRENT": "現在",
-   "LOC_HIGHEST": "最高",
-   "LOC_LOWEST": "最低",
-   "LOC_WEATHER": "天氣",
-   "LOC_TODAYWEATHER": "今日天氣"
+  "fr": {
+   "LOC_CURRENT": "Actuel",
+   "LOC_HIGHEST": "Max.",
+   "LOC_LOWEST": "Min.",
+   "LOC_WEATHER": "Météo",
+   "LOC_TODAYWEATHER": "TodayWeather"
+  },
+  "pt": {
+   "LOC_CURRENT": "Atual",
+   "LOC_HIGHEST": "Máxima",
+   "LOC_LOWEST": "Mínima",
+   "LOC_WEATHER": "Tempo",
+   "LOC_TODAYWEATHER": "TodayWeather"
   }
  },
  "cases": [
@@ -234,9 +246,9 @@
    ]
   },
   {
-   "name": "seoul zh-CN",
-   "language": "zh-CN",
-   "catalog": "zh-CN",
+   "name": "seoul es-MX",
+   "language": "es-MX",
+   "catalog": "es",
    "city": {
     "name": "회현동",
     "address": "대한민국 서울특별시 중구 회현동",
@@ -255,7 +267,94 @@
      "summaryAir": "대기상태가 좋아요"
     }
    },
-   "message": "회현동\n现在 7.2˚ ⛅\n最高 12˚, 最低 -1˚\n어제보다 -1˚, 맑음\n대기상태가 좋아요\n\n今日天气 https://twa.app.link/II1JstpVoM",
+   "message": "회현동\nActual 7.2˚ ⛅\nMáxima 12˚, Mínima -1˚\n어제보다 -1˚, 맑음\n대기상태가 좋아요\n\nTodayWeather https://twa.app.link/II1JstpVoM",
+   "shareArguments": [
+    null,
+    null,
+    null
+   ]
+  },
+  {
+   "name": "seoul fr-CA",
+   "language": "fr-CA",
+   "catalog": "fr",
+   "city": {
+    "name": "회현동",
+    "address": "대한민국 서울특별시 중구 회현동",
+    "location": {
+     "lat": 37.56,
+     "long": 126.98
+    },
+    "currentWeather": {
+     "t1h": 7.2,
+     "skyIcon": "moon_smallcloud",
+     "today": {
+      "tmx": 12,
+      "tmn": -1
+     },
+     "summaryWeather": "어제보다 -1˚, 맑음",
+     "summaryAir": "대기상태가 좋아요"
+    }
+   },
+   "message": "회현동\nActuel 7.2˚ ⛅\nMax. 12˚, Min. -1˚\n어제보다 -1˚, 맑음\n대기상태가 좋아요\n\nTodayWeather https://twa.app.link/II1JstpVoM",
+   "shareArguments": [
+    null,
+    null,
+    null
+   ]
+  },
+  {
+   "name": "seoul pt-BR",
+   "language": "pt-BR",
+   "catalog": "pt",
+   "city": {
+    "name": "회현동",
+    "address": "대한민국 서울특별시 중구 회현동",
+    "location": {
+     "lat": 37.56,
+     "long": 126.98
+    },
+    "currentWeather": {
+     "t1h": 7.2,
+     "skyIcon": "moon_smallcloud",
+     "today": {
+      "tmx": 12,
+      "tmn": -1
+     },
+     "summaryWeather": "어제보다 -1˚, 맑음",
+     "summaryAir": "대기상태가 좋아요"
+    }
+   },
+   "message": "회현동\nAtual 7.2˚ ⛅\nMáxima 12˚, Mínima -1˚\n어제보다 -1˚, 맑음\n대기상태가 좋아요\n\nTodayWeather https://twa.app.link/II1JstpVoM",
+   "shareArguments": [
+    null,
+    null,
+    null
+   ]
+  },
+  {
+   "name": "seoul zh-CN",
+   "language": "zh-CN",
+   "catalog": "en",
+   "city": {
+    "name": "회현동",
+    "address": "대한민국 서울특별시 중구 회현동",
+    "location": {
+     "lat": 37.56,
+     "long": 126.98
+    },
+    "currentWeather": {
+     "t1h": 7.2,
+     "skyIcon": "moon_smallcloud",
+     "today": {
+      "tmx": 12,
+      "tmn": -1
+     },
+     "summaryWeather": "어제보다 -1˚, 맑음",
+     "summaryAir": "대기상태가 좋아요"
+    }
+   },
+   "message": "회현동\nCurrent 7.2˚ ⛅\nHighest 12˚, Lowest -1˚\n어제보다 -1˚, 맑음\n대기상태가 좋아요\n\nTodayWeather https://twa.app.link/II1JstpVoM",
    "shareArguments": [
     null,
     null,
@@ -265,7 +364,7 @@
   {
    "name": "seoul zh-TW",
    "language": "zh-TW",
-   "catalog": "zh-TW",
+   "catalog": "en",
    "city": {
     "name": "회현동",
     "address": "대한민국 서울특별시 중구 회현동",
@@ -284,7 +383,7 @@
      "summaryAir": "대기상태가 좋아요"
     }
    },
-   "message": "회현동\n現在 7.2˚ ⛅\n最高 12˚, 最低 -1˚\n어제보다 -1˚, 맑음\n대기상태가 좋아요\n\n今日天氣 https://twa.app.link/II1JstpVoM",
+   "message": "회현동\nCurrent 7.2˚ ⛅\nHighest 12˚, Lowest -1˚\n어제보다 -1˚, 맑음\n대기상태가 좋아요\n\nTodayWeather https://twa.app.link/II1JstpVoM",
    "shareArguments": [
     null,
     null,

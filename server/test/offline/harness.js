@@ -7,6 +7,13 @@ var vm = require('vm');
 var util = require('util');
 exports.load = function (relative, dependencies, globals) {
     dependencies = Object.assign({}, dependencies, {'../lib/dataGoKrKeys': require('../../lib/dataGoKrKeys'), './dataGoKrKeys': require('../../lib/dataGoKrKeys'), '../../lib/dataGoKrKeys': require('../../lib/dataGoKrKeys')});
+    // Pure locale resolution and formatting, shared by the real handlers under test.
+    ['../lib/i18n/locale', './lib/i18n/locale', '../lib/i18n/kmaWarning', '../lib/i18n/translation',
+        './lib/i18n/translation', '../../lib/i18n/locale'].forEach(function (name) {
+        if (!Object.prototype.hasOwnProperty.call(dependencies, name)) {
+            dependencies[name] = require('../../lib/i18n/' + path.basename(name));
+        }
+    });
     var filename = path.resolve(__dirname, '../..', relative);
     var module = {exports: {}};
     var sandbox = Object.assign({module: module, exports: module.exports,

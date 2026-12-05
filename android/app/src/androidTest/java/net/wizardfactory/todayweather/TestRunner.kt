@@ -1,14 +1,18 @@
 package net.wizardfactory.todayweather
 
+import android.app.Activity
 import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.os.LocaleList
 import androidx.test.runner.AndroidJUnitRunner
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.test.core.app.ApplicationProvider
-import androidx.test.espresso.Espresso
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonElement
@@ -37,6 +41,13 @@ class TestRunner : AndroidJUnitRunner() {
         // usage analytics decision waits for the arguments it reads.
         (targetContext.applicationContext as TestTodayWeatherApp).startAnalyticsWithArguments()
         super.onCreate(arguments)
+    }
+
+    override fun callActivityOnCreate(activity: Activity, savedInstanceState: Bundle?) {
+        if (activity is MainActivity && args.getString("weather") == "locale-reopen") {
+            LocaleWeatherFixture.launchLocale?.let { LocaleList.setDefault(LocaleList.forLanguageTags(it)) }
+        }
+        super.callActivityOnCreate(activity, savedInstanceState)
     }
 
     override fun newApplication(cl: ClassLoader, className: String, context: Context): Application =
@@ -113,6 +124,7 @@ class TestTodayWeatherApp : TodayWeatherApp() {
     override fun adsPlatform() = if (adsOff()) NoAdsPlatform else if (appOpenFixture()) GrantedAdsPlatform else super.adsPlatform()
     /** `appOpen` `fixture`: weather answers wait for [HeldWeather], so the loading surface stays up (PR-1). */
     override fun weatherHttp() = when {
+        TestRunner.args.getString("weather") == "locale-reopen" -> LocaleWeatherFixture
         TestRunner.args.getString("weather") == "store-fixture" -> net.wizardfactory.todayweather.core.data.HttpGet { url, headers ->
             check(android.net.Uri.parse(url).path.orEmpty().startsWith("/weather/v000903/coord/")) { url }
             val language = headers.entries.single { it.key.equals("Accept-Language", ignoreCase = true) }.value
@@ -171,9 +183,14 @@ fun AndroidComposeTestRule<*, *>.closeStartChoice() {
     waitUntil(30_000) { onAllNodes(hasTestTag(LocationPopupTags.START_CHOICE)).fetchSemanticsNodes().isNotEmpty() }
     runOnIdle { activity.onBackPressedDispatcher.onBackPressed() }
     waitUntil(10_000) { onAllNodes(hasTestTag(LocationPopupTags.START_CHOICE)).fetchSemanticsNodes().isEmpty() }
-    waitForIdle()
-    Thread.sleep(500)
-    Espresso.closeSoftKeyboard()
+    // Hide the IME on this activity's window even if the foldable is still restoring window focus.
+    runOnIdle {
+        val window = activity.window
+        WindowCompat.getInsetsController(window, window.decorView).hide(WindowInsetsCompat.Type.ime())
+    }
+    waitUntil(10_000) {
+        ViewCompat.getRootWindowInsets(activity.window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()) == false
+    }
     waitForIdle()
 }
 

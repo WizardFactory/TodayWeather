@@ -22,6 +22,11 @@ const eq = (actual, expected, message) => assert.equal(canon(actual), canon(expe
 
 function Stub() {}
 function load(relative, dependencies = {}, globals = {}) {
+    dependencies = Object.assign({
+        '../lib/i18n/locale': require('../../lib/i18n/locale'),
+        '../lib/i18n/kmaWarning': require('../../lib/i18n/kmaWarning'),
+        '../lib/i18n/translation': require('../../lib/i18n/translation')
+    }, dependencies);
     const module = {exports: {}};
     const sandbox = Object.assign({module, exports: module.exports, console, log, Date, setImmediate, setTimeout, clearTimeout,
         require: name => Object.prototype.hasOwnProperty.call(dependencies, name) ? dependencies[name] : Stub}, globals);

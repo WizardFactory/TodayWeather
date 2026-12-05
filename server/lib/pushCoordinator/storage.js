@@ -22,9 +22,21 @@ function create(options) {
     var bucket = options.bucket;
     var versions = new Map();
     var store = {
-        get: async function (name) {
+        get: async function (name, limits) {
+            var timer;
             try {
-                var r = await client.getObject({ Bucket: options.bucket, Key: key(name) }).promise();
+                var request = client.getObject({Bucket: options.bucket, Key: key(name)});
+                var bytes = 0;
+                if (limits) {
+                    if (limits.timeoutMs <= 0) throw new Error('Push object deadline');
+                    timer = setTimeout(function () { request.abort(); }, limits.timeoutMs);
+                    request.on('httpData', function (chunk) {
+                        bytes += chunk.length;
+                        if (bytes > limits.maxBytes) request.abort();
+                    });
+                }
+                var r = await request.promise();
+                if (limits && r.Body.length > limits.maxBytes) throw new Error('Push object size');
                 if (name.indexOf('registrations/') === 0) versions.set(name, r.ETag);
                 return JSON.parse(r.Body.toString('utf8'));
             } catch (e) {
@@ -33,6 +45,8 @@ function create(options) {
                     return null;
                 }
                 throw new Error('Push S3 read failed');
+            } finally {
+                clearTimeout(timer);
             }
         },
         put: async function (name, value, writeOptions) {
@@ -49,10 +63,10 @@ function create(options) {
             });
             // The locked SDK predates these PutObject model fields. Set the headers
             // before signing; keep the same precondition on every SDK retry.
-            if (conditional)
+            if (conditional || (writeOptions && writeOptions.immutable))
                 request.on('build', function () {
-                    request.httpRequest.headers[expected === null ? 'If-None-Match' : 'If-Match'] =
-                        expected === null ? '*' : expected;
+                    if (!conditional || expected === null) request.httpRequest.headers['If-None-Match'] = '*';
+                    else request.httpRequest.headers['If-Match'] = expected;
                 });
             try {
                 var result = await request.promise();

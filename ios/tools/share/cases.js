@@ -1,6 +1,6 @@
 // The share message of the Cordova app (IN-16, #2965; O16, V20), run in the macOS JavaScriptCore shell (the engine of the
 // Cordova iOS app) by generate.py:
-//   jsc cases.js -- <service.weatherutil.js> <controller.tabctrl.js> <locales dir>
+//   jsc cases.js -- <service.weatherutil.js> <controller.tabctrl.js> <locales dir> <locale> ...
 // It prints one JSON document:
 // - `texts`: per catalog the translations `doTabShare` asks for (LOC_CURRENT, LOC_HIGHEST, LOC_LOWEST, LOC_WEATHER and
 //   `$rootScope.title`, LOC_TODAYWEATHER), as angular-translate returns them from client/www/locales.
@@ -39,10 +39,9 @@
     var WeatherUtil = weatherUtil();
 
     var keys = ['LOC_CURRENT', 'LOC_HIGHEST', 'LOC_LOWEST', 'LOC_WEATHER', 'LOC_TODAYWEATHER'];
-    var catalogs = {ko: 'ko', en: 'en', ja: 'ja', de: 'de', 'zh-CN': 'zh-CN', 'zh-TW': 'zh-TW'};
     var texts = {};
-    Object.keys(catalogs).forEach(function (code) {
-        var all = JSON.parse(readFile(localesDir + '/' + catalogs[code] + '.json'));
+    args.slice(3).forEach(function (code) {
+        var all = JSON.parse(readFile(localesDir + '/' + code + '.json'));
         texts[code] = {};
         keys.forEach(function (k) { texts[code][k] = all[k]; });
     });
@@ -100,8 +99,11 @@
         ['seoul en-US', city({}), 'en-US', 'en'],
         ['seoul ja', city({}), 'ja', 'ja'],
         ['seoul de-DE', city({}), 'de-DE', 'de'],
-        ['seoul zh-CN', city({}), 'zh-CN', 'zh-CN'],
-        ['seoul zh-TW', city({}), 'zh-TW', 'zh-TW'],
+        ['seoul es-MX', city({}), 'es-MX', 'es'],
+        ['seoul fr-CA', city({}), 'fr-CA', 'fr'],
+        ['seoul pt-BR', city({}), 'pt-BR', 'pt'],
+        ['seoul zh-CN', city({}), 'zh-CN', 'en'],
+        ['seoul zh-TW', city({}), 'zh-TW', 'en'],
         ['a language tag containing ko (kok-IN)', city({}), 'kok-IN', 'en'],
         // The city line: the name, else the shortened address.
         ['empty name, address of 5 parts', city({name: '', address: '대한민국 경기도 수원시 장안구 정자동'}), 'ko-KR', 'ko'],

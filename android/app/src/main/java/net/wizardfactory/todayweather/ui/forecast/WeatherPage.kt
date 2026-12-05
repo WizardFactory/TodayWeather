@@ -153,6 +153,10 @@ fun WeatherPage(
     onAction: (PageAction) -> Unit,
     modifier: Modifier = Modifier,
     scrollState: ScrollState = rememberScrollState(),
+    beforeChart: @Composable () -> Unit = {},
+    hourlyOverride: (@Composable () -> Unit)? = null,
+    afterChart: @Composable () -> Unit = {},
+    footer: @Composable () -> Unit = {},
 ) {
     val daily = content.type == ForecastType.MID
     val colors = ForecastColors.of(theme, daily)
@@ -162,8 +166,9 @@ fun WeatherPage(
         Column(Modifier.fillMaxWidth().cardShadow().background(colors.card)) {
             HeaderBlock(page, content.metrics, theme, colors, photo, photoGradient, onPrevious, onNext, onAction)
             Spacer(Modifier.height(5.dp))
+            beforeChart()
             Box(Modifier.testTag(ForecastTags.block(1))) {
-                Zoomed {
+                if (hourlyOverride != null) hourlyOverride() else Zoomed {
                     if (!daily && page.showChart && content.hourly != null) {
                         HourlyChartView(content.hourly, expanded, onToggleExpanded, colors = colors.chart,
                             scrollState = rememberOpeningScroll(content.hourly, content.hourly.openingOffset, content.scrolls))
@@ -174,6 +179,7 @@ fun WeatherPage(
                     }
                 }
             }
+            afterChart()
             Spacer(Modifier.height(10.dp))
         }
         Spacer(Modifier.height(5.dp))
@@ -193,6 +199,7 @@ fun WeatherPage(
         }
         page.dayDetails?.let { days -> card(page.detailWeatherTitle) { DayCells(days, theme, colors) } }
         page.attribution?.let { Box(Modifier.testTag(ForecastTags.block(block++))) { Attribution(it, colors, onAction) } }
+        footer()
     }
 }
 
