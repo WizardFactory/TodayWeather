@@ -125,6 +125,13 @@ class TestTodayWeatherApp : TodayWeatherApp() {
     /** `appOpen` `fixture`: weather answers wait for [HeldWeather], so the loading surface stays up (PR-1). */
     override fun weatherHttp() = when {
         TestRunner.args.getString("weather") == "locale-reopen" -> LocaleWeatherFixture
+        TestRunner.args.getString("weather") == "store-fixture" -> net.wizardfactory.todayweather.core.data.HttpGet { url, headers ->
+            check(android.net.Uri.parse(url).path.orEmpty().startsWith("/weather/v000903/coord/")) { url }
+            val language = headers.entries.single { it.key.equals("Accept-Language", ignoreCase = true) }.value
+                .substringBefore(',').substringBefore('-')
+            check(language == TestRunner.args.getString("storeLocale")?.substringBefore('-')) { "Weather language: $language" }
+            java.io.File(filesDir, "store-fixture.json").readText()
+        }
         appOpenFixture() -> HeldWeather
         else -> super.weatherHttp()
     }

@@ -12,9 +12,21 @@ set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 SDK=${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}
 IMAGE=${TW_STORE_SYSTEM_IMAGE:-system-images;android-36;google_apis;arm64-v8a}
+AVDMANAGER=${TW_STORE_AVDMANAGER:-"$SDK/cmdline-tools/latest/bin/avdmanager"}
 PKG=net.wizardfactory.todayweather
+LOCALIZED=0
+if [ "${1:-}" = --localized ]; then LOCALIZED=1; shift; fi
+CAPTURE="$HERE/../../../scripts/verification/store-captures/capture.py"
+ADB_CAPTURE="$HERE/../../../scripts/verification/store-captures/android_transport.py"
 OUT=${1:?output directory required}
 shift
+if [ "$LOCALIZED" = 1 ]; then
+    source=$(python3 "$CAPTURE" source)
+    supported=$(python3 "$CAPTURE" locales)
+    if [ "$#" = 0 ]; then
+        for locale in $supported; do set -- "$@" "$locale:${locale#*-}"; done
+    fi
+fi
 LOCALES=${*:-ko-KR:KR en-US:US ja-JP:JP}
 # Only language-REGION:REGION pairs (ko-KR:KR), each locale once; they name the output directories.
 SEEN=
@@ -22,8 +34,25 @@ for pair in $LOCALES; do
     printf '%s\n' "$pair" | grep -Eqx '[a-z]{2}-[A-Z]{2}:[A-Z]{2}' || { echo "Bad locale pair: $pair" >&2; exit 2; }
     case " $SEEN " in *" ${pair%%:*} "*) echo "Locale given twice: ${pair%%:*}" >&2; exit 2 ;; esac
     SEEN="$SEEN ${pair%%:*}"
+    if [ "$LOCALIZED" = 1 ]; then
+        case " $supported " in *" ${pair%%:*} "*) ;; *) echo "Unsupported locale: $pair" >&2; exit 2 ;; esac
+        tag=${pair%%:*}
+        [ "${pair#*:}" = "${tag#*-}" ] || { echo "Region must match the device locale: $pair" >&2; exit 2; }
+    fi
 done
 APP=$HERE/../../app/build/outputs/apk
+if [ "$LOCALIZED" = 1 ]; then
+    "$AVDMANAGER" list device -c | grep -Fx pixel_8 >/dev/null || {
+        echo "$AVDMANAGER does not provide the pixel_8 device profile" >&2; exit 2;
+    }
+    [ ! -e "$OUT" ] || { echo "$OUT exists: give a new output directory" >&2; exit 2; }
+    [ ! -e "$HERE/../../private.properties" ] && [ ! -e "$HERE/../../app/google-services.json" ] || {
+        echo "Use a clean checkout without private inputs for localized store capture" >&2; exit 2;
+    }
+    (cd "$HERE/../.." && TW_SERVER_URL= TW_WEATHER_PHOTOS_URL= TW_PLACES_API_KEY_ANDROID= TW_MAIL_TO= \
+        TW_ADMOB_APP_ID_ANDROID= TW_ADMOB_BANNER_ANDROID= TW_ADMOB_APP_OPEN_ANDROID= \
+        ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest)
+fi
 for apk in "$APP/debug/app-debug.apk" "$APP/androidTest/debug/app-debug-androidTest.apk"; do
     [ -f "$apk" ] || { echo "missing $apk: build assembleDebug assembleDebugAndroidTest first" >&2; exit 2; }
 done
@@ -60,7 +89,7 @@ cleanup() {
     set +e
     stop_emulator
     if [ -n "$CREATED" ]; then
-        "$SDK/cmdline-tools/latest/bin/avdmanager" delete avd -n "$AVD" >/dev/null 2>&1
+        "$AVDMANAGER" delete avd -n "$AVD" >/dev/null 2>&1
         deleted=$?
         if AVDS=$("$SDK/emulator/emulator" -list-avds 2>/dev/null) && ! printf '%s\n' "$AVDS" | grep -qx "$AVD" \
                 && [ ! -e "$HOME/.android/avd/$AVD.avd" ]; then
@@ -76,10 +105,13 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 
-# A console port for this run (even, 5600-5680), reserved with a lock directory among these runs and free of any
+# A console port for this run, reserved with a lock directory among these runs and free of any
 # device or listener on it and the next port; the booted emulator must then report this run's AVD on it.
 PORT=
-for p in $(seq 5600 2 5680); do
+first_port=5600
+# Hosted localized runs prefer the emulator's recommended ADB port range.
+[ "$LOCALIZED" = 0 ] || first_port=5554
+for p in $(seq "$first_port" 2 5680); do
     # Signals are held while a lock is taken and recorded, so an interruption cannot leave an unrecorded lock.
     trap '' INT TERM
     if mkdir "${TMPDIR:-/tmp}/tw-emulator-port-$p.lock" 2>/dev/null; then PORT_LOCK=${TMPDIR:-/tmp}/tw-emulator-port-$p.lock; fi
@@ -100,9 +132,27 @@ A() { [ -n "$TRANSPORT" ] || { echo "no verified transport" >&2; return 1; }; ad
 
 # Marked before creating: the name was checked to be new, so a partly created AVD is this run's to delete.
 CREATED=1
-echo no | "$SDK/cmdline-tools/latest/bin/avdmanager" create avd -n "$AVD" -k "$IMAGE" -d pixel_8 >/dev/null
+echo no | "$AVDMANAGER" create avd -n "$AVD" -k "$IMAGE" -d pixel_8 >/dev/null
 CONFIG=$HOME/.android/avd/$AVD.avd/config.ini
-sed -i '' 's/^hw.lcd.height=.*/hw.lcd.height=1920/; s/^hw.lcd.width=.*/hw.lcd.width=1080/; s/^hw.lcd.density=.*/hw.lcd.density=420/' "$CONFIG"
+python3 - "$CONFIG" "$LOCALIZED" "${TW_STORE_HOSTED_AVD_RESOURCES:-0}" <<'PYCONFIG'
+from pathlib import Path
+import re, sys
+config = Path(sys.argv[1])
+text = config.read_text()
+for key, value in {"height": 1920, "width": 1080, "density": 420}.items():
+    text, count = re.subn(rf"^hw\.lcd\.{key}=.*$", f"hw.lcd.{key}={value}", text, flags=re.M)
+    if count != 1:
+        sys.exit(f"Expected one hw.lcd.{key} in {config}")
+if sys.argv[2:] == ["1", "1"]:
+    # Match the guest resources used by the hosted compact Android device checks.
+    for key, value in {"hw.cpu.ncore": "4", "hw.ramSize": "4096M"}.items():
+        text, count = re.subn(rf"^{re.escape(key)}=.*$", f"{key}={value}", text, flags=re.M)
+        if count == 0:
+            text = text.rstrip("\n") + f"\n{key}={value}\n"
+        elif count != 1:
+            sys.exit(f"Duplicate {key} in {config}")
+config.write_text(text)
+PYCONFIG
 
 # A cold boot with wiped data in the locale's system language; returns once the serial reports this run's AVD and the
 # launcher has focus (bounded).
@@ -125,6 +175,8 @@ boot() {
         sleep 2
     done
     sleep 10
+    ANDROID_SERIAL=$SERIAL
+    export ANDROID_SERIAL
     owns_serial || { echo "the serial no longer reports this run's AVD" >&2; return 4; }
 }
 
@@ -135,19 +187,72 @@ for pair in $LOCALES; do
     PULL=$OUT/.$locale.pull
     mkdir "$PULL"
     boot "$locale" || exit 4
-    A shell dumpsys connectivity | grep -q 'Active default network: none' && { echo 'Network required' >&2; exit 3; }
+    if [ "$LOCALIZED" = 1 ]; then
+        A shell svc wifi disable
+        A shell svc data disable
+    elif A shell dumpsys connectivity | grep -q 'Active default network: none'; then
+        echo 'Network required' >&2; exit 3
+    fi
     if [ ! -f "$OUT/device.txt" ]; then
         { A shell getprop ro.build.fingerprint; echo "sdk: $(A shell getprop ro.build.version.sdk | tr -d '\r')"
-          A shell wm size; A shell wm density; A shell getprop persist.sys.timezone; echo "ads: off"; } > "$OUT/device.txt"
+          A shell wm size; A shell wm density; A shell getprop persist.sys.timezone; echo "ads: off"
+          if [ "$LOCALIZED" = 1 ] && [ "${TW_STORE_HOSTED_AVD_RESOURCES:-0}" = 1 ]; then
+              A shell 'printf "Online CPUs: "; cat /sys/devices/system/cpu/online; head -1 /proc/meminfo' || true
+          fi; } > "$OUT/device.txt"
         shasum -a 256 "$APP/debug/app-debug.apk" "$APP/androidTest/debug/app-debug-androidTest.apk" > "$OUT/apk.sha256"
     fi
     A install "$APP/debug/app-debug.apk" >/dev/null
     A install "$APP/androidTest/debug/app-debug-androidTest.apk" >/dev/null
     A shell cmd locale set-app-locales "$PKG" --locales "$locale"
-    A shell am instrument -w -e ads off -e manual true -e weather production -e region "$region" \
-        -e class "$PKG.StoreCaptureTest" "$PKG.test/$PKG.TestRunner" > "$PULL/store.log" 2>&1
-    grep -q '^OK (2 tests)' "$PULL/store.log" || { echo "Capture failed: $locale; see $PULL/store.log" >&2; exit 1; }
-    A pull "/sdcard/Android/data/$PKG/files/manual/." "$PULL/" >/dev/null || { echo "Pull failed: $locale" >&2; exit 1; }
+    if [ "$LOCALIZED" = 1 ]; then
+        python3 "$CAPTURE" fixture "$locale" > "$PULL/fixture.json"
+        A shell run-as "$PKG" mkdir -p files
+        A shell -T "run-as $PKG sh -c 'cat > files/store-fixture.json'" < "$PULL/fixture.json"
+        python3 "$ADB_CAPTURE" ready "$TRANSPORT" "$PULL" "$locale" "$PKG" || {
+            status=$?
+            python3 "$ADB_CAPTURE" diagnostics "$TRANSPORT" "$PULL" || true
+            exit "$status"
+        }
+        if [ -n "${TW_STORE_LAYOUT_EVIDENCE_DIR:-}" ]; then
+            layout_dir="$TW_STORE_LAYOUT_EVIDENCE_DIR/$locale"
+            mkdir -p "$layout_dir" && {
+                printf 'source=%s\nlocale=%s\n' "$source" "$locale"
+                cat "$OUT/device.txt"
+                if font_scale=$(timeout -k 2s 10s adb -t "$TRANSPORT" shell settings get system font_scale); then
+                    printf 'font_scale_setting=%s\n' "$font_scale"
+                else
+                    echo "Font scale readback unavailable (exit $?)"
+                fi
+            } > "$layout_dir/device.txt" 2>&1 || echo "Could not save font scale readback for $locale" >&2
+        fi
+        city=$(python3 "$CAPTURE" city "$locale")
+        readings=$(python3 "$CAPTURE" android-widget-readings "$locale")
+        set -- -e weather store-fixture -e storeLocale "$locale" -e storeCity "$city" \
+            -e storeTemperature "${readings% *}" -e storeAirIndex "${readings#* }"
+    else
+        set -- -e weather production
+    fi
+    if ! A shell am instrument -w -e ads off -e manual true "$@" -e region "$region" \
+            -e class "$PKG.StoreCaptureTest" "$PKG.test/$PKG.TestRunner" > "$PULL/store.log" 2>&1 ||
+            ! grep -q '^OK (2 tests)' "$PULL/store.log"; then
+        if [ "$LOCALIZED" = 1 ]; then
+            python3 "$ADB_CAPTURE" diagnostics "$TRANSPORT" "$PULL" || true
+        fi
+        echo "Capture failed: $locale; see $PULL/store.log" >&2
+        exit 1
+    fi
+    remote="/sdcard/Android/data/$PKG/files/manual/."
+    if [ "$LOCALIZED" = 1 ]; then
+        capture_transport=$(python3 "$ADB_CAPTURE" pull "$TRANSPORT" "$PULL" "$remote" "$SERIAL" "$AVD" "$EMULATOR_PID") || {
+            status=$?
+            echo "Pull failed: $locale" >&2
+            python3 "$ADB_CAPTURE" diagnostics "$TRANSPORT" "$PULL" || true
+            exit "$status"
+        }
+        TRANSPORT=$capture_transport
+    else
+        A pull "$remote" "$PULL/" >/dev/null || { echo "Pull failed: $locale" >&2; exit 1; }
+    fi
     # The six screens, each a PNG at the display size with its record: ads off and the requested language.
     python3 - "$PULL" "$locale" "$(A shell wm size | tr -d '\r' | sed -n 's/.*size: //p' | tail -1)" <<'PY' || exit 1
 import json, struct, sys
@@ -166,6 +271,10 @@ for n in ("01-compare", "02-hourly", "03-daily", "04-air", "05-widgets", "06-wid
             or (r.get("width"), r.get("height")) != (w, h):
         sys.exit(f"{locale}: store-{n}.json does not record an ad-free {locale.split('-')[0]} {w}x{h} capture: {r}")
 PY
+    if [ "$LOCALIZED" = 1 ]; then
+        evidence=$(tr -d '\r' < "$OUT/device.txt" | head -1)
+        python3 "$CAPTURE" receipt "$locale" android "$PULL" "$source" "$IMAGE / Pixel 8 / $evidence"
+    fi
     mv "$PULL" "$OUT/$locale"
     stop_emulator
     echo "Captured $locale"

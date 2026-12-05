@@ -3,6 +3,20 @@ on:
   pull_request:
   push:
   workflow_dispatch:
+    inputs:
+      store_capture_sha:
+        description: Full integrated candidate SHA for an offline localized store capture
+        required: false
+        type: string
+      store_capture_mode:
+        description: Korean smoke or full seven-language package
+        type: choice
+        options: [smoke, full]
+        default: smoke
+      store_capture_locale:
+        description: Device locale for a single-language smoke
+        type: string
+        default: ko-KR
 concurrency:
   # First attempts of a pull request's runs share a group and cancel older ones. Re-runs,
   # pushes and manual runs get their own group, so a re-run of an older commit can never
@@ -12,7 +26,15 @@ concurrency:
 permissions:
   contents: read
 jobs:
+  localized-store-captures:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.store_capture_sha != '' }}
+    uses: ./.github/workflows/localized-store-capture-smoke.yml
+    with:
+      candidate: ${{ inputs.store_capture_sha }}
+      full: ${{ inputs.store_capture_mode == 'full' }}
+      smoke_locale: ${{ inputs.store_capture_locale }}
   artifact-policy:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.store_capture_sha == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -32,6 +54,10 @@ jobs:
         run: |
           python3 scripts/verification/graft/test_paseo_setup.py
           python3 server/test/offline/paseo-env-setup.test.py
+      - name: Check localized store capture receipts and matrix offline
+        run: |
+          python3 -m pip install Pillow==12.1.1
+          python3 -m unittest discover -s scripts/verification/store-captures
       - run: python3 scripts/verification/test_artifact_policy.py
       - run: python3 scripts/verification/smoke_artifact_hooks.py
       - run: python3 scripts/verification/test_artifact_ci.py

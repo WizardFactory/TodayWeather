@@ -1,0 +1,240 @@
+name: Localized store captures
+run-name: Store capture smoke ${{ github.sha }}
+
+# Exact-candidate device smoke is kept off the PR check tier. Only this preparation
+# branch runs automatically. The registered Repository artifacts workflow can
+# explicitly call this workflow for an integrated candidate.
+on:
+  push:
+    branches: [feat/2613-localized-store-captures]
+  workflow_call:
+    inputs:
+      candidate:
+        required: true
+        type: string
+      full:
+        required: true
+        type: boolean
+      smoke_locale:
+        required: false
+        type: string
+        default: ko-KR
+
+permissions:
+  contents: read
+
+env:
+  SMOKE_LOCALE: ${{ inputs.smoke_locale || 'ko-KR' }}
+
+concurrency:
+  group: localized-store-capture-${{ inputs.candidate || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.scope.outputs.sha }}
+      locales: ${{ steps.scope.outputs.locales }}
+    steps:
+      - name: Validate requested SHA
+        env:
+          SHA: ${{ inputs.candidate || github.sha }}
+        run: '[[ "$SHA" =~ ^[0-9a-f]{40}$ ]]'
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.candidate || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python3 -m pip install Pillow==12.1.1
+      - id: scope
+        env:
+          SHA: ${{ inputs.candidate || github.sha }}
+          FINAL: ${{ inputs.full == true }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$SHA"
+          python3 -m unittest discover -s scripts/verification/store-captures
+          tags="$SMOKE_LOCALE"
+          if [[ "$FINAL" == true ]]; then
+            tags=$(python3 scripts/verification/store-captures/capture.py locales)
+            for locale in $tags; do
+              python3 scripts/verification/store-captures/capture.py labels "$locale" >/dev/null
+            done
+          else
+            python3 scripts/verification/store-captures/capture.py labels "$SMOKE_LOCALE" >/dev/null
+          fi
+          locales=$(jq -nc --arg tags "$tags" '$tags | split(" ")')
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "locales=$locales" >> "$GITHUB_OUTPUT"
+          echo "Candidate $SHA; locales $locales" >> "$GITHUB_STEP_SUMMARY"
+
+  ios:
+    needs: candidate
+    runs-on: macos-26
+    timeout-minutes: 50
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    strategy:
+      fail-fast: false
+      matrix:
+        display:
+          - {name: iphone69, type: iPhone-17-Pro-Max}
+          - {name: ipad13, type: iPad-Pro-13-inch-M5-12GB}
+        locale: ${{ fromJSON(needs.candidate.outputs.locales) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.candidate.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python3 -m pip install Pillow==12.1.1
+      - name: Capture the offline native simulator
+        shell: bash
+        env:
+          SHA: ${{ needs.candidate.outputs.sha }}
+          DEVICE: ${{ matrix.display.type }}
+          LOCALE: ${{ matrix.locale }}
+          TW_STORE_LAYOUT_EVIDENCE_DIR: ${{ inputs.full == true && format('{0}/capture-layout', runner.temp) || '' }}
+        run: bash ios/tools/manual/run-hosted-store-capture.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-setup-${{ matrix.display.name }}-${{ matrix.locale }}-${{ needs.candidate.outputs.sha }}
+          path: ${{ runner.temp }}/ios-setup.log
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: raw-ios-${{ matrix.display.name }}-${{ matrix.locale }}-${{ needs.candidate.outputs.sha }}
+          overwrite: true
+          path: |
+            ${{ runner.temp }}/capture/raw/
+            ${{ runner.temp }}/capture/*.log
+            ${{ runner.temp }}/capture/app-*-observation-failed.png
+            ${{ runner.temp }}/capture/springboard-*-observation-failed.png
+            ${{ runner.temp }}/capture/springboard-removal-confirmation.png
+            ${{ runner.temp }}/capture/fixture-requests.jsonl
+            ${{ runner.temp }}/capture/seeded-state.json
+            ${{ runner.temp }}/capture/observed-state.json
+          retention-days: 30
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() && inputs.full == true }}
+        with:
+          name: layout-ios-${{ matrix.display.name }}-${{ matrix.locale }}-${{ needs.candidate.outputs.sha }}
+          path: ${{ runner.temp }}/capture-layout/
+          retention-days: 30
+
+  android:
+    needs: candidate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      TW_STORE_SYSTEM_IMAGE: system-images;android-36;google_apis;x86_64
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.candidate.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python3 -m pip install Pillow==12.1.1
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Prepare disposable emulator tooling
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo apt-get install -y uuid-runtime
+          sdk=${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK is required}}
+          "$sdk/cmdline-tools/latest/bin/sdkmanager" "cmdline-tools;24.0" "emulator" "$TW_STORE_SYSTEM_IMAGE"
+          avdmanager="$sdk/cmdline-tools/24.0/bin/avdmanager"
+          "$avdmanager" list device -c | grep -Fx pixel_8
+          echo "$sdk/platform-tools" >> "$GITHUB_PATH"
+          echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
+          echo "TW_STORE_AVDMANAGER=$avdmanager" >> "$GITHUB_ENV"
+      - name: Capture the offline native emulator
+        env:
+          SHA: ${{ needs.candidate.outputs.sha }}
+          FINAL: ${{ inputs.full == true }}
+          TW_STORE_HOSTED_AVD_RESOURCES: '1'
+          TW_STORE_LAYOUT_EVIDENCE_DIR: ${{ inputs.full == true && format('{0}/capture-layout', runner.temp) || '' }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$SHA"
+          if [[ "$FINAL" != true ]]; then set -- "$SMOKE_LOCALE:${SMOKE_LOCALE#*-}"; fi
+          android/tools/store/capture.sh --localized "$RUNNER_TEMP/capture" "$@"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: raw-android-${{ needs.candidate.outputs.sha }}
+          overwrite: true
+          path: |
+            ${{ runner.temp }}/capture/
+          include-hidden-files: true
+          retention-days: 30
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() && inputs.full == true }}
+        with:
+          name: layout-android-${{ needs.candidate.outputs.sha }}
+          path: ${{ runner.temp }}/capture-layout/
+          retention-days: 30
+
+  compose:
+    if: ${{ inputs.full == true }}
+    needs: [candidate, ios, android]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      SHA: ${{ needs.candidate.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.candidate.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: raw-*-${{ needs.candidate.outputs.sha }}
+          path: ${{ runner.temp }}/raw
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare the composition renderer
+        run: |
+          version=$(jq -r '.packages["node_modules/playwright"].version' package-lock.json)
+          python -m pip install Pillow==12.1.1 "playwright==$version"
+          sudo apt-get install -y fonts-noto-cjk
+          python -m playwright install --with-deps --only-shell chromium
+      - name: Compose all locale assets
+        run: |
+          test "$(git rev-parse HEAD)" = "$SHA"
+          raw="$RUNNER_TEMP/raw"
+          for device in iphone69 ipad13; do
+            mkdir "$raw/$device"
+            for locale in $(python3 scripts/verification/store-captures/capture.py locales); do
+              mv "$raw/raw-ios-$device-$locale-$SHA" "$raw/$device/$locale"
+            done
+          done
+          shell=$(find "$HOME/.cache/ms-playwright" -type f -name chrome-headless-shell -print -quit)
+          test -x "$shell"
+          python3 client/fastlane/compose_store_screenshots.py --localized \
+            --out "$RUNNER_TEMP/package" --android "$raw/raw-android-$SHA" \
+            --iphone "$raw/iphone69" --ipad "$raw/ipad13" --chromium "$shell" \
+            --crop-top 106 --crop-bottom 63 --commit "$SHA" --capture-commit "$SHA" --captured-on "$(date -u +%F)"
+          echo "Package localized-store-package-$SHA (112 images and screenshots/manifest.json)" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: localized-store-package-${{ needs.candidate.outputs.sha }}
+          path: ${{ runner.temp }}/package/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30
