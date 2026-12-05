@@ -21,6 +21,12 @@ on:
         description: Limit a single-language smoke to the iPhone simulator
         type: boolean
         default: false
+      store_capture_apple_targets:
+        description: Optional comma-separated iOS device and locale pairs such as ipad13:es-ES
+        type: string
+      store_capture_ocr_reference:
+        description: Optional retained Spanish iPad diagnostic artifact ID for the native OCR regression
+        type: string
 concurrency:
   # First attempts of a pull request's runs share a group and cancel older ones. Re-runs,
   # pushes and manual runs get their own group, so a re-run of an older commit can never
@@ -32,6 +38,9 @@ permissions:
 jobs:
   localized-store-captures:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.store_capture_sha != '' }}
+    permissions:
+      actions: read
+      contents: read
     uses: ./.github/workflows/localized-store-capture-smoke.yml
     with:
       candidate: ${{ inputs.store_capture_sha }}
@@ -39,6 +48,8 @@ jobs:
       android_only: ${{ inputs.store_capture_mode == 'android-smoke' }}
       smoke_locale: ${{ inputs.store_capture_locale }}
       iphone_only: ${{ inputs.store_capture_iphone_only }}
+      apple_targets: ${{ inputs.store_capture_apple_targets }}
+      ocr_reference: ${{ inputs.store_capture_ocr_reference }}
   artifact-policy:
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.store_capture_sha == '' }}
     runs-on: ubuntu-latest

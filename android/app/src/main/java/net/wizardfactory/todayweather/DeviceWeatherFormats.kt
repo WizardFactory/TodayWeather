@@ -36,6 +36,7 @@ internal class DeviceWeatherFormats(tags: List<String> = AppLocale.systemTags())
     fun date(zone: TimeZone): SimpleDateFormat = formatter(datePattern, zone)
     fun shortDate(zone: TimeZone): SimpleDateFormat = formatter(monthDayPattern, zone)
     fun dateTime(zone: TimeZone): SimpleDateFormat = formatter(pattern("yyyyMdjms", "yyyy-MM-dd HH:mm:ss"), zone)
+    fun minuteDateTime(zone: TimeZone): SimpleDateFormat = formatter(pattern("yyyyMdjm", "yyyy-MM-dd HH:mm"), zone)
 
     fun number(value: Double, digits: Int): String =
         NumberFormat.getNumberInstance(locale).apply { maximumFractionDigits = digits }.format(value)

@@ -5,6 +5,7 @@ import hashlib
 import io
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import math
 from pathlib import Path
 import plistlib
 import re
@@ -18,28 +19,41 @@ from urllib.parse import urlsplit
 ROOT = Path(__file__).resolve().parents[3]
 CORPUS = ROOT / "android/core-domain/src/test/resources/corpus/inputs"
 LOCALES = {
-    # Device locale: App Store locale, viewed place, example comparison, example air summary.
-    "en-US": ("en-US", "Seoul", "Mostly cloudy, 4° cooler than yesterday", "Air quality is good"),
-    "es-ES": ("es-ES", "Seúl", "Muy nuboso, 2° menos que ayer", "Buena calidad del aire"),
-    "ja-JP": ("ja", "ソウル", "曇り、昨日より2度低め", "空気はきれいです"),
-    "de-DE": ("de-DE", "Seoul", "Stark bewölkt, 2° kühler als gestern", "Die Luftqualität ist gut"),
-    "pt-BR": ("pt-BR", "Seul", "Muitas nuvens, 2° a menos que ontem", "A qualidade do ar está boa"),
-    "fr-FR": ("fr-FR", "Séoul", "Très nuageux, 2° de moins qu’hier", "La qualité de l’air est bonne"),
-    "ko-KR": ("ko", "서울", "어제보다 2° 낮고 구름이 많아요", "대기질이 좋아요"),
+    # Device locale: App Store locale, viewed place.
+    "en-US": ("en-US", "Seoul"),
+    "es-ES": ("es-ES", "Seúl"),
+    "ja-JP": ("ja", "ソウル"),
+    "de-DE": ("de-DE", "Seoul"),
+    "pt-BR": ("pt-BR", "Seul"),
+    "fr-FR": ("fr-FR", "Séoul"),
+    "ko-KR": ("ko", "서울"),
 }
-# Categorical prose in the recorded Seoul responses. These are fixture values;
-# the native UI and its catalogs still supply labels, layout and accessibility.
-SAMPLE_TERMS = ("좋음", "낮음", "보통", "관심", "강수량", "구름많음", "바람약함", "바람약간강함", "바람강함")
-SAMPLE_PROSE = {
-    "en-US": ("Good", "Low", "Moderate", "Caution", "Precipitation", "Mostly cloudy", "Light wind", "Breezy", "Strong wind"),
-    "es-ES": ("Buena", "Bajo", "Moderado", "Precaución", "Precipitación", "Muy nuboso", "Viento flojo", "Viento moderado", "Viento fuerte"),
-    "ja-JP": ("良好", "低い", "普通", "注意", "降水量", "曇り", "弱い風", "やや強い風", "強い風"),
-    "de-DE": ("Gut", "Niedrig", "Mäßig", "Vorsicht", "Niederschlag", "Stark bewölkt", "Schwacher Wind", "Mäßiger Wind", "Starker Wind"),
-    "pt-BR": ("Boa", "Baixo", "Moderado", "Atenção", "Precipitação", "Muitas nuvens", "Vento fraco", "Vento moderado", "Vento forte"),
-    "fr-FR": ("Bonne", "Faible", "Modéré", "Attention", "Précipitations", "Très nuageux", "Vent faible", "Vent modéré", "Vent fort"),
-    "ko-KR": SAMPLE_TERMS,
+# The recorded Seoul responses are server1's Korean output. Each localized string is
+# the same server1 catalog key in the request language, chosen from the recorded grade
+# by the server's own table. The values are copied from server/locales (see the file's
+# provenance); test_capture.py keeps them equal to those catalogs.
+SERVER_STRINGS = json.loads(Path(__file__).with_name("server-strings.json").read_bytes())["strings"]
+# server/controllers/lifeIndexKmaController.js grade2strHighLow and grade2strAttention.
+HIGH_LOW = ("LOC_LOW", "LOC_NORMAL", "LOC_HIGH", "LOC_VERY_HIGH", "LOC_HAZARD")
+ATTENTION = ("LOC_ATTENTION", "LOC_CAUTION", "LOC_WARNING", "LOC_HAZARD")
+HIGH_LOW_FIELDS = ("dspls", "decpsn", "heatIndex", "frost", "ultrv", "flowerWoody", "flowerPine", "flowerWeeds", "pollen")
+# server/controllers/controllerTown.js _convertKmaWsdToStr and _convertKmaPtyToStr.
+WIND = (None, "LOC_LIGHT_WIND", "LOC_MODERATE_WIND", "LOC_STRONG_WIND", "LOC_VERY_STRONG_WIND")
+PTY = {1: "LOC_PRECIPITATION", 2: "LOC_PRECIPITATION", 3: "LOC_SNOWFALL"}
+# server/lib/unitConverter.js airkoreaGrade2str, airnowGrade2str and airGrade2Str.
+AIR_GRADES = {
+    "airkorea": (None, "LOC_GOOD", "LOC_MODERATE", "LOC_UNHEALTHY", "LOC_VERY_UNHEALTHY"),
+    "airnow": (None, "LOC_GOOD", "LOC_MODERATE", "LOC_UNHEALTHY_FOR_SENSITIVE_GROUPS", "LOC_UNHEALTHY",
+               "LOC_VERY_UNHEALTHY", "LOC_HAZARDOUS"),
 }
+ARPLTN = ("pm10", "pm25", "o3", "no2", "co", "so2", "khai", "aqi")
+POLLUTANTS = ("pm25", "pm10", "o3", "no2", "co", "so2", "aqi")
+# server/controllers/controller.weather.desc.js getWeatherStr, by weatherType index.
+WEATHER_TYPES = {2: "LOC_MOSTLY_CLOUDY"}
+# The recorded Korean direction letters, back to the KMA letters that wdd2Str translates.
+KMA_DIRECTIONS = {"북": "N", "동": "E", "남": "S", "서": "W"}
 SIZES = {"android": (1080, 1920), "iphone69": (1320, 2868), "ipad13": (2064, 2752)}
+APPLE_DEVICES = {"iphone69": "iPhone-17-Pro-Max", "ipad13": "iPad-Pro-13-inch-M5-12GB"}
 APP_SCREENS = ("01-compare", "02-hourly", "03-daily", "04-air")
 SPRINGBOARD_ADD_LABELS = {
     "es-ES": "Añadir widget",
@@ -55,31 +69,104 @@ def dimensions(device):
     return SIZES[device]
 
 
+def ios_matrix(locales, targets=""):
+    pairs = [(device, locale) for device in APPLE_DEVICES for locale in locales]
+    if targets:
+        selected = [tuple(item.strip().split(":")) for item in targets.split(",")]
+        if len(set(selected)) != len(selected) or any(
+            len(pair) != 2 or pair[0] not in APPLE_DEVICES or pair[1] not in LOCALES for pair in selected
+        ):
+            raise ValueError(f"Invalid or repeated iOS capture targets: {targets}")
+        pairs = selected
+    return {"include": [{"display": {"name": device, "type": APPLE_DEVICES[device]}, "locale": locale}
+                        for device, locale in pairs]}
+
+
 def expected(device):
     widgets = ("05-widgets", "06-widgets") if device == "android" else ("05-widgets",)
     return APP_SCREENS + widgets
 
 
-def fixture(locale):
-    _, city, summary, air = LOCALES[locale]
-    terms = dict(zip(SAMPLE_TERMS, SAMPLE_PROSE[locale], strict=True))
+def fixture_string(key, language):
+    return SERVER_STRINGS[key][language]
 
-    def localize(value):
-        if isinstance(value, list):
-            return [localize(item) for item in value]
-        if isinstance(value, dict):
-            return {
-                key: terms.get(item, item) if isinstance(item, str) and (key.endswith("Str") or key == "weather")
-                else localize(item)
-                for key, item in value.items()
-            }
-        return value
+
+def action_guide(air_unit, pollutant, grade):
+    # server/lib/aqi.converter.js getActionGuide, for the grades in the recordings.
+    if grade == 1:
+        return "LOC_NO_WORRIES_ABOUT_OUTDOOR_ACTIVITIES"
+    if grade == 2:
+        sensitive = air_unit in ("airnow", "aqicn") or pollutant in ("pm25", "pm10", "aqi", "o3")
+        return "LOC_SENSITIVE_PEOPLE_SHOULD_BE_CAREFUL" if sensitive else "LOC_NO_WORRIES_ABOUT_OUTDOOR_ACTIVITIES"
+    raise ValueError(f"no recorded action guide for {pollutant} grade {grade}")
+
+
+def server_summaries(current, language):
+    # controllerTown.js _diffTodayYesterday and makeSummary/makeSummaryWeather: the recorded
+    # summary is the yesterday change, then the current weather; makeSummaryAir for grade 1-2.
+    diff = math.floor(current["t1h"] - current["yesterday"]["t1h"] + 0.5)  # JavaScript Math.round
+    change = (fixture_string("LOC_SIMILAR_TO_YESTERDAY", language) if diff == 0 else
+              fixture_string("LOC_THAN_YESTERDAY", language).replace("%s", f"{diff:+d}" if diff > 0 else str(diff)))
+    weather = fixture_string(WEATHER_TYPES[current["weatherType"]], language)
+    grade = max(value for key, value in current["arpltn"].items() if "Grade" in key and "Grade24" not in key)
+    air = fixture_string(("LOC_AIR_QUALITY_IS_GOOD", "LOC_AIR_QUALITY_IS_MODERATE")[grade - 1], language)
+    return {"summaryWeather": f"{change}, {weather}", "summary": f"{change}, {weather}", "summaryAir": air}
+
+
+def fixture(locale):
+    city = LOCALES[locale][1]
+    language = locale.split("-")[0]
     name = "kma-seoul-imperial" if locale == "en-US" else "kma-seoul"
-    body = localize(json.loads((CORPUS / f"{name}.json").read_bytes()))
-    # Only replace example prose and place labels. The native app still decodes, lays out
-    # and renders the observation, history, hourly/daily comparison and air values.
+    body = json.loads((CORPUS / f"{name}.json").read_bytes())
+    air_unit = body["units"]["airUnit"]
+    air_grades = AIR_GRADES["airnow" if air_unit in ("airnow", "aqicn") else "airkorea"]
+
+    def put(item, field, key):
+        # The recording must hold this key's Korean value, which proves the grade table.
+        if item[field] != fixture_string(key, "ko"):
+            raise ValueError(f"{name}: {field}={item[field]!r} is not server1 {key}")
+        item[field] = fixture_string(key, language)
+
+    # controllerTown.js insertIndex and _makeStrForKma over short, shortest, current and mid days.
+    for item in (*body["short"], *body["shortest"], body["current"], *body["midData"]["dailyData"]):
+        for field in HIGH_LOW_FIELDS:
+            if field + "Str" in item:
+                put(item, field + "Str", HIGH_LOW[item[field + "Grade"]])
+        if "fsnStr" in item:
+            put(item, "fsnStr", ATTENTION[item["fsnGrade"]])
+        if item.get("wsdStr"):
+            put(item, "wsdStr", WIND[item["wsdGrade"]])
+        if "ptyStr" in item:
+            put(item, "ptyStr", PTY[item["pty"]])
+        if "wdd" in item:
+            item["wdd"] = "".join(fixture_string("LOC_" + KMA_DIRECTIONS[letter], language) for letter in item["wdd"])
+    current = body["current"]
+    put(current, "weather", WEATHER_TYPES[current["weatherType"]])
+
+    # controllerTown.js _makeArpltnStr and _insertAirInfoStr.
+    for info in body["airInfoList"]:
+        last = info.get("last", {})
+        for pollutant in POLLUTANTS:
+            if pollutant + "Grade" in last:
+                put(last, pollutant + "ActionGuide", action_guide(air_unit, pollutant, last[pollutant + "Grade"]))
+            series = info.get("pollutants", {}).get(pollutant, {})
+            for item in (*series.get("hourly", ()), *series.get("daily", ())):
+                for prefix in ("", "min", "max"):
+                    grade = prefix + "Grade" if prefix else "grade"
+                    if grade in item:
+                        put(item, prefix + "Str" if prefix else "str", air_grades[item[grade]])
+    for air in (current["arpltn"], *(info["last"] for info in body["airInfoList"] if "last" in info)):
+        for pollutant in ARPLTN:
+            if pollutant + "Grade" in air:
+                put(air, pollutant + "Str", air_grades[air[pollutant + "Grade"]])
+
+    # ControllerTown24h.getSummaryAfterUnitConverter, after the strings above.
+    for field, value in server_summaries(current, "ko").items():
+        if current[field] != value:
+            raise ValueError(f"{name}: recorded {field}={current[field]!r} is not server1's {value!r}")
+    current.update(server_summaries(current, language))
+    # The viewed place stands in for the app's saved, localized city; the capture verifies it.
     body.update(name=city, address=city)
-    body["current"].update(summaryWeather=summary, summary=summary, summaryAir=air)
     return body
 
 
@@ -345,6 +432,9 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("locales")
     commands.add_parser("source")
+    matrix = commands.add_parser("ios-matrix")
+    matrix.add_argument("locale", nargs="+", choices=LOCALES)
+    matrix.add_argument("--targets", default="")
     for command in ("fixture", "serve", "receipt", "synthetic-receipt", "labels", "city", "temperature",
                     "android-widget-readings", "springboard-label",
                     "ios-state", "ios-locale", "check-ios-place", "check-requests"):
@@ -369,6 +459,8 @@ def main():
     args = parser.parse_args()
     if args.command == "locales":
         print(" ".join(LOCALES))
+    elif args.command == "ios-matrix":
+        print(json.dumps(ios_matrix(args.locale, args.targets), separators=(",", ":")))
     elif args.command == "source":
         subprocess.run(["git", "diff", "--quiet", "HEAD", "--"], cwd=ROOT, check=True)
         print(subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip())

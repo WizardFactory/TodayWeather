@@ -11,7 +11,7 @@ Keep maintained knowledge, reusable tools and selected evidence in Git. Generate
 | Reference screenshots and fixtures | Their existing documented locations, with manifests |
 | Stage state and raw runs | `reports/sdlc/<task>/`, `reports/verification/<suite>/` |
 | Planning and diagram scratch | `.planning/`, `.archify/` |
-| Go-to-market definitions, access inventory and logs | `gtm/`; daily figures and review bodies live in the private bucket named in [`gtm/sources.md`](../../gtm/sources.md), with `gtm/data/` as an ignored local cache |
+| Go-to-market definitions, access inventory and logs | Private GTM workspace; daily figures and review bodies stay in private storage. Existing checkouts retain the ignored `gtm/data/` cache. |
 
 Retain evidence when a maintained claim, an accepted reference baseline, an incident/release decision or required verification depends on it. Record date/revision, commands, environment and limitations. Do not move entire execution directories into `docs/evidence/`. Preserve active gate inputs and Archify recovery/provenance files until their consumers finish. Intent/spec/plan documents keep their existing locations.
 

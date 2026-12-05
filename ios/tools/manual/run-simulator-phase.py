@@ -37,7 +37,18 @@ def main():
             os.killpg(child.pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
-        child.wait()
+        except PermissionError as group_error:
+            print(f"phase={phase} could not stop the process group: {group_error}", file=sys.stderr)
+            try:
+                child.kill()
+            except ProcessLookupError:
+                pass
+            except PermissionError as process_error:
+                print(f"phase={phase} could not stop the command: {process_error}", file=sys.stderr)
+        try:
+            child.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            print(f"phase={phase} command did not exit within 5s after termination", file=sys.stderr)
         if isinstance(error, subprocess.TimeoutExpired):
             if error.output:
                 sys.stderr.buffer.write(error.output)

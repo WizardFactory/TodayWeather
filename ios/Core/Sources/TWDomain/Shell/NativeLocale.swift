@@ -2,7 +2,7 @@ import Foundation
 
 /// Device preferences used by TodayWeather and the WidgetKit extension. The viewed place's
 /// time zone is supplied separately when a timestamp is displayed.
-public struct NativeLocale: Equatable, Sendable {
+public struct NativeLocale: Hashable, Sendable {
     public static let catalogs = ["en", "es", "ja", "de", "pt", "fr", "ko"]
 
     public let language: String
@@ -35,8 +35,9 @@ public struct NativeLocale: Equatable, Sendable {
         Locale(identifier: usesInternationalFormats ? "en_US_POSIX" : acceptLanguage)
     }
 
-    public func number(_ value: Double, maximumFractionDigits: Int = 0) -> String {
-        value.formatted(.number.locale(formatLocale).precision(.fractionLength(0...maximumFractionDigits)))
+    public func number(_ value: Double, minimumFractionDigits: Int = 0, maximumFractionDigits: Int = 0) -> String {
+        let least = Swift.min(minimumFractionDigits, maximumFractionDigits)
+        return value.formatted(.number.locale(formatLocale).precision(.fractionLength(least...maximumFractionDigits)))
     }
 
     /// Legacy hourly and daily rows contain civil dates and hours for the viewed place.

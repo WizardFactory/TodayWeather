@@ -227,7 +227,8 @@ final class WeatherScreens {
             type: tab == .forecast ? .short : .mid,
             metrics: ChartMetrics(bodyWidth: screenSize.width, bodyHeight: screenSize.height),
             fahrenheit: state.units.temperatureUnit == "F", photoTheme: state.settings.theme == "photo",
-            yesterday: YesterdayText(same: texts["LOC_SAME_AS_YESTERDAY"], than: texts["LOC_THAN_YESTERDAY"]),
+            yesterday: YesterdayText(same: texts["LOC_SAME_AS_YESTERDAY"], than: texts["LOC_THAN_YESTERDAY"],
+                                     localization: texts.localization),
             expandShortChart: state.expandShortChart)
         let enabled = PlaceIndex.enabledCount(state.places.map(\.disable))
         // No enabled place: the start choice O02 instead (IN-10, `CurrentPositionPopups`).

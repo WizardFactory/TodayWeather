@@ -29,7 +29,7 @@ struct WeatherPageContent {
         let place = scope.chartPlace ?? .init()
         hourly = scope.type == .short && page.showChart
             ? HourlyChart.build(place: place, metrics: scope.metrics, texts: texts, precipUnit: units.precipitation ?? "",
-                                windUnit: units.windSpeed ?? "")
+                                windUnit: units.windSpeed ?? "", hourLabelWidth: CssText.hourLabelWidth)
             : nil
         daily = scope.type == .mid
             ? DailyChart.build(place: place, metrics: scope.metrics, texts: texts, precipUnit: units.precipitation ?? "")
@@ -227,8 +227,9 @@ struct WeatherBlockView: View {
         }
     }
 
-    /// The chart block: the IN-05 charts in the theme's colors, zoomed with the text size (the columns are a seventh of
-    /// the screen, so the chart grows as a whole and scrolls further).
+    /// The chart block: the IN-05 charts in the theme's colors. Their columns are a seventh of the page's content width
+    /// (at most 60 pt); hourly columns become whole columns of that visible width, widened where the locale's hour labels
+    /// need it (`HourlyChart.fittedColumnWidth`), so the chart may scroll further. Text size, pattern and data stay.
     @ViewBuilder private func chart(_ colors: WeatherColors) -> some View {
         if content.type == .short, let hourly = content.hourly {
             if let offset = chartOffset {

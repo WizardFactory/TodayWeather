@@ -156,6 +156,24 @@ class NationTest {
         assertEquals(2, sent("/v000903/kma/special"))
     }
 
+    /**
+     * AND-NUM-04: the nation screens hand the locale's decimal separator to the map labels. The maps need region KR, so
+     * a German device in Korea (de-KR, a comma) stands for the comma locales.
+     */
+    @Test
+    @Config(qualifiers = "de-rKR-w384dp-h832dp-xhdpi")
+    fun commaLocaleWritesMapValuesWithTheComma() {
+        show()
+        menu(MenuRow.NATIONAL_WEATHER)
+        inLabel("서울", "3,3").assertExists()
+        back()
+        menu(MenuRow.NATIONAL_AIR)
+        rule.onNodeWithTag(NationTags.STRIP).performTouchInput { swipeLeft() }
+        rule.onNodeWithTag(NationTags.tab("co")).performClick()
+        rule.waitForIdle()
+        inLabel("서울", "0,438").assertExists()
+    }
+
     @Test
     fun modesAndTabsChangeTheLabels() {
         show()

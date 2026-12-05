@@ -108,9 +108,9 @@ public struct AirPage: Sendable {
             bands: standard?.grades.map { g in
                 AirBand(color: g.color, label: b.translate(g.str),
                         bound: collapse("~ " + (code.flatMap { c in g.upperBound.first { JSString.equal($0.key, c) }?.value }
-                            .map(Js.numberToString) ?? "")))
+                            .map { texts.decimal(Js.numberToString($0)) } ?? "")))
             } ?? [],
-            label: collapse(Js.display(scope.airCodeValue)),
+            label: collapse(texts.decimal(Js.display(scope.airCodeValue))),
             color: AirQuality.gradeColor(standard, scope.airCodeGrade, "white"),
             grade: scope.airCodeGrade, value: scope.airCodeValue, code: code, standard: standard)
         if let chart = scope.airChart, chart.data.count > 1 {
@@ -135,7 +135,7 @@ public struct AirPage: Sendable {
                 let grade = o?["grade"]
                 let name = o?["name"]?.stringValue
                 return AirCell(heading: b.translate(name), glyph: b.glyph(grade), color: b.color(grade, nil),
-                               text: collapse(Js.display(o?["value"])),
+                               text: collapse(texts.decimal(Js.display(o?["value"]))),
                                selected: name.map { n in scope.airCodeName.map { JSString.equal(n, $0) } ?? false } ?? false,
                                code: o?["code"]?.stringValue)
             }
@@ -151,7 +151,7 @@ public struct AirPage: Sendable {
         stations = scope.stnList?.enumerated().map { i, s in
             let grade = s["grade"]
             return AirCell(heading: collapse(Js.display(s["stationName"])), glyph: b.glyph(grade), color: b.color(grade, nil),
-                           text: collapse(Js.display(code.map { JSString.equal($0, "aqi") } == true ? s["str"] : s["value"])),
+                           text: collapse(code.map { JSString.equal($0, "aqi") } == true ? Js.display(s["str"]) : texts.decimal(Js.display(s["value"]))),
                            selected: i == scope.stnIndex)
         }
         stationsTitle = collapse(texts["LOC_STATION"] + " (" + b.translate(scope.airCodeName) + ")")
@@ -178,7 +178,7 @@ public struct AirPage: Sendable {
             let advice = Js.truthy(scope.airCodeActionGuide) ? ForecastPage.collapse(Js.display(scope.airCodeActionGuide)) : nil
             return AirMain(
                 title: translate(scope.mainName),
-                value: ForecastPage.collapse(Js.display(scope.mainInfo)),
+                value: ForecastPage.collapse(texts.decimal(Js.display(scope.mainInfo))),
                 unit: AirQuality.codeUnit(scope.aqiCode ?? "undefined"),
                 grade: scope.aqiCode.map { JSString.equal($0, "aqi") } ?? false,
                 color: color(scope.airCodeGrade, nil),
@@ -186,7 +186,7 @@ public struct AirPage: Sendable {
                 glyph: glyph(scope.airCodeGrade),
                 advice: advice,
                 weather: AirWeather(image: PageImage(weather: true, name: Js.display(cw?["skyIcon"]) + ".png"),
-                                    text: ForecastPage.collapse(Js.display(cw?["weather"]) + " " + Js.display(cw?["t1h"])),
+                                    text: ForecastPage.collapse(Js.display(cw?["weather"]) + " " + texts.decimal(Js.display(cw?["t1h"]))),
                                     degree: Js.truthy(scope.currentWeather)))
         }
 

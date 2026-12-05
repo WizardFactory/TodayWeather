@@ -6,7 +6,7 @@ mkdir -p "$RUNNER_TEMP"
 (
   set -e
   phase="$HERE/run-simulator-phase.py"
-  template="tw-store-template-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB-$DEVICE-$LOCALE"
+  template="tw-store-template-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB-$DEVICE-$LOCALE${TW_STORE_HOSTED_ATTEMPT:+-$TW_STORE_HOSTED_ATTEMPT}"
   creating=
   udid=
   cleanup() {

@@ -1,12 +1,16 @@
 """Device-free regression checks for the offline Simulator runner."""
+import contextlib
+import io
 import json
 import os
 from pathlib import Path
+import runpy
 import shlex
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import Mock, patch
 
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -135,6 +139,9 @@ class SimulatorSetupTest(unittest.TestCase):
                         ;;
                       "simctl create "*) echo {OWNED} ;;
                       "simctl bootstatus "*) if [ "$CAPTURE_FAILURE" = boot ]; then echo "Boot watchdog expired"; exit 1; fi ;;
+                      "simctl install "*)
+                        if [ "$CAPTURE_FAILURE" = install-timeout ]; then echo "Stub install timed out"; exit 124; fi
+                        ;;
                       "simctl location "*)
                         if [ "$CAPTURE_FAILURE" = location ]; then echo "Location service did not respond"; exit 124; fi
                         ;;
@@ -307,6 +314,16 @@ PY
                 self.assertNotIn("xcodebuild.log", logs)
                 self.assertNotIn("verify native receipt", calls)
 
+    def test_install_timeout_keeps_setup_and_install_logs_and_cleans_the_device(self):
+        result, calls, logs = self.run_capture("install-timeout")
+        self.assertEqual(result.returncode, 124, result.stderr)
+        self.assertIn("phase=app-install status=124", result.stderr)
+        self.assertIn("Stub install timed out", logs["install.log"])
+        self.assertIn(f"simctl delete {OWNED}", calls)
+        self.assertNotIn(f"simctl delete {TEMPLATE}", calls)
+        self.assertNotIn("test-without-building", calls)
+        self.assertNotIn("verify native receipt", calls)
+
     def test_export_timeout_and_earlier_xctest_failure_keep_the_original_status(self):
         for failure, status in (("export", 124), ("test-export", 65)):
             with self.subTest(failure=failure):
@@ -385,6 +402,30 @@ PY
         self.assertEqual(result.returncode, 124)
         self.assertIn("waiting", result.stdout)
         self.assertIn("phase=bootstatus status=124 timeout=0.5s", result.stderr)
+
+    def test_phase_preserves_install_timeout_when_group_kill_is_denied(self):
+        run = runpy.run_path(str(TOOLS / "run-simulator-phase.py"))["main"]
+        command = ["xcrun", "simctl", "install", OWNED, "/tmp/test.app"]
+        for direct_kill_denied in (False, True):
+            with self.subTest(direct_kill_denied=direct_kill_denied):
+                child = Mock(pid=42)
+                child.communicate.side_effect = subprocess.TimeoutExpired(command, 120)
+                if direct_kill_denied:
+                    child.kill.side_effect = PermissionError(1, "Operation not permitted")
+                    child.wait.side_effect = subprocess.TimeoutExpired(command, 5)
+                diagnostic = io.StringIO()
+                with (patch.object(sys, "argv", ["phase.py", "app-install", "120", *command]),
+                      patch("signal.signal"),
+                      patch("subprocess.Popen", return_value=child),
+                      patch("os.killpg", side_effect=PermissionError(1, "Operation not permitted")),
+                      contextlib.redirect_stderr(diagnostic)):
+                    self.assertEqual(run(), 124)
+                child.kill.assert_called_once_with()
+                child.wait.assert_called_once_with(timeout=5)
+                self.assertIn("phase=app-install status=124 timeout=120s", diagnostic.getvalue())
+                self.assertIn("could not stop the process group", diagnostic.getvalue())
+                if direct_kill_denied:
+                    self.assertIn("did not exit within 5s", diagnostic.getvalue())
 
     def test_create_output_is_data_on_success_and_a_diagnostic_on_failure(self):
         for code in (0, 42):
