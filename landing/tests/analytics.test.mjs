@@ -79,6 +79,44 @@ test('a visitor can decline, grant, follow store links and withdraw', async () =
       assert.equal(setArgs[1].page_location, `https://todayweather.ai/?${expectedQuery}`);
       await p.close();
     }
+
+    for (const [locale, expectedLang, expectedSettings, expectedGrant, expectedDeny, expectedWithdraw, excluded] of [
+      ['ko-KR', 'ko', '분석 설정', '동의', '거부', '동의 철회', ['Accept', 'Decline', '拒否', '解析設定']],
+      ['en-US', 'en', 'Analytics settings', 'Accept', 'Decline', 'Withdraw consent', ['동의', '거부', '拒否', '解析設定']],
+      ['ja-JP', 'ja', '解析設定', '同意', '拒否', '同意を撤回', ['Accept', 'Decline', '거부', '분석 설정']],
+      ['fr-FR', 'ko', '분석 설정', '동의', '거부', '동의 철회', ['Accept', 'Decline', '拒否']],
+    ]) {
+      const context = await browser.newContext({locale});
+      try {
+        const lp = await context.newPage();
+        await lp.route('**/*', async route => {
+          const url = new URL(route.request().url());
+          if (url.hostname === 'www.googletagmanager.com') {
+            return route.fulfill({contentType: 'text/javascript', body: ''});
+          }
+          if (url.pathname === '/assets/landing-analytics.js') {
+            return route.fulfill({contentType: 'text/javascript', path: 'landing/assets/landing-analytics.js'});
+          }
+          if (url.pathname === '/') return route.fulfill({contentType: 'text/html', body: html});
+          await route.abort();
+        });
+        await lp.goto('https://todayweather.ai/');
+        assert.equal(await lp.locator('#analytics-settings').textContent(), expectedSettings);
+        assert.equal(await lp.locator('#analytics-notice').getAttribute('lang'), expectedLang);
+        assert.equal(await lp.locator('#analytics-grant').textContent(), expectedGrant);
+        assert.equal(await lp.locator('#analytics-deny').textContent(), expectedDeny);
+        const prefsText = await lp.locator('#analytics-preferences').textContent();
+        for (const forbidden of excluded) {
+          assert.ok(!prefsText.includes(forbidden), `${locale} should not show ${forbidden}`);
+        }
+        await lp.locator('#analytics-grant').click();
+        await lp.waitForFunction(() => performance.getEntriesByType('resource').some(x => x.name.includes('googletagmanager.com')));
+        await lp.locator('#analytics-settings').click();
+        assert.equal(await lp.locator('#analytics-deny').textContent(), expectedWithdraw);
+      } finally {
+        await context.close();
+      }
+    }
   } finally {
     await browser.close();
   }

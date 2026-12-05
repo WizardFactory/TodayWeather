@@ -1,10 +1,57 @@
 (() => {
   const id = document.currentScript.dataset.measurementId;
   if (!/^G-[A-Z0-9]+$/.test(id)) return;
+  const COPY = {
+    ko: {
+      label: '분석 설정',
+      notice: '선택 사항입니다. 동의하면 Google Analytics가 쿠키를 사용해 랜딩 방문과 앱·스토어 버튼 클릭을 측정합니다. 광고 개인 최적화에는 사용하지 않습니다. 하단 ‘분석 설정’에서 언제든 철회할 수 있습니다.',
+      grant: '동의',
+      deny: '거부',
+      withdraw: '동의 철회',
+    },
+    en: {
+      label: 'Analytics settings',
+      notice: 'Analytics is optional. If you agree, Google Analytics uses cookies to measure visits to this landing page and clicks on app and store buttons. We do not use this data for personalized advertising. You can withdraw consent at any time in the analytics settings in the footer.',
+      grant: 'Accept',
+      deny: 'Decline',
+      withdraw: 'Withdraw consent',
+    },
+    ja: {
+      label: '解析設定',
+      notice: 'アクセス解析は任意です。同意すると、Google Analytics が Cookie を使ってこのページへの訪問とアプリ・ストアボタンのクリックを計測します。広告のパーソナライズには使用しません。ページ下部の解析設定でいつでも同意を撤回できます。',
+      grant: '同意',
+      deny: '拒否',
+      withdraw: '同意を撤回',
+    },
+  };
+  const resolveLocale = () => {
+    const candidates = navigator.languages?.length ? navigator.languages : [navigator.language];
+    for (const tag of candidates) {
+      const base = tag?.toLowerCase().split('-')[0];
+      if (base && base in COPY) return base;
+    }
+    const docLang = document.documentElement.lang?.toLowerCase().split('-')[0];
+    return docLang && docLang in COPY ? docLang : 'ko';
+  };
   const controls = document.getElementById('analytics-preferences');
   const settings = document.getElementById('analytics-settings');
   const options = document.getElementById('analytics-options');
+  const notice = document.getElementById('analytics-notice');
+  const grantButton = document.getElementById('analytics-grant');
+  const denyButton = document.getElementById('analytics-deny');
+  const activeLocale = resolveLocale();
+  const copy = COPY[activeLocale];
   const readChoice = () => document.cookie.match(/(?:^|; )tw_consent=(granted|denied)(?:;|$)/)?.[1];
+  const syncCopy = () => {
+    controls.setAttribute('aria-label', copy.label);
+    settings.textContent = copy.label;
+    if (notice) {
+      notice.setAttribute('lang', activeLocale);
+      notice.textContent = copy.notice;
+    }
+    grantButton.textContent = copy.grant;
+    denyButton.textContent = readChoice() === 'granted' ? copy.withdraw : copy.deny;
+  };
   const page = new URL(location.pathname, location.origin);
   const incoming = new URLSearchParams(location.search);
   const campaigns = {
@@ -21,6 +68,7 @@
   let started = false;
 
   function setExpanded(expanded) {
+    syncCopy();
     options.hidden = !expanded;
     settings.setAttribute('aria-expanded', String(expanded));
   }
@@ -87,8 +135,8 @@
   controls.hidden = false;
   setExpanded(!readChoice());
   settings.addEventListener('click', () => setExpanded(options.hidden));
-  document.getElementById('analytics-grant').addEventListener('click', () => choose('granted'));
-  document.getElementById('analytics-deny').addEventListener('click', () => choose('denied'));
+  grantButton.addEventListener('click', () => choose('granted'));
+  denyButton.addEventListener('click', () => choose('denied'));
   document.addEventListener('click', event => {
     const link = event.target.closest?.('a[data-cta][data-placement]');
     if (link && started && readChoice() === 'granted') {
