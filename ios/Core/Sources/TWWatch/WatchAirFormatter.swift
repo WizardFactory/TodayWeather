@@ -57,7 +57,9 @@ public enum WatchAirFormatter {
         let placeName = snapshot.resolvedName.isEmpty ? snapshot.selection.displayName : snapshot.resolvedName
         let air = snapshot.air
         let order = [primaryPollutant, primaryPollutant.sibling]
-        let details = order.map { detail(for: $0, reading: air?.reading(for: $0), now: now, timeZone: timeZone) }
+        let details = order.map {
+            detail(for: $0, reading: air?.reading(for: $0), fetchedAt: snapshot.fetchedAt, now: now, timeZone: timeZone)
+        }
         let primary = details[0]
         let reading = air?.reading(for: primaryPollutant)
         let shortLabel = primary.shortLabel
@@ -138,7 +140,8 @@ public enum WatchAirFormatter {
         primaryPollutant: WatchPollutant,
         now: Date
     ) -> Date? {
-        WatchFreshness.nextTransition(observedAt: snapshot.air?.reading(for: primaryPollutant)?.observedAt, now: now)
+        guard let reading = snapshot.air?.reading(for: primaryPollutant) else { return nil }
+        return WatchFreshness.nextTransition(observedAt: reading.observedAt, fetchedAt: snapshot.fetchedAt, now: now)
     }
 
     public static func title(_ pollutant: WatchPollutant) -> String {
@@ -165,6 +168,7 @@ public enum WatchAirFormatter {
     private static func detail(
         for pollutant: WatchPollutant,
         reading: WatchPollutantReading?,
+        fetchedAt: Date,
         now: Date,
         timeZone: TimeZone
     ) -> WatchAirPollutantDetail {
@@ -185,7 +189,7 @@ public enum WatchAirFormatter {
             )
         }
 
-        let freshness = WatchFreshness.evaluate(observedAt: reading.observedAt, now: now)
+        let freshness = WatchFreshness.evaluate(observedAt: reading.observedAt, fetchedAt: fetchedAt, now: now)
         let obsText = reading.observedAt.map { WatchDepartureFormatter.formatObservationTime($0, timeZone: timeZone) }
         let concentration = reading.concentration.map { "\(Js.numberToString(Js.toFixedNumber($0, 1))) \(reading.unit)" }
         let spokenConcentration = reading.concentration.map { "세제곱미터당 \(Js.numberToString(Js.toFixedNumber($0, 1)))마이크로그램" }

@@ -211,26 +211,96 @@ public struct WatchSavedPlace: Codable, Hashable, Sendable {
     }
 }
 
-/// Optional, versioned phone-to-Watch payload that seeds saved places and units.
+public enum WatchSelectionAvailability: Equatable, Sendable {
+    case currentLocation
+    /// The saved place is listed in the synced catalog (or no catalog has been synced yet).
+    case available
+    /// The phone catalog no longer lists the Watch-selected saved place.
+    case removed
+}
+
+public struct WatchSelectionState: Equatable, Sendable {
+    public let selection: WatchPlaceSelection
+    public let availability: WatchSelectionAvailability
+    public let savedPlaces: [WatchSavedPlace]
+
+    public init(selection: WatchPlaceSelection, availability: WatchSelectionAvailability, savedPlaces: [WatchSavedPlace]) {
+        self.selection = selection
+        self.availability = availability
+        self.savedPlaces = savedPlaces
+    }
+
+    public var isSelectionRemoved: Bool { availability == .removed }
+}
+
+/// Optional, versioned phone-to-Watch payload that seeds the full saved-place catalog and units.
 /// A phone selection change never overrides the Watch's active selection.
+///
+/// Version 2 adds a required monotonic `revision`; version 1 payloads always decode with revision 0
+/// (whatever they carry) and are ordered by `updatedAt` alone. Payloads newer than `currentSchemaVersion` are rejected.
 public struct WatchSettingsSyncPayload: Codable, Equatable, Sendable {
-    public static let currentSchemaVersion = 1
+    public static let currentSchemaVersion = 2
+    public static let minimumSchemaVersion = 1
 
     public let schemaVersion: Int
+    /// Monotonic phone revision; a Watch applies a payload only when `(revision, updatedAt)` is newer
+    /// than the last applied payload.
+    public let revision: UInt64
     public let updatedAt: Date
     public let units: WatchUnits?
+    /// The complete catalog: a place absent here has been removed on the phone.
     public let savedPlaces: [WatchSavedPlace]
 
     public init(
         schemaVersion: Int = WatchSettingsSyncPayload.currentSchemaVersion,
+        revision: UInt64 = 0,
         updatedAt: Date,
         units: WatchUnits?,
         savedPlaces: [WatchSavedPlace]
     ) {
         self.schemaVersion = schemaVersion
+        self.revision = revision
         self.updatedAt = updatedAt
         self.units = units
         self.savedPlaces = savedPlaces
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case schemaVersion, revision, updatedAt, units, savedPlaces
+    }
+
+    /// Version 1 has no revision: any `revision` it carries is ignored (decoded as 0), so a legacy
+    /// payload can never outrank a revisioned catalog. Version 2 requires `revision`.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let schemaVersion = try container.decode(Int.self, forKey: .schemaVersion)
+        let revision: UInt64
+        switch schemaVersion {
+        case ..<2:
+            revision = 0
+        case 2:
+            revision = try container.decode(UInt64.self, forKey: .revision)
+        default:
+            // A future schema is rejected as unsupported after decoding, not as malformed.
+            revision = try container.decodeIfPresent(UInt64.self, forKey: .revision) ?? 0
+        }
+        self.init(
+            schemaVersion: schemaVersion,
+            revision: revision,
+            updatedAt: try container.decode(Date.self, forKey: .updatedAt),
+            units: try container.decodeIfPresent(WatchUnits.self, forKey: .units),
+            savedPlaces: try container.decode([WatchSavedPlace].self, forKey: .savedPlaces)
+        )
+    }
+
+    public var isSupportedSchema: Bool {
+        schemaVersion >= Self.minimumSchemaVersion && schemaVersion <= Self.currentSchemaVersion
+    }
+
+    /// True when `self` is strictly newer than a payload applied with `revision` and `updatedAt`.
+    public func isNewer(thanRevision priorRevision: UInt64, updatedAt priorUpdatedAt: Date) -> Bool {
+        if revision != priorRevision { return revision > priorRevision }
+        return updatedAt > priorUpdatedAt
     }
 }
 

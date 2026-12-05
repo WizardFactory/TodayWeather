@@ -16,9 +16,9 @@ struct WatchRainView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
                     WatchPlaceHeader(session: session, placeName: presentation?.placeName)
-                    WatchRecoveryBanner(session: session)
+                    WatchRecoveryCard(session: session, metric: .rain)
                     content
-                    if session.failure == nil {
+                    if session.recovery(for: .rain) == nil {
                         WatchRefreshRow(session: session)
                     }
                 }

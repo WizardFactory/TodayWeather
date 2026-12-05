@@ -13,16 +13,30 @@ struct WatchRainEntry: TimelineEntry {
     let selection: WatchPlaceSelection
     let presentation: WatchRainPresentation?
     let route: WatchRoute
+    let placeRemoved: Bool
 
-    init(date: Date, selection: WatchPlaceSelection, presentation: WatchRainPresentation?, route: WatchRoute) {
+    init(
+        date: Date,
+        selection: WatchPlaceSelection,
+        presentation: WatchRainPresentation?,
+        route: WatchRoute,
+        placeRemoved: Bool = false
+    ) {
         self.date = date
         self.selection = selection
         self.presentation = presentation
         self.route = route
+        self.placeRemoved = placeRemoved
     }
 
     init(_ data: WatchRainTimelineEntryData) {
-        self.init(date: data.date, selection: data.selection, presentation: data.presentation, route: data.route)
+        self.init(
+            date: data.date,
+            selection: data.selection,
+            presentation: data.presentation,
+            route: data.route,
+            placeRemoved: data.placeRemoved
+        )
     }
 }
 
@@ -85,6 +99,8 @@ struct WatchRainProvider: AppIntentTimelineProvider {
             return placeholder(in: context)
         case .emptyNeedsRefresh(let selection, let route):
             return WatchRainEntry(date: now, selection: selection, presentation: nil, route: route)
+        case .placeRemoved(let selection, let route):
+            return WatchRainEntry(date: now, selection: selection, presentation: nil, route: route, placeRemoved: true)
         }
     }
 
@@ -112,7 +128,9 @@ struct WatchRainComplicationView: View {
 
     var body: some View {
         Group {
-            if let presentation = entry.presentation {
+            if entry.placeRemoved {
+                WatchPlaceRemovedComplication(placeName: entry.selection.displayName)
+            } else if let presentation = entry.presentation {
                 VStack(alignment: .leading, spacing: 2) {
                     if let secondary = presentation.rectangularSecondary {
                         // May carry the aggregated hours (`런던 · 22–내일 01시 집계`).

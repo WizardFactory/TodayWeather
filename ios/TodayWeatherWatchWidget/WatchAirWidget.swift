@@ -41,19 +41,22 @@ struct WatchAirEntry: TimelineEntry {
     let pollutant: WatchPollutant
     let presentation: WatchAirPresentation?
     let route: WatchRoute
+    let placeRemoved: Bool
 
     init(
         date: Date,
         selection: WatchPlaceSelection,
         pollutant: WatchPollutant,
         presentation: WatchAirPresentation?,
-        route: WatchRoute
+        route: WatchRoute,
+        placeRemoved: Bool = false
     ) {
         self.date = date
         self.selection = selection
         self.pollutant = pollutant
         self.presentation = presentation
         self.route = route
+        self.placeRemoved = placeRemoved
     }
 
     init(_ data: WatchAirTimelineEntryData) {
@@ -62,7 +65,8 @@ struct WatchAirEntry: TimelineEntry {
             selection: data.selection,
             pollutant: data.pollutant,
             presentation: data.presentation,
-            route: data.route
+            route: data.route,
+            placeRemoved: data.placeRemoved
         )
     }
 }
@@ -90,6 +94,15 @@ struct WatchAirProvider: AppIntentTimelineProvider {
             return sampleEntry(pollutant: pollutant)
         case .emptyNeedsRefresh(let selection, let route):
             return WatchAirEntry(date: now, selection: selection, pollutant: pollutant, presentation: nil, route: route)
+        case .placeRemoved(let selection, let route):
+            return WatchAirEntry(
+                date: now,
+                selection: selection,
+                pollutant: pollutant,
+                presentation: nil,
+                route: route,
+                placeRemoved: true
+            )
         }
     }
 
@@ -162,11 +175,15 @@ struct WatchAirComplicationView: View {
 
     var body: some View {
         Group {
-            switch family {
-            case .accessoryCircular:
-                circularView
-            default:
-                rectangularView
+            if entry.placeRemoved {
+                WatchPlaceRemovedComplication(placeName: entry.selection.displayName)
+            } else {
+                switch family {
+                case .accessoryCircular:
+                    circularView
+                default:
+                    rectangularView
+                }
             }
         }
         .widgetURL(entry.route.url)

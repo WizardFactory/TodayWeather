@@ -339,7 +339,10 @@ struct WatchRound4RegressionTests {
         let store = WatchSnapshotStore(defaults: defaults, lockFileURL: lockURL)
         // America/Santiago springs forward from 00:00 -> 01:00 on 2026-09-06 (CLST = UTC-3).
         // Therefore 2026-09-07 00:00 CLST is 2026-09-07T03:00:00Z (NOT 04:00:00Z).
-        let middaySantiagoUTC = isoDate("2026-09-06T12:00:00Z")
+        // 23:00 CLST, fetched 30 minutes earlier: the VC unknown-time reading expires three hours after
+        // its fetch (04:30:01Z, #3339), after local midnight, so midnight stays the next boundary.
+        let lateEveningSantiagoUTC = isoDate("2026-09-07T02:00:00Z")
+        let fetchedSantiagoUTC = isoDate("2026-09-07T01:30:00Z")
         let expectedNextMidnightUTC = isoDate("2026-09-07T03:00:00Z")
 
         let santiagoSnap = WatchWeatherSnapshot(
@@ -353,7 +356,7 @@ struct WatchRound4RegressionTests {
             timeZoneID: "America/Santiago",
             units: .mobileDefault,
             source: .vc,
-            fetchedAt: middaySantiagoUTC,
+            fetchedAt: fetchedSantiagoUTC,
             departure: WatchDepartureReading(
                 currentTemperature: 15,
                 temperatureUnit: "C",
@@ -371,7 +374,7 @@ struct WatchRound4RegressionTests {
 
         let session = WatchAppSession(
             store: store,
-            now: { middaySantiagoUTC },
+            now: { lateEveningSantiagoUTC },
             sleep: { _ in try await Task.sleep(for: .seconds(3_600)) }
         )
 

@@ -12,6 +12,7 @@
 		7A1000000000000000000103 /* TWDomain in Frameworks */ = {isa = PBXBuildFile; productRef = 7A1000000000000000000603 /* TWDomain */; };
 		7A1000000000000000000104 /* TWData in Frameworks */ = {isa = PBXBuildFile; productRef = 7A1000000000000000000604 /* TWData */; };
 		7A1000000000000000000105 /* TWStorage in Frameworks */ = {isa = PBXBuildFile; productRef = 7A1000000000000000000605 /* TWStorage */; };
+		7A1000000000000000000106 /* TWWatch in Frameworks */ = {isa = PBXBuildFile; productRef = 7A1000000000000000000606 /* TWWatch */; };
 		7A1000000000000000030101 /* FirebaseAnalyticsCore in Frameworks */ = {isa = PBXBuildFile; productRef = 7A1000000000000000030601 /* FirebaseAnalyticsCore */; };
 		7A1000000000000000150101 /* GoogleMobileAds in Frameworks */ = {isa = PBXBuildFile; productRef = 7A1000000000000000150601 /* GoogleMobileAds */; };
 		7A1000000000000000150102 /* GoogleUserMessagingPlatform in Frameworks */ = {isa = PBXBuildFile; productRef = 7A1000000000000000150602 /* GoogleUserMessagingPlatform */; };
@@ -173,6 +174,7 @@
 				7A1000000000000000000103 /* TWDomain in Frameworks */,
 				7A1000000000000000000104 /* TWData in Frameworks */,
 				7A1000000000000000000105 /* TWStorage in Frameworks */,
+				7A1000000000000000000106 /* TWWatch in Frameworks */,
 				7A1000000000000000030101 /* FirebaseAnalyticsCore in Frameworks */,
 				7A1000000000000000150101 /* GoogleMobileAds in Frameworks */,
 				7A1000000000000000150102 /* GoogleUserMessagingPlatform in Frameworks */,
@@ -292,6 +294,7 @@
 				7A1000000000000000000603 /* TWDomain */,
 				7A1000000000000000000604 /* TWData */,
 				7A1000000000000000000605 /* TWStorage */,
+				7A1000000000000000000606 /* TWWatch */,
 				7A1000000000000000030601 /* FirebaseAnalyticsCore */,
 				7A1000000000000000150601 /* GoogleMobileAds */,
 				7A1000000000000000150602 /* GoogleUserMessagingPlatform */,
@@ -954,6 +957,10 @@
 		7A1000000000000000000605 /* TWStorage */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = TWStorage;
+		};
+		7A1000000000000000000606 /* TWWatch */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = TWWatch;
 		};
 		7A1000000000000000030601 /* FirebaseAnalyticsCore */ = {
 			isa = XCSwiftPackageProductDependency;

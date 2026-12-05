@@ -34,7 +34,10 @@ public enum WatchInFlightLeaseAcquisition: Equatable, Sendable {
 public final class WatchSnapshotStore: @unchecked Sendable {
     public static let appGroupID = "group.net.wizardfactory.todayweather"
     public static let defaultInFlightLeaseTTL: TimeInterval = 15
+    /// Posted (object: the store) after accepted units change through `saveUnits` or a phone sync.
     public static let unitsDidChangeNotification = Notification.Name("WatchSnapshotStore.unitsDidChange")
+    /// Posted (object: the store) after a phone catalog is applied.
+    public static let catalogDidChangeNotification = Notification.Name("WatchSnapshotStore.catalogDidChange")
 
     private enum StoreLockError: Error {
         case lockUnavailable
@@ -45,6 +48,7 @@ public final class WatchSnapshotStore: @unchecked Sendable {
         static let units = "watch.v1.units"
         static let savedPlaces = "watch.v1.savedPlaces"
         static let syncUpdatedAt = "watch.v1.syncUpdatedAt"
+        static let syncRevision = "watch.v1.syncRevision"
         static func snapshot(_ placeID: String) -> String { "watch.v1.snapshot.\(placeID)" }
         static func saveSequence(_ placeID: String) -> String { "watch.v1.snapshotSeq.\(placeID)" }
         static func inFlightLease(_ placeID: String) -> String { "watch.v1.inflight.\(placeID)" }
@@ -67,6 +71,9 @@ public final class WatchSnapshotStore: @unchecked Sendable {
     private let defaults: UserDefaults
     private let lockFileURL: URL?
     private let processLock: NSLock
+    /// Identifies the backing storage, so observers can tell whether a notification posted by another
+    /// store instance concerns the same data (same lock file, or the same defaults object).
+    public let storageIdentity: String
 
     private var leaseFileURL: URL? {
         lockFileURL.map { URL(fileURLWithPath: $0.path + ".leases") }
@@ -77,6 +84,8 @@ public final class WatchSnapshotStore: @unchecked Sendable {
         self.lockFileURL = lockFileURL?.standardizedFileURL
         let lockKey = lockFileURL?.standardizedFileURL.path ?? "mem:\(UUID().uuidString)"
         self.processLock = WatchLockRegistry.shared.lock(for: lockKey)
+        self.storageIdentity = lockFileURL.map { "file:" + $0.standardizedFileURL.path }
+            ?? "defaults:\(ObjectIdentifier(defaults).hashValue)"
     }
 
     public func selectedPlace() -> WatchPlaceSelection {
@@ -110,7 +119,7 @@ public final class WatchSnapshotStore: @unchecked Sendable {
             return true
         }) ?? false
         if saved {
-            NotificationCenter.default.post(name: Self.unitsDidChangeNotification, object: nil)
+            NotificationCenter.default.post(name: Self.unitsDidChangeNotification, object: self)
         }
         return saved
     }
@@ -121,30 +130,117 @@ public final class WatchSnapshotStore: @unchecked Sendable {
         }) ?? []
     }
 
+    /// The Watch selection with its catalog availability, read in one critical section.
+    ///
+    /// A saved selection is `.removed` only after a phone catalog has been applied and no longer
+    /// lists it; before any sync there is no catalog to compare against.
+    public func selectionState() -> WatchSelectionState {
+        (try? withStrictStoreLock {
+            let selection = read(WatchPlaceSelection.self, key: Keys.selection) ?? .currentLocation
+            let catalog = read([WatchSavedPlace].self, key: Keys.savedPlaces)
+            return WatchSelectionState(
+                selection: selection,
+                availability: Self.availability(of: selection, catalog: catalog),
+                savedPlaces: catalog ?? []
+            )
+        }) ?? WatchSelectionState(selection: .currentLocation, availability: .currentLocation, savedPlaces: [])
+    }
+
+    /// The last applied phone revision and time, or `nil` before the first accepted catalog.
+    public func appliedSyncMarker() -> (revision: UInt64, updatedAt: Date)? {
+        (try? withStrictStoreLock {
+            guard let updatedAt = defaults.object(forKey: Keys.syncUpdatedAt) as? Date else { return nil }
+            let revision = (defaults.object(forKey: Keys.syncRevision) as? NSNumber)?.uint64Value ?? 0
+            return (revision, updatedAt)
+        }) ?? nil
+    }
+
     /// Applies an optional versioned phone sync payload to seed saved places and units.
     /// Never overrides the Watch's active `selectedPlace()`.
     @discardableResult
     public func applyPhoneSync(_ payload: WatchSettingsSyncPayload) -> Bool {
-        let applied = (try? withStrictStoreLock {
-            guard payload.schemaVersion >= 1,
-                  payload.schemaVersion <= WatchSettingsSyncPayload.currentSchemaVersion else {
-                return false
-            }
-            if let prior = defaults.object(forKey: Keys.syncUpdatedAt) as? Date,
-               prior > payload.updatedAt {
-                return false
-            }
-            try write(payload.savedPlaces, key: Keys.savedPlaces)
-            if let units = payload.units {
-                try write(units, key: Keys.units)
-            }
-            defaults.set(payload.updatedAt, forKey: Keys.syncUpdatedAt)
-            return true
-        }) ?? false
-        if applied && payload.units != nil {
-            NotificationCenter.default.post(name: Self.unitsDidChangeNotification, object: nil)
+        applyPhoneSyncResult(payload).isApplied
+    }
+
+    /// Applies a full phone catalog atomically when it is newer than the last applied one.
+    ///
+    /// - Rejects unsupported schemas and any payload whose `(revision, updatedAt)` is not strictly newer
+    ///   (replays, duplicates and out-of-order deliveries).
+    /// - Replaces the catalog; places that were removed or edited lose their cached snapshot so an old
+    ///   identity can never be displayed for the new entry.
+    /// - Keeps the explicit Watch selection. A selected place that is still listed has its request data
+    ///   refreshed; a removed one stays selected and is reported as removed so the UI offers recovery.
+    public func applyPhoneSyncResult(_ payload: WatchSettingsSyncPayload) -> WatchSyncApplyOutcome {
+        guard payload.isSupportedSchema else {
+            return .rejectedUnsupportedSchema(payload.schemaVersion)
         }
-        return applied
+        let places = WatchSyncCatalog.sanitized(payload.savedPlaces)
+        let units = WatchSyncCatalog.sanitized(payload.units)
+        let outcome: WatchSyncApplyOutcome
+        do {
+            outcome = try withStrictStoreLock {
+                let priorRevision = (defaults.object(forKey: Keys.syncRevision) as? NSNumber)?.uint64Value ?? 0
+                if let priorUpdatedAt = defaults.object(forKey: Keys.syncUpdatedAt) as? Date,
+                   !payload.isNewer(thanRevision: priorRevision, updatedAt: priorUpdatedAt) {
+                    return .rejectedStale(appliedRevision: priorRevision)
+                }
+                let priorPlaces = read([WatchSavedPlace].self, key: Keys.savedPlaces) ?? []
+                let priorUnits = read(WatchUnits.self, key: Keys.units) ?? .mobileDefault
+                var incoming: [String: WatchSavedPlace] = [:]
+                for place in places { incoming[place.id] = place }
+
+                let invalidated = priorPlaces.filter { incoming[$0.id] != $0 }.map(\.id)
+                try write(places, key: Keys.savedPlaces)
+                var unitsChanged = false
+                if let units, units != priorUnits {
+                    try write(units, key: Keys.units)
+                    unitsChanged = true
+                }
+                defaults.set(NSNumber(value: payload.revision), forKey: Keys.syncRevision)
+                defaults.set(payload.updatedAt, forKey: Keys.syncUpdatedAt)
+                for placeID in invalidated {
+                    defaults.removeObject(forKey: Keys.snapshot(placeID))
+                }
+
+                var selectionRemoved = false
+                var selectionUpdated = false
+                if let selection = read(WatchPlaceSelection.self, key: Keys.selection), !selection.isCurrentLocation {
+                    if let entry = incoming[selection.id] {
+                        if entry.selection != selection {
+                            try write(entry.selection, key: Keys.selection)
+                            selectionUpdated = true
+                        }
+                    } else {
+                        selectionRemoved = true
+                    }
+                }
+                return .applied(WatchSyncChange(
+                    unitsChanged: unitsChanged,
+                    catalogChanged: priorPlaces != places,
+                    selectionRemoved: selectionRemoved,
+                    selectionUpdated: selectionUpdated,
+                    invalidatedPlaceIDs: invalidated
+                ))
+            }
+        } catch {
+            return .lockUnavailable
+        }
+        if case .applied(let change) = outcome {
+            if change.unitsChanged {
+                NotificationCenter.default.post(name: Self.unitsDidChangeNotification, object: self)
+            }
+            NotificationCenter.default.post(name: Self.catalogDidChangeNotification, object: self)
+        }
+        return outcome
+    }
+
+    private static func availability(
+        of selection: WatchPlaceSelection,
+        catalog: [WatchSavedPlace]?
+    ) -> WatchSelectionAvailability {
+        guard !selection.isCurrentLocation else { return .currentLocation }
+        guard let catalog else { return .available }
+        return catalog.contains(where: { $0.id == selection.id }) ? .available : .removed
     }
 
     /// Reads the stored snapshot for `placeID` ONLY when its units match the currently active
@@ -185,6 +281,13 @@ public final class WatchSnapshotStore: @unchecked Sendable {
             guard snapshot.units == activeUnits else {
                 return false
             }
+            // A late response for a saved place that the phone has since removed or edited never
+            // lands in the cache.
+            if !snapshot.selection.isCurrentLocation,
+               let catalog = read([WatchSavedPlace].self, key: Keys.savedPlaces),
+               !catalog.contains(where: { $0.selection == snapshot.selection }) {
+                return false
+            }
             let key = Keys.snapshot(snapshot.placeID)
             if let existing = read(WatchWeatherSnapshot.self, key: key) {
                 let replacingStaleUnitWithSelectedUnit = (
@@ -201,6 +304,23 @@ public final class WatchSnapshotStore: @unchecked Sendable {
         }) ?? false
     }
 
+    /// Whether a request for `selection` + `units` is still wanted: `units` are the active Watch units
+    /// and a saved `selection` is listed in the synced catalog with the same request data (before any
+    /// sync there is no catalog to compare against). Fails closed when the shared lock is unavailable.
+    /// Mirrors the guards of `saveSnapshot`, so a request whose result could never be stored is not sent.
+    public func acceptsRequest(for selection: WatchPlaceSelection, units: WatchUnits) -> Bool {
+        (try? withStrictStoreLock {
+            let activeUnits = read(WatchUnits.self, key: Keys.units) ?? .mobileDefault
+            guard units == activeUnits else { return false }
+            if !selection.isCurrentLocation,
+               let catalog = read([WatchSavedPlace].self, key: Keys.savedPlaces),
+               !catalog.contains(where: { $0.selection == selection }) {
+                return false
+            }
+            return true
+        }) ?? false
+    }
+
     @discardableResult
     public func clearSnapshot(for placeID: String) -> Bool {
         (try? withStrictStoreLock {
@@ -213,18 +333,22 @@ public final class WatchSnapshotStore: @unchecked Sendable {
     /// a new lease inside a single strict lock critical section.
     /// When `lockFileURL != nil`, leases are persisted in `<lockFileURL.path>.leases` under `flock`
     /// so cross-process visibility does not depend on `cfprefsd` propagation delay.
+    /// - Parameter ownTokens: leases the caller itself holds. An active lease with one of these tokens
+    ///   does not block: the caller takes it over (its own older request is being replaced).
     public func tryAcquireInFlightLease(
         for placeID: String,
         identity: String,
         now: Date,
-        ttl: TimeInterval = WatchSnapshotStore.defaultInFlightLeaseTTL
+        ttl: TimeInterval = WatchSnapshotStore.defaultInFlightLeaseTTL,
+        ownTokens: Set<String> = []
     ) -> WatchInFlightLeaseAcquisition {
         do {
             return try withStrictStoreLock {
                 let priorSequence = readSequenceLocked(for: placeID)
                 if let existing = try readLeaseLocked(for: placeID),
                    existing.identity == identity,
-                   existing.expiresAt > now {
+                   existing.expiresAt > now,
+                   !ownTokens.contains(existing.token) {
                     return .heldByOther(priorSequence: priorSequence, expiresAt: existing.expiresAt)
                 }
                 let token = UUID().uuidString
