@@ -260,7 +260,8 @@ private fun MainBox(page: ForecastPage, metrics: ChartMetrics, theme: Theme, col
 
 internal fun temperatureNumber(value: String, size: Double): AnnotatedString = buildAnnotatedString {
     append(value)
-    val point = value.indexOf('.')
+    // The locale's decimal separator: the point, or the comma of de-DE, es-ES, fr-FR and pt-BR.
+    val point = value.indexOfFirst { it == '.' || it == ',' }
     if (point >= 0) {
         addStyle(SpanStyle(fontSize = (size * 0.7).sp), point, value.length)
     }

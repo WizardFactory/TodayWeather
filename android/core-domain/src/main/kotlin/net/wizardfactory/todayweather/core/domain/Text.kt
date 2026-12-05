@@ -3,11 +3,15 @@ package net.wizardfactory.todayweather.core.domain
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import net.wizardfactory.todayweather.core.domain.chart.ChartFormats
 
 data class Town(val first: String, val second: String, val third: String)
 
-/** Translated LOC_SAME_AS_YESTERDAY and LOC_THAN_YESTERDAY (with one `%s`). */
-data class YesterdayText(val same: String, val than: String)
+/**
+ * Translated LOC_SAME_AS_YESTERDAY and LOC_THAN_YESTERDAY (with one `%s`), and the [formats] that write the difference
+ * with the locale's decimal separator (none: the point).
+ */
+data class YesterdayText(val same: String, val than: String, val formats: ChartFormats? = null)
 
 /** Korean address helpers of `WeatherUtil` (getShortenAddress, getTownFromFullAddress, convertAddressArray). */
 object AddressFormat {
@@ -70,7 +74,8 @@ object ForecastText {
         val raw = Js.number(currentT1h) - Js.number(yesterdayT1h)
         val diff = if (fahrenheit) Js.round(raw) else Js.toFixedNumber(raw, 1)
         if (diff == 0.0) return text.same
-        val str = (if (diff > 0) "+" else "") + Js.numberToString(diff)
+        val number = Js.numberToString(diff)
+        val str = (if (diff > 0) "+" else "") + (text.formats?.decimal(number) ?: number)
         return text.than.replaceFirst("%s", str)
     }
 
