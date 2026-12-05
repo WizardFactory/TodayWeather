@@ -366,9 +366,8 @@ final class Monetization {
         let trackAd: (String, [String: AnalyticsValue]) -> Bool = { [weak self] name, params in
             self?.trackAd(name, params) ?? false
         }
-        // #3260: every activation this configuration reads reaches App Open's reader, also after the 12-second deadline;
-        // its decisions read the source's activated values now (CODEX-3349-1).
-        appOpen.config.follow(config)
+        // #3260: every activation this configuration reads reaches App Open's reader, also after the 12-second deadline.
+        config.onActivated = { [weak self] values in self?.appOpen.config.activated(values) }
         // Every ad-serving build has the banner's unit (`AdsSettings`, #3263).
         let unit = settings.bannerUnit
         let adapter: any BannerAdapter

@@ -232,14 +232,9 @@ public final class AppOpenAds {
             return true
         }, { [weak self] ad in
             guard let self, self.pendingLoad == token else { return }
-            // A switch turned off, or a chance turned to 0 (#3349), without a refresh still drops the result (AO-7).
-            // The gates are read while this load is still the pending one: reading them can apply newly activated
-            // values and refresh the coordinator (CODEX-3349-1), which then starts no second load, and drops this one
-            // when they close the gate.
-            let wanted = self.inventoryValues() != nil
-            guard self.pendingLoad == token else { return }
             self.pendingLoad = nil
-            guard wanted else { return }
+            // A switch turned off, or a chance turned to 0 (#3349), without a refresh still drops the result (AO-7).
+            guard self.inventoryValues() != nil else { return }
             self.loaded = ad
             self.loads += 1
             self.loadedAt = self.clock()

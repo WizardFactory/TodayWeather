@@ -712,7 +712,7 @@ struct AppOpenServiceTests {
     // MARK: #3349 (no request and no loaded ad while the activated chance is 0)
 
     /// An activation of the App Open keys with the switch on.
-    private static func values(chance: String, cap: String = "1") -> [String: String] {
+    private func values(chance: String, cap: String = "1") -> [String: String] {
         ["tw_app_open_enabled": "true", "tw_app_open_chance": chance, "tw_app_open_daily_cap": cap]
     }
 
@@ -738,7 +738,7 @@ struct AppOpenServiceTests {
         f.warm(s)
         f.load()
         #expect(f.service.ads.hasFreshAd)
-        f.reader.activated(Self.values(chance: "0", cap: "5"))
+        f.reader.activated(values(chance: "0", cap: "5"))
         #expect(!f.service.ads.hasFreshAd)
         f.background(s)
         f.service.activated(s)
@@ -754,7 +754,7 @@ struct AppOpenServiceTests {
         f.open()
         f.warm(s)
         let pending = try #require(f.loads.last)
-        f.reader.activated(Self.values(chance: "0"))
+        f.reader.activated(values(chance: "0"))
         #expect(!f.service.ads.loading)
         pending.loaded(Ad())
         #expect(!f.service.ads.hasFreshAd, "the answer is discarded")
@@ -767,7 +767,7 @@ struct AppOpenServiceTests {
         g.holdStarts = true
         g.open()
         #expect(g.heldStarts.count == 1)
-        g.reader.activated(Self.values(chance: "0"))
+        g.reader.activated(values(chance: "0"))
         g.runHeldStarts()
         #expect(g.started == 0, "the chance became 0 before the SDK call")
     }
@@ -779,157 +779,12 @@ struct AppOpenServiceTests {
         f.open(chance: "0")
         f.warm(s)
         #expect(f.started == 0)
-        f.reader.activated(Self.values(chance: "100"))
+        f.reader.activated(values(chance: "100"))
         #expect(f.started == 1, "a positive chance starts a load")
         f.load()
         f.background(s)
         f.service.activated(s)
         f.turn()
         #expect(s.shown.count == 1 && f.draws == 1 && f.disk?.count == 1)
-    }
-
-    // MARK: CODEX-3349-1 (each decision reads the values activated now, not those of the last callback)
-
-    /// The app's wiring (`AppOpenRemoteConfig.follow`) over the real `RemoteBannerConfig`, owner and allowance, on one
-    /// clock. `FakeRemoteConfig` replaces its active values when an update is activated and delivers the completion
-    /// when the test answers it, as Firebase replaces them first and delivers the completion to the main actor later.
-    @MainActor final class Wired {
-        let clock = VirtualClock()
-        let source = FakeRemoteConfig()
-        let config: RemoteBannerConfig
-        let f: Fixture
-        let scene = Scene("s")
-
-        /// The stored activated values turn App Open on; the Ads SDK has started.
-        init(chance: String = "100", cap: String = "5", holdStarts: Bool = false) {
-            f = Fixture(clock: clock)
-            f.holdStarts = holdStarts
-            source.activated = AppOpenServiceTests.values(chance: chance, cap: cap)
-            config = RemoteBannerConfig(source: source, clock: clock)
-            f.reader.follow(config)
-            config.load()
-            f.service.sdkReady()
-        }
-
-        /// A published template is activated: the active values are replaced, and the completion's callback stays on
-        /// its way until `deliver`.
-        func activateHeld(_ values: [String: String]) {
-            source.held = ["activate"]
-            source.publish(values)
-        }
-
-        func deliver() { source.answer("activate", true) }
-
-        /// The cold launch passed and an ad is loaded.
-        func warmWithAd() {
-            f.warm(scene)
-            f.load()
-        }
-
-        /// A return from the background, up to 1 ms before its evaluation.
-        func returnAlmostSettled() {
-            f.background(scene)
-            f.service.activated(scene)
-            clock.advance(AppOpenService.routeSettleMs - 1)
-        }
-    }
-
-    @Test("CODEX-3349-1: a chance of 0 activated 1 ms before a return's evaluation, its callback not delivered yet: no show, no charge")
-    func chance0ActivatedBeforeItsCallback() {
-        let w = Wired()
-        w.warmWithAd()
-        w.returnAlmostSettled()
-        w.activateHeld(Self.values(chance: "0", cap: "5"))
-        #expect(w.f.reader.current.settings.chance == 100, "the callback has not arrived: the last callback's chance is 100")
-        w.clock.advance(1)
-        #expect(w.scene.shown.isEmpty && w.f.disk == nil && w.f.draws == 0)
-        #expect(!w.f.service.ads.hasFreshAd, "the loaded ad is discarded, as at the callback")
-        w.deliver()
-        #expect(w.scene.shown.isEmpty && w.f.started == 1, "the late callback changes nothing")
-    }
-
-    @Test("CODEX-3349-1, RC-15: the switch turned off 1 ms before a return's evaluation, its callback not delivered yet: no show")
-    func switchOffActivatedBeforeItsCallback() {
-        for off in [["tw_app_open_enabled": "false"], ["tw_banner_enabled": "false", "tw_banner_delay_seconds": "0"]] {
-            let w = Wired()
-            w.warmWithAd()
-            w.returnAlmostSettled()
-            w.activateHeld(Self.values(chance: "100", cap: "5").merging(off) { $1 })
-            w.clock.advance(1)
-            #expect(w.scene.shown.isEmpty && w.f.disk == nil && w.f.draws == 0, "\(off)")
-            #expect(!w.f.service.ads.hasFreshAd && w.f.service.gate() == nil, "\(off)")
-            w.deliver()
-            #expect(w.scene.shown.isEmpty && w.f.started == 1, "\(off)")
-        }
-    }
-
-    @Test("CODEX-3349-1: 100 → 0 → 100 with the callbacks not delivered: no show while 0 is active, then a new load and a show")
-    func chanceBackTo100BeforeTheCallbacks() {
-        let w = Wired()
-        w.warmWithAd()
-        w.returnAlmostSettled()
-        w.activateHeld(Self.values(chance: "0", cap: "5"))
-        w.clock.advance(1)
-        #expect(w.scene.shown.isEmpty && w.f.draws == 0, "0 is active")
-        #expect(w.f.started == 1 && !w.f.service.ads.hasFreshAd, "no request and no ad while 0 is active")
-        // 100 is activated again; neither callback has arrived.
-        w.activateHeld(Self.values(chance: "100", cap: "5"))
-        w.returnAlmostSettled()
-        w.clock.advance(1)
-        #expect(w.scene.shown.isEmpty && w.f.draws == 0, "no ad was loaded at this return (AO-4)")
-        #expect(w.f.started == 2, "100 is active: a new load starts")
-        w.f.load()
-        w.returnAlmostSettled()
-        w.clock.advance(1)
-        #expect(w.scene.shown.count == 1 && w.f.draws == 1 && w.f.disk?.count == 1, "the new ad shows at the next return")
-        w.deliver()
-        #expect(w.scene.shown.count == 1 && w.f.reader.current.settings.chance == 100)
-    }
-
-    @Test("CODEX-3349-1: a load's start, the check before the SDK call and a load's answer read the values activated now")
-    func requestsReadTheActiveValues() {
-        // The check right before the SDK call: 0 is active, so no SDK request starts.
-        let held = Wired(holdStarts: true)
-        #expect(held.f.heldStarts.count == 1)
-        held.activateHeld(Self.values(chance: "0", cap: "5"))
-        held.f.runHeldStarts()
-        #expect(held.f.started == 0)
-        // A load's answer: 0 is active, so the ad is not kept.
-        let answered = Wired()
-        answered.activateHeld(Self.values(chance: "0", cap: "5"))
-        answered.f.load()
-        #expect(!answered.f.service.ads.hasFreshAd && !answered.f.service.ads.loading)
-        // A load's answer while another value changed: the ad is kept and no second request starts.
-        let kept = Wired()
-        kept.activateHeld(Self.values(chance: "100", cap: "3"))
-        kept.f.load()
-        #expect(kept.f.service.ads.hasFreshAd && !kept.f.service.ads.loading && kept.f.started == 1)
-        #expect(kept.f.reader.current.settings.dailyCap == 3)
-        // A load's start: the stored chance was 0 and 100 is active, so a refresh starts one load.
-        let started = Wired(chance: "0")
-        #expect(started.f.started == 0)
-        started.activateHeld(Self.values(chance: "100", cap: "5"))
-        started.f.service.refresh()
-        #expect(started.f.started == 1)
-        started.deliver()
-        #expect(started.f.started == 1, "the late callback starts no second load")
-    }
-
-    @Test("CODEX-3349-1: nothing is read from the source before its first activation was read")
-    func noReadBeforeTheFirstActivation() {
-        let clock = VirtualClock()
-        let source = FakeRemoteConfig()
-        let f = Fixture(clock: clock)
-        // Firebase is still loading its stored values: a read now would wait for them on the main thread.
-        source.held = ["activated"]
-        let config = RemoteBannerConfig(source: source, clock: clock)
-        f.reader.follow(config)
-        config.load()
-        source.current = Self.values(chance: "100")
-        f.service.sdkReady()
-        #expect(config.activatedNow() == nil && f.reader.current == .default && f.started == 0)
-        source.answer("activated", true)
-        #expect(config.activatedNow() == Self.values(chance: "100") && f.started == 1)
-        #expect(RemoteBannerConfig(source: nil, clock: clock).activatedNow() == nil, "no Firebase: nothing to read")
     }
 }
