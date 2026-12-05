@@ -9,14 +9,18 @@ on:
         required: false
         type: string
       store_capture_mode:
-        description: Korean smoke or full seven-language package
+        description: Single-language smoke, Android-only smoke or full seven-language package
         type: choice
-        options: [smoke, full]
+        options: [smoke, android-smoke, full]
         default: smoke
       store_capture_locale:
         description: Device locale for a single-language smoke
         type: string
         default: ko-KR
+      store_capture_iphone_only:
+        description: Limit a single-language smoke to the iPhone simulator
+        type: boolean
+        default: false
       store_capture_apple_targets:
         description: Optional comma-separated iOS device and locale pairs such as ipad13:es-ES
         type: string
@@ -41,7 +45,9 @@ jobs:
     with:
       candidate: ${{ inputs.store_capture_sha }}
       full: ${{ inputs.store_capture_mode == 'full' }}
+      android_only: ${{ inputs.store_capture_mode == 'android-smoke' }}
       smoke_locale: ${{ inputs.store_capture_locale }}
+      iphone_only: ${{ inputs.store_capture_iphone_only }}
       apple_targets: ${{ inputs.store_capture_apple_targets }}
       ocr_reference: ${{ inputs.store_capture_ocr_reference }}
   artifact-policy:

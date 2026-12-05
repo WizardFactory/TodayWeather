@@ -64,6 +64,12 @@ export function configureFormats(browserTags: readonly string[]) {
 /** Intl locale for the regional conventions, or null for the international standard. */
 export const formatLocale = () => formatTag;
 export const deviceRegion = () => unitRegion;
+
+/** Server prose uses the selected catalog and the managed device region. */
+export function requestLocale(): string {
+  const selected = language();
+  return unitRegion ? `${selected}-${unitRegion}` : selected;
+}
 /** Device-locale text with its weekday and day period in the UI language. */
 function deviceText(
   locale: string,
