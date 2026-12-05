@@ -402,8 +402,13 @@ struct MainBox: View {
             let big = metrics.bigFontSize
             VStack(spacing: 0) {
                 HStack(spacing: 0) {
-                    CssLine(runs: WeatherMetrics.temperatureRuns(hero.temperature, size: big),
+                    CssLine(runs: WeatherMetrics.temperatureRuns(hero.temperature, size: big,
+                                                               decimalSeparator: hero.decimalSeparator),
                             color: colors.headerText, outline: colors.headerOutline, raise: [2: WeatherMetrics.superRaise(big)])
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(Text(verbatim: hero.temperature + "°"))
+                        .accessibilityIdentifier("forecast-hero-temperature")
+                        .accessibilityHidden(hero.temperature.isEmpty)
                     ThemeImage(image: hero.sky, theme: theme, height: metrics.bigImageSize)
                 }
                 if hero.rankedSummary {

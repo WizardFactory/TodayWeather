@@ -121,6 +121,39 @@ struct RegionalWeatherTests {
         }
     }
 
+    @Test(arguments: [
+        ("fr-FR", "3,3"), ("fr-CA", "3,3"), ("es-ES", "3,3"), ("es-MX", "3.3"),
+        ("de-DE", "3,3"), ("pt-BR", "3,3"), ("en-US", "3.3"), ("zh-CN", "3.3"),
+        ("ko-KR", "3.3"), ("ja-JP", "3.3")
+    ])
+    func fractionalTemperatureUsesTheResolvedRegionInTheAppHeader(_ tag: String, _ expected: String) async throws {
+        let body = try References.data("air-kma-seoul.input.json")
+        let f = fixture(places: [PlacesFixture.seoul], tag: tag) { _ in .answer(0.01, body) }
+        let size = CGSize(width: 375, height: 667)
+        let hosted = try HostedView(ShellView(model: f.shell, content: f.screens.content), size: size)
+        defer { hosted.close() }
+        f.screens.handle(.launch)
+        try await wait(hosted, "forecast-hero-temperature")
+
+        #expect(f.server.requests.first?.0.query?.contains("temperatureUnit=C") == true)
+        let hero = try #require(f.screens.pageContent(for: .forecast, size: size)?.page.hero)
+        let runs = WeatherMetrics.temperatureRuns(hero.temperature, size: 80, decimalSeparator: hero.decimalSeparator)
+        #expect(hero.temperature == expected)
+        #expect(runs.map(\.text) == ["3", String(expected.dropFirst()), "˚"])
+        #expect(runs.map(\.size) == [80, 56, 40])
+        let heading = try #require(hosted.element("forecast-hero-temperature"))
+        #expect(heading.accessibilityLabel == expected + "°")
+        try capture(hosted, "localized-current-temperature-seoul-\(tag)")
+
+        if tag == "fr-FR" {
+            try hosted.tap("shell-tab-dailyforecast")
+            try #require(await AirLiveTests.wait(5) { f.shell.selected == .dailyforecast && f.screens.scope?.type == .mid })
+            try await wait(hosted, "forecast-hero-temperature")
+            #expect(hosted.element("forecast-hero-temperature")?.accessibilityLabel == expected + "°")
+            try capture(hosted, "localized-daily-current-temperature-seoul-\(tag)")
+        }
+    }
+
     @Test func weatherDetailsAndHourlyAQIUseTheResolvedFormat() async throws {
         for tag in ["fr-CA", "en-US"] {
             let at = Date()

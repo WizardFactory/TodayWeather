@@ -84,6 +84,7 @@ public struct PollenRow: Sendable, Equatable {
 /// The header block's weather (`.main-box`): temperature, sky image and the summary lines.
 public struct Hero: Sendable, Equatable {
     public let temperature: String
+    public let decimalSeparator: String
     public let sky: PageImage
     public let rankedSummary: Bool
     public let summary: String
@@ -343,7 +344,9 @@ public struct ForecastPage: Sendable {
 
         func hero() -> Hero? {
             guard Js.truthy(scope.currentWeather) else { return nil }
-            return Hero(temperature: collapse(scope.temp(cw?["t1h"])),
+            let temperature = collapse(scope.temp(cw?["t1h"]))
+            return Hero(temperature: texts.decimal(temperature),
+                        decimalSeparator: texts.localization?.formatLocale.decimalSeparator ?? ".",
                         sky: PageImage(weather: true, name: Js.display(cw?["skyIcon"]) + ".png"),
                         rankedSummary: scope.summaryExpiresAt != nil,
                         summary: scope.summaryExpiresAt != nil ? scope.summary?.stringValue ?? "" : collapse(Js.display(scope.summary)),
