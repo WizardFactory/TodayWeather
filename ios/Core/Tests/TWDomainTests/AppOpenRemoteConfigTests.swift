@@ -15,7 +15,7 @@ struct AppOpenRemoteConfigTests {
         var changes = 0
         init() {
             config = RemoteBannerConfig(source: source, clock: clock)
-            config.onActivated = { [reader] in reader.activated($0) }
+            reader.follow(config)
             reader.onChange = { [unowned self] in changes += 1 }
         }
     }
@@ -137,13 +137,36 @@ struct AppOpenRemoteConfigTests {
         #expect(w.config.appBannerEnabled)
     }
 
-    @Test("Decisions read the reader's values: Firebase is read only in the activation callbacks") func noCacheReads() {
+    @Test("CODEX-3349-1: the reader follows the source at an activation's callback and at a decision's `sync`, not in between")
+    func readsAtCallbacksAndSyncs() {
         let w = Wired()
         w.source.activated = ["tw_app_open_enabled": "true"]
         w.config.load()
-        // The source changes without an activation: the reader keeps what was activated.
+        // The active values are replaced and the activation's callback has not arrived: `current` is the last read.
         w.source.current["tw_app_open_enabled"] = "false"
         #expect(w.reader.current.settings.enabled)
+        let before = w.changes
+        w.reader.sync()
+        #expect(!w.reader.current.settings.enabled && w.changes == before + 1, "a decision's read applies them as one change")
+        w.reader.sync()
+        #expect(w.changes == before + 1, "the same values are no change")
+        // RC-13 holds for a read at a decision too: an invalid pair keeps the last valid all-ads value.
+        w.source.current["tw_banner_enabled"] = "maybe"
+        w.reader.sync()
+        #expect(w.reader.current.allAds && w.changes == before + 1)
+    }
+
+    @Test("CODEX-3349-1: without a followed configuration, and before its first activation was read, `sync` reads nothing")
+    func syncWithoutASource() {
+        let alone = AppOpenRemoteConfig()
+        alone.sync()
+        #expect(alone.current == .default)
+        let w = Wired()
+        w.source.held = ["activated"]
+        w.config.load()
+        w.source.current["tw_app_open_enabled"] = "true"
+        w.reader.sync()
+        #expect(w.reader.current == .default && w.changes == 0, "Firebase's stored values are not loaded yet")
     }
 
     /// The banner's decisions of a template that also carries the App Open keys and the keys older builds read.

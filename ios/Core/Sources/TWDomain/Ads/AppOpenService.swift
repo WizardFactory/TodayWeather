@@ -25,7 +25,9 @@ public protocol AppOpenPresenter: AnyObject {
 ///
 /// Every decision reads its gates now (`gate`): the unit, the Ads SDK started in this process (`sdkReady`), consent
 /// (`canRequestAds`, the consent SDK's answer now), whether an ad privacy options form is open in the process
-/// (`privacyFormChanged`), and the latest activation's all-ads value and App Open values. A change of any of them only
+/// (`privacyFormChanged`), and the all-ads value and App Open values activated now: read from the Remote Config source
+/// at the decision, because Firebase replaces its active values before the activation's callback reaches the main
+/// actor (CODEX-3349-1). A change of any of them only
 /// asks the coordinator to read them again (`refresh`). The coordinator requests and holds an ad only while the
 /// activated chance is above 0 (#3349): an activation that sets it to 0 drops the loaded and pending ads like a closed
 /// gate, and one that makes it positive again starts a new load.
@@ -117,9 +119,13 @@ public final class AppOpenService {
     /// An entry waits for its evaluation (within `routeSettleMs` of its activation).
     public var entryWaiting: Bool { waiting != nil }
 
-    /// The gates now, in order; nil when one is closed.
+    /// The gates now, in order; nil when one is closed. The Remote Config values are those activated now
+    /// (`AppOpenRemoteConfig.sync`, CODEX-3349-1), not those of the last activation callback: when they differ they are
+    /// applied first, which refreshes the coordinator (it drops its ads when the switch is off or the chance is 0), and
+    /// the decision that asked then reads the new values.
     public func gate() -> AppOpenSettings? {
         guard unitUsable, sdkStarted, privacyForms == 0, canRequestAds() else { return nil }
+        config.sync()
         let values = config.current
         guard values.allAds, values.settings.enabled else { return nil }
         return values.settings

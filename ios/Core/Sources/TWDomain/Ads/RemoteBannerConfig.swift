@@ -14,7 +14,9 @@ public protocol BannerConfigSource: AnyObject {
     /// `RemoteBannerConfig.realtimeKeys` was fetched.
     func observeFormatUpdates(_ notify: @escaping @MainActor (Set<String>) -> Void)
     func activateUpdate(done: @escaping @MainActor (Bool) -> Void)
-    /// The currently activated values, including the defaults for absent keys.
+    /// The currently activated values, including the defaults for absent keys. Synchronous: once `loadActivated` has
+    /// answered it must be an in-memory read that never waits, because App Open reads it at each decision
+    /// (`RemoteBannerConfig.activatedNow`, CODEX-3349-1).
     func values() -> [String: String]
 }
 
@@ -68,6 +70,8 @@ public final class RemoteBannerConfig {
     private var started = false
     private var closed = false
     private var timeout: (any AdsTimer)?
+    /// An activation's values were read from the source: its stored values are loaded.
+    private var activationRead = false
 
     public init(source: (any BannerConfigSource)?, clock: any AdsClock, log: @escaping @MainActor (String) -> Void = { _ in }) {
         self.source = source
@@ -118,7 +122,7 @@ public final class RemoteBannerConfig {
             finish("bridge_or_fetch_failed")
             return false
         }
-        let values = source.values()
+        let values = read(source)
         onActivated(values)
         applyFormats(values)
         if let parsed = RemoteBannerPolicy.parse(values) {
@@ -151,15 +155,31 @@ public final class RemoteBannerConfig {
 
     private func refreshAppOpen() {
         guard let source else { return }
-        onActivated(source.values())
+        onActivated(read(source))
     }
 
     private func refreshFormats() {
         // Read the current activated values when a callback arrives, including when multiple updates completed together.
         guard let source else { return }
-        let values = source.values()
+        let values = read(source)
         onActivated(values)
         if applyFormats(values) { onChange() }
+    }
+
+    /// The activated values an activation's callback reads.
+    private func read(_ source: any BannerConfigSource) -> [String: String] {
+        activationRead = true
+        return source.values()
+    }
+
+    /// The source's activated values now, for App Open's decisions (CODEX-3349-1, #3349). Firebase replaces its active
+    /// values first and delivers the activation's completion later, so between the two the values of the last callback
+    /// are no longer the activated ones. Nil without a source and until an activation's callback has read the values:
+    /// before that Firebase may still be loading its stored values, and a read on the main thread would wait for them.
+    /// After it the read is an in-memory lookup. The banner's own decisions and their timing do not use this.
+    public func activatedNow() -> [String: String]? {
+        guard activationRead, let source else { return nil }
+        return source.values()
     }
 
     private func finish(_ result: String) {
