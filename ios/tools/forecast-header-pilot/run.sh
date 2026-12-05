@@ -13,9 +13,11 @@ xcodebuild -project TodayWeather.xcodeproj -scheme TodayWeather -destination "$d
   -only-testing:TodayWeatherTests/HostedShellTests/RegionalWeatherTests \
   -only-testing:TodayWeatherTests/HostedShellTests/NativeLocalizationTests \
   '-only-testing:TodayWeatherTests/HostedShellTests/AlarmsScreenTests/savingTheDefaultsRegistersThemOnce()' \
+  '-only-testing:TodayWeatherTests/HostedShellTests/AlarmsScreenTests/aNotificationTapOpensItsPlace()' \
   '-only-testing:TodayWeatherTests/HostedShellTests/PlacesScreenTests/theListShowsThePlacesAndARowOpensTheStartupPage()' \
   '-only-testing:TodayWeatherTests/HostedShellTests/FoldableContentColumnTests/bookPlacesAndOverlaysAvoidTheEightPointCreaseClearance()' \
   '-only-testing:TodayWeatherTests/HostedShellTests/FoldableContentColumnTests/popupsNoticeAndLoadingOverlaysCenterInContentColumn(_:)' \
+  '-only-testing:TodayWeatherTests/HostedShellTests/FoldableContentColumnTests/weatherAndAirTabsStayInsideContentColumn(_:)' \
   '-only-testing:TodayWeatherTests/HostedShellTests/NationTests/theRowsOpenTheirPagesWithTheirAnswers()' \
   '-only-testing:TodayWeatherTests/HostedShellTests/ShellTests/menuRowsAndValues()' \
   '-only-testing:TodayWeatherTests/WidgetWeatherIntegrationTests/rendersFutureForecastsFromNativeResponses(_:)' \

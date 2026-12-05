@@ -156,16 +156,13 @@ struct AirBlockView: View {
                 .padding(.leading, insets.leading)
                 .padding(.trailing, division.map { $0.size.width - $0.x.firstPane.upperBound } ?? insets.trailing)
         case .chart:
-            Card(title: page.chartTitle, colors: colors.page, s: s) {
+            Card(title: page.chartTitle, colors: colors.page, s: s,
+                 accessibility: .init(identifier: "air-chart", label: content.chartLabel, value: page.chartTitle ?? "")) {
                 if let series = content.series {
                     AirChartView(series: series, standard: content.standard, hour: content.hour, colors: colors,
                                  localization: content.localization)
                 }
             }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(content.chartLabel)
-            .accessibilityValue(page.chartTitle ?? "")
-            .accessibilityIdentifier("air-chart")
         case .daily:
             Card(title: page.dailyTitle, colors: colors.page, s: s) {
                 AirDailyCells(cells: page.daily ?? [], colors: colors, s: s)

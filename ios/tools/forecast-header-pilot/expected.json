@@ -85,11 +85,17 @@
   "HostedShellTests/RegionalWeatherTests/weatherDetailsAndHourlyAQIUseTheResolvedFormat()": [],
   "HostedShellTests/RegionalWeatherTests/untaggedLegacyAirDoesNotInheritTheNewResponseLanguage()": [],
   "HostedShellTests/AlarmsScreenTests/savingTheDefaultsRegistersThemOnce()": [],
+  "HostedShellTests/AlarmsScreenTests/aNotificationTapOpensItsPlace()": [],
   "HostedShellTests/PlacesScreenTests/theListShowsThePlacesAndARowOpensTheStartupPage()": [],
   "HostedShellTests/FoldableContentColumnTests/bookPlacesAndOverlaysAvoidTheEightPointCreaseClearance()": [],
   "HostedShellTests/FoldableContentColumnTests/popupsNoticeAndLoadingOverlaysCenterInContentColumn(_:)": [
     "Duo W1 (466x678, trailing 80)",
     "Duo W3 (951x669, trailing 80)"
+  ],
+  "HostedShellTests/FoldableContentColumnTests/weatherAndAirTabsStayInsideContentColumn(_:)": [
+    "Duo W1 (466x678, trailing 80)",
+    "Duo W3 (951x669, trailing 80)",
+    "Landscape (852x393, sides 59)"
   ],
   "HostedShellTests/NationTests/theRowsOpenTheirPagesWithTheirAnswers()": [],
   "HostedShellTests/ShellTests/menuRowsAndValues()": [],

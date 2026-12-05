@@ -529,22 +529,49 @@ struct ThemeImage: View {
 /// A `.card`: 10 pt of padding above and below, the title (15 pt, `.card-title`, 5 pt from the sides, 10 pt above the
 /// table) and the table.
 struct Card<Body: View>: View {
+    struct Accessibility {
+        let identifier: String
+        let label: String
+        let value: String
+    }
+
     let title: String?
     let colors: WeatherColors
     let s: TextScale
     var action: (() -> Void)? = nil
+    private let accessibility: Accessibility?
     @ViewBuilder let body_: () -> Body
     @Environment(\.shellInsets) private var insets
 
-    init(title: String?, colors: WeatherColors, s: TextScale, action: (() -> Void)? = nil, @ViewBuilder _ body: @escaping () -> Body) {
+    init(title: String?, colors: WeatherColors, s: TextScale, action: (() -> Void)? = nil,
+         accessibility: Accessibility? = nil, @ViewBuilder _ body: @escaping () -> Body) {
         self.title = title
         self.colors = colors
         self.s = s
         self.action = action
+        self.accessibility = accessibility
         self.body_ = body
     }
 
     var body: some View {
+        Group {
+            if let accessibility {
+                content
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(accessibility.label)
+                    .accessibilityValue(accessibility.value)
+                    .accessibilityIdentifier(accessibility.identifier)
+            } else {
+                content
+            }
+        }
+        .padding(.leading, insets.leading)
+        .padding(.trailing, insets.trailing)
+        .background(colors.card.color)
+        .cardShadow()
+    }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let title {
                 FitLine(runs: [CssRun(text: title, size: s(WeatherMetrics.cardTitle))], color: colors.cardTitle, alignment: .leading)
@@ -562,10 +589,6 @@ struct Card<Body: View>: View {
         }
         .padding(.vertical, WeatherMetrics.cardPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.leading, insets.leading)
-        .padding(.trailing, insets.trailing)
-        .background(colors.card.color)
-        .cardShadow()
     }
 }
 

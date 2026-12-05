@@ -298,19 +298,24 @@ struct AlarmsScreenTests {
         let f = try AlarmsFixture(places: [.currentPositionPlaceholder, PlacesFixture.seoul, PlacesFixture.london])
         let app = try await f.hosted(.dailyforecast)
         defer { app.close() }
-        let before = f.places.server.requests.count
-        f.alarms.notificationTapped("2", session: f.places.session)
-        #expect(await HostedShellTests.AirLiveTests.wait(5) { f.places.server.requests.count > before })
+        let session = f.places.session
+        func londonRequests() -> Int {
+            f.places.server.requests.filter { $0.0.path.contains("/coord/51.51,-0.13") }.count
+        }
+        let before = londonRequests()
+        f.alarms.notificationTapped("2", session: session)
+        // Wait for this separate tap's reload to finish before sending the next notification.
+        try #require(await HostedShellTests.AirLiveTests.wait(5) { londonRequests() == before + 1 && !session.loadingSelected })
         #expect(f.state.placeIndex == 2)
         #expect(f.places.shell.selected == .dailyforecast)
-        let reloaded = f.places.server.requests.count
-        f.alarms.notificationTapped("7", session: f.places.session)
+        let reloaded = londonRequests()
+        f.alarms.notificationTapped("7", session: session)
         #expect(f.state.placeIndex == 2, "an index outside the places is refused")
         // `reloadEvent 'push'` still follows (Cordova broadcasts after the refused `setCityIndex`).
-        #expect(await HostedShellTests.AirLiveTests.wait(5) { f.places.server.requests.count > reloaded })
+        try #require(await HostedShellTests.AirLiveTests.wait(5) { londonRequests() == reloaded + 1 && !session.loadingSelected })
         try await app.settle()
         let count = f.places.server.requests.count
-        f.alarms.notificationTapped("abc", session: f.places.session)
+        f.alarms.notificationTapped("abc", session: session)
         try await app.settle()
         #expect(f.places.server.requests.count == count, "no number: nothing")
     }
