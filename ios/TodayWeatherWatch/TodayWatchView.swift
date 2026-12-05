@@ -11,7 +11,7 @@ struct TodayWatchView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     WatchPlaceHeader(session: session, placeName: session.presentation?.placeName)
-                    WatchRecoveryCard(session: session)
+                    WatchRecoveryCard(session: session, metric: .departure)
                     primaryReadingSection
                     navigationRowsSection
                 }
@@ -99,7 +99,7 @@ struct TodayWatchView: View {
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
             .accessibilityElement(children: .combine)
             .accessibilityLabel(presentation.detailVoiceOverText)
-        } else if session.recovery == nil {
+        } else if session.recovery(for: .departure) == nil {
             VStack(alignment: .leading, spacing: 6) {
                 Text("자료 없음")
                     .font(.headline)

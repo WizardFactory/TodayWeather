@@ -205,6 +205,116 @@ struct WatchSharingTests {
         #expect(transport.sent.count == 1)
     }
 
+    @Test func replacementWatchReceivesTheLatestCatalogAfterAnEarlierSuccessfulDelivery() throws {
+        let (defaults, suite) = Self.defaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let transport = FakeTransport()
+        transport.set(activated: true, paired: true, installed: true)
+        let clock = Clock(Date(timeIntervalSince1970: 1_800_000_000))
+        let sync = WatchPhoneSync(transport: transport, defaults: defaults, now: { clock.now })
+        sync.publish(Self.state([Self.seoul, Self.busan]))
+        #expect(transport.sent.count == 1)
+        #expect(sync.pendingPayload == nil, "delivered to Watch A")
+
+        // Switching to Watch B: the session deactivates and is activated again although nothing is pending.
+        transport.set(activated: false, paired: false, installed: false)
+        sync.handle(.deactivated)
+        #expect(transport.activateCalls == 1)
+        #expect(sync.pendingPayload != nil, "the latest catalog waits for Watch B")
+        transport.set(activated: true)
+        sync.handle(.activationCompleted(activated: true))
+        #expect(transport.sent.count == 1, "no paired Watch with the app yet")
+        transport.set(paired: true, installed: true)
+        sync.handle(.watchStateChanged)
+        #expect(transport.sent.count == 2)
+        let first = try Self.decode(transport.sent[0])
+        let resent = try Self.decode(transport.sent[1])
+        #expect(resent.revision > first.revision, "a new monotonic revision")
+        #expect(resent.savedPlaces == first.savedPlaces && resent.units == first.units)
+        #expect(sync.pendingPayload == nil)
+
+        // The unchanged phone state is not sent a third time.
+        sync.publish(Self.state([Self.seoul, Self.busan]))
+        sync.handle(.watchStateChanged)
+        #expect(transport.sent.count == 2)
+    }
+
+    /// The saved-place identifiers the Watch received in the latest delivery.
+    private static func deliveredIDs(_ transport: FakeTransport) throws -> [String] {
+        try decode(try #require(transport.sent.last)).savedPlaces.map(\.id)
+    }
+
+    @Test func addressAndNameEditsKeepTheWatchIdentityAcrossLaunches() throws {
+        let (defaults, suite) = Self.defaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let transport = FakeTransport()
+        transport.set(activated: true, paired: true, installed: true)
+        let clock = Clock(Date(timeIntervalSince1970: 1_800_000_000))
+        let sync = WatchPhoneSync(transport: transport, defaults: defaults, now: { clock.now })
+        let seoulID = WidgetSharing.id(Self.seoul)
+        let busanID = WidgetSharing.id(Self.busan)
+        sync.publish(Self.state([Self.seoul, Self.busan]))
+        #expect(try Self.deliveredIDs(transport) == [seoulID, busanID], "the first sync keeps the widget identities")
+
+        // Address edit: the widget identity changes, the Watch identity does not.
+        var readdressed = Self.seoul
+        readdressed.address = "대한민국 서울특별시 중구 회현동1가"
+        #expect(WidgetSharing.id(readdressed) != seoulID)
+        sync.publish(Self.state([readdressed, Self.busan]))
+        #expect(try Self.deliveredIDs(transport) == [seoulID, busanID])
+        #expect(try Self.decode(transport.sent.last!).savedPlaces[0].address == "대한민국 서울특별시 중구 회현동1가")
+
+        // Then a coordinate edit under the edited address, in a new process.
+        var moved = readdressed
+        moved.location = Location(lat: 37.5605, long: 126.9805)
+        let relaunched = WatchPhoneSync(transport: transport, defaults: defaults, now: { clock.now })
+        relaunched.publish(Self.state([moved, Self.busan]))
+        #expect(try Self.deliveredIDs(transport) == [seoulID, busanID])
+        #expect(try Self.decode(transport.sent.last!).savedPlaces[0].lat == 37.5605)
+
+        // Name edit.
+        var renamed = moved
+        renamed.name = "명동"
+        relaunched.publish(Self.state([Self.busan, renamed]))
+        let delivered = try Self.decode(transport.sent.last!)
+        #expect(delivered.savedPlaces.map(\.id) == [busanID, seoulID])
+        #expect(delivered.savedPlaces[1].name == "명동")
+        // The widget identity rule itself is unchanged (deep links and widgets keep their contract).
+        #expect(WidgetSharing.id(Self.seoul) == seoulID)
+    }
+
+    @Test func deletingAPlaceAndAddingAnotherNeverReusesItsWatchIdentity() throws {
+        let (defaults, suite) = Self.defaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let transport = FakeTransport()
+        transport.set(activated: true, paired: true, installed: true)
+        let sync = WatchPhoneSync(transport: transport, defaults: defaults, now: { Date(timeIntervalSince1970: 1_800_000_000) })
+        let hapjeong = Place(currentPosition: false, disable: false, name: "합정동", address: "대한민국 서울특별시 마포구 합정동",
+                             country: "KR", location: Location(lat: 37.549, long: 126.913))
+        let hapjeongID = WidgetSharing.id(hapjeong)
+        sync.publish(Self.state([hapjeong, Self.seoul]))
+        #expect(try Self.deliveredIDs(transport) == [hapjeongID, WidgetSharing.id(Self.seoul)])
+
+        // 합정동 deleted and 부산 added in one change: 부산 gets its own identity, 합정동 is gone.
+        sync.publish(Self.state([Self.busan, Self.seoul]))
+        let ids = try Self.deliveredIDs(transport)
+        #expect(ids == [WidgetSharing.id(Self.busan), WidgetSharing.id(Self.seoul)])
+        #expect(!ids.contains(hapjeongID))
+
+        // A renamed place's old widget identity is never handed to a new place created with it later.
+        var renamedSeoul = Self.seoul
+        renamedSeoul.name = "중구"
+        sync.publish(Self.state([Self.busan, renamedSeoul]))
+        #expect(try Self.deliveredIDs(transport) == [WidgetSharing.id(Self.busan), WidgetSharing.id(Self.seoul)])
+        var newcomer = Self.seoul
+        newcomer.location = Location(lat: 37.4, long: 127.1)
+        sync.publish(Self.state([Self.busan, renamedSeoul, newcomer]))
+        let withNewcomer = try Self.deliveredIDs(transport)
+        #expect(withNewcomer.count == 3)
+        #expect(withNewcomer[1] == WidgetSharing.id(Self.seoul), "the renamed place keeps its Watch identity")
+        #expect(withNewcomer[2] != WidgetSharing.id(Self.seoul) && withNewcomer[2] != WidgetSharing.id(Self.busan))
+    }
+
     @Test func unsupportedSessionSendsNothing() {
         let (defaults, suite) = Self.defaults()
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -215,6 +325,7 @@ struct WatchSharingTests {
         #expect(transport.activateCalls == 0)
         #expect(transport.sent.isEmpty)
         #expect(defaults.object(forKey: WatchPhoneSync.revisionKey) == nil)
+        #expect(defaults.object(forKey: WatchPhoneSync.identitiesKey) == nil)
     }
 
     @Test func watchAppliesDeliveredCatalogsInRevisionOrderOnly() throws {

@@ -5,9 +5,11 @@ import WatchConnectivity
 
 /// The phone's saved places and units as the versioned Watch catalog (#3339).
 ///
-/// Saved-place identifiers use the widget identity rule (`WidgetSharing.id`), so reordering the list,
-/// editing another place or selecting a different place on the phone never changes them. The phone's
-/// selected place is deliberately not sent: the Watch keeps its own explicit selection.
+/// Saved-place identifiers start from the widget identity rule (`WidgetSharing.id`), so reordering the
+/// list, editing another place or selecting a different place on the phone never changes them; the
+/// sender then maps them through `WatchPlaceIdentityRegistry` so an address or name edit keeps the
+/// identifier the Watch knows. The phone's selected place is deliberately not sent: the Watch keeps its
+/// own explicit selection.
 enum WatchSharing {
     static func phonePlace(_ place: Place) -> WatchPhonePlace {
         WatchPhonePlace(
@@ -37,6 +39,15 @@ enum WatchSharing {
     static func content(_ state: AppState) -> WatchSyncContent {
         WatchSyncContent(
             savedPlaces: WatchSyncCatalog.savedPlaces(from: state.places.map(phonePlace)),
+            units: units(state.units)
+        )
+    }
+
+    /// `content(_:)` with saved-place identifiers mapped to their persistent Watch identities;
+    /// `identities` is updated to the places of `state`.
+    static func content(_ state: AppState, identities: inout WatchPlaceIdentityRegistry) -> WatchSyncContent {
+        WatchSyncContent(
+            savedPlaces: WatchSyncCatalog.savedPlaces(from: identities.assign(state.places.map(phonePlace))),
             units: units(state.units)
         )
     }
@@ -73,16 +84,21 @@ protocol WatchSyncTransport: AnyObject, Sendable {
 /// delivers to the Watch app when it next runs. Every new catalog gets a strictly increasing revision
 /// (`max(last + 1, now in milliseconds)`, persisted, so it also survives a reinstall's reset). Until the
 /// session is activated and a paired Watch has the app installed, the newest payload waits and is sent
-/// on activation or on a Watch state change. Nothing here blocks or changes the phone app.
+/// on activation or on a Watch state change. After a deactivation (switching to another Watch) the
+/// session is activated again and the latest catalog is resent with a new revision, even when it was
+/// already delivered to the previous Watch. Saved-place identifiers are persisted in
+/// `identitiesKey` (see `WatchPlaceIdentityRegistry`). Nothing here blocks or changes the phone app.
 final class WatchPhoneSync: @unchecked Sendable {
     static let revisionKey = "watchSync.revision"
+    static let identitiesKey = "watchSync.placeIdentities"
 
     private let transport: any WatchSyncTransport
     private let defaults: UserDefaults
     private let now: @Sendable () -> Date
     private let lock = NSLock()
     private var pending: WatchSettingsSyncPayload?
-    private var lastContent: WatchSyncContent?
+    /// The newest published catalog, kept after delivery so a replacement Watch receives it.
+    private var latestContent: WatchSyncContent?
     private var activationRequested = false
 
     init(transport: any WatchSyncTransport, defaults: UserDefaults = .standard, now: @escaping @Sendable () -> Date = { Date() }) {
@@ -106,17 +122,14 @@ final class WatchPhoneSync: @unchecked Sendable {
 
     /// Publishes the catalog of `state` when it differs from the last one published by this process.
     func publish(_ state: AppState) {
-        let content = WatchSharing.content(state)
         lock.withLock {
             guard transport.isSupported else { return }
-            if content != lastContent {
-                lastContent = content
-                pending = WatchSettingsSyncPayload(
-                    revision: nextRevisionLocked(),
-                    updatedAt: now(),
-                    units: content.units,
-                    savedPlaces: content.savedPlaces
-                )
+            var identities = loadIdentitiesLocked()
+            let content = WatchSharing.content(state, identities: &identities)
+            saveIdentitiesLocked(identities)
+            if content != latestContent {
+                latestContent = content
+                pending = makePayloadLocked(content)
             }
             flushLocked()
         }
@@ -124,16 +137,47 @@ final class WatchPhoneSync: @unchecked Sendable {
 
     func handle(_ event: WatchSyncTransportEvent) {
         lock.withLock {
+            guard transport.isSupported else { return }
             switch event {
             case .activationCompleted:
                 activationRequested = false
             case .watchStateChanged:
                 break
             case .deactivated:
-                activationRequested = false
+                // Apple's Watch-switch flow: the session must be activated again for the new Watch,
+                // which has not received the catalog yet, so the latest one is queued again.
+                if pending == nil, let latestContent {
+                    pending = makePayloadLocked(latestContent)
+                }
+                activationRequested = true
+                transport.activate()
+                return
             }
             flushLocked()
         }
+    }
+
+    private func makePayloadLocked(_ content: WatchSyncContent) -> WatchSettingsSyncPayload {
+        WatchSettingsSyncPayload(
+            revision: nextRevisionLocked(),
+            updatedAt: now(),
+            units: content.units,
+            savedPlaces: content.savedPlaces
+        )
+    }
+
+    private func loadIdentitiesLocked() -> WatchPlaceIdentityRegistry {
+        guard let data = defaults.data(forKey: Self.identitiesKey),
+              let registry = try? JSONDecoder().decode(WatchPlaceIdentityRegistry.self, from: data) else {
+            return WatchPlaceIdentityRegistry()
+        }
+        return registry
+    }
+
+    private func saveIdentitiesLocked(_ registry: WatchPlaceIdentityRegistry) {
+        guard let data = try? JSONEncoder().encode(registry),
+              data != defaults.data(forKey: Self.identitiesKey) else { return }
+        defaults.set(data, forKey: Self.identitiesKey)
     }
 
     private func nextRevisionLocked() -> UInt64 {

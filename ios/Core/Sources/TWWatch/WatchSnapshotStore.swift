@@ -304,6 +304,23 @@ public final class WatchSnapshotStore: @unchecked Sendable {
         }) ?? false
     }
 
+    /// Whether a request for `selection` + `units` is still wanted: `units` are the active Watch units
+    /// and a saved `selection` is listed in the synced catalog with the same request data (before any
+    /// sync there is no catalog to compare against). Fails closed when the shared lock is unavailable.
+    /// Mirrors the guards of `saveSnapshot`, so a request whose result could never be stored is not sent.
+    public func acceptsRequest(for selection: WatchPlaceSelection, units: WatchUnits) -> Bool {
+        (try? withStrictStoreLock {
+            let activeUnits = read(WatchUnits.self, key: Keys.units) ?? .mobileDefault
+            guard units == activeUnits else { return false }
+            if !selection.isCurrentLocation,
+               let catalog = read([WatchSavedPlace].self, key: Keys.savedPlaces),
+               !catalog.contains(where: { $0.selection == selection }) {
+                return false
+            }
+            return true
+        }) ?? false
+    }
+
     @discardableResult
     public func clearSnapshot(for placeID: String) -> Bool {
         (try? withStrictStoreLock {

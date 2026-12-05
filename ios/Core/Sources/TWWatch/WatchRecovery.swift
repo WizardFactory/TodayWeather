@@ -45,13 +45,25 @@ public enum WatchCacheValidity: Equatable, Sendable {
     case expired
 }
 
+/// The metric a W5 recovery card is shown on. Validity, source and reference time come from that
+/// metric's own record: W1 the departure temperature, W2 the rain forecast, W3 the selected pollutant.
+public enum WatchRecoveryMetric: Hashable, Sendable {
+    /// W1: the current temperature reading.
+    case departure
+    /// W2: the hourly rain forecast.
+    case rain
+    /// W3: the given pollutant reading.
+    case air(WatchPollutant)
+}
+
 public struct WatchRecoveryPresentation: Equatable, Sendable {
     public let kind: WatchRecoveryKind
     public let title: String
     public let detail: String
     /// The actual place the shown data belongs to (`이전 위치 · 성수동`), when there is cached data.
     public let placeLine: String?
-    /// Source and reference time of the cached data (`기상청 · 오전 8시 관측 · 오전 8시 12분 저장`).
+    /// Source and reference time of the shown metric's cached record (`기상청 · 오전 8시 관측 · 오전 8시 12분 저장`,
+    /// `기상청 · 05시 발표 · …` on W2, `에어코리아 · 오전 9시 관측 · …` on W3).
     public let sourceTimeLine: String?
     /// Extra guidance when no recovery action fits (empty catalog, settings path).
     public let guidance: String?
@@ -72,6 +84,7 @@ public enum WatchRecoveryPlanner {
     ///   - savedPlaces: the synced catalog (W4 list).
     ///   - failure: the last refresh failure, if any.
     ///   - snapshot: the cache for `selection`, already checked against place, units and air standard.
+    ///   - metric: the screen showing the card; validity and the source/time line come from its record.
     public static func make(
         selection: WatchPlaceSelection,
         isSelectionRemoved: Bool,
@@ -79,7 +92,8 @@ public enum WatchRecoveryPlanner {
         failure: WatchAppFailureState?,
         snapshot: WatchWeatherSnapshot?,
         fromPersistedCache: Bool,
-        now: Date
+        now: Date,
+        metric: WatchRecoveryMetric = .departure
     ) -> WatchRecoveryPresentation? {
         let hasSavedPlaces = !savedPlaces.isEmpty
         if isSelectionRemoved {
@@ -106,7 +120,7 @@ public enum WatchRecoveryPlanner {
             case .locationServicesDisabled: .locationServicesDisabled
             default: .locationAuthorizationTimedOut
             }
-            let cache = cacheLines(selection: selection, snapshot: snapshot, fromPersistedCache: fromPersistedCache, now: now)
+            let cache = cacheLines(selection: selection, snapshot: snapshot, metric: metric, fromPersistedCache: fromPersistedCache, now: now)
             return presentation(
                 kind: kind,
                 title: failure.title,
@@ -118,7 +132,7 @@ public enum WatchRecoveryPlanner {
                 secondary: hasSavedPlaces ? [.retry] : []
             )
         case .locationNoFix:
-            let cache = cacheLines(selection: selection, snapshot: snapshot, fromPersistedCache: fromPersistedCache, now: now)
+            let cache = cacheLines(selection: selection, snapshot: snapshot, metric: metric, fromPersistedCache: fromPersistedCache, now: now)
             return presentation(
                 kind: .locationNoFix,
                 title: failure.title,
@@ -141,8 +155,8 @@ public enum WatchRecoveryPlanner {
                 secondary: [.choosePlace]
             )
         case .networkUnavailable:
-            let validity = cacheValidity(snapshot: snapshot, fromPersistedCache: fromPersistedCache, now: now)
-            let cache = cacheLines(selection: selection, snapshot: snapshot, fromPersistedCache: fromPersistedCache, now: now)
+            let validity = cacheValidity(snapshot: snapshot, metric: metric, fromPersistedCache: fromPersistedCache, now: now)
+            let cache = cacheLines(selection: selection, snapshot: snapshot, metric: metric, fromPersistedCache: fromPersistedCache, now: now)
             switch validity {
             case .valid:
                 return presentation(
@@ -188,19 +202,44 @@ public enum WatchRecoveryPlanner {
         now: Date
     ) -> WatchCacheValidity {
         guard let snapshot else { return .none }
-        let departure = snapshot.freshness(at: now)
-        let departureValid = snapshot.departure.currentTemperature != nil && departure != .expired
-        let rainValid = WatchRainFormatter.format(
-            snapshot: snapshot,
-            now: now,
-            fromPersistedCache: fromPersistedCache
-        ).status == .normal
-        let airValid = WatchPollutant.allCases.contains { pollutant in
+        let metrics: [WatchRecoveryMetric] = [.departure, .rain] + WatchPollutant.allCases.map { .air($0) }
+        let anyValid = metrics.contains {
+            isValid(snapshot: snapshot, metric: $0, fromPersistedCache: fromPersistedCache, now: now)
+        }
+        return anyValid ? .valid : .expired
+    }
+
+    /// Whether `metric`'s own record in `snapshot` is still within its validity at `now`.
+    public static func cacheValidity(
+        snapshot: WatchWeatherSnapshot?,
+        metric: WatchRecoveryMetric,
+        fromPersistedCache: Bool,
+        now: Date
+    ) -> WatchCacheValidity {
+        guard let snapshot else { return .none }
+        return isValid(snapshot: snapshot, metric: metric, fromPersistedCache: fromPersistedCache, now: now) ? .valid : .expired
+    }
+
+    private static func isValid(
+        snapshot: WatchWeatherSnapshot,
+        metric: WatchRecoveryMetric,
+        fromPersistedCache: Bool,
+        now: Date
+    ) -> Bool {
+        switch metric {
+        case .departure:
+            return snapshot.departure.currentTemperature != nil && snapshot.freshness(at: now) != .expired
+        case .rain:
+            return WatchRainFormatter.format(
+                snapshot: snapshot,
+                now: now,
+                fromPersistedCache: fromPersistedCache
+            ).status == .normal
+        case .air(let pollutant):
             guard let reading = snapshot.air?.reading(for: pollutant),
                   reading.grade != nil || reading.concentration != nil else { return false }
             return WatchFreshness.evaluate(observedAt: reading.observedAt, fetchedAt: snapshot.fetchedAt, now: now) != .expired
         }
-        return departureValid || rainValid || airValid ? .valid : .expired
     }
 
     /// `이전 위치 · 성수동` for a current-location cache, `저장된 장소 · 합정동` for a saved one.
@@ -209,25 +248,48 @@ public enum WatchRecoveryPlanner {
         return selection.isCurrentLocation ? "이전 위치 · \(name)" : "저장된 장소 · \(name)"
     }
 
-    /// Source and reference times: the observation time when known (시각 미상 otherwise) and the
-    /// last successful transfer, which is never presented as an observation time.
-    public static func sourceTimeLine(snapshot: WatchWeatherSnapshot, now: Date) -> String {
+    /// Source and reference times of `metric`'s own record, and the last successful transfer, which is
+    /// never presented as an observation or issue time:
+    /// - `.departure`: the provider and the temperature observation time (관측 시각 미상 otherwise);
+    /// - `.rain`: the provider and the W2 rain issue line (`05시 발표`, `일부 발표 시각 미상 · 05시 발표`,
+    ///   발표 시각 미상);
+    /// - `.air`: the air-quality source and the selected pollutant's observation time.
+    public static func sourceTimeLine(
+        snapshot: WatchWeatherSnapshot,
+        metric: WatchRecoveryMetric = .departure,
+        fromPersistedCache: Bool = true,
+        now: Date
+    ) -> String {
         let zone = snapshot.placeTimeZone
         var parts: [String] = []
-        if let source = sourceName(snapshot.source) { parts.append(source) }
-        if let observed = snapshot.departure.temperatureObservedAt {
-            parts.append("\(clockText(observed, now: now, timeZone: zone)) 관측")
-        } else {
-            parts.append("관측 시각 미상")
+        switch metric {
+        case .departure:
+            if let source = sourceName(snapshot.source) { parts.append(source) }
+            parts.append(observationText(snapshot.departure.temperatureObservedAt, now: now, timeZone: zone))
+        case .rain:
+            if let source = sourceName(snapshot.source) { parts.append(source) }
+            parts.append(WatchRainFormatter.format(
+                snapshot: snapshot,
+                now: now,
+                fromPersistedCache: fromPersistedCache
+            ).detailIssueTimeText)
+        case .air(let pollutant):
+            let airSource = WatchAirFormatter.format(snapshot: snapshot, primaryPollutant: pollutant, now: now).sourceText
+            if let source = airSource ?? sourceName(snapshot.source) { parts.append(source) }
+            parts.append(observationText(snapshot.air?.reading(for: pollutant)?.observedAt, now: now, timeZone: zone))
         }
         parts.append("\(clockText(snapshot.fetchedAt, now: now, timeZone: zone)) 저장")
         return parts.joined(separator: " · ")
     }
 
+    private static func observationText(_ observedAt: Date?, now: Date, timeZone: TimeZone) -> String {
+        observedAt.map { "\(clockText($0, now: now, timeZone: timeZone)) 관측" } ?? "관측 시각 미상"
+    }
+
     public static func sourceName(_ source: WatchWeatherSource) -> String? {
         switch source {
         case .kma: "기상청"
-        case .vc: "해외 예보"
+        case .vc: "Visual Crossing"
         case .unknown: nil
         }
     }
@@ -251,11 +313,15 @@ public enum WatchRecoveryPlanner {
     private static func cacheLines(
         selection: WatchPlaceSelection,
         snapshot: WatchWeatherSnapshot?,
+        metric: WatchRecoveryMetric,
         fromPersistedCache: Bool,
         now: Date
     ) -> (placeLine: String?, sourceTimeLine: String?) {
         guard let snapshot else { return (nil, nil) }
-        return (placeLine(selection: selection, snapshot: snapshot), sourceTimeLine(snapshot: snapshot, now: now))
+        return (
+            placeLine(selection: selection, snapshot: snapshot),
+            sourceTimeLine(snapshot: snapshot, metric: metric, fromPersistedCache: fromPersistedCache, now: now)
+        )
     }
 
     private static func presentation(

@@ -4,7 +4,8 @@ import Foundation
 ///
 /// The phone computes `id` with its widget identity rule (`WidgetSharing.id`: a hash of the address,
 /// or the place key when the address is empty, plus the name), so reordering the list, editing other
-/// places or acquiring coordinates never changes it.
+/// places or acquiring coordinates never changes it. Before sending, `WatchPlaceIdentityRegistry`
+/// replaces it with the persistent Watch identity, which also survives address and name edits.
 public struct WatchPhonePlace: Equatable, Sendable {
     public let id: String
     public let name: String?
@@ -91,6 +92,112 @@ public enum WatchSyncCatalog {
         guard let units else { return nil }
         let values = units.queryPairs.map { $0.1.trimmingCharacters(in: .whitespacesAndNewlines) }
         return values.allSatisfy { !$0.isEmpty } ? units : nil
+    }
+}
+
+/// Phone-side persistent Watch identities for saved places.
+///
+/// The phone's widget identity (`WidgetSharing.id`) hashes the address and name, so editing either
+/// changes it. The registry keeps the identifier the Watch already knows across such edits:
+/// 1. a place whose phone identity is registered keeps its Watch identity (reorders, coordinate edits);
+/// 2. otherwise, when exactly one registered place disappeared in this update at the same coordinates
+///    (within `coordinateTolerance` degrees) and no other new place matches it, the place is that one
+///    with an edited address or name, and keeps its Watch identity under the new phone identity;
+/// 3. anything else is a new place: it gets its phone identity, or a fresh identifier when that one
+///    is already a Watch identity, so a deleted place's identifier is never handed to a different place.
+public struct WatchPlaceIdentityRegistry: Codable, Equatable, Sendable {
+    public struct Entry: Codable, Equatable, Sendable {
+        public let watchID: String
+        public let phoneID: String
+        public let lat: Double
+        public let long: Double
+
+        public init(watchID: String, phoneID: String, lat: Double, long: Double) {
+            self.watchID = watchID
+            self.phoneID = phoneID
+            self.lat = lat
+            self.long = long
+        }
+    }
+
+    /// Coordinates closer than this (degrees, about 1 m) identify the same edited place.
+    public static let coordinateTolerance = 1e-5
+
+    /// The currently synced places in catalog order.
+    public private(set) var entries: [Entry]
+
+    public init(entries: [Entry] = []) {
+        self.entries = entries
+    }
+
+    /// Replaces the identifier of each syncable place (enabled, not the current position, finite
+    /// in-range coordinates; the first of a repeated phone identity) with its persistent Watch identity
+    /// and records the result. Places that cannot be synced are dropped and forgotten.
+    public mutating func assign(
+        _ places: [WatchPhonePlace],
+        makeID: () -> String = { "w-" + UUID().uuidString.lowercased() }
+    ) -> [WatchPhonePlace] {
+        var seenPhoneIDs = Set<String>()
+        let syncable = places.filter { place in
+            guard !place.isDisabled, !place.isCurrentPosition,
+                  let lat = place.lat, let long = place.long,
+                  WatchSyncCatalog.isValidCoordinate(lat: lat, long: long) else { return false }
+            return seenPhoneIDs.insert(place.id).inserted
+        }
+
+        let prior = entries
+        var claimed = Set<Int>()
+        var watchIDs = [String?](repeating: nil, count: syncable.count)
+
+        // 1. Same phone identity.
+        for (index, place) in syncable.enumerated() {
+            if let match = prior.indices.first(where: { !claimed.contains($0) && prior[$0].phoneID == place.id }) {
+                claimed.insert(match)
+                watchIDs[index] = prior[match].watchID
+            }
+        }
+
+        // 2. An address/name edit: one disappeared entry and one new place at the same coordinates.
+        func sameCoordinates(_ entry: Entry, _ place: WatchPhonePlace) -> Bool {
+            guard let lat = place.lat, let long = place.long else { return false }
+            return abs(entry.lat - lat) <= Self.coordinateTolerance && abs(entry.long - long) <= Self.coordinateTolerance
+        }
+        let unmatched = syncable.indices.filter { watchIDs[$0] == nil }
+        for index in unmatched {
+            let candidates = prior.indices.filter { !claimed.contains($0) && sameCoordinates(prior[$0], syncable[index]) }
+            guard candidates.count == 1, let candidate = candidates.first else { continue }
+            let rivals = unmatched.filter { watchIDs[$0] == nil && sameCoordinates(prior[candidate], syncable[$0]) }
+            guard rivals == [index] else { continue }
+            claimed.insert(candidate)
+            watchIDs[index] = prior[candidate].watchID
+        }
+
+        // 3. New places.
+        var used = Set(prior.map(\.watchID)).union(watchIDs.compactMap { $0 })
+        for index in syncable.indices where watchIDs[index] == nil {
+            var id = syncable[index].id
+            while used.contains(id) { id = makeID() }
+            used.insert(id)
+            watchIDs[index] = id
+        }
+
+        var nextEntries: [Entry] = []
+        var result: [WatchPhonePlace] = []
+        for (index, place) in syncable.enumerated() {
+            let watchID = watchIDs[index] ?? place.id
+            nextEntries.append(Entry(watchID: watchID, phoneID: place.id, lat: place.lat ?? 0, long: place.long ?? 0))
+            result.append(WatchPhonePlace(
+                id: watchID,
+                name: place.name,
+                address: place.address,
+                lat: place.lat,
+                long: place.long,
+                isCurrentPosition: place.isCurrentPosition,
+                isDisabled: place.isDisabled
+            ))
+        }
+        entries = nextEntries
+        return result
     }
 }
 

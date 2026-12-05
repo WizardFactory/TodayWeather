@@ -236,8 +236,8 @@ public struct WatchSelectionState: Equatable, Sendable {
 /// Optional, versioned phone-to-Watch payload that seeds the full saved-place catalog and units.
 /// A phone selection change never overrides the Watch's active selection.
 ///
-/// Version 2 adds a monotonic `revision`; version 1 payloads decode with revision 0 and are
-/// ordered by `updatedAt` alone. Payloads newer than `currentSchemaVersion` are rejected.
+/// Version 2 adds a required monotonic `revision`; version 1 payloads always decode with revision 0
+/// (whatever they carry) and are ordered by `updatedAt` alone. Payloads newer than `currentSchemaVersion` are rejected.
 public struct WatchSettingsSyncPayload: Codable, Equatable, Sendable {
     public static let currentSchemaVersion = 2
     public static let minimumSchemaVersion = 1
@@ -269,11 +269,24 @@ public struct WatchSettingsSyncPayload: Codable, Equatable, Sendable {
         case schemaVersion, revision, updatedAt, units, savedPlaces
     }
 
+    /// Version 1 has no revision: any `revision` it carries is ignored (decoded as 0), so a legacy
+    /// payload can never outrank a revisioned catalog. Version 2 requires `revision`.
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        let schemaVersion = try container.decode(Int.self, forKey: .schemaVersion)
+        let revision: UInt64
+        switch schemaVersion {
+        case ..<2:
+            revision = 0
+        case 2:
+            revision = try container.decode(UInt64.self, forKey: .revision)
+        default:
+            // A future schema is rejected as unsupported after decoding, not as malformed.
+            revision = try container.decodeIfPresent(UInt64.self, forKey: .revision) ?? 0
+        }
         self.init(
-            schemaVersion: try container.decode(Int.self, forKey: .schemaVersion),
-            revision: try container.decodeIfPresent(UInt64.self, forKey: .revision) ?? 0,
+            schemaVersion: schemaVersion,
+            revision: revision,
             updatedAt: try container.decode(Date.self, forKey: .updatedAt),
             units: try container.decodeIfPresent(WatchUnits.self, forKey: .units),
             savedPlaces: try container.decode([WatchSavedPlace].self, forKey: .savedPlaces)

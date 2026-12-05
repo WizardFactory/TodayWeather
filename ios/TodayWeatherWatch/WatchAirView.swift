@@ -15,9 +15,9 @@ struct WatchAirView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
                 WatchPlaceHeader(session: session, placeName: presentation?.placeName)
-                WatchRecoveryCard(session: session)
+                WatchRecoveryCard(session: session, metric: .air(primaryPollutant))
                 content
-                if session.recovery == nil {
+                if session.recovery(for: .air(primaryPollutant)) == nil {
                     WatchRefreshRow(session: session)
                 }
             }

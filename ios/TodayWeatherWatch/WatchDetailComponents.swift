@@ -41,13 +41,15 @@ struct WatchPlaceHeader: View {
 }
 
 /// W5 recovery card shown in place on W1, W2 and W3, so recovering keeps the metric being viewed.
-/// States the actual place and source/reference time when cached data exists, and offers one primary
-/// action plus the applicable alternatives.
+/// States the actual place, and the source and reference time of `metric`'s own cached record (the
+/// temperature observation on W1, the rain issue time on W2, the pollutant observation on W3), and
+/// offers one primary action plus the applicable alternatives.
 struct WatchRecoveryCard: View {
     let session: WatchAppSession
+    let metric: WatchRecoveryMetric
 
     var body: some View {
-        if let recovery = session.recovery {
+        if let recovery = session.recovery(for: metric) {
             VStack(alignment: .leading, spacing: 6) {
                 VStack(alignment: .leading, spacing: 4) {
                     Label(recovery.title, systemImage: iconName(recovery.kind))

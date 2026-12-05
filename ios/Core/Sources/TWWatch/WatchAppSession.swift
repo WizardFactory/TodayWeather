@@ -122,6 +122,10 @@ public final class WatchAppSession {
     @ObservationIgnored private var activeRefreshID: UUID?
     @ObservationIgnored private var hasInitiatedStartupRefresh = false
     @ObservationIgnored private var pendingLateAuthorizationRecovery = false
+    /// The refresh that was in flight when connectivity came back (see `handleConnectivityRestored()`).
+    @ObservationIgnored private var connectivityRestoredDuringRefresh: UUID?
+    /// A follow-up refresh for a newer context is already queued (see `scheduleContextFollowUpRefresh()`).
+    @ObservationIgnored private var contextFollowUpScheduled = false
     @ObservationIgnored private var displayBoundaryTask: Task<Void, Never>?
     @ObservationIgnored private var unitsObserver: UnitsObserverToken?
     @ObservationIgnored private var catalogObserver: UnitsObserverToken?
@@ -252,8 +256,15 @@ public final class WatchAppSession {
         return liveUnitsCache
     }
 
-    /// W5 recovery state for the selected place, or `nil` when the selection is healthy.
+    /// W1 recovery state for the selected place (see `recovery(for:)`), or `nil` when healthy.
     public var recovery: WatchRecoveryPresentation? {
+        recovery(for: .departure)
+    }
+
+    /// W5 recovery state for the selected place as shown on `metric`'s screen (W1 `.departure`,
+    /// W2 `.rain`, W3 `.air(primaryPollutant)`), or `nil` when the selection is healthy. Cache
+    /// validity, source and reference time come from that metric's own record.
+    public func recovery(for metric: WatchRecoveryMetric) -> WatchRecoveryPresentation? {
         WatchRecoveryPlanner.make(
             selection: selection,
             isSelectionRemoved: isSelectionRemoved,
@@ -261,7 +272,8 @@ public final class WatchAppSession {
             failure: failure,
             snapshot: unitConsistentSnapshot,
             fromPersistedCache: snapshotLoadedFromCache,
-            now: now
+            now: now,
+            metric: metric
         )
     }
 
@@ -407,10 +419,19 @@ public final class WatchAppSession {
     }
 
     /// Network connectivity came back. Retries a refresh that failed for lack of network, keeping the
-    /// selected place and the metric being viewed. Returns `true` when a refresh was started.
+    /// selected place and the metric being viewed.
+    ///
+    /// While a refresh is in flight the event is recorded for it: if that refresh then fails with
+    /// `.networkUnavailable` (still the current context, place not removed) it is retried once.
+    /// Returns `true` when a refresh was started or a retry was armed for the in-flight one.
     @discardableResult
     public func handleConnectivityRestored() -> Bool {
-        guard failure == .networkUnavailable, !isRefreshing, !isSelectionRemoved else { return false }
+        guard !isSelectionRemoved else { return false }
+        if isRefreshing, let activeRefreshID {
+            connectivityRestoredDuringRefresh = activeRefreshID
+            return true
+        }
+        guard failure == .networkUnavailable else { return false }
         Task { await refresh() }
         return true
     }
@@ -467,17 +488,29 @@ public final class WatchAppSession {
     /// Every result produced after an `await` (location fix, HTTP response, failure) is applied only
     /// while the refresh token and the captured `contextGeneration` are both still current.
     public func refresh() async {
+        await performRefresh(isConnectivityRetry: false)
+    }
+
+    /// - Parameter isConnectivityRetry: this refresh is the single automatic retry of one that failed
+    ///   for lack of network after connectivity came back; it never schedules another.
+    private func performRefresh(isConnectivityRetry: Bool) async {
         let token = beginRefreshToken()
         pendingLateAuthorizationRecovery = false
         now = nowProvider()
         reloadCatalogState()
         reconcileSnapshotWithActiveUnits(forceReload: true)
         failure = nil
+        var requestedContext: UInt64?
+        var requestedSelection: WatchPlaceSelection?
 
         defer {
             now = nowProvider()
             reconcileSnapshotWithActiveUnits(forceReload: true)
             let wasCurrentToken = isCurrentRefreshToken(token)
+            let connectivityRestored = connectivityRestoredDuringRefresh == token
+            if connectivityRestored {
+                connectivityRestoredDuringRefresh = nil
+            }
             finishRefreshToken(token)
             scheduleDisplayBoundaryCheck()
             if wasCurrentToken {
@@ -486,9 +519,22 @@ public final class WatchAppSession {
                     && !isRefreshing
                     && (failure == .locationAuthorizationTimedOut || failure == .locationDenied)
                 pendingLateAuthorizationRecovery = false
+                // Connectivity came back while this request was failing: retry once for the same
+                // place, units and metric (navigation is never touched).
+                let shouldRetryAfterReconnect = connectivityRestored
+                    && !isConnectivityRetry
+                    && failure == .networkUnavailable
+                    && !isRefreshing
+                    && !isSelectionRemoved
+                    && requestedContext == contextGeneration
+                    && requestedSelection == selection
                 if shouldRecover {
                     Task { @MainActor [weak self] in
                         await self?.refresh()
+                    }
+                } else if shouldRetryAfterReconnect {
+                    Task { @MainActor [weak self] in
+                        await self?.performRefresh(isConnectivityRetry: true)
                     }
                 }
             }
@@ -500,6 +546,8 @@ public final class WatchAppSession {
         let targetSelection = selection
         let targetUnits = units
         let context = contextGeneration
+        requestedContext = context
+        requestedSelection = targetSelection
         func stillCurrent() -> Bool {
             isCurrentRefreshToken(token) && contextGeneration == context && selection == targetSelection
         }
@@ -674,9 +722,27 @@ public final class WatchAppSession {
         reconcileSnapshotWithActiveUnits(forceReload: true)
         if units != previousUnits {
             advanceContext()
+            // The in-flight request was for the old units and will be discarded: replace it.
+            if isRefreshing {
+                scheduleContextFollowUpRefresh()
+            }
         }
         if units != previousUnits || snapshot != previousSnapshot {
             scheduleDisplayBoundaryCheck()
+        }
+    }
+
+    /// Queues exactly one refresh for the newest context after a units/standard change or an edit of
+    /// the selected place's request data. Several changes in the same main-actor turn share it; the new
+    /// refresh supersedes any in-flight one, whose late result is discarded by the context guard.
+    private func scheduleContextFollowUpRefresh() {
+        guard !contextFollowUpScheduled else { return }
+        contextFollowUpScheduled = true
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            self.contextFollowUpScheduled = false
+            guard !self.isSelectionRemoved else { return }
+            await self.refresh()
         }
     }
 
@@ -702,8 +768,10 @@ public final class WatchAppSession {
         }
         now = nowProvider()
         scheduleDisplayBoundaryCheck()
-        if selectionChanged, !isSelectionRemoved, !isRefreshing {
-            Task { await refresh() }
+        // Edited request data (or a restored place) needs a fetch for the new context, also when a
+        // refresh for the old data is still in flight: that one's result is discarded.
+        if (selectionChanged || wasRemoved) && !isSelectionRemoved {
+            scheduleContextFollowUpRefresh()
         }
     }
 

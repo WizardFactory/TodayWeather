@@ -510,11 +510,18 @@ struct WatchLateResultTests {
         #expect(session.contextGeneration > context)
         await gate.release()
         await pending.value
+        // The only other request is the follow-up for the new standard (CODEX-D-1; its matching
+        // response is covered in `WatchPlacesRecoveryRound2Tests`). This transport answers it with
+        // airkorea data, which the projector rejects.
+        let settled = await TransportGate.waitUntil { @MainActor in
+            await transport.recordedRequests().count == 2 && !session.isRefreshing
+        }
+        #expect(settled)
+        #expect(await transport.recordedRequests().last?.url?.absoluteString.contains("airUnit=airkorea_who") == true)
 
         #expect(session.snapshot == nil, "the airkorea response never replaces the airkorea_who state")
         #expect(session.presentation == nil)
         #expect(store.snapshot(for: "seoul") == nil)
-        #expect(session.failure == nil)
     }
 
     @Test @MainActor func lateHttpResponseAfterPlaceSwitchAndAfterDeletionIsDiscarded() async throws {
@@ -625,13 +632,16 @@ struct WatchOfflineRecoveryTests {
         #expect(cached.primaryAction == .retry && cached.secondaryActions == [.choosePlace])
         #expect(session.presentation?.detailTemperatureText == "8°")
 
+        #expect(session.recovery(for: .rain)?.sourceTimeLine == "기상청 · 09:30 발표 · 오전 10시 12분 저장")
+
         // 3 h 1 s after the observation: the current reading is hidden, rain rows still show.
         clock.set(observed.addingTimeInterval(3 * 3_600 + 1))
         session.recheckFreshness()
         #expect(session.presentation?.freshness == .expired)
         #expect(session.presentation?.detailTemperatureText == nil)
         #expect(session.rainPresentation(focusedIntervalID: nil)?.status == .normal)
-        #expect(session.recovery?.kind == .offlineCached)
+        #expect(session.recovery(for: .rain)?.kind == .offlineCached, "W2 rows are still valid")
+        #expect(session.recovery?.kind == .offlineExpired, "W1's temperature is not")
 
         // Every metric expired: explicit 갱신 필요 with the same place and time.
         clock.set(observed.addingTimeInterval(6 * 3_600 + 1))
@@ -737,7 +747,7 @@ struct WatchOfflineRecoveryTests {
         // An older day is dated.
         let yesterday = F.snapshot(selection: .currentLocation, name: "회현동", fetchedAt: now.addingTimeInterval(-86_400),
                                    observedAt: nil, source: .vc)
-        #expect(WatchRecoveryPlanner.sourceTimeLine(snapshot: yesterday, now: now) == "해외 예보 · 관측 시각 미상 · 11월 7일 오전 12시 39분 저장")
+        #expect(WatchRecoveryPlanner.sourceTimeLine(snapshot: yesterday, now: now) == "Visual Crossing · 관측 시각 미상 · 11월 7일 오전 12시 39분 저장")
     }
 }
 

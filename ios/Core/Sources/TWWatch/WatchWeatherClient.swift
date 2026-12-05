@@ -214,8 +214,11 @@ public actor WatchRefreshCoordinator {
         let identity = selection.requestIdentity(resolvedFix: coordinate, units: units)
 
         // Coalesce ONLY onto an in-flight request belonging to the current latest generation for `placeID`.
-        if let existing = inFlight[identity], existing.generation == generations[placeID] {
-            // The joining context now wants this result: it stays committable for that context.
+        // A context-free caller never joins a flight whose app context was superseded (its result will
+        // be discarded); it starts a fresh request instead. A current app context may join it: the same
+        // identity makes the result valid for that context, which keeps it committable.
+        if let existing = inFlight[identity], existing.generation == generations[placeID],
+           contextToken != nil || !isSuperseded(existing.contextToken) {
             if let contextToken, (existing.contextToken ?? 0) < contextToken {
                 inFlight[identity]?.contextToken = contextToken
             }
@@ -252,7 +255,8 @@ public actor WatchRefreshCoordinator {
                         identity: identity,
                         generation: nextGeneration,
                         priorSequence: priorSequence,
-                        retryAfterPeerFailure: retryAfterPeerFailure
+                        retryAfterPeerFailure: retryAfterPeerFailure,
+                        contextToken: contextToken
                     )
                 }
                 inFlight[identity] = InFlightRequest(generation: nextGeneration, task: task, contextToken: contextToken)
@@ -347,15 +351,22 @@ public actor WatchRefreshCoordinator {
         identity: String,
         generation: UInt64,
         priorSequence: UInt64,
-        retryAfterPeerFailure: Bool
+        retryAfterPeerFailure: Bool,
+        contextToken: UInt64?
     ) async throws -> WatchWeatherSnapshot? {
         var peerReleasedWithoutSnapshot = false
+        // The waiter is still wanted: same generation, an app context not superseded, and a request the
+        // store would still accept (the saved place is listed with the same data, units unchanged).
+        func stillWanted() -> Bool {
+            guard generations[placeID] == generation else { return false }
+            return !isSuperseded(currentContextToken(identity: identity, generation: generation, fallback: contextToken))
+        }
 
         for _ in 0..<maxPeerWaitAttempts {
-            guard generations[placeID] == generation else { return nil }
+            guard stillWanted() else { return nil }
             try? await sleep(peerPollInterval)
             if Task.isCancelled { return nil }
-            guard generations[placeID] == generation else { return nil }
+            guard stillWanted(), store.acceptsRequest(for: selection, units: units) else { return nil }
 
             guard let pollState = store.peerPollState(
                 for: placeID,
@@ -378,7 +389,7 @@ public actor WatchRefreshCoordinator {
             }
         }
 
-        guard generations[placeID] == generation else { return nil }
+        guard stillWanted() else { return nil }
         if let pollState = store.peerPollState(
             for: placeID,
             identity: identity,
@@ -404,6 +415,12 @@ public actor WatchRefreshCoordinator {
                 store.endInFlightLease(for: placeID, token: leaseToken)
                 return stored
             }
+            // Last check before the network: a superseded context, a removed or edited place, or
+            // changed units never cause a request.
+            guard stillWanted(), store.acceptsRequest(for: selection, units: units) else {
+                store.endInFlightLease(for: placeID, token: leaseToken)
+                return nil
+            }
             return try await executeFetch(
                 selection: selection,
                 coordinate: coordinate,
@@ -416,6 +433,20 @@ public actor WatchRefreshCoordinator {
         case .heldByOther, .lockUnavailable:
             return nil
         }
+    }
+
+    /// `true` when `token` belongs to an app context older than the newest one seen.
+    private func isSuperseded(_ token: UInt64?) -> Bool {
+        guard let token else { return false }
+        return token < latestContextToken
+    }
+
+    /// The newest context that wants the flight `identity`/`generation` (a joiner may have raised it).
+    private func currentContextToken(identity: String, generation: UInt64, fallback: UInt64?) -> UInt64? {
+        if let request = inFlight[identity], request.generation == generation {
+            return request.contextToken
+        }
+        return fallback
     }
 
     private func commitFetchedSnapshot(
