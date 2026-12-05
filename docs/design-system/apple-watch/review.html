@@ -1,0 +1,67 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>오늘날씨 · Apple Watch 화면 검토</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f5ef;color:#182a28;font:16px/1.55 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo",sans-serif;word-break:keep-all}main{max-width:1080px;margin:auto;padding:26px 34px 60px}header,footer,.links,.row{display:flex;align-items:center;justify-content:space-between;gap:12px}header{border-bottom:1px solid #bbc6bb;padding-bottom:16px}header b{font-size:21px}small,footer{color:#50625b}a{color:#186951}h1{font-size:clamp(32px,4.4vw,54px);line-height:1.13;letter-spacing:-.06em;margin:38px 0 10px}p{margin:8px 0 18px}.layout{display:grid;grid-template-columns:minmax(305px,1fr) 1fr;gap:36px;margin:26px 0}.stage{background:#dce5db;border:1px solid #bfcdc0;border-radius:28px;display:grid;place-items:center;min-height:440px;padding:34px 16px}.shell{position:relative;background:#434b47;padding:8px;border-radius:60px;box-shadow:0 20px 34px #38494038,inset 0 0 0 2px #778078}.shell:after{content:"";position:absolute;right:-6px;top:76px;width:6px;height:44px;background:#46524d;border-radius:0 5px 5px 0}.screen{width:250px;height:322px;padding:19px 19px 24px;border-radius:52px;background:#0e1818;color:#f4f7ed;overflow:auto;scrollbar-width:thin;scrollbar-color:#4c6156 transparent}.screen small{color:#b7cec1}.faceclock{font-size:47px;font-weight:650;line-height:1.15;font-variant-numeric:tabular-nums;letter-spacing:-.06em}.screen button{background:#223630;color:inherit;border:0;padding:8px 10px;border-radius:13px;width:100%;text-align:left;margin-top:5px}.screen button:hover{background:#30493e}.screen .back{width:auto;padding:2px 8px;font-size:13px}.metric{font-weight:750;color:#cbea98;font-size:23px;line-height:1.16}.screen button small,.screen button b{display:block}.screen h2{font-size:24px;line-height:1.2;margin:8px 0}.screen .item{border-top:1px solid #33453f;padding:6px 0}.screen .row{font-size:13px}.screen .big{font-size:35px;color:#d4efaa;letter-spacing:-.05em}.copy{align-self:center}.copy h2{margin:8px 0;font-size:27px}.copy p{max-width:38em}.settings{display:flex;flex-wrap:wrap;gap:6px}.settings button,select{font:inherit;border:1px solid #9aaea0;background:transparent;color:#20372d;border-radius:9px;padding:7px 12px}button{font:inherit;cursor:pointer}button:focus-visible,select:focus-visible{outline:3px solid #2b9b90;outline-offset:2px}.settings button[aria-pressed=true]{background:#244c40;color:white;border-color:#244c40}.copy label{display:block;font-weight:650;margin:18px 0 5px}.note{background:#e4ecdf;padding:12px 14px;border-left:3px solid #62855a;margin-top:20px}.links{flex-wrap:wrap;justify-content:flex-start;border-top:1px solid #bbc6bb;padding-top:17px}.links a{margin-right:16px}footer{font-size:13px;margin-top:18px}.screen button span{display:block;font-size:13px}.screen h3{font-size:16px;margin:12px 0 3px}
+@media(max-width:700px){main{padding:18px 16px}.layout{grid-template-columns:1fr;gap:12px}.stage{min-height:335px;padding:18px}.copy h2{font-size:22px}h1{margin-top:24px}}
+.face-head,.system-bottom{display:flex;align-items:center;justify-content:space-between;text-align:center}.face-head{margin:10px 0}.face-time{text-align:right}.face-time .faceclock{font-size:55px;line-height:1}.dial{display:grid;place-items:center;width:47px;height:47px;border:3px solid #7bba94;border-radius:50%;font-size:14px;font-weight:700}.system-bottom{margin:15px 4px 0}.face-head .system-label,.system-bottom small{display:block;font-size:11px}.alarm{border-color:#e7b97a}.timer{border-color:#90b4df}.rings{border:0;background:radial-gradient(circle,#101818 18%,#65cbdb 19% 31%,#101818 32% 40%,#a4ce5b 41% 57%,#101818 58% 65%,#e46890 66%)}.screen .weather-slot{min-height:84px}.weather-slot small{font-size:11px}.weather-slot b{font-size:20px;color:#daecae}
+</style><main><header><b>오늘날씨</b><small>Apple Watch 제품 검토 · #3325</small></header><h1>손목에서 정하는 외출 준비</h1><p>모듈 페이스의 가운데 칸에 오늘날씨를 넣은 예시입니다. 날씨 칸을 누르면 워치 앱의 상세 화면이 열립니다.</p>
+<div class="layout"><section class="stage" aria-label="워치 화면 시안"><div class="shell"><div class="screen" id="screen" tabindex="-1" aria-live="polite"></div></div></section>
+<section class="copy"><small id="code"></small><h2 id="heading"></h2><p id="guide"></p><div class="settings"><button data-go="face">페이스로</button><button data-go="home">앱에서 시작</button><button data-go="place">장소 선택</button></div><label for="slot">가운데 칸에 표시할 오늘날씨</label><select id="slot"><option value="home">기온 · 어제와 비교</option><option value="rain">시간별 강수</option><option value="dust">대기질</option></select><label for="condition">검토할 환경</label><select id="condition"><option value="live">현재 위치 · 온라인</option><option value="away">폰 없이 이동 · 6일 미접속</option><option value="offline">오프라인 · 유효한 저장 자료</option><option value="expired">오프라인 · 관측 만료</option><option value="denied">처음 사용 · 위치 권한 거부</option><option value="partial">일부 항목 누락</option></select><label for="air">페이스의 대기질 항목</label><select id="air"><option>초미세</option><option>미세</option></select><div class="note">확정 정책 · iPhone 앱을 마지막으로 연 시각과 관계없이 워치의 표시와 갱신을 허용합니다.</div></section></div>
+<div class="links"><a href="flow.html">사용자 흐름도 ↗</a><a href="../../../specs/issue-3325.md">화면 정의서</a><a href="../../../plans/issue-3325.md">구현·검증 계획</a></div><footer>표시된 시간·위치·관측값은 검토용 예시입니다. ‘다시 시도’는 연결 복구를 모의합니다.</footer></main>
+<script>
+const screenBox=document.querySelector('#screen'),env=document.querySelector('#condition'),air=document.querySelector('#air');
+let view='face',saved=false,landing='home';
+const explain={
+face:['watchOS · 모듈 페이스 예시','시계에 오늘날씨 한 칸 더하기','큰 시각과 날짜를 읽고 가운데 칸에서 날씨를 확인하세요. 배터리·활동·알람·타이머는 사용자가 배치한 다른 정보의 예입니다.'],
+home:['W1 · 오늘','옷을 고를 때','어제 이맘때와 비교해 겉옷이 필요한지 판단합니다. 어제 값이 없으면 현재 기온만 남깁니다.'],
+rain:['W2 · 시간별 강수','우산을 챙길 때','표의 시각은 예보 구간의 시작입니다. 확률이 없는 구간과 0%를 구분합니다.'],
+dust:['W3 · 대기질','야외 운동을 정할 때','두 오염물질의 등급과 관측 시각을 확인합니다. 관측 시각은 자료를 받은 시각과 구분합니다.'],
+place:['W4 · 장소','어느 동네를 볼지 선택','현재 위치는 워치 기준입니다. 저장 장소를 선택하면 지역명과 선택 상태를 바꿉니다.'],
+status:['W5 · 복구','자료의 상태 확인','유효한 저장 자료의 지역과 시각을 확인하세요. 만료된 관측값은 숨기고, 연결이 돌아오면 같은 지역에서 다시 조회합니다.']};
+function btn(go,html,cl=''){return '<button class="'+cl+'" data-go="'+go+'">'+html+'</button>'}
+function render(){
+ const c=env.value,d=air.value,blocked=c==='denied'&&!saved,expired=c==='expired',off=c==='offline',part=c==='partial';
+ const location=saved?'저장 장소 · 합정동':(off||expired?'이전 위치 · ':'현재 위치 · ')+(c==='away'?'망원동':'성수동');
+ const loc=blocked?'위치 권한 필요':location, stamp=off?'07:00 저장 자료':'08:00 관측',tmp=c==='away'?'6°':'8°';
+ const subtitle=part?'어제 비교 자료 없음':'어제 이맘때보다 3° 낮음';
+ const observed=off?'07:00 관측 · 저장':'08:00 관측';
+ const reading=d==='초미세'?'나쁨':'보통',airMissing=part&&d==='초미세';
+ const tag=explain[view];document.querySelector('#code').textContent=tag[0];document.querySelector('#heading').textContent=tag[1];document.querySelector('#guide').textContent=tag[2];
+ const back=btn(view==='home'?'face':'home','‹ '+(view==='home'?'페이스':'오늘'),'back');
+ const top='<div class="row">'+back+'<small>08:12</small></div>';
+ const place=btn('place',loc+' ›');
+ const status=expired?'관측 만료 · 갱신 필요':'현재 위치를 확인할 수 없어요';
+ const item=(key,val)=>'<div class="item row"><span>'+key+'</span><b>'+val+'</b></div>';
+ let h='';
+ if(view==='face'){
+ const selected=document.querySelector('#slot').value;
+ const choices={home:[tmp,subtitle],rain:['15–18시 · 강수 70%','06시 발표'],dust:[d+' '+(airMissing?'자료 없음':reading),airMissing?'측정값 미제공':observed]};
+ const [value,detail]=choices[selected];
+ h='<div class="face-head"><div><span class="dial">78%</span><small class="system-label">배터리</small></div><div class="face-time"><small>12월 5일 토요일</small><div class="faceclock">08:12</div></div></div>';
+ h+=btn(expired||blocked?'status':selected,'<small>오늘날씨 · '+loc+(off?' · 저장':'')+'</small><b>'+(blocked?'위치 설정 필요':expired?'갱신 필요':value)+'</b><span>'+(expired||blocked?'복구 안내 열기':detail)+'</span>','weather-slot');
+ h+='<div class="system-bottom"><div><span class="dial rings" aria-hidden="true"></span><small>활동</small></div><div><span class="dial alarm">09:00</span><small>알람</small></div><div><span class="dial timer">5분</span><small>타이머</small></div></div>';
+ 
+ }else if(view==='place'){
+ h=top+'<h2>장소 선택</h2>'+btn('current','현재 위치'+(!saved?' ✓':''))+btn('saved','저장 장소 · 합정동'+(saved?' ✓':''))+'<small>예시로 동기화된 장소 1개</small>';
+ }else if(view==='status'||expired||blocked){
+ h=top+'<h2>'+(blocked?'위치 권한 필요':expired?'갱신 필요':'저장된 날씨')+'</h2><p>'+(blocked?'워치 설정에서 위치 접근을 허용하거나 저장 장소를 선택하세요.':loc+'<br>'+(expired?'어제 21:00 관측 · 유효기간 지남':'07:00 저장 자료'))+'</p>'+btn(blocked?'place':'retry',blocked?'저장 장소 선택':'다시 시도')+(!blocked?btn('place','장소 선택'):'');
+ }else if(view==='home'){
+ h=top+place+'<strong class="big">'+tmp+'</strong><br>'+subtitle+'<br><small>'+stamp+' · 최저 5° / 최고 12°</small>'+btn('rain','시간별 강수 ›')+btn('dust','대기질 ›')+(off?btn('status','저장 상태 ›'):'');
+ }else if(view==='rain'){
+ h=top+'<h2>시간별 강수</h2><small>'+loc+'<br>06시 발표 · 3시간 구간'+(off?' · 저장 자료':'')+'</small>'+item('12–15시','0%')+item('15–18시','70%')+item('18–21시',part?'자료 없음':'30%');
+ }else if(view==='dust'){
+ const fine=item('미세 · PM10','보통')+'<small>42 µg/m³ · '+(off?'07':'08')+'시 관측</small>';
+ const ultra=item('초미세 · PM2.5',part?'자료 없음':'나쁨')+(part?'':'<small>41 µg/m³ · '+(off?'07':'08')+'시 관측</small>');
+ h=top+'<h2>대기질</h2><small>'+loc+(off?' · 저장 자료':'')+'</small>'+(d==='초미세'?ultra+fine:fine+ultra);
+ }
+ screenBox.innerHTML=h;screenBox.scrollTop=0;
+}
+document.addEventListener('click',e=>{const el=e.target.closest('[data-go]');if(!el)return;const go=el.dataset.go;
+ if(go==='retry'){env.value='live';view=landing}
+ else if(go==='current'||go==='saved'){saved=go==='saved';view=env.value==='denied'&&!saved?'status':'home'}
+ else {if(go==='status')landing=view==='face'?document.querySelector('#slot').value:(['dust','rain','home'].includes(view)?view:'home'); view=go}
+ render();screenBox.focus({preventScroll:true})});
+env.onchange=()=>{saved=false;view='face';render()};const slot=document.querySelector('#slot');
+slot.onchange=()=>{view='face';render()};
+air.onchange=()=>{slot.value='dust';view='face';render()};
+render();
+</script></html>

@@ -1,0 +1,24 @@
+// Build settings for the native Apple Watch app target (#3337).
+// Private values (never in Git) come from the ignored ios/Private.xcconfig.
+// Without it, TW_SERVER_URL stays empty and the Watch app builds cleanly without sending requests.
+CODE_SIGN_ENTITLEMENTS = Support/WatchApp.entitlements
+CODE_SIGN_STYLE = Automatic
+GENERATE_INFOPLIST_FILE = YES
+INFOPLIST_FILE = Support/WatchInfo.plist
+INFOPLIST_KEY_CFBundleDisplayName = TodayWeather
+LD_RUNPATH_SEARCH_PATHS = $(inherited) @executable_path/Frameworks
+PRODUCT_BUNDLE_IDENTIFIER = net.wizardfactory.todayweather.watchkitapp
+PRODUCT_NAME = $(TARGET_NAME)
+SDKROOT = watchos
+SKIP_INSTALL = YES
+SUPPORTED_PLATFORMS = watchos watchsimulator
+SUPPORTS_MACCATALYST = NO
+SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO
+SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO
+TARGETED_DEVICE_FAMILY = 4
+TW_SERVER_URL =
+WATCHOS_DEPLOYMENT_TARGET = 10.0
+
+#include? "../Private.xcconfig"
+
+PROVISIONING_PROFILE_SPECIFIER[config=Release][sdk=watchos*] = $(TW_WATCH_APP_PROVISIONING_PROFILE)
