@@ -55,12 +55,24 @@ cat > "$DATA/Library/Application Support/TodayWeather/app_state.json" <<'JSON'
 JSON
 
 STATUS=0
-rm -rf "$OUT/capture.xcresult"
-TEST_RUNNER_TW_HOURLY_LABELS=1 xcodebuild -project "$IOS/TodayWeather.xcodeproj" -scheme TodayWeatherUITests \
-  -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath "$IOS/build/DerivedData" \
-  -resultBundlePath "$OUT/capture.xcresult" \
-  test-without-building $(for t in $TESTS; do printf -- '-only-testing:TodayWeatherUITests/HourlyLabelCaptureUITests/%s ' "$t"; done) \
-  > "$OUT/xcodebuild.log" 2>&1 || STATUS=$?
+# A simulator's first launch can time out in Xcode ("Timed out while launching application via Xcode"); that attempt
+# is kept as capture-1.xcresult and xcodebuild-1.log, and the tests run once more.
+for ATTEMPT in 1 2; do
+  STATUS=0
+  rm -rf "$OUT/capture.xcresult"
+  TEST_RUNNER_TW_HOURLY_LABELS=1 xcodebuild -project "$IOS/TodayWeather.xcodeproj" -scheme TodayWeatherUITests \
+    -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath "$IOS/build/DerivedData" \
+    -resultBundlePath "$OUT/capture.xcresult" \
+    test-without-building $(for t in $TESTS; do printf -- '-only-testing:TodayWeatherUITests/HourlyLabelCaptureUITests/%s ' "$t"; done) \
+    > "$OUT/xcodebuild.log" 2>&1 || STATUS=$?
+  if [ "$STATUS" -ne 0 ] && [ "$ATTEMPT" -eq 1 ] && grep -q "Timed out while launching application" "$OUT/xcodebuild.log"; then
+    echo "launch timed out; retrying once" >&2
+    mv "$OUT/capture.xcresult" "$OUT/capture-1.xcresult"
+    mv "$OUT/xcodebuild.log" "$OUT/xcodebuild-1.log"
+    continue
+  fi
+  break
+done
 mkdir -p "$OUT/attachments"
 xcrun xcresulttool export attachments --path "$OUT/capture.xcresult" --output-path "$OUT/attachments" > "$OUT/export.log" 2>&1 || true
 grep -E "Test Case|passed|failed|skipped|error:" "$OUT/xcodebuild.log" | tail -8
