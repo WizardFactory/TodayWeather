@@ -1,15 +1,22 @@
 package net.wizardfactory.todayweather.ui.forecast
 
+import android.text.format.DateFormat
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import java.text.SimpleDateFormat
 import java.time.Instant
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import net.wizardfactory.todayweather.core.data.CoordinateWarnings
@@ -61,12 +68,26 @@ class RegionalForecastPresentationTest {
         assertTrue(HourlyPill.AIR_POLLEN in forecast.policy.pills)
         rule.setContent { RegionalAirDetails(forecast, "aqi", onClose = {}) }
         rule.onNodeWithText("Observed air quality").assertExists()
-        rule.onNodeWithText("Tokyo station · 2026-04-15T08:00:00Z", substring = true).assertExists()
+        val time = SimpleDateFormat(DateFormat.getBestDateTimePattern(Locale.US, "yyyyMdjm"), Locale.US)
+            .apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date(Instant.parse("2026-04-15T08:00:00Z").toEpochMilli()))
+        rule.onNodeWithText("Tokyo station · $time · US EPA", substring = true).assertExists()
         rule.onNodeWithText("AQI 47", substring = true).assertExists()
         rule.onNodeWithText("PM₂.₅ 12.5 µg/m³", substring = true).assertExists()
         rule.onNodeWithText("O₃ 0.041 ppm", substring = true).assertExists()
         rule.onNodeWithText("Air quality forecast").assertExists()
         rule.onNodeWithText("AQI 89", substring = true).assertExists()
+    }
+
+    /** AND-AIRTIME-01: the station's reading and its hours share one locale date-time without seconds. */
+    @Test
+    @Config(qualifiers = "de-rDE-w384dp-h832dp-xhdpi")
+    fun stationReadingAndHoursUseOneLocaleDateTimeWithoutSeconds() {
+        val forecast = forecast("JP", stationAir(modelHours = false))
+        rule.setContent { RegionalAirDetails(forecast, "aqi", onClose = {}) }
+        rule.onNodeWithText("Tokyo station · 15.4.2026, 08:00 · US EPA", substring = true).assertExists()
+        rule.onNodeWithText("15.4.2026, 08:00 · AQI 47", substring = true).assertExists()
+        rule.onAllNodesWithText("08:00:00", substring = true).assertCountEquals(0)
+        rule.onAllNodesWithText("2026-04-15T", substring = true).assertCountEquals(0)
     }
 
     @Test

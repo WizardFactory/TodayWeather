@@ -183,7 +183,7 @@ internal fun rememberWeatherTab(tab: Tab, state: AppState, entries: Map<String, 
     val texts = host.texts
     val visit = remember(tab, metrics) {
         ForecastScope(type, metrics, state.units.temperatureUnit == "F", theme == Theme.PHOTO,
-            YesterdayText(texts["LOC_SAME_AS_YESTERDAY"], texts["LOC_THAN_YESTERDAY"]), state.expandShortChart)
+            YesterdayText(texts["LOC_SAME_AS_YESTERDAY"], texts["LOC_THAN_YESTERDAY"], texts.formats), state.expandShortChart)
     }
     // `Units.getUnit('temperatureUnit')` and `settingsInfo.theme` as ForecastCtrl reads them.
     visit.fahrenheit = state.units.temperatureUnit == "F"
