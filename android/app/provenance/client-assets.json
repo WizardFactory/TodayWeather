@@ -2477,10 +2477,10 @@
   },
   {
    "source": "client/www/locales/de.json",
-   "commit": "4a165ecd3877f44ce5592d22f75f850bd47d87e4",
-   "source_sha256": "d87e5f95b8ca0543e3715aea8d9588cd2b53aa504701e377941f397251670cdd",
+   "commit": "06acb52963c546cb44f764f2621bf1061ce75753",
+   "source_sha256": "89a7f5cb9751253c27e6bd33e0ed9389ce8d2afca5823575b03fd90266209e54",
    "output": "src/main/res/values-de/client_strings.xml",
-   "output_sha256": "688a7fba6407d2659d087bc8ffe141e915ed71515dfa1c435a6aa4f0d94ec03a"
+   "output_sha256": "c56646af94ff2480897f0e307834806b9d2271a4a4b4a55fc1ea865a94654d4f"
   },
   {
    "source": "client/www/locales/es.json",
