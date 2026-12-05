@@ -41,6 +41,8 @@ internal data class RegionalAirStation(
     val observedHours: List<RegionalAirHour>,
     val forecastHours: List<RegionalAirHour>,
     val forecastSource: String?,
+    /** The reading's `observedAt`, `dataTime` or `date` as epoch milliseconds; null when it is absent or unreadable. */
+    val readingAt: Long? = null,
 ) {
     val hasObservation get() = last.hasAirValues() || observedHours.isNotEmpty()
 }
@@ -309,7 +311,8 @@ private fun airStations(weather: JsonObject?, current: JsonObject?, zone: TimeZo
     return rows.mapNotNull { station ->
         val metadata = station.filterKeys { it in setOf("stationName", "sidoName", "source", "attribution", "observedAt", "dataTime") }
         val last = JsonObject(metadata + (station.obj("last") ?: station))
-        val observedAt = time(last.text("observedAt") ?: last.text("dataTime") ?: last.text("date")) ?: now
+        val readingAt = time(last.text("observedAt") ?: last.text("dataTime") ?: last.text("date"))
+        val observedAt = readingAt ?: now
         val pollutants = station.obj("pollutants")
         val observed = sortedMapOf<Long, MutableMap<String, Double>>()
         val forecasts = sortedMapOf<Long, MutableMap<String, Double>>()
@@ -323,7 +326,7 @@ private fun airStations(weather: JsonObject?, current: JsonObject?, zone: TimeZo
             }
         }
         RegionalAirStation(last, observed.map { RegionalAirHour(it.key, it.value) },
-            forecasts.map { RegionalAirHour(it.key, it.value) }, station.text("forecastSource"))
+            forecasts.map { RegionalAirHour(it.key, it.value) }, station.text("forecastSource"), readingAt)
             .takeIf { it.hasObservation || it.forecastHours.isNotEmpty() }
     }
 }
