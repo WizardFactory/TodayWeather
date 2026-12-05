@@ -654,6 +654,52 @@ extension HostedShellTests {
             ])
         }
 
+        /// SC-4 omission: a city in a country without an official-warning portal mapping (Bangkok, TH) shows neither
+        /// the Hourly footer nor the side-menu link in the three-tab en-US shell. London (GB, mapped) in the same
+        /// setup is the positive control, so the absence is not an empty page or a closed menu.
+        @Test(arguments: [
+            ("Bangkok", "TH", 13.76, 100.50, nil),
+            ("London", "GB", 51.51, -0.13, "https://weather.metoffice.gov.uk/warnings-and-advice/uk-warnings")
+        ] as [(String, String, Double, Double, String?)])
+        func unmappedCountryOmitsOfficialWarningLinks(_ name: String, _ country: String, _ lat: Double, _ lon: Double,
+                                                      _ portal: String?) async throws {
+            let now = Date()
+            #expect(RegionalPolicy.officialWarningPortal(country) == portal)
+            let f = fixtures.fixture(places: [Self.place(name, country, lat, lon)], tag: "en-US") { url in
+                url.lastPathComponent == "warnings" ? .fail(0.01, 404)
+                    : .answer(0.01, RegionalWeatherTests.weather(now, country: country))
+            }
+            let opener = RecordingOpener()
+            let actions = SettingsActions(holder: f.shell.holder, session: f.screens.session, push: nil)
+            let settings = SettingsScreens(shell: f.shell, actions: actions, opener: opener,
+                mail: FeedbackMail(to: "", version: "", deviceId: { "" }, userAgent: FixedUserAgent(text: "")))
+            f.shell.onMenuRow = settings.menuRow
+            f.screens.openURL = { opener.open($0) }
+            let hosted = try host(f)
+            defer { hosted.close() }
+            try await fixtures.wait(hosted, "forecast-hero-temperature")
+            try #require(await AirLiveTests.wait(10) { f.screens.regional.forecast != nil })
+            #expect(f.screens.regional.forecast?.country == country)
+            // The mapped control waits for its footer; the unmapped city gets the same time to (not) show one.
+            if portal != nil { try await fixtures.wait(hosted, "regional-warning-portal") } else { try await hosted.settle(500) }
+            #expect(hosted.element("shell-tab-air") == nil, "three-tab shell: the side link would show if mapped")
+            #expect(hosted.element("regional-warning") == nil)
+            #expect(f.screens.regional.officialFooter?.absoluteString == portal)
+            #expect((hosted.element("regional-warning-portal") != nil) == (portal != nil), "footer")
+            try fixtures.capture(hosted, "localized-sc4-\(country)-hourly")
+            try hosted.tap("shell-menu-button")
+            try #require(try await hosted.menuInPlace())
+            #expect(hosted.element("shell-menu-nullschoolWind") != nil, "the menu is open with its rows")
+            #expect((hosted.element("shell-menu-officialWarningsLink") != nil) == (portal != nil), "menu link")
+            try fixtures.capture(hosted, "localized-sc4-\(country)-menu-omission")
+            if let portal {
+                try hosted.tap("shell-menu-officialWarningsLink")
+                #expect(opener.opened.map(\.absoluteString) == [portal])
+            } else {
+                #expect(opener.opened.isEmpty)
+            }
+        }
+
         @Test(arguments: ["cams_europe", "google"])
         func berlinPollenUsesProviderScale(_ provider: String) async throws {
             let now = Date()
