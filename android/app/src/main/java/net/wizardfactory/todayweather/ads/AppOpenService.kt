@@ -4,6 +4,7 @@ import androidx.annotation.MainThread
 import net.wizardfactory.todayweather.analytics.AppOpenRemoteConfig
 import net.wizardfactory.todayweather.core.domain.ads.AppOpenSettings
 import net.wizardfactory.todayweather.core.domain.ads.DailyAllowance
+import net.wizardfactory.todayweather.core.domain.shell.FullScreenPresentation
 
 /**
  * The main activity while it is resumed, as App Open's presenter: it shows the ad over itself and answers what only it
@@ -56,7 +57,7 @@ class AppOpenService(
     draw: () -> Int,
     track: (String, Map<String, Any?>) -> Boolean,
     setupDone: () -> Boolean,
-) {
+) : FullScreenPresentation {
     private var sdkStarted = false
     private var privacyForms = 0
     private var presenter: AppOpenPresenter? = null
@@ -70,6 +71,9 @@ class AppOpenService(
      * view model that is gone leaves nothing behind.
      */
     private val undeliveredEnds = java.util.WeakHashMap<Any, Boolean>()
+
+    /** The shells' strips listening to the presentation, process state (CODEX-3348-19). */
+    private val presentationListeners = LinkedHashSet<FullScreenPresentation.Listener>()
 
     val ads = AppOpenAds(request, ::gate, allowance, today, clock, draw, track, setupDone,
         weatherSettledNow = { presenter?.weatherSettled() == true })
@@ -100,9 +104,6 @@ class AppOpenService(
 
     /** The tokens whose presentation end waits for their next presenter. */
     internal val pendingEndTokens: Set<Any> get() = undeliveredEnds.keys.toSet()
-
-    /** A presentation is in progress. */
-    val presenting: Boolean get() = ads.presenting
 
     /** The gates now, in order; null when one is closed. */
     fun gate(): AppOpenSettings? {
@@ -165,6 +166,17 @@ class AppOpenService(
     }
 
     fun weatherSettled() = ads.weatherSettled()
+
+    /** A presentation is in progress. */
+    override val presenting: Boolean get() = ads.presenting
+
+    override fun addListener(listener: FullScreenPresentation.Listener) {
+        presentationListeners += listener
+    }
+
+    override fun removeListener(listener: FullScreenPresentation.Listener) {
+        presentationListeners -= listener
+    }
 
     fun endColdWindow() {
         opportunityToken = null

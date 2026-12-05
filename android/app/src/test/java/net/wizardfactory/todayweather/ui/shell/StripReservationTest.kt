@@ -142,6 +142,61 @@ class StripReservationTest {
         assertEquals(strip, reservation.reserved, "and back: the viewport has changed anyway")
     }
 
+    /**
+     * CODEX-3348-19: the banner gets no fill while the ad covers the window and the ad closes; the end comes from the
+     * presentation's owner whether or not the presenting activity resumed: the release applies 300 ms after it.
+     */
+    @Test
+    fun aNoFillDuringTheAdIsReleasedAQuietPeriodAfterTheEnd() = runTest {
+        val reservation = StripReservation(backgroundScope, strip)
+        reservation.target(strip, "w1")
+        reservation.presentationStarted()
+        advanceTimeBy(1_000)
+        reservation.target(null, "w1")
+        advanceTimeBy(10_000)
+        assertEquals(strip, reservation.reserved, "the ad covers the window")
+        reservation.presentationEnded()
+        advanceTimeBy(quiet - 1)
+        assertEquals(strip, reservation.reserved)
+        advanceTimeBy(2)
+        assertNull(reservation.reserved)
+    }
+
+    /**
+     * CODEX-3348-20: a no-fill under the finger, the lift, the ad at 50 ms and plans for another window at 70 ms (with
+     * the strip, BA-7, then without): the lift's quiet period still holds with its deadline, exactly as without the ad
+     * ([aPlanForAnotherWindowWithoutAnAdKeepsTheLiftsQuietPeriod]).
+     */
+    @Test
+    fun aPlanForAnotherWindowDuringTheAdKeepsTheLiftsQuietPeriod() = runTest {
+        val reservation = queuedRelease()
+        advanceTimeBy(50)
+        reservation.presentationStarted()
+        advanceTimeBy(20)
+        assertEquals(listOf(strip, strip, null), anotherWindowAfterTheLift(reservation))
+    }
+
+    /** The control of [aPlanForAnotherWindowDuringTheAdKeepsTheLiftsQuietPeriod]: the same steps without an ad. */
+    @Test
+    fun aPlanForAnotherWindowWithoutAnAdKeepsTheLiftsQuietPeriod() = runTest {
+        val reservation = queuedRelease()
+        advanceTimeBy(70)
+        assertEquals(listOf(strip, strip, null), anotherWindowAfterTheLift(reservation))
+    }
+
+    /** 70 ms after the lift, plans for window "w2" with the strip, then without: the reservation at 71, 299 and 301 ms. */
+    private fun TestScope.anotherWindowAfterTheLift(reservation: StripReservation): List<Strip?> {
+        reservation.target(strip, "w2")
+        reservation.target(null, "w2")
+        advanceTimeBy(1)
+        val seen = mutableListOf(reservation.reserved)
+        advanceTimeBy(quiet - 72)
+        seen += reservation.reserved
+        advanceTimeBy(2)
+        seen += reservation.reserved
+        return seen
+    }
+
     /** A reservation created while an ad is presented (a recreation under it): its plans follow the normal rules. */
     @Test
     fun aReservationCreatedUnderTheAdFollowsTheNormalRules() = runTest {
