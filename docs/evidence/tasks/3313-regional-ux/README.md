@@ -116,6 +116,18 @@ runtime for all three clients.
   retains the offline issuer's English event copy. The selected expanded chart,
   regional scenes, startup slot checks and Canadian French widget render passed.
   The pilot failed its Air chart accessibility-tree assertion.
+- [#3324](https://github.com/WizardFactory/TodayWeather/pull/3324) merged
+  into integration at `d715ddf8cda61b4335d073a8e3a779f766f0336a`.
+  The [tested iOS head](https://github.com/WizardFactory/TodayWeather/actions/runs/47479520318/artifacts/15917045068)
+  is `4ee3fc5aed0d3154f547a6453e3ec5779d01a9c3`, with 62 required
+  iPhone Simulator pilot cases passed. Both revisions have the same
+  `ios/` Git tree `6704bf3a35dec602a3e5ac4649ca3142771dc740`.
+  The three changed paths are under `web/`. This establishes iOS source
+  equivalence for that pilot. Keep its artifacts attributed to the
+  tested head and reuse the covered slots at the merge. The pilot's
+  hosted WidgetKit captures and simulator tests leave real Home Screen
+  placement and the shared seven-locale capture open.
+  [Path comparison](https://github.com/WizardFactory/TodayWeather/compare/4ee3fc5aed0d3154f547a6453e3ec5779d01a9c3...d715ddf8cda61b4335d073a8e3a779f766f0336a)
 - [Regional diagram](../../../architecture/diagrams/regional-ux-2613.html)
   was regenerated with Archify 3.2.0. Showcase validation, delivery, strict
   artifact check and live Chromium interaction passed. The separate visual
@@ -139,7 +151,8 @@ es-ES. Add de-DE and pt-BR coverage for the same integrated revision. The
 Android and iOS owners supply the native scenario and fit evidence. Reuse
 the app and widget originals, device settings and receipts from one shared
 [#3318 capture](https://github.com/WizardFactory/TodayWeather/issues/3318)
-after both the iOS changes and capture tooling land in integration.
+on the integration commit that contains both the merged iOS changes and
+the capture tooling.
 Capture missing scenario-specific states in that same verification lane.
 The [#3318 preparation run](https://github.com/WizardFactory/TodayWeather/actions/runs/47465213845)
 uses a Korean-only matrix. Still needed are the final iPhone and iPad
