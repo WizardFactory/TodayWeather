@@ -64,6 +64,12 @@ jobs:
         with:
           python-version: '3.12'
       - run: python3 -m pip install Pillow==12.1.1
+      - name: Verify the checkout and run the offline capture suite
+        env:
+          SHA: ${{ inputs.candidate || github.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$SHA"
+          python3 -m unittest discover -s scripts/verification/store-captures
       - id: scope
         env:
           SHA: ${{ inputs.candidate || github.sha }}
@@ -72,13 +78,12 @@ jobs:
           IPHONE_ONLY: ${{ inputs.iphone_only == true }}
           APPLE_TARGETS: ${{ inputs.apple_targets }}
         run: |
-          test "$(git rev-parse HEAD)" = "$SHA"
-          python3 -m unittest discover -s scripts/verification/store-captures
-          tags="$SMOKE_LOCALE"
           if [[ "$FINAL" == true ]]; then
             APPLE_TARGETS=''
-            tags=$(python3 scripts/verification/store-captures/capture.py locales)
+            read -ra tags <<< "$(python3 scripts/verification/store-captures/capture.py locales)"
           else
+            python3 scripts/verification/store-captures/capture.py labels -- "$SMOKE_LOCALE" >/dev/null
+            tags=("$SMOKE_LOCALE")
             if [[ "$ANDROID_ONLY" == true && ( "$IPHONE_ONLY" == true || -n "$APPLE_TARGETS" ) ]] ||
                [[ "$IPHONE_ONLY" == true && -n "$APPLE_TARGETS" ]]; then
               echo "Choose one focused capture route" >&2
@@ -88,8 +93,8 @@ jobs:
               APPLE_TARGETS="iphone69:$SMOKE_LOCALE"
             fi
           fi
-          locales=$(jq -nc --arg tags "$tags" '$tags | split(" ")')
-          apple_matrix=$(python3 scripts/verification/store-captures/capture.py ios-matrix $tags --targets "$APPLE_TARGETS")
+          locales=$(jq -nc --args '$ARGS.positional' "${tags[@]}")
+          apple_matrix=$(python3 scripts/verification/store-captures/capture.py ios-matrix "${tags[@]}" --targets "$APPLE_TARGETS")
           for locale in $(jq -r '.include[].locale' <<< "$apple_matrix" | sort -u); do
             python3 scripts/verification/store-captures/capture.py labels "$locale" >/dev/null
           done

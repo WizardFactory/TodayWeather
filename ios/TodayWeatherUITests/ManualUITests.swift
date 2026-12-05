@@ -1005,7 +1005,12 @@ final class ManualUITests: XCTestCase {
         menuAdd.tap()
         // A first keyboard use may show the slide-to-type tip over the gallery.
         let tip = widgetButton(springboard, .continueTip)
-        if tip.waitForExistence(timeout: 3) { tip.tap() }
+        if editControl != nil && UIDevice.current.userInterfaceIdiom == .pad {
+            // An absent optional control can make XCTest collect a full SpringBoard snapshot before search.
+            if tip.exists && tip.isHittable { tip.tap() }
+        } else if tip.waitForExistence(timeout: 3) {
+            tip.tap()
+        }
         let search = springboard.searchFields.firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 10), "the widget search field")
         search.tap()

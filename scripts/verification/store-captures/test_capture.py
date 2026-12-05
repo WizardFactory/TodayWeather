@@ -1,12 +1,14 @@
 """Offline behavior checks for the localized capture contract."""
 from http.server import ThreadingHTTPServer
 import json
+import os
 from pathlib import Path
 import plistlib
 import struct
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+import textwrap
 import unittest
 from unittest.mock import patch
 import zlib
@@ -39,6 +41,29 @@ IOS_WIDGET_ORACLE = {
 
 
 class CaptureTest(unittest.TestCase):
+    def test_hosted_scope_rejects_invalid_single_smoke_locale_before_emitting_a_matrix(self):
+        root = Path(__file__).resolve().parents[3]
+        workflow = (root / ".github/workflows/localized-store-capture-smoke.yml").read_text()
+        self.assertIn("SMOKE_LOCALE: ${{ inputs.smoke_locale || 'ko-KR' }}", workflow)
+        # Exercise the actual Bash step without loading a workflow or starting GitHub jobs.
+        step = workflow.split("      - id: scope\n", 1)[1]
+        scope = textwrap.dedent(step.split("        run: |\n", 1)[1].split("\n\n  ", 1)[0])
+        for invalid in ("ko-KR en-US", "ko-KR\ten-US", " ko-KR ", "", "es-MX", "--help"):
+            with self.subTest(locale=invalid), TemporaryDirectory() as work:
+                output = Path(work) / "output"
+                result = subprocess.run(
+                    ["bash", "-e", "-o", "pipefail", "-c", scope], cwd=root,
+                    env=os.environ | {
+                        "SHA": "1" * 40, "FINAL": "false", "ANDROID_ONLY": "false", "IPHONE_ONLY": "false",
+                        "SMOKE_LOCALE": invalid, "APPLE_TARGETS": "", "GITHUB_OUTPUT": str(output),
+                        "GITHUB_STEP_SUMMARY": str(Path(work) / "summary"),
+                    },
+                    capture_output=True, text=True, timeout=15,
+                )
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn("argument locale: invalid choice", result.stderr)
+                self.assertFalse(output.exists())
+
     def test_explicit_ios_targets_are_validated_without_expanding_the_matrix(self):
         complete = ios_matrix(LOCALES)["include"]
         self.assertEqual(len(complete), 14)

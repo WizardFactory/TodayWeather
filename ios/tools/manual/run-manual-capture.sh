@@ -278,8 +278,14 @@ if [ "$LOCALIZED" = 0 ]; then
   run_phase status-bar 45 xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3
 fi
 # The app installed first and location granted while in use; xcodebuild installs it again over it (data and grants kept).
-run_phase app-install 120 xcrun simctl install "$UDID" "$APP"
 if [ "$LOCALIZED" = 1 ]; then
+  # A child that refuses the timeout signal must not keep the hosted setup pipe open.
+  run_phase app-install 120 xcrun simctl install "$UDID" "$APP" > "$OUT/install.log" 2>&1 || {
+    install_status=$?
+    cat "$OUT/install.log" >&2
+    exit "$install_status"
+  }
+  cat "$OUT/install.log"
   # On a cold hosted boot, bootstatus can finish while preferences and location are still starting.
   run_phase check-system-locale 90 python3 "$CAPTURE" ios-locale "$LOCALE" "$GLOBAL_PREFS" --verify
   run_phase set-location 90 xcrun simctl location "$UDID" set 37.5662952,126.9779451
@@ -291,6 +297,8 @@ if [ "$LOCALIZED" = 1 ]; then
         echo "Dynamic Type readback unavailable (exit $?)"
     } > "$TW_STORE_LAYOUT_EVIDENCE_DIR/device.txt" 2>&1 || echo "Could not save Dynamic Type readback" >&2
   fi
+else
+  run_phase app-install 120 xcrun simctl install "$UDID" "$APP"
 fi
 run_phase location-permission 45 xcrun simctl privacy "$UDID" grant location "$BUNDLE"
 

@@ -11,7 +11,7 @@ if grep -Eq '^phase=(template-delete|cleanup-delete) status=[1-9]|[Cc]ould not v
   exit "$status"
 fi
 reason=
-if [[ "$status" == 124 ]] && grep -q '^phase=app-install status=124 ' "$setup"; then
+if [[ "$status" == 124 ]] && grep -Eq '^phase=app-install status=124([[:space:]]|$)' "$setup"; then
   reason=app-install
 elif [[ "$status" == 65 || "$status" == 124 ]] && [[ -f "$test_log" ]] && awk '
   /Test Case .* started\./ { springboard = 0; previous = "" }
