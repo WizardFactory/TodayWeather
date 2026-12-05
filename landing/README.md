@@ -46,7 +46,8 @@ the two drift apart. It is shown only on wide windows with a mouse or trackpad.
 
 | Landing asset | Source | Visible evidence |
 | --- | --- | --- |
-| Hourly chart | [iOS current location](../docs/user/ios-app/screenshots/03-current-location.png) | Crop at (0, 742), 720 × 492. Midnight, the two series and the legend remain visible. The location, temperature and comparison above the crop come from the same capture. |
+| Hourly chart (evergreen) | [iOS current location (2026-11-17)](https://github.com/WizardFactory/TodayWeather/blob/8b5e7e168692122ee21f4ec475d410e753a6dbf2/docs/user/ios-app/screenshots/03-current-location.png) | Crop at (0, 742), 720 × 492 from commit `8b5e7e168`. Midnight, the two series and the legend remain visible. Retained as `assets/ios-hourly.webp` for seasonal reversion. |
+| Hourly chart (December winter campaign, #3331) | [iOS current location (2026-11-22 10:01 KST)](../docs/user/ios-app/screenshots/03-current-location.png) | Crop at (0, 646), 720 × 486 (`assets/winter-hourly.webp`). Seoul Myeongdong `-1.1°`, feels like `-4°`, yesterday `+0.6°`; 6시 (`-5°` vs `-4°`), 9시 (`-4°` vs `-3°`), both series and the legend remain visible. |
 | Daily chart | [Android daily forecast](../docs/user/android-app/screenshots/09-daily.png) | Crop at (0, 746), 720 × 530. The current dot, both temperature bounds and adjacent days remain visible. |
 | iOS widget | [Temperature Curve on the iPhone simulator](../docs/user/ios-app/widgets/screenshots/curve-hourly-comparison.png) | Hourly forecast and previous-day comparison from the November 19 style update. Lossy WebP at quality 90. |
 | Android widget | [City clocks on Galaxy S21+](../docs/user/android-app/widgets/screenshots/place-clocks.png) | New York Blue Hour widget from the November 20 guide update. Crop at (0, 530), 967 × 518. |
@@ -75,9 +76,19 @@ first, then render the document with
 `node landing/src/analytics/render.mjs < packaged.html > index.html`.
 Set `LANDING_GA_ID` in the build environment to select the landing web stream.
 Publish the script beside the app icon. With an empty ID the render omits the
-preferences and script. The Korean, English and Japanese notice accompanies the
-controls on the Korean page. Every region requires an explicit grant.
+preferences and script. The consent notice and controls render in a single
+language (`ko`, `en`, or `ja`) selected from browser preferences (falling back
+to `<html lang>` / Korean). Every region requires an explicit grant.
 
 Only the root and index document need the landing-specific response headers.
 Use a separate header policy for them and preserve the default on other paths.
 The first rollout and its verification are tracked in [#3288](https://github.com/WizardFactory/TodayWeather/issues/3288).
+
+### Seasonal campaign UTM parameters and reversion (#3331)
+
+- `assets/landing-analytics.js` allows `utm_campaign` values `landing` and `winter_2026_12` and `utm_content` values `gloves`, `daycare`, and `snow` alongside `utm_source` (`google`, `todayweather.ai`) and `utm_medium` (`cpc`, `web`). Unlisted parameters continue to be stripped before loading `gtag/js`.
+- `root/og/ko-d785e0ab.png` and `assets/ios-hourly.webp` stay evergreen so reverting after winter is straightforward:
+  1. In `ko/index.html`, restore the full hero `<section class="hero wrap">` intro and `<figure class="forecast">` card from baseline commit `324f92c3fe190188a7f446e36549744f9b6db890` (`git checkout 324f92c3fe190188a7f446e36549744f9b6db890 -- landing/ko/index.html`, or restore `<h1 id="intro">`, supporting `<p>`, `<div class="reading">` to `11.5°` / `구름많음` / `어제보다 +3°`, and `<img class="chart" width="720" height="492" src="../assets/ios-hourly.webp" alt="오늘 11월 17일 자정을 지나는 시간별 차트. 오전 6시는 오늘 11도, 어제 9도입니다. 파란색은 당일, 회색은 전일 기온입니다.">`). Do not swap `src` alone, or winter temperatures, dimensions (`486` vs `492`), and alt text would remain stale.
+  2. In `scripts/verification/landing-page.test.mjs`, remove or replace the December winter assertion block (`'the Korean landing hero shows the December winter glove campaign while retaining evergreen assets'`) to match the restored evergreen copy/image.
+  3. Regenerate `assets/landing-sans.woff2` (`python3 scripts/landing-font-subset.py`), then run `npm run generate:tokens && npm run test:landing` (`0` failures) before packaging via `landing/src/analytics/render.mjs`.
+- Before production S3/CloudFront deployment, render `index.html` through `landing/src/analytics/render.mjs` with `LANDING_GA_ID`, hash-publish `landing.css`, `landing-analytics.js`, and new `winter-hourly.webp` under `/landing-assets/<release>/`, record the prior `index.html` S3 version ID/ETag for rollback, and invalidate `/` and `/index.html`.

@@ -116,5 +116,5 @@ footer a { text-decoration: underline; text-underline-offset: .2em; }
 #analytics-preferences button, #analytics-preferences summary { font: inherit; cursor: pointer; }
 #analytics-preferences button { padding: .6em .9em; color: var(--tw-text-primary); background: var(--tw-bg-surface); border: 1px solid var(--tw-border-strong); border-radius: var(--tw-button-radius); }
 #analytics-options:not([hidden]) { position: fixed; z-index: 5; inset: auto 1rem 1rem; max-width: 42rem; max-height: 60vh; overflow: auto; padding: 1rem; border: 1px solid var(--tw-border-strong); border-radius: var(--tw-button-radius); background: var(--tw-bg-surface); color: var(--tw-text-primary); }
-#analytics-options details { margin-block: .6rem; }
-#analytics-options button { margin: .2rem; }
+.analytics-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .75rem; }
+#analytics-options button { margin: 0; }
