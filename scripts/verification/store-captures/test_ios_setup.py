@@ -156,8 +156,13 @@ raw = Path(sys.argv[1])
 files = ["store-01-compare", "store-02-hourly", "store-03-daily", "store-04-air", "store-05-widgets"]
 for name in files:
     (raw / (name + ".png")).write_text("Shell fixture only")
-(raw / "manifest.json").write_text(json.dumps([{{"attachments": [
-    {{"suggestedHumanReadableName": name, "exportedFileName": name + ".png"}} for name in files]}}]))
+attachments = [{{"suggestedHumanReadableName": name, "exportedFileName": name + ".png"}} for name in files]
+for page in (1, 5):
+    name = f"store-gallery-page-{{page}}-observation"
+    filename = f"gallery-{{page}}.json"
+    (raw / filename).write_text(json.dumps({{"page": page, "confirmationLabel": "Offline fixture label"}}))
+    attachments.append({{"suggestedHumanReadableName": name + "_1.json", "exportedFileName": filename}})
+(raw / "manifest.json").write_text(json.dumps([{{"attachments": attachments}}]))
 PY
                             exit 0
                             ;;
@@ -172,7 +177,9 @@ PY
                           printf 'Offline title attachment fixture' > "$7"/title.png
                           printf 'Offline Home Screen attachment fixture' > "$7"/home.png
                           printf 'Offline removal alert attachment fixture' > "$7"/removal.png
-                          printf '[{{"attachments":[{{"suggestedHumanReadableName":"springboard-widget-observation-failed_1.png","exportedFileName":"widget.png"}},{{"suggestedHumanReadableName":"app-title-observation-failed_1.png","exportedFileName":"title.png"}},{{"suggestedHumanReadableName":"springboard-home-observation-failed_1.png","exportedFileName":"home.png"}},{{"suggestedHumanReadableName":"springboard-removal-observation-failed_1.png","exportedFileName":"removal.png"}}]}}]' > "$7"/manifest.json
+                          printf 'Offline gallery attachment fixture' > "$7"/gallery.png
+                          printf 'SpringBoard gallery hierarchy fixture\n' > "$7"/gallery.txt
+                          printf '[{{"attachments":[{{"suggestedHumanReadableName":"springboard-widget-observation-failed_1.png","exportedFileName":"widget.png"}},{{"suggestedHumanReadableName":"app-title-observation-failed_1.png","exportedFileName":"title.png"}},{{"suggestedHumanReadableName":"springboard-home-observation-failed_1.png","exportedFileName":"home.png"}},{{"suggestedHumanReadableName":"springboard-removal-observation-failed_1.png","exportedFileName":"removal.png"}},{{"suggestedHumanReadableName":"springboard-gallery-observation-failed_1.png","exportedFileName":"gallery.png"}},{{"suggestedHumanReadableName":"springboard-gallery-hierarchy_1.txt","exportedFileName":"gallery.txt"}}]}}]' > "$7"/manifest.json
                           exit 0
                         fi
                         echo "Stub export deadline"; exit 124
@@ -240,6 +247,8 @@ PY
                 diagnostics[str(path.relative_to(root))] = path.read_text()
             for path in (root / "output").rglob("*.png"):
                 diagnostics[str(path.relative_to(root / "output"))] = path.read_bytes()
+            for path in (root / "output").rglob("store-gallery-page-*-observation.json"):
+                diagnostics[str(path.relative_to(root / "output"))] = json.loads(path.read_text())
             observed = root / "output" / "observed-state.json"
             if observed.exists():
                 diagnostics[observed.name] = json.loads(observed.read_text())
@@ -346,6 +355,8 @@ PY
         self.assertEqual(diagnostics.get("app-title-observation-failed.png"), b"Offline title attachment fixture")
         self.assertEqual(diagnostics.get("springboard-home-observation-failed.png"), b"Offline Home Screen attachment fixture")
         self.assertEqual(diagnostics.get("springboard-removal-observation-failed.png"), b"Offline removal alert attachment fixture")
+        self.assertEqual(diagnostics.get("springboard-gallery-observation-failed.png"), b"Offline gallery attachment fixture")
+        self.assertEqual(diagnostics.get("springboard-gallery.log"), "SpringBoard gallery hierarchy fixture\n")
         self.assertNotIn("raw/store-01-compare.png", diagnostics)
         self.assertNotIn("raw/store-05-widgets.png", diagnostics)
 
@@ -355,6 +366,9 @@ PY
         self.assertEqual(calls.count(f"simctl get_app_container {OWNED}"), 2)
         self.assertIn("verify native receipt", calls)
         self.assertEqual(diagnostics["observed-state.json"]["places"][1]["name"], "서울")
+        for page in (1, 5):
+            self.assertEqual(diagnostics[f"raw/store-gallery-page-{page}-observation.json"],
+                             {"page": page, "confirmationLabel": "Offline fixture label"})
 
         result, calls, diagnostics = self.run_capture("invalid-relocated-container")
         self.assertNotEqual(result.returncode, 0)

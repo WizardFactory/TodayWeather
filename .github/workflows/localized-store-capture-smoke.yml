@@ -19,6 +19,10 @@ on:
         required: false
         type: string
         default: ko-KR
+      iphone_only:
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -36,6 +40,7 @@ jobs:
     outputs:
       sha: ${{ steps.scope.outputs.sha }}
       locales: ${{ steps.scope.outputs.locales }}
+      displays: ${{ steps.scope.outputs.displays }}
     steps:
       - name: Validate requested SHA
         env:
@@ -53,6 +58,7 @@ jobs:
         env:
           SHA: ${{ inputs.candidate || github.sha }}
           FINAL: ${{ inputs.full == true }}
+          IPHONE_ONLY: ${{ inputs.iphone_only == true }}
         run: |
           test "$(git rev-parse HEAD)" = "$SHA"
           python3 -m unittest discover -s scripts/verification/store-captures
@@ -66,8 +72,13 @@ jobs:
             python3 scripts/verification/store-captures/capture.py labels "$SMOKE_LOCALE" >/dev/null
           fi
           locales=$(jq -nc --arg tags "$tags" '$tags | split(" ")')
+          displays='[{"name":"iphone69","type":"iPhone-17-Pro-Max"},{"name":"ipad13","type":"iPad-Pro-13-inch-M5-12GB"}]'
+          if [[ "$IPHONE_ONLY" == true && "$FINAL" != true ]]; then
+            displays=$(jq -c '.[0:1]' <<< "$displays")
+          fi
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
           echo "locales=$locales" >> "$GITHUB_OUTPUT"
+          echo "displays=$displays" >> "$GITHUB_OUTPUT"
           echo "Candidate $SHA; locales $locales" >> "$GITHUB_STEP_SUMMARY"
 
   ios:
@@ -79,9 +90,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        display:
-          - {name: iphone69, type: iPhone-17-Pro-Max}
-          - {name: ipad13, type: iPad-Pro-13-inch-M5-12GB}
+        display: ${{ fromJSON(needs.candidate.outputs.displays) }}
         locale: ${{ fromJSON(needs.candidate.outputs.locales) }}
     steps:
       - uses: actions/checkout@v4
@@ -98,7 +107,7 @@ jobs:
           SHA: ${{ needs.candidate.outputs.sha }}
           DEVICE: ${{ matrix.display.type }}
           LOCALE: ${{ matrix.locale }}
-          TW_STORE_LAYOUT_EVIDENCE_DIR: ${{ inputs.full == true && format('{0}/capture-layout', runner.temp) || '' }}
+          TW_STORE_LAYOUT_EVIDENCE_DIR: ${{ (inputs.full == true || inputs.iphone_only == true) && format('{0}/capture-layout', runner.temp) || '' }}
         run: bash ios/tools/manual/run-hosted-store-capture.sh
       - uses: actions/upload-artifact@v4
         if: always()
@@ -123,13 +132,14 @@ jobs:
           retention-days: 30
 
       - uses: actions/upload-artifact@v4
-        if: ${{ always() && inputs.full == true }}
+        if: ${{ always() && (inputs.full == true || inputs.iphone_only == true) }}
         with:
           name: layout-ios-${{ matrix.display.name }}-${{ matrix.locale }}-${{ needs.candidate.outputs.sha }}
           path: ${{ runner.temp }}/capture-layout/
           retention-days: 30
 
   android:
+    if: ${{ inputs.iphone_only != true || inputs.full == true }}
     needs: candidate
     runs-on: ubuntu-24.04
     timeout-minutes: 75

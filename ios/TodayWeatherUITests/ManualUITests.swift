@@ -257,7 +257,7 @@ final class ManualUITests: XCTestCase {
             try addStoreWidgetGalleries(systemLabel: systemLabel, beginEditing: {
                 try beginStoreHomeEditing(springboard)
             }) { edit, page, label in
-                addWidget(springboard, galleryPage: page, expectedSystemLabel: label, editControl: edit)
+                try addWidget(springboard, galleryPage: page, expectedSystemLabel: label, editControl: edit)
             }
             try finishStoreHomeEditing(springboard)
             let temperature = try XCTUnwrap(env["TW_STORE_WIDGET_TEMPERATURE"])
@@ -265,8 +265,8 @@ final class ManualUITests: XCTestCase {
             addStoreObservation("store-widget-observation", ["05-widgets": observed])
             shot("store-05-widgets", screenshot: screenshot)
         } else {
-            addWidget(springboard, galleryPage: 1)
-            addWidget(springboard, galleryPage: 5)
+            try addWidget(springboard, galleryPage: 1)
+            try addWidget(springboard, galleryPage: 5)
             let done = widgetButton(springboard, .done)
             XCTAssertTrue(done.waitForExistence(timeout: 10), "Home Screen editing")
             done.tap()
@@ -316,7 +316,7 @@ final class ManualUITests: XCTestCase {
 
     private enum StoreObservationError: Error {
         case chartDidNotExpand, missingHomePage, homeEditingUnavailable
-        case missingRecognitionLanguage, missingWidgets
+        case missingRecognitionLanguage, missingWidgets, missingGalleryConfirmation
         case defaultWidgetsRemain([String])
     }
 
@@ -733,6 +733,18 @@ final class ManualUITests: XCTestCase {
         return springboard.buttons.matching(NSCompoundPredicate(orPredicateWithSubpredicates: predicates)).firstMatch
     }
 
+    private func frenchStoreGalleryConfirmation() -> NSPredicate {
+        NSPredicate(format: "label ==[c] %@", "Ajouter le widget")
+    }
+
+    func testStoreFrenchGalleryConfirmationIsDistinctFromTheMenu() {
+        let query = frenchStoreGalleryConfirmation()
+        XCTAssertTrue(query.evaluate(with: ["label": "Ajouter le widget"]))
+        XCTAssertFalse(query.evaluate(with: ["label": "Ajouter un widget"]))
+        XCTAssertFalse(query.evaluate(with: ["label": "Add Widget"]))
+        XCTAssertFalse(query.evaluate(with: ["label": "Ne pas ajouter le widget"]))
+    }
+
     /// Removes the other apps' widgets (the simulator's default Maps, Calendar, News and Reminders widgets) from the
     /// current Home Screen page through each widget's own menu, so the page shows the app's widgets and app icons.
     func removeOtherWidgets(_ springboard: XCUIApplication, localizedStoreLocale: String? = nil) throws {
@@ -872,25 +884,25 @@ final class ManualUITests: XCTestCase {
 
     /// Adds the TodayWeather widget shown on `galleryPage` of SpringBoard's widget gallery to the current page.
     func addWidget(_ springboard: XCUIApplication, galleryPage: Int, expectedSystemLabel: String? = nil,
-                   editControl: XCUIElement? = nil) {
+                   editControl: XCUIElement? = nil) throws {
         let edit = editControl ?? widgetButton(springboard, .edit)
         if editControl == nil && !edit.exists {
             springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72)).press(forDuration: 1.6)
         }
         XCTAssertTrue(edit.waitForExistence(timeout: 10), "Home Screen editing")
         edit.tap()
-        let add = widgetButton(springboard, .add)
-        XCTAssertTrue(add.waitForExistence(timeout: 10), "the add-widget menu item")
+        let menuAdd = widgetButton(springboard, .add)
+        XCTAssertTrue(menuAdd.waitForExistence(timeout: 10), "the add-widget menu item")
         if let expectedSystemLabel {
-            XCTAssertTrue(springboard.state == .runningForeground && add.isHittable, "SpringBoard's Add Widget menu is visible")
-            let observedLabel = add.label
+            XCTAssertTrue(springboard.state == .runningForeground && menuAdd.isHittable, "SpringBoard's Add Widget menu is visible")
+            let observedLabel = menuAdd.label
             XCTAssertEqual(observedLabel.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare(expectedSystemLabel),
                            .orderedSame, "SpringBoard Add Widget label: \(observedLabel)")
             addStoreObservation("store-system-observation", [
                 "application": "com.apple.springboard", "control": "add-widget", "label": observedLabel
             ])
         }
-        add.tap()
+        menuAdd.tap()
         // A first keyboard use may show the slide-to-type tip over the gallery.
         let tip = widgetButton(springboard, .continueTip)
         if tip.waitForExistence(timeout: 3) { tip.tap() }
@@ -909,8 +921,30 @@ final class ManualUITests: XCTestCase {
             springboard.swipeLeft()
             Thread.sleep(forTimeInterval: 1.5)
         }
-        let confirm = widgetButton(springboard, .add, contains: true)
-        XCTAssertTrue(confirm.waitForExistence(timeout: 10), "the gallery's add button")
+        let confirm: XCUIElement
+        if editControl != nil && storeLanguage == "fr" {
+            confirm = springboard.buttons.matching(frenchStoreGalleryConfirmation()).firstMatch
+        } else {
+            confirm = widgetButton(springboard, .add, contains: true)
+        }
+        let exists = confirm.waitForExistence(timeout: 10)
+        if editControl != nil {
+            guard exists && confirm.isHittable && springboard.state == .runningForeground else {
+                let reason = "The SpringBoard gallery confirmation for TodayWeather page \(galleryPage) was not visible"
+                attachStoreDiagnosticImage("springboard-gallery-observation-failed", screenshot: XCUIScreen.main.screenshot())
+                let hierarchy = XCTAttachment(string: "\(reason)\n\n\(springboard.debugDescription)")
+                hierarchy.name = "springboard-gallery-hierarchy"
+                hierarchy.lifetime = .keepAlways
+                add(hierarchy)
+                XCTFail(reason)
+                throw StoreObservationError.missingGalleryConfirmation
+            }
+            addStoreObservation("store-gallery-page-\(galleryPage)-observation", [
+                "application": "com.apple.springboard", "page": galleryPage, "confirmationLabel": confirm.label
+            ])
+        } else {
+            XCTAssertTrue(exists, "the gallery's add button")
+        }
         confirm.tap()
         Thread.sleep(forTimeInterval: 3)
     }
