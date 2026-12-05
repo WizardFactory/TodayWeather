@@ -43,6 +43,7 @@
   const copy = COPY[activeLocale];
   const readChoice = () => document.cookie.match(/(?:^|; )tw_consent=(granted|denied)(?:;|$)/)?.[1];
   const syncCopy = () => {
+    controls.setAttribute('lang', activeLocale);
     controls.setAttribute('aria-label', copy.label);
     settings.textContent = copy.label;
     if (notice) {
@@ -149,6 +150,7 @@
   });
   changes?.addEventListener('message', () => {
     if (readChoice() !== 'granted') clearMeasurement();
+    syncCopy();
   });
   if (readChoice() !== 'granted') clearMeasurement();
   start();

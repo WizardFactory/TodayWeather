@@ -88,8 +88,7 @@ test('a visitor can decline, grant, follow store links and withdraw', async () =
     ]) {
       const context = await browser.newContext({locale});
       try {
-        const lp = await context.newPage();
-        await lp.route('**/*', async route => {
+        await context.route('**/*', async route => {
           const url = new URL(route.request().url());
           if (url.hostname === 'www.googletagmanager.com') {
             return route.fulfill({contentType: 'text/javascript', body: ''});
@@ -100,7 +99,9 @@ test('a visitor can decline, grant, follow store links and withdraw', async () =
           if (url.pathname === '/') return route.fulfill({contentType: 'text/html', body: html});
           await route.abort();
         });
+        const lp = await context.newPage();
         await lp.goto('https://todayweather.ai/');
+        assert.equal(await lp.locator('#analytics-preferences').getAttribute('lang'), expectedLang);
         assert.equal(await lp.locator('#analytics-settings').textContent(), expectedSettings);
         assert.equal(await lp.locator('#analytics-notice').getAttribute('lang'), expectedLang);
         assert.equal(await lp.locator('#analytics-grant').textContent(), expectedGrant);
@@ -109,10 +110,22 @@ test('a visitor can decline, grant, follow store links and withdraw', async () =
         for (const forbidden of excluded) {
           assert.ok(!prefsText.includes(forbidden), `${locale} should not show ${forbidden}`);
         }
+        const lp2 = locale === 'ja-JP' ? await context.newPage() : null;
+        if (lp2) {
+          await lp2.goto('https://todayweather.ai/');
+          assert.equal(await lp2.locator('#analytics-deny').textContent(), expectedDeny);
+        }
         await lp.locator('#analytics-grant').click();
         await lp.waitForFunction(() => performance.getEntriesByType('resource').some(x => x.name.includes('googletagmanager.com')));
         await lp.locator('#analytics-settings').click();
         assert.equal(await lp.locator('#analytics-deny').textContent(), expectedWithdraw);
+        if (lp2) {
+          await lp2.waitForFunction(
+            expected => document.getElementById('analytics-deny')?.textContent === expected,
+            expectedWithdraw,
+          );
+          await lp2.close();
+        }
       } finally {
         await context.close();
       }
