@@ -54,7 +54,9 @@ if [ "$variant" = ko-hourly ]; then
   python3 "$here/../../../scripts/verification/store-captures/capture.py" fixture ko-KR > "$out/fixture.json"
   adb shell run-as "$PKG" mkdir -p files
   adb shell -T "run-as $PKG sh -c 'cat > files/store-fixture.json'" < "$out/fixture.json"
-  instrument "$out/ForecastWidgetFitDeviceTest-ko-KR.txt" -e weather store-fixture -e storeLocale ko-KR \n    -e ads off -e manual true -e font 1.0 -e variant ko-hourly \n    -e class "$PKG.ForecastWidgetFitDeviceTest" "$PKG.test/$PKG.TestRunner"
+  instrument "$out/ForecastWidgetFitDeviceTest-ko-KR.txt" -e weather store-fixture -e storeLocale ko-KR \
+    -e ads off -e manual true -e font 1.0 -e variant ko-hourly \
+    -e class "$PKG.ForecastWidgetFitDeviceTest" "$PKG.test/$PKG.TestRunner"
   instrumentation_passed "$out/ForecastWidgetFitDeviceTest-ko-KR.txt" 1 "$INSTRUMENT_STATUS"
   pull_korean_evidence
   test -s "$out/ko-KR-hourly-forecast-1.0.png"
