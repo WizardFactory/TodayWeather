@@ -52,6 +52,9 @@ struct WatchWeatherContractTests {
         let overseas = try Corpus.read("inputs/vc-london.json")
         let domesticRows = try #require(domestic["shortest"]?.arrayValue)
         let overseasRows = try #require(overseas["shortest"]?.arrayValue)
+        // The server keeps at most three VC rows; the Seoul KMA capture has five.
+        #expect(domesticRows.count == 5)
+        #expect(overseasRows.count == 3)
         #expect(Array(domesticRows.prefix(2)).map { $0["dateObj"]?.stringValue } == ["2026.11.08 01:00", "2026.11.08 02:00"])
         #expect(Array(domesticRows.prefix(2)).map { $0["pop"] } == [.number(0), .number(20)])
         #expect(domesticRows.first?["pubDate"] == .string("202611072300"))
@@ -61,8 +64,12 @@ struct WatchWeatherContractTests {
         #expect(overseasRows.first?["pop"] == nil)
         #expect(overseasRows.first?["pubDate"] == nil)
         #expect(overseas["pubDate"]?["VC"] == .string("2026-11-07T15:41:38.000Z"))
+        // The server coerces a missing VC precipitation probability to 0, so this zero cannot prove a present 0%.
+        let newYorkRows = try #require(try Corpus.read("inputs/vc-newyork.json")["shortest"]?.arrayValue)
+        #expect(newYorkRows.map { $0["precProb"] } == [.number(0), .number(0), .number(0)])
         for raw in [domestic, overseas] {
             let weather = try #require(try WeatherConverter.convert(raw))
+            // Documents the current lossy WeatherConverter projection, not a requirement for Watch slice C.
             #expect(weather["shortest"] == nil)
             #expect(weather["pubDate"] == nil)
         }
@@ -78,6 +85,15 @@ struct WatchWeatherContractTests {
         #expect(koreanLast["date"] == .string("2026-11-07T15:00:00.000Z"))
         #expect(koreanLast["pm25Value"] == .number(12))
         #expect(koreanLast["pm10Value"] == .number(24))
+        // Per-pollutant KST series: observed rows have `val` and no `pubDate`, missing hours only `date`, forecasts
+        // carry `pubDate`.
+        for code in ["pm25", "pm10"] {
+            let hourly = try #require(koreanAir["pollutants"]?[code]?["hourly"]?.arrayValue)
+            let observed = hourly.filter { $0["val"] != nil && $0["pubDate"] == nil }
+            #expect(observed.last?["date"] == .string("2026-11-08 00:00"))
+            #expect(hourly.contains { $0["date"] != nil && $0["val"] == nil && $0["pubDate"] == nil })
+            #expect(hourly.contains { $0["val"] != nil && $0["pubDate"] != nil })
+        }
 
         let raw = try Corpus.read("inputs/vc-london.json")
         let overseas = try #require(try WeatherConverter.convert(raw))
@@ -90,13 +106,16 @@ struct WatchWeatherContractTests {
         #expect(last["pm10Grade"] == .number(2))
         let standard = try #require(AirQuality.standard(raw["units"]?["airUnit"]?.stringValue))
         #expect(standard.grades.map(\.str) == ["LOC_GOOD", "LOC_MODERATE", "LOC_UNHEALTHY", "LOC_VERY_UNHEALTHY"])
-        #expect(AirQuality.codeUnit("pm25") == AirQuality.codeUnit("pm10"))
+        #expect(AirQuality.codeUnit("pm25") == "㎍/㎥")
+        #expect(AirQuality.codeUnit("pm10") == "㎍/㎥")
     }
 
     @Test func missingMetadataAndSentinelsAreStillVisibleToTheCaller() throws {
         let noAir = try #require(try Corpus.read("conversion/kma-no-air.json")["input"])
         let withoutAir = try #require(try WeatherConverter.convert(noAir))
+        // The station list is dropped while the separate current reading stays.
         #expect(withoutAir["airInfoList"] == nil)
+        #expect(withoutAir["currentWeather"]?["arpltn"]?["stationName"] == .string("한강대로"))
         let sentinels = try #require(try Corpus.read("conversion/kma-sentinels.json")["input"])
         let unfiltered = try #require(try WeatherConverter.convert(sentinels))
         #expect(unfiltered["currentWeather"]?["t1h"] == .number(-50))
@@ -105,6 +124,7 @@ struct WatchWeatherContractTests {
         let withoutCycle = try #require(try WeatherConverter.convert(noCycle))
         #expect(noCycle["pubDate"] == nil)
         #expect(withoutCycle["currentWeather"]?["t1h"] == .number(9.7))
+        // Current converter behavior: `source` is omitted without `pubDate.VC`; not a requirement for Watch slice C.
         #expect(withoutCycle["source"] == nil)
     }
 

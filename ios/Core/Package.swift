@@ -1,6 +1,8 @@
 // swift-tools-version:6.0
 // The core of the native iOS app (#2948). TWModel and TWDomain use Foundation only, so they can be
 // tested on macOS with `swift test` as well as on an iOS Simulator.
+// `.watchOS(.v10)` is for TWModel and TWDomain only, the Apple Watch dependency chain (#3336). TWStorage, TWData and
+// TWResources remain iOS/macOS targets: TWStorage uses `UIDevice`, and TWData depends on TWStorage.
 import PackageDescription
 
 let package = Package(
