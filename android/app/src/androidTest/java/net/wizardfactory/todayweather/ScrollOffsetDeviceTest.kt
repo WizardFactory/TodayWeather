@@ -6,6 +6,9 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.ScrollAxisRange
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasAnyAncestor
 import android.app.UiAutomation
 import android.content.res.Configuration
 import androidx.compose.ui.test.assertIsSelected
@@ -48,10 +51,16 @@ class ScrollOffsetDeviceTest {
      * activity's recreation, and across an App Open ad that hides the system bars as Google's translucent `AdActivity`
      * does (API 30+: the fixture's activity is made translucent, so the app's window stays visible under it and loses
      * the bars' insets; before API 30 the app's window is stopped under the opaque fixture).
+     *
+     * The reader scrolled by touch, so the device is put in touch mode first. Out of touch mode a recreated window gives
+     * focus to the page's first focusable element and brings it into view (#3364); that is not this test's scenario.
      */
     @Test
     fun PR_3_E_4_aPageAtItsEndStaysThereAcrossARecreationAndAnAdThatHidesTheSystemBars() {
         assumeTrue("needs -e appOpen fixture", appOpenFixture())
+        // A key event (the emulator runner's MENU after boot, a stray key) leaves the device out of touch mode until a
+        // real touch; the test's own clicks and scrolls are not real touches.
+        instrumentation.setInTouchMode(true)
         device.seed()
         HeldWeather.release()
         device.launcher()
@@ -76,6 +85,13 @@ class ScrollOffsetDeviceTest {
         val endMax = pageRange().maxValue()
         assertTrue("the Daily page scrolls; $before", endMax > 0f)
         assertEquals("at the end; $before", endMax, endValue, 0.5f)
+
+        // The scenario's precondition: a touch reader, with nothing of the page focused (#3364).
+        assertTrue("the device is out of touch mode: a recreated window would focus the page's first element and " +
+            "scroll to it (#3364); $before", touchMode(main) == true)
+        val focused = focusedTags(inPage = true)
+        assertTrue("the device is out of touch mode: the page's $focused is focused and a recreation would bring it " +
+            "into view (#3364); $before", focused.isEmpty())
 
         // E-4 and #3297: the recreated activity's first frame keeps the bars, so the restored offset is not clamped.
         instrumentation.runOnMainSync { main.recreate() }
@@ -163,7 +179,23 @@ class ScrollOffsetDeviceTest {
         }
         val key = WeatherRepository.key(device.place)
         return "range ${pageRange().value()}/${pageRange().maxValue()}, blocks $blocks, viewport ${viewportBottom()}, " +
-            "weather ${key in device.app.weather.weather.value}, loading ${key in device.app.weather.loading.value}"
+            "weather ${key in device.app.weather.weather.value}, loading ${key in device.app.weather.loading.value}, " +
+            "touch mode ${device.resumed<MainActivity>()?.let(::touchMode)}, focused ${focusedTags(inPage = false)}"
+    }
+
+    /** Whether [activity]'s window is in touch mode. */
+    private fun touchMode(activity: Activity): Boolean? {
+        var touch: Boolean? = null
+        instrumentation.runOnMainSync { touch = activity.window.decorView.isInTouchMode }
+        return touch
+    }
+
+    /** The test tags of the focused nodes, of the Daily page's only if [inPage]. */
+    private fun focusedTags(inPage: Boolean): List<String> {
+        val focused = SemanticsMatcher.expectValue(SemanticsProperties.Focused, true)
+        val matcher = if (inPage) focused and hasAnyAncestor(hasTestTag(ForecastTags.PAGE)) else focused
+        return compose.onAllNodes(matcher, useUnmergedTree = true).fetchSemanticsNodes()
+            .map { it.config.getOrNull(SemanticsProperties.TestTag) ?: "an untagged node" }
     }
 
     private fun pageRange(): ScrollAxisRange =
