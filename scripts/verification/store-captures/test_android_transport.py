@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from android_transport import adb, pull, ready, ready_serial
+from android_transport import adb, pull, ready
 
 
 PACKAGE = "net.wizardfactory.todayweather"
@@ -41,37 +41,6 @@ class AndroidTransportTest(unittest.TestCase):
                 output = Path(work)
                 self.assertEqual(ready("7", "ko-KR", PACKAGE, output), 124)
                 self.assertEqual(probe.call_count, 12)
-
-    def test_serial_startup_waits_through_locale_restart_and_checks_the_package_service(self):
-        def system(pid, locale, package_path="package:/system/framework/framework-res.apk"):
-            return 0, f"{pid}\n1\n{locale}\n{package_path}\n", ""
-
-        samples = [system(104, "en-US"), (1, "", "Broken pipe (32)"),
-                   system(203, "ko-KR", "Error: package service unavailable"),
-                   system(203, "ko-KR"), system(204, "ko-KR"),
-                   system(204, "ko-KR"), system(204, "ko-KR")]
-        with TemporaryDirectory() as work, patch("android_transport.adb", side_effect=samples) as probe, \
-                patch("android_transport.time.sleep"):
-            output = Path(work)
-            self.assertEqual(ready_serial(SERIAL, "ko-KR", None, output), 0)
-            self.assertEqual(probe.call_count, len(samples))
-            for call in probe.call_args_list:
-                self.assertEqual(call.args[:4], (None, "-s", SERIAL, "shell"))
-                self.assertTrue(call.args[4].endswith("cmd package path android"))
-                self.assertEqual(call.kwargs, {"timeout": 5})
-            self.assertIn("Broken pipe (32)", (output / "framework-startup.log").read_text())
-
-    def test_serial_app_locale_uses_the_same_probe_and_rejects_non_emulators(self):
-        with TemporaryDirectory() as work, patch("android_transport.adb", return_value=framework(204)) as probe, \
-                patch("android_transport.time.sleep"):
-            output = Path(work)
-            self.assertEqual(ready_serial(SERIAL, "ko-KR", PACKAGE, output), 0)
-            with self.assertRaises(ValueError):
-                ready_serial("physical-device", "ko-KR", PACKAGE, output)
-            self.assertEqual(probe.call_count, 3)
-            self.assertEqual(probe.call_args.args[:4], (None, "-s", SERIAL, "shell"))
-            self.assertTrue(probe.call_args.args[4].endswith(f"cmd locale get-app-locales {PACKAGE}"))
-            self.assertTrue((output / "framework-readiness.log").exists())
 
     def test_retries_transfer_into_a_fresh_directory_without_promoting_partial_files(self):
         attempts = 0

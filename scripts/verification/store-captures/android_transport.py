@@ -32,54 +32,35 @@ def log_result(log, name, result):
         print(stderr.rstrip(), file=log, flush=True)
 
 
-def _wait_for_framework(run_probe, locale, service_pattern, log_path, target, attempts):
+def ready(transport, locale, package, output):
+    probe = (
+        "pidof system_server; getprop sys.boot_completed; getprop persist.sys.locale; "
+        f"cmd locale get-app-locales {shlex.quote(package)}"
+    )
+    match_app = re.compile(rf"Locales for {re.escape(package)} for user \d+ are \[{re.escape(locale)}\]")
     previous_pid = None
     stable = 0
-    with log_path.open("w") as log:
-        for attempt in range(1, attempts + 1):
-            result = run_probe()
+    with (output / "framework-readiness.log").open("w") as log:
+        for attempt in range(1, 13):
+            result = adb(transport, "shell", probe, timeout=5)
             log_result(log, f"framework probe {attempt}", result)
             status, stdout, _ = result
             lines = stdout.strip().splitlines()
             if (status == 0 and len(lines) == 4 and lines[0].isdigit()
-                    and lines[1:3] == ["1", locale] and service_pattern.fullmatch(lines[3])):
+                    and lines[1:3] == ["1", locale] and match_app.fullmatch(lines[3])):
                 pid = lines[0]
                 stable = stable + 1 if pid == previous_pid else 1
                 previous_pid = pid
                 if stable == 3:
-                    print(f"{locale}: framework ready on {target}, system_server PID {pid}")
+                    print(f"{locale}: framework ready on transport {transport}, system_server PID {pid}")
                     return 0
             else:
                 previous_pid, stable = None, 0
-            if attempt < attempts:
+            if attempt < 12:
                 time.sleep(2)
-    print(f"{locale}: locale and framework readiness did not settle; see {log_path}", file=sys.stderr)
+    print(f"{locale}: locale and framework readiness did not settle; see {output / 'framework-readiness.log'}",
+          file=sys.stderr)
     return 124
-
-
-def _framework_probe(locale, package):
-    prefix = "pidof system_server; getprop sys.boot_completed; getprop persist.sys.locale; "
-    if package is None:
-        return prefix + "cmd package path android", re.compile(r"package:/[^\n]+[.]apk")
-    return (
-        prefix + f"cmd locale get-app-locales {shlex.quote(package)}",
-        re.compile(rf"Locales for {re.escape(package)} for user \d+ are \[" + re.escape(locale) + r"\]"),
-    )
-
-
-def ready(transport, locale, package, output):
-    probe, pattern = _framework_probe(locale, package)
-    return _wait_for_framework(lambda: adb(transport, "shell", probe, timeout=5), locale, pattern,
-                               output / "framework-readiness.log", f"transport {transport}", attempts=12)
-
-
-def ready_serial(serial, locale, package, output):
-    if not re.fullmatch(r"emulator-\d+", serial):
-        raise ValueError(f"Not an emulator serial: {serial}")
-    probe, pattern = _framework_probe(locale, package)
-    log_name = "framework-startup.log" if package is None else "framework-readiness.log"
-    return _wait_for_framework(lambda: adb(None, "-s", serial, "shell", probe, timeout=5), locale, pattern,
-                               output / log_name, serial, attempts=24)
 
 
 def recover_transport(serial, avd, pid, output):
@@ -162,14 +143,7 @@ def main():
             command.add_argument("serial")
             command.add_argument("avd")
             command.add_argument("pid", type=int)
-    serial_ready = commands.add_parser("ready-serial")
-    serial_ready.add_argument("serial")
-    serial_ready.add_argument("output", type=Path)
-    serial_ready.add_argument("locale")
-    serial_ready.add_argument("--package")
     args = parser.parse_args()
-    if args.command == "ready-serial":
-        return ready_serial(args.serial, args.locale, args.package, args.output)
     transport = str(args.transport)
     if args.command == "ready":
         return ready(transport, args.locale, args.package, args.output)
