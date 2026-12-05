@@ -68,12 +68,17 @@ public struct HourlyChart: Sendable {
     /// Builds the chart for a converted place (WeatherConverter: `timeTable`, `timeChart`, `currentWeather`), with the
     /// unit labels of the units settings. Nil when the place has no `timeChart` with a today series (the Cordova
     /// directive throws there and draws nothing).
+    ///
+    /// `hourLabelWidth` measures an hour label as the app draws it; with it, columns too narrow for the widest label
+    /// widen to fit it (``fittedColumnWidth(_:labels:labelWidth:)``). Nil keeps the Cordova column.
     public static func build(place: JSONObject, metrics: ChartMetrics, texts: ChartTexts, precipUnit: String,
-                             windUnit: String) -> HourlyChart? {
+                             windUnit: String, hourLabelWidth: ((String) -> Double)? = nil) -> HourlyChart? {
         let timeTable = place["timeTable"]?.arrayValue ?? []
         guard let timeChart = place["timeChart"]?.arrayValue, timeChart.count > 1 else { return nil }
         let current = place["currentWeather"]?.objectValue ?? JSONObject()
-        let c = metrics.columnWidth
+        // Angular's `value.time + strHour` drops an undefined operand.
+        let hourLabels = timeTable.map(texts.hour)
+        let c = fittedColumnWidth(metrics.columnWidth, labels: hourLabels, labelWidth: hourLabelWidth)
         let width = c * Double(timeTable.count)
         let today = timeChart[1].objectValue ?? JSONObject()
         let dic = Js.number(today["displayItemCount"])
@@ -81,13 +86,26 @@ public struct HourlyChart: Sendable {
             columnWidth: c,
             width: width,
             dayLabels: dayLabels(timeTable, c, texts),
-            // Angular's `value.time + strHour` drops an undefined operand.
-            hourLabels: timeTable.map(texts.hour),
+            hourLabels: hourLabels,
             chart: chart(timeChart, current, metrics, width, metrics.hourlyChartHeight(dic), precipUnit, texts),
             detail: detail(timeChart, metrics, width, metrics.detailChartHeight, windUnit, texts),
             legendToday: texts["LOC_THIS_DAY_TEMP"],
             legendYesterday: texts["LOC_PREVIOUS_DAY_TEMP"],
-            openingOffset: ChartPosition.todayOffset("short", bodyWidth: metrics.bodyWidth, city: place))
+            openingOffset: ChartPosition.todayOffset("short", bodyWidth: metrics.bodyWidth, city: place, columnWidth: c))
+    }
+
+    /// The narrowest gap between neighbouring hour labels, in points (the Web chart's `rem / 4`, dcb757e9a).
+    public static let minimumHourLabelGap = 4.0
+
+    /// IOS-HOURLY-KO-01 (#2613): the locale's hour pattern (CLDR `j`) can be wider than the Cordova column, such as
+    /// `오후 12시` at 17 pt in a 56 pt column. Every column then widens to the widest label plus
+    /// ``minimumHourLabelGap``, rounded up to a whole point, and the chart scrolls further; text size, pattern and
+    /// data stay as they are. A column that already fits keeps its width.
+    public static func fittedColumnWidth(_ column: Double, labels: [String], labelWidth: ((String) -> Double)?) -> Double {
+        guard let labelWidth, let widest = labels.map(labelWidth).max(), widest + minimumHourLabelGap > column else {
+            return column
+        }
+        return (widest + minimumHourLabelGap).rounded(.up)
     }
 
     /// `isNextDay` and `getDayPosition` (controller.forecastctrl.js), not in the last two columns.
