@@ -166,13 +166,15 @@ struct AppOpenAdsTests {
     }
 
     @Test("AO-1, AO-2, AO-3: the draw decides") func draw() {
-        for (chance, r, shown) in [(0, 0, false), (100, 99, true), (30, 29, true), (30, 30, false)] {
+        // AO-1 since #3349: at chance 0 no ad is requested or held, so the opportunity stops at "no loaded ad" before
+        // the draw; the draw against a chance of 0 itself is `AppOpenPolicyTests.ao1`.
+        for (chance, r, shown, draws) in [(0, 0, false, 0), (100, 99, true, 1), (30, 29, true, 1), (30, 30, false, 1)] {
             let f = Fixture(settings: AppOpenSettings(enabled: true, chance: chance, dailyCap: 1)).warm()
             f.ready()
             f.r = r
             f.enter(true)
             #expect((f.presented.count == 1) == shown, "chance \(chance) r \(r)")
-            #expect(f.draws == 1)
+            #expect(f.draws == draws, "chance \(chance) r \(r)")
         }
     }
 
@@ -605,5 +607,115 @@ struct AppOpenAdsTests {
         f.loads.last?.loaded(Ad())
         f.enter(true)
         #expect(f.presented.count == 1 && f.presented[0].ad !== old)
+    }
+
+    // MARK: #3349 (no request and no loaded ad while the chance is 0)
+
+    @Test("#3349: chance 0 with allowance left makes no request, at any entry") func noRequestAtChance0() {
+        let f = Fixture(settings: AppOpenSettings(enabled: true, chance: 0, dailyCap: 1))
+        f.allow(true)
+        f.warm().enter(true)
+        f.enter(false)
+        f.clock += AppOpenPolicy.maxAgeMs
+        f.enter(true)
+        #expect(f.allowance.permits(a, cap: 1), "the allowance has room")
+        #expect(f.loads.isEmpty && f.events.isEmpty, "no request, and none reported")
+        #expect(f.presented.isEmpty && f.draws == 0 && f.disk == nil)
+    }
+
+    @Test("#3349: a loaded ad is discarded when the chance changes to 0, and never shown later") func discardedAtChance0() {
+        let f = Fixture(settings: AppOpenSettings(enabled: true, chance: 100, dailyCap: 5)).warm()
+        let discarded = f.ready()
+        f.settings.chance = 0
+        f.ads.refresh()
+        #expect(!f.ads.hasFreshAd, "discarded, like RC-15")
+        f.enter(true)
+        #expect(f.presented.isEmpty && f.draws == 0 && f.disk == nil, "nothing shows at the next opportunity")
+        #expect(f.loads.count == 1, "no new request while the chance is 0")
+        f.settings.chance = 100
+        f.ads.refresh()
+        #expect(f.loads.count == 2, "a positive chance starts a new load")
+        f.enter(true)
+        #expect(f.presented.isEmpty, "no ad held: the discarded one is never shown")
+        let fresh = Ad()
+        f.loads.last?.loaded(fresh)
+        f.enter(true)
+        #expect(f.presented.count == 1 && f.presented[0].ad === fresh && f.presented[0].ad !== discarded)
+    }
+
+    @Test("#3349: a load in flight when the chance changes to 0 is discarded when it completes") func inFlightAtChance0() throws {
+        let f = Fixture().warm()
+        f.allow(true)
+        let pending = try #require(f.loads.last)
+        f.settings.chance = 0
+        f.ads.refresh()
+        #expect(!f.ads.loading, "the pending load is dropped")
+        pending.loaded(Ad())
+        #expect(!f.ads.hasFreshAd && f.lifecycle == ["request"], "its answer is discarded and not reported as loaded")
+        f.settings.chance = 100
+        f.ads.refresh()
+        #expect(f.loads.count == 2)
+        pending.loaded(Ad())
+        #expect(!f.ads.hasFreshAd, "the stale callback stays ignored after the chance returns")
+        // The chance is read at the answer: dropped without a refresh too.
+        let g = Fixture().warm()
+        g.allow(true)
+        g.settings.chance = 0
+        g.loads.last?.loaded(Ad())
+        #expect(!g.ads.hasFreshAd)
+        g.enter(true)
+        #expect(g.presented.isEmpty && g.draws == 0)
+        // A cold launch's window: the answer shows nothing.
+        let cold = Fixture()
+        cold.allow(true)
+        cold.enter(true)
+        cold.settings.chance = 0
+        cold.ads.refresh()
+        cold.loads.last?.loaded(Ad())
+        #expect(cold.presented.isEmpty && cold.draws == 0 && !cold.ads.hasFreshAd)
+    }
+
+    @Test("#3349: the chance changing from 0 to 100 starts a load, and the next opportunity shows") func chanceReturns() {
+        let f = Fixture(settings: AppOpenSettings(enabled: true, chance: 0, dailyCap: 1)).warm()
+        f.allow(true)
+        #expect(f.loads.isEmpty)
+        f.settings.chance = 100
+        f.ads.refresh()
+        #expect(f.loads.count == 1 && f.lifecycle == ["request"])
+        let ad = Ad()
+        f.loads.last?.loaded(ad)
+        f.enter(true)
+        #expect(f.presented.count == 1 && f.presented[0].ad === ad && f.draws == 1)
+        #expect(f.disk == AllowanceDay(date: a, count: 1))
+    }
+
+    @Test("#3349: the adapter starts no SDK request when the chance became 0 before its request runs")
+    func stillWantedReadsTheChance() throws {
+        let f = Fixture().warm()
+        f.deferStart = true
+        f.allow(true)
+        let held = try #require(f.held.last)
+        f.settings.chance = 0
+        #expect(!held.wanted(), "chance 0 at the SDK call")
+        #expect(f.lifecycle.isEmpty, "no request is reported")
+        f.settings.chance = 100
+        f.ads.refresh()
+        #expect(f.held.count == 2, "the abandoned load did not block the next one")
+        #expect(try #require(f.held.last).wanted())
+        #expect(!held.wanted() && f.lifecycle == ["request"])
+    }
+
+    @Test("#3349, PR-5: a chance of 0 activated during a presentation preloads nothing after the dismissal")
+    func noPreloadAfterDismissalAtChance0() {
+        let f = Fixture(settings: AppOpenSettings(enabled: true, chance: 100, dailyCap: 5)).warm()
+        f.ready()
+        f.enter(true)
+        #expect(f.presented.count == 1)
+        f.settings.chance = 0
+        f.ads.refresh()
+        f.presented[0].events.impression()
+        f.presented[0].events.dismissed()
+        #expect(f.loads.count == 1 && f.listened == ["presenting", "ended failed=false"])
+        #expect(f.disk == AllowanceDay(date: a, count: 1), "the shown ad keeps its charge")
     }
 }

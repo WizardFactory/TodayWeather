@@ -27,9 +27,11 @@ public typealias AppOpenHost = @MainActor (any AppOpenCreative, any AppOpenEvent
 /// App Open's coordinator (#3260, specs/issue-3246.md "App Open"), one per process inside `AppOpenService`, on the main
 /// actor; the port of the Android `AppOpenAds` (#3258). One ad is preloaded while `gate` answers values (the owner's
 /// gates read now: a usable unit, the Ads SDK started, consent, no privacy form open, the latest activation's
-/// `tw_banner_enabled` and `tw_app_open_enabled`; no Remote Config deadline applies) and the allowance has room; it is
+/// `tw_banner_enabled` and `tw_app_open_enabled`; no Remote Config deadline applies), the activated chance is above 0
+/// (#3349: at 0 the draw can never pass, so no request is sent and no ad is held) and the allowance has room; it is
 /// discarded after four hours. A `refresh` after any gate change drops the loaded ad and any pending load when the gate
-/// is closed, and a load's answer is accepted only if the gate is open when it arrives, so a late callback shows nothing.
+/// is closed or the chance is 0, and a load's answer is accepted only if the gate is open and the chance is above 0 when
+/// it arrives, so a late callback shows nothing.
 ///
 /// Each `entry` is one opportunity, evaluated once in the spec's order (`AppOpenPolicy.evaluate`). A return from the
 /// background is evaluated at the entry. The process's first entry is the cold launch: its window lasts until the
@@ -112,9 +114,18 @@ public final class AppOpenAds {
     /// A cold launch's window is open, waiting for a load.
     public var coldWindowOpen: Bool { windowOpen }
 
-    /// A gate may have changed: preload, or drop the loaded and pending ads, by the gates read now.
+    /// A gate or a value may have changed: preload, or drop the loaded and pending ads, by the gates and the chance read
+    /// now.
     public func refresh() {
-        if gate() != nil { preload() } else { discard() }
+        if inventoryValues() != nil { preload() } else { discard() }
+    }
+
+    /// The values a load may start and an ad may be held under, read now: every gate open and a chance above 0 (#3349).
+    /// With a chance of 0 the draw can never pass, so a request would be wasted. Showing does not read this: an
+    /// opportunity is evaluated in the spec's order (`evaluate`), which finds no loaded ad at a chance of 0.
+    private func inventoryValues() -> AppOpenSettings? {
+        guard let values = gate(), values.chance > 0 else { return nil }
+        return values
     }
 
     /// The loaded and pending ads no longer match the request rule (a changed ATT or TCF decision): a new one loads.
@@ -202,17 +213,18 @@ public final class AppOpenAds {
     }
 
     private func preload() {
-        guard let values = gate(), pendingLoad == nil, presentation == nil, freshAd() == nil,
+        guard let values = inventoryValues(), pendingLoad == nil, presentation == nil, freshAd() == nil,
               allowance.permits(today(), cap: values.dailyCap) else { return }
         if let retryAt, clock() < retryAt { return }
         let token = UUID()
         pendingLoad = token
         request({ [weak self] in
             // Asked by the SDK adapter immediately before the SDK's request (CODEX-3267-1): only this load, with every
-            // gate open now; a closed gate also ends the load, so a later refresh can start another one.
+            // gate open and a chance above 0 now (#3349); a closed gate or a chance of 0 also ends the load, so a later
+            // refresh can start another one.
             guard let self, self.pendingLoad == token else { return false }
             // The allowance with the current cap too: a cap lowered to 0 or a spent day requests nothing (CODEX-3267-17).
-            guard let values = self.gate(), self.allowance.permits(self.today(), cap: values.dailyCap) else {
+            guard let values = self.inventoryValues(), self.allowance.permits(self.today(), cap: values.dailyCap) else {
                 self.pendingLoad = nil
                 return false
             }
@@ -221,8 +233,8 @@ public final class AppOpenAds {
         }, { [weak self] ad in
             guard let self, self.pendingLoad == token else { return }
             self.pendingLoad = nil
-            // A switch turned off without a refresh still drops the result (AO-7).
-            guard self.gate() != nil else { return }
+            // A switch turned off, or a chance turned to 0 (#3349), without a refresh still drops the result (AO-7).
+            guard self.inventoryValues() != nil else { return }
             self.loaded = ad
             self.loads += 1
             self.loadedAt = self.clock()
