@@ -177,7 +177,31 @@ extension HostedShellTests {
             if language == "fr" { try renderWindow(forecast, name: "localized-loading-fr-CA") }
             forecast.close()
 
-            let airHTTP = WeatherTabTests.Server(AirTabTests.byPlace())
+            try await checkAirChart(language: language, label: chart, size: size, forecast: false)
+            try await checkAirChart(language: language, label: chart, size: size, forecast: true)
+        }
+
+        private func checkAirChart(language: String, label: String, size: CGSize, forecast: Bool) async throws {
+            var response = try #require(try References.json("air-kma-seoul.input.json").objectValue)
+            let stations = try #require(response["airInfoList"]?.arrayValue)
+            response["airInfoList"] = .array(try stations.map { station in
+                var station = try #require(station.objectValue)
+                let observedAt = try #require(station["last"]?["dataTime"]?.stringValue)
+                var pollutants = try #require(station["pollutants"]?.objectValue)
+                var aqi = try #require(pollutants["aqi"]?.objectValue)
+                let hours = try #require(aqi["hourly"]?.arrayValue)
+                let selected = try hours.filter {
+                    let at = try #require($0["date"]?.stringValue)
+                    return forecast ? at > observedAt : at <= observedAt
+                }
+                try #require(!selected.isEmpty)
+                aqi["hourly"] = .array(selected)
+                pollutants["aqi"] = .object(aqi)
+                station["pollutants"] = .object(pollutants)
+                return .object(station)
+            })
+            let body = Data(JSONValue.object(response).jsonText.utf8)
+            let airHTTP = WeatherTabTests.Server { _ in .answer(0.05, body) }
             let (shell, screens) = AirLiveTests.shell(airHTTP, baseURL: "https://offline-fixture.test",
                                                     preferredLanguages: ["\(language)-KR"])
             let air = try HostedView(ShellView(model: shell, content: screens.content), size: size)
@@ -186,8 +210,14 @@ extension HostedShellTests {
             try #require(await AirLiveTests.wait(4) { screens.airContent?.series != nil })
             try await air.settle()
             let accessibilityChart = try await air.visibleElement("air-chart")
-            #expect(accessibilityChart.accessibilityLabel == chart)
-            if language == "fr" { try renderWindow(air, name: "localized-air-chart-fr-KR") }
+            let titleKey = forecast ? "LOC_HOURLY_AQI_FORECAST" : "LOC_HOURLY_AQI_INFORMATION"
+            let title = Catalog(code: language)(titleKey) + " (beta)"
+            #expect(accessibilityChart.accessibilityLabel == label)
+            #expect(accessibilityChart.accessibilityValue == title)
+            if language == "fr" {
+                let state = forecast ? "forecast" : "observed"
+                try renderWindow(air, name: "localized-air-chart-\(state)-fr-KR")
+            }
         }
 
         @Test func startupLocationAndSearchFitTheSmallViewport() async throws {

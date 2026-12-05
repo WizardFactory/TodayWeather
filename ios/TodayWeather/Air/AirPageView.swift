@@ -164,6 +164,7 @@ struct AirBlockView: View {
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(content.chartLabel)
+            .accessibilityValue(page.chartTitle ?? "")
             .accessibilityIdentifier("air-chart")
         case .daily:
             Card(title: page.dailyTitle, colors: colors.page, s: s) {
