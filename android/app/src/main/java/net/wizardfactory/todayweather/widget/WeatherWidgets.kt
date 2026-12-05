@@ -199,6 +199,7 @@ private fun StyledPanel(context: Context, kind: Kind, data: Display?) {
     }
     val action = actionStartActivity(WidgetOptions.openIntent(context, data?.placeKey))
     val horizontalPadding = when { compact -> 3.dp; wide -> 16.dp; else -> 10.dp }
+    val contentWidth = size.width - horizontalPadding * 2
     val frame = GlanceModifier.fillMaxSize().cornerRadius(if (style == WidgetStyle.BLUE) 24.dp else 17.dp).background(style.background).clickable(action)
         .padding(horizontal = horizontalPadding, vertical = verticalPadding)
     if (data == null || data.message != null) {
@@ -238,7 +239,7 @@ private fun StyledPanel(context: Context, kind: Kind, data: Display?) {
             return@Column
         }
         if (strip) {
-            Strip(context, kind, data, weather, wide)
+            Strip(context, kind, data, weather, wide, contentWidth)
             return@Column
         }
         Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -289,8 +290,8 @@ private fun StyledPanel(context: Context, kind: Kind, data: Display?) {
                     if (roomy) Row(verticalAlignment = Alignment.CenterVertically) { Reading(weather, 20, 25) }
                     val dense = size.height < 180.dp
                     // A second date line consumes the space reserved for the low/high row in these cards.
-                    val fitWidth = (size.width - horizontalPadding * 2).takeIf {
-                        data.daily && dense && wide && context.resources.configuration.fontScale > 1f
+                    val fitWidth = contentWidth.takeIf {
+                        !data.daily || (dense && wide && context.resources.configuration.fontScale > 1f)
                     }
                     Cells(context, weather, data.daily, data.yesterday, wide, dense = dense, fitWidth = fitWidth)
                 }
@@ -440,13 +441,14 @@ private fun Clock(context: Context, zone: String?, sp: Int = 17, alignEnd: Boole
 
 /** One launcher row: reserve its first line for the location and update time. */
 @Composable
-private fun Strip(context: Context, kind: Kind, data: Display, weather: WidgetReadings, wide: Boolean) {
+private fun Strip(context: Context, kind: Kind, data: Display, weather: WidgetReadings, wide: Boolean, contentWidth: Dp) {
     Row(GlanceModifier.fillMaxWidth()) {
         Column(GlanceModifier.defaultWeight()) { Label(data.title, 10, primary, bold = true) }
         RefreshStamp(context, data)
     }
     when (kind) {
-        Kind.FORECAST -> Cells(context, weather, data.daily, data.yesterday, wide, inlineIcon = true)
+        Kind.FORECAST -> Cells(context, weather, data.daily, data.yesterday, wide, inlineIcon = true,
+            fitWidth = contentWidth.takeUnless { data.daily })
         Kind.CLOCK -> Row {
             Clock(context, data.timeZoneId)
             Label("  " + weather.current, 16)
@@ -492,7 +494,7 @@ private fun Cells(
         }
         if (inlineIcon && daily && wide) cell.icon + label else label
     }
-    val count = if (fitWidth == null || headings.size <= 2) headings.size else {
+    val dailyCount = if (!daily || fitWidth == null || headings.size <= 2) headings.size else {
         val metrics = context.resources.displayMetrics
         val datePaint = TextPaint().apply {
             textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, labelSize.toFloat(), metrics)
@@ -509,11 +511,14 @@ private fun Cells(
             widths.take(columns).all { it + 1f <= columnWidth }
         } ?: 2
     }
+    val (count, headingSize) = if (!daily && fitWidth != null) {
+        fitHourHeadings(context, headings, fitWidth, labelSize)
+    } else dailyCount to labelSize
     Row(band) {
         cells.take(count).forEachIndexed { index, cell ->
             Column(GlanceModifier.defaultWeight(), horizontalAlignment = Alignment.CenterHorizontally) {
                 // Narrow strips reserve the label's whole line for text; cards can use the second line.
-                Label(headings[index], labelSize, secondary,
+                Label(headings[index], headingSize, secondary,
                     lines = if (daily && !strip) 2 else 1)
                 val classicHours = !daily && style == WidgetStyle.CLASSIC
                 if (classicHours && !inlineIcon) Label(cell.value, 17, bold = true)
@@ -538,4 +543,20 @@ private fun Cells(
             }
         }
     }
+}
+
+/** Keep the localized hours intact, using fewer columns at large system font sizes. */
+private fun fitHourHeadings(context: Context, headings: List<String>, width: Dp, preferredSize: Int): Pair<Int, Int> {
+    val metrics = context.resources.displayMetrics
+    val availableWidth = width.value * metrics.density
+    val smallestSize = if (context.resources.configuration.fontScale > 1f) preferredSize else minOf(preferredSize, 12)
+    val paint = TextPaint().apply { textLocale = context.resources.configuration.locales[0] }
+    for (columns in headings.size downTo 1) {
+        val columnWidth = availableWidth / columns
+        for (size in preferredSize downTo smallestSize) {
+            paint.textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, size.toFloat(), metrics)
+            if (headings.take(columns).all { paint.measureText(it) + 1f <= columnWidth }) return columns to size
+        }
+    }
+    return 1 to smallestSize
 }
