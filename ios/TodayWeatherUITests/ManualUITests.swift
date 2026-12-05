@@ -581,8 +581,86 @@ final class ManualUITests: XCTestCase {
 
     private func recognizeCurrentReading(_ image: CGImage, region: CGRect, request: VNRecognizeTextRequest) throws -> String? {
         let bounds = CGRect(x: 0, y: 0, width: CGFloat(image.width), height: CGFloat(image.height))
-        guard bounds.contains(region), let crop = image.cropping(to: region) else { return nil }
-        try VNImageRequestHandler(cgImage: crop, options: [:]).perform([request])
+        guard bounds.contains(region), let crop = image.cropping(to: region),
+              let ink = readingInk(crop), let normalized = normalizedReadingImage(ink, width: crop.width, height: crop.height)
+        else { return nil }
+        let whole = try readingText(normalized, request: request)
+        if whole?.hasSuffix("°") == true { return whole }
+
+        // Vision can confuse an elevated degree ring for a trailing digit. Independently verify
+        // its position and shape, then recognize the complete numbers to its left at higher scale.
+        guard let degree = observedDegreeStart(ink, width: crop.width, height: crop.height),
+              let prefix = normalized.cropping(to: CGRect(x: 0, y: 0, width: degree, height: crop.height)),
+              let digits = try readingText(prefix, request: request),
+              digits.range(of: #"^-?[0-9]+([.,][0-9]+)?$"#, options: .regularExpression) != nil
+        else { return whole }
+        return digits + "°"
+    }
+
+    private func readingInk(_ image: CGImage) -> [UInt8]? {
+        let width = image.width
+        let height = image.height
+        guard let gray = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                   bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(),
+                                   bitmapInfo: CGImageAlphaInfo.none.rawValue),
+              let data = gray.data else { return nil }
+        gray.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        let bytes = UnsafeBufferPointer(start: data.assumingMemoryBound(to: UInt8.self), count: gray.bytesPerRow * height)
+        let pixels = (0..<height).flatMap { y in bytes[(y * gray.bytesPerRow)..<(y * gray.bytesPerRow + width)] }
+        guard let low = pixels.min(), let high = pixels.max(), Int(high) - Int(low) >= 64 else { return nil }
+        let threshold = (Int(low) + Int(high)) / 2
+        let lightBackground = Int(pixels[0]) >= threshold
+        return pixels.map { (Int($0) < threshold) == lightBackground ? 1 : 0 }
+    }
+
+    private func observedDegreeStart(_ ink: [UInt8], width: Int, height: Int) -> Int? {
+        let occupied = (0..<width).filter { x in (0..<height).contains { y in ink[y * width + x] != 0 } }
+        guard let right = occupied.last else { return nil }
+        var left = right
+        for x in occupied.reversed().dropFirst() {
+            guard x == left - 1 else { break }
+            left = x
+        }
+        guard left > occupied[0] else { return nil }
+        let end = left...right
+        let rows = (0..<height).filter { y in end.contains { x in ink[y * width + x] != 0 } }
+        let line = (0..<height).filter { y in occupied.contains { x in ink[y * width + x] != 0 } }
+        guard let top = rows.first, let bottom = rows.last, let lineTop = line.first, let lineBottom = line.last else { return nil }
+        let lineHeight = lineBottom - lineTop + 1
+        let ringHeight = bottom - top + 1
+        let ringWidth = right - left + 1
+        let middleX = (left + right) / 2
+        let middleY = (top + bottom) / 2
+        guard ringHeight * 4 >= lineHeight, ringHeight * 5 <= lineHeight * 3,
+              ringWidth * 4 >= ringHeight * 3, ringWidth * 3 <= ringHeight * 4,
+              (bottom - lineTop) * 3 <= lineHeight * 2,
+              ink[middleY * width + middleX] == 0,
+              ink[middleY * width + left] != 0, ink[middleY * width + right] != 0,
+              ink[top * width + middleX] != 0, ink[bottom * width + middleX] != 0 else { return nil }
+        return left
+    }
+
+    private func normalizedReadingImage(_ ink: [UInt8], width: Int, height: Int) -> CGImage? {
+        let gray = CGColorSpaceCreateDeviceGray()
+        guard let provider = CGDataProvider(data: Data(ink.map { $0 == 0 ? 255 : 0 }) as CFData) else { return nil }
+        return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: width,
+                       space: gray, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue),
+                       provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+    }
+
+    private func readingText(_ image: CGImage, request: VNRecognizeTextRequest) throws -> String? {
+        let width = image.width * 3
+        let height = image.height * 3
+        let frame = CGRect(x: 0, y: 0, width: width + 24, height: height + 24)
+        guard let canvas = CGContext(data: nil, width: Int(frame.width), height: Int(frame.height), bitsPerComponent: 8,
+                                     bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(),
+                                     bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return nil }
+        canvas.setFillColor(gray: 1, alpha: 1)
+        canvas.fill(frame)
+        canvas.interpolationQuality = .none
+        canvas.draw(image, in: frame.insetBy(dx: 12, dy: 12))
+        guard let enlarged = canvas.makeImage() else { return nil }
+        try VNImageRequestHandler(cgImage: enlarged, options: [:]).perform([request])
         let lines = (request.results ?? []).compactMap { observation -> (text: String, height: CGFloat)? in
             guard let text = observation.topCandidates(1).first?.string else { return nil }
             return (text, observation.boundingBox.height)
@@ -604,12 +682,32 @@ final class ManualUITests: XCTestCase {
             XCTAssertEqual(primaryWidgetReading([(expected, 0.6), ("4°", 0.25)]), expected, locale)
             let wrongSeparator = expected.contains(",") ? expected.replacingOccurrences(of: ",", with: ".")
                 : expected.replacingOccurrences(of: ".", with: ",")
-            for wrong in [locale == "en-US" ? "37,0°" : wrongSeparator, "3°", "1" + expected, expected + "C"] {
+            let trailingDigit = expected.replacingOccurrences(of: "°", with: "0")
+            for wrong in [locale == "en-US" ? "37,0°" : wrongSeparator, "3°", "1" + expected, expected + "C", trailingDigit] {
                 let observed = primaryWidgetReading([(wrong, 0.6), (expected, 0.25)])
                 XCTAssertEqual(observed, wrong, locale)
                 XCTAssertNotEqual(observed, expected, locale)
             }
         }
+        let width = 32
+        let height = 32
+        var ink = [UInt8](repeating: 0, count: width * height)
+        for y in 4..<28 {
+            for x in 3..<11 { ink[y * width + x] = 1 }
+        }
+        XCTAssertNil(observedDegreeStart(ink, width: width, height: height), "a number alone has no degree ring")
+        for y in 4...12 {
+            for x in 18...26 where x == 18 || x == 26 || y == 4 || y == 12 { ink[y * width + x] = 1 }
+        }
+        XCTAssertEqual(observedDegreeStart(ink, width: width, height: height), 18)
+        ink[8 * width + 22] = 1
+        XCTAssertNil(observedDegreeStart(ink, width: width, height: height), "a filled terminal dot is not a degree ring")
+        ink[8 * width + 22] = 0
+        for y in 13..<28 {
+            ink[y * width + 18] = 1
+            ink[y * width + 26] = 1
+        }
+        XCTAssertNil(observedDegreeStart(ink, width: width, height: height), "a baseline zero is not a degree ring")
     }
 
     private enum WidgetAction: Int { case edit, add, continueTip, done, widget, removeWidget, removeStack, remove }

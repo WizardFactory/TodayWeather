@@ -105,10 +105,13 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 
-# A console port for this run (even, 5600-5680), reserved with a lock directory among these runs and free of any
+# A console port for this run, reserved with a lock directory among these runs and free of any
 # device or listener on it and the next port; the booted emulator must then report this run's AVD on it.
 PORT=
-for p in $(seq 5600 2 5680); do
+first_port=5600
+# Hosted localized runs prefer the emulator's recommended ADB port range.
+[ "$LOCALIZED" = 0 ] || first_port=5554
+for p in $(seq "$first_port" 2 5680); do
     # Signals are held while a lock is taken and recorded, so an interruption cannot leave an unrecorded lock.
     trap '' INT TERM
     if mkdir "${TMPDIR:-/tmp}/tw-emulator-port-$p.lock" 2>/dev/null; then PORT_LOCK=${TMPDIR:-/tmp}/tw-emulator-port-$p.lock; fi
@@ -229,12 +232,13 @@ for pair in $LOCALES; do
     fi
     remote="/sdcard/Android/data/$PKG/files/manual/."
     if [ "$LOCALIZED" = 1 ]; then
-        python3 "$ADB_CAPTURE" pull "$TRANSPORT" "$PULL" "$remote" || {
+        capture_transport=$(python3 "$ADB_CAPTURE" pull "$TRANSPORT" "$PULL" "$remote" "$SERIAL" "$AVD" "$EMULATOR_PID") || {
             status=$?
             echo "Pull failed: $locale" >&2
             python3 "$ADB_CAPTURE" diagnostics "$TRANSPORT" "$PULL" || true
             exit "$status"
         }
+        TRANSPORT=$capture_transport
     else
         A pull "$remote" "$PULL/" >/dev/null || { echo "Pull failed: $locale" >&2; exit 1; }
     fi

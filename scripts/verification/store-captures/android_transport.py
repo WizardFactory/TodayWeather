@@ -2,6 +2,7 @@
 """Verify readiness and transfer captures from the runner's existing emulator transport."""
 import argparse
 from datetime import datetime, timezone
+import os
 from pathlib import Path
 import re
 import shlex
@@ -11,7 +12,8 @@ import time
 
 
 def adb(transport, *args, timeout):
-    command = ["adb", "-t", transport, *args]
+    target = [] if transport is None else ["-t", transport]
+    command = ["adb", *target, *args]
     try:
         result = subprocess.run(command, capture_output=True, text=True, errors="replace", timeout=timeout)
     except subprocess.TimeoutExpired as error:
@@ -61,7 +63,36 @@ def ready(transport, locale, package, output):
     return 124
 
 
-def pull(transport, remote, output):
+def recover_transport(serial, avd, pid, output):
+    """Follow an ADB reconnect only to this run's still-running, disposable AVD."""
+    pattern = re.compile(rf"{re.escape(serial)}\s+device\s+.*\btransport_id:(\d+)\s*")
+    with (output / "adb-reconnect.log").open("w") as log:
+        for attempt in range(1, 13):
+            try:
+                os.kill(pid, 0)
+            except OSError as error:
+                print(f"Emulator process {pid} is unavailable: {error}", file=log)
+                return None
+            status, stdout, stderr = adb(None, "devices", "-l", timeout=3)
+            line = next((line for line in stdout.splitlines() if line.startswith((serial + " ", serial + "\t"))), "")
+            log_result(log, f"transport inventory {attempt}", (status, line, stderr))
+            match = pattern.fullmatch(line) if status == 0 else None
+            if match:
+                transport = match[1]
+                result = adb(transport, "shell", "getprop", "ro.boot.qemu.avd_name", timeout=3)
+                log_result(log, f"verify {serial} transport {transport}", result)
+                status, stdout, _ = result
+                if status == 0 and stdout.strip() == avd:
+                    return transport
+                if status == 0 and stdout.strip():
+                    print(f"{serial} reports a different AVD; refusing recovery", file=log)
+                    return None
+            if attempt < 12:
+                time.sleep(2)
+    return None
+
+
+def pull(transport, remote, output, serial, avd, pid):
     first_status = None
     for attempt in (1, 2):
         stage = output / f".transfer-{attempt}"
@@ -74,12 +105,15 @@ def pull(transport, remote, output):
             for path in stage.iterdir():
                 path.rename(output / path.name)
             stage.rmdir()
-            return 0
+            return 0, transport
         if first_status is None:
             first_status = status
-    print(f"Capture transfer failed twice; inspect {output / 'adb-pull-1.log'} and {output / 'adb-pull-2.log'}",
-          file=sys.stderr)
-    return first_status
+            transport = recover_transport(serial, avd, pid, output)
+            if transport is None:
+                print(f"Capture transport did not recover; inspect {output / 'adb-reconnect.log'}", file=sys.stderr)
+                break
+    print(f"Capture transfer failed; inspect {output / 'adb-pull-1.log'} and any retry log", file=sys.stderr)
+    return first_status, None
 
 
 def diagnostics(transport, output):
@@ -106,12 +140,18 @@ def main():
             command.add_argument("package")
         elif name == "pull":
             command.add_argument("remote")
+            command.add_argument("serial")
+            command.add_argument("avd")
+            command.add_argument("pid", type=int)
     args = parser.parse_args()
     transport = str(args.transport)
     if args.command == "ready":
         return ready(transport, args.locale, args.package, args.output)
     if args.command == "pull":
-        return pull(transport, args.remote, args.output)
+        status, selected = pull(transport, args.remote, args.output, args.serial, args.avd, args.pid)
+        if status == 0:
+            print(selected)
+        return status
     diagnostics(transport, args.output)
     return 0
 
