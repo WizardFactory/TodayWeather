@@ -166,6 +166,7 @@ jobs:
         env:
           SHA: ${{ needs.candidate.outputs.sha }}
           FINAL: ${{ inputs.full == true }}
+          TW_STORE_HOSTED_AVD_RESOURCES: '1'
           TW_STORE_LAYOUT_EVIDENCE_DIR: ${{ inputs.full == true && format('{0}/capture-layout', runner.temp) || '' }}
         run: |
           test "$(git rev-parse HEAD)" = "$SHA"

@@ -134,7 +134,7 @@ A() { [ -n "$TRANSPORT" ] || { echo "no verified transport" >&2; return 1; }; ad
 CREATED=1
 echo no | "$AVDMANAGER" create avd -n "$AVD" -k "$IMAGE" -d pixel_8 >/dev/null
 CONFIG=$HOME/.android/avd/$AVD.avd/config.ini
-python3 - "$CONFIG" <<'PYCONFIG'
+python3 - "$CONFIG" "$LOCALIZED" "${TW_STORE_HOSTED_AVD_RESOURCES:-0}" <<'PYCONFIG'
 from pathlib import Path
 import re, sys
 config = Path(sys.argv[1])
@@ -143,6 +143,14 @@ for key, value in {"height": 1920, "width": 1080, "density": 420}.items():
     text, count = re.subn(rf"^hw\.lcd\.{key}=.*$", f"hw.lcd.{key}={value}", text, flags=re.M)
     if count != 1:
         sys.exit(f"Expected one hw.lcd.{key} in {config}")
+if sys.argv[2:] == ["1", "1"]:
+    # Match the guest resources used by the hosted compact Android device checks.
+    for key, value in {"hw.cpu.ncore": "4", "hw.ramSize": "4096M"}.items():
+        text, count = re.subn(rf"^{re.escape(key)}=.*$", f"{key}={value}", text, flags=re.M)
+        if count == 0:
+            text = text.rstrip("\n") + f"\n{key}={value}\n"
+        elif count != 1:
+            sys.exit(f"Duplicate {key} in {config}")
 config.write_text(text)
 PYCONFIG
 
@@ -187,7 +195,10 @@ for pair in $LOCALES; do
     fi
     if [ ! -f "$OUT/device.txt" ]; then
         { A shell getprop ro.build.fingerprint; echo "sdk: $(A shell getprop ro.build.version.sdk | tr -d '\r')"
-          A shell wm size; A shell wm density; A shell getprop persist.sys.timezone; echo "ads: off"; } > "$OUT/device.txt"
+          A shell wm size; A shell wm density; A shell getprop persist.sys.timezone; echo "ads: off"
+          if [ "$LOCALIZED" = 1 ] && [ "${TW_STORE_HOSTED_AVD_RESOURCES:-0}" = 1 ]; then
+              A shell 'printf "Online CPUs: "; cat /sys/devices/system/cpu/online; head -1 /proc/meminfo' || true
+          fi; } > "$OUT/device.txt"
         shasum -a 256 "$APP/debug/app-debug.apk" "$APP/androidTest/debug/app-debug-androidTest.apk" > "$OUT/apk.sha256"
     fi
     A install "$APP/debug/app-debug.apk" >/dev/null
