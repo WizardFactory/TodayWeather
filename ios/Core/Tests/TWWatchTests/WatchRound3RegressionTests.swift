@@ -56,6 +56,7 @@ struct WatchRound3RegressionTests {
         defer {
             defaults.removePersistentDomain(forName: suite)
             try? FileManager.default.removeItem(at: lockURL)
+            try? FileManager.default.removeItem(atPath: lockURL.path + ".leases")
         }
 
         let store = WatchSnapshotStore(defaults: defaults, lockFileURL: lockURL)
@@ -133,6 +134,7 @@ struct WatchRound3RegressionTests {
         defer {
             defaults.removePersistentDomain(forName: suite)
             try? FileManager.default.removeItem(at: lockURL)
+            try? FileManager.default.removeItem(atPath: lockURL.path + ".leases")
         }
 
         let store = WatchSnapshotStore(defaults: defaults, lockFileURL: lockURL)
@@ -194,6 +196,7 @@ struct WatchRound3RegressionTests {
         defer {
             defaults.removePersistentDomain(forName: suite)
             try? FileManager.default.removeItem(at: lockURL)
+            try? FileManager.default.removeItem(atPath: lockURL.path + ".leases")
         }
 
         let appStore = WatchSnapshotStore(defaults: defaults, lockFileURL: lockURL)
@@ -252,14 +255,20 @@ struct WatchRound3RegressionTests {
         appStore.saveSelectedPlace(savedSeoul)
         appStore.saveUnits(.mobileDefault)
         let identity = savedSeoul.requestIdentity(resolvedFix: savedSeoul.savedCoordinate, units: .mobileDefault)
-        let leaseToken = appStore.beginInFlightLease(for: savedSeoul.id, identity: identity, now: now, ttl: 15)
+        let leaseToken = try #require(appStore.beginInFlightLease(for: savedSeoul.id, identity: identity, now: now, ttl: 15))
 
         let widgetTransport = RecordingWatchTransport { request in
             let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
             return (seoulData, response)
         }
         let widgetClient = WatchWeatherClient(baseURL: "https://weather.example", transport: widgetTransport)
-        let widgetCoordinator = WatchRefreshCoordinator(client: widgetClient, store: widgetStore, now: { now.addingTimeInterval(2) })
+        let widgetCoordinator = WatchRefreshCoordinator(
+            client: widgetClient,
+            store: widgetStore,
+            now: { now.addingTimeInterval(2) },
+            peerPollInterval: .milliseconds(5),
+            maxPeerWaitAttempts: 5
+        )
 
         _ = await WatchTimelinePlanner.buildTimeline(
             store: widgetStore,
@@ -281,6 +290,7 @@ struct WatchRound3RegressionTests {
         defer {
             defaults.removePersistentDomain(forName: suite)
             try? FileManager.default.removeItem(at: lockURL)
+            try? FileManager.default.removeItem(atPath: lockURL.path + ".leases")
         }
 
         let store = WatchSnapshotStore(defaults: defaults, lockFileURL: lockURL)
@@ -463,6 +473,7 @@ struct WatchRound3RegressionTests {
         defer {
             defaults.removePersistentDomain(forName: suite)
             try? FileManager.default.removeItem(at: lockURL)
+            try? FileManager.default.removeItem(atPath: lockURL.path + ".leases")
         }
 
         let raw = try WatchTestCorpus.read("inputs/kma-seoul.json")
@@ -518,6 +529,7 @@ struct WatchRound3RegressionTests {
         defer {
             defaults.removePersistentDomain(forName: suite)
             try? FileManager.default.removeItem(at: lockURL)
+            try? FileManager.default.removeItem(atPath: lockURL.path + ".leases")
         }
 
         let driver = Round3LocationDriver()

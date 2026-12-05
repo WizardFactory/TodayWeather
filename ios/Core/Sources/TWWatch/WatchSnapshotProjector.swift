@@ -156,7 +156,7 @@ public enum WatchSnapshotProjector {
             return val
         }
 
-        let echoedTemp = presentString("temperatureUnit")
+        let echoedTemp = presentString("temperatureUnit").map(WatchUnits.normalizedTemperatureUnit)
         let echoedWind = presentString("windSpeedUnit")
         let echoedPressure = presentString("pressureUnit")
         let echoedDistance = presentString("distanceUnit")
@@ -173,7 +173,7 @@ public enum WatchSnapshotProjector {
         )
 
         if let requestedUnits {
-            if let echoedTemp, requestedUnits.temperatureUnit.caseInsensitiveCompare(echoedTemp) != .orderedSame {
+            if let echoedTemp, requestedUnits.temperatureUnit != echoedTemp {
                 throw WatchProjectionError.unitMismatch(expected: requestedUnits, actual: resolved)
             }
             if let echoedWind, requestedUnits.windSpeedUnit != echoedWind {

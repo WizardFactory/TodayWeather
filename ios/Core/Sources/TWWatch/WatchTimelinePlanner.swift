@@ -35,7 +35,8 @@ public enum WatchTimelinePlanner {
         now: Date
     ) -> WatchWidgetSnapshotDecision {
         let selection = store.selectedPlace()
-        if let cached = store.snapshot(for: selection.id) {
+        let activeUnits = store.units()
+        if let cached = store.snapshot(for: selection.id), cached.units == activeUnits {
             let presentation = WatchDepartureFormatter.format(snapshot: cached, now: now)
             return .snapshot(presentation, selection)
         }
@@ -80,12 +81,18 @@ public enum WatchTimelinePlanner {
                 selection: selection,
                 coordinate: selection.savedCoordinate,
                 units: units,
-                respectCrossProcessLease: true
+                respectCrossProcessLease: true,
+                retryAfterPeerFailure: false
             ) {
                 snapshot = refreshed
             } else {
                 snapshot = store.snapshot(for: selection.id)
             }
+        }
+
+        let activeUnits = store.units()
+        if snapshot?.units != activeUnits {
+            snapshot = store.snapshot(for: selection.id)
         }
 
         return entries(selection: selection, snapshot: snapshot, now: now())

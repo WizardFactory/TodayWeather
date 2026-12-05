@@ -107,12 +107,39 @@ public struct WatchUnits: Codable, Hashable, Sendable {
         precipitationUnit: String = "mm",
         airUnit: String = "airkorea"
     ) {
-        self.temperatureUnit = temperatureUnit
+        self.temperatureUnit = Self.normalizedTemperatureUnit(temperatureUnit)
         self.windSpeedUnit = windSpeedUnit
         self.pressureUnit = pressureUnit
         self.distanceUnit = distanceUnit
         self.precipitationUnit = precipitationUnit
         self.airUnit = airUnit
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let rawTemp = try container.decode(String.self, forKey: .temperatureUnit)
+        let wind = try container.decode(String.self, forKey: .windSpeedUnit)
+        let pressure = try container.decode(String.self, forKey: .pressureUnit)
+        let distance = try container.decode(String.self, forKey: .distanceUnit)
+        let precipitation = try container.decode(String.self, forKey: .precipitationUnit)
+        let air = try container.decode(String.self, forKey: .airUnit)
+        self.init(
+            temperatureUnit: rawTemp,
+            windSpeedUnit: wind,
+            pressureUnit: pressure,
+            distanceUnit: distance,
+            precipitationUnit: precipitation,
+            airUnit: air
+        )
+    }
+
+    public static func normalizedTemperatureUnit(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch trimmed.uppercased() {
+        case "C": return "C"
+        case "F": return "F"
+        default: return trimmed
+        }
     }
 
     public init?(rawUnits: JSONObject) {

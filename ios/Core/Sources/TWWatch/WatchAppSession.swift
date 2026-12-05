@@ -94,6 +94,7 @@ public final class WatchAppSession {
     @ObservationIgnored private let onReloadWidgets: (@MainActor () -> Void)?
     @ObservationIgnored private var activeRefreshID: UUID?
     @ObservationIgnored private var hasInitiatedStartupRefresh = false
+    @ObservationIgnored private var pendingLateAuthorizationRecovery = false
     @ObservationIgnored private var displayBoundaryTask: Task<Void, Never>?
     @ObservationIgnored public private(set) var lastScheduledBoundaryDate: Date?
     @ObservationIgnored public private(set) var lastScheduledBoundaryDelay: TimeInterval?
@@ -121,11 +122,13 @@ public final class WatchAppSession {
         self.units = store.units()
         self.snapshot = store.snapshot(for: initial.id)
         self.now = now()
+        reconcileSnapshotWithActiveUnits()
         scheduleDisplayBoundaryCheck()
     }
 
     public var presentation: WatchDeparturePresentation? {
-        snapshot.map { WatchDepartureFormatter.format(snapshot: $0, now: now) }
+        guard let snapshot, snapshot.units == units else { return nil }
+        return WatchDepartureFormatter.format(snapshot: snapshot, now: now)
     }
 
     public var isInitialLoading: Bool {
@@ -141,8 +144,9 @@ public final class WatchAppSession {
     /// Earliest upcoming display boundary between freshness degradation and next local midnight
     /// (when today's daily range is currently displayed).
     public var nextDisplayTransition: Date? {
+        guard let snapshot, snapshot.units == units else { return nil }
         let freshnessTransition = WatchFreshness.nextTransition(
-            observedAt: snapshot?.departure.temperatureObservedAt,
+            observedAt: snapshot.departure.temperatureObservedAt,
             now: now
         )
         let midnightTransition = nextLocalMidnightTransition()
@@ -180,7 +184,7 @@ public final class WatchAppSession {
         activeRoute = route
         hasInitiatedStartupRefresh = true
         savedPlaces = store.savedPlaces()
-        units = store.units()
+        reconcileSnapshotWithActiveUnits()
         now = nowProvider()
         navigationPath = []
 
@@ -217,7 +221,9 @@ public final class WatchAppSession {
     public func selectPlace(_ newSelection: WatchPlaceSelection) {
         selection = newSelection
         store.saveSelectedPlace(newSelection)
+        units = store.units()
         snapshot = store.snapshot(for: newSelection.id)
+        reconcileSnapshotWithActiveUnits()
         failure = nil
         unknownPlaceNotice = nil
         showPlaces = false
@@ -235,6 +241,7 @@ public final class WatchAppSession {
     /// Re-evaluates freshness and daily-range date on boundary crossing without touching user navigation.
     public func recheckFreshness() {
         now = nowProvider()
+        reconcileSnapshotWithActiveUnits()
     }
 
     /// Called when the Watch app returns to `.active` scene phase.
@@ -243,7 +250,7 @@ public final class WatchAppSession {
     public func sceneDidBecomeActive() -> Bool {
         now = nowProvider()
         savedPlaces = store.savedPlaces()
-        units = store.units()
+        reconcileSnapshotWithActiveUnits()
         scheduleDisplayBoundaryCheck()
         return true
     }
@@ -257,11 +264,18 @@ public final class WatchAppSession {
 
     /// Triggered when Watch location authorization transitions to `.authorized` outside an active prompt
     /// (for example after the 30s authorization timeout or returning from Watch Settings).
+    /// If a refresh is currently unwinding from a timeout, records a deferred recovery trigger so
+    /// the completion `defer` immediately schedules a recovery refresh without losing the event.
     @discardableResult
     public func handleLateLocationAuthorizationGranted() -> Bool {
-        guard selection.isCurrentLocation,
-              !isRefreshing,
-              failure == .locationAuthorizationTimedOut || failure == .locationDenied else {
+        guard selection.isCurrentLocation else {
+            return false
+        }
+        if isRefreshing {
+            pendingLateAuthorizationRecovery = true
+            return true
+        }
+        guard failure == .locationAuthorizationTimedOut || failure == .locationDenied else {
             return false
         }
         Task { @MainActor [weak self] in
@@ -274,15 +288,30 @@ public final class WatchAppSession {
     /// Advances `now` at both start and completion (success or failure) before rescheduling display boundaries.
     public func refresh() async {
         let token = beginRefreshToken()
+        pendingLateAuthorizationRecovery = false
         now = nowProvider()
         savedPlaces = store.savedPlaces()
-        units = store.units()
+        reconcileSnapshotWithActiveUnits()
         failure = nil
 
         defer {
             now = nowProvider()
+            reconcileSnapshotWithActiveUnits()
+            let wasCurrentToken = isCurrentRefreshToken(token)
             finishRefreshToken(token)
             scheduleDisplayBoundaryCheck()
+            if wasCurrentToken {
+                let shouldRecover = pendingLateAuthorizationRecovery
+                    && selection.isCurrentLocation
+                    && !isRefreshing
+                    && (failure == .locationAuthorizationTimedOut || failure == .locationDenied)
+                pendingLateAuthorizationRecovery = false
+                if shouldRecover {
+                    Task { @MainActor [weak self] in
+                        await self?.refresh()
+                    }
+                }
+            }
         }
 
         let targetSelection = selection
@@ -318,22 +347,51 @@ public final class WatchAppSession {
                 selection: targetSelection,
                 coordinate: resolvedCoordinate,
                 units: targetUnits,
-                respectCrossProcessLease: false
+                respectCrossProcessLease: true,
+                retryAfterPeerFailure: true
             )
-            guard let fresh = result,
-                  shouldApplySnapshot(
+            guard isCurrentRefreshToken(token), selection == targetSelection else {
+                return
+            }
+            if let fresh = result {
+                if let latestUnits = store.unitsIfAccessible() {
+                    units = latestUnits
+                }
+                if shouldApplySnapshot(
                     fresh,
                     expectedSelection: targetSelection,
                     expectedUnits: targetUnits,
                     expectedIdentity: expectedIdentity,
                     token: token
-                  ) else {
+                ) {
+                    snapshot = fresh
+                    now = nowProvider()
+                    failure = nil
+                    onReloadWidgets?()
+                } else if units != targetUnits {
+                    reconcileSnapshotWithActiveUnits()
+                }
                 return
             }
-            snapshot = fresh
-            now = nowProvider()
-            failure = nil
-            onReloadWidgets?()
+
+            // Coordinator returned `nil` (peer already saved newer snapshot, units switched mid-flight,
+            // or shared store lock failed).
+            guard let latestUnits = store.unitsIfAccessible() else {
+                failure = .networkUnavailable
+                return
+            }
+            units = latestUnits
+            if let stored = store.snapshot(for: targetSelection.id),
+               stored.units == latestUnits,
+               stored.selection == targetSelection {
+                snapshot = stored
+                now = nowProvider()
+                failure = nil
+            } else if latestUnits != targetUnits {
+                reconcileSnapshotWithActiveUnits()
+            } else {
+                failure = .networkUnavailable
+            }
         } catch let error as WatchWeatherClientError {
             guard isCurrentRefreshToken(token), selection == targetSelection else { return }
             switch error {
@@ -398,8 +456,19 @@ public final class WatchAppSession {
             && candidate.requestIdentity == expectedIdentity
     }
 
+    private func reconcileSnapshotWithActiveUnits() {
+        guard let latestUnits = store.unitsIfAccessible() else {
+            return
+        }
+        units = latestUnits
+        if snapshot?.units != units {
+            snapshot = store.snapshot(for: selection.id)
+        }
+    }
+
     private func nextLocalMidnightTransition() -> Date? {
         guard let snapshot,
+              snapshot.units == units,
               let range = snapshot.departure.dailyRange,
               let rangeDate = range.civilDate else {
             return nil
@@ -410,8 +479,7 @@ public final class WatchAppSession {
 
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
-        let startOfToday = calendar.startOfDay(for: now)
-        guard let nextMidnight = calendar.date(byAdding: .day, value: 1, to: startOfToday),
+        guard let nextMidnight = calendar.dateInterval(of: .day, for: now)?.end,
               nextMidnight > now else {
             return nil
         }

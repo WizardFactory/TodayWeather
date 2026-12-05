@@ -133,13 +133,16 @@ public struct WatchWeatherClient: Sendable {
     }
 }
 
-/// Coordinates Watch weather refreshes with in-flight deduplication, cross-process lease suppression,
-/// and generation-based staleness rejection.
+/// Coordinates Watch weather refreshes with in-flight deduplication, atomic cross-process lease
+/// acquisition/consumption, and generation-based staleness rejection.
 /// Never checks any phone-visit timestamp or 120-hour gate.
 public actor WatchRefreshCoordinator {
     private let client: WatchWeatherClient
     private let store: WatchSnapshotStore
     private let now: @Sendable () -> Date
+    private let sleep: @Sendable (Duration) async throws -> Void
+    private let peerPollInterval: Duration
+    private let maxPeerWaitAttempts: Int
 
     private struct InFlightRequest {
         let generation: UInt64
@@ -152,24 +155,32 @@ public actor WatchRefreshCoordinator {
     public init(
         client: WatchWeatherClient,
         store: WatchSnapshotStore,
-        now: @escaping @Sendable () -> Date = { Date() }
+        now: @escaping @Sendable () -> Date = { Date() },
+        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+        peerPollInterval: Duration = .milliseconds(50),
+        maxPeerWaitAttempts: Int = 60
     ) {
         self.client = client
         self.store = store
         self.now = now
+        self.sleep = sleep
+        self.peerPollInterval = peerPollInterval
+        self.maxPeerWaitAttempts = max(0, maxPeerWaitAttempts)
     }
 
     /// Refreshes weather for `selection` + `units`.
-    /// - Returns `nil` when `respectCrossProcessLease` is true and another process already holds an
-    ///   active in-flight lease for the same place + identity.
-    /// - Coalesces concurrent calls ONLY when `inFlight[identity]` belongs to the current latest
-    ///   generation for `placeID` (preventing `A -> B -> A` from joining stale `A1`).
+    /// - Coalesces concurrent same-process calls ONLY when `inFlight[identity]` belongs to the
+    ///   current latest generation for `placeID` (preventing `A -> B -> A` from joining stale `A1`).
+    /// - When `respectCrossProcessLease` is true, atomically acquires a shared store lease or waits
+    ///   for the peer process to commit a newer snapshot sequence without issuing a duplicate HTTP call.
+    /// - Fails closed (`nil`, 0 HTTP requests) if the shared store lock is unavailable.
     /// - Returns `nil` when superseded by a newer generation OR when `store.saveSnapshot` rejects the write.
     public func refresh(
         selection: WatchPlaceSelection,
         coordinate: WatchCoordinate?,
         units: WatchUnits,
-        respectCrossProcessLease: Bool = false
+        respectCrossProcessLease: Bool = true,
+        retryAfterPeerFailure: Bool = true
     ) async throws -> WatchWeatherSnapshot? {
         let placeID = selection.id
         let identity = selection.requestIdentity(resolvedFix: coordinate, units: units)
@@ -179,36 +190,192 @@ public actor WatchRefreshCoordinator {
             return try await existing.task.value
         }
 
-        if respectCrossProcessLease,
-           store.hasActiveInFlightLease(for: placeID, identity: identity, now: now()) {
-            return nil
-        }
-
         let nextGeneration = (generations[placeID] ?? 0) &+ 1
         generations[placeID] = nextGeneration
 
-        let leaseToken = store.beginInFlightLease(for: placeID, identity: identity, now: now())
-        let client = self.client
-        let nowProvider = self.now
-        let task = Task<WatchWeatherSnapshot?, Error> {
-            let fetched = try await client.fetch(
+        if respectCrossProcessLease {
+            switch store.tryAcquireInFlightLease(for: placeID, identity: identity, now: now()) {
+            case .lockUnavailable:
+                return nil
+            case .acquired(let leaseToken, _):
+                return try await runFetchTask(
+                    selection: selection,
+                    coordinate: coordinate,
+                    units: units,
+                    placeID: placeID,
+                    identity: identity,
+                    generation: nextGeneration,
+                    leaseToken: leaseToken
+                )
+            case .heldByOther(let priorSequence, _):
+                let task = Task<WatchWeatherSnapshot?, Error> {
+                    try await self.waitForPeerAndMaybeRetry(
+                        selection: selection,
+                        coordinate: coordinate,
+                        units: units,
+                        placeID: placeID,
+                        identity: identity,
+                        generation: nextGeneration,
+                        priorSequence: priorSequence,
+                        retryAfterPeerFailure: retryAfterPeerFailure
+                    )
+                }
+                inFlight[identity] = InFlightRequest(generation: nextGeneration, task: task)
+                defer {
+                    if inFlight[identity]?.generation == nextGeneration {
+                        inFlight[identity] = nil
+                    }
+                }
+                return try await task.value
+            }
+        } else {
+            let leaseToken: String?
+            switch store.tryAcquireInFlightLease(for: placeID, identity: identity, now: now()) {
+            case .lockUnavailable:
+                return nil
+            case .acquired(let token, _):
+                leaseToken = token
+            case .heldByOther:
+                leaseToken = nil
+            }
+            return try await runFetchTask(
                 selection: selection,
                 coordinate: coordinate,
                 units: units,
-                now: nowProvider()
+                placeID: placeID,
+                identity: identity,
+                generation: nextGeneration,
+                leaseToken: leaseToken
             )
-            return self.commitFetchedSnapshot(fetched, placeID: placeID, generation: nextGeneration)
         }
-        inFlight[identity] = InFlightRequest(generation: nextGeneration, task: task)
+    }
 
+    private func runFetchTask(
+        selection: WatchPlaceSelection,
+        coordinate: WatchCoordinate?,
+        units: WatchUnits,
+        placeID: String,
+        identity: String,
+        generation: UInt64,
+        leaseToken: String?
+    ) async throws -> WatchWeatherSnapshot? {
+        let task = Task<WatchWeatherSnapshot?, Error> {
+            try await self.executeFetch(
+                selection: selection,
+                coordinate: coordinate,
+                units: units,
+                placeID: placeID,
+                generation: generation,
+                leaseToken: leaseToken
+            )
+        }
+        inFlight[identity] = InFlightRequest(generation: generation, task: task)
         defer {
-            if inFlight[identity]?.generation == nextGeneration {
+            if inFlight[identity]?.generation == generation {
                 inFlight[identity] = nil
             }
-            store.endInFlightLease(for: placeID, token: leaseToken)
+        }
+        return try await task.value
+    }
+
+    private func executeFetch(
+        selection: WatchPlaceSelection,
+        coordinate: WatchCoordinate?,
+        units: WatchUnits,
+        placeID: String,
+        generation: UInt64,
+        leaseToken: String?
+    ) async throws -> WatchWeatherSnapshot? {
+        defer {
+            if let leaseToken {
+                store.endInFlightLease(for: placeID, token: leaseToken)
+            }
+        }
+        let fetched = try await client.fetch(
+            selection: selection,
+            coordinate: coordinate,
+            units: units,
+            now: now()
+        )
+        return commitFetchedSnapshot(fetched, placeID: placeID, generation: generation)
+    }
+
+    private func waitForPeerAndMaybeRetry(
+        selection: WatchPlaceSelection,
+        coordinate: WatchCoordinate?,
+        units: WatchUnits,
+        placeID: String,
+        identity: String,
+        generation: UInt64,
+        priorSequence: UInt64,
+        retryAfterPeerFailure: Bool
+    ) async throws -> WatchWeatherSnapshot? {
+        var peerReleasedWithoutSnapshot = false
+
+        for _ in 0..<maxPeerWaitAttempts {
+            guard generations[placeID] == generation else { return nil }
+            try? await sleep(peerPollInterval)
+            if Task.isCancelled { return nil }
+            guard generations[placeID] == generation else { return nil }
+
+            guard let pollState = store.peerPollState(
+                for: placeID,
+                identity: identity,
+                units: units,
+                now: now()
+            ) else {
+                return nil
+            }
+
+            if let stored = pollState.snapshot,
+               stored.requestIdentity == identity,
+               pollState.sequence > priorSequence {
+                return stored
+            }
+
+            if !pollState.hasActiveLease {
+                peerReleasedWithoutSnapshot = true
+                break
+            }
         }
 
-        return try await task.value
+        guard generations[placeID] == generation else { return nil }
+        if let pollState = store.peerPollState(
+            for: placeID,
+            identity: identity,
+            units: units,
+            now: now()
+        ),
+           let stored = pollState.snapshot,
+           stored.requestIdentity == identity,
+           pollState.sequence > priorSequence {
+            return stored
+        }
+
+        guard peerReleasedWithoutSnapshot, retryAfterPeerFailure else {
+            return nil
+        }
+
+        switch store.tryAcquireInFlightLease(for: placeID, identity: identity, now: now()) {
+        case .acquired(let leaseToken, let latestPriorSeq):
+            if latestPriorSeq > priorSequence,
+               let stored = store.snapshot(for: placeID),
+               stored.requestIdentity == identity,
+               stored.units == units {
+                store.endInFlightLease(for: placeID, token: leaseToken)
+                return stored
+            }
+            return try await executeFetch(
+                selection: selection,
+                coordinate: coordinate,
+                units: units,
+                placeID: placeID,
+                generation: generation,
+                leaseToken: leaseToken
+            )
+        case .heldByOther, .lockUnavailable:
+            return nil
+        }
     }
 
     private func commitFetchedSnapshot(
