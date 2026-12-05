@@ -1,0 +1,47 @@
+name: iOS manual iPad orientation evidence
+run-name: iOS manual iPad orientation evidence ${{ github.sha }}
+
+on:
+  push:
+    branches: [test/3313-ios-ipad-orientation]
+
+permissions:
+  contents: read
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+  IPAD_TYPE: com.apple.CoreSimulator.SimDeviceType.iPad-Pro-13-inch-M5-12GB
+  IOS_RUNTIME: com.apple.CoreSimulator.SimRuntime.iOS-26-5
+
+jobs:
+  orientation:
+    if: github.repository == 'WizardFactory/TodayWeather'
+    runs-on: macos-26
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Record unchanged iOS tree and run the existing device rotation test
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = 60bd266dd2c90277b6c2802f68bb6f52828b0987
+          git diff --exit-code HEAD^ HEAD -- ios client/www/locales client/resources/ios
+          out="$RUNNER_TEMP/manual-ipad-orientation"
+          mkdir -p "$out"
+          {
+            git rev-parse HEAD HEAD^ HEAD:ios
+            xcodebuild -version
+            echo "$IPAD_TYPE / $IOS_RUNTIME"
+          } | tee "$out/source.txt" >> "$GITHUB_STEP_SUMMARY"
+          device=$(xcrun simctl create tw_3313_orientation "$IPAD_TYPE" "$IOS_RUNTIME")
+          trap 'xcrun simctl shutdown "$device" >/dev/null 2>&1 || true; xcrun simctl delete "$device" >/dev/null 2>&1 || true' EXIT
+          ios/tools/ipad/run-ipad-check.sh "$out" "$device"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-manual-ipad-orientation-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/manual-ipad-orientation
+          retention-days: 30
