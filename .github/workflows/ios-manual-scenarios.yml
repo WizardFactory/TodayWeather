@@ -13,6 +13,8 @@ env:
   DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
   SIMULATOR: "platform=iOS Simulator,name=iPhone 17,OS=26.5"
   INTEGRATION: "f1da91e2c7959d63a98e40aaf59e05552b660cd4"
+  IPHONE_TYPE: com.apple.CoreSimulator.SimDeviceType.iPhone-17
+  IOS_RUNTIME: com.apple.CoreSimulator.SimRuntime.iOS-26-5
 
 jobs:
   focused:
@@ -54,6 +56,13 @@ jobs:
           fi
           rm -rf "$output/DerivedData"
           exit "$status"
+      - name: Korean Seoul Hourly capture (XCUITest, loopback fixture)
+        if: success() || failure()
+        run: |
+          out="$RUNNER_TEMP/manual-scenarios/capture"
+          device=$(xcrun simctl create tw_2613_hourly_labels "$IPHONE_TYPE" "$IOS_RUNTIME")
+          trap 'xcrun simctl shutdown "$device" >/dev/null 2>&1 || true; xcrun simctl delete "$device" >/dev/null 2>&1 || true' EXIT
+          ios/tools/hourly-labels/run-capture.sh "$out" "$device"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
