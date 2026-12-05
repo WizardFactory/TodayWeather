@@ -59,7 +59,7 @@ class TestBanner(wanted: Boolean = true, loaded: Boolean = true, heightDp: Int =
             reservedStrip = r
             covered = c
             if (r != null && r != before) onReserved(r)
-        }, presented = presented, content = content)
+        }, presented = { presented }, content = content)
 
     @Composable
     private fun defaultContent() {

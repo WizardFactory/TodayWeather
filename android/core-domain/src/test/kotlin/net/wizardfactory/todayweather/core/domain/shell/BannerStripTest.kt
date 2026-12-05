@@ -50,16 +50,19 @@ class BannerStripTest {
      */
     @Test
     fun aFullScreenAdHoldsEveryTransitionUntilItIsGone() {
-        val machine = BannerStrip()
+        var ad = false
+        val machine = BannerStrip(held = { ad })
         machine.target(strip)
         machine.touchDown()
         machine.target(null)
         machine.touchUp()
-        machine.presented(true)
+        // Presented just before the quiet period ends: read when it does (CODEX-3348-4).
+        ad = true
         assertFalse(machine.stable)
         assertEquals(strip, machine.quiet(), "the ad is presented: the release waits")
         assertEquals(strip, machine.target(null))
-        machine.presented(false)
+        ad = false
+        machine.scrolled()
         assertEquals(null, machine.quiet(), "after the ad, at the quiet period")
     }
 

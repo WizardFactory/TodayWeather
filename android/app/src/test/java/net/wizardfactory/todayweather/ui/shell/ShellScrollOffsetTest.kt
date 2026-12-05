@@ -50,8 +50,9 @@ import org.robolectric.annotation.GraphicsMode
  * A page's scroll offset across what changes the window's system bars (#3297), with the window's own bars as Robolectric
  * emulates them ([RobolectricSystemUi]): a status bar and three-button or gesture navigation, edge to edge as the app lays
  * out (enableShellSystemBars).
- * - An App Open presentation (spec PR-3, PR-4): TwAds holds the banner and stops wanting its strip, the ad hides the system
- *   bars, then it is dismissed and the next interaction ends the hold. The page keeps its offset near its end and far from it.
+ * - An App Open presentation (spec PR-3, PR-4): TwAds holds the banner, which hides its view while its strip stays
+ *   planned (#3297 design F), the ad hides the system bars, then it is dismissed and the next interaction ends the hold.
+ *   The page keeps its offset near its end and far from it.
  * - The activity's recreation at a page's end: the first frame lays out with the bars from before, so the end stays the end.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -382,6 +383,34 @@ class ShellScrollOffsetTest {
         assertEmptyStripAt("the bars hidden", viewport, strip)
         dismiss()
         assertFalse("released after the ad", exists(ShellTags.BANNER_STRIP))
+    }
+
+    /**
+     * CODEX-3348-4, the reviewer's order: a no-fill under the finger, the lift queues the release for 300 ms later, App
+     * Open is presented 298 ms after the lift, and the timer fires before any frame: the strip machine reads the
+     * presentation at that moment, so the strip stays and the page does not move.
+     */
+    @Test
+    fun aPresentationJustBeforeTheQuietTimerKeepsTheStrip() {
+        show(RobolectricSystemUi.THREE_BUTTON_NAVIGATION)
+        scrollBy(1_000_000f)
+        scrollBy(-150f)
+        val before = offset()
+        val viewport = viewportBottom()
+        val strip = stripTop()
+        rule.onNodeWithTag(ShellTags.page(Tab.HOURLY)).performTouchInput { down(center) }
+        banner.wanted = false
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithTag(ShellTags.page(Tab.HOURLY)).performTouchInput { up() }
+        rule.mainClock.advanceTimeBy(298, ignoreFrameDuration = true)
+        banner.held = true
+        banner.presented = true
+        rule.mainClock.advanceTimeBy(10, ignoreFrameDuration = true)
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        assertEmptyStripAt("the timer under the ad", viewport, strip)
+        assertEquals(before, offset(), 0.5f)
     }
 
     @Test

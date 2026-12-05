@@ -298,7 +298,7 @@ class MainActivity : ComponentActivity() {
                 // #3259, #3270: the shell reserves the banner's strip directly above the menu and tells TwAds what it reserved;
                 // While App Open's ad is presented the shell reserves or releases no strip but for a new window (#3297).
                 val shellBanner = ShellBanner(bannerWanted, bannerShown, heightDp = banner::heightDp, place = opened.ads::place,
-                    presented = adPresented) { BannerSlot(banner) }
+                    presented = { adPresented || opened.ads.presented.value }) { BannerSlot(banner) }
                 AppContent(s, entries, loading, retry, session, host, BuildConfig.VERSION_NAME, onExit = ::finish, settings = opened.settings,
                     handoffs = handoffs, nation = opened.nation, privacy = privacy, banner = shellBanner,
                     onScreen = app.analytics::screen, startTab = if (afterStart) Tab.HOURLY else null,
@@ -363,9 +363,10 @@ class MainActivity : ComponentActivity() {
 
     /**
      * A deliberate interaction, the one point every user action reaches (PR-4, CODEX-3348-5): a touch or mouse button,
-     * an accessibility service's click or long click ([observeAccessibilityActions]), and a key, a tab selected and a
-     * scroll by any input ([AppContent]'s `onInteraction`, [DeliberateInteractions]). Every action of the shell (share, menu, place switch, the pages and
-     * popups the user opens) comes by one of these. A cover the app opens itself (a retry prompt, a message) is none.
+     * an accessibility service's click ([observeAccessibilityActions]), and a content key, a tab selected and a scroll by
+     * any input ([AppContent]'s `onInteraction`, [DeliberateInteractions]). Every action of the shell (share, menu, place
+     * switch, the pages and popups the user opens) comes by one of these. A cover the app opens itself (a retry prompt, a
+     * message, S02's own focus) is none, nor is a long click on a text field (text selection).
      * A cold launch's App Open window ends and a banner held for App Open returns.
      */
     private fun interacted() {

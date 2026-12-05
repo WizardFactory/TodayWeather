@@ -20,6 +20,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -54,8 +55,11 @@ class ShellBanner(
     val shown: Boolean,
     val heightDp: (Int) -> Int,
     val place: (slot: Strip?, reserved: Strip?, covered: Boolean) -> Unit,
-    /** A full-screen ad is presented over the app now (from its presentation to its dismissal; #3297). */
-    val presented: Boolean = false,
+    /**
+     * Whether a full-screen ad is presented over the app now (from its presentation to its dismissal; #3297), read at the
+     * moment the strip's reservation decides; a read in composition also follows its changes.
+     */
+    val presented: () -> Boolean = { false },
     val content: @Composable () -> Unit,
 )
 
@@ -65,34 +69,62 @@ class ShellBanner(
  * [BannerStrip]. Touches come from [observeTouches] on the shell's root, scrolls from [scrolls] around the pages.
  */
 @Stable
-internal class StripReservation(private val scope: CoroutineScope, initial: Strip? = null) {
-    private val machine = BannerStrip(initial)
+internal class StripReservation(
+    private val scope: CoroutineScope,
+    initial: Strip? = null,
+    /** Whether a full-screen ad is presented over the app now, read at the moment of each decision (#3297). */
+    private val presented: () -> Boolean = { false },
+) {
+    private val machine = BannerStrip(initial) { protecting() }
     private var quietJob: Job? = null
 
     /** The reserved strip; null: none, the page's content padding covers the menu only (BA-10). */
     var reserved: Strip? by mutableStateOf(initial)
         private set
 
-    /** The window of the last plan, and whether a full-screen ad was presented over the app then. */
+    /** The window of the last plan; the window the ad was presented over; whether the plans left it during the presentation. */
     private var window: Any? = null
-    private var presented = false
+    private var shownOver: Any? = null
+    private var leftIt = false
+    private var wasPresented = false
 
     /**
-     * The layout's plan: [strip] (null: none) for [window] (the real window: its size, insets and menu), and whether a
-     * full-screen ad is [presented] over the app (#3297 design F). While it is presented no moment is stable, so a change
-     * queued before it waits until after it (CODEX-3348-4); a new window during it, the first plan after a recreation
-     * included, gets its strip at once (BA-7, BA-9; CODEX-3348-3, -8). Its end is like a lift: the plan applies at the
-     * quiet moment after it.
+     * Whether the ad presented now covers the window it was presented over (#3297, CODEX-3348-4, -14): then no moment is
+     * stable, so nothing is reserved or released. It is read when a decision is taken (the quiet timer included), not
+     * from a value composition delivers. The presentation's window is the window of the last plan when it is first seen.
+     * Once a plan is for another window, or the presentation began before this reservation's first plan (a recreation),
+     * the viewport has changed anyway: plans apply as they normally do until the presentation ends.
      */
-    fun target(strip: Strip?, window: Any, presented: Boolean) {
-        if (presented != this.presented) {
-            this.presented = presented
-            machine.presented(presented)
-            if (!presented) restartQuiet()
+    private fun protecting(): Boolean {
+        if (!presented() || leftIt) return false
+        if (shownOver == null) {
+            if (window == null) {
+                leftIt = true
+                return false
+            }
+            shownOver = window
         }
-        val changed = window != this.window
+        return true
+    }
+
+    /**
+     * The layout's plan: [strip] (null: none) for [window] (the real window: its size, insets and menu). It follows at a
+     * stable transition ([BannerStrip]); the end of a presentation is like a lift, so the plan applies at the quiet moment
+     * after it.
+     */
+    fun target(strip: Strip?, window: Any) {
+        val now = presented()
+        if (now) protecting()
+        if (shownOver != null && window != shownOver) leftIt = true
         this.window = window
-        reserved = if (presented && changed) machine.force(strip) else machine.target(strip)
+        if (wasPresented && !now) {
+            shownOver = null
+            leftIt = false
+            machine.scrolled()
+            restartQuiet()
+        }
+        wasPresented = now
+        reserved = machine.target(strip)
     }
 
     fun touchDown() {
@@ -147,10 +179,11 @@ internal class StripReservation(private val scope: CoroutineScope, initial: Stri
  * with the same padding at its first frame, so its saved reading position is not cut short.
  */
 @Composable
-internal fun rememberStripReservation(): StripReservation {
+internal fun rememberStripReservation(presented: () -> Boolean = { false }): StripReservation {
     val scope = rememberCoroutineScope()
     val saved = rememberSaveable { mutableStateOf<IntArray?>(null) }
-    val reservation = remember(scope) { StripReservation(scope, saved.value?.let { Strip(it[0], it[1]) }) }
+    val latest by rememberUpdatedState(presented)
+    val reservation = remember(scope) { StripReservation(scope, saved.value?.let { Strip(it[0], it[1]) }) { latest() } }
     SideEffect { saved.value = reservation.reserved?.let { intArrayOf(it.widthDp, it.heightDp) } }
     return reservation
 }
