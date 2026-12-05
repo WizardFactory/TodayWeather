@@ -17,7 +17,9 @@ struct YesterdayDifferenceFormatTests {
     }
 
     @Test(arguments: [("de-DE", "-2,3"), ("fr-FR", "-2,3"), ("es-ES", "-2,3"), ("pt-BR", "-2,3"),
-                      ("en-US", "-2.3"), ("ja-JP", "-2.3"), ("ko-KR", "-2.3")])
+                      ("en-US", "-2.3"), ("ja-JP", "-2.3"), ("ko-KR", "-2.3"),
+                      // IOS-NUM-05: regional dot locales and an unsupported language (international formats).
+                      ("es-MX", "-2.3"), ("en-GB", "-2.3"), ("it-IT", "-2.3")])
     func theDifferenceUsesTheLocaleSeparator(_ tag: String, _ expected: String) {
         #expect(Self.diff(3.3, 5.6, tag) == "\(expected) than yesterday")
         let separator = expected.contains(",") ? "," : "."
@@ -29,6 +31,10 @@ struct YesterdayDifferenceFormatTests {
         #expect(Self.diff(37, 42, fahrenheit: true, "en-US") == "-5 than yesterday")
         #expect(Self.diff(37.4, 42, fahrenheit: true, "de-DE") == "-5 than yesterday")
         #expect(Self.diff(5.6, 5.6, "de-DE") == "same")
+        // IOS-NUM-05: a difference that rounds to -0.0 is the same, with no "-0" or "-0,0".
+        #expect(Self.diff(5.0, 5.04, "de-DE") == "same")
+        #expect(Self.diff(5.04, 5.0, "de-DE") == "same")
+        #expect(Self.diff(5.0, 5.04, "en-US") == "same")
         // A missing value is NaN in the JavaScript arithmetic: no sign, as Cordova writes it.
         #expect(ForecastText.diffTodayYesterday(.string("x"), JSONObject([("t1h", .number(5))]), fahrenheit: false,
                                                 text: Self.text("de-DE")) == "NaN than yesterday")
