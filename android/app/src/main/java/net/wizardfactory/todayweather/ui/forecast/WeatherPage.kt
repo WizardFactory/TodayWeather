@@ -65,7 +65,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextMotion
 import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -92,6 +91,7 @@ import net.wizardfactory.todayweather.core.domain.forecast.WeatherRow
 import net.wizardfactory.todayweather.core.domain.shell.Theme
 import net.wizardfactory.todayweather.ui.chart.DailyChartView
 import net.wizardfactory.todayweather.ui.chart.HourlyChartView
+import net.wizardfactory.todayweather.ui.chart.zoomed
 import net.wizardfactory.todayweather.ui.chart.rememberOpeningScroll
 import net.wizardfactory.todayweather.ui.chart.rememberForecastChartImages
 import net.wizardfactory.todayweather.ui.chart.rememberChartImages
@@ -260,7 +260,8 @@ private fun MainBox(page: ForecastPage, metrics: ChartMetrics, theme: Theme, col
 
 internal fun temperatureNumber(value: String, size: Double): AnnotatedString = buildAnnotatedString {
     append(value)
-    val point = value.indexOf('.')
+    // The locale's decimal separator: the point, or the comma of de-DE, es-ES, fr-FR and pt-BR.
+    val point = value.indexOfFirst { it == '.' || it == ',' }
     if (point >= 0) {
         addStyle(SpanStyle(fontSize = (size * 0.7).sp), point, value.length)
     }
@@ -324,7 +325,7 @@ internal fun Summary(text: String, colors: ForecastColors, modifier: Modifier) {
 @Composable
 internal fun Zoomed(content: @Composable () -> Unit) {
     val density = LocalDensity.current
-    CompositionLocalProvider(LocalDensity provides Density(density.density * density.fontScale, 1f), content = content)
+    CompositionLocalProvider(LocalDensity provides density.zoomed(), content = content)
 }
 
 /**

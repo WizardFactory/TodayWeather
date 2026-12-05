@@ -36,7 +36,8 @@ struct YesterdayDeltaLocaleTests {
         #expect(element.accessibilityLabel?.contains(delta) == true, "\(tag): \(element.accessibilityLabel ?? "nil")")
     }
 
-    /// The hosted proof on an iPad window in German (comma locale): the weather details list and the hourly AQI row.
+    /// The hosted proof on an iPad window in German (comma locale): the weather details list, the hourly AQI row and the
+    /// current air values.
     /// The served Seoul response carries what server1 answers for `Accept-Language: de-DE` in the two fields the app
     /// passes through (`current.wdd` from `UnitConverter.wdd2Str`, the AQI grade `str` from `airGrade2Str`, both via
     /// server/locales/de.json `LOC_N` "N" and `LOC_GOOD` "Gut"); the offline fixture holds the Korean answer.
@@ -52,13 +53,16 @@ struct YesterdayDeltaLocaleTests {
         let page = try #require(f.screens.pageContent(for: .forecast, size: size)?.page)
         let details = (page.detailWeather ?? []).map { $0.text.map(\.text).joined() }
         let aqi = (page.hourlyAqi ?? []).map { "\($0.heading)|\($0.grade)" }
-        Attachment.record(Data((["device=\(UIDevice.current.model) window=\(size)"] + details + aqi).joined(separator: "\n").utf8),
+        let air = (page.detailAir ?? []).map { $0.text.map(\.text).joined() }
+        Attachment.record(Data((["device=\(UIDevice.current.model) window=\(size)"] + details + aqi + air).joined(separator: "\n").utf8),
                           named: "de-ipad-details-and-hourly-aqi.txt")
         // The wind row is 2,3 m/s too: find the difference by its icon.
         let difference = try #require(page.detailWeather?.first { $0.image.name == "temp_50.png" }).text.map(\.text).joined()
         #expect(difference.contains("-2,3") && !difference.contains("2.3"), "\(difference)")
         #expect(details.contains { $0.hasPrefix("Wind N ") }, "\(details)")
         #expect(!aqi.isEmpty && aqi.allSatisfy { $0.hasSuffix("|Gut") }, "\(aqi)")
+        // IOS-NUM-03: the pollutant values keep Cordova's three decimals with the German separator (CO 0.6 ppm).
+        #expect(air.contains { $0.contains("(0,600ppm") } && !air.contains { $0.contains("0.600") }, "\(air)")
         _ = try await hosted.visibleElement("forecast-hourly-aqi-0")
         try await hosted.settle(200)
         try Self.capture(hosted, "de-ipad-hourly-aqi-row")

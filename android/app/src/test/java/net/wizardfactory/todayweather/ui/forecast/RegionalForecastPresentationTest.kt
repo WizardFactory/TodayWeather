@@ -1,15 +1,22 @@
 package net.wizardfactory.todayweather.ui.forecast
 
+import android.text.format.DateFormat
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import java.text.SimpleDateFormat
 import java.time.Instant
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import net.wizardfactory.todayweather.core.data.CoordinateWarnings
@@ -61,12 +68,77 @@ class RegionalForecastPresentationTest {
         assertTrue(HourlyPill.AIR_POLLEN in forecast.policy.pills)
         rule.setContent { RegionalAirDetails(forecast, "aqi", onClose = {}) }
         rule.onNodeWithText("Observed air quality").assertExists()
-        rule.onNodeWithText("Tokyo station · 2026-04-15T08:00:00Z", substring = true).assertExists()
+        val time = SimpleDateFormat(DateFormat.getBestDateTimePattern(Locale.US, "yyyyMdjm"), Locale.US)
+            .apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date(Instant.parse("2026-04-15T08:00:00Z").toEpochMilli()))
+        rule.onNodeWithText("Tokyo station · $time · US EPA", substring = true).assertExists()
         rule.onNodeWithText("AQI 47", substring = true).assertExists()
         rule.onNodeWithText("PM₂.₅ 12.5 µg/m³", substring = true).assertExists()
         rule.onNodeWithText("O₃ 0.041 ppm", substring = true).assertExists()
         rule.onNodeWithText("Air quality forecast").assertExists()
         rule.onNodeWithText("AQI 89", substring = true).assertExists()
+    }
+
+    /** AND-AIRTIME-01: the station's reading and its hours share one locale date-time without seconds. */
+    @Test
+    @Config(qualifiers = "de-rDE-w384dp-h832dp-xhdpi")
+    fun stationReadingAndHoursUseOneLocaleDateTimeWithoutSeconds() {
+        val forecast = forecast("JP", stationAir(modelHours = false))
+        rule.setContent { RegionalAirDetails(forecast, "aqi", onClose = {}) }
+        rule.onNodeWithText("Tokyo station · 15.4.2026, 08:00 · US EPA", substring = true).assertExists()
+        rule.onNodeWithText("15.4.2026, 08:00 · AQI 47", substring = true).assertExists()
+        rule.onAllNodesWithText("08:00:00", substring = true).assertCountEquals(0)
+        rule.onAllNodesWithText("2026-04-15T", substring = true).assertCountEquals(0)
+    }
+
+    /**
+     * AND-NUM-04: AirKorea's local wall-clock readings, `24:00` (the midnight that starts the next day) included, read in
+     * the city's zone; the station reading and its hours keep that wall clock.
+     */
+    @Test
+    @Config(qualifiers = "de-rDE-w384dp-h832dp-xhdpi")
+    fun airKoreaLocalReadingsKeepTheCityWallClock() {
+        val forecast = forecast("KR", airKorea("중구" to "2026-11-08 00:00", "한강대로" to "2026-11-07 24:00"), zone = "Asia/Seoul")
+        rule.setContent { RegionalAirDetails(forecast, "aqi", onClose = {}) }
+        rule.onNodeWithText("중구 · 8.11.2026, 00:00 · AirKorea", substring = true).assertExists()
+        rule.onNodeWithText("한강대로 · 8.11.2026, 00:00 · AirKorea", substring = true).assertExists()
+        rule.onAllNodesWithText("7.11.2026, 23:00 · AQI 43", substring = true).assertCountEquals(2)
+        rule.onAllNodesWithText("8.11.2026, 00:00 · AQI 40", substring = true).assertCountEquals(2)
+    }
+
+    /** AND-NUM-04: an instant shows in the city's zone, not UTC. */
+    @Test
+    @Config(qualifiers = "de-rDE-w384dp-h832dp-xhdpi")
+    fun instantReadingsShowInTheCityZone() {
+        val forecast = forecast("JP", stationAir(modelHours = false), zone = "Asia/Tokyo")
+        rule.setContent { RegionalAirDetails(forecast, "aqi", onClose = {}) }
+        rule.onNodeWithText("Tokyo station · 15.4.2026, 17:00 · US EPA", substring = true).assertExists()
+        rule.onNodeWithText("15.4.2026, 17:00 · AQI 47", substring = true).assertExists()
+    }
+
+    /** AND-NUM-04: a reading time that cannot be read stays as the provider sent it. */
+    @Test
+    @Config(qualifiers = "de-rDE-w384dp-h832dp-xhdpi")
+    fun unreadableReadingTimeKeepsTheProviderText() {
+        val forecast = forecast("JP", stationAir(modelHours = false, observedAt = "soon"))
+        rule.setContent { RegionalAirDetails(forecast, "aqi", onClose = {}) }
+        rule.onNodeWithText("Tokyo station · soon · US EPA", substring = true).assertExists()
+        rule.onNodeWithText("15.4.2026, 08:00 · AQI 47", substring = true).assertExists()
+    }
+
+    /** AND-NUM-04: an unsupported language falls back to the international date and time, still without seconds. */
+    @Test
+    @Config(qualifiers = "it-rIT-w384dp-h832dp-xhdpi")
+    fun italianFallsBackToTheInternationalTime() = internationalTime()
+
+    @Test
+    @Config(qualifiers = "vi-rVN-w384dp-h832dp-xhdpi")
+    fun vietnameseFallsBackToTheInternationalTime() = internationalTime()
+
+    private fun internationalTime() {
+        val forecast = forecast("JP", stationAir(modelHours = false))
+        rule.setContent { RegionalAirDetails(forecast, "aqi", onClose = {}) }
+        rule.onNodeWithText("Tokyo station · 2026-04-15 08:00 · US EPA", substring = true).assertExists()
+        rule.onNodeWithText("2026-04-15 08:00 · AQI 47", substring = true).assertExists()
     }
 
     @Test
@@ -123,10 +195,15 @@ class RegionalForecastPresentationTest {
         ]}
     """.trimIndent(), unit)
 
-    private fun stationAir(modelHours: Boolean): String {
+    private fun airKorea(vararg stations: Pair<String, String>) = stations.joinToString(",", """{"airInfoList":[""", "]}") { (name, reading) ->
+        """{"last":{"stationName":"$name","source":"airkorea","dataTime":"$reading"},
+            "pollutants":{"aqi":{"hourly":[{"date":"2026-11-07 23:00","val":43},{"date":"2026-11-08 00:00","val":40}]}}}"""
+    }
+
+    private fun stationAir(modelHours: Boolean, observedAt: String = "2026-04-15T08:00:00Z"): String {
         val modelRow = if (modelHours) """,{"date":"2026-04-15T08:00:00Z","val":89,"pubDate":"2026-04-15T06:00:00Z"}""" else ""
         return """
-            {"airInfoList":[{"last":{"stationName":"Tokyo station","source":"airnow","observedAt":"2026-04-15T08:00:00Z"},
+            {"airInfoList":[{"last":{"stationName":"Tokyo station","source":"airnow","observedAt":"$observedAt"},
                 "pollutants":{
                     "aqi":{"hourly":[{"date":"2026-04-15T08:00:00Z","val":47}$modelRow]},
                     "pm25":{"hourly":[{"date":"2026-04-15T08:00:00Z","val":12.5}]},
@@ -135,9 +212,10 @@ class RegionalForecastPresentationTest {
         """.trimIndent()
     }
 
-    private fun forecast(country: String, data: String, unit: String = "C", warnings: CoordinateWarnings? = null): RegionalForecast {
+    private fun forecast(country: String, data: String, unit: String = "C", warnings: CoordinateWarnings? = null,
+                         zone: String = "UTC"): RegionalForecast {
         val weather = json(data)
-        return RegionalForecast.of(WeatherEntry(weather, now, liveWeather = weather, timeZoneId = "UTC"), country,
+        return RegionalForecast.of(WeatherEntry(weather, now, liveWeather = weather, timeZoneId = zone), country,
             UnitSettings.defaults(country).copy(temperatureUnit = unit), now, true, warnings, null, null)
     }
 

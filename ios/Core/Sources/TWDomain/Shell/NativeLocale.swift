@@ -35,8 +35,9 @@ public struct NativeLocale: Hashable, Sendable {
         Locale(identifier: usesInternationalFormats ? "en_US_POSIX" : acceptLanguage)
     }
 
-    public func number(_ value: Double, maximumFractionDigits: Int = 0) -> String {
-        value.formatted(.number.locale(formatLocale).precision(.fractionLength(0...maximumFractionDigits)))
+    public func number(_ value: Double, minimumFractionDigits: Int = 0, maximumFractionDigits: Int = 0) -> String {
+        let least = Swift.min(minimumFractionDigits, maximumFractionDigits)
+        return value.formatted(.number.locale(formatLocale).precision(.fractionLength(least...maximumFractionDigits)))
     }
 
     /// Legacy hourly and daily rows contain civil dates and hours for the viewed place.

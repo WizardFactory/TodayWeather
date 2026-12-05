@@ -141,4 +141,28 @@ struct ShareMessageTests {
         #expect(link(try city("x", "95", "127")) == "https://link.todayweather.ai/open")
         #expect(link(try city("x", "\"37.5\"", "127")) == "https://link.todayweather.ai/open")
     }
+
+    /// IOS-NUM-04 (#2613 step 2): with the app's number format, the current, highest and lowest temperatures use the
+    /// locale's separator; the summary, the name and the link stay as they are. Without one, the message stays the
+    /// Cordova one (the golden cases above).
+    @Test func temperaturesFollowTheNumberFormat() throws {
+        let city = try #require(try JSONValue.parse(Data("""
+            {"name": "Berlin", "location": {"lat": 52.52, "long": 13.405},
+             "currentWeather": {"t1h": 3.3, "skyIcon": "Cloud", "summary": "Wolkig 3.3",
+                                "today": {"tmx": 7.5, "tmn": -1.2}}}
+            """.utf8)).objectValue)
+        func message(_ tag: String?) throws -> String {
+            let texts = ShareMessage.Texts(Self.translate("de"),
+                                           localization: tag.map { NativeLocale(preferredLanguages: [$0], region: String($0.suffix(2))) })
+            return try #require(ShareMessage.build(city, texts: texts))
+        }
+        let plain = try message(nil)
+        #expect(plain.contains(" 3.3˚ ") && plain.contains(" 7.5˚, ") && plain.contains(" -1.2˚\n"))
+        let de = plain.replacingOccurrences(of: " 3.3˚ ", with: " 3,3˚ ").replacingOccurrences(of: " 7.5˚, ", with: " 7,5˚, ")
+            .replacingOccurrences(of: " -1.2˚\n", with: " -1,2˚\n")
+        #expect(try message("de-DE") == de)
+        #expect(try message("fr-FR") == de)
+        #expect(try message("en-US") == plain)
+        #expect(try message("it-IT") == plain)
+    }
 }
