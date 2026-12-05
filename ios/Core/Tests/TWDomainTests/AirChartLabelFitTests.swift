@@ -71,10 +71,10 @@ struct AirChartLabelFitTests {
             #expect(chart.ticks.allSatisfy { $0.date == nil || !$0.label.isEmpty }, "a date without its hour, \(at)")
             let extents = Self.extents(chart, w)
             #expect(extents.count >= 2, "fewer than two hour labels, \(at)")
-            #expect(extents.allSatisfy { $0.0 >= 0 && $0.1 <= width }, at)
-            #expect(zip(extents, extents.dropFirst()).allSatisfy { $1.0 - $0.1 >= AirChart.minimumLabelGap }, at)
+            #expect(extents.allSatisfy { $0.0 >= 0 && $0.1 <= width }, "\(at)")
+            #expect(zip(extents, extents.dropFirst()).allSatisfy { $1.0 - $0.1 >= AirChart.minimumLabelGap }, "\(at)")
             let dates = chart.ticks.compactMap { t in t.date.map { (t.x - w($0) / 2, t.x + w($0) / 2) } }
-            #expect(dates.allSatisfy { $0.0 >= 0 && $0.1 <= width }, at)
+            #expect(dates.allSatisfy { $0.0 >= 0 && $0.1 <= width }, "\(at)")
         }
     }
 
