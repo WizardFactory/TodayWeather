@@ -235,12 +235,19 @@ final class ManualUITests: XCTestCase {
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         XCUIDevice.shared.press(.home)
         Thread.sleep(forTimeInterval: 2)
-        if city != nil { try selectStoreHomePage(springboard) }
-        XCUIDevice.shared.press(.home)
-        Thread.sleep(forTimeInterval: 2)
+        if city != nil {
+            try selectStoreHomePage(springboard)
+        } else {
+            XCUIDevice.shared.press(.home)
+            Thread.sleep(forTimeInterval: 2)
+        }
         // Gallery pages: Classic Color, Morning Sky and Temperature Curve, each small then medium. A new widget goes
         // to the top of the page, so the one added last is uppermost.
         try removeOtherWidgets(springboard, localizedStoreLocale: city == nil ? nil : locale)
+        if city != nil {
+            try selectStoreHomePage(springboard)
+            try beginStoreHomeEditing(springboard)
+        }
         let systemLabel: String?
         if city != nil && storeLanguage != "en" {
             systemLabel = try XCTUnwrap(env["TW_STORE_SPRINGBOARD_ADD"], "expected OS Add Widget label")
@@ -303,7 +310,7 @@ final class ManualUITests: XCTestCase {
     }
 
     private enum StoreObservationError: Error {
-        case chartDidNotExpand, missingHomePage
+        case chartDidNotExpand, missingHomePage, homeEditingUnavailable
         case missingRecognitionLanguage, missingWidgets
         case defaultWidgetsRemain([String])
     }
@@ -334,6 +341,38 @@ final class ManualUITests: XCTestCase {
         attachStoreDiagnosticImage("springboard-home-observation-failed", screenshot: XCUIScreen.main.screenshot())
         XCTFail("The stock first Home Screen page was not visible: \(springboard.debugDescription)")
         throw StoreObservationError.missingHomePage
+    }
+
+    private func beginStoreHomeEditing(_ springboard: XCUIApplication) throws {
+        let edit = widgetButton(springboard, .edit)
+        if edit.exists { return }
+        let screen = springboard.frame
+        let icons = springboard.icons.allElementsBoundByIndex.map(\.frame).filter { !$0.isEmpty }
+        for offset in storeEditingPoints(screen: screen, icons: icons).prefix(2) {
+            springboard.coordinate(withNormalizedOffset: offset).press(forDuration: 1.6)
+            if edit.waitForExistence(timeout: 8) { return }
+        }
+        attachStoreDiagnosticImage("springboard-home-observation-failed", screenshot: XCUIScreen.main.screenshot())
+        XCTFail("First Home Screen page did not enter editing: \(springboard.debugDescription)")
+        throw StoreObservationError.homeEditingUnavailable
+    }
+
+    private func storeEditingPoints(screen: CGRect, icons: [CGRect]) -> [CGVector] {
+        guard !screen.isEmpty else { return [] }
+        let candidates = [CGVector(dx: 0.5, dy: 0.77), CGVector(dx: 0.5, dy: 0.82), CGVector(dx: 0.5, dy: 0.64),
+                          CGVector(dx: 0.15, dy: 0.73), CGVector(dx: 0.85, dy: 0.73)]
+        return candidates.filter { offset in
+            let point = CGPoint(x: screen.minX + offset.dx * screen.width, y: screen.minY + offset.dy * screen.height)
+            return !icons.contains { $0.insetBy(dx: -12, dy: -12).contains(point) }
+        }
+    }
+
+    func testStoreHomeEditingSkipsOccupiedPressPoints() {
+        let screen = CGRect(x: 0, y: 0, width: 1000, height: 1000)
+        let icon = CGRect(x: 486, y: 739, width: 36, height: 33)
+        XCTAssertEqual(storeEditingPoints(screen: screen, icons: [icon]).first?.dy, 0.82)
+        XCTAssertEqual(storeEditingPoints(screen: screen, icons: []).first?.dy, 0.77)
+        XCTAssertTrue(storeEditingPoints(screen: .zero, icons: []).isEmpty)
     }
 
     private func storeTextRequest(locale: String) throws -> VNRecognizeTextRequest {
@@ -460,21 +499,30 @@ final class ManualUITests: XCTestCase {
                 return (widget, name)
             }
         }
+        let editToRemove = localizedStoreLocale != nil && UIDevice.current.userInterfaceIdiom == .pad
         let leftovers = try remainingDefaultWidgets(current: current) { entry in
             let (widget, name) = entry
             let target = others.matching(NSPredicate(format: "label == %@", name)).firstMatch
-            widget.press(forDuration: 0.8)
-            let labels = widgetNames(.removeWidget) + widgetNames(.removeStack)
-            let remove = springboard.buttons.matching(NSPredicate(
-                format: "identifier == %@ OR label IN[c] %@",
-                "com.apple.springboardhome.application-shortcut-item.remove-widget", labels
-            )).firstMatch
-            guard remove.waitForExistence(timeout: 5) else {
-                // SpringBoard may complete a previous removal while XCTest holds an older snapshot.
-                if !target.exists { return }
-                throw widgetRemovalFailure(springboard, names: [name], reason: "Remove Widget menu item missing")
+            if editToRemove {
+                // Opening News's context menu can leave its remote widget process unresponsive.
+                // Edit the Home Screen first, then tap SpringBoard's removal badge at the widget's top-left corner.
+                try beginStoreHomeEditing(springboard)
+                guard target.exists else { return }
+                target.coordinate(withNormalizedOffset: .zero).tap()
+            } else {
+                widget.press(forDuration: 0.8)
+                let labels = widgetNames(.removeWidget) + widgetNames(.removeStack)
+                let remove = springboard.buttons.matching(NSPredicate(
+                    format: "identifier == %@ OR label IN[c] %@",
+                    "com.apple.springboardhome.application-shortcut-item.remove-widget", labels
+                )).firstMatch
+                guard remove.waitForExistence(timeout: 5) else {
+                    // SpringBoard may complete a previous removal while XCTest holds an older snapshot.
+                    if !target.exists { return }
+                    throw widgetRemovalFailure(springboard, names: [name], reason: "Remove Widget menu item missing")
+                }
+                remove.tap()
             }
-            remove.tap()
             if let locale = localizedStoreLocale, UIDevice.current.userInterfaceIdiom == .pad {
                 if let screenshot = try confirmStoreIPadWidgetRemoval(springboard, locale: locale) {
                     attachStoreDiagnosticImage("springboard-removal-observation-failed", screenshot: screenshot)
@@ -491,6 +539,15 @@ final class ManualUITests: XCTestCase {
         }
         if !leftovers.isEmpty {
             throw widgetRemovalFailure(springboard, names: leftovers.map { $0.name }, reason: "Removal limit reached")
+        }
+        if editToRemove {
+            let done = widgetButton(springboard, .done)
+            if done.exists { done.tap() }
+            try selectStoreHomePage(springboard)
+            let remaining = current()
+            if !remaining.isEmpty {
+                throw widgetRemovalFailure(springboard, names: remaining.map { $0.name }, reason: "Default widgets remain after editing")
+            }
         }
     }
 
