@@ -19,16 +19,16 @@ struct HourlyLabelFitTests {
 
     /// The seven app languages, then regional and fallback tags with wide hour labels (`it-IT` has no catalog: English
     /// with international formats).
-    static let locales: [(tag: String, region: String)] = [
+    nonisolated static let locales: [(tag: String, region: String)] = [
         ("ko-KR", "KR"), ("en-US", "US"), ("ja-JP", "JP"), ("de-DE", "DE"), ("es-ES", "ES"), ("fr-FR", "FR"), ("pt-BR", "BR"),
         ("en-CA", "CA"), ("es-CO", "CO"), ("es-MX", "MX"), ("it-IT", "IT"),
     ]
-    static let tags = locales.map(\.tag)
+    nonisolated static let tags = locales.map(\.tag)
 
     /// iPad Slide Over (320), iPhone SE/mini class (375), iPhone 17 (393, its 402 pt window), iPhone Pro Max (440),
     /// iPad half split (507), iPad Pro 13-inch portrait (1032).
-    static let widths = [320.0, 375, 393, 402, 440, 507, 1032]
-    static let fixtures = ["kma-seoul", "vc-london"]
+    nonisolated static let widths = [320.0, 375, 393, 402, 440, 507, 1032]
+    nonisolated static let fixtures = ["kma-seoul", "vc-london"]
 
     /// The Hourly page's chart for `fixture` as the app builds it (`WeatherPageContent`) for `tag` at `width`.
     static func chart(_ tag: String, region: String, width: Double, fixture: String = "kma-seoul") throws -> HourlyChart {
