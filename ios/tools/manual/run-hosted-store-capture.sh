@@ -41,8 +41,17 @@ for devices in json.load(sys.stdin)["devices"].values():
   trap 'exit 130' INT TERM
   test "$(git rev-parse HEAD)" = "$SHA"
   echo "Source $SHA; device $DEVICE; locale $LOCALE; template runtime iOS 26.5"
-  python3 "$phase" device-types 60 xcrun simctl list devicetypes
-  python3 "$phase" runtimes 60 xcrun simctl list runtimes
+  inventory() {
+    local stage=$1 kind=$2 status
+    if python3 "$phase" "$stage" 60 xcrun simctl list "$kind"; then return; else status=$?; fi
+    if [[ "$status" == 124 ]]; then
+      echo "Retrying read-only CoreSimulator $kind inventory after timeout"
+      if python3 "$phase" "$stage" 60 xcrun simctl list "$kind"; then return; fi
+    fi
+    return "$status"
+  }
+  inventory device-types devicetypes
+  inventory runtimes runtimes
   creating=1
   udid=$(python3 "$phase" template-create 120 --capture xcrun simctl create "$template" \
     "com.apple.CoreSimulator.SimDeviceType.$DEVICE" com.apple.CoreSimulator.SimRuntime.iOS-26-5)

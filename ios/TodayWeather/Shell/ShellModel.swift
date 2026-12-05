@@ -42,7 +42,7 @@ final class ShellModel {
     static let noticeDuration = Duration.seconds(2)
 
     let holder: AppStateHolder
-    let locale: ShellLocale
+    private(set) var locale: ShellLocale
     let version: String
 
     /// Whether analytics is on, which the menu shows (`Monetization.getCollectionChoice()`): the stored choice, else the
@@ -61,6 +61,7 @@ final class ShellModel {
 
     /// The places as the weather pages show them: the saved state, or with an unsaved place as its last place (#3097).
     @ObservationIgnored var shownState: () -> AppState? = { nil }
+    @ObservationIgnored var resolvedCountry: (Place) -> String? = { $0.country }
 
     /// An entry event after the migration (IN-04, IN-14 and IN-16 handle notification taps and links).
     @ObservationIgnored var onEntry: (EntryEvent) -> Void = { _ in }
@@ -70,8 +71,14 @@ final class ShellModel {
         self.locale = locale
         self.version = version
         let state = holder.state
-        screen = StartScreen.first(startVersion: state?.cordovaExtras["startVersion"], startupPage: state?.settings.startupPage)
-        selected = StartupPage.tab(state?.settings.startupPage)
+        let initialTab = ShellCapabilities(region: locale.deviceRegion).resolveStartupTab(state?.settings.startupPage)
+        selected = initialTab
+        screen = StartGate.shows(state?.cordovaExtras["startVersion"]) ? .start : .tab(initialTab)
+    }
+
+    func updateLocale(_ updated: ShellLocale) {
+        locale = updated
+        if selected == .air && !capabilities.hasAirTab { select(.forecast) }
     }
 
     /// The identity of the shown page: a new selection or another selected place starts the page afresh (since #3059;
@@ -93,13 +100,30 @@ final class ShellModel {
     var theme: Theme { Theme.of(holder.state?.settings.theme) }
 
     /// The rows of the side menu for the region.
-    var menuRows: [MenuRow] { MenuRow.rows(region: locale.region, tracking: trackingStatus) }
+    var capabilities: ShellCapabilities { ShellCapabilities(region: locale.deviceRegion) }
+
+    var viewedPlace: Place? {
+        guard let state = shownState() ?? holder.state, state.places.indices.contains(state.placeIndex) else { return nil }
+        let place = state.places[state.placeIndex]
+        return place.disable ? nil : place
+    }
+
+    var officialWarningsLink: String? {
+        capabilities.officialWarningLinks(country: viewedPlace.flatMap(resolvedCountry), activeWarning: false).side
+    }
+
+    var menuRows: [MenuRow] {
+        MenuRow.rows(region: locale.deviceRegion, tracking: trackingStatus)
+            .filter { $0 != .officialWarningsLink || officialWarningsLink != nil }
+    }
 
     /// The value at the right of a menu row, as a catalog key or a literal (the version).
     func menuValue(_ row: MenuRow) -> MenuValue? {
         let settings = holder.state?.settings
         switch row {
-        case .startupPage: return .key(StartupPage.textKey(settings?.startupPage ?? "0"))
+        case .startupPage:
+            let stored = settings?.startupPage ?? "0"
+            return .key(StartupPage.textKey(stored == "3" && !capabilities.hasAirTab ? "0" : stored))
         case .refreshInterval: return .key(RefreshInterval.textKey(settings?.refreshInterval ?? "0"))
         case .theme: return .key(RefreshInterval.themeTextKey(settings?.theme ?? "light"))
         case .version: return .text(version)
@@ -114,14 +138,14 @@ final class ShellModel {
 
     /// A tap on the tab bar.
     func tapTab(_ tab: ShellTab) {
-        if onTabTap(tab) { return }
+        guard capabilities.visibleTabs.contains(tab), !onTabTap(tab) else { return }
         if selected != tab { select(tab) }
     }
 
     /// A page changes the tab (S03's air cells open the Air tab; S01 closes onto the startup page's tab).
     func select(_ tab: ShellTab) {
         selectionRevision += 1
-        selected = tab
+        selected = tab == .air && !capabilities.hasAirTab ? .forecast : tab
     }
 
     /// S01 closed (IN-10 stores `startVersion` through the holder first): the shell shows the selected tab.

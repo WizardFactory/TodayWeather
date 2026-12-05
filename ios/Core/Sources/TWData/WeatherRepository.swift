@@ -14,7 +14,8 @@ public protocol WeatherHTTP: Sendable {
 
 extension URLSessionGet: WeatherHTTP {
     public func get(_ url: URL, headers: [String: String]) async throws -> Data {
-        var request = URLRequest(url: url)
+        let policy: URLRequest.CachePolicy = headers["Cache-Control"] == "no-cache" ? .reloadIgnoringLocalCacheData : .useProtocolCachePolicy
+        var request = URLRequest(url: url, cachePolicy: policy)
         for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
         let (data, response) = try await session.data(for: request)
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
@@ -29,19 +30,28 @@ public struct WeatherEntry: Sendable, Equatable {
     public let weather: JSONObject
     public let loadedAt: Date
     public let summaryRequest: String?
+    public let requestLanguage: String?
     public let coordinateAirForecastAvailable: Bool
     public let coordinatePollenForecastAvailable: Bool
     public let timeZoneId: String?
+    public let viewedCountry: String?
+    public let viewedLocation: Location?
+    public let isLive: Bool
 
     public init(weather: JSONObject, loadedAt: Date, coordinateAirForecastAvailable: Bool = false,
                 coordinatePollenForecastAvailable: Bool = false, timeZoneId: String? = nil,
-                summaryRequest: String? = nil) {
+                summaryRequest: String? = nil, viewedCountry: String? = nil, viewedLocation: Location? = nil,
+                isLive: Bool = false, requestLanguage: String? = nil) {
         self.summaryRequest = summaryRequest
+        self.requestLanguage = requestLanguage
         self.weather = weather
         self.loadedAt = loadedAt
         self.coordinateAirForecastAvailable = coordinateAirForecastAvailable
         self.coordinatePollenForecastAvailable = coordinatePollenForecastAvailable
         self.timeZoneId = timeZoneId
+        self.viewedCountry = viewedCountry
+        self.viewedLocation = viewedLocation
+        self.isLive = isLive
     }
 }
 
@@ -167,6 +177,12 @@ public final class WeatherRepository {
         return entry
     }
 
+    /// The current-position cache key is stable across moves. Regional data also needs the point to match.
+    public func regionalEntry(_ place: Place) -> WeatherEntry? {
+        guard let entry = cached(place), !place.currentPosition || entry.viewedLocation == place.location else { return nil }
+        return entry
+    }
+
     /// Loads `place` unless the gate stops it (`force` bypasses the gate, as a manual refresh, the retry button and the timer
     /// do, after `reloadCity`). `acceptLanguage` is the WebView's header (`ShellLocale.acceptLanguage`).
     public func load(_ place: Place, units: UnitSettings, acceptLanguage: String, force: Bool) async -> LoadResult {
@@ -220,12 +236,16 @@ public final class WeatherRepository {
         case .converted(let city, let airForecastAvailable, let pollenForecastAvailable, let timeZoneId):
             // Stored at once on the main actor, so a slower answer of an older request cannot follow a newer one.
             let updated = Self.updatePlace(place, city)
-            let country = city["country"]?.stringValue ?? place.country
+            let country = city["country"]?.stringValue ?? (city["source"]?.stringValue == "KMA" ? "KR" : place.country)
             let marked = country == "KR" && city["currentWeather"]?.objectValue?.contains("summaryForDate") == true
-            let entry = WeatherEntry(weather: Self.merge(cached(place)?.weather, city), loadedAt: clock.now,
+            // The current-position slot survives a move. Omitted fields of the next city must not inherit its air or forecast.
+            let cachedEntry = place.currentPosition ? regionalEntry(updated) : cached(place)
+            let previous = cachedEntry?.requestLanguage == acceptLanguage ? cachedEntry?.weather : nil
+            let entry = WeatherEntry(weather: Self.merge(previous, city), loadedAt: clock.now,
                                      coordinateAirForecastAvailable: airForecastAvailable,
                                      coordinatePollenForecastAvailable: pollenForecastAvailable, timeZoneId: timeZoneId,
-                                     summaryRequest: marked ? Self.summaryRequest(updated, units, acceptLanguage) : nil)
+                                     summaryRequest: marked ? Self.summaryRequest(updated, units, acceptLanguage) : nil,
+                                     viewedCountry: country, viewedLocation: updated.location, isLive: true, requestLanguage: acceptLanguage)
             let newKey = Self.key(updated)
             loadTimes[key] = entry.loadedAt
             // A place that gets its coordinates from the response is found under its new key from now on.
@@ -302,12 +322,13 @@ public final class WeatherRepository {
     }
 
     /// Official warnings follow the place being viewed. The place weather cache does not own this response.
-    public func coordinateWarnings(place: Place, acceptLanguage: String) async -> CoordinateWarnings? {
+    public func coordinateWarnings(place: Place, acceptLanguage: String, includeUpcoming: Bool = false) async -> CoordinateWarnings? {
         guard let point = place.location,
               let json = await readCoordinateForecast(place, "warnings", acceptLanguage, timeout: .seconds(8)),
               !Task.isCancelled
         else { return nil }
-        return CoordinateWarnings.decode(json, lat: point.lat, lon: point.long, parser: forecastTimeParser())?.current(at: clock.now)
+        let response = CoordinateWarnings.decode(json, lat: point.lat, lon: point.long, parser: forecastTimeParser())
+        return includeUpcoming ? response : response?.current(at: clock.now)
     }
 
     private func readCoordinateForecast(_ place: Place, _ product: String, _ acceptLanguage: String,
@@ -375,6 +396,7 @@ public final class WeatherRepository {
         for field in weatherFields {
             if let v = converted[field], Js.truthy(v) { fields[field] = v }
         }
+        fields["hourlyDetails"] = converted["hourlyDetails"]
         return fields
     }
 
@@ -416,7 +438,10 @@ public final class WeatherRepository {
     private func readCache(_ key: String) -> WeatherEntry? {
         guard let file = cacheFile(key), let data = try? Data(contentsOf: file), let o = try? JSONValue.parse(data),
               let weather = o["weather"]?.objectValue, let at = o["loadedAt"]?.numberValue?.double else { return nil }
-        return WeatherEntry(weather: weather, loadedAt: Date(timeIntervalSince1970: at / 1000), summaryRequest: o["summaryRequest"]?.stringValue)
+        return WeatherEntry(weather: weather, loadedAt: Date(timeIntervalSince1970: at / 1000),
+                            timeZoneId: o["timeZoneId"]?.stringValue, summaryRequest: o["summaryRequest"]?.stringValue,
+                            viewedCountry: o["viewedCountry"]?.stringValue,
+                            viewedLocation: Self.location(o["viewedLocation"] ?? .null), requestLanguage: o["requestLanguage"]?.stringValue)
     }
 
     /// The whole file is replaced at once (written to a temporary file, then renamed): a reader sees the old entry or
@@ -426,7 +451,13 @@ public final class WeatherRepository {
         let record = JSONValue.object(JSONObject([
             ("loadedAt", .number((entry.loadedAt.timeIntervalSince1970 * 1000).rounded())),
             ("weather", .object(entry.weather)),
+            ("timeZoneId", entry.timeZoneId.map(JSONValue.string) ?? .null),
+            ("viewedCountry", entry.viewedCountry.map(JSONValue.string) ?? .null),
+            ("viewedLocation", entry.viewedLocation.map {
+                .object(JSONObject([("lat", .number($0.lat)), ("long", .number($0.long))]))
+            } ?? .null),
             ("summaryRequest", entry.summaryRequest.map(JSONValue.string) ?? .null),
+            ("requestLanguage", entry.requestLanguage.map(JSONValue.string) ?? .null),
         ]))
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? Data(record.jsonText.utf8).write(to: file, options: .atomic)

@@ -121,8 +121,8 @@ struct CordovaMigrationTests {
 
     @Test func unitDefaultsFollowTheRegion() {
         #expect(Fixtures.migrate(CordovaSources(), region: "KR").units.airUnit == "airkorea")
-        #expect(Fixtures.migrate(CordovaSources(), region: "JP").units.pressureUnit == "mmHg")
-        #expect(Fixtures.migrate(CordovaSources(), region: "GB").units == UnitSettings.defaults(region: nil))
+        #expect(Fixtures.migrate(CordovaSources(), region: "JP").units.pressureUnit == "hPa")
+        #expect(Fixtures.migrate(CordovaSources(), region: "GB").units.windSpeedUnit == "mph")
         #expect(CordovaRegion.from(preferredLanguages: ["ko-KR", "en-US"]) == "KR")
         #expect(CordovaRegion.from(preferredLanguages: ["en", "zh-Hans-CN"]) == "CN")
         #expect(CordovaRegion.from(preferredLanguages: ["en"]) == "KR")
@@ -213,7 +213,7 @@ struct CordovaMigrationTests {
 
     @Test func emptySourcesGiveANewInstall() throws {
         let state = Fixtures.migrate(CordovaSources())
-        var expected = AppState(units: .defaults(region: "KR"))
+        var expected = AppState(units: .defaults(region: "KR"), automaticUnitKeys: Set(UnitSettings.keys))
         expected.migration = state.migration
         #expect(state == expected)
         #expect(state.migration?.keys["cities"] == "absent")

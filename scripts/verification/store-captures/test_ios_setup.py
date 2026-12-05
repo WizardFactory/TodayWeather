@@ -18,19 +18,36 @@ OWNED = "EEEEEEEE-DDDD-CCCC-BBBB-AAAAAAAAAAAA"
 class SimulatorSetupTest(unittest.TestCase):
     def test_hosted_create_failure_cleans_only_its_registered_template(self):
         source = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
-        for mode, status in (("error", 42), ("timeout", 124), ("unregistered", 42)):
+        for mode, status in (("error", 42), ("timeout", 124), ("unregistered", 42),
+                             ("inventory-recovery", 42), ("inventory-timeout", 124),
+                             ("inventory-mixed", 124), ("inventory-error", 69)):
             with self.subTest(mode=mode), TemporaryDirectory() as work:
                 root = Path(work)
                 commands = {
                     "python3": f'''
-                        if [ "${{2:-}}" = template-create ]; then
-                          target=$1; shift 3
-                          exec {shlex.quote(sys.executable)} "$target" template-create 0.5 "$@"
-                        fi
+                        case "${{2:-}}" in
+                          template-create|device-types)
+                            target=$1; phase=$2; shift 3
+                            exec {shlex.quote(sys.executable)} "$target" "$phase" 0.5 "$@" ;;
+                        esac
                         exec {shlex.quote(sys.executable)} "$@"
                     ''',
                     "xcrun": f'''
                         case "$*" in
+                          "simctl list devicetypes")
+                            echo attempt >> "$MOCK_DIR/inventory"
+                            case "$MOCK_TEST" in
+                              inventory-recovery)
+                                if [ "$(wc -l < "$MOCK_DIR/inventory")" -eq 1 ]; then sleep 30; fi
+                                ;;
+                              inventory-timeout) sleep 30 ;;
+                              inventory-mixed)
+                                if [ "$(wc -l < "$MOCK_DIR/inventory")" -eq 1 ]; then sleep 30; fi
+                                exit 69
+                                ;;
+                              inventory-error) exit 69 ;;
+                            esac
+                            ;;
                           "simctl list devices -j")
                             name=$(cat "$MOCK_DIR/name")
                             printf '{{"devices":{{"test":['
@@ -62,8 +79,15 @@ class SimulatorSetupTest(unittest.TestCase):
                     capture_output=True, text=True, timeout=8,
                 )
                 self.assertEqual(result.returncode, status, result.stdout)
-                self.assertEqual((root / "name").read_text(), "tw-store-template-42-3-ios-iPhone-17-Pro-Max-ko-KR")
                 self.assertEqual((root / "ios-setup.log").read_text(), result.stdout)
+                if mode.startswith("inventory-"):
+                    attempts = (root / "inventory").read_text().splitlines()
+                    self.assertEqual(len(attempts), 1 if mode == "inventory-error" else 2)
+                    if mode != "inventory-recovery":
+                        self.assertFalse((root / "name").exists())
+                        self.assertFalse((root / "deletes").exists())
+                        continue
+                self.assertEqual((root / "name").read_text(), "tw-store-template-42-3-ios-iPhone-17-Pro-Max-ko-KR")
                 if mode == "unregistered":
                     self.assertFalse((root / "deletes").exists())
                 else:

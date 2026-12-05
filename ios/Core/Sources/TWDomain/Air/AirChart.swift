@@ -41,7 +41,8 @@ public struct AirChart: Sendable, Equatable {
     static let marginTop = -5.0
 
     /// The chart of `series` with the colors of `standard`; `hour` is `LOC_HOUR` (`strHour`).
-    public static func build(_ series: AirSeries, standard: AirStandard?, hour: String, width: Double, height: Double = 100) -> AirChart {
+    public static func build(_ series: AirSeries, standard: AirStandard?, hour: String, width: Double, height: Double = 100,
+                             localization: NativeLocale? = nil) -> AirChart {
         let bottom = height - marginBottom
         let slots = series.data
         if slots.contains(where: { $0 == nil || $0 == .null }) {
@@ -65,9 +66,14 @@ public struct AirChart: Sendable, Equatable {
         let ticks = domain.enumerated().map { i, date -> Tick in
             let hourOfDay = parseInt(substring(date, 11, 13))
             let shown = hourOfDay == 0 || (!hourOfDay.isNaN && hourOfDay.truncatingRemainder(dividingBy: 3) == 0)
+            let at = localization == nil ? nil : NativeLocale.wallClock(dateTime: date)
+            let clock = Js.numberToString(hourOfDay) + hour
+            let day = substring(date, 5, 7) + "." + substring(date, 8, 10)
+            let displayClock = at.flatMap { localization?.timestamp($0, zone: .gmt, style: .hour) } ?? clock
+            let displayDay = at.flatMap { localization?.timestamp($0, zone: .gmt, style: .shortDate) } ?? day
             return Tick(x: side + band * Double(i) + band / 2,
-                        label: shown ? Js.numberToString(hourOfDay) + hour : "",
-                        date: hourOfDay == 0 ? substring(date, 5, 7) + "." + substring(date, 8, 10) : nil,
+                        label: shown ? displayClock : "",
+                        date: hourOfDay == 0 ? displayDay : nil,
                         current: i == 12)
         }
         let bars = slots.enumerated().map { i, slot -> Bar in

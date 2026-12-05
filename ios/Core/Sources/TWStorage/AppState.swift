@@ -13,6 +13,7 @@ public struct AppState: Hashable, Sendable {
     /// Selected index into `places`; -1 when nothing can be shown (Cordova `cityIndex`).
     public var placeIndex: Int
     public var units: UnitSettings
+    public var automaticUnitKeys: Set<String>
     public var settings: Settings
     public var push: PushState
     public var expandShortChart: Bool
@@ -24,16 +25,35 @@ public struct AppState: Hashable, Sendable {
     public init(schemaVersion: Int = 1, places: [Place] = [.currentPositionPlaceholder], placeIndex: Int = -1,
                 units: UnitSettings = .defaults(region: nil), settings: Settings = Settings(),
                 push: PushState = PushState(), expandShortChart: Bool = false,
-                cordovaExtras: JSONObject = JSONObject(), migration: MigrationInfo? = nil) {
+                cordovaExtras: JSONObject = JSONObject(), migration: MigrationInfo? = nil,
+                automaticUnitKeys: Set<String> = []) {
         self.schemaVersion = schemaVersion
         self.places = places
         self.placeIndex = placeIndex
         self.units = units
+        self.automaticUnitKeys = automaticUnitKeys.intersection(UnitSettings.keys)
         self.settings = settings
         self.push = push
         self.expandShortChart = expandShortChart
         self.cordovaExtras = cordovaExtras
         self.migration = migration
+    }
+
+    /// Unmarked values belong to the user, including every saved value from older app versions.
+    public mutating func updateAutomaticUnits(region: String?) {
+        guard !automaticUnitKeys.isEmpty else { return }
+        let defaults = UnitSettings.defaults(region: region)
+        units = UnitSettings.of(Dictionary(uniqueKeysWithValues: UnitSettings.keys.map { key in
+            (key, automaticUnitKeys.contains(key) ? defaults.value(key) : units.value(key))
+        }))
+    }
+
+    public mutating func selectUnit(_ key: String, value: String) {
+        guard UnitSettings.options[key]?.contains(value) == true else { return }
+        automaticUnitKeys.remove(key)
+        units = UnitSettings.of(Dictionary(uniqueKeysWithValues: UnitSettings.keys.map {
+            ($0, $0 == key ? value : units.value($0))
+        }))
     }
 }
 
@@ -140,15 +160,15 @@ public struct UnitSettings: Hashable, Sendable {
         }
     }
 
-    /// `Units._getDefaultUnits()` for the region (`Util.region`, see `CordovaRegion`).
+    /// The #2613 approved 21-country table. Unknown or unmanaged regions use SI defaults.
     public static func defaults(region: String?) -> UnitSettings {
         switch region {
         case "KR": UnitSettings("C", "m/s", "hPa", "km", "mm", "airkorea")
-        case "JP": UnitSettings("C", "m/s", "mmHg", "km", "mm", "airnow")
         case "US": UnitSettings("F", "mph", "inHg", "mi", "in", "airnow")
-        case "DE": UnitSettings("C", "km/h", "mb", "km", "mm", "airnow")
-        case "CN": UnitSettings("C", "km/h", "hPa", "km", "mm", "airnow")
-        case "TW": UnitSettings("C", "km/h", "mmHg", "km", "mm", "airnow")
+        case "GB": UnitSettings("C", "mph", "hPa", "mi", "mm", "airnow")
+        case "CA", "AU", "NZ", "IE", "DE", "AT", "CH", "FR", "BE", "BR", "PT",
+             "ES", "MX", "AR", "CL", "CO", "UY":
+            UnitSettings("C", "km/h", "hPa", "km", "mm", "airnow")
         default: UnitSettings("C", "m/s", "hPa", "km", "mm", "airnow")
         }
     }
@@ -264,6 +284,9 @@ extension AppState {
         o["places"] = .array(places.map(\.json))
         o["placeIndex"] = .number(placeIndex)
         o["units"] = .object(JSONObject(UnitSettings.keys.map { ($0, .string(units.value($0))) }))
+        if !automaticUnitKeys.isEmpty {
+            o["automaticUnitKeys"] = .array(UnitSettings.keys.filter(automaticUnitKeys.contains).map(JSONValue.string))
+        }
         o["settings"] = .object(JSONObject([("startupPage", .string(settings.startupPage)),
                                             ("refreshInterval", .string(settings.refreshInterval)),
                                             ("theme", .string(settings.theme))]))
@@ -343,7 +366,8 @@ extension AppState {
                             },
                             needsAlertIntro: try bool(push["needsAlertIntro"], "needsAlertIntro")),
             expandShortChart: try bool(o["expandShortChart"], "expandShortChart"), cordovaExtras: extras,
-            migration: migration)
+            migration: migration,
+            automaticUnitKeys: Set(o["automaticUnitKeys"]?.arrayValue?.compactMap(\.stringValue) ?? []))
     }
 }
 

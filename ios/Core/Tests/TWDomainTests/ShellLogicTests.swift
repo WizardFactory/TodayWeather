@@ -55,9 +55,9 @@ struct ShellLogicTests {
                                 .refreshInterval, .theme, .sendFeedback, .rateApp, .version, .about, .analytics, .adPrivacy,
                                 .privacyPolicy, .terms]
         #expect(MenuRow.rows(region: "KR") == korea)
-        #expect(MenuRow.rows(region: "US") == Array(korea.dropFirst(4)))
-        #expect(MenuRow.rows(region: nil) == Array(korea.dropFirst(4)), "an undefined region shows no Korea-only row")
-        #expect(MenuRow.rows(region: "kr") == Array(korea.dropFirst(4)), "the region compares exactly")
+        #expect(MenuRow.rows(region: "US") == [.nullschoolWind, .officialWarningsLink] + Array(korea.dropFirst(4)))
+        #expect(MenuRow.rows(region: nil) == [.nullschoolWind, .officialWarningsLink] + Array(korea.dropFirst(4)), "an undefined region shows no Korea-only row")
+        #expect(MenuRow.rows(region: "kr") == [.nullschoolWind, .officialWarningsLink] + Array(korea.dropFirst(4)), "the region compares exactly")
         #expect(korea.filter(\.chevron) == [.specialWeather, .nationalWeather, .nationalAir, .nullschoolWind, .units,
                                             .sendFeedback, .rateApp, .about])
         #expect(korea.filter(\.isButton) == [.analytics, .adPrivacy, .privacyPolicy, .terms])

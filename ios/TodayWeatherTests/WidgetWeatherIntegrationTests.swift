@@ -16,9 +16,9 @@ struct WidgetWeatherIntegrationTests {
         #expect(weather.hourly.count == 6)
         #expect(weather.daily.first?.label == (fixture == "kma-seoul" ? "11/8" : "11/7"))
         #expect(weather.hourly.first?.label == (fixture == "kma-seoul" ? "03:00" : "18:00"))
-        #expect(weather.temperature == (fixture == "kma-seoul" ? "3°" : "10°"))
-        let previous = fixture == "kma-seoul" ? ["5°", "3°", "4°", "8°", "10°", "8°"]
-                                              : ["11°", "8°", "6°", "5°", "5°", "5°"]
+        #expect(weather.temperature == (fixture == "kma-seoul" ? "3.3°" : "9.7°"))
+        let previous = fixture == "kma-seoul" ? ["4.7°", "3.4°", "4.1°", "8.2°", "9.8°", "7.9°"]
+                                              : ["10.8°", "8.1°", "6.1°", "5.1°", "5.1°", "5.1°"]
         #expect(weather.hourly.map(\.previousTemperature) == previous)
         #expect(!weather.air.isEmpty)
     }

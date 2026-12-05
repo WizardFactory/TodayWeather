@@ -2422,6 +2422,9 @@ textarea {
   max-width: 100%;
   white-space: nowrap;
 }
+.hourly-columns .chart-hour {
+  min-width: max-content;
+}
 /* Native: the day label starts at its column and runs over the next ones. */
 /* Native: sky, probability and amount of a row sit on the boundary before it. */
 .chart-between {
