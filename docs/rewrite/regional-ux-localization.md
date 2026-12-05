@@ -181,6 +181,12 @@ client widths. This measures single-line label fit. It does not certify a
 | ja-JP | 44 / 30 / 30 | 47 / 32 / 32 |
 | fr-FR | 71 / 57 / 52 | 72 / 58 / 54 |
 | es-ES | 62 / 51 / 67 | 63 / 53 / 70 |
+| de-DE | 63 / 49 / 64 | 68 / 53 / 69 |
+| pt-BR | 57 / 47 / 54 | 60 / 50 / 58 |
+
+The de-DE and pt-BR measurements use the desktop browser and the installed
+Chromium PWA. At 390 CSS px, their English fallback metric controls wrap to
+two rows while the localized tab labels each occupy one line.
 
 ### Native candidate measurements
 
@@ -218,9 +224,11 @@ in both. The device report contains measurements and no screenshots.
 For final native verification, the Android and iOS owners supply the exact
 build SHA, raw locale tag, resolved region, window geometry, type scale, and
 slot width/line count or overflow result. The capture owner supplies reusable
-originals from the shared integration run. For each of the five manual
-locales, check phone portrait and the smallest supported window with larger
-type. Include fold/split or landscape where available. Run all seven locale
-budgets where those keys ship. Test the longest label with its actual expanded
+originals from the shared integration run. Check phone portrait and the
+smallest supported window with larger type in all seven manual locales.
+The five detailed regional journeys use ko-KR, en-US, ja-JP, fr-FR and es-ES.
+Also record de-DE and pt-BR app and widget captures, including the visible
+labels and wrapping, on the same integrated revision. Include fold/split or
+landscape where available. Test the longest label with its actual expanded
 hour, date, unit or source, and retain the widget size and host settings
 separately. Record keyboard or assistive semantics independently of a photo.

@@ -53,6 +53,26 @@
       "context": "SC-2 | es-ES | Madrid | installed Chromium PWA, 390 x 844."
     },
     {
+      "path": "screenshots/de-DE-desktop.png",
+      "sha256": "b6af4314c5e08171d1e493d52157c87b1682a397cb8c84e1b456d0291b808306",
+      "context": "SC-2 | de-DE | Berlin | desktop, 1280 x 900."
+    },
+    {
+      "path": "screenshots/de-DE-installed-pwa.png",
+      "sha256": "e1823985622e6e4b5dec9f957c88c07b84791391bbb7128d121fed1ace8ec57c",
+      "context": "SC-2 | de-DE | Berlin | installed Chromium PWA, 390 x 844."
+    },
+    {
+      "path": "screenshots/pt-BR-desktop.png",
+      "sha256": "ff8367c1bd75fa84de6045da05da5fe5fbf0622bc50692dfab3f53b55999a83f",
+      "context": "SC-2 | pt-BR | São Paulo | desktop, 1280 x 900."
+    },
+    {
+      "path": "screenshots/pt-BR-installed-pwa.png",
+      "sha256": "f4c28f68d93db1b1754b3027d8c8190057bb27e33fa8bfcaf4136da88f1a56c9",
+      "context": "SC-2 | pt-BR | São Paulo | installed Chromium PWA, 390 x 844."
+    },
+    {
       "path": "screenshots/kr-tokyo-air.png",
       "sha256": "a063f91d8cc029b6ec8db4a9583101257f9ec52ce63885588898aaeb1e7bbbef",
       "context": "SC-1 | ko-KR | Tokyo | desktop; air readings are absent in this forecast fixture."

@@ -73,6 +73,34 @@
       "expected": "Hourly, Daily and Overview are available."
     },
     {
+      "title": "de-DE forecast tabs",
+      "instruction": "Open Berlin and select Stündlich.",
+      "screenshot": "screenshots/de-DE-desktop.png",
+      "caption": "SC-2 | de-DE | Berlin | desktop, 1280 x 900.",
+      "expected": "The tabs read Stündlich, Täglich, Überblick. The offline current condition reads Sonnig."
+    },
+    {
+      "title": "de-DE forecast tabs",
+      "instruction": "Open Berlin and select Stündlich.",
+      "screenshot": "screenshots/de-DE-installed-pwa.png",
+      "caption": "SC-2 | de-DE | Berlin | installed Chromium PWA, 390 x 844.",
+      "expected": "The tabs read Stündlich, Täglich, Überblick. The offline current condition reads Sonnig."
+    },
+    {
+      "title": "pt-BR forecast tabs",
+      "instruction": "Open São Paulo and select Por hora.",
+      "screenshot": "screenshots/pt-BR-desktop.png",
+      "caption": "SC-2 | pt-BR | São Paulo | desktop, 1280 x 900.",
+      "expected": "The tabs read Por hora, Por dia, Resumo. The offline current condition reads Ensolarado."
+    },
+    {
+      "title": "pt-BR forecast tabs",
+      "instruction": "Open São Paulo and select Por hora.",
+      "screenshot": "screenshots/pt-BR-installed-pwa.png",
+      "caption": "SC-2 | pt-BR | São Paulo | installed Chromium PWA, 390 x 844.",
+      "expected": "The tabs read Por hora, Por dia, Resumo. The offline current condition reads Ensolarado."
+    },
+    {
       "title": "Keep the Air tab while viewing Tokyo",
       "instruction": "In the Korean shell, open Tokyo and select the Air tab.",
       "screenshot": "screenshots/kr-tokyo-air.png",

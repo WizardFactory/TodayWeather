@@ -13,8 +13,9 @@ The device region still controls which tabs you see.
 
 Screens show real app controls with offline sample data. The PWA screens show
 the installed app in a Chromium standalone window. Some new regional
-labels still use their English fallback in the Japanese, French and Spanish
-Web UI. The native guides illustrate the recorded candidate builds. The iOS
+labels still use their English fallback in the Japanese, French, Spanish,
+German and Brazilian Portuguese Web UI. The native guides illustrate the
+recorded candidate builds. The iOS
 Madrid warning uses sample English agency text alongside localized controls
 and dates. The iOS widget is a hosted WidgetKit view and the Android widgets
 appear on the emulator's Home Screen.

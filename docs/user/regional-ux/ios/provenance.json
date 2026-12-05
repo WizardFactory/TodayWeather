@@ -174,7 +174,7 @@
     },
     {
       "path": "screenshots/iphone-ko-KR-seoul-expanded-hourly.png",
-      "context": "SC-1 and SC-5 | ko-KR | Seoul | iPhone 17 Pro Max simulator, 1320 x 2868 px, default type.",
+      "context": "SC-1 | ko-KR | Seoul | iPhone 17 Pro Max simulator, 1320 x 2868 px, default type.",
       "source": "iphone-preparation",
       "original": "raw/store-02-hourly.png",
       "pixels": [

@@ -75,8 +75,8 @@ runtime for all three clients.
   Hourly, Daily and Air. Both used the offline Seoul fixture and unmeasured
   default type. In the separate `springboard-widget-observation-failed.png`
   in each artifact, both Seoul widgets visibly show 3°. The whole-screen
-  OCR check missed the dark widget and the iPad image shows Home Screen page
-  two. The diagnostic originals remain in the artifacts while the iOS
+  OCR check missed the dark widget's 3° reading and the iPad image shows
+  Home Screen page two. The diagnostic originals remain in the artifacts while the iOS
   widget receipt is pending.
 - iOS reused the exact [#3315 sync simulator run](https://github.com/WizardFactory/TodayWeather/actions/runs/47422110025)
   and its [PNG originals and xcresult](https://github.com/WizardFactory/TodayWeather/actions/runs/47422110025/artifacts/15890922671).
@@ -101,7 +101,9 @@ runtime for all three clients.
   run covered both themes at 1440 x 900 and 2048 x 1320.
 - The Android and iOS manuals use selected, visually screened fixture images
   and were rebuilt and visually checked (six Android and 16 iOS pages). The
-  21-page Web manual retains its previously rendered and inspected baseline.
+  25-page Web manual adds German and Brazilian Portuguese desktop and installed
+  PWA pages from the same Web baseline. The five detailed regional journeys
+  remain in the guide.
   PDF text, page count, screenshot paths and PNG hashes were checked.
   The [mobile catalog check](../../../../scripts/verification/mobile-catalogs.py)
   passed all seven shared catalogs, 328 keys and the 33 existing length
@@ -111,20 +113,43 @@ runtime for all three clients.
 
 ## Final integration check
 
-Use one shared capture run per native platform and exact integrated build.
-The Android and iOS owners supply the native scenario and fit evidence.
-Reuse the capture owner's original screenshots as applicable. Capture missing
-scenario-specific states in the same verification lane. The five-locale
-integrated capture is pending. The [#3318 preparation run](https://github.com/WizardFactory/TodayWeather/actions/runs/47465213845)
+Keep the five detailed regional journeys for ko-KR, en-US, ja-JP, fr-FR and
+es-ES. Add de-DE and pt-BR coverage for the same integrated revision. The
+Android and iOS owners supply the native scenario and fit evidence. Reuse
+the app and widget originals, device settings and receipts from one shared
+[#3318 capture](https://github.com/WizardFactory/TodayWeather/issues/3318)
+after both the iOS changes and capture tooling land in integration.
+Capture missing scenario-specific states in that same verification lane.
+The [#3318 preparation run](https://github.com/WizardFactory/TodayWeather/actions/runs/47465213845)
 uses a Korean-only matrix. Still needed are the final iPhone and iPad
 viewport and type checks, accepted iOS Home Screen widgets, the corrected
 Japanese startup guide, and the remaining native warning, pollen and AQI
-cases listed above. Before updating the
-manual manifests, check the exact product revision, raw locale, resolved
-region, viewport/type settings, city, fixture state and observed result.
+cases listed above. For German and Brazilian Portuguese, verify the actual
+tab, startup and menu labels, hourly and daily labels and widget text.
+Record line count, available width and overflow at normal and larger type.
+For each retained image record the product revision, source artifact, raw
+locale, resolved region, viewport/type settings, city, fixture state and
+observed result in the manual provenance.
 Re-run the relevant browser checks against integrated Web inputs, or
 document source/build-input equivalence with the baseline. Rebuild and render
 each changed PDF. Record the exact head/base and verification results for
 independent PR review. The evidence here is offline fixture verification.
 The installed PWA check used local fixtures. Real warning-provider
 availability remains unverified.
+
+### German and Brazilian Portuguese interim checks
+
+The [Web manual](../../../user/regional-ux/web/manual.pdf) and
+[capture provenance](../../../user/regional-ux/web/provenance.json) record
+the four screens from the Web baseline `afdc4e251`. On desktop and in the
+installed Chromium PWA, all three forecast tabs stayed on one line and
+their scroll widths matched their client widths at normal type.
+
+| Locale | Offline example | Visible tabs | Native evidence available before integration |
+| --- | --- | --- | --- |
+| de-DE | Berlin, Sonnig | Stündlich, Täglich, Überblick | Android API 24 recorded `8.11.` and `0,5 mm` in the forecast fixture. An app and widget capture plus wrapping measurements are pending for both native platforms. |
+| pt-BR | São Paulo, Ensolarado | Por hora, Por dia, Resumo | App and widget captures and wrapping measurements are pending for both native platforms. |
+
+At 390 CSS px the hourly metric controls wrap onto two rows. The German
+hour labels sit close together under the chart. The mobile and desktop
+metric controls still show English fallback wording in both locales.
