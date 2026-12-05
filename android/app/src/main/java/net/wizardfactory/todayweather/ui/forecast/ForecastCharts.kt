@@ -30,7 +30,7 @@ internal class ForecastCharts {
         labelMeasurer: TextMeasurer? = null,
     ): HourlyChart? {
         if (weather == null || ((weather["timeChart"] as? JsonArray)?.size ?: 0) < 2) return null
-        val column = labelMeasurer?.let { hourlyColumnWidth(HourlyChart.hourLabels(weather, texts), metrics.columnWidth, it) }
+        val column = labelMeasurer?.let { hourlyColumnWidth(HourlyChart.hourLabels(weather, texts), metrics, it) }
             ?: metrics.columnWidth
         val inputs = Inputs(weather, metrics.bodyWidth, metrics.bodyHeight, texts, precipitationUnit, windUnit, column)
         hourly?.let { (previous, chart) -> if (inputs == previous) return chart }

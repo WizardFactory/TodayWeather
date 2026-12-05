@@ -29,7 +29,8 @@ import org.robolectric.annotation.GraphicsMode
 /**
  * AND-HOURLY-KO-01 (#2613): every localized hour label of the hourly chart is drawn in full, with at least
  * [MIN_GAP_DP] between neighbours, at the Pixel 8 width (1080 px at 420 dpi) and a narrow 360 dp phone, at font
- * scales 1.0 and 1.3. The labels are measured by the same prepare step that draws them.
+ * scales 1.0 and 1.3, and none is cut by the screen edges at the opening scroll. The labels are measured by the same
+ * prepare step that draws them.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -95,6 +96,16 @@ class HourLabelFitTest {
                     val screenColumn = ChartMetrics(width, 914.0).columnWidth
                     if (widest + MIN_GAP_DP <= screenColumn) assertEquals(case, screenColumn, chart.columnWidth, 0.0)
                     if (gap < MIN_GAP_DP - 0.01f) failures += "$case: '${chart.hourLabels.joinToString("|")}' gap ${"%.1f".format(gap)}dp"
+                    // At the opening scroll the screen shows whole labels only, none cut by its edges.
+                    val viewStart = scrollPixels(chart.openingOffset, d).toFloat()
+                    val viewEnd = viewStart + (width * d).toFloat()
+                    labels.forEachIndexed { i, label ->
+                        val left = label.topLeft.x
+                        val right = left + label.layout.size.width
+                        if (left < viewEnd - 0.5f && right > viewStart + 0.5f && (left < viewStart - 0.5f || right > viewEnd + 0.5f)) {
+                            failures += "$case: ${chart.hourLabels[i]} is cut by the screen edge at the opening scroll"
+                        }
+                    }
                 }
             }
         }
