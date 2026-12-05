@@ -9,12 +9,16 @@ import TWDomain
 struct HourlyColumnFitTests {
     @Test func aColumnWidensOnlyWhenTheWidestLabelAndTheGapDoNotFit() {
         let column = 393.0 / 7
-        #expect(HourlyChart.fittedColumnWidth(column, labels: ["a", "b"], labelWidth: nil) == column)
-        #expect(HourlyChart.fittedColumnWidth(column, labels: [], labelWidth: { _ in 90 }) == column)
-        #expect(HourlyChart.fittedColumnWidth(column, labels: ["a", "b"], labelWidth: { _ in 50 }) == column)
-        // 52.5 + 4 > 56.14: the widest label plus the gap, rounded up to a whole point.
-        #expect(HourlyChart.fittedColumnWidth(column, labels: ["a", "bb"], labelWidth: { $0 == "bb" ? 52.5 : 10 }) == 57)
-        #expect(HourlyChart.fittedColumnWidth(column, labels: ["오후 12시"], labelWidth: { _ in 74.2 }) == 79)
+        func fit(_ labels: [String], _ width: ((String) -> Double)?) -> Double {
+            HourlyChart.fittedColumnWidth(column, bodyWidth: 393, labels: labels, labelWidth: width)
+        }
+        #expect(fit(["a", "b"], nil) == column)
+        #expect(fit([], { _ in 90 }) == column)
+        #expect(fit(["a", "b"], { _ in 50 }) == column)
+        // 52.5 + 4 > 56.14: six whole columns of at least 56.5 pt fit in 393 pt.
+        #expect(fit(["a", "bb"], { $0 == "bb" ? 52.5 : 10 }) == 393.0 / 6)
+        // 74.2 + 4: five whole columns of at least 78.2 pt.
+        #expect(fit(["오후 12시"], { _ in 74.2 }) == 393.0 / 5)
     }
 
     static func place() throws -> JSONObject {
@@ -66,8 +70,9 @@ struct HourlyColumnFitTests {
 
         let wide = try #require(HourlyChart.build(place: place, metrics: metrics, texts: texts, precipUnit: "mm", windUnit: "m/s",
                                                   hourLabelWidth: { _ in 70 }))
-        let ratio = 74 / cordova.columnWidth
-        #expect(wide.columnWidth == 74)
+        // 70 + 4 pt: five whole columns of 75 pt in 375 pt.
+        let ratio = 75 / cordova.columnWidth
+        #expect(wide.columnWidth == 75)
         #expect(wide.hourLabels == cordova.hourLabels)
         #expect(abs(wide.width - cordova.width * ratio) < 1e-9)
         #expect(abs(wide.openingOffset - cordova.openingOffset * ratio) < 1e-9)

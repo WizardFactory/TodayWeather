@@ -167,8 +167,8 @@ struct HourlyLabelFitTests {
             formatter.setLocalizedDateFormatFromTemplate("j")
             let labels = stride(from: 0, to: 24, by: 3).map { formatter.string(from: Date(timeIntervalSince1970: Double($0) * 3600)) }
             let widest = try #require(labels.map(CssText.hourLabelWidth).max())
-            for width in [375.0, 393.0, 402.0, 1032.0] {
-                let column = HourlyChart.fittedColumnWidth(ChartPosition.columnWidth(width), labels: labels,
+            for width in Self.widths {
+                let column = HourlyChart.fittedColumnWidth(ChartPosition.columnWidth(width), bodyWidth: width, labels: labels,
                                                            labelWidth: CssText.hourLabelWidth)
                 #expect(column - widest >= HourlyChart.minimumHourLabelGap - 0.01, "\(tag) \(cycle) \(width): \(labels)")
                 lines.append("\(tag)\t\(cycle)\t\(width)\tcolumn=\(column)\twidest=\(widest)\t\(labels)")
