@@ -6,6 +6,7 @@ import net.wizardfactory.todayweather.core.domain.chart.ChartMetrics
 import net.wizardfactory.todayweather.core.domain.chart.ChartTexts
 import net.wizardfactory.todayweather.core.domain.chart.DailyChart
 import net.wizardfactory.todayweather.core.domain.chart.HourlyChart
+import net.wizardfactory.todayweather.ui.chart.HourLabelFit
 
 /** The shell retains the last prepared chart of each kind across forecast visits. */
 internal class ForecastCharts {
@@ -16,18 +17,23 @@ internal class ForecastCharts {
         val texts: ChartTexts,
         val precipitationUnit: String,
         val windUnit: String? = null,
+        val columnWidth: Double? = null,
     )
 
     private var hourly: Pair<Inputs, HourlyChart>? = null
     private var daily: Pair<Inputs, DailyChart>? = null
 
+    /** With a [labelFit], the columns fit the localized hour labels ([HourLabelFit.columnWidth]). */
     fun hourly(
         weather: JsonObject?, metrics: ChartMetrics, texts: ChartTexts, precipitationUnit: String, windUnit: String,
+        labelFit: HourLabelFit? = null,
     ): HourlyChart? {
         if (weather == null || ((weather["timeChart"] as? JsonArray)?.size ?: 0) < 2) return null
-        val inputs = Inputs(weather, metrics.bodyWidth, metrics.bodyHeight, texts, precipitationUnit, windUnit)
+        val column = labelFit?.columnWidth(HourlyChart.hourLabels(weather, texts), metrics.columnWidth)
+            ?: metrics.columnWidth
+        val inputs = Inputs(weather, metrics.bodyWidth, metrics.bodyHeight, texts, precipitationUnit, windUnit, column)
         hourly?.let { (previous, chart) -> if (inputs == previous) return chart }
-        val chart = HourlyChart.build(weather, metrics, texts, precipitationUnit, windUnit)
+        val chart = HourlyChart.build(weather, metrics, texts, precipitationUnit, windUnit, column)
         hourly = inputs to chart
         return chart
     }
