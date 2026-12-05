@@ -43,6 +43,13 @@
       "screenshot": "screenshots/ko-KR-current-air-widgets.png",
       "caption": "ko-KR | Seoul | Pixel 8 emulator, API 36, 1080 x 1920 px, font scale unmeasured.",
       "expected": "The fixture shows 3.3 °C for Seoul and AQI 40 alongside PM10 and PM2.5."
+    },
+    {
+      "title": "Read the daily forecast widget at larger text size",
+      "instruction": "On the Home Screen, find the daily Forecast widget. Read today's and tomorrow's temperature ranges below their labels.",
+      "screenshot": "screenshots/fr-FR-daily-widget-large.png",
+      "caption": "SC-8 | fr-FR | Seoul | Pixel 8 emulator, API 36, 945 x 1680 px, 1.3 font scale.",
+      "expected": "Both columns show their full ranges, 2/8° for Aujourd’hui and 4/11° for Demain."
     }
   ]
 }

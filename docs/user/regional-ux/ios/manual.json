@@ -73,6 +73,27 @@
       "expected": "The official link occupies one line. The Página inicial row shows Por hora as the saved startup view."
     },
     {
+      "title": "Read the German menu at larger text size",
+      "instruction": "With larger text enabled, open the menu from Madrid and scroll to the bottom to reach the privacy and terms links.",
+      "screenshot": "screenshots/de-DE-menu-xxxlarge.png",
+      "caption": "SC-8 | de-DE | Madrid | 375 x 667 pt, xxxLarge.",
+      "expected": "The menu scrolls through all 14 rows. Theme setting, Light theme, Ad privacy choices, Privacy policy and Terms of use are the English values in the German catalog."
+    },
+    {
+      "title": "Find privacy and terms at larger text size",
+      "instruction": "With larger text enabled, open the menu from Madrid and scroll down to Política de privacidade and Termos de uso.",
+      "screenshot": "screenshots/pt-BR-menu-xxxlarge.png",
+      "caption": "SC-8 | pt-BR | Madrid | 375 x 667 pt, xxxLarge.",
+      "expected": "The menu scrolls through all 14 rows, and both links stay on one line."
+    },
+    {
+      "title": "Find current location when starting in Portuguese",
+      "instruction": "Dismiss the permission guide. On the first screen, scroll below the city choices and select Usar sua localização atual.",
+      "screenshot": "screenshots/pt-BR-start-xxxlarge.png",
+      "caption": "SC-2 and SC-8 | pt-BR | first launch | 375 x 667 pt, xxxLarge.",
+      "expected": "The full location button comes into view. Its label stays on one line."
+    },
+    {
       "title": "Find the official warning link in Spanish",
       "instruction": "Open the menu from Madrid. Choose Avisos meteorológicos oficiales to visit the agency for the viewed city.",
       "screenshot": "screenshots/localized-menu-madrid-es-ES.png",

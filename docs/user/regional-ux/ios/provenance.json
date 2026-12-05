@@ -27,6 +27,12 @@
       "execution": "Capture preparation run 47475409253, iPhone 17 Pro Max Simulator, Xcode 26.6/iOS 26.5, Debug, offline Seoul",
       "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47475409253/artifacts/15914446478",
       "scope": "First Home Screen WidgetKit screenshot verified by XCTest, native observations and an exact-revision native fixture receipt. Default Dynamic Type without measured scale."
+    },
+    "large-text-verification": {
+      "revision": "3c18568e478543d4449900d2da9afb535eeeecfd",
+      "execution": "Focused #3327 hosted iOS app tests, iPhone 17/iOS 26.5, 375 x 667 pt, xxxLarge Dynamic Type, offline fixtures.",
+      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47490649286/artifacts/15920394695",
+      "scope": "Whole menu and startup geometry on an iPhone 17 app host. Production iOS code matches the joint preparation source 3a05f3ea."
     }
   },
   "screenshots": [
@@ -133,6 +139,39 @@
       "context": "SC-4 and SC-8 | pt-BR | Madrid | 375 x 667 pt, Large.",
       "source": "locale-runtime",
       "original": "localized-menu-madrid-pt-BR.png",
+      "pixels": [
+        1125,
+        2001
+      ]
+    },
+    {
+      "path": "screenshots/de-DE-menu-xxxlarge.png",
+      "sha256": "25442dcb29ca7b1a45f05e780c8ce6b6cbbf0cf7d98d30a598921879071119c8",
+      "context": "SC-8 | de-DE | Madrid | 375 x 667 pt, xxxLarge.",
+      "source": "large-text-verification",
+      "original": "originals/localized-large-menu-madrid-de-DE-3.png",
+      "pixels": [
+        1125,
+        2001
+      ]
+    },
+    {
+      "path": "screenshots/pt-BR-menu-xxxlarge.png",
+      "sha256": "acfc890879d6c7dd12df477be26e3fc96b71a68788219fee47d68b420f8fc505",
+      "context": "SC-8 | pt-BR | Madrid | 375 x 667 pt, xxxLarge.",
+      "source": "large-text-verification",
+      "original": "originals/localized-large-menu-madrid-pt-BR-3.png",
+      "pixels": [
+        1125,
+        2001
+      ]
+    },
+    {
+      "path": "screenshots/pt-BR-start-xxxlarge.png",
+      "sha256": "e930b62ba57571739730fbec6eb5e3b13b28c0034327669bbe03a2f39aaa996d",
+      "context": "SC-2 and SC-8 | pt-BR | first launch | 375 x 667 pt, xxxLarge.",
+      "source": "large-text-verification",
+      "original": "originals/localized-large-start-scrolled-pt-BR.png",
       "pixels": [
         1125,
         2001

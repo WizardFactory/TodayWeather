@@ -9,6 +9,12 @@
       "execution": "Capture preparation run 47475409253, Pixel 8 API 36 Google APIs emulator, Debug, 420 dpi, offline Seoul",
       "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47475409253/artifacts/15913453042",
       "scope": "Original Home Screen captures with an exact-revision native fixture receipt. Font scale was unmeasured."
+    },
+    "large-text-verification": {
+      "revision": "91f9bda0e3c992fe1c18dbb128d9d83011f93ad8",
+      "execution": "Focused #3329 native launcher checks, Pixel 8 API 36 Google APIs emulator, 420 dpi, system font scale 1.3, offline Seoul.",
+      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47491050660/artifacts/15920199043",
+      "scope": "Actual Android Home Screen Daily Forecast widget at fr-FR. Production Android paths match integration 50f7d96c."
     }
   },
   "screenshots": [
@@ -72,6 +78,17 @@
       "pixels": [
         1080,
         1920
+      ]
+    },
+    {
+      "path": "screenshots/fr-FR-daily-widget-large.png",
+      "sha256": "1b901d7aaa6b014656636c9dfb95085bea924fe3fabc77d14135ea7d239e700e",
+      "context": "SC-8 | fr-FR | Seoul | Pixel 8 emulator, API 36, 945 x 1680 px, 1.3 font scale.",
+      "source": "large-text-verification",
+      "original": "fr-FR-daily-forecast-1.3.png",
+      "pixels": [
+        945,
+        1680
       ]
     }
   ]

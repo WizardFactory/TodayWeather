@@ -13,13 +13,13 @@ runtime for all three clients.
 | Scenario | Web at baseline | Android interim | iOS interim |
 | --- | --- | --- | --- |
 | SC-1 | Four Korean tabs, Korean menu, Seoul Air and Tokyo keeps Air, JMA footer and city-centered map. | API 36 Seoul four-tab shell, menu and Air. Korean abroad PNG pending. | Korean device showing Tokyo with four tabs and Air selected. Korean iPhone and iPad preparation captures also show four tabs for Seoul in both Hourly and Air. |
-| SC-2 | Three tabs across en-US, ja-JP, fr-FR and es-ES in desktop and installed PWA layouts. Stored Air opens Hourly, is omitted from the chooser and stays stored. Direct/shared Air routes redirect to Hourly and retain the link marker. The detail opens automatically with eligible air data and stays closed when both observation and coordinate forecast data are absent. Automatic opening with forecast data alone remains unverified. | English three-tab image has no recorded raw tag. The API 24 runtime test records tab labels for en-US and ja-JP. The French and Spanish tab measurements use fr-CA and es-MX. Integrated locale and persisted-startup PNGs are pending. | The locale runtime pilot shows three tabs for en-US, ja-JP, fr-FR and es-ES. The separate crossed-city test exercises the saved Air preference. The Japanese startup guide still shows inherited English copy. |
+| SC-2 | Three tabs across en-US, ja-JP, fr-FR and es-ES in desktop and installed PWA layouts. Stored Air opens Hourly, is omitted from the chooser and stays stored. Direct/shared Air routes redirect to Hourly and retain the link marker. The detail opens automatically with eligible air data and stays closed when both observation and coordinate forecast data are absent. Automatic opening with forecast data alone remains unverified. | English three-tab image has no recorded raw tag. The API 24 runtime test records tab labels for en-US and ja-JP. The later API 36 supplement measures exact es-ES, fr-FR, de-DE and pt-BR at 1.3. Integrated locale and persisted-startup PNGs are pending. | The locale runtime pilot shows three tabs for en-US, ja-JP, fr-FR and es-ES. The separate crossed-city test exercises the saved Air preference. A later exact-source pilot shows the corrected Japanese startup guide. |
 | SC-3 | Madrid AEMET fixture, detail and expiry of the detail, banner and daily marker. Switching from Madrid to London rejects a delayed result. Paris Météo-France detail retains issuer French and clears when the source becomes stale, with `endsAt` omitted. | Instrumented fixture warning color, expiry and detail tests. Matching images and final rerun pending. | The Madrid AEMET fixture shows localized controls and dates. The pilot also exercises expiry and a late response from a previous city. Paris warning UI and final rerun pending. |
 | SC-4 | JMA, AEMET and Met Office target attributes, signed coordinates and map root checked. Footer reappears after expiry. | Korean menu and JVM/device handoff checks. International location cases pending. | Madrid official portal and wind map rows in menu. Final mixed locale and country sweep pending. |
 | SC-5 | Tokyo WBGT, wind pills and units. Berlin CAMS 85 grains/m³, attribution and stale-pollen omission. Google UTC date is asserted separately. | JVM presentation evidence. Matching pollen, wind and WBGT device images pending. | Tokyo Wind & Gusts at xxxLarge and Madrid expanded Hourly with 8,5 m/s in fr-CA. CAMS and Google adapter evidence. Representative pollen provider views are pending. |
 | SC-6 | Tokyo forecast-only OpenWeather sheet, distinct station/model rows tested separately, and Escape restores focus. An en-MX Mexico City journey opens the AQI 135 chip, shows station and forecast groups, restores focus, and omits the chip after both feeds are removed. | Instrumented distinct air rows, with exact AQI journey and missing data variants pending. | Tokyo forecast-only sheet in the sync simulator. Exact Mexico City/Santiago elevated-AQI and missing-data variants remain pending. |
 | SC-7 | Sydney coordinate UV window and separate Daily range with 65% and 0.47 in sample. The Santiago case verifies no nighttime UV chip and a 3–22°C range with 65% and 12 mm of rain. | JVM range/precipitation presentation evidence. Sydney and Santiago on-device journeys pending. | The sync simulator checked Madrid daily metrics with missing temperature ranges. Sydney and Santiago UI journeys remain pending. |
-| SC-8 | Arrow-key selection, focus restoration, regional Wind control height >=44 CSS px, and axe scoped to Hourly. At 130% app text size, German and Brazilian Portuguese forecast tabs and metric controls fit. After #3326 the hourly labels also stay separated at both narrow PWA widths. | Phone split/rotation, Fold and Tablet. API 24 recorded native tab bounds and a French Canadian widget label at enlarged type. The Korean Home Screen preparation captures add four real widget layouts. Spoken TalkBack is pending. | iPhone and simulated fold sizes, larger text and measured native accessibility frames. Korean iPhone and iPad preparation uses default type. The Canadian French pilot used hosted WidgetKit views. The Korean iPhone Home Screen widget check has a native preparation receipt at `8cbb33d7`. The Air chart accessibility-tree test failed in the runtime pilot. Spoken VoiceOver and integrated iPad/window evidence remain open. |
+| SC-8 | Arrow-key selection, focus restoration, regional Wind control height >=44 CSS px, and axe scoped to Hourly. At 130% app text size, German and Brazilian Portuguese forecast tabs and metric controls fit. After #3326 the hourly labels also stay separated at both narrow PWA widths. | Phone split/rotation, Fold and Tablet. API 24 recorded native tab bounds and a French Canadian widget label at enlarged type. The #3329 Android Launcher case shows the full fr-FR daily ranges at 1.3. Spoken TalkBack is pending. | The later exact iPhone pilot passed the Air accessibility-tree case for seven languages. #3327 adds xxxLarge German and Brazilian Portuguese menu and startup evidence. The fr-CA widget results are hosted WidgetKit. Actual Korean iPhone and iPad prep receipts use default type. Spoken VoiceOver and integrated iPad/window evidence remain open. |
 
 ## Executions and provenance
 
@@ -133,7 +133,7 @@ runtime for all three clients.
   artifact check and live Chromium interaction passed. The separate visual
   run covered both themes at 1440 x 900 and 2048 x 1320.
 - The Android and iOS manuals use selected, visually screened fixture images
-  and were rebuilt and visually checked (six Android and 21 iOS pages). The
+  and were rebuilt and visually checked (seven Android and 24 iOS pages). The
   27-page Web manual retains the five detailed regional journeys. The
   German default-size desktop and installed PWA images use the #3326
   build. The guide adds two larger-text PWA examples after the fix.
@@ -156,9 +156,9 @@ the capture tooling.
 Capture missing scenario-specific states in that same verification lane.
 The [#3318 preparation run](https://github.com/WizardFactory/TodayWeather/actions/runs/47465213845)
 uses a Korean-only matrix. Still needed are the final iPhone and iPad
-viewport and type checks, accepted iOS Home Screen widgets, the corrected
-Japanese startup guide, and the remaining native warning, pollen and AQI
-cases listed above. For German and Brazilian Portuguese, verify the actual
+viewport and type checks, accepted seven-locale Home Screen widgets, and
+the remaining integrated native warning, pollen and AQI cases listed
+above. For German and Brazilian Portuguese, verify the actual
 tab, startup and menu labels, hourly and daily labels and widget text.
 Record line count, available width and overflow at normal and larger type.
 For each retained image record the product revision, source artifact, raw
@@ -194,8 +194,67 @@ are from `b6a26d76d`. Each locale has four app originals at 375 x 667 pt,
 Large Dynamic Type. In both, the warning validity wraps to two lines.
 The hourly tab and official-warning menu label each occupy one line.
 The [iOS guide](../../../user/regional-ux/ios/manual.pdf) includes the
-Hourly and menu states. Startup chooser and widget originals, larger-type
-checks and final integrated app captures for both locales are pending.
+Hourly and menu states. That pilot lacked the startup chooser, actual
+Home Screen captures and larger-type checks for those two locales. The
+focused supplement below extends its coverage.
+
+### Native larger-text checks, 2026-12-05
+
+[#3327 iOS originals and geometry](https://github.com/WizardFactory/TodayWeather/actions/runs/47490649286/artifacts/15920394695)
+use source `3c18568e478543d4449900d2da9afb535eeeecfd`, with shipping
+iOS source matching `3a05f3ea`. Three focused test selectors passed,
+including both German and Brazilian Portuguese menu arguments.
+The [retained German menu frame](../../../user/regional-ux/ios/screenshots/de-DE-menu-xxxlarge.png)
+shows five English values in the canonical German catalog. These are
+`Theme setting`, `Light theme`, `Ad privacy choices`, `Privacy policy`
+and `Terms of use`. The values match the baseline German catalog and
+the imported shipping German resources at the tested revision and at
+`50f7d96c`. See the [German source catalog](../../../../client/www/locales/de.json),
+[iOS importer](../../../../ios/tools/import_client_assets.py) and
+[shipping German resources](../../../../ios/Core/Sources/TWResources/Client/de.lproj/Localizable.strings).
+
+Both menus at 375 x 667 pt xxxLarge expose all 14 fixture rows, with
+a 375 x 561 pt viewport and 296 pt of scrolling. The German terms row
+and its Brazilian Portuguese equivalent are visible at the end. On
+Brazilian Portuguese first launch, the 269.33 x 62.67 pt current-location
+button was initially below the fold. After 111 pt of scroll it is fully
+visible with a one-line label. Accessibility activation reached the offline
+permission double. The resulting dialog wraps Fechar over two lines and
+Configurações over four. The [iOS guide](../../../user/regional-ux/ios/manual.pdf)
+uses the original menu and scrolled startup captures.
+
+The same iOS supplemental artifact reports fr-CA Classic widget content
+on 158 x 158 pt and 338 x 158 pt app-hosted canvases at Large and xxxLarge.
+In the full small canvas the AQI stays inside the frame and uses two lines
+at Large and one at xxxLarge. The medium AQI uses one line, and the six
+daily ranges use two lines at both sizes. An app-inset diagnostic reproduced
+cropping outside the small canvas. These WidgetKit results use one locale
+and host. Actual Home Screen geometry is covered separately.
+
+The [#3328 Android originals and instrumentation](https://github.com/WizardFactory/TodayWeather/actions/runs/47488076455/artifacts/15918898945)
+at `a60abbdd25aaad78a636dad192646030dc4c9bc5` record portrait
+945 x 1680 px at 420 dpi, system font scale 1.3, API 36 Pixel 8, offline
+Seoul, and exact per-app locale tags set with LocaleManager. All four
+Hourly/Daily labels are one line without ellipsis, with 276 x 133 px
+touch rectangles.
+
+| Android locale | Hourly label and text width | Daily label and text width |
+| --- | --- | --- |
+| es-ES | Por hora, 142 px | Por día, 118 px |
+| fr-FR | Par heure, 161 px | Par jour, 130 px |
+| de-DE | Stündlich, 158 px | Täglich, 122 px |
+| pt-BR | Por hora, 142 px | Por dia, 118 px |
+
+The fr-FR Home Screen daily widget in that run cut off the first two
+temperature ranges at the bottom of the card. The [#3329 exact launcher
+artifact](https://github.com/WizardFactory/TodayWeather/actions/runs/47491050660/artifacts/15920199043)
+at `91f9bda0e3c992fe1c18dbb128d9d83011f93ad8` shows the full ranges
+at system font scales 1.0 and 1.3. At 1.3 the card is 838 x 394 px, and
+Aujourd’hui 2/8° and Demain 4/11° are fully visible. The test image used
+by the [Android manual](../../../user/regional-ux/android/manual.pdf)
+is the 1.3 original. #3327 and #3329 are in integration at `50f7d96c`.
+Default screenshots and receipts for all seven locales still come from
+the single approved #3318 integration run.
 
 ### Web verification before the hourly chart fix, 2026-12-05
 
