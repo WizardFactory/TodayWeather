@@ -5,7 +5,7 @@
 uses integration `110f1691eebf59b8fdf58f1d86b440febc8d943c`.
 The 112-original intake is in progress. The earlier `4cfb175c`
 shared run and separate scenario and larger-text sources retain
-their original receipts and revisions. Integration is now `264023ef`;
+their original receipts and revisions. The final integration revision is `fd1e4300`;
 [product equivalence](#product-equivalence-to-integration-f1da91e2)
 records which of those revisions and guide pages it carries forward.
 
@@ -60,10 +60,20 @@ Daily tabs, Hourly chart, Air page, national pages, number and date
 formats and the widget renderer changed; the menu did not. #3357 changes
 the capture fixture's server strings, not the apps.
 
-| Guide | Pages still equivalent at `264023ef` | Pages that show earlier Forecast, Hourly, Air or widget rendering and wait for the final capture |
+The final integration `fd1e43005c00964edb6b8a8feab2ebe2b1e09900` adds
+#3360 and #3361 to `264023ef`. #3360 changes only the iOS Hourly chart
+and Weather page. #3361 changes four German catalog entries on both
+platforms (`LOC_SAVED_LOCATIONS`, `LOC_DETAIL_WEATHER` and the hourly and
+daily air-forecast titles). None of these entries appears in the German
+menu and Home Screen pages listed as equivalent below. Web product paths
+are unchanged. Since `f1da91e2`, the only Android widget change outside
+the #3345 hourly heading fit is the decimal separator of the yesterday
+comparison, which the Daily Forecast widget page does not show.
+
+| Guide | Pages equivalent at `fd1e4300` | Pages that show earlier Forecast, Hourly, Air, widget or German tab rendering and wait for the final capture |
 | --- | --- | --- |
 | iOS | 2, 8, 10–16, 18, 21, 22, 31–36, 38, 39 | 1, 3–7, 9, 17, 19, 20, 23–30, 37, 40 |
-| Android | 3 | 1, 2, 5–23; page 4 waits for its Fold original |
+| Android | 3, 7 | 1, 2, 5, 6, 8–23; page 4 waits for its Fold original |
 | Web | All 27 | None |
 
 ### Scenario evidence at integration `60bd266d`
