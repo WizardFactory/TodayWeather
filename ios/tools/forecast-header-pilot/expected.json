@@ -76,5 +76,6 @@
     "\"en-US\""
   ],
   "HostedShellTests/IPadFitTests/theOracleCatchesWhatLeavesTheWindow()": [],
-  "HostedShellTests/IPadFitTests/thirdWidthHourlyPickerScrollsAndSelectsItsLastControl()": []
+  "HostedShellTests/IPadFitTests/thirdWidthHourlyPickerScrollsAndSelectsItsLastControl()": [],
+  "ClockedDataTests/WeatherSessionTests/theOpeningLoadsAndAResumeWaitsForTheGate()": []
 }

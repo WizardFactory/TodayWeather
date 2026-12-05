@@ -23,6 +23,7 @@ xcodebuild -project TodayWeather.xcodeproj -scheme TodayWeather -destination "$d
   '-only-testing:TodayWeatherTests/WeatherTabTests/rankedSummaryUsesTheWeatherRequestAndKeepsAirAccessible()' \
   '-only-testing:TWDomainTests/ForecastScopeTests/rankedSummaryExpiresAtSeoulMidnight()' \
   '-only-testing:TWDataTests/ClockedDataTests/WeatherRequestTests/datedSummaryKeepsItsRequestWhenReopeningOffline()' \
+  '-only-testing:TWDataTests/ClockedDataTests/WeatherSessionTests/theOpeningLoadsAndAResumeWaitsForTheGate()' \
   test > "$output/xcodebuild.log" 2>&1 || status=$?
 tail -n 50 "$output/xcodebuild.log"
 if [[ -d "$output/selected.xcresult" ]]; then
