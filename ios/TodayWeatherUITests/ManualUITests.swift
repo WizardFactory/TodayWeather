@@ -155,6 +155,100 @@ final class ManualUITests: XCTestCase {
         settingsBack()
     }
 
+    /// #3313 SC-1: a ko-KR user viewing saved Tokyo on Hourly's default Weather view scrolls the page with real touches
+    /// (XCUITest swipes through the actual scroll view) until the official-warnings footer lies fully in the window
+    /// above the bottom menu, then taps its measured center. Run by ios/tools/manual/run-tokyo-footer-check.sh: an
+    /// ad-free build on the loopback Tokyo fixture with Tokyo seeded, and a recorder injected into the app process that
+    /// writes the handed-off URL to `TW_HANDOFF_RECORD` instead of opening a browser.
+    func testKoreanTokyoWeatherFooterCanBeReachedBySwiping() throws {
+        let env = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(env["TW_SC1_UI"] == "1", "run by ios/tools/manual/run-tokyo-footer-check.sh")
+        let record = try XCTUnwrap(env["TW_HANDOFF_RECORD"], "the handoff record path")
+        let recorder = try XCTUnwrap(env["TW_HANDOFF_DYLIB"], "the recorder library")
+        continueAfterFailure = false
+        app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages", "(ko-KR)", "-AppleLocale", "ko_KR"]
+        app.launchEnvironment["DYLD_INSERT_LIBRARIES"] = recorder
+        app.launchEnvironment["TW_HANDOFF_RECORD"] = record
+        app.launch()
+        XCTAssertTrue(waitForTitle({ $0 == "Tokyo" }), "saved Tokyo opens on Hourly")
+        // The browser boundary must be active before any tap can hand a URL to the system.
+        XCTAssertTrue(FileManager.default.fileExists(atPath: record + ".loaded"), "the handoff recorder loaded in the app")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: record), "nothing handed off before the tap")
+        wait("forecast-hero-temperature")
+        XCTAssertTrue(element("forecast-hero-temperature").label.contains("24"), element("forecast-hero-temperature").label)
+        let weather = element("regional-pill-weather")
+        XCTAssertTrue(weather.waitForExistence(timeout: 20))
+        XCTAssertTrue(weather.isSelected, "the default Weather view")
+        XCTAssertFalse(element("regional-hourly-wind").exists, "not the Wind view")
+        XCTAssertFalse(element("regional-warning").exists, "no warning banner")
+        XCTAssertFalse(element("shell-banner-strip").exists, "ad-free build: no banner strip")
+        for id in ["search", "forecast", "dailyforecast", "air"] {
+            XCTAssertTrue(app.buttons["shell-tab-\(id)"].exists, "Korean tab \(id)")
+        }
+        XCTAssertTrue(app.buttons["shell-tab-forecast"].isSelected)
+
+        let window = app.windows.firstMatch
+        let bar = element("shell-bottom-menu")
+        let page = element("shell-page-forecast")
+        let footer = app.buttons["regional-warning-portal"].firstMatch
+        XCTAssertTrue(window.exists && bar.exists && page.exists)
+        XCTAssertTrue(footer.waitForExistence(timeout: 10), "the footer is in the page")
+        XCTAssertTrue(footer.label.contains("현지 공식 기상특보"), footer.label)
+        XCTAssertGreaterThan(bar.frame.minY, window.frame.midY)
+        func rect(_ frame: CGRect) -> [CGFloat] { [frame.minX, frame.minY, frame.width, frame.height] }
+        var frames: [[String: Any]] = []
+        var tapped: [String: Any] = [:]
+        func observe(_ swipe: Int) -> Bool {
+            let frame = footer.frame
+            let menu = bar.frame
+            let within = !frame.isEmpty && window.frame.contains(frame) && frame.maxY <= menu.minY
+            let hittable = footer.isHittable
+            frames.append(["swipes": swipe, "footer": rect(frame), "window": rect(window.frame), "bottomMenu": rect(menu),
+                           "page": rect(page.frame), "visibleAboveMenu": within, "hittable": hittable])
+            return within && hittable
+        }
+        defer { addStoreObservation("sc1-tokyo-footer-geometry", ["frames": frames, "tap": tapped]) }
+        var reachable = observe(0)
+        XCTAssertFalse(reachable, "the footer starts below the visible page, so the swipe is what reveals it")
+        shot("sc1-tokyo-weather-before-swipe")
+        var swipes = 0
+        while !reachable && swipes < 8 {
+            swipes += 1
+            page.swipeUp(velocity: .slow)
+            Thread.sleep(forTimeInterval: 1.2)
+            reachable = observe(swipes)
+        }
+        // Further swipes at the end of the page must leave the footer where it is (the page ends above the menu).
+        page.swipeUp(velocity: .slow)
+        Thread.sleep(forTimeInterval: 1.2)
+        let settled = observe(swipes + 1)
+        shot("sc1-tokyo-weather-footer-visible")
+        XCTAssertTrue(reachable, "swiping reveals the complete hittable footer above the bottom menu: \(frames)")
+        XCTAssertTrue(settled, "at the end of the page the footer stays above the bottom menu: \(frames)")
+        XCTAssertTrue(weather.isSelected, "still the Weather view")
+        XCTAssertTrue(app.buttons["shell-tab-forecast"].isSelected)
+
+        let target = footer.frame
+        let origin = window.frame.origin
+        tapped = ["center": [target.midX, target.midY], "footer": rect(target), "bottomMenu": rect(bar.frame)]
+        // A coordinate tap at the measured center: the system's hit testing decides what receives the touch.
+        window.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: target.midX - origin.x, dy: target.midY - origin.y)).tap()
+        let deadline = Date().addingTimeInterval(10)
+        var handed = ""
+        while Date() < deadline {
+            handed = (try? String(contentsOfFile: record, encoding: .utf8)) ?? ""
+            if !handed.isEmpty { break }
+            Thread.sleep(forTimeInterval: 0.3)
+        }
+        tapped["handoff"] = handed
+        XCTAssertEqual(handed.split(separator: "\n").map(String.init), ["https://www.jma.go.jp/bosai/warning/"])
+        XCTAssertEqual(app.state, .runningForeground, "the recorder kept the browser closed")
+        XCTAssertTrue(app.buttons["shell-tab-forecast"].isSelected, "the tap did not reach a tab")
+        shot("sc1-tokyo-weather-after-footer-tap")
+    }
+
     /// The App Store screens (#3122) with Seoul saved, on the run's iPhone or iPad: hourly weather
     /// with yesterday's comparison, the expanded hourly details, daily forecasts, air quality and the Home Screen with
     /// the app's widgets. Run by

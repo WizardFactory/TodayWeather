@@ -14,6 +14,9 @@ env:
   DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
   SIMULATOR: "platform=iOS Simulator,name=iPhone 17,OS=26.5"
   JOINT_PRODUCT: "60bd266dd2c90277b6c2802f68bb6f52828b0987"
+  INTEGRATION_PRODUCT: "110f1691eebf59b8fdf58f1d86b440febc8d943c"
+  IPHONE_TYPE: com.apple.CoreSimulator.SimDeviceType.iPhone-17
+  IOS_RUNTIME: com.apple.CoreSimulator.SimRuntime.iOS-26-5
 
 jobs:
   focused:
@@ -29,36 +32,25 @@ jobs:
       - name: Record product source and simulator
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          git diff --exit-code "$JOINT_PRODUCT" HEAD -- ios/TodayWeather ios/WeatherWidget ios/WidgetShared ios/WidgetRefresh ios/Core ios/Support ios/provenance ios/TodayWeather.xcodeproj
+          for product in "$JOINT_PRODUCT" "$INTEGRATION_PRODUCT"; do
+            git diff --exit-code "$product" HEAD -- ios/TodayWeather ios/WeatherWidget ios/WidgetShared ios/WidgetRefresh ios/Core ios/Support ios/provenance ios/TodayWeather.xcodeproj client/www/locales client/resources/ios
+          done
           mkdir -p "$RUNNER_TEMP/manual-scenarios"
           {
             echo "Test commit $GITHUB_SHA"
-            echo "Identical iOS app and WidgetKit product sources to $JOINT_PRODUCT"
-            echo "$SIMULATOR"
+            echo "Identical iOS app, WidgetKit and catalog product sources to $JOINT_PRODUCT and $INTEGRATION_PRODUCT"
+            echo "$IPHONE_TYPE / $IOS_RUNTIME"
             xcodebuild -version
           } | tee "$RUNNER_TEMP/manual-scenarios/source.txt" >> "$GITHUB_STEP_SUMMARY"
-      - name: Run the focused app-hosted checks
-        working-directory: ios
+      - name: Swipe to the Korean Tokyo Weather footer and tap it (XCUITest)
         run: |
-          output="$RUNNER_TEMP/manual-scenarios"
-          status=0
-          xcodebuild -project TodayWeather.xcodeproj -scheme TodayWeather -destination "$SIMULATOR" \
-            -derivedDataPath "$output/DerivedData" -resultBundlePath "$output/selected.xcresult" \
-            CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO \
-            '-only-testing:TodayWeatherTests/HostedShellTests/ManualScenarioTests/koreanTokyoFooterAndWindResetAfterSavedCityChange()' \
-            test > "$output/xcodebuild.log" 2>&1 || status=$?
-          tail -n 100 "$output/xcodebuild.log"
-          if [[ -d "$output/selected.xcresult" ]]; then
-            xcrun xcresulttool get test-results tests --path "$output/selected.xcresult" > "$output/test-results.json"
-          fi
-          exit "$status"
+          out="$RUNNER_TEMP/manual-scenarios"
+          device=$(xcrun simctl create tw_3313_tokyo_footer "$IPHONE_TYPE" "$IOS_RUNTIME")
+          trap 'xcrun simctl shutdown "$device" >/dev/null 2>&1 || true; xcrun simctl delete "$device" >/dev/null 2>&1 || true' EXIT
+          ios/tools/manual/run-tokyo-footer-check.sh "$out" "$device"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: ios-manual-scenarios-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/manual-scenarios/source.txt
-            ${{ runner.temp }}/manual-scenarios/xcodebuild.log
-            ${{ runner.temp }}/manual-scenarios/selected.xcresult
-            ${{ runner.temp }}/manual-scenarios/test-results.json
+          path: ${{ runner.temp }}/manual-scenarios
           retention-days: 30
