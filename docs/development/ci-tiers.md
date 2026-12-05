@@ -72,7 +72,7 @@ Release CI is [Android release verification](../../.github/workflows/android-rel
 
 | Suite | Runner under `android/tools/` | Tests |
 | --- | --- | --- |
-| `device-tests` | `release-ci/run-device-tests.sh` | `CoreOnDeviceTest`, `PullRefreshDeviceTest`, `EntryIntentTest` with the migration held, `AppOpenDeviceTest` with its offline App Open fixture, `BottomAreaDeviceTest` (BA-11, BA-12 with a stand-in banner) with gesture navigation, at font 2.0 with three-button navigation and in landscape, each asserting the navigation mode in effect (API 29+; three-button on API 24) and its banner state |
+| `device-tests` | `release-ci/run-device-tests.sh` | `CoreOnDeviceTest`, `PullRefreshDeviceTest`, `EntryIntentTest` with the migration held, `AppOpenDeviceTest` and `ScrollOffsetDeviceTest` with the offline App Open fixture, `BottomAreaDeviceTest` (BA-11, BA-12 with a stand-in banner) with gesture navigation, at font 2.0 with three-button navigation and in landscape, each asserting the navigation mode in effect (API 29+; three-button on API 24) and its banner state |
 | `parity` | `parity-reference/run-native-smoke.sh` | `ParityDeviceTest` in Korean and English |
 | `shell-fit` | `large-screen/run-shell-fit.sh` | `ShellFitDeviceTest` with gesture and three-button navigation, on the tablet and the foldable |
 | `window-fit` | `large-screen/run-window-fit.sh` | `WindowFitDeviceTest`: split screen, rotation, fold, font scale 1.0 and 1.3 |

@@ -28,7 +28,7 @@ object BannerDecision {
         val slotMatches: Boolean,
         /** Consent permits requests and the switches are on; false discards. */
         val eligible: Boolean,
-        /** The delay has passed, no page hides the banner and no full-screen ad covers the app. */
+        /** The delay has passed and no page hides the banner (a full-screen ad's hold is [held], not this). */
         val wanted: Boolean,
         /** A keyboard, dialog, sheet, menu or editing covers the strip (BA-6). */
         val covered: Boolean,
@@ -38,6 +38,8 @@ object BannerDecision {
         /** The previous request's time plus the spacing; null: no previous request. */
         val requestNotBefore: Long?,
         val now: Long,
+        /** A full-screen ad holds the banner (PR-4): from its presentation to the next deliberate interaction. */
+        val held: Boolean = false,
     )
 
     sealed interface Action {
@@ -51,10 +53,15 @@ object BannerDecision {
         data object Hide : Action
         /** Hide, destroy the banner and forget the no-fills. */
         data object Discard : Action
+        /** Hide while a full-screen ad holds the banner; keep the strip's plan and whatever is loaded or loading. */
+        data object Held : Action
     }
 
     fun decide(inputs: Inputs): Action = with(inputs) {
         if (!eligible) return if (load != Load.None || noFillWidths.isNotEmpty()) Action.Discard else Action.Hide
+        // PR-4, #3297 design F: the hold hides the view and requests nothing; the strip's plan (wantsStrip) and whatever
+        // is loaded or loading stay, so the shell keeps the strip as for any wanted banner.
+        if (held) return Action.Held
         val strip = reserved
         if (strip == null || !slotMatches || !wanted || covered || strip.widthDp in noFillWidths) return Action.Hide
         when (load) {

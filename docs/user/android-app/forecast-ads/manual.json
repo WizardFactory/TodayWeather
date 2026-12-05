@@ -27,7 +27,7 @@
       "title": "Close the App Open ad",
       "instruction": "Close the ad with its own control (Continue to app or the close button).",
       "screenshot": "screenshots/app-open-closed.png",
-      "caption": "Back on Daily, the tab that was open before; the banner is hidden for now.",
+      "caption": "Back on Daily, near the end of the page where you were reading; the banner is hidden for now and its space above the menu stays empty.",
       "expected": "The app shows the same tab, place and reading position as before, without loading twice."
     },
     {

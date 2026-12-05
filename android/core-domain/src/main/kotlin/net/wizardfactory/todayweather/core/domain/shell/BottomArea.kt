@@ -151,11 +151,13 @@ object BottomArea {
  * reservation follows it only at a stable transition, when no touch is down and no scroll moved since the last quiet
  * period ([quiet], which the caller reports a fixed time after the last [touchUp] or [scrolled]). So a fill, a failure
  * or a hide inside a reserved strip never moves the content padding under a finger or a fling, and a strip comes back
- * only at such a moment. A new width or height is a transition like any other. [initial] is the strip an earlier
+ * only at such a moment. No moment is stable either while [held] answers true, read at the moment of each decision: a
+ * full-screen ad presented over the window (#3297, CODEX-3348-4), so a change queued before it waits until after it.
+ * A new width or height is a transition like any other. [initial] is the strip an earlier
  * instance had reserved (a recreated activity), kept until the layout asks for another, so a restored reading position is
  * not cut short by a page end without the strip's padding.
  */
-class BannerStrip(initial: Strip? = null) {
+class BannerStrip(initial: Strip? = null, private val held: () -> Boolean = { false }) {
     /** The strip the layout has now; null: none, the content padding covers the menu only. */
     var reserved: Strip? = initial
         private set
@@ -164,7 +166,7 @@ class BannerStrip(initial: Strip? = null) {
     private var moving = false
 
     /** No touch is down and nothing has moved since the last quiet period. */
-    val stable: Boolean get() = !touching && !moving
+    val stable: Boolean get() = !touching && !moving && !held()
 
     /** The layout asks for [strip] (null: none); returns the reservation. */
     fun target(strip: Strip?): Strip? {
