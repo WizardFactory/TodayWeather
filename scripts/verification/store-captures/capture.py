@@ -40,6 +40,7 @@ SAMPLE_PROSE = {
     "ko-KR": SAMPLE_TERMS,
 }
 SIZES = {"android": (1080, 1920), "iphone69": (1320, 2868), "ipad13": (2064, 2752)}
+APPLE_DEVICES = {"iphone69": "iPhone-17-Pro-Max", "ipad13": "iPad-Pro-13-inch-M5-12GB"}
 APP_SCREENS = ("01-compare", "02-hourly", "03-daily", "04-air")
 SPRINGBOARD_ADD_LABELS = {
     "es-ES": "Añadir widget",
@@ -53,6 +54,19 @@ SPRINGBOARD_ADD_LABELS = {
 
 def dimensions(device):
     return SIZES[device]
+
+
+def ios_matrix(locales, targets=""):
+    pairs = [(device, locale) for device in APPLE_DEVICES for locale in locales]
+    if targets:
+        selected = [tuple(item.strip().split(":")) for item in targets.split(",")]
+        if len(set(selected)) != len(selected) or any(
+            len(pair) != 2 or pair[0] not in APPLE_DEVICES or pair[1] not in LOCALES for pair in selected
+        ):
+            raise ValueError(f"Invalid or repeated iOS capture targets: {targets}")
+        pairs = selected
+    return {"include": [{"display": {"name": device, "type": APPLE_DEVICES[device]}, "locale": locale}
+                        for device, locale in pairs]}
 
 
 def expected(device):
@@ -345,6 +359,9 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("locales")
     commands.add_parser("source")
+    matrix = commands.add_parser("ios-matrix")
+    matrix.add_argument("locale", nargs="+", choices=LOCALES)
+    matrix.add_argument("--targets", default="")
     for command in ("fixture", "serve", "receipt", "synthetic-receipt", "labels", "city", "temperature",
                     "android-widget-readings", "springboard-label",
                     "ios-state", "ios-locale", "check-ios-place", "check-requests"):
@@ -369,6 +386,8 @@ def main():
     args = parser.parse_args()
     if args.command == "locales":
         print(" ".join(LOCALES))
+    elif args.command == "ios-matrix":
+        print(json.dumps(ios_matrix(args.locale, args.targets), separators=(",", ":")))
     elif args.command == "source":
         subprocess.run(["git", "diff", "--quiet", "HEAD", "--"], cwd=ROOT, check=True)
         print(subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip())

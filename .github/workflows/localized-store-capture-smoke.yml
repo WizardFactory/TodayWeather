@@ -19,6 +19,12 @@ on:
         required: false
         type: string
         default: ko-KR
+      apple_targets:
+        required: false
+        type: string
+      ocr_reference:
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -36,6 +42,7 @@ jobs:
     outputs:
       sha: ${{ steps.scope.outputs.sha }}
       locales: ${{ steps.scope.outputs.locales }}
+      apple_matrix: ${{ steps.scope.outputs.apple_matrix }}
     steps:
       - name: Validate requested SHA
         env:
@@ -53,11 +60,13 @@ jobs:
         env:
           SHA: ${{ inputs.candidate || github.sha }}
           FINAL: ${{ inputs.full == true }}
+          APPLE_TARGETS: ${{ inputs.apple_targets }}
         run: |
           test "$(git rev-parse HEAD)" = "$SHA"
           python3 -m unittest discover -s scripts/verification/store-captures
           tags="$SMOKE_LOCALE"
           if [[ "$FINAL" == true ]]; then
+            APPLE_TARGETS=''
             tags=$(python3 scripts/verification/store-captures/capture.py locales)
             for locale in $tags; do
               python3 scripts/verification/store-captures/capture.py labels "$locale" >/dev/null
@@ -66,23 +75,27 @@ jobs:
             python3 scripts/verification/store-captures/capture.py labels "$SMOKE_LOCALE" >/dev/null
           fi
           locales=$(jq -nc --arg tags "$tags" '$tags | split(" ")')
+          apple_matrix=$(python3 scripts/verification/store-captures/capture.py ios-matrix $tags --targets "$APPLE_TARGETS")
+          for locale in $(jq -r '.include[].locale' <<< "$apple_matrix" | sort -u); do
+            python3 scripts/verification/store-captures/capture.py labels "$locale" >/dev/null
+          done
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
           echo "locales=$locales" >> "$GITHUB_OUTPUT"
+          echo "apple_matrix=$apple_matrix" >> "$GITHUB_OUTPUT"
           echo "Candidate $SHA; locales $locales" >> "$GITHUB_STEP_SUMMARY"
 
   ios:
     needs: candidate
     runs-on: macos-26
-    timeout-minutes: 50
+    timeout-minutes: 65
+    permissions:
+      actions: read
+      contents: read
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     strategy:
       fail-fast: false
-      matrix:
-        display:
-          - {name: iphone69, type: iPhone-17-Pro-Max}
-          - {name: ipad13, type: iPad-Pro-13-inch-M5-12GB}
-        locale: ${{ fromJSON(needs.candidate.outputs.locales) }}
+      matrix: ${{ fromJSON(needs.candidate.outputs.apple_matrix) }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -92,14 +105,25 @@ jobs:
         with:
           python-version: '3.12'
       - run: python3 -m pip install Pillow==12.1.1
+      - name: Prepare the retained Spanish iPad widget regression input
+        if: ${{ inputs.ocr_reference != '' && matrix.display.name == 'ipad13' && matrix.locale == 'es-ES' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REFERENCE_ARTIFACT: ${{ inputs.ocr_reference }}
+        run: |
+          [[ "$REFERENCE_ARTIFACT" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$REFERENCE_ARTIFACT/zip" > "$RUNNER_TEMP/ocr-original.zip"
+          unzip -p "$RUNNER_TEMP/ocr-original.zip" springboard-widget-observation-failed.png > "$RUNNER_TEMP/ocr-original.png"
+          python3 scripts/verification/store-captures/spanish_widget_reference.py "$RUNNER_TEMP/ocr-original.png" > "$RUNNER_TEMP/ocr-reference.b64"
+          echo "TW_STORE_SPANISH_WIDGET_REFERENCE_FILE=$RUNNER_TEMP/ocr-reference.b64" >> "$GITHUB_ENV"
       - name: Capture the offline native simulator
         shell: bash
         env:
           SHA: ${{ needs.candidate.outputs.sha }}
           DEVICE: ${{ matrix.display.type }}
           LOCALE: ${{ matrix.locale }}
-          TW_STORE_LAYOUT_EVIDENCE_DIR: ${{ inputs.full == true && format('{0}/capture-layout', runner.temp) || '' }}
-        run: bash ios/tools/manual/run-hosted-store-capture.sh
+          TW_STORE_LAYOUT_EVIDENCE_DIR: ${{ (inputs.full == true || inputs.apple_targets != '') && format('{0}/capture-layout', runner.temp) || '' }}
+        run: bash ios/tools/manual/run-hosted-store-capture-with-recovery.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -123,13 +147,28 @@ jobs:
           retention-days: 30
 
       - uses: actions/upload-artifact@v4
-        if: ${{ always() && inputs.full == true }}
+        if: always()
+        with:
+          name: ios-recovered-attempt-${{ matrix.display.name }}-${{ matrix.locale }}-${{ needs.candidate.outputs.sha }}
+          path: |
+            ${{ runner.temp }}/capture-attempts/attempt-1/*.log
+            ${{ runner.temp }}/capture-attempts/attempt-1/layout/
+            ${{ runner.temp }}/capture-attempts/attempt-1/capture/raw/
+            ${{ runner.temp }}/capture-attempts/attempt-1/capture/*.log
+            ${{ runner.temp }}/capture-attempts/attempt-1/capture/*.png
+            ${{ runner.temp }}/capture-attempts/attempt-1/capture/fixture-requests.jsonl
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() && (inputs.full == true || inputs.apple_targets != '') }}
         with:
           name: layout-ios-${{ matrix.display.name }}-${{ matrix.locale }}-${{ needs.candidate.outputs.sha }}
           path: ${{ runner.temp }}/capture-layout/
           retention-days: 30
 
   android:
+    if: ${{ inputs.apple_targets == '' || inputs.full == true }}
     needs: candidate
     runs-on: ubuntu-24.04
     timeout-minutes: 75

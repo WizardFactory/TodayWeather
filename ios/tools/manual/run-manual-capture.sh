@@ -304,8 +304,14 @@ if [ "$LOCALIZED" = 1 ]; then
     -only-testing:TodayWeatherUITests/ManualUITests/testStoreHomeEditingSkipsOccupiedPressPoints \
     -only-testing:TodayWeatherUITests/ManualUITests/testStoreWidgetGalleryReacquiresEditAfterFirstAddition \
     -only-testing:TodayWeatherUITests/ManualUITests/testStoreHomeExitWaitsThroughEditingAndRejectsAnUnsettledPage \
+    -only-testing:TodayWeatherUITests/ManualUITests/testStoreHomeExitConfirmsAfterSlowAccessibilitySamples \
     -only-testing:TodayWeatherUITests/ManualUITests/testStoreIPadRemovalConfirmationNeedsOneWholeLabel \
     -only-testing:TodayWeatherUITests/ManualUITests/testStoreWidgetOCRPreservesTheCompleteLocalizedCurrentReading
+  if [ -n "${TW_STORE_SPANISH_WIDGET_REFERENCE_FILE:-}" ]; then
+    set -- "$@" -only-testing:TodayWeatherUITests/ManualUITests/testStoreSpanishWidgetCitiesFromRetainedHomePixels
+    TEST_RUNNER_TW_STORE_SPANISH_WIDGET_REFERENCE=$(cat "$TW_STORE_SPANISH_WIDGET_REFERENCE_FILE")
+    export TEST_RUNNER_TW_STORE_SPANISH_WIDGET_REFERENCE
+  fi
   STATE_FILE='Library/Application Support/TodayWeather/app_state.json'
   DATA=$(run_phase app-container 45 --capture xcrun simctl get_app_container "$UDID" "$BUNDLE" data)
   STATE="$DATA/$STATE_FILE"
@@ -320,6 +326,7 @@ TEST_RUNNER_TW_STORE_LOCALE="$LOCALE" TEST_RUNNER_TW_STORE_LABELS="$STORE_LABELS
   TEST_RUNNER_TW_MANUAL_UI=1 TEST_RUNNER_TW_MANUAL_ADS=$ADS TEST_RUNNER_TW_STORE_UI=$STORE run_phase test-without-building 900 xcodebuild -project "$IOS/TodayWeather.xcodeproj" -scheme TodayWeatherUITests \
   -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath "$DERIVED" -resultBundlePath "$OUT/manual.xcresult" \
   "$@" test-without-building -only-testing:"TodayWeatherUITests/ManualUITests/$TEST" > "$OUT/xcodebuild.raw.log" 2>&1 || STATUS=$?
+unset TEST_RUNNER_TW_STORE_SPANISH_WIDGET_REFERENCE
 redact < "$OUT/xcodebuild.raw.log" > "$OUT/xcodebuild.log"
 rm -f "$OUT/xcodebuild.raw.log"
 if [ "$LOCALIZED" = 1 ] && [ "$STATUS" != 0 ]; then
@@ -390,6 +397,11 @@ grep -E "Test Case|passed|failed|skipped|error:" "$OUT/xcodebuild.log" | tail -8
 ls "$OUT/raw" | wc -l
 if ! grep -q "Test Case .*$TEST.* passed" "$OUT/xcodebuild.log"; then
   echo "the manual capture did not pass (or was skipped)" >&2
+  [ "$STATUS" -ne 0 ] || STATUS=1
+fi
+if [ -n "${TW_STORE_SPANISH_WIDGET_REFERENCE_FILE:-}" ] &&
+   ! grep -q 'Test Case .*testStoreSpanishWidgetCitiesFromRetainedHomePixels.* passed' "$OUT/xcodebuild.log"; then
+  echo "the Spanish WidgetKit original-pixel regression did not pass" >&2
   [ "$STATUS" -ne 0 ] || STATUS=1
 fi
 if [ "$LOCALIZED" = 1 ] && [ "$STATUS" = 0 ]; then
