@@ -13,9 +13,8 @@ permissions:
 env:
   DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
   SIMULATOR: "platform=iOS Simulator,name=iPhone 17,OS=26.5"
-  JOINT_PRODUCT: "60bd266dd2c90277b6c2802f68bb6f52828b0987"
-  INTEGRATION_PRODUCT: "110f1691eebf59b8fdf58f1d86b440febc8d943c"
-  INTEGRATION_HEAD: "f1da91e2c7959d63a98e40aaf59e05552b660cd4"
+  # Final integration/2613-localization head (#3360, #3361 and master 8430535c).
+  INTEGRATION_HEAD: "fd1e43005c00964edb6b8a8feab2ebe2b1e09900"
   IPHONE_TYPE: com.apple.CoreSimulator.SimDeviceType.iPhone-17
   IOS_RUNTIME: com.apple.CoreSimulator.SimRuntime.iOS-26-5
 
@@ -33,17 +32,25 @@ jobs:
       - name: Record product source and simulator
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          for product in "$JOINT_PRODUCT" "$INTEGRATION_PRODUCT" "$INTEGRATION_HEAD"; do
-            git diff --exit-code "$product" HEAD -- ios/TodayWeather ios/WeatherWidget ios/WidgetShared ios/WidgetRefresh ios/Core ios/Support ios/provenance ios/TodayWeather.xcodeproj client/www/locales client/resources/ios
-          done
+          git diff --exit-code "$INTEGRATION_HEAD" HEAD -- ios/TodayWeather ios/WeatherWidget ios/WidgetShared ios/WidgetRefresh ios/Core ios/Support ios/provenance ios/TodayWeather.xcodeproj client/www/locales client/resources/ios
           mkdir -p "$RUNNER_TEMP/manual-scenarios"
           {
             echo "Test commit $GITHUB_SHA"
-            echo "Identical iOS app, WidgetKit and catalog product sources to $JOINT_PRODUCT, $INTEGRATION_PRODUCT and $INTEGRATION_HEAD"
+            echo "Identical iOS app, WidgetKit and catalog product sources to $INTEGRATION_HEAD"
+            echo "Changes against $INTEGRATION_HEAD:"
+            git diff --stat "$INTEGRATION_HEAD" HEAD
             echo "$IPHONE_TYPE / $IOS_RUNTIME"
             xcodebuild -version
           } | tee "$RUNNER_TEMP/manual-scenarios/source.txt" >> "$GITHUB_STEP_SUMMARY"
+      - name: Swipe to the Korean Tokyo Weather footer and tap it (XCUITest)
+        run: |
+          out="$RUNNER_TEMP/manual-scenarios/tokyo-footer"
+          device=$(xcrun simctl create tw_3313_tokyo_footer "$IPHONE_TYPE" "$IOS_RUNTIME")
+          trap 'xcrun simctl shutdown "$device" >/dev/null 2>&1 || true; xcrun simctl delete "$device" >/dev/null 2>&1 || true' EXIT
+          ios/tools/manual/run-tokyo-footer-check.sh "$out" "$device"
+          rm -rf ios/build/DerivedData
       - name: SC-4 unmapped-country official-link omission (app-hosted)
+        if: success() || failure()
         working-directory: ios
         run: |
           output="$RUNNER_TEMP/manual-scenarios"
