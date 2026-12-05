@@ -114,7 +114,8 @@ class SimulatorSetupTest(unittest.TestCase):
                         if [ "$CAPTURE_FAILURE" = widget-observation ]; then
                           printf 'Offline attachment fixture' > "$7"/widget.png
                           printf 'Offline title attachment fixture' > "$7"/title.png
-                          printf '[{{"attachments":[{{"suggestedHumanReadableName":"springboard-widget-observation-failed_1.png","exportedFileName":"widget.png"}},{{"suggestedHumanReadableName":"app-title-observation-failed_1.png","exportedFileName":"title.png"}}]}}]' > "$7"/manifest.json
+                          printf 'Offline Home Screen attachment fixture' > "$7"/home.png
+                          printf '[{{"attachments":[{{"suggestedHumanReadableName":"springboard-widget-observation-failed_1.png","exportedFileName":"widget.png"}},{{"suggestedHumanReadableName":"app-title-observation-failed_1.png","exportedFileName":"title.png"}},{{"suggestedHumanReadableName":"springboard-home-observation-failed_1.png","exportedFileName":"home.png"}}]}}]' > "$7"/manifest.json
                           exit 0
                         fi
                         echo "Stub export deadline"; exit 124
@@ -230,6 +231,7 @@ PY
         self.assertNotIn("verify native receipt", calls)
         self.assertEqual(diagnostics.get("springboard-widget-observation-failed.png"), b"Offline attachment fixture")
         self.assertEqual(diagnostics.get("app-title-observation-failed.png"), b"Offline title attachment fixture")
+        self.assertEqual(diagnostics.get("springboard-home-observation-failed.png"), b"Offline Home Screen attachment fixture")
         self.assertNotIn("raw/store-01-compare.png", diagnostics)
         self.assertNotIn("raw/store-05-widgets.png", diagnostics)
 

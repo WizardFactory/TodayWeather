@@ -114,7 +114,7 @@ jobs:
             ${{ runner.temp }}/capture/raw/
             ${{ runner.temp }}/capture/*.log
             ${{ runner.temp }}/capture/app-*-observation-failed.png
-            ${{ runner.temp }}/capture/springboard-widget-observation-failed.png
+            ${{ runner.temp }}/capture/springboard-*-observation-failed.png
             ${{ runner.temp }}/capture/fixture-requests.jsonl
             ${{ runner.temp }}/capture/seeded-state.json
           retention-days: 30

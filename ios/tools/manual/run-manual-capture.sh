@@ -328,7 +328,8 @@ pattern = r'shot\("(store-\d\d-[^"]+)"(?:,|\))' if store else r'shot\("(\d\d-[^"
 ours = (lambda n: n.startswith("store-")) if store else (lambda n: n[:2].isdigit())
 observations = ("store-shell-observation", "store-widget-observation", "store-system-observation")
 observation_files = {f"{name}.json" for name in observations}
-diagnostic_images = {"app-chart-observation-failed", "app-title-observation-failed", "springboard-widget-observation-failed"}
+diagnostic_images = {"app-chart-observation-failed", "app-title-observation-failed",
+                     "springboard-home-observation-failed", "springboard-widget-observation-failed"}
 try:
     manifest = json.load(open(os.path.join(d, "manifest.json")))
 except OSError:

@@ -1,5 +1,6 @@
 import XCTest
 import Vision
+import UIKit
 
 /// The screenshots of the native user manual (IN-18 part 3, #2967; `docs/user/ios-app/`): the app launched as a user
 /// opens it on a fresh install, in Korean, and walked through the journeys of the Cordova manual with real taps,
@@ -230,12 +231,11 @@ final class ManualUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 2)
         shot("store-04-air")
 
-        // The Home Screen with two medium widgets (Temperature Curve over Classic Color), added through SpringBoard's
-        // widget gallery as a user does after removing the simulator's default widgets from the first page; they show Seoul as the app has just loaded it. Home twice: the first press
-        // returns to the page the app was opened from, the second to the first page.
+        // Add both medium widgets through SpringBoard's gallery after clearing the first Home Screen page.
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         XCUIDevice.shared.press(.home)
         Thread.sleep(forTimeInterval: 2)
+        if city != nil { try selectStoreHomePage(springboard) }
         XCUIDevice.shared.press(.home)
         Thread.sleep(forTimeInterval: 2)
         // Gallery pages: Classic Color, Morning Sky and Temperature Curve, each small then medium. A new widget goes
@@ -303,9 +303,37 @@ final class ManualUITests: XCTestCase {
     }
 
     private enum StoreObservationError: Error {
-        case chartDidNotExpand
+        case chartDidNotExpand, missingHomePage
         case missingRecognitionLanguage, missingWidgets
         case defaultWidgetsRemain([String])
+    }
+
+    private func isStoreHomePage(_ springboard: XCUIApplication) -> Bool {
+        let isPad = UIDevice.current.userInterfaceIdiom == .pad
+        let filesNames = ["ko": "파일", "ja": "ファイル", "es": "Archivos", "de": "Dateien", "pt": "Arquivos", "fr": "Fichiers"]
+        let photosNames = ["ko": "사진", "ja": "写真", "es": "Fotos", "de": "Fotos", "pt": "Fotos", "fr": "Photos"]
+        let name = isPad ? filesNames[storeLanguage] ?? "Files" : photosNames[storeLanguage] ?? "Photos"
+        let identifier = isPad ? "com.apple.DocumentsApp" : "com.apple.mobileslideshow"
+        let home = springboard.frame
+        // Files (iPad) and Photos (iPhone) are on the stock first page. Exclude the iPad's persistent Dock.
+        return springboard.icons.matching(NSPredicate(format: "identifier == %@ OR label ==[c] %@", identifier, name))
+            .allElementsBoundByIndex.contains { icon in
+                icon.isHittable && icon.frame.maxY < home.minY + home.height * 0.85
+            }
+    }
+
+    private func selectStoreHomePage(_ springboard: XCUIApplication) throws {
+        if isStoreHomePage(springboard) { return }
+        // XCTest can return to the second of the stock pages, where the test runner was installed.
+        springboard.swipeRight()
+        let deadline = Date().addingTimeInterval(10)
+        while Date() < deadline {
+            if isStoreHomePage(springboard) { return }
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        attachStoreFailureImage("springboard-home-observation-failed", screenshot: XCUIScreen.main.screenshot())
+        XCTFail("The stock first Home Screen page was not visible: \(springboard.debugDescription)")
+        throw StoreObservationError.missingHomePage
     }
 
     /// WidgetKit paints into SpringBoard. Check the exact pixels that will become the attachment so
@@ -324,8 +352,9 @@ final class ManualUITests: XCTestCase {
         }
         request.recognitionLanguages = [recognitionLanguage]
         let deadline = Date().addingTimeInterval(60)
-        let current = "(?<![\\p{N}.,])" + NSRegularExpression.escapedPattern(for: temperature) + "(?![\\p{N}])"
+        let screen = springboard.frame.size
         var lastText: [String] = []
+        var lastReadings: [[String]] = []
         var lastHomeScreen: XCUIScreenshot?
         while Date() < deadline {
             if springboard.state == .runningForeground && !widgetButton(springboard, .done).exists {
@@ -337,17 +366,15 @@ final class ManualUITests: XCTestCase {
                     return (text, observation.boundingBox)
                 }
                 lastText = words.map { $0.text }
+                lastReadings = []
                 let cities = words.filter { $0.text.trimmingCharacters(in: .whitespaces) == city }
-                let readings = words.enumerated().filter { $0.element.text.range(of: current, options: .regularExpression) != nil }
-                if cities.count == 2 {
-                    let matches = cities.map { cityWord in
-                        readings.filter { reading in
-                            let dx = abs(reading.element.box.midX - cityWord.box.midX)
-                            let dy = cityWord.box.midY - reading.element.box.midY
-                            return dx < 0.18 && dy > 0.008 && dy < 0.10
-                        }.map { $0.offset }
+                if cities.count == 2, screen.width > 0, screen.height > 0, isStoreHomePage(springboard),
+                   let image = screenshot.image.cgImage {
+                    let regions = cities.map { currentReadingRegion(city: $0.box, screen: screen, image: image) }
+                    if !regions[0].intersects(regions[1]) {
+                        lastReadings = try regions.map { try recognizeCurrentReading(image, region: $0) }
                     }
-                    if matches.allSatisfy({ !$0.isEmpty }), Set(matches.joined()).count >= 2 {
+                    if lastReadings.count == 2 && lastReadings.allSatisfy({ $0.contains(temperature) }) {
                         return (screenshot, cities.map { ["widget": "weather", "city": $0.text.trimmingCharacters(in: .whitespaces),
                                                           "reading": temperature] })
                     }
@@ -358,8 +385,34 @@ final class ManualUITests: XCTestCase {
         if let lastHomeScreen {
             attachStoreFailureImage("springboard-widget-observation-failed", screenshot: lastHomeScreen)
         }
-        XCTFail("Expected both \(city) Home Screen widgets with \(temperature). Visible text: \(lastText)")
+        XCTFail("Expected two \(city) widgets on the first Home Screen page with \(temperature). Current readings: \(lastReadings); visible text: \(lastText)")
         throw StoreObservationError.missingWidgets
+    }
+
+    /// The large current reading sits below the city and to the right of the weather glyph on both medium designs.
+    /// Isolate the same pixels on each widget before recognition, leaving the high/low and forecast rows outside.
+    private func currentReadingRegion(city: CGRect, screen: CGSize, image: CGImage) -> CGRect {
+        let width = CGFloat(image.width)
+        let height = CGFloat(image.height)
+        let xScale = width / screen.width
+        let yScale = height / screen.height
+        return CGRect(x: city.minX * width + 39 * xScale, y: (1 - city.midY) * height + 12 * yScale,
+                      width: 96 * xScale, height: 45 * yScale).integral
+    }
+
+    private func recognizeCurrentReading(_ image: CGImage, region: CGRect) throws -> [String] {
+        let bounds = CGRect(x: 0, y: 0, width: CGFloat(image.width), height: CGFloat(image.height))
+        guard bounds.contains(region), let crop = image.cropping(to: region) else { return [] }
+        let reading = VNRecognizeTextRequest()
+        reading.recognitionLevel = .accurate
+        reading.usesLanguageCorrection = false
+        // The numeric reading uses Latin digits and a degree sign in each store locale.
+        reading.recognitionLanguages = ["en-US"]
+        try VNImageRequestHandler(cgImage: crop, options: [:]).perform([reading])
+        return (reading.results ?? []).compactMap { observation in
+            observation.topCandidates(1).first?.string.trimmingCharacters(in: .whitespaces)
+                .replacingOccurrences(of: "º", with: "°")
+        }
     }
 
     private enum WidgetAction: Int { case edit, add, continueTip, done, widget, removeWidget, removeStack, remove }
