@@ -182,7 +182,7 @@ final class ManualUITests: XCTestCase {
         let expectedCity = city ?? "서울"
         guard waitForTitle({ $0 == expectedCity }, 90) else {
             if city != nil {
-                attachStoreFailureImage("app-title-observation-failed", screenshot: XCUIScreen.main.screenshot())
+                attachStoreDiagnosticImage("app-title-observation-failed", screenshot: XCUIScreen.main.screenshot())
             }
             XCTFail("Expected Hourly title \(expectedCity), observed \(title.debugDescription)")
             return
@@ -240,7 +240,7 @@ final class ManualUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 2)
         // Gallery pages: Classic Color, Morning Sky and Temperature Curve, each small then medium. A new widget goes
         // to the top of the page, so the one added last is uppermost.
-        try removeOtherWidgets(springboard)
+        try removeOtherWidgets(springboard, localizedStoreLocale: city == nil ? nil : locale)
         let systemLabel: String?
         if city != nil && storeLanguage != "en" {
             systemLabel = try XCTUnwrap(env["TW_STORE_SPRINGBOARD_ADD"], "expected OS Add Widget label")
@@ -275,7 +275,7 @@ final class ManualUITests: XCTestCase {
         }
     }
 
-    private func attachStoreFailureImage(_ name: String, screenshot: XCUIScreenshot) {
+    private func attachStoreDiagnosticImage(_ name: String, screenshot: XCUIScreenshot) {
         let attachment = XCTAttachment(screenshot: screenshot)
         attachment.name = name
         attachment.lifetime = .keepAlways
@@ -297,7 +297,7 @@ final class ManualUITests: XCTestCase {
                 Thread.sleep(forTimeInterval: 0.25)
             }
         }
-        attachStoreFailureImage("app-chart-observation-failed", screenshot: XCUIScreen.main.screenshot())
+        attachStoreDiagnosticImage("app-chart-observation-failed", screenshot: XCUIScreen.main.screenshot())
         XCTFail("Hourly chart did not expand: \(collapsedHeight) to \(chart.frame.height) pt")
         throw StoreObservationError.chartDidNotExpand
     }
@@ -331,15 +331,12 @@ final class ManualUITests: XCTestCase {
             if isStoreHomePage(springboard) { return }
             Thread.sleep(forTimeInterval: 0.5)
         }
-        attachStoreFailureImage("springboard-home-observation-failed", screenshot: XCUIScreen.main.screenshot())
+        attachStoreDiagnosticImage("springboard-home-observation-failed", screenshot: XCUIScreen.main.screenshot())
         XCTFail("The stock first Home Screen page was not visible: \(springboard.debugDescription)")
         throw StoreObservationError.missingHomePage
     }
 
-    /// WidgetKit paints into SpringBoard. Check the exact pixels that will become the attachment so
-    /// a delayed timeline, a gallery preview or the wrong Home Screen page cannot pass.
-    private func waitForStoreWidgets(_ springboard: XCUIApplication, locale: String, city: String, temperature: String)
-        throws -> (XCUIScreenshot, [[String: String]]) {
+    private func storeTextRequest(locale: String) throws -> VNRecognizeTextRequest {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.usesLanguageCorrection = false
@@ -351,6 +348,23 @@ final class ManualUITests: XCTestCase {
             throw StoreObservationError.missingRecognitionLanguage
         }
         request.recognitionLanguages = [recognitionLanguage]
+        return request
+    }
+
+    private func storeScreenText(_ screenshot: XCUIScreenshot, request: VNRecognizeTextRequest)
+        throws -> [(text: String, box: CGRect)] {
+        try VNImageRequestHandler(data: screenshot.pngRepresentation).perform([request])
+        return (request.results ?? []).compactMap { observation in
+            guard let text = observation.topCandidates(1).first?.string else { return nil }
+            return (text, observation.boundingBox)
+        }
+    }
+
+    /// WidgetKit paints into SpringBoard. Check the exact pixels that will become the attachment so
+    /// a delayed timeline, a gallery preview or the wrong Home Screen page cannot pass.
+    private func waitForStoreWidgets(_ springboard: XCUIApplication, locale: String, city: String, temperature: String)
+        throws -> (XCUIScreenshot, [[String: String]]) {
+        let request = try storeTextRequest(locale: locale)
         let deadline = Date().addingTimeInterval(60)
         let screen = springboard.frame.size
         var lastText: [String] = []
@@ -360,11 +374,7 @@ final class ManualUITests: XCTestCase {
             if springboard.state == .runningForeground && !widgetButton(springboard, .done).exists {
                 let screenshot = XCUIScreen.main.screenshot()
                 lastHomeScreen = screenshot
-                try VNImageRequestHandler(data: screenshot.pngRepresentation).perform([request])
-                let words = (request.results ?? []).compactMap { observation -> (text: String, box: CGRect)? in
-                    guard let text = observation.topCandidates(1).first?.string else { return nil }
-                    return (text, observation.boundingBox)
-                }
+                let words = try storeScreenText(screenshot, request: request)
                 lastText = words.map { $0.text }
                 lastReadings = []
                 let cities = words.filter { $0.text.trimmingCharacters(in: .whitespaces) == city }
@@ -383,7 +393,7 @@ final class ManualUITests: XCTestCase {
             Thread.sleep(forTimeInterval: 2)
         }
         if let lastHomeScreen {
-            attachStoreFailureImage("springboard-widget-observation-failed", screenshot: lastHomeScreen)
+            attachStoreDiagnosticImage("springboard-widget-observation-failed", screenshot: lastHomeScreen)
         }
         XCTFail("Expected two \(city) widgets on the first Home Screen page with \(temperature). Current readings: \(lastReadings); visible text: \(lastText)")
         throw StoreObservationError.missingWidgets
@@ -440,7 +450,7 @@ final class ManualUITests: XCTestCase {
 
     /// Removes the other apps' widgets (the simulator's default Maps, Calendar, News and Reminders widgets) from the
     /// current Home Screen page through each widget's own menu, so the page shows the app's widgets and app icons.
-    func removeOtherWidgets(_ springboard: XCUIApplication) throws {
+    func removeOtherWidgets(_ springboard: XCUIApplication, localizedStoreLocale: String? = nil) throws {
         let markers = widgetNames(.widget).map { NSPredicate(format: "value CONTAINS[c] %@", $0) }
         let others = springboard.icons.matching(NSCompoundPredicate(orPredicateWithSubpredicates: markers))
         let current = {
@@ -465,14 +475,51 @@ final class ManualUITests: XCTestCase {
                 throw widgetRemovalFailure(springboard, names: [name], reason: "Remove Widget menu item missing")
             }
             remove.tap()
-            let confirm = widgetButton(springboard, .remove)
-            if confirm.waitForExistence(timeout: 5) { confirm.tap() }
+            if let locale = localizedStoreLocale, UIDevice.current.userInterfaceIdiom == .pad {
+                if let screenshot = try confirmStoreIPadWidgetRemoval(springboard, locale: locale) {
+                    attachStoreDiagnosticImage("springboard-removal-observation-failed", screenshot: screenshot)
+                    if target.exists {
+                        throw widgetRemovalFailure(springboard, names: [name], reason: "Remove confirmation not visible")
+                    }
+                }
+            } else {
+                let confirm = widgetButton(springboard, .remove)
+                if confirm.waitForExistence(timeout: 5) { confirm.tap() }
+            }
             let deadline = Date().addingTimeInterval(10)
             while Date() < deadline && target.exists { Thread.sleep(forTimeInterval: 0.5) }
         }
         if !leftovers.isEmpty {
             throw widgetRemovalFailure(springboard, names: leftovers.map { $0.name }, reason: "Removal limit reached")
         }
+    }
+
+    private func confirmStoreIPadWidgetRemoval(_ springboard: XCUIApplication, locale: String) throws -> XCUIScreenshot? {
+        // A whole-tree button query can stall on the remote widget while the iPad confirmation is presented.
+        // Search the centered native alert for one complete Remove label and tap the position observed on screen.
+        let request = try storeTextRequest(locale: locale)
+        let deadline = Date().addingTimeInterval(12)
+        while true {
+            let screenshot = XCUIScreen.main.screenshot()
+            let text = try storeScreenText(screenshot, request: request)
+            if let offset = removalButtonOffset(in: text, labels: widgetNames(.remove)) {
+                attachStoreDiagnosticImage("springboard-removal-confirmation", screenshot: screenshot)
+                springboard.coordinate(withNormalizedOffset: offset).tap()
+                return nil
+            }
+            if Date() >= deadline { return screenshot }
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+    }
+
+    private func removalButtonOffset(in text: [(text: String, box: CGRect)], labels: [String]) -> CGVector? {
+        let alert = CGRect(x: 0.22, y: 0.30, width: 0.56, height: 0.40)
+        let matches = text.filter { word in
+            let value = word.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            return alert.contains(word.box) && labels.contains { value.caseInsensitiveCompare($0) == .orderedSame }
+        }
+        guard matches.count == 1, let box = matches.first?.box else { return nil }
+        return CGVector(dx: box.midX, dy: 1 - box.midY)
     }
 
     private func remainingDefaultWidgets<Widget>(current: () -> [Widget], remove: (Widget) throws -> Void) rethrows -> [Widget] {
@@ -505,6 +552,19 @@ final class ManualUITests: XCTestCase {
         }
         XCTAssertEqual(attempts, 8)
         XCTAssertTrue(removed.isEmpty)
+    }
+
+    func testStoreIPadRemovalConfirmationNeedsOneWholeLabel() {
+        let labels = ["제거", "Remove"]
+        let button = CGRect(x: 0.5, y: 0.375, width: 0.125, height: 0.125)
+        let title = CGRect(x: 0.375, y: 0.5, width: 0.25, height: 0.125)
+        let pageEdge = CGRect(x: 0.04, y: 0.5, width: 0.1, height: 0.125)
+        let words = [("위젯 제거", title), ("제거", button), ("취소", button), ("제거", pageEdge)]
+        let offset = removalButtonOffset(in: words, labels: labels)
+        XCTAssertEqual(offset?.dx, 0.5625)
+        XCTAssertEqual(offset?.dy, 0.5625)
+        XCTAssertNil(removalButtonOffset(in: Array(words.prefix(1)), labels: labels))
+        XCTAssertNil(removalButtonOffset(in: words + [("Remove", title)], labels: labels))
     }
 
     /// Adds the TodayWeather widget shown on `galleryPage` of SpringBoard's widget gallery to the current page.

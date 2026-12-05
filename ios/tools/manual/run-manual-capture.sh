@@ -292,7 +292,8 @@ set --
 if [ "$LOCALIZED" = 1 ]; then
   # The capture already owns the booted device. Test on it directly so that
   # XCTest sees its language, grants and Home Screen instead of a clone.
-  set -- -parallel-testing-enabled NO -only-testing:TodayWeatherUITests/ManualUITests/testDefaultWidgetRemovalBudget
+  set -- -parallel-testing-enabled NO -only-testing:TodayWeatherUITests/ManualUITests/testDefaultWidgetRemovalBudget \
+    -only-testing:TodayWeatherUITests/ManualUITests/testStoreIPadRemovalConfirmationNeedsOneWholeLabel
   STATE_FILE='Library/Application Support/TodayWeather/app_state.json'
   DATA=$(run_phase app-container 45 --capture xcrun simctl get_app_container "$UDID" "$BUNDLE" data)
   STATE="$DATA/$STATE_FILE"
@@ -335,7 +336,8 @@ ours = (lambda n: n.startswith("store-")) if store else (lambda n: n[:2].isdigit
 observations = ("store-shell-observation", "store-widget-observation", "store-system-observation")
 observation_files = {f"{name}.json" for name in observations}
 diagnostic_images = {"app-chart-observation-failed", "app-title-observation-failed",
-                     "springboard-home-observation-failed", "springboard-widget-observation-failed"}
+                     "springboard-home-observation-failed", "springboard-widget-observation-failed",
+                     "springboard-removal-confirmation", "springboard-removal-observation-failed"}
 try:
     manifest = json.load(open(os.path.join(d, "manifest.json")))
 except OSError:

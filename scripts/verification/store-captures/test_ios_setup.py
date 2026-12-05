@@ -143,7 +143,8 @@ PY
                           printf 'Offline attachment fixture' > "$7"/widget.png
                           printf 'Offline title attachment fixture' > "$7"/title.png
                           printf 'Offline Home Screen attachment fixture' > "$7"/home.png
-                          printf '[{{"attachments":[{{"suggestedHumanReadableName":"springboard-widget-observation-failed_1.png","exportedFileName":"widget.png"}},{{"suggestedHumanReadableName":"app-title-observation-failed_1.png","exportedFileName":"title.png"}},{{"suggestedHumanReadableName":"springboard-home-observation-failed_1.png","exportedFileName":"home.png"}}]}}]' > "$7"/manifest.json
+                          printf 'Offline removal alert attachment fixture' > "$7"/removal.png
+                          printf '[{{"attachments":[{{"suggestedHumanReadableName":"springboard-widget-observation-failed_1.png","exportedFileName":"widget.png"}},{{"suggestedHumanReadableName":"app-title-observation-failed_1.png","exportedFileName":"title.png"}},{{"suggestedHumanReadableName":"springboard-home-observation-failed_1.png","exportedFileName":"home.png"}},{{"suggestedHumanReadableName":"springboard-removal-observation-failed_1.png","exportedFileName":"removal.png"}}]}}]' > "$7"/manifest.json
                           exit 0
                         fi
                         echo "Stub export deadline"; exit 124
@@ -297,6 +298,7 @@ PY
         self.assertEqual(diagnostics.get("springboard-widget-observation-failed.png"), b"Offline attachment fixture")
         self.assertEqual(diagnostics.get("app-title-observation-failed.png"), b"Offline title attachment fixture")
         self.assertEqual(diagnostics.get("springboard-home-observation-failed.png"), b"Offline Home Screen attachment fixture")
+        self.assertEqual(diagnostics.get("springboard-removal-observation-failed.png"), b"Offline removal alert attachment fixture")
         self.assertNotIn("raw/store-01-compare.png", diagnostics)
         self.assertNotIn("raw/store-05-widgets.png", diagnostics)
 
