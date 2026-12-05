@@ -220,7 +220,8 @@ internal fun RegionalAirDetails(forecast: RegionalForecast, code: String, onClos
 
 @Composable
 internal fun RegionalAirContent(forecast: RegionalForecast, code: String, color: Color) {
-    val timeFormat = displayFormats().dateTime(forecast.zone)
+    // One locale date and time to the minute for the station reading and every hour row (AND-AIRTIME-01).
+    val timeFormat = displayFormats().minuteDateTime(forecast.zone)
     val observed = forecast.airStations.filter { it.hasObservation }
     if (observed.isNotEmpty() || !forecast.airSummary.isNullOrBlank()) {
         val title = if (observed.any { it.observedHours.isNotEmpty() || it.last.text("stationName") != null }) {
@@ -231,7 +232,8 @@ internal fun RegionalAirContent(forecast: RegionalForecast, code: String, color:
         for (station in observed) {
             val reading = station.last
             val name = reading.text("stationName") ?: reading.text("sidoName")
-            val time = reading.text("observedAt") ?: reading.text("dataTime") ?: reading.text("date")
+            val time = station.readingAt?.let { timeFormat.format(Date(it)) }
+                ?: reading.text("observedAt") ?: reading.text("dataTime") ?: reading.text("date")
             val standard = when (reading.text("source")) {
                 "airkorea", "airkorea_who" -> "AirKorea"
                 "airnow", "aqicn", "waqi" -> "US EPA"

@@ -69,6 +69,7 @@ import net.wizardfactory.todayweather.DeviceWeatherFormats
 import net.wizardfactory.todayweather.R
 import net.wizardfactory.todayweather.TodayWeatherApp
 import net.wizardfactory.todayweather.core.domain.YesterdayText
+import net.wizardfactory.todayweather.core.domain.chart.ChartFormats
 
 internal enum class Kind { CURRENT, FORECAST, CLOCK, AIR }
 private val revisionKey = longPreferencesKey("weatherRevision")
@@ -116,6 +117,10 @@ internal data class Display(
     val manualRefresh: Boolean = false, val timeZoneId: String? = null,
 )
 
+/** The widget's yesterday comparison: the translated labels, and [formats] for the difference's decimal separator. */
+internal fun widgetYesterdayText(context: Context, formats: ChartFormats): YesterdayText =
+    YesterdayText(context.getString(R.string.LOC_SAME_AS_YESTERDAY), context.getString(R.string.LOC_THAN_YESTERDAY), formats)
+
 private suspend fun loadDisplay(context: Context, id: Int): Display {
     val options = WidgetOptions.read(context, id)
     if (!WidgetAccess.allowed(context)) return Display(options.placeKey, style = options.style, message = R.string.widget_display_expired)
@@ -126,9 +131,9 @@ private suspend fun loadDisplay(context: Context, id: Int): Display {
     val title = place.name?.takeIf(String::isNotBlank) ?: place.address ?: context.getString(R.string.app_name)
     if (entry == null) return Display(WidgetOptions.key(place), title, style = options.style, message = R.string.widget_display_no_weather,
         manualRefresh = options.manualRefresh)
-    val labels = YesterdayText(context.getString(R.string.LOC_SAME_AS_YESTERDAY), context.getString(R.string.LOC_THAN_YESTERDAY))
     val loaded = Date(entry.loadedAt)
     val formats = DeviceWeatherFormats()
+    val labels = widgetYesterdayText(context, formats)
     val deviceZone = TimeZone.getDefault()
     val time = formats.dateTime(deviceZone).format(loaded)
     val today = Calendar.getInstance()

@@ -134,6 +134,50 @@ struct AirAxisLabelFitTests {
         }
         Attachment.record(Data(lines.joined(separator: "\n").utf8), named: "air-axis-frames-\(tag).txt")
     }
+
+    /// IOS-AIRAXIS-01/02: the series with midnight at its first, second, middle and last slot (the Air tab opened at
+    /// 12:00, 11:00, 00:00 and 13:00), as the view builds the chart: no date is drawn without its hour label, and at
+    /// least two hour labels are drawn inside the chart and apart. The renders with midnight at an edge are recorded.
+    @Test(arguments: ["en-US", "de-DE", "ko-KR", "fr-FR"])
+    func midnightAtAnEdgeDrawsNoLoneDate(_ tag: String) throws {
+        let region = try #require(Self.locales.first { $0.tag == tag }?.region)
+        let localization = NativeLocale(preferredLanguages: [tag], region: region)
+        let texts = WeatherScreens.texts(Catalog(code: localization.language, localization: localization), localization: localization)
+        var lines: [String] = []
+        for start in [0, 23, 12, 1] {
+            let series = AirSeries(data: (0..<24).map { i in
+                let day = start + i < 24 ? "07" : "08"
+                return .object(JSONObject([("date", .string("2026-11-\(day) " + String(format: "%02d:00", (start + i) % 24))),
+                                           ("val", .number(20 + Double(i))), ("grade", .number(1))]))
+            }, maxValue: 250)
+            for width in [320.0, 375, 440] {
+                let chart = AirChart.build(series, standard: AirQuality.standard("airkorea"), hour: texts["LOC_HOUR"], width: width,
+                                           localization: localization, labelWidth: AirChartCanvas.labelWidth)
+                let shown = chart.ticks.enumerated().filter { !$0.element.label.isEmpty || $0.element.date != nil }
+                    .map { "\($0.offset):\($0.element.label)/\($0.element.date ?? "-")" }
+                lines.append("\(tag)\tstart \(start)\t\(width)\t\(shown)")
+                #expect(chart.ticks.allSatisfy { $0.date == nil || !$0.label.isEmpty }, "\(tag) start \(start) \(width): \(shown)")
+                let frames = chart.ticks.filter { !$0.label.isEmpty }.map { t -> ClosedRange<Double> in
+                    let half = AirChartCanvas.labelWidth(t.label) / 2
+                    return (t.x - half)...(t.x + half)
+                }
+                #expect(frames.count >= 2 && frames.allSatisfy { $0.lowerBound >= 0 && $0.upperBound <= width }
+                        && zip(frames, frames.dropFirst()).allSatisfy { $1.lowerBound - $0.upperBound >= Self.minimumGap - 0.01 },
+                        "\(tag) start \(start) \(width): \(shown)")
+                if start == 0 || start == 1 {
+                    let view = AirChartView(series: series, standard: AirQuality.standard("airkorea"), hour: texts["LOC_HOUR"],
+                                            colors: AirColors.of(.light), localization: localization)
+                        .frame(width: width)
+                        .background(Color.white)
+                    let renderer = ImageRenderer(content: view)
+                    renderer.proposedSize = ProposedViewSize(width: width, height: 100)
+                    renderer.scale = 3
+                    Attachment.record(try #require(renderer.uiImage?.pngData()), named: "air-midnight-\(tag)-start\(start)-\(Int(width)).png")
+                }
+            }
+        }
+        Attachment.record(Data(lines.joined(separator: "\n").utf8), named: "air-midnight-\(tag).txt")
+    }
 }
 
 /// Which pixel columns of an image hold ink (not white) within a band of rows, in points.
