@@ -137,7 +137,7 @@ fun NationScreen(route: String, page: NationPageState?, theme: Theme, region: St
             Box(Modifier.fillMaxWidth().weight(1f)) {
                 when (route) {
                     NationRoutes.NATION -> NationWeather((page as? NationPageState.Nation), theme, units, texts)
-                    NationRoutes.NATION_AIR -> NationAir((page as? NationPageState.Nation), units)
+                    NationRoutes.NATION_AIR -> NationAir((page as? NationPageState.Nation), units, texts)
                     else -> WarningsList((page as? NationPageState.Warnings)?.cards.orEmpty(), texts)
                 }
             }
@@ -156,19 +156,19 @@ private fun NationWeather(page: NationPageState.Nation?, theme: Theme, units: Un
         ModeBar(NationPages.MODE_KEYS.map { keys -> keys.joinToString("/") { texts[it] } }) { mode = Nationwide.Mode.entries[it] }
         // `<p></p>` under the bar: its 10 px bottom margin takes in the map's 2 px.
         Spacer(Modifier.height(10.dp))
-        NationMap(NationPages.weather(page?.response, mode) { units.value(it) }, theme)
+        NationMap(NationPages.weather(page?.response, mode, texts::decimal) { units.value(it) }, theme)
     }
 }
 
 /** S11: the strip of pollutant tabs (`changeAirType`), then the map with NationAirCtrl's labels for the chosen one. */
 @Composable
-private fun NationAir(page: NationPageState.Nation?, units: UnitSettings) {
+private fun NationAir(page: NationPageState.Nation?, units: UnitSettings, texts: ChartTexts) {
     var type by rememberSaveable { mutableStateOf(Nationwide.AIR_TYPES.first()) }
     val scroll = rememberScrollState()
     Column(Modifier.fillMaxSize().scrollOwner(scroll).verticalScroll(scroll)) {
         AirStrip(type) { type = it }
         Spacer(Modifier.height(2.dp))
-        NationMap(NationPages.air(page?.response, type, units.airUnit), Theme.LIGHT)
+        NationMap(NationPages.air(page?.response, type, units.airUnit, texts::decimal), Theme.LIGHT)
     }
 }
 
