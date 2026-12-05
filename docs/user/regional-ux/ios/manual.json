@@ -188,7 +188,7 @@
       "title": "Read the hourly forecast (fr-FR)",
       "instruction": "Choose Séoul and select the hourly forecast. Expand the chart to see additional details.",
       "screenshot": "screenshots/integrated-iphone69-fr-FR-02-hourly.png",
-      "caption": "SC-2 | fr-FR | Séoul | iPhone 17 Pro Max simulator, 1320 x 2868 px, default type unmeasured.",
+      "caption": "SC-2 | fr-FR | Séoul | iPhone 17 Pro Max simulator, 1320 x 2868 px, Dynamic Type Large.",
       "expected": "The forecast shows three tabs. Air details can be opened from the forecast when available."
     },
     {
@@ -274,6 +274,13 @@
       "screenshot": "screenshots/shared-ipad13-fr-FR-05-widgets.png",
       "caption": "SC-8 | fr-FR | Séoul | iPad Pro 13-inch M5 simulator, 2064 x 2752 px, Dynamic Type Large.",
       "expected": "Both widgets show Séoul and the fixture temperature 3,3°."
+    },
+    {
+      "title": "Find the official warning source for Tokyo",
+      "instruction": "On an iPhone set to Korea, choose Tokyo, open Hourly and select Wind & Gusts. The official warning link is below the weather details.",
+      "screenshot": "screenshots/ko-KR-tokyo-wind-jma.png",
+      "caption": "SC-1, SC-4 and SC-5 | ko-KR | Tokyo | iPhone 17 app host, 393 x 852 pt, offline fixture.",
+      "expected": "The four Korean tabs remain available. Tokyo shows sustained wind at 8 m/s with no gust reading. The external link points to the Japan Meteorological Agency."
     }
   ]
 }

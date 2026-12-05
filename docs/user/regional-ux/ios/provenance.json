@@ -38,17 +38,6 @@
       "locale": "ja-JP",
       "resolvedRegion": "JP"
     },
-    "integrated-iphone69-fr-FR": {
-      "revision": "4cfb175ce292276252cf31d1621427edc2fa4a24",
-      "captureRun": "47493253247",
-      "execution": "iPhone 17 Pro Max simulator, default-device matrix, offline Seoul fixture, default type unmeasured",
-      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/artifacts/15921749186",
-      "layoutArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/artifacts/15922620127",
-      "receipt": "app-only",
-      "fixtureSha256": null,
-      "locale": "fr-FR",
-      "resolvedRegion": "FR"
-    },
     "integrated-ipad13-ko-KR": {
       "revision": "4cfb175ce292276252cf31d1621427edc2fa4a24",
       "captureRun": "47493253247",
@@ -136,6 +125,25 @@
       "receipt": "verified",
       "fixtureSha256": "8bdf2f66612e2ded32f11d1b8ed58cd7e63954bba94a2fcfc3cf7c2a0a78264c",
       "resolvedRegion": "JP"
+    },
+    "shared-110f1691-iphone69-fr-FR": {
+      "revision": "110f1691eebf59b8fdf58f1d86b440febc8d943c",
+      "captureRun": "47503823735",
+      "locale": "fr-FR",
+      "execution": "iPhone 17 Pro Max simulator, offline Seoul fixture, Dynamic Type Large",
+      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15927867049",
+      "layoutArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15928046175",
+      "receipt": "verified",
+      "fixtureSha256": "fe23b7c1110aeb6472fd2f6c113b19b82e9a22b3640ee6c6d64f8f3d655bb1f2",
+      "resolvedRegion": "FR"
+    },
+    "korean-tokyo-london-scenario": {
+      "revision": "969e71764e59ccf488d44dc36255a8ab71dea12e",
+      "captureRun": "47506035862",
+      "locale": "ko-KR",
+      "execution": "Focused app-hosted test, iPhone 17 on iOS 26.5, offline Tokyo fixture.",
+      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47506035862/artifacts/15928295460",
+      "scope": "Wind view original. JMA URL intercepted through accessibility activation. The separate Weather-view footer geometry assertions failed."
     }
   },
   "screenshots": [
@@ -427,8 +435,8 @@
     {
       "path": "screenshots/integrated-iphone69-fr-FR-02-hourly.png",
       "sha256": "9dfb30f8889e83100689e5ebd0adf4aa72275ce7a35b218da853fc7484417347",
-      "context": "SC-2 | fr-FR | Séoul | iPhone 17 Pro Max simulator, 1320 x 2868 px, default type unmeasured.",
-      "source": "integrated-iphone69-fr-FR",
+      "context": "SC-2 | fr-FR | Séoul | iPhone 17 Pro Max simulator, 1320 x 2868 px, Dynamic Type Large.",
+      "source": "shared-110f1691-iphone69-fr-FR",
       "original": "raw/store-02-hourly.png",
       "pixels": [
         1320,
@@ -579,6 +587,17 @@
         2752
       ],
       "observedCity": "Séoul"
+    },
+    {
+      "path": "screenshots/ko-KR-tokyo-wind-jma.png",
+      "sha256": "6cb24c124558d4a0484e0e6f4ad0cac05d06da47a1f5308135b0ae1afe46ea6d",
+      "context": "SC-1, SC-4 and SC-5 | ko-KR | Tokyo | iPhone 17 app host, 393 x 852 pt, offline fixture.",
+      "source": "korean-tokyo-london-scenario",
+      "original": "XCTest attachment: localized-edge-ko-tokyo-wind-without-gust.png",
+      "pixels": [
+        1179,
+        2556
+      ]
     }
   ]
 }

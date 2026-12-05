@@ -137,6 +137,23 @@ Each scenario below keeps the tested SHA.
   Daily marker at the 30-second source freshness limit, with `endsAt`
   absent and the item expiry still an hour out. The official footer
   target becomes available again.
+- The [Korean Tokyo and London focused run](https://github.com/WizardFactory/TodayWeather/actions/runs/47506035862/artifacts/15928295460)
+  at `969e7176` uses iPhone 17/iOS 26.5 and a 393 × 852 pt app-hosted
+  window. Its iOS app and widget sources match `110f1691e`; only test,
+  capture-tool and workflow files differ.
+  It shows a populated Tokyo forecast at 24°, four Korean tabs, no active
+  warning and no fixture Air data. Accessibility activation intercepts
+  the exact JMA URL. The Wind original shows the complete official
+  warning footer. On Weather, two geometry assertions failed after
+  setting a candidate scroll view's offset. The footer accessibility
+  frame extended from y=898.33 to 942.33, below the window and the tab
+  row at y=780. The probe did not exercise a user swipe or a coordinate
+  tap, and the Weather diagnostic does not show the link. Visibility
+  and touch reachability on Weather remain unresolved. Wind activation
+  shows sustained 8 m/s with no gust row. Selecting London from Saved
+  Places then shows 16°, drops unsupported Wind and Tier 1 controls
+  and leaves Weather selected. The two geometry failures are retained
+  alongside the passing shell, URL and forecast assertions.
 
 The [FR iPhone recovery receipt](https://github.com/WizardFactory/TodayWeather/actions/runs/47497922050/artifacts/15924460094)
 at `613d0a468` and the `224a737d` recovery receipts for
@@ -163,9 +180,9 @@ originals and 20 separately inspected iOS app-only frames.
 
 | Area | Focused evidence still needed | Existing route and owner |
 | --- | --- | --- |
-| SC-1 / SC-4 · iOS links | Android covers Tokyo JMA/Wind Map, London signed coordinates and unknown-country omission. iOS covers Chicago/NWS, Buenos Aires/SMN and signed coordinates. For iOS, verify Tokyo JMA and the Tokyo weather or unavailable state from the Korean shell. Check iOS unknown-country omission where proof is limited to policy tests. | iPhone 17/iOS 26.5, `RegionalWeatherTests` and the [forecast pilot](../../../../.github/workflows/ios-forecast-header-pilot.yml), [RX-4](https://github.com/WizardFactory/TodayWeather/issues/3312). Capture the opened URL through the existing test opener. |
-| SC-5 · iOS forecast edge | The named Berlin/Tokyo forecasts and both SC-7 UV/Daily results are recorded. The Android app-content test verifies calm/no Tier 1, missing gust and active-pill reset on city switch. Find equivalent iOS UI proof for those three edges. | iPhone 17 `RegionalWeatherTests`, reusing the offline forecast fixtures and shared golden cases. RX-4. |
-| SC-8 · Layout scope | The Android and iOS focused runs verify sampled targets and selected semantics. The iOS 393 pt case now verifies Tier 2 center hits and wind/gust accessibility labels with units. Evidence for the three-tab 600 pt cap in a wider iOS window and other unit-bearing combinations remains limited. | The [iOS passing hit-target record](https://github.com/WizardFactory/TodayWeather/actions/runs/47504264324/artifacts/15927250602) supersedes the earlier failing hit assertions for the fresh Hourly state. RX-3's wide-menu result is from Robolectric. |
+| SC-1 / SC-4 · iOS links | Korean Tokyo data, four tabs, visible Wind-view footer and the intercepted JMA URL are verified at `969e7176`. Direct scroll and touch access to the footer on the Weather view remains unresolved. Unknown-country omission has policy-level proof. | iPhone 17/iOS 26.5, `ManualScenarioTests/koreanTokyoFooterAndWindResetAfterSavedCityChange()` in the [focused run](https://github.com/WizardFactory/TodayWeather/actions/runs/47506035862/artifacts/15928295460), [RX-4](https://github.com/WizardFactory/TodayWeather/issues/3312). Any follow-up should scroll the actual forecast viewport and tap the visible footer. |
+| SC-5 · Calm and missing gust | iOS hosted and Android app-content results both record sustained wind without gusts, then omit unsupported Wind and select Weather for a calm saved city. The Berlin/Tokyo forecasts and SC-7 UV/Daily results are recorded above. | iOS `969e7176` hosted selector and Android `c6fc5880` Robolectric with offline inputs. |
+| SC-8 · Layout scope | The Android and iOS focused runs verify sampled targets and selected semantics. The iOS 393 pt case now verifies Tier 2 center hits and wind/gust accessibility labels with units. The three iPad tab targets occupy a centered 592 pt span in both tested orientations. The outer surface bounds and other unit-bearing combinations remain unmeasured. | The [iOS passing hit-target record](https://github.com/WizardFactory/TodayWeather/actions/runs/47504264324/artifacts/15927250602) supersedes the earlier failing hit assertions for the fresh Hourly state. RX-3's wide-menu result is from Robolectric. |
 
 ### SC-8 accessibility and window evidence
 
@@ -228,7 +245,9 @@ xxxLarge. The actual system window rotates from 1032 × 1376 pt portrait
 to 1376 × 1032 pt Landscape Left and back. All three 196 × 48 pt tabs
 are hittable with 2 pt gaps, and only Hourly is selected in each state.
 Portrait tab positions start at x220, x418 and x616, all y1296.
-Landscape positions start at x392, x590 and x788, all y952.
+Landscape positions start at x392, x590 and x788, all y952. The target
+span is 592 pt in both orientations, with equal margins of 220 pt and
+392 pt respectively. The XCTest attachment records the target bounds.
 The [shared-run legend overlaps](#shared-integration-capture)
 remain in the authentic originals and affect chart readability at the
 marked points. The Tier 2 center-hit assertion above is a separate
@@ -364,14 +383,14 @@ was dispatched once from integration at
 `110f1691eebf59b8fdf58f1d86b440febc8d943c`, tree
 `8ca71db8153010d307c698875301bd36b8d2ebb9`. The coordinator's
 capture target is 21 device/locale receipts and 112 genuine originals.
-The current intake verifies 77 originals across 14 accepted device/locale receipts.
+The current intake verifies 82 originals across 15 accepted device/locale receipts.
 
 | Locale | iPhone 17 Pro Max | iPad Pro 13-inch M5 |
 | --- | --- | --- |
 | ko-KR | No accepted receipt · [Diagnostic 15926955169](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926955169) · [Layout 15926214197](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926214197) | Pending |
 | en-US | 5 verified · [Raw 15927491271](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15927491271) · [Layout 15927575832](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15927575832) | 5 verified · [Raw 15927731938](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15927731938) · [Layout 15928125171](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15928125171) |
-| ja-JP | Pending | 5 verified · [Raw 15927232352](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15927232352) · [Layout 15927421365](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15927421365) |
-| fr-FR | Pending | 5 verified · [Raw 15926770344](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926770344) · [Layout 15926735472](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926735472) |
+| ja-JP | No accepted receipt · [Diagnostic 15927931767](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15927931767) · [Layout 15928195827](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15928195827) | 5 verified · [Raw 15927232352](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15927232352) · [Layout 15927421365](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15927421365) |
+| fr-FR | 5 verified · [Raw 15927867049](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15927867049) · [Layout 15928046175](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15928046175) | 5 verified · [Raw 15926770344](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926770344) · [Layout 15926735472](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926735472) |
 | es-ES | 5 verified · [Raw 15925888782](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15925888782) · [Layout 15925549606](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15925549606) | Pending |
 | de-DE | 5 verified · [Raw 15927995082](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15927995082) · [Layout 15927537357](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15927537357) | No accepted receipt · [Diagnostic 15926579059](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926579059) · [Layout 15926479399](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926479399) |
 | pt-BR | 5 verified · [Raw 15925444395](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15925444395) · [Layout 15926510618](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926510618) | No accepted receipt · [Diagnostic 15926692257](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926692257) |
@@ -401,17 +420,28 @@ The current intake verifies 77 originals across 14 accepted device/locale receip
   Verified Apple device samples recorded Dynamic Type Large. The iPhone
   originals are 1320 × 2868 px and the iPad originals 2064 × 2752 px.
   The Hourly chart legend overlaps a temperature marker in the es-ES
-  and pt-BR iPhone originals. The 39-page interim
+  and pt-BR iPhone originals. The fr-FR iPhone original also retains
+  the earlier overlap between the legend and the blue point. The
+  40-page interim
   [iOS guide](../../../user/regional-ux/ios/manual.pdf) refreshes selected
-  examples and adds French and Japanese iPad Home Screen examples.
+  examples and adds French and Japanese iPad Home Screen examples. The
+  final page illustrates Tokyo's visible Wind-view footer from the separate
+  `969e7176` run.
   All pages were rendered, visually reviewed and checked for editable
   text, source hashes and embedded pixels.
 - The ko-KR iPhone did not issue a receipt on its first attempt. The
   diagnostic shows the localized weather-load error and an empty
-  Hourly title where XCTest expected 서울. All three loopback fixture
-  requests logged HTTP 200 and the client transport logged cancellation.
+  Hourly title where XCTest expected 서울. The loopback server logged
+  intended HTTP 200 for three GETs before writing their bodies. All
+  three writes failed, and the simulator logged no response bytes and
+  client cancellation near the 10-second weather request deadline.
   The diagnostic stays outside the verified-original count.
-  [Diagnostic 15926955169](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926955169)
+  [Diagnostic 15926955169](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926955169) ·
+  [Setup logs 15926119972](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926119972)
+- The ja-JP iPhone installed successfully, then hit the 45-second
+  app-container lookup timeout before XCTest. The artifact has build
+  and install logs.
+  [Setup logs 15928111198](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15928111198)
 - The pt-BR iPad first timed out during the gallery accessibility query.
   The interrupted export left no usable attachments. The built-in
   recovery then timed out on app installation without an accepted
