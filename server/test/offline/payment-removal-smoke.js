@@ -29,6 +29,7 @@ function dependencies(file) {
         deps[match[1]] = passthrough;
     }
     deps.express = express;
+    if (deps['../../lib/i18n/locale']) deps['../../lib/i18n/locale'] = require('../../lib/i18n/locale');
     return deps;
 }
 function load(file, overrides) {return h.load(file, Object.assign(dependencies(file), overrides), Object.assign({}, globals, {log: logger}));}
@@ -65,7 +66,9 @@ const app = load('app.js', Object.assign(routers, {
     './controllers/controllerManager': Manager, './controllers/kma/kma.town.short.rss.controller': Manager,
     './routes/solarTerms': require('../../routes/solarTerms'),
     './lib/solarTerms/maintenance': {start() {}}, // No Mongo or scheduled collectors in this smoke.
-    './routes/gateway': gateway, i18n: {configure() {}, init: passthrough}
+    './routes/gateway': gateway,
+    './lib/i18n/locale': require('../../lib/i18n/locale'),
+    './lib/i18n/translation': require('../../lib/i18n/translation')
 }));
 app.set('env', env.NODE_ENV);
 // Render auth responses without filesystem templates; 404 still uses Express.

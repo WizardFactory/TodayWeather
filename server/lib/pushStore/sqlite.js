@@ -8,6 +8,7 @@
 'use strict';
 
 var sqliteFileStore = require('../sqliteFileStore');
+var UnitConverter = require('../unitConverter');
 
 var SCHEMA_VERSION = 1;
 var TABLE_SQL = ' (' +
@@ -30,7 +31,7 @@ var SCHEMA_SQL = 'CREATE TABLE alarms' + TABLE_SQL + '; ' +
     'CREATE INDEX alerts_fcm_token ON alerts (fcm_token); ' +
     'CREATE INDEX alerts_registration_id ON alerts (registration_id);';
 
-var COMMON_FIELDS = ['type', 'registrationId', 'fcmToken', 'cityIndex', 'id', 'enable', 'town', 'geo', 'lang', 'name',
+var COMMON_FIELDS = ['type', 'registrationId', 'fcmToken', 'cityIndex', 'id', 'enable', 'town', 'geo', 'lang', 'region', 'name',
     'source', 'units', 'updatedAt', 'updatedBy', 'timezoneOffset', 'dayOfWeek', 'package', 'uuid', 'appVersion'];
 var TABLES = {
     alarms: {fields: COMMON_FIELDS.concat(['pushTime']), defaults: {}},
@@ -130,6 +131,7 @@ function upsert(db, table, info) {
         write(db, table, existing.id, Object.assign(revive(existing), incoming));
         return {n: 1, nModified: 1, ok: 1};
     }
+    if (incoming.units === undefined) incoming.units = UnitConverter.initUnits();
     write(db, table, null, Object.assign({}, TABLES[table].defaults, incoming));
     return {n: 1, nModified: 0, upserted: 1, ok: 1};
 }

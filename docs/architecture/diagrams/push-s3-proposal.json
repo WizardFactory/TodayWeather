@@ -4,6 +4,12 @@
   "meta": {
     "title": "Push Delivery \u2014 S3 Coordinator",
     "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/WizardFactory/TodayWeather",
+      "revision": "dba20a1f8060d85738dec2cde758dce562d975df",
+      "provider": "github",
+      "link_mode": "local-only"
+    },
     "views": [
       {
         "id": "registration",
@@ -83,6 +89,11 @@
       "type": "backend",
       "label": "Coordinator",
       "sublabel": "Latest state + indexes",
+      "sources": [
+        {"path": "server/bin/push-coordinator"},
+        {"path": "server/lib/pushCoordinator/engine.js"},
+        {"path": "server/lib/pushCoordinator/warningReadiness.js"}
+      ],
       "tag": "One active process",
       "pos": [
         490,
@@ -140,6 +151,11 @@
       "type": "backend",
       "label": "KMA adapter",
       "sublabel": "One feed baseline",
+      "sources": [
+        {"path": "server/lib/kmaWarningCollector.js"},
+        {"path": "server/lib/translation/warningPush.js"},
+        {"path": "server/lib/translation/warningPushStore.js"}
+      ],
       "pos": [
         490,
         490
@@ -291,7 +307,7 @@
       "dot": "amber",
       "title": "Bounded transport recovery",
       "items": [
-        "Never replay an ambiguous request; retain its physical slot",
+        "A running coordinator keeps ambiguous requests terminal and retains their physical slots until they settle",
         "Wait 30s; at most two fresh-job probes while sends remain unresolved",
         "Unsent expiry and registration cleanup continue with full physical slots"
       ]
@@ -302,6 +318,18 @@
       "items": [
         "Registration readiness does not imply transport readiness",
         "Authentication or exhausted probes require operator recovery"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Source-first regional warnings (#2612)",
+      "items": [
+        "The collector publishes the raw KMA event. Korean can enter dispatch from this feed.",
+        "Other languages wait outside dispatch. The collector leases each bundle and reserves daily usage before calling the translator.",
+        "The collector verifies the issued title against the catalog and saves title and body together in Mongo before S3 publication.",
+        "The reader checks source and catalog before caching. Matching places share one campaign job per endpoint.",
+        "Recovered jobs can switch places only with a verified catalog. Unknown legacy jobs wait until expiry.",
+        "If FCM accepted before the acceptance checkpoint persisted, recovery can submit again before the original deadline."
       ]
     }
   ]

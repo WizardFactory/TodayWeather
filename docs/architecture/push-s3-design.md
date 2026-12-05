@@ -149,11 +149,121 @@ Event identity hashes normalized source fields: `tmFc`, `tmSeq`, type, command, 
 
 Proposed campaign freshness is 5 minutes after coordinator detection, bounded by any known effective end/release. On recovery, source publication age and persisted detection time prevent turning an old event into a new five-minute campaign. These are candidate policy values, not approved product deadlines.
 
-One notification per `(product, endpoint generation, campaign revision)` across overlapping subscribed regions. For tap navigation choose a matching current-position registration first, otherwise the lowest matching cityIndex, deterministically. Distinct warning revisions may notify again. This does not guarantee exactly-once device display.
+The coordinator coalesces overlapping subscribed regions into one campaign job
+per `(product, endpoint generation, campaign revision)`. For tap navigation choose a matching current-position
+registration first, otherwise the lowest matching cityIndex, deterministically.
+Distinct warning revisions can start separate campaigns. A restored job can
+repeat a send whose FCM acceptance was never checkpointed, within the original
+deadline. See [checkpoints and recovery](#9-checkpoints-recovery-and-failures).
 
 ### Detection latency
 
 Measure `sourcePublishedAt -> collectorObservedAt -> coordinatorDetectedAt -> FCM acceptedAt -> deviceReceivedAt` separately. The provisional 30-second fan-out target starts at coordinator detection; the existing three-minute collector cannot guarantee 30 seconds from publication. A faster 30-second status poll is only an optional rollout change after checking provider quota and isolating it from slow collector tasks. At that interval status polling alone is 2,880 requests/day, versus 480 at three minutes; detail requests are additional. Existing event readiness and source publication delay remain outside a send-worker optimization.
+
+### Localized warning admission (#2613)
+
+The coordinator selects the currently active matching zone before formatting.
+Korean recipients, including records with a legacy regional Korean tag or
+missing language, use the existing Korean title and zone text immediately
+under normal admission. A foreign-language recipient needs a matching ready
+title/body bundle for the source hash and catalog. The admission path consumes
+an in-memory readiness lookup. It parks a missing bundle before dispatch,
+rechecks releases and the selected zone on the send guard. A grouped campaign
+stays open for its live zones within the original five-minute publication
+window. Each zone also expires at its own observation cutoff or earlier known
+effective end. Recovery clamps old manifests against the original `tmFc`
+publication time plus five minutes and repairs grouped checkpoints that
+inherited the first zone's end. An unmapped active hazard
+keeps its provider code for the source identity and uses a neutral Korean
+warning title. The pending job uses the original campaign and deduplication
+domain.
+
+At the #2613 base, the coordinator sent an English catalog-style title
+immediately to everyone whose stored language was different from literal
+`ko`. With source-first admission those recipients wait for their own bundle
+and expire if none arrives. Existing Korean source alerts, weather alarms, and
+conditional air/precipitation notifications work independently of readiness.
+There is no registration migration. The existing regional warning mode depends
+on `WARNING_PUSH_ENABLED` and the S3 coordinator.
+
+### Durable warning readiness (#2612)
+
+The [warning collector](../../server/lib/kmaWarningCollector.js) publishes the raw
+source envelope first, then starts the [translation worker](../../server/lib/translation/warningPush.js)
+outside the collection callback. One existing raw-feed writer also owns the
+readiness manifest. On collection cycles with no new rows, startup, and bounded
+retries within a live event's window, it reconciles retained events against the
+current release and correction state.
+
+The [Mongo adapter](../../server/lib/translation/warningPushStore.js) claims one
+bundle per normalized source and target catalog using a 90-second lease. It
+reserves a call in the shared UTC `translation.usage` collection before contacting
+the [Responses API adapter](../../server/lib/openaiTranslator.js). The run is
+limited to two concurrent calls, 12 reservations, and a 60-second selection
+window. Before calling the provider, the collector renders the exact approved
+issued title from the target catalog's hazard and severity labels and the
+neutral label for unknown active hazards. The short body is the official area
+name, represented in the provider request by a placeholder. The adapter only
+accepts the approved title and that placeholder, so provider wording cannot
+turn an active alert into a release. Mongo stores the validated title and body
+in one majority-acknowledged journaled update. A bounded cache
+read phase publishes stored bundles before missing languages occupy the
+provider slots.
+
+After acknowledgement the worker creates the immutable
+`warning-feed/translations/bundles/<bundleId>.json` copy with `If-None-Match: *`
+and publishes the event/source/target association in a separate
+`warning-feed/translations/head.json`. A DB failure keeps the affected language
+pending. The live worker retries the same validated result and reconciles
+ambiguous writes using majority reads. A publication failure uses the committed
+value again, including after restart or with generation disabled. A process
+loss before the DB commits can cause another paid attempt after the lease.
+
+The issued-title format uses a separate bundle identity from older free-form
+results. A legacy Mongo ready row can seed the new key only if its title and
+body already meet the issued-title contract. That copy uses the same durable
+write and publication order without a provider call. The worker claims a new
+key for other live legacy content and reserves its normal generation budget.
+Legacy Mongo rows and immutable S3 objects retain their original bytes.
+
+The [coordinator entry point](../../server/bin/push-coordinator) installs an
+independent [readiness poller](../../server/lib/pushCoordinator/warningReadiness.js)
+while regional warnings are enabled. It polls every five seconds with a
+two-second application deadline, at most eight parallel object reads, and a
+bounded manifest and object cache. Admission uses only the resulting in-memory
+snapshot, bound to the exact raw event, active zone, source hash, and catalog.
+A fetched object must match the manifest's catalog and source before entering
+the cache. A mismatched response remains eligible for a later fetch.
+When several live zones match a registration, the coordinator selects one
+whose bundle is ready for its catalog. It may also select another matching
+saved place on the same endpoint with that catalog. The send guard pins the
+selected zone and revision. The coordinator caches each immutable zone event's
+ID and deadline, and rechecks the live zone and registration after authorization.
+If the selected zone expires before submission, an eligible place for the same
+endpoint and catalog can keep the job pending within the original campaign
+window. The checkpoint records both the chosen place and its catalog. A
+restored in-flight job uses the original registration when it still provides
+current settings for the endpoint. If that registration is gone, it uses the
+checkpoint catalog. An older job with neither a saved catalog nor its original
+registration stays pending as `waiting-catalog` through the original deadline.
+The remaining saved places cannot establish the missing language, even when
+only one remains. An English job stays parked until its own bundle or the
+original campaign cutoff when only French is ready. A release or correction
+can still cancel a job with known warning content.
+Endpoint deduplication covers all places and zones in the campaign.
+Existing checkpoints restore pending jobs and accepted endpoints. The raw feed
+still applies releases and corrections independently. Readiness cannot create
+a campaign or extend its deadline.
+
+The collector uses `PUSH_WARNING_FEED_ENABLED`, the existing Mongo and S3
+settings, and optionally `OPENAI_SECRET_KEY` for generation. The default model
+and effort are `gpt-6-luna` and `none`. Override them using
+`TRANSLATION_LLM_MODEL` and `TRANSLATION_LLM_REASONING_EFFORT`. The daily limit
+`TRANSLATION_LLM_DAILY_LIMIT` defaults to 300. The coordinator uses
+`WARNING_PUSH_ENABLED` and its existing S3 permissions. Foreign recipients
+can still miss a warning if generation or readiness remains unavailable by
+its deadline. Serving persisted free-form HTTP warning segments remains a
+separate #2612 task.
 
 ## 8. Bounded priority dispatch
 
@@ -163,7 +273,7 @@ Use per-Firebase-project token-bucket rate limits plus a global in-flight cap. P
 
 Every first attempt and retry consumes the same project budget. Do not assume a bulk SDK method is one quota request, nor that 500 input tokens represent one network operation. The existing `.send()` can be scheduled concurrently. Keep OAuth credentials/connections warm and use measured transport reuse; actual legacy-runtime HTTP/connection behavior is a prerequisite check, not an assumed HTTP/2 benefit.
 
-Implementation note (#2677): weather preparation is retried before FCM submission. A retryable weather failure backs off with jitter, is limited to a count of failed preparations that is checkpointed with the campaign job (so restart and re-admission cannot reset it), and never runs past the campaign deadline; the registration revision and eligibility checks run again before preparing and before sending. Preparation attempts are separate from transport attempts, and ambiguous sends are still not retried. Persisted job outcomes use a closed list of reason codes with a `preparation` or `transport` stage; the manifest `summary` counts statuses, `stage:reason` failures and attempts.
+Implementation note (#2677): weather preparation is retried before FCM submission. A retryable weather failure backs off with jitter, is limited to a count of failed preparations that is checkpointed with the campaign job (so restart and re-admission cannot reset it), and never runs past the campaign deadline; the registration revision and eligibility checks run again before preparing and before sending. Preparation attempts are separate from transport attempts. A running coordinator treats an ambiguous transport outcome as terminal for the original job. Persisted job outcomes use a closed list of reason codes with a `preparation` or `transport` stage; the manifest `summary` counts statuses, `stage:reason` failures and attempts.
 
 Provider guidance requires controlled ramp-up, not unbounded bursts. Retry transient failures with jitter and a bounded lifetime; honor Retry-After, use a 60-second fallback for 429 without it, and avoid immediate retry loops. Authentication/payload errors stop the affected campaign/project for diagnosis rather than retrying every token. Invalid tokens disable that endpoint generation. Uncertain timeouts may have been accepted; retries can duplicate a notification. A send timeout/retry policy must remain consistent with current FCM guidance. [FCM scaling guidance](https://firebase.google.com/docs/cloud-messaging/scale-fcm)
 
@@ -287,9 +397,9 @@ reservation. No production deployment or real provider sends are implied.
 ## Bounded transport recovery (#2683)
 
 The HTTP transport aborts at 15s and rejects abort/error only after request close;
-the dispatcher watchdog defaults to 20s. Ambiguous transport outcomes are terminal
-for the original job and never replayed. Any still-running request stays charged to
-physical and lane concurrency. After 30s, the same project admits one fresh eligible
+the dispatcher watchdog defaults to 20s. A running coordinator treats ambiguous
+transport outcomes as terminal for the original job. Any still-running request
+stays charged to physical and lane concurrency. After 30s, the same project admits one fresh eligible
 job as a probe under existing rate/cooldown/deadline/registration guards. Only ready, unexpired, guard-valid warnings for this project take preference when warning capacity is available; normal
 fairness resumes after recovery. Successful
 probing restores normal admissions only after unresolved ambiguous requests settle;
