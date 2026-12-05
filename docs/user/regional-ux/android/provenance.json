@@ -5,9 +5,9 @@
       "execution": "GitHub Actions 47411372133 attempt 2, Android Debug with Debug instrumentation, API 36"
     },
     "widget-preparation": {
-      "revision": "49d5098192ab3af188c463660a21a668567e5e42",
-      "execution": "Capture preparation run 47470529060, Pixel 8 API 36 Google APIs emulator, Debug, 420 dpi, offline Seoul",
-      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47470529060/artifacts/15911743023",
+      "revision": "8cbb33d7d6230b62fcb96ae76f66af728142686b",
+      "execution": "Capture preparation run 47475409253, Pixel 8 API 36 Google APIs emulator, Debug, 420 dpi, offline Seoul",
+      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47475409253/artifacts/15913453042",
       "scope": "Original Home Screen captures with an exact-revision native fixture receipt. Font scale was unmeasured."
     }
   },
@@ -54,7 +54,7 @@
     },
     {
       "path": "screenshots/ko-KR-forecast-clock-widgets.png",
-      "sha256": "f3f8141a5486e8a738323ac890eefee12fb65926ed4491785e8f9980c721f3d9",
+      "sha256": "d1995e090be2864f797d69f44bf739a5070d4f6532334bb668883cba4cbe4f13",
       "context": "ko-KR | Seoul | Pixel 8 emulator, API 36, 1080 x 1920 px, font scale unmeasured.",
       "source": "widget-preparation",
       "original": "ko-KR/store-05-widgets.png",
@@ -65,7 +65,7 @@
     },
     {
       "path": "screenshots/ko-KR-current-air-widgets.png",
-      "sha256": "ca720c9d60a95f09e1f8711b525b22c04be6c01ffa1c4580f690352d33af6ee5",
+      "sha256": "24aa352e5546e9f3fb3a366c8867014fa2b7e2f41f4ff59c152cb9030770165e",
       "context": "ko-KR | Seoul | Pixel 8 emulator, API 36, 1080 x 1920 px, font scale unmeasured.",
       "source": "widget-preparation",
       "original": "ko-KR/store-06-widgets.png",

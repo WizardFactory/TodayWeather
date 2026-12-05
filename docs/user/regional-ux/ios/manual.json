@@ -130,7 +130,7 @@
     },
     {
       "title": "Read Seoul weather on the iPhone Home Screen",
-      "instruction": "Find the TodayWeather widgets on the first Home Screen page. Read the current temperature beside the weather icon and the daily ranges below it.",
+      "instruction": "Find the TodayWeather widgets on your Home Screen. Read the current temperature beside the weather icon and the daily ranges below it.",
       "screenshot": "screenshots/iphone-ko-KR-seoul-home-widgets.png",
       "caption": "SC-8 | ko-KR | Seoul | iPhone 17 Pro Max simulator, 1320 x 2868 px, default type.",
       "expected": "Both widgets show 3° for Seoul. One shows daily temperature lines and the other lists days with weather icons."

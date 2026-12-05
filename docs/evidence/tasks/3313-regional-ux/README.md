@@ -19,7 +19,7 @@ runtime for all three clients.
 | SC-5 | Tokyo WBGT, wind pills and units. Berlin CAMS 85 grains/m³, attribution and stale-pollen omission. Google UTC date is asserted separately. | JVM presentation evidence. Matching pollen, wind and WBGT device images pending. | Tokyo Wind & Gusts at xxxLarge and Madrid expanded Hourly with 8,5 m/s in fr-CA. CAMS and Google adapter evidence. Representative pollen provider views are pending. |
 | SC-6 | Tokyo forecast-only OpenWeather sheet, distinct station/model rows tested separately, and Escape restores focus. An en-MX Mexico City journey opens the AQI 135 chip, shows station and forecast groups, restores focus, and omits the chip after both feeds are removed. | Instrumented distinct air rows, with exact AQI journey and missing data variants pending. | Tokyo forecast-only sheet in the sync simulator. Exact Mexico City/Santiago elevated-AQI and missing-data variants remain pending. |
 | SC-7 | Sydney coordinate UV window and separate Daily range with 65% and 0.47 in sample. The Santiago case verifies no nighttime UV chip and a 3–22°C range with 65% and 12 mm of rain. | JVM range/precipitation presentation evidence. Sydney and Santiago on-device journeys pending. | The sync simulator checked Madrid daily metrics with missing temperature ranges. Sydney and Santiago UI journeys remain pending. |
-| SC-8 | Arrow-key selection, focus restoration, regional Wind control height >=44 CSS px, and axe scoped to Hourly. Browser viewport sizes are 1280 x 900 and 390 x 844 for locale tabs. | Phone split/rotation, Fold and Tablet. API 24 recorded native tab bounds and a French Canadian widget label at enlarged type. The Korean Home Screen preparation captures add four real widget layouts. Spoken TalkBack is pending. | iPhone and simulated fold sizes, larger text and measured native accessibility frames. Korean iPhone and iPad preparation uses default type. The Canadian French pilot used hosted WidgetKit views. XCTest verified the Korean iPhone SpringBoard widgets. Final receipt generation failed after XCTest. The Air chart accessibility-tree test failed in the runtime pilot. Spoken VoiceOver and integrated iPad/window evidence remain open. |
+| SC-8 | Arrow-key selection, focus restoration, regional Wind control height >=44 CSS px, and axe scoped to Hourly. At 130% app text size, German and Brazilian Portuguese forecast tabs and metric controls fit, but German chart-hour labels overlap in the narrow installed PWA. | Phone split/rotation, Fold and Tablet. API 24 recorded native tab bounds and a French Canadian widget label at enlarged type. The Korean Home Screen preparation captures add four real widget layouts. Spoken TalkBack is pending. | iPhone and simulated fold sizes, larger text and measured native accessibility frames. Korean iPhone and iPad preparation uses default type. The Canadian French pilot used hosted WidgetKit views. The Korean iPhone Home Screen widget check has a native preparation receipt at `8cbb33d7`. The Air chart accessibility-tree test failed in the runtime pilot. Spoken VoiceOver and integrated iPad/window evidence remain open. |
 
 ## Executions and provenance
 
@@ -64,11 +64,12 @@ runtime for all three clients.
   [`cccae24ad` exact run](https://github.com/WizardFactory/TodayWeather/actions/runs/47442733274)
   passed JVM, lint and API 24/36 phones, Fold and Tablet. Each run belongs to
   its feature revision.
-- The [Korean Android preparation artifact](https://github.com/WizardFactory/TodayWeather/actions/runs/47470529060/artifacts/15911743023)
-  comes from `49d5098192ab3af188c463660a21a668567e5e42` with the offline Seoul
+- The [Korean Android preparation artifact](https://github.com/WizardFactory/TodayWeather/actions/runs/47475409253/artifacts/15913453042)
+  comes from `8cbb33d7d6230b62fcb96ae76f66af728142686b` with the offline Seoul
   fixture. Its exact-revision native receipt covers six originals, including
   the Home Screen Forecast, Clock, Current Weather and Air widgets. Android
-  font scale was unmeasured.
+  font scale was unmeasured. The Forecast widget shortens its fourth hour
+  label with an ellipsis in this sample.
 - The earlier preparation revision `f7f5670a` has [Korean iPhone app originals](https://github.com/WizardFactory/TodayWeather/actions/runs/47465213845/artifacts/15909417316)
   at 1320 x 2868 px and [Korean iPad app originals](https://github.com/WizardFactory/TodayWeather/actions/runs/47465213845/artifacts/15910071384)
   at 2064 x 2752 px. Each set has four distinct frames: comparison, expanded
@@ -81,9 +82,16 @@ runtime for all three clients.
   at `d5d6d8340c92418dcfd62dd507844a04c560b459` contains five distinct
   1320 x 2868 px originals. Both XCTest cases passed.
   `raw/store-widget-observation.json` recorded Seoul and 3° for both widgets
-  shown on the first Home Screen page. The manual uses the original
-  `raw/store-05-widgets.png`. The post-XCTest saved-state container lookup
+  shown on the first Home Screen page. The post-XCTest saved-state container lookup
   failed before the workflow could issue an acceptance receipt.
+- The [Korean iPhone preparation artifact with a receipt](https://github.com/WizardFactory/TodayWeather/actions/runs/47475409253/artifacts/15914446478)
+  at `8cbb33d7d6230b62fcb96ae76f66af728142686b` contains five distinct
+  1320 x 2868 px originals. The exact-revision native receipt verifies
+  four tabs, two Seoul widget readings of 3° and the Korean SpringBoard
+  Add Widget control. The manual uses `raw/store-05-widgets.png`.
+  The iPhone 17 Pro Max simulator used ad-free Debug on iOS 26.5 with
+  the offline Seoul fixture and unmeasured default type. The paired iPad
+  material from this revision is app-only.
 - iOS reused the exact [#3315 sync simulator run](https://github.com/WizardFactory/TodayWeather/actions/runs/47422110025)
   and its [PNG originals and xcresult](https://github.com/WizardFactory/TodayWeather/actions/runs/47422110025/artifacts/15890922671).
   Xcode 26.6 built TodayWeather without code signing and ran iPhone 17 with
@@ -137,10 +145,11 @@ Record line count, available width and overflow at normal and larger type.
 For each retained image record the product revision, source artifact, raw
 locale, resolved region, viewport/type settings, city, fixture state and
 observed result in the manual provenance.
-Re-run the relevant browser checks against integrated Web inputs, or
-document source/build-input equivalence with the baseline. Rebuild and render
-each changed PDF. Record the exact head/base and verification results for
-independent PR review. The evidence here is offline fixture verification.
+The Web build and browser checks for the combined candidate are recorded
+below. Compare the Web inputs again if the final integrated revision changes
+them. Rebuild and render each changed PDF. Record the exact head/base and
+verification results for independent PR review. The evidence here is offline
+fixture verification.
 The installed PWA check used local fixtures. Real warning-provider
 availability remains unverified.
 
@@ -168,3 +177,42 @@ The hourly tab and official-warning menu label each occupy one line.
 The [iOS guide](../../../user/regional-ux/ios/manual.pdf) includes the
 Hourly and menu states. Startup chooser and widget originals, larger-type
 checks and final integrated app captures for both locales are pending.
+
+### Web verification on the combined candidate
+
+The original illustrated journeys retain Web capture SHA `afdc4e251b5ada92e598b81f6cb336781ea1a41f`.
+The combined candidate Git tree is `9926afb69abe8bfc5eeed5298f3f580c3c594d45`.
+The source comparison includes `web/`, Weather Core, the root npm manifests
+and lockfile, Design Tokens, the PWA theme and precache generators, Vite CSP
+inputs, the static preview route and headers in `infra/web/`, Playwright
+configuration, and the KMA example used by the regional browser suite.
+Those source inputs match. Rebuilds used Node 22.23.3, npm 10.9.9, the npm
+lockfile and offline cache, unset ad variables and a fixed build time.
+All 20 browser files, including the JS, CSS, HTML, service worker and
+manifest, match both original capture output and the combined build
+byte-for-byte. The fresh `release.json` files differ only in the `commit`
+field, which records the supplied source ID. The combined build records
+the Git tree ID there. The original capture metadata retains its original
+build time.
+The maintained regional UX suite passed 12 cases in Chromium on the
+combined build with loopback fixtures.
+
+The German and Brazilian Portuguese checks use the Web app's 130% text
+size in desktop Chromium (1280 x 900) and the installed standalone PWA
+(390 x 844 and 320 x 844). At all three
+sizes in both locales, the three tab labels stay on one line. The tab
+and metric controls remain inside the layout, all three forecast tabs
+can be selected, and arrow-key selection moves focus to Wind & Gusts.
+The metric controls use one row on desktop and three on the two PWA widths.
+The longest control wraps to two lines at 320 CSS px.
+
+| Locale | Minimum adjacent hour-label gap at 130% on desktop | PWA at 390 CSS px | PWA at 320 CSS px | Original PWA chart at 320 CSS px |
+| --- | ---: | ---: | ---: | --- |
+| de-DE | 25.28 px | -2.92 px | -15.92 px | [Berlin chart](de-DE-pwa-320-1.3-chart.png) |
+| pt-BR | 46.14 px | 19.89 px | 6.56 px | [São Paulo chart](pt-BR-pwa-320-1.3-chart.png) |
+
+Negative gaps mean adjacent text bounds overlap. The German hours remain
+a layout issue on the narrow PWA. The chart samples use the selected
+Weather metric and offline localized conditions. This check covers the app's
+text-size setting in Chromium. Browser zoom, other engines and live
+provider behaviour remain unverified in this pass.

@@ -23,10 +23,10 @@
       "scope": "App-only preparation evidence, default Dynamic Type without measured scale."
     },
     "iphone-widget-preparation": {
-      "revision": "d5d6d8340c92418dcfd62dd507844a04c560b459",
-      "execution": "Capture preparation run 47467744422, iPhone 17 Pro Max Simulator, Xcode 26.6/iOS 26.5, Debug, offline Seoul",
-      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47467744422/artifacts/15913086693",
-      "scope": "First Home Screen WidgetKit screenshot verified by XCTest and the native observation. A post-XCTest saved-state container lookup failed before receipt generation. Default Dynamic Type without measured scale."
+      "revision": "8cbb33d7d6230b62fcb96ae76f66af728142686b",
+      "execution": "Capture preparation run 47475409253, iPhone 17 Pro Max Simulator, Xcode 26.6/iOS 26.5, Debug, offline Seoul",
+      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47475409253/artifacts/15914446478",
+      "scope": "First Home Screen WidgetKit screenshot verified by XCTest, native observations and an exact-revision native fixture receipt. Default Dynamic Type without measured scale."
     }
   },
   "screenshots": [
@@ -224,7 +224,7 @@
     },
     {
       "path": "screenshots/iphone-ko-KR-seoul-home-widgets.png",
-      "sha256": "4f5337f7ba7c289ae9cfffa05e45824c08a3fd7d5dbe158f0041ba3ba45faf5a",
+      "sha256": "92be23c968525f7ab884017943cc398867b09f2404c3cddcfac7af612aa9250f",
       "context": "SC-8 | ko-KR | Seoul | iPhone 17 Pro Max simulator, 1320 x 2868 px, default type.",
       "source": "iphone-widget-preparation",
       "original": "raw/store-05-widgets.png",
