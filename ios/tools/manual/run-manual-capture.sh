@@ -273,13 +273,18 @@ fi
 # permission setup. It boots once and still grants the exercised location service.
 run_phase capture-boot 90 xcrun simctl boot "$UDID"
 wait_for_boot capture-bootstatus
-if [ "$LOCALIZED" = 1 ]; then
-  run_phase check-system-locale 30 python3 "$CAPTURE" ios-locale "$LOCALE" "$GLOBAL_PREFS" --verify
+if [ "$LOCALIZED" = 0 ]; then
+  run_phase set-location 45 xcrun simctl location "$UDID" set 37.5662952,126.9779451
+  run_phase status-bar 45 xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3
 fi
-run_phase set-location 45 xcrun simctl location "$UDID" set 37.5662952,126.9779451
-run_phase status-bar 45 xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3
 # The app installed first and location granted while in use; xcodebuild installs it again over it (data and grants kept).
 run_phase app-install 120 xcrun simctl install "$UDID" "$APP"
+if [ "$LOCALIZED" = 1 ]; then
+  # On a cold hosted boot, bootstatus can finish while preferences and location are still starting.
+  run_phase check-system-locale 90 python3 "$CAPTURE" ios-locale "$LOCALE" "$GLOBAL_PREFS" --verify
+  run_phase set-location 90 xcrun simctl location "$UDID" set 37.5662952,126.9779451
+  run_phase status-bar 45 xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3
+fi
 run_phase location-permission 45 xcrun simctl privacy "$UDID" grant location "$BUNDLE"
 
 STATUS=0

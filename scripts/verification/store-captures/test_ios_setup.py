@@ -85,6 +85,9 @@ class SimulatorSetupTest(unittest.TestCase):
                       */capture.py:ios-locale)
                         if [ "$CAPTURE_FAILURE" = locale ]; then exit 124; fi
                         target=$1; language=$3; shift 4
+                        if [ "$#" -gt 0 ] && [ "$CAPTURE_FAILURE" = locale-readback ]; then
+                          echo "Waited for the Simulator preference file"; exit 124
+                        fi
                         exec {shlex.quote(sys.executable)} "$target" ios-locale "$language" "$MOCK_CONTAINER/preferences.plist" "$@"
                         ;;
                       */capture.py:receipt)
@@ -108,6 +111,9 @@ class SimulatorSetupTest(unittest.TestCase):
                         ;;
                       "simctl create "*) echo {OWNED} ;;
                       "simctl bootstatus "*) if [ "$CAPTURE_FAILURE" = boot ]; then echo "Boot watchdog expired"; exit 1; fi ;;
+                      "simctl location "*)
+                        if [ "$CAPTURE_FAILURE" = location ]; then echo "Location service did not respond"; exit 124; fi
+                        ;;
                       "simctl get_app_container "*)
                         if [ -d "$MOCK_CONTAINER.reinstalled" ]; then echo "$MOCK_CONTAINER.reinstalled"; else echo "$MOCK_CONTAINER"; fi
                         ;;
@@ -242,6 +248,23 @@ PY
         self.assertNotIn("defaults write", calls)
         self.assertNotIn("build.log", logs)
         self.assertIn(f"simctl delete {OWNED}", calls)
+
+    def test_post_boot_timeouts_are_bounded_after_app_install(self):
+        for failure, phase, message in (
+            ("locale-readback", "check-system-locale", "Waited for the Simulator preference file"),
+            ("location", "set-location", "Location service did not respond"),
+        ):
+            with self.subTest(failure=failure):
+                result, calls, logs = self.run_capture(failure)
+                self.assertEqual(result.returncode, 124, result.stderr)
+                self.assertIn(f"phase={phase} started timeout=90s", result.stderr)
+                self.assertIn(f"phase={phase} status=124", result.stderr)
+                self.assertIn(message, result.stdout)
+                self.assertIn(f"simctl install {OWNED}", calls)
+                self.assertIn(f"simctl delete {OWNED}", calls)
+                self.assertEqual(calls.splitlines().count(f"simctl boot {OWNED}"), 1)
+                self.assertNotIn("xcodebuild.log", logs)
+                self.assertNotIn("verify native receipt", calls)
 
     def test_export_timeout_and_earlier_xctest_failure_keep_the_original_status(self):
         for failure, status in (("export", 124), ("test-export", 65)):
