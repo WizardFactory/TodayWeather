@@ -25,9 +25,10 @@ struct HourlyLabelFitTests {
     ]
     nonisolated static let tags = locales.map(\.tag)
 
-    /// iPad Slide Over (320), iPhone SE/mini class (375), iPhone 17 (393, its 402 pt window), iPhone Pro Max (440),
-    /// iPad half split (507), iPad Pro 13-inch portrait (1032).
-    nonisolated static let widths = [320.0, 375, 393, 402, 440, 507, 1032]
+    /// iPad Slide Over (320), iPhone SE/mini class (375), iPhone 17 (393, its 402 pt window), iPhone Pro Max (440, the
+    /// 6.9-inch store size), iPad half split (507), iPad Air 11-inch portrait (820), iPad Pro 12.9-inch portrait (1024),
+    /// iPad Pro 13-inch portrait (1032, the 13-inch store size).
+    nonisolated static let widths = [320.0, 375, 393, 402, 440, 507, 820, 1024, 1032]
     nonisolated static let fixtures = ["kma-seoul", "vc-london"]
 
     /// The Hourly page's chart for `fixture` as the app builds it (`WeatherPageContent`) for `tag` at `width`.
@@ -81,12 +82,11 @@ struct HourlyLabelFitTests {
         Attachment.record(Data(lines.joined(separator: "\n").utf8), named: "hourly-labels-\(tag)-\(Int(width)).txt")
     }
 
-    /// IOS-HOURLY-KO-03: at the opening scroll (`OpeningScrollView`: one column before the current hour, snapped down
-    /// to a whole point, limited by the content's end) no hour label is cut at the visible chart's edges, wherever the
-    /// columns are a whole number of the visible width: every width up to 420 pt (seven Cordova columns) and every
-    /// widened chart. Above 420 pt a chart whose labels fit keeps the Cordova 60 pt column and its partial trailing
-    /// column; that case is recorded, not asserted. Checked on the label extents and on the pixels `HourlyChartFrame`
-    /// (what the scroll view shows) draws at the visible width.
+    /// IOS-HOURLY-KO-03/05: at the opening scroll (`OpeningScrollView`: one column before the current hour, snapped
+    /// down to a whole point, limited by the content's end) no hour label is cut at the visible chart's edges, at every
+    /// width and in every locale: the visible chart holds whole columns. Checked on the label extents and on the pixels
+    /// `HourlyChartFrame` (what the scroll view shows) draws at the visible width. Up to 420 pt, labels that fit keep
+    /// the Cordova column (a seventh of the width) exactly.
     @Test(arguments: tags, widths)
     func theOpeningScrollShowsWholeLabels(_ tag: String, _ width: Double) throws {
         let region = try #require(Self.locales.first { $0.tag == tag }?.region)
@@ -99,8 +99,8 @@ struct HourlyLabelFitTests {
                 (f.lowerBound < visible.lowerBound && f.upperBound > visible.lowerBound)
                     || (f.lowerBound < visible.upperBound && f.upperBound > visible.upperBound)
             }.map { "\($0.0)@\(String(format: "%.1f–%.1f", $0.1.lowerBound - offset, $0.1.upperBound - offset))" }
-            let widened = abs(chart.columnWidth - ChartPosition.columnWidth(width)) > 1e-9
-            let asserted = width <= 420 || widened
+            let cordova = ChartPosition.columnWidth(width)
+            let widest = chart.hourLabels.map(CssText.hourLabelWidth).max() ?? 0
             let columns = width / chart.columnWidth
             let view = HourlyChartFrame(chart: chart, expanded: false, offset: offset, colors: .light)
                 .frame(width: width)
@@ -112,13 +112,14 @@ struct HourlyLabelFitTests {
             let layout = HourlyChartLayout(chart, expanded: false)
             let ink = try InkColumns(image, rows: (layout.hourRowTop + 8)...(layout.hourRowTop + 2 + 17))
             let edgeInk = [ink.blankRun(around: 0), ink.blankRun(around: width)]
-            lines.append("\(tag)\t\(width)\t\(fixture)\tcolumn=\(chart.columnWidth)\tvisibleColumns=\(columns)\toffset=\(offset)"
-                         + "\tasserted=\(asserted)\tcut=\(cut)\tedgeBlank=\(edgeInk)")
-            if asserted {
-                #expect(cut.isEmpty, "\(tag) \(width) \(fixture): labels cut at the opening scroll \(cut), \(columns) columns visible")
-                #expect(edgeInk.allSatisfy { $0 > 0 }, "\(tag) \(width) \(fixture): ink at the visible edge \(edgeInk)")
+            lines.append("\(tag)\t\(width)\t\(fixture)\tcordova=\(cordova)\tcolumn=\(chart.columnWidth)\tvisibleColumns=\(columns)"
+                         + "\toffset=\(offset)\tcut=\(cut)\tedgeBlank=\(edgeInk)")
+            #expect(cut.isEmpty, "\(tag) \(width) \(fixture): labels cut at the opening scroll \(cut), \(columns) columns visible")
+            #expect(edgeInk.allSatisfy { $0 > 0 }, "\(tag) \(width) \(fixture): ink at the visible edge \(edgeInk)")
+            if width <= 420 && widest + HourlyChart.minimumHourLabelGap <= cordova {
+                #expect(chart.columnWidth == cordova, "\(tag) \(width) \(fixture): \(chart.columnWidth) is not the Cordova \(cordova)")
             }
-            if tag == "ko-KR" || tag == "de-DE", fixture == "kma-seoul", [375.0, 393, 402].contains(width) {
+            if ["ko-KR", "de-DE", "en-US"].contains(tag), fixture == "kma-seoul", [375.0, 393, 402, 440, 1032].contains(width) {
                 Attachment.record(try #require(image.pngData()), named: "hourly-opening-\(tag)-\(Int(width)).png")
             }
         }
