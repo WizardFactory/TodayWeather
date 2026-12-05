@@ -302,6 +302,7 @@ if [ "$LOCALIZED" = 1 ]; then
   set -- -parallel-testing-enabled NO -only-testing:TodayWeatherUITests/ManualUITests/testDefaultWidgetRemovalBudget \
     -only-testing:TodayWeatherUITests/ManualUITests/testStoreHomePageRecoversForegroundBeforeNavigation \
     -only-testing:TodayWeatherUITests/ManualUITests/testStoreHomeEditingSkipsOccupiedPressPoints \
+    -only-testing:TodayWeatherUITests/ManualUITests/testStoreFrenchGalleryConfirmationIsDistinctFromTheMenu \
     -only-testing:TodayWeatherUITests/ManualUITests/testStoreWidgetGalleryReacquiresEditAfterFirstAddition \
     -only-testing:TodayWeatherUITests/ManualUITests/testStoreHomeExitWaitsThroughEditingAndRejectsAnUnsettledPage \
     -only-testing:TodayWeatherUITests/ManualUITests/testStoreIPadRemovalConfirmationNeedsOneWholeLabel \
@@ -345,11 +346,13 @@ d, test_source, store = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
 # The manual's shots are NN-name, the store's store-NN-name (testCaptureTheStoreScreens).
 pattern = r'shot\("(store-\d\d-[^"]+)"(?:,|\))' if store else r'shot\("(\d\d-[^"]+)"\)'
 ours = (lambda n: n.startswith("store-")) if store else (lambda n: n[:2].isdigit())
-observations = ("store-shell-observation", "store-widget-observation", "store-system-observation")
+observations = ("store-shell-observation", "store-widget-observation", "store-system-observation",
+                "store-gallery-page-1-observation", "store-gallery-page-5-observation")
 observation_files = {f"{name}.json" for name in observations}
 diagnostic_images = {"app-chart-observation-failed", "app-title-observation-failed",
                      "springboard-home-observation-failed", "springboard-widget-observation-failed",
-                     "springboard-removal-confirmation", "springboard-removal-observation-failed"}
+                     "springboard-removal-confirmation", "springboard-removal-observation-failed",
+                     "springboard-gallery-observation-failed"}
 try:
     manifest = json.load(open(os.path.join(d, "manifest.json")))
 except OSError:
@@ -365,6 +368,8 @@ for test in manifest:
             keep.add(target)
         elif store and file and name.startswith("springboard-no-remove"):
             os.replace(os.path.join(d, file), os.path.join(os.path.dirname(d), "springboard.log"))
+        elif store and file and stem == "springboard-gallery-hierarchy":
+            os.replace(os.path.join(d, file), os.path.join(os.path.dirname(d), "springboard-gallery.log"))
         elif store and file.endswith(".png") and stem in diagnostic_images:
             os.replace(os.path.join(d, file), os.path.join(os.path.dirname(d), stem + ".png"))
         elif store and file:
