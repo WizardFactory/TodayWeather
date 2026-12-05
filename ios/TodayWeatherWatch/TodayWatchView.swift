@@ -22,16 +22,10 @@ struct TodayWatchView: View {
             .navigationTitle("오늘날씨")
             .navigationDestination(for: WatchAppDestination.self) { destination in
                 switch destination {
-                case .rain:
-                    WatchSlicePlaceholderView(
-                        title: "강수",
-                        subtitle: "시간대별 강수 확률 (W2)은 다음 단계에서 제공됩니다."
-                    )
-                case .air:
-                    WatchSlicePlaceholderView(
-                        title: "대기질",
-                        subtitle: "초미세먼지·미세먼지 상세 (W3)는 다음 단계에서 제공됩니다."
-                    )
+                case .rain(let focusedIntervalID):
+                    WatchRainView(session: session, focusedIntervalID: focusedIntervalID)
+                case .air(let primaryPollutant):
+                    WatchAirView(session: session, primaryPollutant: primaryPollutant)
                 }
             }
             .navigationDestination(isPresented: $session.showPlaces) {
@@ -166,13 +160,13 @@ struct TodayWatchView: View {
 
     private var navigationRowsSection: some View {
         VStack(spacing: 6) {
-            NavigationLink(value: WatchAppDestination.rain) {
-                Label("강수 예보", systemImage: "cloud.rain")
+            NavigationLink(value: WatchAppDestination.rain()) {
+                Label("시간별 강수", systemImage: "cloud.rain")
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
 
-            NavigationLink(value: WatchAppDestination.air) {
-                Label("미세먼지", systemImage: "aqi.medium")
+            NavigationLink(value: WatchAppDestination.air()) {
+                Label("대기질", systemImage: "aqi.medium")
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
 
@@ -282,22 +276,5 @@ private struct WatchPlacesView: View {
             }
         }
         .navigationTitle("장소 선택")
-    }
-}
-
-private struct WatchSlicePlaceholderView: View {
-    let title: String
-    let subtitle: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title)
-                .font(.headline)
-            Text(subtitle)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-        }
-        .padding()
-        .navigationTitle(title)
     }
 }

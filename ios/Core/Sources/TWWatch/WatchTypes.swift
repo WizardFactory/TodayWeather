@@ -253,15 +253,37 @@ public struct WatchRoute: Hashable, Sendable {
     public let screen: Screen
     public let placeID: String
     public let metric: Metric?
+    /// W2 interval to focus (`interval` query item), from an F2 tap.
+    public let intervalID: String?
+    /// W3 pollutant to show first (`pollutant` query item), from an F3 tap.
+    public let pollutant: WatchPollutant?
 
-    public init(screen: Screen, placeID: String, metric: Metric? = nil) {
+    public init(
+        screen: Screen,
+        placeID: String,
+        metric: Metric? = nil,
+        intervalID: String? = nil,
+        pollutant: WatchPollutant? = nil
+    ) {
         self.screen = screen
         self.placeID = placeID
         self.metric = metric
+        self.intervalID = intervalID
+        self.pollutant = pollutant
     }
 
     public static func today(placeID: String, metric: Metric = .temperature) -> WatchRoute {
         WatchRoute(screen: .today, placeID: placeID, metric: metric)
+    }
+
+    /// F2 tap: opens W2 for `placeID`, focused on `intervalID` when it is still shown.
+    public static func rain(placeID: String, intervalID: String?) -> WatchRoute {
+        WatchRoute(screen: .rain, placeID: placeID, metric: .rain, intervalID: intervalID)
+    }
+
+    /// F3 tap: opens W3 for `placeID` with `pollutant` first.
+    public static func air(placeID: String, pollutant: WatchPollutant) -> WatchRoute {
+        WatchRoute(screen: .air, placeID: placeID, metric: .air, pollutant: pollutant)
     }
 
     public var url: URL {
@@ -271,6 +293,12 @@ public struct WatchRoute: Hashable, Sendable {
         var items = [URLQueryItem(name: "place", value: placeID)]
         if let metric {
             items.append(URLQueryItem(name: "metric", value: metric.rawValue))
+        }
+        if let intervalID {
+            items.append(URLQueryItem(name: "interval", value: intervalID))
+        }
+        if let pollutant {
+            items.append(URLQueryItem(name: "pollutant", value: pollutant.rawValue))
         }
         components.queryItems = items
         return components.url!
@@ -293,6 +321,12 @@ public struct WatchRoute: Hashable, Sendable {
         if metricValue != nil && metric == nil {
             return nil
         }
-        self.init(screen: screen, placeID: placeID, metric: metric)
+        let intervalID = queryItems.first(where: { $0.name == "interval" })?.value.flatMap { $0.isEmpty ? nil : $0 }
+        let pollutantItem = queryItems.first(where: { $0.name == "pollutant" })
+        let pollutant = pollutantItem?.value.flatMap { WatchPollutant(rawValue: $0.lowercased()) }
+        if pollutantItem != nil && pollutant == nil {
+            return nil
+        }
+        self.init(screen: screen, placeID: placeID, metric: metric, intervalID: intervalID, pollutant: pollutant)
     }
 }

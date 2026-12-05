@@ -2,8 +2,10 @@ import Foundation
 import Observation
 
 public enum WatchAppDestination: Hashable, Sendable {
-    case rain
-    case air
+    /// W2, optionally focused on the interval an F2 tap carried.
+    case rain(focusedIntervalID: String? = nil)
+    /// W3 with `primaryPollutant` first (PM2.5 by default, or the pollutant an F3 tap carried).
+    case air(primaryPollutant: WatchPollutant = .pm25)
 }
 
 public enum WatchAppFailureState: Equatable, Sendable {
@@ -157,9 +159,27 @@ public final class WatchAppSession {
     }
 
     public var presentation: WatchDeparturePresentation? {
+        guard let snapshot = unitConsistentSnapshot else { return nil }
+        return WatchDepartureFormatter.format(snapshot: snapshot, now: now)
+    }
+
+    /// W2 rows for the selected place, hidden while the cached snapshot's units are stale.
+    public func rainPresentation(focusedIntervalID: String?) -> WatchRainPresentation? {
+        guard let snapshot = unitConsistentSnapshot else { return nil }
+        return WatchRainFormatter.format(snapshot: snapshot, now: now, focusedIntervalID: focusedIntervalID)
+    }
+
+    /// W3 cards for the selected place with `primaryPollutant` first, hidden while units are stale.
+    public func airPresentation(primaryPollutant: WatchPollutant) -> WatchAirPresentation? {
+        guard let snapshot = unitConsistentSnapshot else { return nil }
+        return WatchAirFormatter.format(snapshot: snapshot, primaryPollutant: primaryPollutant, now: now)
+    }
+
+    /// The snapshot only when it matches both the session units and the store's live units.
+    private var unitConsistentSnapshot: WatchWeatherSnapshot? {
         let liveUnits = store.unitsIfAccessible() ?? units
         guard let snapshot, snapshot.units == units, snapshot.units == liveUnits else { return nil }
-        return WatchDepartureFormatter.format(snapshot: snapshot, now: now)
+        return snapshot
     }
 
     public var isInitialLoading: Bool {
@@ -174,22 +194,18 @@ public final class WatchAppSession {
         return selection.isCurrentLocation && failure != nil
     }
 
-    /// Earliest upcoming display boundary between freshness degradation and next local midnight
-    /// (when today's daily range is currently displayed).
+    /// Earliest upcoming display boundary across departure freshness, the next local midnight
+    /// (when today's daily range is displayed), W2 rain rows/cycle expiry and each pollutant's freshness.
     public var nextDisplayTransition: Date? {
-        let liveUnits = store.unitsIfAccessible() ?? units
-        guard let snapshot, snapshot.units == units, snapshot.units == liveUnits else { return nil }
-        let freshnessTransition = WatchFreshness.nextTransition(
-            observedAt: snapshot.departure.temperatureObservedAt,
-            now: now
-        )
-        let midnightTransition = nextLocalMidnightTransition()
-        switch (freshnessTransition, midnightTransition) {
-        case (let a?, let b?): return min(a, b)
-        case (let a?, nil): return a
-        case (nil, let b?): return b
-        case (nil, nil): return nil
-        }
+        guard let snapshot = unitConsistentSnapshot else { return nil }
+        let candidates: [Date?] = [
+            WatchFreshness.nextTransition(observedAt: snapshot.departure.temperatureObservedAt, now: now),
+            nextLocalMidnightTransition(),
+            WatchRainFormatter.nextTransition(snapshot: snapshot, now: now),
+            WatchAirFormatter.nextTransition(snapshot: snapshot, primaryPollutant: .pm25, now: now),
+            WatchAirFormatter.nextTransition(snapshot: snapshot, primaryPollutant: .pm10, now: now),
+        ]
+        return candidates.compactMap { $0 }.min()
     }
 
     public var nextFreshnessTransition: Date? {
@@ -208,9 +224,10 @@ public final class WatchAppSession {
         await refresh()
     }
 
-    /// Handles an incoming `WatchRoute` (e.g., tapping F1 complication).
+    /// Handles an incoming `WatchRoute` (e.g., tapping an F1, F2 or F3 complication).
     /// - Clears any pushed subview in `navigationPath`.
-    /// - Opens W1 for known places and returns `true` when the caller should refresh.
+    /// - Opens W1 for known places (pushing W2 or W3 for rain/air routes, with the routed interval or
+    ///   pollutant) and returns `true` when the caller should refresh.
     /// - For unknown/deleted saved places, opens W4 (`showPlaces = true`) with explicit notice
     ///   instead of silently falling back to `.currentLocation` or resurrecting stale cache.
     @discardableResult
@@ -227,12 +244,22 @@ public final class WatchAppSession {
             showPlaces = true
             return false
         case .today, .rain, .air:
+            let target: WatchPlaceSelection?
             if route.placeID == WatchPlaceSelection.currentLocationID {
-                selectPlace(.currentLocation)
-                return true
+                target = .currentLocation
+            } else {
+                target = savedPlaces.first(where: { $0.id == route.placeID })?.selection
             }
-            if let saved = savedPlaces.first(where: { $0.id == route.placeID }) {
-                selectPlace(saved.selection)
+            if let target {
+                selectPlace(target)
+                switch route.screen {
+                case .rain:
+                    navigationPath = [.rain(focusedIntervalID: route.intervalID)]
+                case .air:
+                    navigationPath = [.air(primaryPollutant: route.pollutant ?? .pm25)]
+                case .today, .places:
+                    break
+                }
                 return true
             }
             // Unknown or removed saved place: direct the wearer to W4 per spec rule 1.

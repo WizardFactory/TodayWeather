@@ -332,7 +332,7 @@ public enum WatchDepartureFormatter {
         return parts.joined(separator: ", ")
     }
 
-    private static func formatObservationTime(_ date: Date, timeZone: TimeZone) -> String {
+    static func formatObservationTime(_ date: Date, timeZone: TimeZone) -> String {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         let comps = calendar.dateComponents([.hour, .minute], from: date)

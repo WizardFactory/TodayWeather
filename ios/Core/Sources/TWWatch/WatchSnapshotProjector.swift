@@ -7,9 +7,9 @@ import TWModel
 /// before `WeatherConverter` strips them.
 public enum WatchSnapshotProjector {
     private static let kmaSentinelValue: Double = -50
-    private static let kmaDefaultTimeZoneID = "Asia/Seoul"
+    static let kmaDefaultTimeZoneID = "Asia/Seoul"
 
-    private struct CivilSlot: Equatable {
+    struct CivilSlot: Equatable {
         let year: Int
         let month: Int
         let day: Int
@@ -100,6 +100,10 @@ public enum WatchSnapshotProjector {
             weatherSummary: currentObj?["summaryWeather"]?.stringValue ?? currentObj?["weather"]?.stringValue
         )
 
+        // Rain and air read raw rows and metadata that `WeatherConverter` drops or reshapes.
+        let rain = projectRain(raw: raw, source: source, timeZone: timeZone)
+        let air = projectAir(raw: raw, converted: converted, source: source, units: units, timeZone: timeZone)
+
         return WatchWeatherSnapshot(
             placeID: selection.id,
             selection: selection,
@@ -112,7 +116,9 @@ public enum WatchSnapshotProjector {
             units: units,
             source: source,
             fetchedAt: fetchedAt,
-            departure: departure
+            departure: departure,
+            rain: rain,
+            air: air
         )
     }
 
@@ -248,7 +254,7 @@ public enum WatchSnapshotProjector {
     }
 
     /// Parses a 12-digit KST observation key (`yyyyMMddHHmm`, e.g. `202611080039`) strictly in `Asia/Seoul`.
-    private static func parseKSTKey(_ key: String) -> Date? {
+    static func parseKSTKey(_ key: String) -> Date? {
         let ascii = Array(key.utf8)
         guard ascii.count == 12, ascii.allSatisfy({ $0 >= 48 && $0 <= 57 }) else { return nil }
         func digits(_ start: Int, _ len: Int) -> Int {
@@ -282,7 +288,7 @@ public enum WatchSnapshotProjector {
         return date
     }
 
-    private static func finiteNumber(_ value: JSONValue?) -> Double? {
+    static func finiteNumber(_ value: JSONValue?) -> Double? {
         guard case .number(let n) = value, n.double.isFinite else { return nil }
         return n.double
     }
@@ -404,6 +410,11 @@ public enum WatchSnapshotProjector {
     /// local existence (rejecting 30-min DST spring-forward gaps such as Australia/Lord_Howe 02:15)
     /// and rolling exact `24:00` into next day `00:00`.
     private static func parseCivilSlot(from row: JSONObject, timeZone: TimeZone) -> CivilSlot? {
+        parseCivilInstant(from: row, timeZone: timeZone)?.slot
+    }
+
+    /// `parseCivilSlot` plus the validated absolute instant of the row's local civil minute.
+    static func parseCivilInstant(from row: JSONObject, timeZone: TimeZone) -> (slot: CivilSlot, instant: Date)? {
         var parsedDateObj: (dateYYYYMMDD: String, hour: Int, minute: Int)?
         if let rawDateObj = row["dateObj"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines),
            !rawDateObj.isEmpty {
@@ -488,7 +499,7 @@ public enum WatchSnapshotProjector {
         return (year, month, day)
     }
 
-    private static func rollCivilDateHour(dateYYYYMMDD: String, hour: Int, timeZone: TimeZone) -> CivilSlot? {
+    static func rollCivilDateHour(dateYYYYMMDD: String, hour: Int, timeZone: TimeZone) -> CivilSlot? {
         guard (0...24).contains(hour),
               let ymd = parseValidYYYYMMDD(dateYYYYMMDD, timeZone: timeZone) else {
             return nil
@@ -507,11 +518,11 @@ public enum WatchSnapshotProjector {
         return CivilSlot(year: ymd.year, month: ymd.month, day: ymd.day, hour: hour)
     }
 
-    private static func validateCivilSlot(
+    static func validateCivilSlot(
         _ rolled: CivilSlot,
         minute: Int,
         timeZone: TimeZone
-    ) -> CivilSlot? {
+    ) -> (slot: CivilSlot, instant: Date)? {
         guard (0...59).contains(minute) else { return nil }
 
         // Verify the civil (year, month, day, hour, minute) actually exists in `timeZone`
@@ -536,10 +547,10 @@ public enum WatchSnapshotProjector {
             return nil
         }
 
-        return rolled
+        return (rolled, instant)
     }
 
-    private static func parseDateObjComponents(_ dateObj: String) -> (dateYYYYMMDD: String, hour: Int, minute: Int)? {
+    static func parseDateObjComponents(_ dateObj: String) -> (dateYYYYMMDD: String, hour: Int, minute: Int)? {
         // Formats like "2026.11.08 00:39" or "2026-11-08 00:00"
         let parts = dateObj.split(separator: " ", maxSplits: 1)
         guard parts.count == 2 else { return nil }
