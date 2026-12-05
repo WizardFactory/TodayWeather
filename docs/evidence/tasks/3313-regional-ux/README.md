@@ -162,6 +162,10 @@ The same Android job reached es-ES at font scale 1.0. The launcher displayed
 The job published device settings for es-ES and stopped before running
 ja-JP, de-DE, pt-BR, fr-FR and ko-KR. Earlier scenario and larger-text
 captures retain their original sources.
+The focused es-ES follow-up at `5c687815` exercised the native add and cancel
+controls and captured both Home Screens. That set documents the capture
+tool correction under its own revision. The Android es-ES row at
+`4cfb175c` still has no accepted originals. [Focused follow-up](https://github.com/WizardFactory/TodayWeather/actions/runs/47495841976/artifacts/15922019380)
 
 The ko-KR iPad Pro 13-inch M5 simulator on iOS 26.5 and Xcode 26.6 (17F113)
 produced five accepted 2064 × 2752 px originals at Dynamic Type Large.
@@ -180,6 +184,10 @@ The fr-FR iPhone also produced four distinct app originals and records
 three tabs for Séoul. The widget gallery's add-button assertion failed,
 and the Dynamic Type readback timed out. [App originals and diagnostic log](https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/artifacts/15921749186) ·
 [Readback result](https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/artifacts/15922620127)
+The fr-FR iPad recorded Dynamic Type Large and four app originals, including
+the Air detail sheet with French controls. It encountered the same gallery
+assertion. [iPad app originals and log](https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/artifacts/15922024626) ·
+[iPad readback](https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/artifacts/15923180445)
 
 The pt-BR iPad produced four distinct app originals at Dynamic Type Large.
 They show Seul and the forecast tabs Locais, Por hora and Por dia. XCTest
@@ -189,6 +197,28 @@ evidence only. [App originals and diagnostic log](https://github.com/WizardFacto
 
 The en-US iPad test did not export any originals. Its result bundle lacked
 the metadata required to retrieve attachments. [Diagnostic logs](https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/artifacts/15922915583)
+The ja-JP iPad published a successful test-build log; its artifact contains
+no app or Home Screen originals. [Build log](https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/artifacts/15923121349)
+
+The es-ES iPad produced four distinct app originals at Dynamic Type Large,
+with Seúl and the three forecast tabs. Its final Home Screen observation
+did not establish an accepted widget receipt. [App originals and diagnostic log](https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/artifacts/15922202993) ·
+[Dynamic Type readback](https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/artifacts/15922307675)
+The es-ES iPhone completed all five scenes at Dynamic Type Large and
+provides the accepted Spanish Home Screen original. Both Seúl widgets
+display 3,3° and the system control reads `Añadir widget`. [iPhone originals and receipt](https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/artifacts/15922927729) ·
+[iPhone readback](https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/artifacts/15923052395)
+
+The de-DE and pt-BR iPhone 17 Pro Max cases on iOS 26.5 produced five
+accepted 1320 × 2868 px originals each at Dynamic Type Large. The file and
+decoded-pixel hashes match both native receipts. Each shows three tabs and
+two Home Screen widgets with 3,3°. The German system control reads
+`Widget hinzufügen`, and the Brazilian Portuguese control reads
+`Adicionar Widget`. The app and widgets display Seoul in German and
+Seul in Brazilian Portuguese. [German originals and receipt](https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/artifacts/15922257539) ·
+[German readback](https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/artifacts/15922242673) ·
+[Brazilian Portuguese originals and receipt](https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/artifacts/15922353623) ·
+[Brazilian Portuguese readback](https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/artifacts/15923076757)
 
 The Web source and build inputs used for the illustrated guides are
 identical between `7a3062b887d3187930b7b3c1309e3aa3697f7ca7` and the

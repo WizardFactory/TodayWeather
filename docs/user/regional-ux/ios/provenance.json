@@ -61,16 +61,49 @@
       "locale": "fr-FR",
       "resolvedRegion": "FR"
     },
-    "integrated-ipad13-pt-BR": {
+    "integrated-iphone69-es-ES": {
+      "revision": "4cfb175ce292276252cf31d1621427edc2fa4a24",
+      "captureRun": "47493253247",
+      "execution": "iPhone 17 Pro Max simulator, default-device matrix, offline Seoul fixture, Dynamic Type large",
+      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/artifacts/15922927729",
+      "layoutArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/artifacts/15923052395",
+      "receipt": "verified",
+      "fixtureSha256": "476eb2c43f14acf67bc64627fdb34d08f2ca0bdf5b0b781e490943b1dd22302f",
+      "locale": "es-ES",
+      "resolvedRegion": "ES"
+    },
+    "integrated-iphone69-de-DE": {
+      "revision": "4cfb175ce292276252cf31d1621427edc2fa4a24",
+      "captureRun": "47493253247",
+      "execution": "iPhone 17 Pro Max simulator, default-device matrix, offline Seoul fixture, Dynamic Type large",
+      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/artifacts/15922257539",
+      "layoutArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/artifacts/15922242673",
+      "receipt": "verified",
+      "fixtureSha256": "7ca81e2f01586f1be06bd585a8f83b8c9c87f161a38a78aab49f872fcb36ec92",
+      "locale": "de-DE",
+      "resolvedRegion": "DE"
+    },
+    "integrated-iphone69-pt-BR": {
+      "revision": "4cfb175ce292276252cf31d1621427edc2fa4a24",
+      "captureRun": "47493253247",
+      "execution": "iPhone 17 Pro Max simulator, default-device matrix, offline Seoul fixture, Dynamic Type large",
+      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/artifacts/15922353623",
+      "layoutArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/artifacts/15923076757",
+      "receipt": "verified",
+      "fixtureSha256": "747e2518982f68efa38d022d0a3bf51952920644c75ef68b43e04e7773ec9a33",
+      "locale": "pt-BR",
+      "resolvedRegion": "BR"
+    },
+    "integrated-ipad13-fr-FR": {
       "revision": "4cfb175ce292276252cf31d1621427edc2fa4a24",
       "captureRun": "47493253247",
       "execution": "iPad Pro 13-inch M5 simulator, default-device matrix, offline Seoul fixture, Dynamic Type large",
-      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/artifacts/15921249672",
-      "layoutArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/artifacts/15922450183",
+      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/artifacts/15922024626",
+      "layoutArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/artifacts/15923180445",
       "receipt": "app-only",
       "fixtureSha256": null,
-      "locale": "pt-BR",
-      "resolvedRegion": "BR"
+      "locale": "fr-FR",
+      "resolvedRegion": "FR"
     }
   },
   "screenshots": [
@@ -360,7 +393,7 @@
     {
       "path": "screenshots/integrated-iphone69-fr-FR-02-hourly.png",
       "sha256": "9dfb30f8889e83100689e5ebd0adf4aa72275ce7a35b218da853fc7484417347",
-      "context": "SC-2 | fr-FR | Seoul | iPhone 17 Pro Max simulator, 1320 x 2868 px, default type unmeasured.",
+      "context": "SC-2 | fr-FR | Séoul | iPhone 17 Pro Max simulator, 1320 x 2868 px, default type unmeasured.",
       "source": "integrated-iphone69-fr-FR",
       "original": "raw/store-02-hourly.png",
       "pixels": [
@@ -370,14 +403,38 @@
       "observedCity": "Séoul"
     },
     {
-      "path": "screenshots/integrated-ipad13-pt-BR-02-hourly.png",
-      "sha256": "da33cbd01e2d51af081a25dd689b4cb5c635fbff06098b29e6c46b6b028c4a1a",
-      "context": "SC-2 | pt-BR | Seoul | iPad Pro 13-inch M5 simulator, 2064 x 2752 px, Dynamic Type large.",
-      "source": "integrated-ipad13-pt-BR",
+      "path": "screenshots/integrated-iphone69-es-ES-02-hourly.png",
+      "sha256": "266fc3203c5b48e634673c7613a115ab200231e81998c51919735aa1af5cad85",
+      "context": "SC-2 | es-ES | Seúl | iPhone 17 Pro Max simulator, 1320 x 2868 px, Dynamic Type large.",
+      "source": "integrated-iphone69-es-ES",
       "original": "raw/store-02-hourly.png",
       "pixels": [
-        2064,
-        2752
+        1320,
+        2868
+      ],
+      "observedCity": "Seúl"
+    },
+    {
+      "path": "screenshots/integrated-iphone69-de-DE-02-hourly.png",
+      "sha256": "85f9b5e1b6c484fb38e5f9615f3a5820e9b73890d433afbfbd6891bd49975707",
+      "context": "SC-2 | de-DE | Seoul | iPhone 17 Pro Max simulator, 1320 x 2868 px, Dynamic Type large.",
+      "source": "integrated-iphone69-de-DE",
+      "original": "raw/store-02-hourly.png",
+      "pixels": [
+        1320,
+        2868
+      ],
+      "observedCity": "Seoul"
+    },
+    {
+      "path": "screenshots/integrated-iphone69-pt-BR-02-hourly.png",
+      "sha256": "ddfbf45756834e5f49d597358a571a86110f33439ab9d79b6c2ea213aa4c7774",
+      "context": "SC-2 | pt-BR | Seul | iPhone 17 Pro Max simulator, 1320 x 2868 px, Dynamic Type large.",
+      "source": "integrated-iphone69-pt-BR",
+      "original": "raw/store-02-hourly.png",
+      "pixels": [
+        1320,
+        2868
       ],
       "observedCity": "Seul"
     },
@@ -392,6 +449,54 @@
         2752
       ],
       "observedCity": "서울"
+    },
+    {
+      "path": "screenshots/integrated-iphone69-es-ES-05-widgets.png",
+      "sha256": "290c28a81414a6025c7d6d19b29f14cf1237afe20b91bd5d965f2c549dc8bac6",
+      "context": "SC-8 | es-ES | Seúl | iPhone 17 Pro Max simulator, 1320 x 2868 px, Dynamic Type large.",
+      "source": "integrated-iphone69-es-ES",
+      "original": "raw/store-05-widgets.png",
+      "pixels": [
+        1320,
+        2868
+      ],
+      "observedCity": "Seúl"
+    },
+    {
+      "path": "screenshots/integrated-iphone69-de-DE-05-widgets.png",
+      "sha256": "22f98bc1ec7035788dace3ad11ad4902a8c85c444390851ff0c45d8b2279f60e",
+      "context": "SC-8 | de-DE | Seoul | iPhone 17 Pro Max simulator, 1320 x 2868 px, Dynamic Type large.",
+      "source": "integrated-iphone69-de-DE",
+      "original": "raw/store-05-widgets.png",
+      "pixels": [
+        1320,
+        2868
+      ],
+      "observedCity": "Seoul"
+    },
+    {
+      "path": "screenshots/integrated-iphone69-pt-BR-05-widgets.png",
+      "sha256": "eb54493922c7643105bdd5066fdfcb94c2c67f03c95ca10bc78b6334d7bf8020",
+      "context": "SC-8 | pt-BR | Seul | iPhone 17 Pro Max simulator, 1320 x 2868 px, Dynamic Type large.",
+      "source": "integrated-iphone69-pt-BR",
+      "original": "raw/store-05-widgets.png",
+      "pixels": [
+        1320,
+        2868
+      ],
+      "observedCity": "Seul"
+    },
+    {
+      "path": "screenshots/integrated-ipad13-fr-FR-04-air.png",
+      "sha256": "3389ca36e1cd71c02ada0fd88976534b62c2ecc310a3e4fd4ae2977a4a25323b",
+      "context": "SC-6 | fr-FR | Séoul | iPad Pro 13-inch M5 simulator, 2064 x 2752 px, Dynamic Type large.",
+      "source": "integrated-ipad13-fr-FR",
+      "original": "raw/store-04-air.png",
+      "pixels": [
+        2064,
+        2752
+      ],
+      "observedCity": "Séoul"
     }
   ]
 }
