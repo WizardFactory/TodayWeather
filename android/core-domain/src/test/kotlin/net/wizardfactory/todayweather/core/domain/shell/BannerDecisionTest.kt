@@ -12,7 +12,8 @@ import net.wizardfactory.todayweather.core.domain.shell.BannerDecision.Load
  * The banner decision (plans/issue-3246.md "Banner decision"; specs/issue-3246.md BA-3 to BA-9; #3259 review
  * CODEX-3266-1..3, -13, -14, -19, -20): one pure function of every input. A request needs all of: eligible and wanted,
  * not covered, a slot of exactly the reserved width, that width without a no-fill in this activity, and the spacing
- * deadline passed. A loaded banner shows only while the same conditions (spacing excepted) hold for its width.
+ * deadline passed. A loaded banner shows only while the same conditions (spacing excepted) hold for its width. A request
+ * also needs the activity resumed (CODEX-3375-1); showing or hiding a loaded banner does not.
  */
 class BannerDecisionTest {
     private val a = Strip(328, 51)
@@ -20,7 +21,7 @@ class BannerDecisionTest {
 
     /** Everything allows a request at [a] now. */
     private val open = Inputs(reserved = a, slotMatches = true, eligible = true, wanted = true, covered = false,
-        noFillWidths = emptySet(), load = Load.None, requestNotBefore = null, now = 10_000)
+        noFillWidths = emptySet(), load = Load.None, requestNotBefore = null, now = 10_000, resumed = true)
 
     @Test
     fun theDecisionTable() {
@@ -61,6 +62,18 @@ class BannerDecisionTest {
             "held, loading: keep it" to (open.copy(held = true, load = loading) to Action.Held),
             "held, covered: held" to (open.copy(held = true, covered = true) to Action.Held),
             "held, not eligible: discard first" to (open.copy(held = true, eligible = false, load = loaded) to Action.Discard),
+            // CODEX-3375-1: the SDK gets a new request only from a resumed activity: a paused one (under an ad, behind
+            // another window) requests nothing and needs no timer, since its resume decides again; a loaded banner that
+            // fits shows or hides as ever.
+            "not resumed: no request" to (open.copy(resumed = false) to Action.Hide),
+            "not resumed, spacing: no wait" to (open.copy(resumed = false, requestNotBefore = 12_000) to Action.Hide),
+            "not resumed, another width loaded: keep it, no request" to (open.copy(resumed = false, load = Load.Loaded(b)) to Action.Hide),
+            "not resumed, another width loading: no request" to (open.copy(resumed = false, load = Load.Loading(b)) to Action.Hide),
+            "not resumed, loaded its width: show" to (open.copy(resumed = false, load = loaded) to Action.Show(a)),
+            "not resumed, loading its width: inert" to (open.copy(resumed = false, load = loading) to Action.Hide),
+            "not resumed, loaded, covered: hide, keep it" to (open.copy(resumed = false, load = loaded, covered = true) to Action.Hide),
+            "not resumed, held" to (open.copy(resumed = false, held = true) to Action.Held),
+            "not resumed, not eligible with a banner: discard" to (open.copy(resumed = false, eligible = false, load = loaded) to Action.Discard),
         )
         val wrong = cases.mapNotNull { (name, case) ->
             val (inputs, action) = case
@@ -70,23 +83,28 @@ class BannerDecisionTest {
         assertEquals(emptyList(), wrong)
     }
 
-    /** Every combination of the boolean conditions: a request or a show needs all of them, any one missing hides. */
+    /**
+     * Every combination of the boolean conditions: a request or a show needs all of them, any one missing hides; a request
+     * also needs the activity resumed, a show does not (CODEX-3375-1).
+     */
     @Test
     fun anyMissingConditionHides() {
         for (slot in listOf(true, false)) for (eligible in listOf(true, false)) for (wanted in listOf(true, false))
-            for (covered in listOf(true, false)) for (noFill in listOf(true, false)) for (load in listOf(Load.None, Load.Loaded(a))) {
-                val inputs = open.copy(slotMatches = slot, eligible = eligible, wanted = wanted, covered = covered,
-                    noFillWidths = if (noFill) setOf(a.widthDp) else emptySet(), load = load)
-                val allHold = slot && eligible && wanted && !covered && !noFill
-                val action = BannerDecision.decide(inputs)
-                val expected = when {
-                    !eligible && (load != Load.None || noFill) -> Action.Discard
-                    !allHold -> Action.Hide
-                    load == Load.Loaded(a) -> Action.Show(a)
-                    else -> Action.Request(a)
+            for (covered in listOf(true, false)) for (noFill in listOf(true, false)) for (load in listOf(Load.None, Load.Loaded(a)))
+                for (resumed in listOf(true, false)) {
+                    val inputs = open.copy(slotMatches = slot, eligible = eligible, wanted = wanted, covered = covered,
+                        noFillWidths = if (noFill) setOf(a.widthDp) else emptySet(), load = load, resumed = resumed)
+                    val allHold = slot && eligible && wanted && !covered && !noFill
+                    val action = BannerDecision.decide(inputs)
+                    val expected = when {
+                        !eligible && (load != Load.None || noFill) -> Action.Discard
+                        !allHold -> Action.Hide
+                        load == Load.Loaded(a) -> Action.Show(a)
+                        !resumed -> Action.Hide
+                        else -> Action.Request(a)
+                    }
+                    assertEquals(expected, action, "$inputs")
                 }
-                assertEquals(expected, action, "$inputs")
-            }
     }
 
     /**
