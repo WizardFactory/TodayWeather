@@ -646,7 +646,8 @@
       "webTree": "470503d75691cfc7284b7c26ceed75a139de98f7",
       "pullRequest": "https://github.com/WizardFactory/TodayWeather/pull/3342",
       "execution": "Offline fixture responses, desktop Chromium and installed standalone Chromium PWA. The measured browser assets and static shell are byte-identical to the clean ad-free build.",
-      "capturedReleaseCommit": "4cfb175ce292276252cf31d1621427edc2fa4a24-dirty"
+      "capturedReleaseCommit": "4cfb175ce292276252cf31d1621427edc2fa4a24-dirty",
+      "productEquivalence": "Web product paths (web/, packages/weather-core) are identical at f1da91e2c7959d63a98e40aaf59e05552b660cd4 and the final integration 91bd570830c9c35bbfc658f0b3df6289b320bb31. Not re-captured at the final SHA."
     },
     "integration-f1da91e2": {
       "revision": "f1da91e2c7959d63a98e40aaf59e05552b660cd4",
@@ -655,7 +656,8 @@
       "build": "Clean worktree; npm ci --ignore-scripts (offline cache, lockfile-checked); env -u VITE_ADSENSE_CLIENT -u VITE_ADSENSE_UNITS SOURCE_DATE_EPOCH=1796428800 npm run build; release.json commit f1da91e2, ads false. Node 22.23.3, npm 10.9.9.",
       "execution": "Local Playwright 1.63.0 with Chromium 1243 (Chrome for Testing 153.0.8010.12) under scripts/web-e2e-offline.sh, 2026-12-05. The original named-capture spec and installed standalone PWA script, offline weather, warning, air and pollen fixtures; PWA clock pinned to the original capture moments.",
       "originalCapture": "afdc4e251b5ada92e598b81f6cb336781ea1a41f",
-      "result": "13 of 14 recaptured pages are byte-identical to the afdc4e251 originals and keep those files. warning-detail differs only in the page scrolled behind the dialog; an afdc4e251 rebuild reproduces the new image byte for byte, so the earlier frame reflects capture timing, not source. The new image replaces it."
+      "result": "13 of 14 recaptured pages are byte-identical to the afdc4e251 originals and keep those files. warning-detail differs only in the page scrolled behind the dialog; an afdc4e251 rebuild reproduces the new image byte for byte, so the earlier frame reflects capture timing, not source. The new image replaces it.",
+      "productEquivalence": "Web product paths (web/, packages/weather-core) are identical at f1da91e2c7959d63a98e40aaf59e05552b660cd4 and the final integration 91bd570830c9c35bbfc658f0b3df6289b320bb31. Not re-captured at the final SHA."
     }
   }
 }

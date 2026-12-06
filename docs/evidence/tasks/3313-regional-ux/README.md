@@ -1,13 +1,13 @@
 # #3313 regional UX verification
 
-**Status, 2026-12-05:** Work candidate. The
-[coordinator's shared native run](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735)
-uses integration `110f1691eebf59b8fdf58f1d86b440febc8d943c`.
-The 112-original intake is in progress. The earlier `4cfb175c`
-shared run and separate scenario and larger-text sources retain
-their original receipts and revisions. The final integration revision is `fd1e4300`;
-[product equivalence](#product-equivalence-to-integration-f1da91e2)
-records which of those revisions and guide pages it carries forward.
+**Status, 2026-12-06:** Work candidate. The final integration revision
+is `91bd5708`. Its [final capture](#final-capture-at-91bd5708)
+(21 receipts, 112 originals) supplies the Android and iOS store pages.
+The earlier shared runs at `110f1691e` and `4cfb175c` and the separate
+scenario and larger-text sources retain their original receipts and
+revisions.
+[Product equivalence](#product-equivalence-to-final-integration-91bd5708)
+records which other revisions and guide pages it carries forward.
 
 [SC-1 through SC-8](../../../../specs/issue-2613-regional-ux.md#7-user-scenarios-sc-1sc-8) ·
 [Manuals](../../../user/regional-ux/README.md) ·
@@ -49,10 +49,11 @@ guide's Pixel Fold page was an `ee364fd4` original. That revision
 differs in the activity, shell language, regional strings and forecast
 views that render it. The Fold shell-fit original from
 [release run 47576449634, attempt 1](https://github.com/WizardFactory/TodayWeather/actions/runs/47576449634/artifacts/15956781866)
-at the final revision is byte-identical to it (SHA-256 `6b0d76e8…`),
-so the page now cites the final run. That run's overall failure came
-from the phone API 24 leg timing out while installing the APK, before
-any test ran. The Fold job passed shell-fit and window-fit.
+at `fd1e4300` is byte-identical to it (SHA-256 `6b0d76e8…`). That run's
+overall failure came from the phone API 24 leg timing out while installing
+the APK, before any test ran. The Fold job passed shell-fit and
+window-fit. The page now cites the byte-identical original from the
+[final android-release run](#final-capture-at-91bd5708).
 
 Integration `264023ef1bb54c34f0dc4a4bad1a85d3795c5370` adds #3351, #3352,
 #3354, #3355, #3356 and #3357 to `f1da91e2`. Web product paths are
@@ -64,21 +65,39 @@ Daily tabs, Hourly chart, Air page, national pages, number and date
 formats and the widget renderer changed; the menu did not. #3357 changes
 the capture fixture's server strings, not the apps.
 
-The final integration `fd1e43005c00964edb6b8a8feab2ebe2b1e09900` adds
+Integration `fd1e43005c00964edb6b8a8feab2ebe2b1e09900` adds
 #3360 and #3361 to `264023ef`. #3360 changes only the iOS Hourly chart
 and Weather page. #3361 changes four German catalog entries on both
 platforms (`LOC_SAVED_LOCATIONS`, `LOC_DETAIL_WEATHER` and the hourly and
 daily air-forecast titles). None of these entries appears in the German
-menu and Home Screen pages listed as equivalent below. Web product paths
+menu and Home Screen pages carried forward below. Web product paths
 are unchanged. Since `f1da91e2`, the only Android widget change outside
 the #3345 hourly heading fit is the decimal separator of the yesterday
 comparison, which the Daily Forecast widget page does not show.
 
-| Guide | Pages equivalent at `fd1e4300` | Pages that show earlier Forecast, Hourly, Air, widget or German tab rendering and wait for the final capture |
+### Product equivalence to final integration `91bd5708`
+
+The final integration `91bd570830c9c35bbfc658f0b3df6289b320bb31` adds
+#3367, #3368, #3370 and #3371 to `fd1e4300`. Using the product paths
+defined above, only Android `widget/WeatherWidgets.kt` changed:
+
+- [#3370](https://github.com/WizardFactory/TodayWeather/pull/3370) fits
+  server condition and air-grade phrases whole.
+- [#3371](https://github.com/WizardFactory/TodayWeather/pull/3371) fits
+  the Current widget's opt-in yesterday row.
+
+#3367 and #3368 change only iOS tests and test references.
+`ios/provenance/hourly-columns-captures.json` is read only by tests. The
+iOS app, WidgetKit and catalog sources are identical at `fd1e4300` and
+`91bd5708`. Web product paths are unchanged since `f1da91e2`. Pages in the
+last column keep their tested SHA and were not re-captured at the final
+SHA.
+
+| Guide | Re-sourced at `91bd5708` | Carried forward by equivalence, not re-captured at the final SHA |
 | --- | --- | --- |
-| iOS | 2, 8, 10–16, 18, 21, 22, 31–36, 38, 39; pilot pages 1–10 and 14–21 re-sourced at `fd1e4300`; 40 re-sourced from `ed119cc9`, whose product sources match `fd1e4300` | 23–30, 37 |
-| Android | 3, 7; 4 re-sourced from the final Fold run | 1, 2, 5, 6, 8–23 |
-| Web | All 27 | None |
+| iOS | 23–30 and 37 from the [final capture](#final-capture-at-91bd5708) | 1–10 and 14–21 (pilot `fd1e4300`) and 40 (`ed119cc9`) have identical iOS product sources. 11–13 (`3c18568e` larger-text menu and start) and widget pages 22, 31–36, 38 and 39 (`4cfb175c`, `110f1691e`) show menu, startup and WidgetKit views. Those views did not change after `f1da91e2`, and the German pages do not show the #3361 entries. |
+| Android | 1, 2, 5, 6 and 8–23, plus the new page 24, from the final capture. Page 4 cites [android-release 47640893122](https://github.com/WizardFactory/TodayWeather/actions/runs/47640893122/artifacts/15984252634) (byte-identical Fold original). | Page 3 (`e1927375` Korean Tokyo menu) shows the app menu, which no later change touches; only the widget renderer differs. Page 7 (`91f9bda0` Daily Forecast widget at font scale 1.3) is equivalent by code reading: #3345, #3356, #3370 and #3371 leave the Daily Forecast branch's card padding, `Reading` and `Cells` unchanged. Its width changes only through the side padding rounded to whole pixels, which stays 16 dp at 420 dpi. |
+| Web | None | All 27 pages. Web product paths are identical at `f1da91e2` and `91bd5708`. |
 
 ### Scenario evidence at integration `60bd266d`
 
