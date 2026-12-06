@@ -26,7 +26,9 @@ public protocol AppOpenPresenter: AnyObject {
 /// Every decision reads its gates now (`gate`): the unit, the Ads SDK started in this process (`sdkReady`), consent
 /// (`canRequestAds`, the consent SDK's answer now), whether an ad privacy options form is open in the process
 /// (`privacyFormChanged`), and the latest activation's all-ads value and App Open values. A change of any of them only
-/// asks the coordinator to read them again (`refresh`).
+/// asks the coordinator to read them again (`refresh`). The coordinator requests and holds an ad only while the
+/// activated chance is above 0 (#3349): an activation that sets it to 0 drops the loaded and pending ads like a closed
+/// gate, and one that makes it positive again starts a new load.
 ///
 /// An opportunity belongs to the presenter that took its entry and is decided by the state at the entry: a return from
 /// the background with no loaded ad is over, even when a load completes before it is evaluated (AO-4, CODEX-3267-2).
