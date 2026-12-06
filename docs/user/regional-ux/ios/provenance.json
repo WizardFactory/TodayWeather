@@ -148,21 +148,23 @@
       "scope": "Wind view original. JMA URL intercepted through accessibility activation. The separate Weather-view footer geometry assertions failed.",
       "productEquivalence": "iOS app, widget, Core and resource sources match f1da91e2c7959d63a98e40aaf59e05552b660cd4 except test and capture-tool files. By the final integration fd1e43005c00964edb6b8a8feab2ebe2b1e09900, the Forecast page, Hourly chart, Air screens, share text, number formatting (#3352, #3354, #3355, #3360) and four German catalog entries (#3361) changed; widget, menu, startup and regional sheet views did not. Pages showing the changed screens wait for the final capture (docs/evidence/tasks/3313-regional-ux/README.md#product-equivalence-to-integration-f1da91e2)."
     },
-    "pilot-4ee3fc5a": {
-      "revision": "4ee3fc5aed0d3154f547a6453e3ec5779d01a9c3",
-      "captureRun": "47479520318",
-      "execution": "Exact iPhone Simulator pilot, Xcode 26.6, iPhone 17/iOS 26.5, native hosted views and offline fixtures",
-      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47479520318/artifacts/15917045068",
-      "productEquivalence": "iOS app, widget, Core and resource sources match f1da91e2c7959d63a98e40aaf59e05552b660cd4 except test and capture-tool files. By the final integration fd1e43005c00964edb6b8a8feab2ebe2b1e09900, the Forecast page, Hourly chart, Air screens, share text, number formatting (#3352, #3354, #3355, #3360) and four German catalog entries (#3361) changed; widget, menu, startup and regional sheet views did not. Pages showing the changed screens wait for the final capture (docs/evidence/tasks/3313-regional-ux/README.md#product-equivalence-to-integration-f1da91e2).",
-      "scope": "Selected passing pilot cases; originals extracted from selected.xcresult attachments."
+    "pilot-fd1e4300": {
+      "revision": "fd1e43005c00964edb6b8a8feab2ebe2b1e09900",
+      "captureRun": "47581705330",
+      "attempt": 1,
+      "execution": "iOS forecast header pilot (workflow_dispatch from integration/2613-localization), Xcode 26.6, iPhone 17/iOS 26.5 Simulator, native hosted views and offline fixtures",
+      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47581705330/artifacts/15959844796",
+      "artifactId": 15959844796,
+      "scope": "All 13 RegionalWeatherTests cases passed; originals extracted from selected.xcresult attachments. The run's only failure is MatrixScreenshotTests/weatherPages(size:language:), which failed the same way in iOS release verification 47576452289 at this revision and produces none of these pages.",
+      "previousRevision": "4ee3fc5aed0d3154f547a6453e3ec5779d01a9c3 (run 47479520318); five pages are byte-identical, the others differ in fixture timestamps and the rendering changed by #3352, #3354, #3355, #3360 and #3361."
     }
   },
   "screenshots": [
     {
       "path": "screenshots/kr-device-tokyo-four-tabs.png",
-      "sha256": "60607a9b5b88fc10b403932b2493184b4abf1513a88b73a91631c03660e1c9ec",
+      "sha256": "0ee7428c6f99fcd612afe1f9cd62fd3713109bddb5661916ea7630f9564786fb",
       "context": "SC-1 | ko-KR | Tokyo | iPhone 17 simulated window, 375 x 667 pt.",
-      "source": "pilot-4ee3fc5a",
+      "source": "pilot-fd1e4300",
       "pixels": [
         1125,
         2001
@@ -173,7 +175,7 @@
       "path": "screenshots/non-kr-city-menu-en-US.png",
       "sha256": "33335b8eebe80333d942fbaaaadcbcc0decd4ae292c24b70e20cc4cb2390eec7",
       "context": "SC-2 and SC-4 | en-US | Madrid | 375 x 667 pt.",
-      "source": "pilot-4ee3fc5a",
+      "source": "pilot-fd1e4300",
       "pixels": [
         1125,
         2001
@@ -182,9 +184,9 @@
     },
     {
       "path": "screenshots/localized-hourly-madrid-en-US.png",
-      "sha256": "553c694a9a9fa4bee37f67837fdc6b4dc8773feb357871cfb3a914172f19f43d",
+      "sha256": "b1e2f690f4da4587351be8342e6d0d740b7823323a62b50574b1a77c2283ebcc",
       "context": "SC-2 and SC-8 | en-US | Madrid | 375 x 667 pt, Large.",
-      "source": "pilot-4ee3fc5a",
+      "source": "pilot-fd1e4300",
       "original": "XCTest attachment: localized-hourly-madrid-en-US.png",
       "pixels": [
         1125,
@@ -193,9 +195,9 @@
     },
     {
       "path": "screenshots/localized-hourly-madrid-ja-JP.png",
-      "sha256": "ee32229366c577852309e78f0c817f60afe88bcdab6bb3ca6862ce04656e1b29",
+      "sha256": "2248e9d31fa63e1b8cdd71c75ab360149e14cd560a9fa9a4e6876ddfb8016562",
       "context": "SC-2 and SC-8 | ja-JP | Madrid | 375 x 667 pt, Large.",
-      "source": "pilot-4ee3fc5a",
+      "source": "pilot-fd1e4300",
       "original": "XCTest attachment: localized-hourly-madrid-ja-JP.png",
       "pixels": [
         1125,
@@ -204,9 +206,9 @@
     },
     {
       "path": "screenshots/localized-hourly-madrid-fr-FR.png",
-      "sha256": "8c498faeca61664dfd029baf6d0a944415e5d7a9ad008657a7a6cb78fee991fd",
+      "sha256": "d051a102f2fc0cbd37d5ea7e81e40b248b7f686d09535b7fb8f0a2d8a67dd677",
       "context": "SC-2 and SC-8 | fr-FR | Madrid | 375 x 667 pt, xxxLarge.",
-      "source": "pilot-4ee3fc5a",
+      "source": "pilot-fd1e4300",
       "original": "XCTest attachment: localized-hourly-madrid-fr-FR.png",
       "pixels": [
         1125,
@@ -215,9 +217,9 @@
     },
     {
       "path": "screenshots/localized-hourly-madrid-es-ES.png",
-      "sha256": "ba8fbd06a2d5e2e14ba2bddbb7d709cf8d10c23420ede6720e041b553fc86653",
+      "sha256": "d9794a56ba52e99ce7d6fe23434394170d1c5ddb5434f637615ff78244cc002f",
       "context": "SC-2 and SC-8 | es-ES | Madrid | 375 x 667 pt, xxxLarge.",
-      "source": "pilot-4ee3fc5a",
+      "source": "pilot-fd1e4300",
       "original": "XCTest attachment: localized-hourly-madrid-es-ES.png",
       "pixels": [
         1125,
@@ -226,9 +228,9 @@
     },
     {
       "path": "screenshots/localized-hourly-madrid-de-DE.png",
-      "sha256": "99dc374ed93dc57db3cc32d34cb0548282dc2d504d5116c69315b7aa66889437",
+      "sha256": "0bacb4f4882050b8e4a31fa8bc86949910f01fefc3eccd4c548f9f24d05270c0",
       "context": "SC-2 and SC-8 | de-DE | Madrid | 375 x 667 pt, Large.",
-      "source": "pilot-4ee3fc5a",
+      "source": "pilot-fd1e4300",
       "original": "XCTest attachment: localized-hourly-madrid-de-DE.png",
       "pixels": [
         1125,
@@ -239,7 +241,7 @@
       "path": "screenshots/localized-menu-madrid-de-DE.png",
       "sha256": "d9c1404cf95e65cb0ed5d411593c2c772d31de39d394ba43a2981f149298db0e",
       "context": "SC-4 and SC-8 | de-DE | Madrid | 375 x 667 pt, Large.",
-      "source": "pilot-4ee3fc5a",
+      "source": "pilot-fd1e4300",
       "original": "XCTest attachment: localized-menu-madrid-de-DE.png",
       "pixels": [
         1125,
@@ -248,9 +250,9 @@
     },
     {
       "path": "screenshots/localized-hourly-madrid-pt-BR.png",
-      "sha256": "d9c712b5b8971567ed3c4e299235edf391e9575f32670924cba00c7cc575547f",
+      "sha256": "3f3f8d6e020fea3432092f23d45f8bdb2e36eb467540f48f3294f1dcb7c2aaac",
       "context": "SC-2 and SC-8 | pt-BR | Madrid | 375 x 667 pt, Large.",
-      "source": "pilot-4ee3fc5a",
+      "source": "pilot-fd1e4300",
       "original": "XCTest attachment: localized-hourly-madrid-pt-BR.png",
       "pixels": [
         1125,
@@ -261,7 +263,7 @@
       "path": "screenshots/localized-menu-madrid-pt-BR.png",
       "sha256": "8a0cf20e7f010e3837fed8c0d4901700d2e0fe00bddf88b3a955f3ba4b281e7a",
       "context": "SC-4 and SC-8 | pt-BR | Madrid | 375 x 667 pt, Large.",
-      "source": "pilot-4ee3fc5a",
+      "source": "pilot-fd1e4300",
       "original": "XCTest attachment: localized-menu-madrid-pt-BR.png",
       "pixels": [
         1125,
@@ -305,7 +307,7 @@
       "path": "screenshots/localized-menu-madrid-es-ES.png",
       "sha256": "e52c4412bf8b66dbc2c884772b73343b00b02073ec0f43e3e59c17a6627c1170",
       "context": "SC-4 | es-ES | Madrid | 375 x 667 pt, xxxLarge.",
-      "source": "pilot-4ee3fc5a",
+      "source": "pilot-fd1e4300",
       "original": "XCTest attachment: localized-menu-madrid-es-ES.png",
       "pixels": [
         1125,
@@ -314,9 +316,9 @@
     },
     {
       "path": "screenshots/madrid-warning-details.png",
-      "sha256": "5e93b62c1ffc35bb96d7b642fda7cfd22b1272dcadb4081efe4fd182922546cf",
+      "sha256": "1cab8786eee869735b7ab2487757b607a59efd90eb83f2fc6c52e1d96b39ddeb",
       "context": "SC-3 | en-US | Madrid | 393 x 852 pt; AEMET fixture, not a current advisory.",
-      "source": "pilot-4ee3fc5a",
+      "source": "pilot-fd1e4300",
       "pixels": [
         1179,
         2556
@@ -325,9 +327,9 @@
     },
     {
       "path": "screenshots/localized-warning-madrid-fr-FR.png",
-      "sha256": "f247b9d3469d4eb2fab4b272132b64ae6d093ef40a2db6ad0e76da467276f076",
+      "sha256": "9873ca7f5efb9488087db2a2578c690baccfd69f2d645f23e190645bbd593ca4",
       "context": "SC-3 and SC-4 | fr-FR | Madrid | 375 x 667 pt, xxxLarge; AEMET fixture.",
-      "source": "pilot-4ee3fc5a",
+      "source": "pilot-fd1e4300",
       "original": "XCTest attachment: localized-warning-madrid-fr-FR.png",
       "pixels": [
         1125,
@@ -336,9 +338,9 @@
     },
     {
       "path": "screenshots/tokyo-hourly-wind-large-type.png",
-      "sha256": "f884ded309a7ef2ec79698c1281a06151ce3c28d9198c555df0d33f844ed691c",
+      "sha256": "0bdbf2dc5950358b6ae06b50a59a1d039cf5e1d66af0c7a6c471647bf5d4e1a9",
       "context": "SC-5 and SC-8 | en-US | Tokyo | 393 x 852 pt, xxxLarge.",
-      "source": "pilot-4ee3fc5a",
+      "source": "pilot-fd1e4300",
       "pixels": [
         1179,
         2556
@@ -347,9 +349,9 @@
     },
     {
       "path": "screenshots/tokyo-air-forecast-sheet.png",
-      "sha256": "a9ba869940ee8274abfcef505bef3bb1a26d6accc3a9956a8200998faa65f231",
+      "sha256": "94f51898b3c0f5d622a3a5c750914fb70ef8ea8ebfb3c0dff1e684f020f908b9",
       "context": "SC-6 | en-US | Tokyo | 393 x 852 pt, xxxLarge; forecast-only fixture.",
-      "source": "pilot-4ee3fc5a",
+      "source": "pilot-fd1e4300",
       "pixels": [
         1179,
         2556
@@ -358,9 +360,9 @@
     },
     {
       "path": "screenshots/three-tabs-book-fold.png",
-      "sha256": "be0a07f3fc5ec8a538c6a968556d2f7dd473e11c38b8906d61d6fc3fae0fb780",
+      "sha256": "ae545df09603f9b42f0b3ef8c84505af4443d46373fd379338ffdd3aec25677f",
       "context": "SC-8 | en-US | Tokyo | 951 x 669 pt, Accessibility 1; simulated 31 pt fold.",
-      "source": "pilot-4ee3fc5a",
+      "source": "pilot-fd1e4300",
       "pixels": [
         2853,
         2007
@@ -369,9 +371,9 @@
     },
     {
       "path": "screenshots/localized-expanded-hourly-madrid-fr-CA.png",
-      "sha256": "8e8d1c7039e841e7fe47227ba41e1799c45cf816a73ce3189fe90b86d62f5302",
+      "sha256": "14af1ca7c590bfc45ca2194f6219aad72a8843ebaa6529549056fab258c4b4b6",
       "context": "SC-5 | fr-CA | Madrid | 375 x 667 pt, default type.",
-      "source": "pilot-4ee3fc5a",
+      "source": "pilot-fd1e4300",
       "original": "XCTest attachment: localized-expanded-hourly-madrid-fr-CA.png",
       "pixels": [
         1125,
@@ -382,7 +384,7 @@
       "path": "screenshots/widget-small-fr-CA.png",
       "sha256": "cc86489ca06fde1f16e0e5a4073d7f3009db62b79e2186a9477899484ee22442",
       "context": "fr-CA | Montreal | Small WidgetKit view, 158 x 158 pt; hosted render.",
-      "source": "pilot-4ee3fc5a",
+      "source": "pilot-fd1e4300",
       "original": "XCTest attachment: widget-small-fr-CA.png",
       "pixels": [
         474,

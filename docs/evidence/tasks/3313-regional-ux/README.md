@@ -76,7 +76,7 @@ comparison, which the Daily Forecast widget page does not show.
 
 | Guide | Pages equivalent at `fd1e4300` | Pages that show earlier Forecast, Hourly, Air, widget or German tab rendering and wait for the final capture |
 | --- | --- | --- |
-| iOS | 2, 8, 10–16, 18, 21, 22, 31–36, 38, 39 | 1, 3–7, 9, 17, 19, 20, 23–30, 37, 40 |
+| iOS | 2, 8, 10–16, 18, 21, 22, 31–36, 38, 39; pilot pages 1–10 and 14–21 re-sourced at `fd1e4300` | 23–30, 37, 40 |
 | Android | 3, 7; 4 re-sourced from the final Fold run | 1, 2, 5, 6, 8–23 |
 | Web | All 27 | None |
 
@@ -445,6 +445,20 @@ interaction check.
   to the earlier pages. The other twelve differ in run-time fixture dates
   and in the current numeric date and hour formats. Pages 1–10, 14–21
   were rebuilt, rendered and visually checked.
+- The same 18 pages were then re-sourced at the final integration
+  `fd1e4300` from one dispatch of the same pilot,
+  [run 47581705330, attempt 1](https://github.com/WizardFactory/TodayWeather/actions/runs/47581705330/artifacts/15959844796).
+  All 13 `RegionalWeatherTests` cases passed. The run's only failure,
+  `MatrixScreenshotTests/weatherPages(size:language:)`, failed the same
+  way in [iOS release verification 47576452289](https://github.com/WizardFactory/TodayWeather/actions/runs/47576452289)
+  at this revision and produces none of these pages. The release run's
+  artifacts hold test results and chart comparisons but no attachments,
+  so the pilot was dispatched once. Five originals (the four menus and
+  the small widget) are byte-identical to the `4ee3fc5a` pages. The
+  warning and air sheets differ only in run-time fixture times. The
+  Weather pages also show the final Hourly fit, and the German page shows
+  the `Orte` tab from #3361. All 18 were extracted from the xcresult,
+  rebuilt into the guide, rendered and checked.
 - [Regional diagram](../../../architecture/diagrams/regional-ux-2613.html)
   was regenerated with Archify 3.2.0. Showcase validation, delivery, strict
   artifact check and live Chromium interaction passed. The separate visual
@@ -709,7 +723,7 @@ are from `b6a26d76d`. Each locale has four app originals at 375 x 667 pt,
 Large Dynamic Type. In both, the warning validity wraps to two lines.
 The hourly tab and official-warning menu label each occupy one line.
 The [iOS guide](../../../user/regional-ux/ios/manual.pdf) now shows the
-same Hourly and menu states from the `4ee3fc5a` pilot below. That pilot lacked the startup chooser, actual
+same Hourly and menu states from the pilot below, re-sourced at `fd1e4300`. That pilot lacked the startup chooser, actual
 Home Screen captures and larger-type checks for those two locales. The
 focused supplement below extends its coverage.
 
