@@ -60,9 +60,9 @@ jobs:
               if xcodebuild -project TodayWeather.xcodeproj -scheme TodayWeather -destination "$SIMULATOR" \
                    -derivedDataPath "$out/DerivedData-$label" CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO \
                    "-only-testing:$TEST_ID" test-without-building > "$log" 2>&1; then
-                # The nine argument cases must have run.
-                grep -q "BA_12_theLastActionOfEveryTabEndsAboveTheBottomArea(_:_:) with 9 test cases passed" "$log" \
-                  || { echo "[$label $i] did not run the 9 cases"; grep -E "✔|✘|error" "$log" | tail -n 20; exit 1; }
+                # The twelve argument cases must have run.
+                grep -q "BA_12_theLastActionOfEveryTabEndsAboveTheBottomArea(_:_:) with 12 test cases passed" "$log" \
+                  || { echo "[$label $i] did not run the 12 cases"; grep -E "✔|✘|error" "$log" | tail -n 20; exit 1; }
                 pass=$((pass + 1))
                 grep -E "search at the end" "$log" > "$out/$label-$i.search.txt" || true
                 rm -f "$log"
