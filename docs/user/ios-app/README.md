@@ -38,8 +38,8 @@ The pull-to-refresh page uses a Korean hourly forecast from an offline test fixt
 From iOS 2.2.0 (#3263) the pages carry no ads and tab switches open their tab directly. When the operator turns them
 on, one banner floats directly above the tab menu and an App Open ad may cover the app when you open it again (at most
 a set number per day; never after a widget, a notification, a link, a settings screen or the first setup). Closing the
-App Open ad returns to the same tab, place and reading position; the banner comes back with your next tap, scroll or
-tab change. The main manual's screenshots are taken without ads. [Read the guide](forecast-ads/manual.pdf) ·
+App Open ad returns to the same tab, place and reading position; the banner, hidden while that ad covers the app, comes
+back as soon as it has closed (#3372). The main manual's screenshots are taken without ads. [Read the guide](forecast-ads/manual.pdf) ·
 [Editable guide](forecast-ads/manual.json) · [Capture details](forecast-ads/provenance.json)
 
 Builds up to 2.1.0 show the earlier formats: a native ad card in the scrolling content of each weather tab and after the
