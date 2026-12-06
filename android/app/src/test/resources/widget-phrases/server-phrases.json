@@ -1,0 +1,704 @@
+{
+ "provenance": "Copied from server/locales/<language>.json at fd1e43005c00964edb6b8a8feab2ebe2b1e09900. conditions: every key of WeatherDescription.getWeatherStr (server/controllers/controller.weather.desc.js), the text of currentWeather.weather. airGrades: UnitConverter.airkoreaGrade2str and airnowGrade2str (server/lib/unitConverter.js), the text of aqiStr. airSummaries and pollutants: makeSummaryAir (server/controllers/controllerTown24h.js), the text of summaryAir, which is one of the two summaries or '<pollutant> <value> <grade>'. Tests read this copy, never server/.",
+ "conditions": {
+  "LOC_CLEAR": {
+   "en": "Clear",
+   "es": "Despejado",
+   "ja": "快晴",
+   "de": "Klar",
+   "pt": "Céu limpo",
+   "fr": "Ciel dégagé",
+   "ko": "맑음"
+  },
+  "LOC_PARTLY_CLOUDY": {
+   "en": "Partly cloudy",
+   "es": "Parcialmente nublado",
+   "ja": "所々曇り",
+   "de": "Wenig Wolken",
+   "pt": "Parcialmente nublado",
+   "fr": "Partiellement nuageux",
+   "ko": "구름적음"
+  },
+  "LOC_MOSTLY_CLOUDY": {
+   "en": "Mostly cloudy",
+   "es": "Mayormente nublado",
+   "ja": "雲の多い",
+   "de": "Viel Wolken",
+   "pt": "Predomínio de nuvens",
+   "fr": "Très nuageux",
+   "ko": "구름많음"
+  },
+  "LOC_CLOUDY": {
+   "en": "Cloudy",
+   "es": "Nublado",
+   "ja": "曇り",
+   "de": "Wolkig",
+   "pt": "Nublado",
+   "fr": "Nuageux",
+   "ko": "흐림"
+  },
+  "LOC_MIST": {
+   "en": "Mist",
+   "es": "Neblina",
+   "ja": "薄霧",
+   "de": "Dunst",
+   "pt": "Neblina",
+   "fr": "Brume",
+   "ko": "박무"
+  },
+  "LOC_HAZE": {
+   "en": "Haze",
+   "es": "Calima",
+   "ja": "もや",
+   "de": "Smog",
+   "pt": "Névoa seca",
+   "fr": "Brume sèche",
+   "ko": "연무"
+  },
+  "LOC_FOG": {
+   "en": "Fog",
+   "es": "Niebla",
+   "ja": "霧",
+   "de": "Nebel",
+   "pt": "Nevoeiro",
+   "fr": "Brouillard",
+   "ko": "안개"
+  },
+  "LOC_THIN_FOG": {
+   "en": "Thin fog",
+   "es": "Niebla ligera",
+   "ja": "薄い霧",
+   "de": "Nebel leichter geworden",
+   "pt": "Nevoeiro leve",
+   "fr": "Brouillard léger",
+   "ko": "안개엷어짐"
+  },
+  "LOC_DENSE_FOG": {
+   "en": "Dense fog",
+   "es": "Niebla densa",
+   "ja": "濃霧",
+   "de": "Nebel dichter geworden",
+   "pt": "Nevoeiro denso",
+   "fr": "Brouillard épais",
+   "ko": "안개강해짐"
+  },
+  "LOC_FOG_STOPPED": {
+   "en": "Fog clear",
+   "es": "Niebla en disipación",
+   "ja": "霧はれる",
+   "de": "Nebel vorbei",
+   "pt": "Nevoeiro se dissipando",
+   "fr": "Brouillard en dissipation",
+   "ko": "안개끝"
+  },
+  "LOC_PARTLY_FOG": {
+   "en": "Patchy fog",
+   "es": "Bancos de niebla",
+   "ja": "一部霧",
+   "de": "Teilweise Nebel",
+   "pt": "Bancos de nevoeiro",
+   "fr": "Bancs de brouillard",
+   "ko": "부분안개"
+  },
+  "LOC_YELLOW_DUST": {
+   "en": "Yellow dust",
+   "es": "Polvo asiático",
+   "ja": "黄砂",
+   "de": "Gelbstaub",
+   "pt": "Poeira asiática",
+   "fr": "Poussières asiatiques",
+   "ko": "황사"
+  },
+  "LOC_RAIN": {
+   "en": "Rain",
+   "es": "Lluvia",
+   "ja": "雨",
+   "de": "Regen",
+   "pt": "Chuva",
+   "fr": "Pluie",
+   "ko": "비"
+  },
+  "LOC_LIGHT_DRIZZLE": {
+   "en": "Light drizzle",
+   "es": "Llovizna débil",
+   "ja": "弱い霧雨",
+   "de": "Leichter Nieselregen",
+   "pt": "Garoa fraca",
+   "fr": "Bruine faible",
+   "ko": "약한이슬비"
+  },
+  "LOC_DRIZZLE": {
+   "en": "Drizzle",
+   "es": "Llovizna",
+   "ja": "霧雨",
+   "de": "Nebelregen",
+   "pt": "Garoa",
+   "fr": "Bruine",
+   "ko": "이슬비"
+  },
+  "LOC_HEAVY_DRIZZLE": {
+   "en": "Heavy drizzle",
+   "es": "Llovizna intensa",
+   "ja": "強い霧雨",
+   "de": "Starker Nieselregen",
+   "pt": "Garoa intensa",
+   "fr": "Bruine forte",
+   "ko": "강한이슬비"
+  },
+  "LOC_DRIZZLE_STOPPED": {
+   "en": "Drizzle clearing",
+   "es": "Llovizna remitiendo",
+   "ja": "霧雨の終わり",
+   "de": "Nieselregen vorbei",
+   "pt": "Garoa diminuindo",
+   "fr": "Bruine en diminution",
+   "ko": "이슬비끝"
+  },
+  "LOC_LIGHT_RAIN_AT_TIMES": {
+   "en": "Light rain at times",
+   "es": "Lluvia débil intermitente",
+   "ja": "継続的に小雨",
+   "de": "Leichter Regen",
+   "pt": "Chuva fraca intermitente",
+   "fr": "Faibles pluies par moments",
+   "ko": "약한비단속"
+  },
+  "LOC_LIGHT_RAIN": {
+   "en": "Light rain",
+   "es": "Lluvia débil",
+   "ja": "小雨",
+   "de": "Leichter Regen",
+   "pt": "Chuva fraca",
+   "fr": "Pluie faible",
+   "ko": "약한비"
+  },
+  "LOC_RAIN_AT_TIMES": {
+   "en": "Rain at times",
+   "es": "Lluvia intermitente",
+   "ja": "断続的に雨",
+   "de": "Regen",
+   "pt": "Chuva intermitente",
+   "fr": "Pluie intermittente",
+   "ko": "비단속"
+  },
+  "LOC_HEAVY_RAIN_AT_TIMES": {
+   "en": "Heavy rain at times",
+   "es": "Lluvia intensa intermitente",
+   "ja": "継続的に強い雨",
+   "de": "Starker Regen",
+   "pt": "Chuva forte intermitente",
+   "fr": "Fortes pluies par moments",
+   "ko": "강한비단속"
+  },
+  "LOC_HEAVY_RAIN": {
+   "en": "Heavy rain",
+   "es": "Lluvia intensa",
+   "ja": "強い雨",
+   "de": "Starker Regen",
+   "pt": "Chuva forte",
+   "fr": "Forte pluie",
+   "ko": "강한비"
+  },
+  "LOC_LIGHT_SHOWERS": {
+   "en": "Light showers",
+   "es": "Chubascos débiles",
+   "ja": "にわか雨",
+   "de": "Leichte Schauer",
+   "pt": "Pancadas fracas",
+   "fr": "Faibles averses",
+   "ko": "약한소나기"
+  },
+  "LOC_SHOWERS": {
+   "en": "Showers",
+   "es": "Chubascos",
+   "ja": "にわか雨",
+   "de": "Schauer",
+   "pt": "Pancadas de chuva",
+   "fr": "Averses",
+   "ko": "소나기"
+  },
+  "LOC_HEAVY_SHOWERS": {
+   "en": "Heavy showers",
+   "es": "Chubascos intensos",
+   "ja": "強いにわか雨",
+   "de": "Starke Schauer",
+   "pt": "Pancadas fortes",
+   "fr": "Fortes averses",
+   "ko": "강한소나기"
+  },
+  "LOC_SHOWERS_STOPPED": {
+   "en": "Showers clearing",
+   "es": "Chubascos remitiendo",
+   "ja": "にわか雨やむ",
+   "de": "Schauer vorbei",
+   "pt": "Pancadas diminuindo",
+   "fr": "Averses en diminution",
+   "ko": "소나기끝"
+  },
+  "LOC_RAIN_STOPPED": {
+   "en": "Rain clearing",
+   "es": "Lluvia remitiendo",
+   "ja": "雨がやむ",
+   "de": "Regen vorbei",
+   "pt": "Chuva diminuindo",
+   "fr": "Pluie en diminution",
+   "ko": "비끝"
+  },
+  "LOC_LIGHT_SLEET": {
+   "en": "Light sleet",
+   "es": "Aguanieve débil",
+   "ja": "弱いみぞれ",
+   "de": "Leichter Schneeregen",
+   "pt": "Chuva fraca com neve",
+   "fr": "Faible pluie et neige",
+   "ko": "약진눈깨비"
+  },
+  "LOC_HEAVY_SLEET": {
+   "en": "Heavy sleet",
+   "es": "Aguanieve intensa",
+   "ja": "強いみぞれ",
+   "de": "Starker Schneeregen",
+   "pt": "Chuva forte com neve",
+   "fr": "Forte pluie et neige",
+   "ko": "강진눈깨비"
+  },
+  "LOC_SLEET_STOPPED": {
+   "en": "Sleet clearing",
+   "es": "Aguanieve remitiendo",
+   "ja": "みぞれやむ",
+   "de": "Schneeregen vorbei",
+   "pt": "Chuva e neve diminuindo",
+   "fr": "Pluie et neige en diminution",
+   "ko": "진눈깨비끝"
+  },
+  "LOC_LIGHT_SNOW_AT_TIMES": {
+   "en": "Light snow at times",
+   "es": "Nevadas débiles intermitentes",
+   "ja": "断続的に弱い雪",
+   "de": "Leichter Schneefall",
+   "pt": "Neve fraca intermitente",
+   "fr": "Faible neige par moments",
+   "ko": "약한눈단속"
+  },
+  "LOC_LIGHT_SNOW": {
+   "en": "Light snow",
+   "es": "Nevada débil",
+   "ja": "弱い雪",
+   "de": "Leichter Schnee",
+   "pt": "Neve fraca",
+   "fr": "Faible neige",
+   "ko": "약한눈"
+  },
+  "LOC_SNOW_AT_TIMES": {
+   "en": "Snow at times",
+   "es": "Nevadas intermitentes",
+   "ja": "断続的に雪",
+   "de": "Schnee",
+   "pt": "Neve intermitente",
+   "fr": "Neige intermittente",
+   "ko": "눈단속"
+  },
+  "LOC_SNOW": {
+   "en": "Snow",
+   "es": "Nieve",
+   "ja": "雪",
+   "de": "Schnee",
+   "pt": "Neve",
+   "fr": "Neige",
+   "ko": "눈"
+  },
+  "LOC_HEAVY_SNOW_AT_TIMES": {
+   "en": "Heavy snow at times",
+   "es": "Nevadas intensas intermitentes",
+   "ja": "断続的に強い雪",
+   "de": "Starker Schneefall",
+   "pt": "Neve forte intermitente",
+   "fr": "Forte neige par moments",
+   "ko": "강한눈단속"
+  },
+  "LOC_HEAVY_SNOW": {
+   "en": "Heavy snow",
+   "es": "Nevada intensa",
+   "ja": "強い雪",
+   "de": "Starker Schneefall",
+   "pt": "Neve intensa",
+   "fr": "Forte neige",
+   "ko": "강한눈"
+  },
+  "LOC_LIGHT_SNOW_SHOWERS": {
+   "en": "Light snow showers",
+   "es": "Chubascos débiles de nieve",
+   "ja": "にわか雪/弱",
+   "de": "Schneeschauer / leicht",
+   "pt": "Pancadas fracas de neve",
+   "fr": "Faibles averses de neige",
+   "ko": "소낙눈/약"
+  },
+  "LOC_HEAVY_SNOW_SHOWERS": {
+   "en": "Heavy snow showers",
+   "es": "Chubascos intensos de nieve",
+   "ja": "にわか雪/強",
+   "de": "Schneeschauer / stark",
+   "pt": "Pancadas fortes de neve",
+   "fr": "Fortes averses de neige",
+   "ko": "소낙눈/강"
+  },
+  "LOC_SNOW_SHOWERS_STOPPED": {
+   "en": "Snow showers clearing",
+   "es": "Chubascos de nieve remitiendo",
+   "ja": "にわか雪止む",
+   "de": "Schneeschauer vorbei",
+   "pt": "Pancadas de neve diminuindo",
+   "fr": "Averses de neige en diminution",
+   "ko": "소낙눈끝"
+  },
+  "LOC_SNOW_STOPPED": {
+   "en": "Snow clearing",
+   "es": "Nevada remitiendo",
+   "ja": "雪やむ",
+   "de": "Schnee vorbei",
+   "pt": "Neve diminuindo",
+   "fr": "Neige en diminution",
+   "ko": "눈끝"
+  },
+  "LOC_LIGHT_SNOW_PELLETS": {
+   "en": "Light snow pellets",
+   "es": "Nieve granulada débil",
+   "ja": "あられ/弱",
+   "de": "Eisregen / leicht",
+   "pt": "Neve granulada fraca",
+   "fr": "Faible neige roulée",
+   "ko": "싸락눈/약"
+  },
+  "LOC_HEAVY_SNOW_PELLETS": {
+   "en": "Heavy snow pellets",
+   "es": "Nieve granulada intensa",
+   "ja": "あられ/強",
+   "de": "Eisregen / stark",
+   "pt": "Neve granulada intensa",
+   "fr": "Forte neige roulée",
+   "ko": "싸락눈/강"
+  },
+  "LOC_LIGHT_SNOW_STORM": {
+   "en": "A light snowstorm",
+   "es": "Tormenta de nieve leve",
+   "ja": "弱い吹雪",
+   "de": "Leichter Schneesturm",
+   "pt": "Tempestade de neve leve",
+   "fr": "Faible tempête de neige",
+   "ko": "약한눈보라"
+  },
+  "LOC_SNOW_STORM": {
+   "en": "Snowstorm",
+   "es": "Tormenta de nieve",
+   "ja": "吹雪",
+   "de": "Schneesturm",
+   "pt": "Tempestade de neve",
+   "fr": "Tempête de neige",
+   "ko": "눈보라"
+  },
+  "LOC_HEAVY_SNOW_STORM": {
+   "en": "A heavy snowstorm",
+   "es": "Tormenta de nieve intensa",
+   "ja": "強い吹雪",
+   "de": "Starker Schneesturm",
+   "pt": "Tempestade de neve intensa",
+   "fr": "Forte tempête de neige",
+   "ko": "약한눈보라"
+  },
+  "LOC_POWDER_SNOW": {
+   "en": "Flurries",
+   "es": "Copos de nieve",
+   "ja": "粉雪",
+   "de": "Pulverschnee",
+   "pt": "Flocos de neve",
+   "fr": "Flocons de neige",
+   "ko": "가루눈"
+  },
+  "LOC_WATER_SPOUT": {
+   "en": "Waterspout",
+   "es": "Manga marina",
+   "ja": "海上竜巻",
+   "de": "Tornado",
+   "pt": "Tromba-d’água",
+   "fr": "Trombe marine",
+   "ko": "용오름"
+  },
+  "LOC_HAIL": {
+   "en": "Hail",
+   "es": "Granizo",
+   "ja": "ひょう",
+   "de": "Hagel",
+   "pt": "Granizo",
+   "fr": "Grêle",
+   "ko": "우박"
+  },
+  "LOC_THUNDERSHOWERS": {
+   "en": "Thundershowers",
+   "es": "Chubascos tormentosos",
+   "ja": "雷雨",
+   "de": "Gewitter",
+   "pt": "Pancadas com trovoadas",
+   "fr": "Averses orageuses",
+   "ko": "뇌우"
+  },
+  "LOC_THUNDERSHOWERS_HAIL": {
+   "en": "Thundershowers with hail",
+   "es": "Chubascos tormentosos con granizo",
+   "ja": "雷雨、ひょう",
+   "de": "Gewitter mit Hagel",
+   "pt": "Pancadas com trovoadas e granizo",
+   "fr": "Averses orageuses avec grêle",
+   "ko": "뇌우,우박"
+  },
+  "LOC_THUNDERSHOWERS_RAIN_SNOW": {
+   "en": "Thundershowers with Rain/Snow",
+   "es": "Chubascos tormentosos con lluvia y nieve",
+   "ja": "雷雨、雨/雪",
+   "de": "Gewitter mit Regen / Schnee",
+   "pt": "Pancadas com trovoadas, chuva e neve",
+   "fr": "Averses orageuses avec pluie et neige",
+   "ko": "뇌우,비/눈"
+  },
+  "LOC_THUNDERSHOWERS_STOPPED_RAIN": {
+   "en": "Thundershowers giving way to rain",
+   "es": "Chubascos tormentosos seguidos de lluvia",
+   "ja": "雷雨止む、雨",
+   "de": "Regen nach Gewitter",
+   "pt": "Pancadas com trovoadas seguidas de chuva",
+   "fr": "Averses orageuses suivies de pluie",
+   "ko": "뇌우끝,비"
+  },
+  "LOC_THUNDERSHOWERS_STOPPED_SNOW": {
+   "en": "Thundershowers giving way to snow",
+   "es": "Chubascos tormentosos seguidos de nieve",
+   "ja": "雷雨止む、雪",
+   "de": "Schnee nach Gewitter",
+   "pt": "Pancadas com trovoadas seguidas de neve",
+   "fr": "Averses orageuses suivies de neige",
+   "ko": "뇌우끝,눈"
+  },
+  "LOC_LIGHTNING": {
+   "en": "Lightning",
+   "es": "Rayos",
+   "ja": "稲妻",
+   "de": "Donner",
+   "pt": "Raios",
+   "fr": "Éclairs",
+   "ko": "번개"
+  },
+  "LOC_BOLT_FROM_THE_BLUE": {
+   "en": "Dry lightning",
+   "es": "Rayos sin lluvia",
+   "ja": "晴れのち雷",
+   "de": "Trockener Donner und Blitz",
+   "pt": "Raios sem chuva",
+   "fr": "Éclairs sans pluie",
+   "ko": "마른뇌전"
+  },
+  "LOC_BOLT_STOPPED": {
+   "en": "A dry thunderstorm clearing",
+   "es": "Tormenta seca remitiendo",
+   "ja": "雷収まる",
+   "de": "Donner und Blitz vorbei",
+   "pt": "Trovoadas sem chuva diminuindo",
+   "fr": "Orage sec en dissipation",
+   "ko": "뇌전끝"
+  },
+  "LOC_ICE_PELLETS": {
+   "en": "ice pellets",
+   "es": "Gránulos de hielo",
+   "ja": "氷萩機",
+   "de": "Eisstücke",
+   "pt": "Grãos de gelo",
+   "fr": "Granules de glace",
+   "ko": "얼음싸라기"
+  },
+  "LOC_BREEZY": {
+   "en": "Breezy",
+   "es": "Brisa",
+   "ja": "軽風",
+   "de": "Luftigen",
+   "pt": "Brisa",
+   "fr": "Brise",
+   "ko": "산들바람"
+  },
+  "LOC_HUMID": {
+   "en": "Humid",
+   "es": "Húmedo",
+   "ja": "湿気の多い",
+   "de": "Feuchten",
+   "pt": "Úmido",
+   "fr": "Humide",
+   "ko": "습함"
+  },
+  "LOC_WINDY": {
+   "en": "Windy",
+   "es": "Ventoso",
+   "ja": "風",
+   "de": "Windiger",
+   "pt": "Ventoso",
+   "fr": "Venteux",
+   "ko": "바람이붐"
+  },
+  "LOC_DRY": {
+   "en": "Dry",
+   "es": "Seco",
+   "ja": "乾燥",
+   "de": "Trocken",
+   "pt": "Seco",
+   "fr": "Sec",
+   "ko": "건조함"
+  },
+  "LOC_VERY_STRONG_WIND": {
+   "en": "Very strong wind",
+   "es": "Viento muy fuerte",
+   "ja": "非常に強い風",
+   "de": "Wind, sehr stark",
+   "pt": "Vento muito forte",
+   "fr": "Vent très fort",
+   "ko": "바람매우강함"
+  },
+  "LOC_SLEET": {
+   "en": "Sleet",
+   "es": "Aguanieve",
+   "ja": "みぞれ",
+   "de": "Graupel",
+   "pt": "Chuva e neve",
+   "fr": "Pluie et neige mêlées",
+   "ko": "진눈깨비"
+  }
+ },
+ "airGrades": {
+  "LOC_GOOD": {
+   "en": "Good",
+   "es": "Buena",
+   "ja": "よい",
+   "de": "Gut",
+   "pt": "Boa",
+   "fr": "Bonne",
+   "ko": "좋음"
+  },
+  "LOC_MODERATE": {
+   "en": "Moderate",
+   "es": "Moderada",
+   "ja": "普通",
+   "de": "Mäßig",
+   "pt": "Moderada",
+   "fr": "Moyenne",
+   "ko": "보통"
+  },
+  "LOC_UNHEALTHY_FOR_SENSITIVE_GROUPS": {
+   "en": "Unhealthy for sensitive groups",
+   "es": "Mala para grupos sensibles",
+   "ja": "乳幼児やお年寄りは注意",
+   "de": "Ungesund für empfindliche Gruppen",
+   "pt": "Ruim para grupos sensíveis",
+   "fr": "Mauvaise pour les personnes sensibles",
+   "ko": "민감군주의"
+  },
+  "LOC_UNHEALTHY": {
+   "en": "Unhealthy",
+   "es": "Mala",
+   "ja": "悪い",
+   "de": "Ungesund",
+   "pt": "Ruim",
+   "fr": "Mauvaise",
+   "ko": "나쁨"
+  },
+  "LOC_VERY_UNHEALTHY": {
+   "en": "Very unhealthy",
+   "es": "Muy mala",
+   "ja": "非常に悪い",
+   "de": "Sehr ungesund",
+   "pt": "Muito ruim",
+   "fr": "Très mauvaise",
+   "ko": "매우나쁨"
+  },
+  "LOC_HAZARDOUS": {
+   "en": "Hazardous",
+   "es": "Peligrosa",
+   "ja": "危険",
+   "de": "Gefahr",
+   "pt": "Perigosa",
+   "fr": "Dangereuse",
+   "ko": "위험"
+  }
+ },
+ "airSummaries": {
+  "LOC_AIR_QUALITY_IS_GOOD": {
+   "en": "Air quality is good",
+   "es": "Aire de buena calidad",
+   "ja": "大気の状態が良いです",
+   "de": "Die Luftqualität wird als gut bewertet",
+   "pt": "Qualidade do ar boa",
+   "fr": "Bonne qualité de l’air",
+   "ko": "대기상태가 좋아요"
+  },
+  "LOC_AIR_QUALITY_IS_MODERATE": {
+   "en": "Air quality is moderate",
+   "es": "Calidad del aire moderada",
+   "ja": "大気の状態は普通です",
+   "de": "Die Luftqualität wird als befriedigend bewertet",
+   "pt": "Qualidade do ar moderada",
+   "fr": "Qualité de l’air moyenne",
+   "ko": "대기상태는 보통입니다"
+  }
+ },
+ "pollutants": {
+  "LOC_PM25": {
+   "en": "PM2.5",
+   "es": "PM2.5",
+   "ja": "PM2.5",
+   "de": "PM2.5",
+   "pt": "PM2.5",
+   "fr": "PM2.5",
+   "ko": "초미세먼지"
+  },
+  "LOC_PM10": {
+   "en": "PM10",
+   "es": "PM10",
+   "ja": "微細粉塵",
+   "de": "PM10",
+   "pt": "PM10",
+   "fr": "PM10",
+   "ko": "미세먼지"
+  },
+  "LOC_O3": {
+   "en": "O3",
+   "es": "O3",
+   "ja": "オゾン",
+   "de": "Ozon",
+   "pt": "O3",
+   "fr": "O3",
+   "ko": "오존"
+  },
+  "LOC_NO2": {
+   "en": "NO2",
+   "es": "NO2",
+   "ja": "二酸化窒素",
+   "de": "Kohlendioxid",
+   "pt": "NO2",
+   "fr": "NO2",
+   "ko": "이산화질소"
+  },
+  "LOC_SO2": {
+   "en": "SO2",
+   "es": "SO2",
+   "ja": "亜硫酸ガス",
+   "de": "Schwefeldioxid",
+   "pt": "SO2",
+   "fr": "SO2",
+   "ko": "아황산가스"
+  },
+  "LOC_CO": {
+   "en": "CO",
+   "es": "CO",
+   "ja": "一酸化炭素",
+   "de": "Kohlenmonoxid",
+   "pt": "CO",
+   "fr": "CO",
+   "ko": "일산화탄소"
+  }
+ }
+}

@@ -1,0 +1,321 @@
+package net.wizardfactory.todayweather.widget
+
+import android.app.Activity
+import android.appwidget.AppWidgetHostView
+import android.content.Context
+import android.content.res.Configuration
+import android.graphics.Rect
+import android.os.Looper
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.TextView
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.core.view.descendants
+import androidx.glance.appwidget.ExperimentalGlanceRemoteViewsApi
+import androidx.glance.appwidget.GlanceRemoteViews
+import java.io.File
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.roundToInt
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import net.wizardfactory.todayweather.AppLocale
+import net.wizardfactory.todayweather.DeviceWeatherFormats
+import net.wizardfactory.todayweather.core.domain.WeatherConverter
+import net.wizardfactory.todayweather.core.domain.YesterdayText
+import org.junit.After
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * AND-WIDGET-COND-01 (#2613): every phrase the server can send for a widget (the weather condition, the air grade word
+ * and the air summary, copied with provenance into `widget-phrases/server-phrases.json`) is drawn whole or left out in
+ * all seven languages: never with an ellipsis or clipped, and never pushing out or clipping anything that the shortest
+ * phrases leave intact. A left-out condition stays the sky icon's description; a left-out grade, the face's. Each widget
+ * is checked at its smallest declared sizes, the store capture launcher's cell (420 dpi) and the smallest layout that
+ * shows the phrase, at font scales 1.0 and 1.3. The outcome of every phrase is written to
+ * `reports/verification/android-widgets/phrase-fit-outcomes.tsv`, with the longest phrase each slot fits in
+ * `phrase-fit-budgets.tsv`.
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "en-rUS-420dpi")
+@OptIn(ExperimentalGlanceRemoteViewsApi::class)
+class WidgetPhraseFitTest {
+    private lateinit var activity: ActivityController<Activity>
+
+    @Before fun openHostWindow() {
+        activity = Robolectric.buildActivity(Activity::class.java).setup()
+    }
+
+    @After fun closeHostWindow() = activity.close()
+
+    private val project = File(System.getProperty("tw.projectDir")!!)
+    private val phrases = Json.parseToJsonElement(
+        javaClass.classLoader!!.getResource("widget-phrases/server-phrases.json")!!.readText()).jsonObject
+
+    /** The app's seven languages and the server catalog that answers each one. */
+    private val languages = listOf("en-US" to "en", "es-ES" to "es", "ja-JP" to "ja", "de-DE" to "de", "pt-BR" to "pt",
+        "fr-FR" to "fr", "ko-KR" to "ko")
+
+    private fun table(name: String, language: String) =
+        phrases[name]!!.jsonObject.values.map { (it.jsonObject[language] as JsonPrimitive).content }.distinct()
+
+    /** Launcher sizes in dp: the smallest declared resize size, the declared size, the capture launcher's cell and the
+     *  smallest layout that shows the phrase. */
+    private val sizes = mapOf(
+        Kind.CURRENT to listOf(48 to 50, 110 to 110, 140 to 174, 130 to 150),
+        Kind.CLOCK to listOf(130 to 50, 250 to 110, 293 to 174, 245 to 150),
+        Kind.AIR to listOf(130 to 50, 180 to 110, 216 to 174, 130 to 100, 245 to 150),
+    )
+
+    private val responsive = listOf(48 to 50, 130 to 50, 245 to 50, 130 to 100, 245 to 100, 130 to 150, 200 to 150, 245 to 150,
+        300 to 150, 130 to 180, 245 to 180, 300 to 180, 245 to 200, 300 to 200, 245 to 270, 300 to 270)
+
+    /** The responsive layout a launcher applies: the largest that fits the cell, or the smallest when none fits. */
+    private fun layoutFor(width: Int, height: Int): DpSize {
+        val (w, h) = responsive.filter { (w, h) -> w <= width && h <= height }.maxByOrNull { (w, h) -> w * h } ?: responsive.first()
+        return DpSize(w.dp, h.dp)
+    }
+
+    /** The slot a phrase is drawn in, and its default size. */
+    private enum class Slot(val size: Int) { CONDITION_CURRENT(14), AIR_LINE(12), CONDITION_CLOCK(12), GRADE_CARD(14),
+        GRADE_SMALL(12), SUMMARY(13), AIR_STRIP(11) }
+
+    /** A phrase's [result]: default, wrapped, shrunk or omitted. */
+    private class Outcome(val kind: Kind, val layout: DpSize, val cell: Pair<Int, Int>, val scale: Float, val tag: String,
+        val slot: Slot, val phrase: String, val pairedWith: String, val result: String, val widthDp: Float) {
+        val drawn get() = result != "omitted"
+    }
+
+    @Test fun everyServerPhraseIsDrawnWholeOrLeftOut() {
+        val failures = mutableListOf<String>()
+        val unrelated = sortedSetOf<String>()
+        val outcomes = mutableListOf<Outcome>()
+        val base = WeatherConverter.convert(Json.parseToJsonElement(
+            File(project, "../core-domain/src/test/resources/corpus/inputs/kma-seoul.json").readText()))!!
+        for ((tag, language) in languages) {
+            val formats = DeviceWeatherFormats(listOf(tag))
+            val conditions = table("conditions", language).sortedByDescending { it.length }
+            val grades = table("airGrades", language).sortedByDescending { it.length }
+            val pollutants = table("pollutants", language)
+            // makeSummaryAir: a summary, or the worst pollutant with its value and grade.
+            val summaries = (table("airSummaries", language) + pollutants.flatMap { p -> grades.map { "$p ${formats.decimal("0.035")} $it" } })
+                .sortedByDescending { it.length }
+            // Each condition beside the longest and the shortest air grade; each grade beside the longest condition.
+            val cases = conditions.map { it to grades.first() } + conditions.map { it to grades.last() } + grades.map { conditions.first() to it }
+            for (scale in listOf(1f, 1.3f)) {
+                val config = Configuration(activity.get().resources.configuration).apply { fontScale = scale }
+                val context = AppLocale.wrap(activity.get().createConfigurationContext(config), listOf(tag))
+                for ((kind, cells) in sizes) for ((width, height) in cells) for (style in WidgetStyle.entries) {
+                    val layout = layoutFor(width, height)
+                    val shown = when (kind) {
+                        Kind.CURRENT -> layout.width >= 130.dp && layout.height >= 150.dp
+                        Kind.CLOCK -> layout.width >= 245.dp && layout.height >= 150.dp
+                        else -> true
+                    }
+                    val all = when {
+                        !shown -> cases.take(1)
+                        kind == Kind.AIR -> grades.map { conditions.first() to it }
+                        kind == Kind.CLOCK -> conditions.map { it to grades.first() }
+                        else -> cases
+                    }
+                    // Every phrase in the default style; the longest ones in the other styles.
+                    val phraseCases = if (style == WidgetStyle.CLASSIC) all else all.take(3)
+                    val where = "$tag $scale $kind $style ${width}x$height (${layout.width.value.toInt()}x${layout.height.value.toInt()})"
+                    // What the layout already gets wrong with the shortest phrases is not caused by the phrase.
+                    val reference = check(context, kind, display(base, formats, conditions.last(), grades.last(), summaries.last()),
+                        width, height, layout).first.filter { !it.phrase }
+                    reference.forEach { unrelated += "$where: ${it.message}" }
+                    val known = reference.map { it.text }.toSet()
+                    for ((condition, grade) in phraseCases) {
+                        val summary = if (kind == Kind.AIR) summaries.first() else summaries.last()
+                        val data = display(base, formats, condition, grade, summary)
+                        val (problems, host) = check(context, kind, data, width, height, layout)
+                        for (problem in problems) {
+                            if (problem.phrase || problem.text !in known) failures += "$where condition='$condition' grade='$grade': ${problem.message}"
+                        }
+                        if (style == WidgetStyle.CLASSIC && shown) outcomes += outcomesOf(context, host, kind, layout, width to height, scale, tag, data, condition, grade)
+                    }
+                }
+            }
+        }
+        val out = File(project, "../../reports/verification/android-widgets").apply { mkdirs() }
+        File(out, "phrase-fit-failures.txt").writeText(failures.joinToString("\n"))
+        File(out, "phrase-fit-unrelated.txt").writeText(unrelated.joinToString("\n"))
+        writeOutcomes(out, outcomes)
+        assertTrue("${failures.size} widget phrase cases fail (see phrase-fit-failures.txt); first: ${failures.take(5)}", failures.isEmpty())
+    }
+
+    /** The store capture's own phrases appear whole in its 2×2 current widget (140 × 174 dp at 420 dpi) at font scale 1.0. */
+    @Test fun theCapturedSpanishAndPortugueseConditionsAppearWhole() {
+        val base = WeatherConverter.convert(Json.parseToJsonElement(
+            File(project, "../core-domain/src/test/resources/corpus/inputs/kma-seoul.json").readText()))!!
+        for ((tag, condition, grade) in listOf(Triple("es-ES", "Mayormente nublado", "Buena"), Triple("pt-BR", "Predomínio de nuvens", "Boa"))) {
+            val context = AppLocale.wrap(activity.get(), listOf(tag))
+            val data = display(base, DeviceWeatherFormats(listOf(tag)), condition, grade, "")
+            val (problems, host) = check(context, Kind.CURRENT, data, 140, 174, layoutFor(140, 174))
+            assertTrue("$tag: $problems", problems.isEmpty())
+            val label = host.descendants.filterIsInstance<TextView>().singleOrNull { it.text.toString() == condition }
+            assertTrue("$tag: '$condition' is drawn", label != null)
+            assertTrue("$tag: '$condition' is whole", label!!.layout.getEllipsisCount(label.layout.lineCount - 1) == 0)
+        }
+    }
+
+    private fun display(base: JsonObject, formats: DeviceWeatherFormats, condition: String, grade: String, summary: String): Display {
+        val current = base["currentWeather"]!!.jsonObject
+        val air = JsonObject(mapOf("aqiGrade" to JsonPrimitive(3), "aqiStr" to JsonPrimitive(grade), "aqiValue" to JsonPrimitive(120),
+            "pm10Value" to JsonPrimitive(24), "pm25Value" to JsonPrimitive(12), "o3Value" to JsonPrimitive(0.035)))
+        val weather = JsonObject(base - "airInfo" - "airInfoList" + ("currentWeather" to JsonObject(current + mapOf(
+            "weather" to JsonPrimitive(condition), "summaryAir" to JsonPrimitive(summary), "arpltn" to air))))
+        return Display("current", "Seoul", readings = WidgetReadings(weather, "C", YesterdayText("", ""), formats),
+            updated = "12/5/2026, 7:31", shortTime = "7:31", timeZoneId = "Asia/Seoul")
+    }
+
+    /** A label drawn wrongly or missing; [phrase] marks the server phrases this test is about. */
+    private class Problem(val text: String, val phrase: Boolean, val message: String) {
+        override fun toString() = message
+    }
+
+    private fun check(context: Context, kind: Kind, data: Display, width: Int, height: Int, layout: DpSize): Pair<List<Problem>, AppWidgetHostView> {
+        val host = render(context, kind, data, width, height, layout)
+        val weather = data.readings!!
+        val phrases = setOf(weather.condition, weather.airGrade, weather.airName, weather.airSummary)
+        val labels = host.descendants.filterIsInstance<TextView>().filter { it.text.isNotEmpty() }.toList()
+        val card = Rect(0, 0, host.width, host.height)
+        val found = mutableListOf<Problem>()
+        for (label in labels) {
+            val text = label.text.toString()
+            fun fail(message: String) { found += Problem(text, text.trim() in phrases, "'$text' $message") }
+            val bounds = Rect(0, 0, label.width, label.height).also { host.offsetDescendantRectToMyCoords(label, it) }
+            val lines = label.layout
+            val visible = Rect()
+            when {
+                bounds.isEmpty || !card.contains(bounds) -> fail("at $bounds is outside the card $card")
+                lines.height > label.height -> fail("is clipped: text ${lines.height} px in ${label.height} px")
+                text == data.title -> Unit // A place name may end with an ellipsis.
+                (0 until lines.lineCount).any { lines.getEllipsisCount(it) > 0 } -> fail("ends with an ellipsis")
+                lines.getLineEnd(lines.lineCount - 1) != text.length -> fail("stops at ${lines.getLineEnd(lines.lineCount - 1)} of ${text.length}")
+                else -> {
+                    val drawn = Rect(
+                        label.compoundPaddingLeft + floor((0 until lines.lineCount).minOf(lines::getLineLeft)).toInt(),
+                        label.totalPaddingTop,
+                        label.compoundPaddingLeft + ceil((0 until lines.lineCount).maxOf(lines::getLineRight)).toInt(),
+                        label.totalPaddingTop + lines.height,
+                    )
+                    if (!label.getLocalVisibleRect(visible) || !visible.contains(drawn)) fail("is clipped by the card: drawn $drawn, visible $visible")
+                }
+            }
+        }
+        val texts = labels.map { it.text.toString().trim() }
+        val descriptions = host.descendants.mapNotNull { it.contentDescription?.toString() }.toSet()
+        fun shows(value: String?, what: String) {
+            if (value != null && value !in texts) found += Problem(value, false, "$what '$value' is missing from $texts")
+        }
+        val compact = layout.width < 130.dp
+        val strip = layout.height < 100.dp
+        val roomy = layout.height >= 150.dp
+        val wide = layout.width >= 245.dp
+        if (!compact && !strip) shows(data.title, "the place")
+        val condition = weather.condition
+        when (kind) {
+            Kind.CURRENT -> if (!compact && !strip) {
+                shows(weather.days.first { it.offset == 0 }.value, "the low/high")
+                if (roomy && condition !in texts && condition !in descriptions)
+                    found += Problem(condition, true, "the left-out condition '$condition' is not the icon's description")
+            }
+            Kind.CLOCK -> if (wide && roomy && condition !in texts && condition !in descriptions)
+                found += Problem(condition, true, "the left-out condition '$condition' is not the icon's description")
+            Kind.AIR -> if (!strip) {
+                shows(weather.airIndex, "the index")
+                if (weather.airName !in texts && weather.airName !in descriptions)
+                    found += Problem(weather.airName!!, true, "the left-out grade '${weather.airName}' is not the face's description")
+            }
+            else -> Unit
+        }
+        return found to host
+    }
+
+    private fun outcomesOf(context: Context, host: AppWidgetHostView, kind: Kind, layout: DpSize, cell: Pair<Int, Int>, scale: Float,
+        tag: String, data: Display, condition: String, grade: String): List<Outcome> {
+        val weather = data.readings!!
+        val labels = host.descendants.filterIsInstance<TextView>().toList()
+        val strip = layout.height < 100.dp
+        val roomy = layout.height >= 150.dp
+        fun outcome(slot: Slot, phrase: String?, paired: String): Outcome? = phrase?.takeIf { it.isNotBlank() }?.let { text ->
+            val paint = android.text.TextPaint().apply {
+                textSize = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, slot.size.toFloat(), context.resources.displayMetrics)
+                textLocale = context.resources.configuration.locales[0]
+            }
+            val label = labels.firstOrNull { it.text.toString().trim() == text }
+            val result = if (label == null) "omitted" else {
+                val sp = (label.textSize / label.resources.displayMetrics.scaledDensity * 10).roundToInt() / 10.0
+                when {
+                    sp == slot.size.toDouble() && label.lineCount == 1 -> "default"
+                    sp == slot.size.toDouble() -> "wrapped"
+                    else -> "shrunk ${sp}sp ${label.lineCount} line(s)"
+                }
+            }
+            Outcome(kind, layout, cell, scale, tag, slot, text, paired, result, paint.measureText(text) / context.resources.displayMetrics.density)
+        }
+        return when (kind) {
+            Kind.CURRENT -> listOfNotNull(outcome(Slot.CONDITION_CURRENT, condition, grade), outcome(Slot.AIR_LINE, weather.airGrade, condition))
+            Kind.CLOCK -> listOfNotNull(outcome(Slot.CONDITION_CLOCK, condition, ""))
+            Kind.AIR -> if (strip) listOfNotNull(outcome(Slot.AIR_STRIP, weather.airGrade, ""))
+                else listOfNotNull(outcome(if (roomy) Slot.GRADE_CARD else Slot.GRADE_SMALL, grade, ""),
+                    outcome(Slot.SUMMARY, weather.airSummary?.takeIf { roomy && layout.width >= 245.dp }, ""))
+            else -> emptyList()
+        }
+    }
+
+    private fun writeOutcomes(out: File, outcomes: List<Outcome>) {
+        val rows = outcomes.map { o ->
+            listOf(o.kind, o.slot, "${o.layout.width.value.toInt()}x${o.layout.height.value.toInt()}", "${o.cell.first}x${o.cell.second}",
+                o.scale, o.tag, o.phrase, o.pairedWith, o.result, o.phrase.length, "%.1f".format(java.util.Locale.ROOT, o.widthDp)).joinToString("\t")
+        }.distinct()
+        File(out, "phrase-fit-outcomes.tsv").writeText((listOf("widget\tslot\tlayout\tcell\tscale\tlanguage\tphrase\tbeside\toutcome\tchars\twidth_dp_at_default_size") + rows).joinToString("\n") + "\n")
+        // Per slot, layout and scale: the widest phrase still drawn and the narrowest one left out.
+        val budgets = outcomes.groupBy { Triple(it.slot, "${it.layout.width.value.toInt()}x${it.layout.height.value.toInt()}", it.scale) }.map { (key, group) ->
+            val shown = group.filter { it.drawn }.maxByOrNull { it.widthDp }
+            val omitted = group.filter { !it.drawn }.minByOrNull { it.widthDp }
+            listOf(key.first, key.second, key.third,
+                shown?.let { "${it.tag} '${it.phrase}' ${it.phrase.length} chars %.1f dp".format(java.util.Locale.ROOT, it.widthDp) } ?: "-",
+                omitted?.let { "${it.tag} '${it.phrase}' ${it.phrase.length} chars %.1f dp".format(java.util.Locale.ROOT, it.widthDp) } ?: "-",
+            ).joinToString("\t")
+        }.sorted()
+        File(out, "phrase-fit-budgets.tsv").writeText((listOf("slot\tlayout\tscale\twidest_drawn\tnarrowest_left_out") + budgets).joinToString("\n") + "\n")
+    }
+
+    private fun render(context: Context, kind: Kind, data: Display, width: Int, height: Int, layout: DpSize): AppWidgetHostView {
+        val remote = runBlocking {
+            withTimeout(15_000) { GlanceRemoteViews().compose(context, layout) { Panel(context, kind, data) }.remoteViews }
+        }
+        val host = AppWidgetHostView(context)
+        host.setPadding(0, 0, 0, 0)
+        host.addView(remote.apply(context, host), ViewGroup.LayoutParams(-1, -1))
+        val density = context.resources.displayMetrics.density
+        val w = (width * density).roundToInt()
+        val h = (height * density).roundToInt()
+        val window = FrameLayout(context)
+        window.addView(host, FrameLayout.LayoutParams(w, h))
+        activity.get().setContentView(window)
+        shadowOf(Looper.getMainLooper()).idle()
+        host.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
+        host.layout(0, 0, w, h)
+        return host
+    }
+}
