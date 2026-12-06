@@ -74,10 +74,12 @@ struct WeatherSessionTests {
     @Test func theRefreshIntervalReloadsAndRestartsWithEveryLoad() async throws {
         let f = try Fixture(refreshInterval: "30")
         f.session.reload(.initial)
+        try #require(await due(f.clock, within: 200) { f.requests == 1 })
         await f.clock.advance(by: 1000)
         #expect(f.requests == 1)
         await f.clock.advance(to: f.minutes(20))
         f.session.next()   // loadWeatherData restarts the timer: London loads now, the timer fires at 50 minutes
+        try #require(await due(f.clock, within: 200) { f.requests == 2 })
         await f.clock.advance(by: 1000)
         #expect(f.requests == 2)
         await f.clock.advance(to: f.minutes(30) + 5000)
@@ -98,6 +100,7 @@ struct WeatherSessionTests {
     @Test func aManualIntervalHasNoTimer() async throws {
         let f = try Fixture(refreshInterval: "0")
         f.session.reload(.initial)
+        try #require(await due(f.clock, within: 200) { f.requests == 1 })
         await f.clock.advance(to: f.minutes(24 * 60))
         #expect(f.requests == 1)
     }
@@ -106,6 +109,7 @@ struct WeatherSessionTests {
     @Test func aFailureOpensTheRetryConfirmation() async throws {
         let f = try Fixture(byURL: { _ in .fail(100, 503) })
         f.session.reload(.initial)
+        try #require(await due(f.clock, within: 100) { f.requests == 1 })
         await f.clock.advance(by: 1000)
         #expect(f.session.retry)
         f.session.reload(.tab)
@@ -114,10 +118,12 @@ struct WeatherSessionTests {
         f.session.closeRetry()
         #expect(!f.session.retry)
         f.session.reload(.tab)
+        try #require(await due(f.clock, within: 100) { f.requests == 2 })
         await f.clock.advance(by: 1000)
         #expect(f.requests == 2 && f.session.retry)
         f.session.confirmRetry()
         #expect(!f.session.retry)
+        try #require(await due(f.clock, within: 100) { f.requests == 3 }, "OK reloads (reloadEvent 'retryPopup')")
         await f.clock.advance(by: 1000)
         #expect(f.requests == 3, "OK reloads (reloadEvent 'retryPopup')")
     }
@@ -126,9 +132,11 @@ struct WeatherSessionTests {
     @Test func swipesMoveBetweenPlaces() async throws {
         let f = try Fixture()
         f.session.reload(.initial)
+        try #require(await due(f.clock, within: 200) { f.requests == 1 })
         await f.clock.advance(by: 1000)
         f.session.next()
         #expect(f.holder.state?.placeIndex == 2)
+        try #require(await due(f.clock, within: 200) { f.requests == 2 })
         await f.clock.advance(by: 1000)
         #expect(f.requests == 2)
         f.session.next()
@@ -145,9 +153,11 @@ struct WeatherSessionTests {
         let seoulBody = try WeatherFixtures.body("kma-seoul")
         let f = try Fixture(byURL: { url in url.path.contains("37.56,126.98") ? .answer(3000, seoulBody) : nil })
         f.session.reload(.initial)
+        try #require(await due(f.clock, within: 3000) { f.requests == 1 })
         await f.clock.advance(by: 500)
         #expect(f.session.loadingSelected, "the title's spinner while the selected place loads")
         f.session.next()
+        try #require(await due(f.clock, within: 200) { f.requests == 2 })
         await f.clock.advance(by: 1000)
         #expect(f.holder.state?.placeIndex == 2)
         #expect(await eventually { f.session.record(london)["source"]?.stringValue == "VC" })
@@ -166,6 +176,7 @@ struct WeatherSessionTests {
         let feed = WeatherPhotos.parse(try JSONValue.parse(#"[{"tags":["sun"],"twUrls":{"regular":"https://p.test.invalid/sun.jpg"}},{"tags":["moon"],"twUrls":{"regular":"https://p.test.invalid/moon.jpg"}},{"tags":["cloud"],"twUrls":{"regular":"https://p.test.invalid/cloud.jpg"}},{"tags":["sun"],"twUrls":{"regular":"https://p.test.invalid/sun2.jpg"}},{"tags":["moon"],"twUrls":{"regular":"https://p.test.invalid/moon2.jpg"}},{"tags":["cloud"],"twUrls":{"regular":"https://p.test.invalid/cloud2.jpg"}}]"#))
         let f = try Fixture(photos: feed)
         f.session.reload(.initial)
+        try #require(await due(f.clock, within: 200) { f.requests == 1 })
         await f.clock.advance(by: 1000)
         #expect(await eventually { f.holder.state?.places[1].photo != nil })
         let sky = f.session.record(seoul)["currentWeather"]?["skyIcon"]?.stringValue ?? ""
