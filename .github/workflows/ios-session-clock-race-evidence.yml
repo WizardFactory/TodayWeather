@@ -1,0 +1,77 @@
+name: iOS weather session clock race evidence
+run-name: iOS weather session clock race evidence ${{ github.sha }}
+
+# Verification only (nothing merges): runs ClockedDataTests/WeatherSessionTests many times under CPU load, first with
+# the base version of the test file (control), then with the fixed one, on the same runner.
+on:
+  push:
+    branches: [test/ios-weather-session-clock-race-evidence]
+
+permissions:
+  contents: read
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+  BASE: "fd1e43005c00964edb6b8a8feab2ebe2b1e09900"
+  ITERATIONS: "60"
+  TEST_FILE: ios/Core/Tests/TWDataTests/WeatherSessionTests.swift
+
+jobs:
+  loop:
+    if: github.repository == 'WizardFactory/TodayWeather'
+    runs-on: macos-26
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Record the source
+        run: |
+          out="$RUNNER_TEMP/session-clock"; mkdir -p "$out"
+          {
+            echo "Test commit $GITHUB_SHA"
+            echo "Changes against $BASE:"; git diff --stat "$BASE" HEAD
+            echo "CPUs: $(sysctl -n hw.ncpu)"
+            swift --version
+          } | tee "$out/source.txt" >> "$GITHUB_STEP_SUMMARY"
+          cp "$TEST_FILE" "$out/WeatherSessionTests.head.swift"
+          git show "$BASE:$TEST_FILE" > "$out/WeatherSessionTests.base.swift"
+      - name: Loop the base and the fixed test file under CPU load
+        working-directory: ios/Core
+        run: |
+          out="$RUNNER_TEMP/session-clock"
+          cpus=$(sysctl -n hw.ncpu)
+          loop() {
+            label=$1
+            cp "$out/WeatherSessionTests.$label.swift" "$GITHUB_WORKSPACE/$TEST_FILE"
+            swift build --build-tests > "$out/build-$label.log" 2>&1 || { tail -n 40 "$out/build-$label.log"; exit 1; }
+            # CPU stress: two busy processes per core for the whole loop.
+            pids=()
+            for _ in $(seq 1 $((cpus * 2))); do (while :; do :; done) & pids+=($!); done
+            pass=0; fail=0
+            for i in $(seq 1 "$ITERATIONS"); do
+              if swift test --skip-build --filter 'WeatherSessionTests' > "$out/$label-$i.log" 2>&1; then
+                # A filter that matched nothing would also succeed: require the seven tests of the suite.
+                grep -q "Test run with 7 tests" "$out/$label-$i.log" || { echo "[$label $i] did not run the 7 tests"; tail -n 20 "$out/$label-$i.log"; exit 1; }
+                pass=$((pass + 1)); rm -f "$out/$label-$i.log"
+              else
+                fail=$((fail + 1))
+                { grep -E "✘|recorded an issue" "$out/$label-$i.log" || true; } | head -n 12 | sed "s/^/[$label $i] /"
+              fi
+            done
+            kill "${pids[@]}" 2>/dev/null || true
+            wait 2>/dev/null || true
+            echo "$label: $pass passed, $fail failed of $ITERATIONS (stress $((cpus * 2)) busy loops on $cpus CPUs)" | tee -a "$out/summary.txt" >> "$GITHUB_STEP_SUMMARY"
+          }
+          loop base
+          loop head
+          cp "$out/WeatherSessionTests.head.swift" "$GITHUB_WORKSPACE/$TEST_FILE"
+          grep -q "^head: $ITERATIONS passed, 0 failed" "$out/summary.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: session-clock-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/session-clock
+          retention-days: 30
