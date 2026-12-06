@@ -548,10 +548,10 @@ struct FoldableContentColumnTests {
         let units = WeatherScreens.units(try #require(f.holder.state?.units))
         let h386 = try #require(HourlyChart.build(place: place, metrics: ChartMetrics(bodyWidth: 386, bodyHeight: 678),
                                                   texts: weather.texts, precipUnit: units.precipitation ?? "",
-                                                  windUnit: units.windSpeed ?? ""))
+                                                  windUnit: units.windSpeed ?? "", hourLabelWidth: CssText.hourLabelWidth))
         let h871 = try #require(HourlyChart.build(place: place, metrics: ChartMetrics(bodyWidth: 871, bodyHeight: 669),
                                                   texts: weather.texts, precipUnit: units.precipitation ?? "",
-                                                  windUnit: units.windSpeed ?? ""))
+                                                  windUnit: units.windSpeed ?? "", hourLabelWidth: CssText.hourLabelWidth))
         let scrollA = try #require(HostedView.horizontalChart(in: hostedA.host.view))
         let scrollB = try #require(HostedView.horizontalChart(in: hostedB.host.view))
         #expect(abs(scrollA.contentSize.width - h386.width) <= 2, "window A chart width \(scrollA.contentSize.width) != \(h386.width)")
@@ -567,7 +567,7 @@ struct FoldableContentColumnTests {
         holderB.insets = ShellInsets(statusBar: 0, top: 0, bottom: 21, leading: 60, trailing: 80)
         let h811 = try #require(HourlyChart.build(place: place, metrics: ChartMetrics(bodyWidth: 811, bodyHeight: 669),
                                                   texts: weather.texts, precipUnit: units.precipitation ?? "",
-                                                  windUnit: units.windSpeed ?? ""))
+                                                  windUnit: units.windSpeed ?? "", hourLabelWidth: CssText.hourLabelWidth))
         #expect(await HostedShellTests.AirLiveTests.wait(5) {
             guard let a = HostedView.horizontalChart(in: hostedA.host.view), let b = HostedView.horizontalChart(in: hostedB.host.view) else {
                 return false
