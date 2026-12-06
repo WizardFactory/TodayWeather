@@ -321,6 +321,8 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         refreshAdEligibility()
         banner.resume()
+        // CODEX-3375-1: a new banner is requested only by a resumed activity, after its view resumed.
+        opened.ads.setResumed(true)
         WidgetAccess.mainAppOpened(this)
         // Cordova's `resume`: each return to the foreground reloads the selected place if the gate allows; the return
         // from an App Open ad resumes the entry already reloaded (PR-3).
@@ -390,6 +392,7 @@ class MainActivity : ComponentActivity() {
         app.appEntries.mainPaused()
         app.appOpen.detach(appOpenPresenter)
         app.appOpen.endColdWindow()
+        opened.ads.setResumed(false)
         banner.pause()
         app.foreground.resumed = false
         super.onPause()

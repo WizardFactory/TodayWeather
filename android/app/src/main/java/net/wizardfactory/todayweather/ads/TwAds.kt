@@ -37,7 +37,9 @@ interface BannerAdapter {
  *   the view and keeps the strip's plan;
  * - the shell's strip ([place]): the reserved width, whether the window has a slot of that width now, and whether
  *   something covers it (BA-6);
- * - the no-fill widths of this activity, the load (none, loading or loaded at a width) and the 5 s spacing.
+ * - the no-fill widths of this activity, the load (none, loading or loaded at a width) and the 5 s spacing;
+ * - whether the banner's activity is resumed ([setResumed], CODEX-3375-1): a new SDK request, and the wait for the spacing,
+ *   only then; a loaded banner shows or hides whatever the activity's state, and the strip's plan does not depend on it.
  * It hides the shown banner before every request, so an answer inside the adapter's call decides the visibility; the
  * adapter's answers come back as inputs. [wanted] tells the shell whether to reserve a strip of the slot's width (BA-3,
  * BA-7); [shown] whether the banner shows in it. The banner belongs to the activity ([attach]), so a configuration change
@@ -70,6 +72,8 @@ class TwAds(
     private var lastRequestAt: Long? = null
     private var waitTimer: Job? = null
     private var delayTimer: Job? = null
+    /** The adapter's activity is resumed ([setResumed]); a new adapter's activity is not, until its onResume. */
+    private var resumed = false
     /** The strip width the layout can host (BA-7; null: omitted), the reserved strip's width and whether something covers it. */
     private var slot: Strip? = null
     private var reserved: Strip? = null
@@ -131,7 +135,10 @@ class TwAds(
         evaluate()
     }
 
-    /** The banner of a new activity, or null when the activity is gone; the old banner is destroyed. The new layout reports its own strip. */
+    /**
+     * The banner of a new activity, or null when the activity is gone; the old banner is destroyed. The new layout reports
+     * its own strip, and the new activity its resume ([setResumed]).
+     */
     fun attach(banner: BannerAdapter?) {
         if (banner === adapter) return
         revision++
@@ -144,6 +151,21 @@ class TwAds(
         slot = null
         reserved = null
         covered = false
+        resumed = false
+        evaluate()
+    }
+
+    /**
+     * The attached banner's activity is resumed (MainActivity's onResume, after the banner view's `resume()`) or paused
+     * (its onPause, before the view's `pause()`) (CODEX-3375-1). A paused activity requests no new banner and keeps no
+     * spacing timer: the Ads SDK would load and refresh a new view that never got the activity's pause. Its resume decides
+     * again, so a request held back, or a spacing wait that fell due meanwhile, is made once then. A loaded banner that
+     * fits still shows or hides at once (App Open's end arrives just before the resume), and the strip's plan is the same
+     * either way, so neither a pause nor a resume reserves or releases the strip.
+     */
+    fun setResumed(resumed: Boolean) {
+        if (this.resumed == resumed) return
+        this.resumed = resumed
         evaluate()
     }
 
@@ -164,7 +186,8 @@ class TwAds(
      * of its token): while it is presenting, from the SDK's show to its dismissal or failure, the banner is hidden and stays
      * loaded, and its strip stays planned (#3297). At its end, as the SDK reports it, the banner returns as the ordinary
      * rules decide, with no interaction and whether or not the activity has resumed (it may be visible beside another
-     * window); a presentation that fails to show ends the same way. The view model follows its presentation once and
+     * window): a loaded banner that fits shows at once, while a new request waits for the resume ([setResumed]); a
+     * presentation that fails to show ends the same way. The view model follows its presentation once and
      * stops in [unfollow] when it is cleared.
      */
     fun follow(presentation: FullScreenPresentation) {
@@ -216,6 +239,7 @@ class TwAds(
             load = load,
             requestNotBefore = lastRequestAt?.let { it + SPACING_MS },
             now = now,
+            resumed = resumed,
             held = held,
         ))
         if (action !is BannerDecision.Action.Wait) {

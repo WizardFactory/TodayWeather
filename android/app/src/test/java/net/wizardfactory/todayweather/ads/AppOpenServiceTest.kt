@@ -260,6 +260,7 @@ class AppOpenServiceTest {
         }
         val twAds = TwAds(backgroundScope, config, { _, _ -> true }) { testScheduler.currentTime }
         twAds.attach(banner)
+        twAds.setResumed(true)
         // The shell's reserved strip directly above the menu (#3259, #3270).
         twAds.place(Strip(328, 51), Strip(328, 51), covered = false)
         runCurrent()
