@@ -913,20 +913,54 @@ struct AppOpenServiceTests {
         #expect(back.log.first == "ended failed=false" && !w.run.ads.heldForFullScreen)
     }
 
-    @Test("PR-4, #3372: with several scenes the app's one banner is held by a presentation over any of them and returns at its end")
+    @Test("PR-4, #3372: with several scenes the app's one banner is held by the presentation over the scene that returns first, until that presentation's own end")
     func severalScenes() {
         let w = WithBanner()
         let other = Scene("t")
         w.f.service.activated(other)
-        w.returnFromBackground()
-        #expect(w.scene.shown.count == 1 && other.shown.isEmpty)
-        #expect(!w.run.ads.shown && w.run.ads.heldForFullScreen)
-        // The other scene activating, resigning or reporting an interaction while the ad shows changes nothing.
+        #expect(w.f.service.registeredTokens == ["s", "t"])
+        // Both scenes resign and the app enters the background; the second scene is the first to return.
+        w.f.background(w.scene, other)
+        #expect(w.f.service.registeredTokens.isEmpty && w.run.ads.shown)
         w.f.service.activated(other)
+        w.f.turn()
+        #expect(other.shown.count == 1 && w.scene.shown.isEmpty, "the entering scene presents")
+        #expect(!w.run.ads.shown && w.run.ads.heldForFullScreen, "the one banner is held for it")
+        // The first scene returning, reporting an interaction and resigning while the ad shows over the other scene
+        // presents nothing and changes nothing.
+        w.f.service.activated(w.scene)
+        w.f.turn()
         w.f.service.interacted()
-        w.f.service.detach(other)
+        w.f.service.detach(w.scene)
+        #expect(w.scene.shown.isEmpty && w.scene.log.isEmpty && w.f.draws == 1)
         #expect(!w.run.ads.shown && w.run.ads.heldForFullScreen && w.f.service.presenting)
+        other.shown[0].dismissed()
+        #expect(w.run.ads.shown && !w.run.ads.heldForFullScreen, "back at the entering scene's dismissal")
+        #expect(other.log == ["presenting", "present", "ended failed=false"])
+    }
+
+    @Test("#3349 with PR-4, #3372: a chance changed to 0 while the ad is presented leaves the presentation and its hold; the close returns the banner and loads no ad")
+    func chanceTo0WhilePresented() {
+        let w = WithBanner()
+        w.returnFromBackground()
+        #expect(w.f.service.presenting && w.run.ads.heldForFullScreen && w.f.started == 1)
+        w.f.reader.activated(values(chance: "0", cap: "5"))
+        #expect(w.f.service.presenting && w.run.ads.heldForFullScreen && !w.run.ads.shown, "the shown ad stays, and so does its hold")
+        w.scene.shown[0].impression()
         w.scene.shown[0].dismissed()
+        #expect(w.run.ads.shown && !w.run.ads.heldForFullScreen, "the close ends the hold at any chance")
+        #expect(w.f.started == 1 && !w.f.service.ads.loading && !w.f.service.ads.hasFreshAd, "no ad is preloaded at a chance of 0")
+        #expect(w.f.disk?.count == 1, "the shown ad stays charged")
+        // A return at a chance of 0 presents nothing and holds nothing.
+        w.returnFromBackground()
+        #expect(w.scene.shown.count == 1 && w.run.ads.shown && !w.run.ads.heldForFullScreen && w.f.started == 1)
+        // The chance is positive again: an ad loads, and the next return presents and holds until its own close.
+        w.f.reader.activated(values(chance: "100", cap: "5"))
+        #expect(w.f.started == 2)
+        w.f.load()
+        w.returnFromBackground()
+        #expect(w.scene.shown.count == 2 && !w.run.ads.shown && w.run.ads.heldForFullScreen)
+        w.scene.shown[1].dismissed()
         #expect(w.run.ads.shown && !w.run.ads.heldForFullScreen)
     }
 

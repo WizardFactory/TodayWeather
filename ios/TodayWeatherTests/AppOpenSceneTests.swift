@@ -24,6 +24,8 @@ extension HostedShellTests {
             var diskAtPresent: AllowanceDay??
             /// The SDK refuses to present it (`canPresent(from:)` throws): a presentation error.
             var failsToPresent = false
+            /// The present calls that reached the ad, counted before a refusal: App Open took the entry and tried.
+            private(set) var presentAttempts = 0
 
             init() {
                 controller.view.backgroundColor = .black
@@ -32,6 +34,7 @@ extension HostedShellTests {
             }
 
             func present(from root: UIViewController, events: any AppOpenEvents) throws {
+                presentAttempts += 1
                 if failsToPresent { throw CocoaError(.featureUnsupported) }
                 self.events = events
                 root.present(controller, animated: false) {

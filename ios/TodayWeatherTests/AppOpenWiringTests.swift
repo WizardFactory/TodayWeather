@@ -146,6 +146,9 @@ extension HostedShellTests {
 
             var presented: Bool { hosted.host.presentedViewController != nil }
 
+            /// The present calls that reached a fixture ad, over every ad loaded so far.
+            var presentAttempts: Int { madeAds().reduce(0) { $0 + $1.presentAttempts } }
+
             /// Waits until the banner shows in its strip, or two seconds.
             func bannerShows() async throws -> Bool {
                 for _ in 0..<40 where !monetization.bannerShown { try await hosted.settle(50) }
@@ -238,7 +241,10 @@ extension HostedShellTests {
             defer { app.close() }
             try await app.activate()
             try #require(try await app.bannerShows())
+            #expect(app.presentAttempts == 0, "cached weather ended the cold launch")
             try await app.returnFromBackground()
+            // CODEX-3378-3: App Open took this entry and the ad refused; an entry it skipped would leave the banner too.
+            #expect(app.presentAttempts == 1, "one present call reached the ad, which refused it")
             #expect(!app.presented && !app.monetization.appOpen.presenting, "the ad could not be presented")
             #expect(!app.monetization.bannerHeldForAppOpen)
             #expect(try await app.bannerShows(), "the banner shows: no interaction is needed after a failure either")
@@ -302,6 +308,35 @@ extension HostedShellTests {
             #expect(!monetization.appOpen.entryWaiting, "the input ended the entry")
             try await app.hosted.settle(Int(AppOpenService.routeSettleMs) + 400)
             #expect(!app.presented && monetization.bannerShown && !monetization.bannerHeldForAppOpen)
+        }
+
+        @Test("PR-1, PR-2, CODEX-3378-1: a tab selected inside a return's settle period ends that entry: no ad presents and the banner shows on")
+        func aTabChangeEndsAnEntryAndLeavesTheBanner() async throws {
+            let state = ShellFixture.state()
+            let cache = try await Self.cachedWeather(for: state)
+            defer { try? FileManager.default.removeItem(at: cache) }
+            let app = try App(state: state, weather: .hangs, cache: cache)
+            defer { app.close() }
+            try await app.activate()
+            try #require(try await app.bannerShows())
+            let monetization = app.monetization
+            let shell = try #require(app.launch.shell)
+            #expect(monetization.appOpen.ads.hasFreshAd, "an ad is loaded: only the tab change keeps it from presenting")
+            monetization.sceneResigned(app.presenter)
+            monetization.appOpen.appEnteredBackground()
+            monetization.sceneActivated(app.presenter)
+            #expect(monetization.appOpen.entryWaiting, "the return waits for its settle period")
+            // No touch reaches a window: the selection changes as a page link or VoiceOver changes it, and only the
+            // shell's selection observer (`Monetization.observeSelection`) reports it. Its report is queued before the
+            // settle period's timer can fire; an entry that the timer ended instead presents the loaded ad (below).
+            shell.select(.dailyforecast)
+            for _ in 0..<20 where monetization.appOpen.entryWaiting { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(!monetization.appOpen.entryWaiting, "the tab change ended the entry")
+            try await app.hosted.settle(Int(AppOpenService.routeSettleMs) + 400)
+            #expect(shell.selected == .dailyforecast)
+            #expect(!app.presented && !monetization.appOpen.presenting && app.presentAttempts == 0, "no ad presents")
+            #expect(monetization.appOpen.ads.hasFreshAd, "the loaded ad serves a later entry")
+            #expect(monetization.bannerShown && !monetization.bannerHeldForAppOpen)
         }
 
         @Test("E-9, E-2: a system open is an app-level operation: launched leaves a hand-off return, failed leaves none")
