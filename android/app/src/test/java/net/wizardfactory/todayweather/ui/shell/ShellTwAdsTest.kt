@@ -542,6 +542,38 @@ class ShellTwAdsTest {
         assertEquals(offset, offset(), 0.5f)
     }
 
+    /**
+     * PR-4 (#3372): the ad closes while A is paused under it: the banner view shows again at the end the SDK reports,
+     * before A resumes and with no input; the strip and the page's offset are unchanged.
+     */
+    @Test
+    fun PR_4_theBannerReturnsAtTheSdksEndWhileThePresenterIsPaused() = returnsAtTheSdksEnd(besideResumed = false)
+
+    /**
+     * PR-4 (#3372): split screen: A is visible but not resumed while B, beside it, is the resumed presenter; A's ad
+     * closes: A's banner shows again at once, with no resume of A and no input, and B's is unaffected.
+     */
+    @Test
+    fun PR_4_theBannerReturnsAtTheSdksEndWhileThePresenterIsVisibleButNotResumed() = returnsAtTheSdksEnd(besideResumed = true)
+
+    private fun returnsAtTheSdksEnd(besideResumed: Boolean) {
+        loadedAndScrolled()
+        val offset = offset()
+        val strip = stripBounds()
+        present()
+        appOpen.detach(presenter)
+        if (besideResumed) appOpen.attach(other)
+        settle()
+        assertFalse("hidden while the ad is presented", bannerShown())
+        close()
+        settle()
+        assertEquals("A has not resumed", 0, presenter.ends)
+        assertTrue("back at the SDK's end, before A resumes and with no input", bannerShown())
+        assertEquals(strip, stripBounds())
+        assertEquals(offset, offset(), 0.5f)
+        assertEquals(0, other.ends)
+    }
+
     /** PR-4: an ad that fails to show returns the banner as a close does. */
     @Test
     fun PR_4_aPresentationThatFailsToShowReturnsTheBanner() {
