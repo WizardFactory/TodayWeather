@@ -63,7 +63,7 @@ public final class TwAds {
     private var lastRequestAt: Int64?
     private var waitTimer: (any AdsTimer)?
     private var delayTimer: (any AdsTimer)?
-    /// Hidden for a full-screen App Open ad until the next interaction (`holdForFullScreen`, #3260).
+    /// Hidden for a full-screen App Open ad until its presentation ends (`holdForFullScreen`, #3260, #3372).
     private var held = false
     /// The strip the owner's layout can host (BA-7; nil: omitted), the strip it reserved and laid out, and whether
     /// something in the layout covers it.
@@ -159,8 +159,9 @@ public final class TwAds {
         evaluate()
     }
 
-    /// The next deliberate weather interaction after a hold (a touch, a scroll, a tab change) shows the banner again
-    /// when it is otherwise allowed.
+    /// The App Open presentation ended (#3372: its close or a presentation error; `AppOpenService.holdBanner`): the hold
+    /// ends, and the banner shows again when it is otherwise allowed. Nothing is forced: no request and no show that
+    /// the switches, the delay, a cover or the strip would not allow.
     public func releaseFullScreenHold() {
         guard held else { return }
         held = false

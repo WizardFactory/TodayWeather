@@ -22,6 +22,8 @@ extension HostedShellTests {
             let controller = UIViewController()
             var events: (any AppOpenEvents)?
             var diskAtPresent: AllowanceDay??
+            /// The SDK refuses to present it (`canPresent(from:)` throws): a presentation error.
+            var failsToPresent = false
 
             init() {
                 controller.view.backgroundColor = .black
@@ -30,6 +32,7 @@ extension HostedShellTests {
             }
 
             func present(from root: UIViewController, events: any AppOpenEvents) throws {
+                if failsToPresent { throw CocoaError(.featureUnsupported) }
                 self.events = events
                 root.present(controller, animated: false) {
                     events.showed()
@@ -37,7 +40,8 @@ extension HostedShellTests {
                 }
             }
 
-            /// The SDK's close button.
+            /// The SDK's close button: the ad's view controller is dismissed, then the SDK reports the close
+            /// (`adDidDismissFullScreenContent`, after the dismissal).
             func close() async {
                 await withCheckedContinuation { done in
                     controller.dismiss(animated: false) { done.resume() }
@@ -189,7 +193,8 @@ extension HostedShellTests {
                 FixedConfig(["tw_banner_enabled": "true", "tw_banner_delay_seconds": "0", "tw_app_banner_enabled": "true",
                              "tw_app_open_enabled": "true", "tw_app_open_chance": "100", "tw_app_open_daily_cap": "5"])
             }
-            // The banner in its strip (#3263: the manual's App Open captures show it hidden and back).
+            // The banner in its strip (#3263, #3372: the manual's App Open captures show it hidden under the ad and back
+            // at its close).
             let window = UUID()
             let (shell, hosted, scroll) = try Self.hostedShell(banner: (monetization, window))
             defer { hosted.close() }
@@ -241,18 +246,16 @@ extension HostedShellTests {
             #expect(!monetization.appOpen.presenting, "the SDK reported the close")
             #expect(shell.selected == .forecast && shell.selectionRevision == revision, "the same tab, resumed once")
             #expect(abs(scroll.contentOffset.y - offset.y) < 0.5, "the same scroll position")
-            #expect(monetization.bannerHeldForAppOpen, "PR-4: still hidden until the next deliberate interaction")
-            try Self.attach(hosted, "app-open-closed")
-            // The next deliberate interaction: a tab selection (PR-4), Hourly again.
-            shell.select(.forecast)
-            for _ in 0..<50 where monetization.bannerHeldForAppOpen { try await Task.sleep(for: .milliseconds(100)) }
-            #expect(!monetization.bannerHeldForAppOpen)
+            // PR-4 (#3372): the hold ended with the presentation; no touch, scroll or tab change follows the close.
+            #expect(!monetization.bannerHeldForAppOpen, "PR-4: the hold ends with the presentation")
             for _ in 0..<150 where !monetization.bannerShown { try await Task.sleep(for: .milliseconds(200)) }
             try await hosted.settle(500)
             print("APP-OPEN-CAPTURE banner back=\(monetization.bannerShown)")
             // CODEX-3287-6: the capture shows the banner back, or the test fails without saving it.
             try #require(monetization.bannerShown && hosted.element("admob-banner") != nil, "the banner is back above the menu")
-            try Self.attach(hosted, "app-open-banner-back")
+            #expect(shell.selected == .forecast && shell.selectionRevision == revision, "still the same tab: nothing was selected")
+            #expect(abs(scroll.contentOffset.y - offset.y) < 0.5, "the same scroll position with the banner back")
+            try Self.attach(hosted, "app-open-closed")
             #expect(sdk.appOpen.filter { $0 == "show" }.count == 1 && sdk.appOpen.filter { $0 == "hide" }.count == 1,
                     "one presentation: \(sdk.appOpen)")
             print("APP-OPEN-CAPTURE app_open \(sdk.appOpen) \(output.path)")
