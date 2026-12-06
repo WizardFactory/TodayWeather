@@ -5,11 +5,13 @@ import TWWatch
 
 /// Debug builds only: Release and TestFlight builds do not compile this file (#3340).
 ///
-/// Renders dark Modular-style rectangular and circular complication slots driven by real
-/// `WatchDepartureFormatter`, `WatchRainFormatter` and `WatchAirFormatter` outputs from the local
-/// `fixture_server.py` snapshots stored in `WatchSnapshotStore.shared`, mirroring the exact labels,
-/// icons and slot layouts of `TodayWeatherWatchWidget`, `WatchRainWidget`, `WatchAirWidget` and
-/// `WatchPlaceRemovedComplication`.
+/// Renders production `WatchDepartureFormatter`, `WatchRainFormatter` and `WatchAirFormatter`
+/// values, copy and SF Symbols inside illustrative dark Modular-style slots using the cached local
+/// `fixture_server.py` snapshots in `WatchSnapshotStore.shared`. Explanatory headers, slot names,
+/// tap hints and the sample removed-place card are manual-preview chrome only (separate from the
+/// live WidgetKit extension, where `WatchDepartureComplicationView` uses `ViewThatFits`,
+/// `WatchPlaceRemovedComplication` renders removed places, and actual colors/wrapping vary by
+/// watch face and tint).
 struct WatchCaptureComplicationPreviewView: View {
     let mode: WatchCaptureComplicationMode
 
@@ -554,16 +556,20 @@ struct WatchCaptureComplicationPreviewView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    /// Debug-preview helper: pins the normal-state preview within `WatchFreshness.normalMaxAge`
+    /// even if a capture run occurs before :39 past the hour.
     private func normalReferenceTime(observedAt: Date?) -> Date {
         guard let observedAt else { return referenceNow }
         let age = referenceNow.timeIntervalSince(observedAt)
         if age >= 0, age <= WatchFreshness.normalMaxAge {
             return referenceNow
         }
-        // Keep the preview in the normal freshness window even when captured before :39 past the hour.
         return observedAt.addingTimeInterval(39 * 60)
     }
 
+    /// Debug-preview helper: reads the already-cached local fixture snapshots from
+    /// `WatchSnapshotStore.shared`, falling back to refreshing the capture catalog's `capture-london`
+    /// entry against the local `TWServerURL` if invoked standalone.
     private func loadSnapshots() async {
         referenceNow = Date()
         var loadedKMA = store.snapshot(for: WatchPlaceSelection.currentLocationID)
