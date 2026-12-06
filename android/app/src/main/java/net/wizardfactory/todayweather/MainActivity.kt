@@ -321,18 +321,20 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         refreshAdEligibility()
         banner.resume()
-        // CODEX-3375-1: a new banner is requested only by a resumed activity, after its view resumed.
-        opened.ads.setResumed(true)
         WidgetAccess.mainAppOpened(this)
-        // Cordova's `resume`: each return to the foreground reloads the selected place if the gate allows; the return
-        // from an App Open ad resumes the entry already reloaded (PR-3).
-        // Registering with App Open's owner first applies a presentation end missed in the background (PR-3).
-        if (opened.appOpenResume.onActivityResumed(app.appOpen, appOpenPresenter, resumedBefore)) {
-            opened.session.reload(WeatherSession.Sender.RESUME)
+        // CODEX-3375-1, -5: a new banner is requested only by a resumed activity, after its view resumed and after App
+        // Open's entry, so an ad presented from this resume holds the banner first.
+        opened.ads.resumeAfter {
+            // Cordova's `resume`: each return to the foreground reloads the selected place if the gate allows; the return
+            // from an App Open ad resumes the entry already reloaded (PR-3).
+            // Registering with App Open's owner first applies a presentation end missed in the background (PR-3).
+            if (opened.appOpenResume.onActivityResumed(app.appOpen, appOpenPresenter, resumedBefore)) {
+                opened.session.reload(WeatherSession.Sender.RESUME)
+            }
+            resumedBefore = true
+            app.foreground.resumed = true
+            enterAppOpen()
         }
-        resumedBefore = true
-        app.foreground.resumed = true
-        enterAppOpen()
     }
 
     /**

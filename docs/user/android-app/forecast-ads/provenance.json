@@ -82,8 +82,8 @@
     "android/app/src/androidTest/java/net/wizardfactory/todayweather/TestRunner.kt": "43e81574d960a0fccd96e97d23506a508b668909e70db58675c93873416e38cf",
     "android/app/src/androidTest/java/net/wizardfactory/todayweather/ScreenFitWalk.kt": "d042197900e5c2b77305a550682625d8e7b250ddc8cf8784d5426dfa1d7fa2f1",
     "android/tools/emulator/run-ads-check.sh": "2406dd81228562b325ddfb9ab883421e1928a3745d5bf087b08f7a4ce49e8dde",
-    "android/app/src/main/java/net/wizardfactory/todayweather/MainActivity.kt": "7049315eeb605eeec430f76b993f67fbf37916d6c3aefaa5211eab550e2e4312",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ads/TwAds.kt": "fd686ba1dbac106a37626ed05c8ba5ea8c4ef4022f3d025e5130bfe9a63fb19c",
+    "android/app/src/main/java/net/wizardfactory/todayweather/MainActivity.kt": "e8d1713d71eaacd2b569e600ccc95f3ad1df2a7053c27336b8553be6c9933bcd",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ads/TwAds.kt": "208b1d3c385fa9bd403819c0490a6cc167aedbc96676ba3a45d9206b9630e04c",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AdMobBanner.kt": "197d0df2728a3b5cb9206435f85d6b70ec8c09f157a02b2951d0b351e03025b4",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenAds.kt": "0482f403482c3872c4a918367e7dd60e8d1266c820ffe3e2df98eccb6e48ed1d",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenService.kt": "89d5883fa226ff02676ec55ce694d756b982c57f5feec00216a858abae510478",
@@ -289,6 +289,17 @@
         "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BannerDecision.kt"
       ],
       "scope": "After the capture, PR #3375's review round 1 made a new banner request wait for its activity's resume (BannerDecision's resumed input, TwAds.setResumed from MainActivity) and made AppOpenOnlineDeviceTest also check the presenting activity's banner state before, during and after the ad. In the captured flow the loaded banner fits its strip, so it returns at the ad's close as captured; none of these changes what the captures show. The hashes are renewed; the manual's capture was not rerun (the round's run of the online gate kept its own screenshots as review evidence)."
+    },
+    {
+      "id": "issue-3372-review-round-2",
+      "issue": 3372,
+      "review": "CODEX-3375-5",
+      "date": "2026-12-06 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/MainActivity.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ads/TwAds.kt"
+      ],
+      "scope": "After the capture, PR #3375's review round 2 marked the banner's activity resumed after App Open's entry in MainActivity.onResume (TwAds.resumeAfter), so an ad presented from a resume holds the banner before a request held back while paused runs. In the captured flow nothing was held back (the strip did not change while paused), so none of this changes what the captures show; the hashes are renewed, the capture was not rerun."
     }
   ]
 }

@@ -106,8 +106,9 @@ class ShellTwAdsTest {
      * A main activity's presenter, as MainActivity's, with its view model's banner [ads], which follows its token's
      * presentation as `OpenedModel` makes it follow (PR-4, #3372). A recreated activity is a new presenter with the same
      * [token] and banner. [ends] counts the ends the presenter itself heard (PR-3's, on its resume). [resume] and [pause]
-     * are its activity's, in MainActivity's order: the banner's activity resumed (CODEX-3375-1), App Open's presenter and,
-     * for a resume that is an entry, App Open's entry ([entry]: whether it is an opportunity).
+     * are its activity's, in MainActivity's order (`TwAds.resumeAfter`, CODEX-3375-5): App Open's presenter and, for a
+     * resume that is an entry, App Open's entry ([entry]: whether it is an opportunity), then the banner's activity
+     * resumed (CODEX-3375-1).
      */
     private inner class Presenter(val ads: TwAds, override val token: Any = Any()) : AppOpenPresenter {
         var events: AppOpenEvents? = null
@@ -123,8 +124,7 @@ class ShellTwAdsTest {
         override fun ended(failed: Boolean) {
             ends++
         }
-        fun resume(entry: Boolean? = null) {
-            ads.setResumed(true)
+        fun resume(entry: Boolean? = null) = ads.resumeAfter {
             appOpen.attach(this)
             entry?.let { appOpen.entry(this, opportunity = it, cold = false) }
         }
