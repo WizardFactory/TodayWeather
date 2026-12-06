@@ -1,0 +1,88 @@
+name: iOS BA_12 settle race evidence
+run-name: iOS BA_12 settle race evidence ${{ github.sha }}
+
+# Verification only (nothing merges): runs BottomAreaFitTests.BA_12 repeatedly on the simulator under CPU load, first
+# with the base version of the test file (control), then with the fixed one, on the same runner.
+on:
+  push:
+    branches: [test/ios-ba12-race-evidence]
+
+permissions:
+  contents: read
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+  SIMULATOR: "platform=iOS Simulator,name=iPhone 17,OS=26.5"
+  BASE: "9c13ff3bd7454df2bd6ce899468b1bca87cce242"
+  ITERATIONS: "12"
+  TEST_FILE: ios/TodayWeatherTests/BottomAreaFitTests.swift
+  TEST_ID: "TodayWeatherTests/HostedShellTests/BottomAreaFitTests/BA_12_theLastActionOfEveryTabEndsAboveTheBottomArea(_:_:)"
+
+jobs:
+  loop:
+    if: github.repository == 'WizardFactory/TodayWeather'
+    runs-on: macos-26
+    timeout-minutes: 170
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Record the source
+        run: |
+          out="$RUNNER_TEMP/ba12"; mkdir -p "$out"
+          {
+            echo "Test commit $GITHUB_SHA"
+            echo "Changes against $BASE:"; git diff --stat "$BASE" HEAD
+            echo "CPUs: $(sysctl -n hw.ncpu)"
+            xcodebuild -version
+          } | tee "$out/source.txt" >> "$GITHUB_STEP_SUMMARY"
+          cp "$TEST_FILE" "$out/BottomAreaFitTests.head.swift"
+          git show "$BASE:$TEST_FILE" > "$out/BottomAreaFitTests.base.swift"
+      - name: Loop BA_12 with the base and the fixed test file under CPU load
+        working-directory: ios
+        run: |
+          out="$RUNNER_TEMP/ba12"
+          cpus=$(sysctl -n hw.ncpu)
+          loop() {
+            label=$1
+            cp "$out/BottomAreaFitTests.$label.swift" "$GITHUB_WORKSPACE/$TEST_FILE"
+            xcodebuild -project TodayWeather.xcodeproj -scheme TodayWeather -destination "$SIMULATOR" \
+              -derivedDataPath "$out/DerivedData-$label" CODE_SIGNING_ALLOWED=NO build-for-testing > "$out/build-$label.log" 2>&1 \
+              || { tail -n 40 "$out/build-$label.log"; exit 1; }
+            # CPU stress: three busy processes per core while the tests run.
+            pids=()
+            for _ in $(seq 1 $((cpus * 3))); do (while :; do :; done) & pids+=($!); done
+            pass=0; fail=0
+            for i in $(seq 1 "$ITERATIONS"); do
+              log="$out/$label-$i.log"
+              if xcodebuild -project TodayWeather.xcodeproj -scheme TodayWeather -destination "$SIMULATOR" \
+                   -derivedDataPath "$out/DerivedData-$label" CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO \
+                   "-only-testing:$TEST_ID" test-without-building > "$log" 2>&1; then
+                # The nine argument cases must have run.
+                grep -q "BA_12_theLastActionOfEveryTabEndsAboveTheBottomArea(_:_:) with 9 test cases passed" "$log" \
+                  || { echo "[$label $i] did not run the 9 cases"; grep -E "✔|✘|error" "$log" | tail -n 20; exit 1; }
+                pass=$((pass + 1))
+                grep -E "search at the end" "$log" > "$out/$label-$i.search.txt" || true
+                rm -f "$log"
+              else
+                fail=$((fail + 1))
+                { grep -E "✘|↳|error:" "$log" || true; } | head -n 16 | sed "s/^/[$label $i] /"
+              fi
+            done
+            kill "${pids[@]}" 2>/dev/null || true
+            wait 2>/dev/null || true
+            rm -rf "$out/DerivedData-$label"
+            echo "$label: $pass passed, $fail failed of $ITERATIONS (stress $((cpus * 3)) busy loops on $cpus CPUs)" | tee -a "$out/summary.txt" >> "$GITHUB_STEP_SUMMARY"
+          }
+          loop base
+          loop head
+          cp "$out/BottomAreaFitTests.head.swift" "$GITHUB_WORKSPACE/$TEST_FILE"
+          grep -q "^head: $ITERATIONS passed, 0 failed" "$out/summary.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ba12-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ba12
+          retention-days: 30
