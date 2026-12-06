@@ -1,6 +1,7 @@
 // Build settings for the native Apple Watch app target (#3337).
 // Private values (never in Git) come from the ignored ios/Private.xcconfig.
 // Without it, TW_SERVER_URL stays empty and the Watch app builds cleanly without sending requests.
+ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon
 CODE_SIGN_ENTITLEMENTS = Support/WatchApp.entitlements
 CODE_SIGN_STYLE = Automatic
 GENERATE_INFOPLIST_FILE = YES
