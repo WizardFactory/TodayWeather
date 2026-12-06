@@ -85,7 +85,12 @@ struct WeatherSessionTests {
         await f.clock.advance(to: f.minutes(30) + 5000)
         #expect(f.requests == 2, "the timer restarted at 20 minutes")
         await f.clock.advance(to: f.minutes(50) + 1000)
-        #expect(f.requests == 3, "the timer's reload is forced (reloadCity)")
+        // The timer fired at 50 minutes inside `advance`: its load either ended there, or (under load) started later and
+        // waits for its answer on the clock. Wait for one of the two (with `due`'s bound), then let the answer arrive.
+        try #require(await eventually(30) {
+            f.requests == 3 && (!f.session.loadingSelected || (f.clock.nextDeadline ?? .max) <= f.clock.elapsed + 200)
+        }, "the timer's reload is forced (reloadCity)")
+        await f.clock.advance(by: 1000)
         #expect(f.http.attempts.last?.url.path.contains("51.51,-0.13") == true, "it reloads the selected place")
 
         // The setting changes to manual: `reloadEvent 'setRefreshInterval'` restarts the timer only.
