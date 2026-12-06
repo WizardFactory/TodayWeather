@@ -4,7 +4,7 @@
 | --- | --- | --- | --- |
 | Web desktop and installed PWA | [PDF](web/manual.pdf) | [JSON](web/manual.json) | Integration `f1da91e2` recapture of the `afdc4e251` baseline pages and reviewed regional-language build `1e3573df` |
 | Android | [PDF](android/manual.pdf) | [JSON](android/manual.json) | Fold shell at final `fd1e4300`, larger-text widget `91f9bda0`, shared seven-locale capture `110f1691e` and Korean Tokyo menu `e1927375` |
-| iOS | [PDF](ios/manual.pdf) | [JSON](ios/manual.json) | Pilot at final `fd1e4300`, larger-text checks `3c18568e`, shared captures `4cfb175c` and `110f1691e`, and Korean Tokyo scenario `969e7176` |
+| iOS | [PDF](ios/manual.pdf) | [JSON](ios/manual.json) | Pilot at final `fd1e4300`, larger-text checks `3c18568e`, shared captures `4cfb175c` and `110f1691e`, and Korean Tokyo footer `ed119cc9` (final `fd1e4300` product sources) |
 
 A device set to Korea retains Air alongside the other tabs. Elsewhere, open
 air information from the forecast when available. Change the viewed city
@@ -20,7 +20,7 @@ Madrid warning uses sample English agency text alongside localized controls
 and dates. The Canadian French iOS widget uses a hosted WidgetKit view.
 The iOS guide includes integrated app views in all seven languages and
 Home Screen widgets in all seven across the two shared runs. Its last
-page shows the Tokyo official warning link below the Wind view in Korean. The Android
+page shows the Tokyo official warning link above the tab bar in Korean. The Android
 draft includes Hourly and Home
 Screen examples in all seven languages from the shared integration run.
 It shows both widget pages for Korean and US English. The Korean

@@ -277,10 +277,10 @@
     },
     {
       "title": "Find the official warning source for Tokyo",
-      "instruction": "On an iPhone set to Korea, choose Tokyo, open Hourly and select Wind & Gusts. The official warning link is below the weather details.",
-      "screenshot": "screenshots/ko-KR-tokyo-wind-jma.png",
-      "caption": "SC-1, SC-4 and SC-5 | ko-KR | Tokyo | iPhone 17 app host, 393 x 852 pt, offline fixture.",
-      "expected": "The four Korean tabs remain available. Tokyo shows sustained wind at 8 m/s with no gust reading. The external link points to the Japan Meteorological Agency."
+      "instruction": "On an iPhone set to Korea, choose Tokyo and open Hourly. Swipe up past the weather details to the official warning link above the tab bar.",
+      "screenshot": "screenshots/ko-KR-tokyo-weather-footer.png",
+      "caption": "SC-1 and SC-4 | ko-KR | Tokyo | iPhone 17 Simulator, 402 x 874 pt, offline fixture.",
+      "expected": "The four Korean tabs remain available. The link opens the Japan Meteorological Agency's warning page."
     }
   ]
 }

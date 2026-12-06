@@ -76,7 +76,7 @@ comparison, which the Daily Forecast widget page does not show.
 
 | Guide | Pages equivalent at `fd1e4300` | Pages that show earlier Forecast, Hourly, Air, widget or German tab rendering and wait for the final capture |
 | --- | --- | --- |
-| iOS | 2, 8, 10–16, 18, 21, 22, 31–36, 38, 39; pilot pages 1–10 and 14–21 re-sourced at `fd1e4300` | 23–30, 37, 40 |
+| iOS | 2, 8, 10–16, 18, 21, 22, 31–36, 38, 39; pilot pages 1–10 and 14–21 re-sourced at `fd1e4300`; 40 re-sourced from `ed119cc9`, whose product sources match `fd1e4300` | 23–30, 37 |
 | Android | 3, 7; 4 re-sourced from the final Fold run | 1, 2, 5, 6, 8–23 |
 | Web | All 27 | None |
 
@@ -225,9 +225,23 @@ Each scenario below keeps the tested SHA.
   `https://www.jma.go.jp/bosai/warning/` once through a Simulator-only
   opener recorder; no browser opened. A reserved ad-banner strip, the
   393 × 852 pt window, larger Dynamic Type, spoken VoiceOver, a physical
-  device and an actual Safari visit were not measured. The originals show
-  the fixture's duplicated hour as two adjacent `오후 2시` labels, so the
-  guide keeps the Wind-view page instead.
+  device and an actual Safari visit were not measured. Its originals show
+  the fixture's repeated hour as two adjacent `오후 2시` labels.
+- The same check passed again on the final code in
+  [run 47577664209, attempt 1](https://github.com/WizardFactory/TodayWeather/actions/runs/47577664209/artifacts/15959149996)
+  at verification-only `ed119cc9`: integration `fd1e4300` plus six test,
+  capture-tool and workflow files. The workflow's source receipt records
+  identical iOS app, WidgetKit and catalog sources to `fd1e4300`. The
+  recorded frames place the footer at y=912 before swiping and after the
+  first slow `swipeUp`, then at y=610–654 and hittable after the second,
+  above the bottom menu at y=776 in the 402 × 874 pt window. A further
+  swipe leaves it there. A coordinate tap at (201, 632) recorded
+  `https://www.jma.go.jp/bosai/warning/` once. The fixture repeats one
+  2 PM hour in all ten hourly entries. With whole hourly columns (#3360)
+  the chart draws two separate `오후 2시` columns. The guide's last page
+  uses this run's Weather-view original
+  (`sc1-tokyo-weather-footer-visible.png`) and no longer shows the
+  `969e7176` Wind view. The unmeasured variants above remain unmeasured.
 
 The [FR iPhone recovery receipt](https://github.com/WizardFactory/TodayWeather/actions/runs/47497922050/artifacts/15924460094)
 at `613d0a468` and the `224a737d` recovery receipts for
@@ -254,7 +268,7 @@ originals and 20 separately inspected iOS app-only frames.
 
 | Area | Focused evidence still needed | Existing route and owner |
 | --- | --- | --- |
-| SC-1 / SC-4 · iOS links | Korean Tokyo data, four tabs, visible Wind-view footer and the intercepted JMA URL are verified at `969e7176`. A real swipe and coordinate tap at `aef8bd2c` reach the Weather-view footer and record the JMA URL. Banner-strip, 393 pt, larger-type and spoken VoiceOver variants are unmeasured. At `4f3d95a1`, Bangkok (TH, no portal) shows no warning banner, official footer or menu link, and the recording opener receives nothing. The London (GB) control shows both and hands off the Met Office warnings URL. Other unmapped countries, the four-tab shell, a real browser open and a device are unmeasured. | iPhone 17/iOS 26.5, `ManualScenarioTests/koreanTokyoFooterAndWindResetAfterSavedCityChange()` in the [focused run](https://github.com/WizardFactory/TodayWeather/actions/runs/47506035862/artifacts/15928295460), [RX-4](https://github.com/WizardFactory/TodayWeather/issues/3312). The Weather-view reach uses XCUITest `ManualUITests/testKoreanTokyoWeatherFooterCanBeReachedBySwiping` in the [`aef8bd2c` run](https://github.com/WizardFactory/TodayWeather/actions/runs/47529825636/artifacts/15937142111). The omission uses `ManualScenarioTests/unmappedCountryOmitsOfficialWarningLinks` at 393 × 852 pt, Large, in the verification-only [run 47550474158](https://github.com/WizardFactory/TodayWeather/actions/runs/47550474158/artifacts/15946127823); its footer, menu and regional sources are unchanged at `264023ef`. The first attempt, run 47548900280 at `be96f31e`, timed out waiting 8 s for London's first screen and is kept as a diagnostic. |
+| SC-1 / SC-4 · iOS links | Korean Tokyo data, four tabs, visible Wind-view footer and the intercepted JMA URL are verified at `969e7176`. A real swipe and coordinate tap at `aef8bd2c`, and again on the final code at `ed119cc9`, reach the Weather-view footer and record the JMA URL. Banner-strip, 393 pt, larger-type and spoken VoiceOver variants are unmeasured. On the final code at `ed119cc9` (first at `4f3d95a1`), Bangkok (TH, no portal) shows no warning banner, official footer or menu link, and the recording opener receives nothing. The London (GB) control shows both and hands off the Met Office warnings URL. Other unmapped countries, the four-tab shell, a real browser open and a device are unmeasured. | iPhone 17/iOS 26.5, `ManualScenarioTests/koreanTokyoFooterAndWindResetAfterSavedCityChange()` in the [focused run](https://github.com/WizardFactory/TodayWeather/actions/runs/47506035862/artifacts/15928295460), [RX-4](https://github.com/WizardFactory/TodayWeather/issues/3312). The Weather-view reach uses XCUITest `ManualUITests/testKoreanTokyoWeatherFooterCanBeReachedBySwiping` in the [`aef8bd2c` run](https://github.com/WizardFactory/TodayWeather/actions/runs/47529825636/artifacts/15937142111) and the final-code [`ed119cc9` run 47577664209](https://github.com/WizardFactory/TodayWeather/actions/runs/47577664209/artifacts/15959149996). The omission uses `ManualScenarioTests/unmappedCountryOmitsOfficialWarningLinks` at 393 × 852 pt, Large. The record of reference is the same final-code run 47577664209; its Bangkok and London originals are byte-identical to those of the earlier verification-only [run 47550474158](https://github.com/WizardFactory/TodayWeather/actions/runs/47550474158/artifacts/15946127823) at `4f3d95a1`. The first attempt, run 47548900280 at `be96f31e`, timed out waiting 8 s for London's first screen and is kept as a diagnostic. |
 | SC-5 · Calm and missing gust | iOS hosted and Android app-content results both record sustained wind without gusts, then omit unsupported Wind and select Weather for a calm saved city. The Berlin/Tokyo forecasts and SC-7 UV/Daily results are recorded above. | iOS `969e7176` hosted selector and Android `c6fc5880` Robolectric with offline inputs. |
 | SC-8 · Layout scope | The Android and iOS focused runs verify sampled targets and selected semantics. The iOS 393 pt case now verifies Tier 2 center hits and wind/gust accessibility labels with units. The three iPad tab targets occupy a centered 592 pt span in both tested orientations. The outer surface bounds and other unit-bearing combinations remain unmeasured. | The [iOS passing hit-target record](https://github.com/WizardFactory/TodayWeather/actions/runs/47504264324/artifacts/15927250602) supersedes the earlier failing hit assertions for the fresh Hourly state. RX-3's wide-menu result is from Robolectric. |
 
@@ -543,8 +557,8 @@ The current intake verifies 82 originals across 15 accepted device/locale receip
   40-page interim
   [iOS guide](../../../user/regional-ux/ios/manual.pdf) refreshes selected
   examples and adds French and Japanese iPad Home Screen examples. The
-  final page illustrates Tokyo's visible Wind-view footer from the separate
-  `969e7176` run.
+  final page shows Tokyo's official warning footer on the Weather view,
+  reached by swiping, from the separate final-code `ed119cc9` run.
   All pages were rendered, visually reviewed and checked for editable
   text, source hashes and embedded pixels.
 - The ko-KR iPhone did not issue a receipt on its first attempt. The

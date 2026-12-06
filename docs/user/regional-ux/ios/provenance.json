@@ -139,15 +139,6 @@
       "resolvedRegion": "FR",
       "productEquivalence": "iOS app, widget, Core and resource sources match f1da91e2c7959d63a98e40aaf59e05552b660cd4 except test and capture-tool files. By the final integration fd1e43005c00964edb6b8a8feab2ebe2b1e09900, the Forecast page, Hourly chart, Air screens, share text, number formatting (#3352, #3354, #3355, #3360) and four German catalog entries (#3361) changed; widget, menu, startup and regional sheet views did not. Pages showing the changed screens wait for the final capture (docs/evidence/tasks/3313-regional-ux/README.md#product-equivalence-to-integration-f1da91e2)."
     },
-    "korean-tokyo-london-scenario": {
-      "revision": "969e71764e59ccf488d44dc36255a8ab71dea12e",
-      "captureRun": "47506035862",
-      "locale": "ko-KR",
-      "execution": "Focused app-hosted test, iPhone 17 on iOS 26.5, offline Tokyo fixture.",
-      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47506035862/artifacts/15928295460",
-      "scope": "Wind view original. JMA URL intercepted through accessibility activation. The separate Weather-view footer geometry assertions failed.",
-      "productEquivalence": "iOS app, widget, Core and resource sources match f1da91e2c7959d63a98e40aaf59e05552b660cd4 except test and capture-tool files. By the final integration fd1e43005c00964edb6b8a8feab2ebe2b1e09900, the Forecast page, Hourly chart, Air screens, share text, number formatting (#3352, #3354, #3355, #3360) and four German catalog entries (#3361) changed; widget, menu, startup and regional sheet views did not. Pages showing the changed screens wait for the final capture (docs/evidence/tasks/3313-regional-ux/README.md#product-equivalence-to-integration-f1da91e2)."
-    },
     "pilot-fd1e4300": {
       "revision": "fd1e43005c00964edb6b8a8feab2ebe2b1e09900",
       "captureRun": "47581705330",
@@ -157,6 +148,17 @@
       "artifactId": 15959844796,
       "scope": "All 13 RegionalWeatherTests cases passed; originals extracted from selected.xcresult attachments. The run's only failure is MatrixScreenshotTests/weatherPages(size:language:), which failed the same way in iOS release verification 47576452289 at this revision and produces none of these pages.",
       "previousRevision": "4ee3fc5aed0d3154f547a6453e3ec5779d01a9c3 (run 47479520318); five pages are byte-identical, the others differ in fixture timestamps and the rendering changed by #3352, #3354, #3355, #3360 and #3361."
+    },
+    "korean-tokyo-footer-ed119cc9": {
+      "revision": "ed119cc9df0aeec1fc9628372807f2c5220ef8b6",
+      "captureRun": "47577664209",
+      "attempt": 1,
+      "locale": "ko-KR",
+      "execution": "iOS manual scenario evidence (verification-only branch test/3313-ios-scenario-evidence = fd1e4300 plus six test, tool and workflow files), XCUITest ManualUITests/testKoreanTokyoWeatherFooterCanBeReachedBySwiping, ad-free build, iPhone 17/iOS 26.5 Simulator, 402 x 874 pt window, loopback Tokyo fixture.",
+      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47577664209/artifacts/15959149996",
+      "artifactId": 15959149996,
+      "productEquivalence": "The workflow's source receipt records identical iOS app, WidgetKit and catalog product sources to final integration fd1e43005c00964edb6b8a8feab2ebe2b1e09900; git diff fd1e4300..ed119cc9 lists six verification files only.",
+      "scope": "Footer frame at y=912, below the window, before swiping and after the first slow swipe; at y=610 (175.3 x 44 pt) and hittable after the second, above the bottom menu at y=776, and unchanged after a further swipe. A coordinate tap at its center recorded https://www.jma.go.jp/bosai/warning/ once through a Simulator-only opener recorder; no browser opened. The fixture repeats one 2 PM hour in all ten hourly entries, so the chart shows two separate 오후 2시 columns."
     }
   },
   "screenshots": [
@@ -608,14 +610,14 @@
       "observedCity": "Séoul"
     },
     {
-      "path": "screenshots/ko-KR-tokyo-wind-jma.png",
-      "sha256": "6cb24c124558d4a0484e0e6f4ad0cac05d06da47a1f5308135b0ae1afe46ea6d",
-      "context": "SC-1, SC-4 and SC-5 | ko-KR | Tokyo | iPhone 17 app host, 393 x 852 pt, offline fixture.",
-      "source": "korean-tokyo-london-scenario",
-      "original": "XCTest attachment: localized-edge-ko-tokyo-wind-without-gust.png",
+      "path": "screenshots/ko-KR-tokyo-weather-footer.png",
+      "sha256": "25866c5f696b747919eca16fb4461ed7d3943277a55fdff89d6d3476af87005d",
+      "context": "SC-1 and SC-4 | ko-KR | Tokyo | iPhone 17 Simulator, 402 x 874 pt, offline fixture.",
+      "source": "korean-tokyo-footer-ed119cc9",
+      "original": "tokyo-footer/attachments/51F11CC9-27A7-49A6-950E-9D827791D743.png (sc1-tokyo-weather-footer-visible.png)",
       "pixels": [
-        1179,
-        2556
+        1206,
+        2622
       ]
     }
   ]
