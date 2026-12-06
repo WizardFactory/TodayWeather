@@ -31,7 +31,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import net.wizardfactory.todayweather.ads.AppEntries
+import net.wizardfactory.todayweather.ads.AppOpenCover
 import net.wizardfactory.todayweather.ads.AppOpenEvents
+import net.wizardfactory.todayweather.ads.AppOpenResume
 import net.wizardfactory.todayweather.ads.AppOpenPresenter
 import net.wizardfactory.todayweather.ads.AppOpenService
 import net.wizardfactory.todayweather.ads.BannerAdapter
@@ -77,35 +79,46 @@ class ShellTwAdsTest {
         override fun values() = mapOf("tw_banner_enabled" to "true", "tw_banner_delay_seconds" to "0", RemoteBannerConfig.APP_BANNER_ENABLED to "true")
     }
 
-    /** Requests of a width in [noFill] fail at once; the others stay loading until [fail] answers the last of them. */
+    /**
+     * Requests of a width in [noFill] fail at once; the others stay loading until [fail] or [load] answers the last of
+     * them.
+     */
     private class Adapter(val noFill: Set<Int> = emptySet()) : BannerAdapter {
         val widths = mutableListOf<Int>()
         private var failed: (() -> Unit)? = null
+        private var loaded: (() -> Unit)? = null
         override fun create(widthDp: Int, onLoaded: () -> Unit, onFailed: () -> Unit) {
             widths += widthDp
-            if (widthDp in noFill) onFailed() else failed = onFailed
+            if (widthDp in noFill) onFailed() else {
+                failed = onFailed
+                loaded = onLoaded
+            }
         }
         override fun destroy() {}
         fun fail() = failed!!.invoke()
+        fun load() = loaded!!.invoke()
     }
 
     private class Ad : ReadyAppOpenAd {
         override fun show(activity: Activity, events: AppOpenEvents) = error("the presenter presents")
     }
 
-    /** A main activity's presenter, as MainActivity's: it holds its own TwAds's banner for the ad (PR-4). */
-    private class Presenter(val ads: TwAds) : AppOpenPresenter {
-        override val token = Any()
+    /**
+     * A main activity's presenter, as MainActivity's: its view model's [AppOpenCover] holds its own TwAds's banner for the
+     * ad (PR-4). A recreated activity is a new presenter with the same [token] and banner.
+     */
+    private class Presenter(val ads: TwAds, override val token: Any = Any()) : AppOpenPresenter {
+        private val cover = AppOpenCover(ads, AppOpenResume())
         var events: AppOpenEvents? = null
         var ends = 0
         override fun present(ad: ReadyAppOpenAd, events: AppOpenEvents) {
             this.events = events
         }
         override fun weatherSettled() = true
-        override fun presenting() = ads.holdForFullScreen()
+        override fun presenting() = cover.presenting()
         override fun ended(failed: Boolean) {
             ends++
-            if (failed) ads.releaseFullScreenHold()
+            cover.ended(failed)
         }
     }
 
@@ -488,6 +501,147 @@ class ShellTwAdsTest {
         advanceExactly(290)
         seen += exists(ShellTags.BANNER_STRIP)
         return seen
+    }
+
+    private fun bannerShown() = exists(ShellTags.BANNER)
+    private fun stripBounds() = rule.onNodeWithTag(ShellTags.BANNER_STRIP).fetchSemanticsNode().boundsInRoot
+
+    /** [of]'s shell with a loaded banner on screen, its page 150 px from its end. */
+    private fun loadedAndScrolled(of: Presenter = presenter): Adapter {
+        width = 360.dp
+        val adapter = Adapter()
+        show(adapter, of)
+        adapter.load()
+        settle()
+        assertTrue("the banner shows", bannerShown())
+        scrollBy(1_000_000f)
+        scrollBy(-150f)
+        return adapter
+    }
+
+    /**
+     * PR-4 (#3372): the ad covers A, which pauses under it; at the close A resumes and hears the end, and the banner shows
+     * again with no input at all; the page's offset and the strip are unchanged throughout.
+     */
+    @Test
+    fun PR_4_theBannerReturnsAtTheAdsCloseWithoutAnInteraction() {
+        loadedAndScrolled()
+        val offset = offset()
+        val strip = stripBounds()
+        present()
+        appOpen.detach(presenter)
+        settle()
+        assertFalse("hidden while the ad is presented", bannerShown())
+        assertEquals("the strip stays while held", strip, stripBounds())
+        close()
+        appOpen.attach(presenter)
+        settle()
+        assertEquals(1, presenter.ends)
+        assertTrue("back at the end of the presentation, with no interaction", bannerShown())
+        assertEquals(strip, stripBounds())
+        assertEquals(offset, offset(), 0.5f)
+    }
+
+    /** PR-4: an ad that fails to show returns the banner as a close does. */
+    @Test
+    fun PR_4_aPresentationThatFailsToShowReturnsTheBanner() {
+        loadedAndScrolled()
+        present()
+        settle()
+        assertFalse(bannerShown())
+        fail()
+        settle()
+        assertTrue(bannerShown())
+    }
+
+    /**
+     * PR-4 (#3372): A is recreated under its ad (a new presenter of the same view model, whose banner the shell shows):
+     * the banner stays held while the ad covers it, and the end, heard when the new activity resumes, shows it.
+     */
+    @Test
+    fun PR_4_aPresenterRecreatedUnderItsAdShowsTheBannerAtTheEnd() {
+        loadedAndScrolled()
+        present()
+        appOpen.detach(presenter)
+        val recreated = Presenter(ads, presenter.token)
+        settle()
+        assertFalse("held while the ad covers the recreated activity", bannerShown())
+        close()
+        appOpen.attach(recreated)
+        settle()
+        assertEquals("the recreated activity hears the end", 1, recreated.ends)
+        assertTrue(bannerShown())
+    }
+
+    /**
+     * PR-4 (#3372): after A's ad a new view model of A's activity (the activity finished under the ad and opened again)
+     * starts with its own banner, not held; A's old token leaves nothing behind.
+     */
+    @Test
+    fun PR_4_aNewViewModelAfterTheAdStartsWithItsBannerShown() {
+        width = 360.dp
+        setUp(Adapter(), presenter)
+        present()
+        appOpen.detach(presenter)
+        close()
+        val reopened = Presenter(TwAds(scope, RemoteBannerConfig(Source(), scope), { _, _ -> true }) { rule.mainClock.currentTime })
+        val adapter = Adapter()
+        shellOf = reopened
+        shellAds.attach(adapter)
+        shellAds.onSdkReady()
+        appOpen.attach(reopened)
+        compose()
+        adapter.load()
+        settle()
+        assertTrue("the new view model's banner shows", bannerShown())
+    }
+
+    /** PR-4 (#3372, as #3348): B's banner shows throughout A's ad and after it. */
+    @Test
+    fun PR_4_anotherActivitysBannerIsUnaffected() {
+        loadedAndScrolled(of = other)
+        present(presenter)
+        settle()
+        assertTrue("B's banner during A's ad", bannerShown())
+        close(presenter)
+        settle()
+        assertTrue("B's banner after it", bannerShown())
+        assertEquals(0, other.ends)
+    }
+
+    /**
+     * PR-4 (#3372): the end forces nothing: a banner a page hid during the ad stays hidden, and one whose load had not
+     * answered shows when it loads.
+     */
+    @Test
+    fun PR_4_atTheEndTheOrdinaryRulesDecide() {
+        loadedAndScrolled()
+        present()
+        settle()
+        shellAds.setShowAds(false)
+        close()
+        settle()
+        assertFalse("hidden by the page", bannerShown())
+        shellAds.setShowAds(true)
+        settle()
+        assertTrue(bannerShown())
+    }
+
+    /** PR-4 (#3372): a banner still loading when the ad closes shows at its load, as without an ad. */
+    @Test
+    fun PR_4_aBannerLoadingAtTheCloseShowsWhenItLoads() {
+        width = 360.dp
+        val adapter = Adapter()
+        show(adapter)
+        assertTrue(exists(ShellTags.BANNER_STRIP))
+        present()
+        settle()
+        close()
+        settle()
+        assertFalse("nothing loaded yet", bannerShown())
+        adapter.load()
+        settle()
+        assertTrue(bannerShown())
     }
 
     private companion object {

@@ -87,6 +87,7 @@ import kotlin.random.Random
 import net.wizardfactory.todayweather.ads.AppOpenEvents
 import net.wizardfactory.todayweather.ads.AppOpenPresenter
 import net.wizardfactory.todayweather.ads.AppOpenResume
+import net.wizardfactory.todayweather.ads.AppOpenCover
 import net.wizardfactory.todayweather.ads.onActivityResumed
 import net.wizardfactory.todayweather.ads.ReadyAppOpenAd
 import net.wizardfactory.todayweather.core.domain.ads.AppOpenEntries
@@ -177,16 +178,9 @@ class MainActivity : ComponentActivity() {
         override fun present(ad: ReadyAppOpenAd, events: AppOpenEvents) = ad.show(this@MainActivity, events)
         override fun weatherSettled() = opened.weatherSettled()
 
-        // PR-4: the banner hides with the reservation and returns at the next deliberate interaction; PR-3: one reload.
-        override fun presenting() {
-            opened.ads.holdForFullScreen()
-            opened.appOpenResume.presenting()
-        }
+        override fun presenting() = opened.appOpenCover.presenting()
 
-        override fun ended(failed: Boolean) {
-            opened.appOpenResume.ended(failed)
-            if (failed) opened.ads.releaseFullScreenHold()
-        }
+        override fun ended(failed: Boolean) = opened.appOpenCover.ended(failed)
     }
 
     /** The intent of this entry for App Open's routing (E-8): the launch intent or the latest new one, until resumed. */
@@ -973,6 +967,9 @@ class OpenedModel(app: Application) : AndroidViewModel(app) {
 
     /** The activity's resume reload around App Open: the weather resumes once per entry (PR-3). */
     val appOpenResume = AppOpenResume()
+
+    /** What a presentation from this app open's activity does to its banner and its return (PR-3, PR-4). */
+    val appOpenCover = AppOpenCover(ads, appOpenResume)
 
     /**
      * The selected place's first weather load has settled (App Open's cold window, AO-6..AO-6b): its weather is held, or

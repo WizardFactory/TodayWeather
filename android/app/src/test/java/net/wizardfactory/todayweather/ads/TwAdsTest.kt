@@ -440,32 +440,86 @@ class TwAdsTest {
             "an invalid pair is ignored whole")
     }
 
-    /** PR-4 (#3258): the banner is hidden while App Open is presented and stays hidden until the next deliberate interaction. */
+    /**
+     * PR-4 (#3372): the banner is hidden while App Open's ad is presented and returns when the presentation ends with the
+     * ad's close, with no interaction; the hold hides the view only and keeps the loaded banner and its strip.
+     */
     @Test
-    fun PR_4_theBannerIsHiddenForAppOpenUntilTheNextInteraction() = runTest {
+    fun PR_4_theBannerIsHiddenWhileTheAdIsPresentedAndReturnsAtItsClose() = runTest {
         val ads = ads()
+        val cover = AppOpenCover(ads, AppOpenResume())
         val banner = Banner()
         ads.attach(banner)
         ads.reserve()
         ads.onSdkReady()
         banner.load()
         assertTrue(ads.shown.value)
-        ads.holdForFullScreen()
+        cover.presenting()
         assertFalse(ads.shown.value)
         // #3297 design F: the hold hides the view only; the banner still wants its strip, so the shell keeps it reserved.
         assertTrue(ads.wanted.value, "the strip's plan is kept while held")
-        // The ad's dismissal alone does not bring it back; the policy and loads go on underneath.
+        // The policy and loads go on underneath.
         ads.setPermitted(true)
         runCurrent()
         assertFalse(ads.shown.value)
         assertTrue(ads.wanted.value)
-        assertEquals(1, banner.created.size, "the loaded banner is kept, not destroyed")
+        cover.ended(failed = false)
+        assertTrue(ads.shown.value, "back at the close, with no interaction")
+        assertEquals(1, banner.created.size, "the loaded banner was kept, not requested again")
         assertEquals(0, banner.destroyed)
-        ads.releaseFullScreenHold()
-        assertTrue(ads.shown.value)
         assertEquals(listOf("ad_policy_exposure 0", "show", "hide", "show"), events)
         ads.releaseFullScreenHold()
-        assertEquals(listOf("ad_policy_exposure 0", "show", "hide", "show"), events, "an interaction without a hold changes nothing")
+        assertEquals(listOf("ad_policy_exposure 0", "show", "hide", "show"), events, "a release without a hold changes nothing")
+    }
+
+    /** PR-4: a presentation that fails to show ends the hold as a close does. */
+    @Test
+    fun PR_4_aPresentationThatFailsToShowReturnsTheBanner() = runTest {
+        val ads = ads()
+        val cover = AppOpenCover(ads, AppOpenResume())
+        val banner = Banner()
+        ads.attach(banner)
+        ads.reserve()
+        ads.onSdkReady()
+        banner.load()
+        cover.presenting()
+        assertFalse(ads.shown.value)
+        cover.ended(failed = true)
+        assertTrue(ads.shown.value)
+    }
+
+    /**
+     * PR-4 (#3372): the end forces nothing: a banner a page hid during the ad stays hidden until the page shows it, and a
+     * banner whose load had not answered at the close shows when it loads.
+     */
+    @Test
+    fun PR_4_atTheEndTheOrdinaryRulesDecide() = runTest {
+        val ads = ads()
+        val cover = AppOpenCover(ads, AppOpenResume())
+        val banner = Banner()
+        ads.attach(banner)
+        ads.reserve()
+        ads.onSdkReady()
+        banner.load()
+        cover.presenting()
+        ads.setShowAds(false)
+        cover.ended(failed = false)
+        assertFalse(ads.shown.value, "not wanted at the close: hidden")
+        ads.setShowAds(true)
+        assertTrue(ads.shown.value)
+
+        val later = ads()
+        val laterCover = AppOpenCover(later, AppOpenResume())
+        val loading = Banner()
+        later.attach(loading)
+        later.reserve()
+        later.onSdkReady()
+        assertEquals(1, loading.created.size, "requested")
+        laterCover.presenting()
+        laterCover.ended(failed = false)
+        assertFalse(later.shown.value, "not loaded at the close: nothing to show")
+        loading.load()
+        assertTrue(later.shown.value, "shown when it loads")
     }
 
     @Test
