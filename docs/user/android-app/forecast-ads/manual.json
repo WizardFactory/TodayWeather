@@ -27,15 +27,8 @@
       "title": "Close the App Open ad",
       "instruction": "Close the ad with its own control (Continue to app or the close button).",
       "screenshot": "screenshots/app-open-closed.png",
-      "caption": "Back on Daily, near the end of the page where you were reading; the banner is hidden for now and its space above the menu stays empty.",
-      "expected": "The app shows the same tab, place and reading position as before, without loading twice."
-    },
-    {
-      "title": "The banner returns",
-      "instruction": "Continue reading: tap, scroll or select a tab.",
-      "screenshot": "screenshots/app-open-banner-back.png",
-      "caption": "After Hourly was selected, the test banner is back above the menu.",
-      "expected": "The banner comes back with your next deliberate action, not while the App Open ad has just closed."
+      "caption": "Back on Daily, near the end of the page where you were reading; the test banner is back above the menu, in the space it had before the ad.",
+      "expected": "The app shows the same tab, place and reading position as before, without loading twice. The banner, hidden while the ad covered the app, comes back as soon as the ad closes, without a tap."
     }
   ]
 }

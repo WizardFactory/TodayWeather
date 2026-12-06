@@ -49,64 +49,51 @@
       "capture": "Same test, after its first Hourly -> Daily switch (taken after a read past the chart). Raw file retired-daily-direct.png."
     },
     "screenshots/app-open-shown.png": {
-      "sha256": "087cd37ef4590b8870e385f259f896596bd827bc74329f9a955d765b6d3750b1",
+      "sha256": "644dc8f61646ebc78591483409b62532b2b7301e33c0f80f0771a76e48d855e6",
       "size": [
         720,
         1600
       ],
-      "raw_sha256": "df1d4df2d70259bae57075db82873dfe06ca724e854e28ddc2a19acdab77dc02",
+      "raw_sha256": "918c61bfe960321858ed4bd3f464c44167e9360f488360d33a7ccc360790f81f",
       "raw_size": [
         1080,
         2400
       ],
-      "capture": "AppOpenOnlineDeviceTest#PR_2_PR_3_PR_4_googlesTestAdShowsOnAReturnAndClosesToTheSameTab at 4cb838cf6 (#3297): Google's App Open test ad on the return from Home, after the impression callback. Raw file app-open-shown.png."
+      "capture": "AppOpenOnlineDeviceTest#PR_2_PR_3_PR_4_googlesTestAdShowsOnAReturnAndClosesToTheSameTab at 56b00c3c6 (#3372), run by android/tools/emulator/run-ads-check.sh: Google's App Open test ad on the return from Home, after the impression callback. Raw file app-open-shown.png."
     },
     "screenshots/app-open-closed.png": {
-      "sha256": "b4c4870a4df6d47470b0c97836550f7d5a517c2bab0e01da2be891affd2856bd",
+      "sha256": "fb91c0a24b661c2b4bbb49de275a04cb5bd22b44037676eaf05f6fd745ae7d84",
       "size": [
         720,
         1600
       ],
-      "raw_sha256": "5c9d74ef7428ed4c1e315c83d8878d601ff931f0b94c44d1d341b61d66f6c3f8",
+      "raw_sha256": "245be848d4321025d147df94021e6ac7129f8f34f33486dc97907dfa522e7718",
       "raw_size": [
         1080,
         2400
       ],
-      "capture": "Same test, after the ad closed and the resume reload's retry dialog was closed with Compose's semantics OnClick action (the test's performSemanticsAction, which is no touch and does not pass the app's accessibility-click observer, so the hold stays; a click by an accessibility service would end it): Daily at the offset it had before the ad (the test reads it 300 px from the page's end), the banner held until the next deliberate interaction and its strip reserved and empty above the menu (#3297). Raw file app-open-closed.png."
-    },
-    "screenshots/app-open-banner-back.png": {
-      "sha256": "ab62b0c60fcc9eb5109dde96e630c44ee9bbee7b3cfe220314e015276a41f185",
-      "size": [
-        720,
-        1600
-      ],
-      "raw_sha256": "a1efe4810d483b3192f19add8dc431ec5bfcedf205b22652e7d6ad216f7382e2",
-      "raw_size": [
-        1080,
-        2400
-      ],
-      "capture": "Same test, after Hourly was selected with Compose's semantics OnClick action (performSemanticsAction; the tab selection ends the hold): the test banner is back. Raw file app-open-banner-back.png."
+      "capture": "Same test, after the ad closed and the resume reload's retry dialog was closed with Compose's semantics OnClick action (no touch): Daily at the offset it had before the ad (the test reads it 300 px from the page's end) and the test banner back above the menu, which the test waits for with no interaction (PR-4, #3372). Raw file app-open-closed.png."
     }
   },
   "sources": {
     "android/app/src/androidTest/java/net/wizardfactory/todayweather/AdsDeviceTest.kt": "dcb34411c205c37813b8fabdf92a54e05216beb3949e8010e691ba6089d623b5",
-    "android/app/src/androidTest/java/net/wizardfactory/todayweather/AppOpenOnlineDeviceTest.kt": "8484a997dc1ab5ab05658563cff161cf4ad5b9787edef9f05627df7fffb4ce5a",
+    "android/app/src/androidTest/java/net/wizardfactory/todayweather/AppOpenOnlineDeviceTest.kt": "91dbedc309e95c2cf1fe64e849e181bf20f5177db6d199c82d913e5c9e1a29fa",
     "android/app/src/androidTest/java/net/wizardfactory/todayweather/AppOpenDeviceTest.kt": "0bcc310d1d2055275f367eddba007af084f55eee7479e22647cebc39a3bb2e80",
     "android/app/src/androidTest/java/net/wizardfactory/todayweather/TestRunner.kt": "43e81574d960a0fccd96e97d23506a508b668909e70db58675c93873416e38cf",
     "android/app/src/androidTest/java/net/wizardfactory/todayweather/ScreenFitWalk.kt": "d042197900e5c2b77305a550682625d8e7b250ddc8cf8784d5426dfa1d7fa2f1",
-    "android/tools/emulator/run-ads-check.sh": "dd944b727f7d4b76f1b99e78232f4bf899f2b0b3ec4c2d52313e51d552cd9d87",
-    "android/app/src/main/java/net/wizardfactory/todayweather/MainActivity.kt": "4381d36bae17dbfe0bb1b9b4ba286fb731b4af811708a7a9e1557f261a591c88",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ads/TwAds.kt": "e23bbd0e0caf9761c827c1e27443ef0dc1997794d77e1defffbe8aed7cbd786a",
+    "android/tools/emulator/run-ads-check.sh": "2406dd81228562b325ddfb9ab883421e1928a3745d5bf087b08f7a4ce49e8dde",
+    "android/app/src/main/java/net/wizardfactory/todayweather/MainActivity.kt": "6e040070472c787e8eadf2261321b015ba9d75098cffa9880126f07c5f35b398",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ads/TwAds.kt": "f4d6791468207ac336246fa75aaee065e8d054ccf7462000f28889a05cb626e9",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AdMobBanner.kt": "197d0df2728a3b5cb9206435f85d6b70ec8c09f157a02b2951d0b351e03025b4",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenAds.kt": "0482f403482c3872c4a918367e7dd60e8d1266c820ffe3e2df98eccb6e48ed1d",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenService.kt": "24d8ffe0460da9e8c61fbb41084a78dc9f6ff1c023eb05238270e635ff47c58e",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenService.kt": "89d5883fa226ff02676ec55ce694d756b982c57f5feec00216a858abae510478",
     "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt": "6474391d6f4f10596915424cdea5c5413731efd1a40842fba0e562763a23a59d",
     "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt": "27dab2c8a954da55ef6c8d1cca77e1398b06eac086beeb929b575499f39aa446",
-    "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BannerDecision.kt": "594e7a89d735b49bc9a4aa7df0d9c90dad802b7c31a7edda81e6c19ee1ebbb3d",
+    "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BannerDecision.kt": "62062a0b0e959a5d7c6d32854e119b3d4fea79dbc3316f5fa287398c313ce80d",
     "android/app/build.gradle.kts": "7ae65d881d0b92c9a93498e427e9bcab10f13b4f9b69e3a947803a7973e406ae"
   },
-  "manual_sha256": "503adf11ec455c7a325a242b30c9dbf9e4ccbbeccef878420384411789ad0818",
-  "pdf_sha256": "9a9b068022c0ac4df1ea4ea3872bb88773682f114cdb17888f32a6e20a11b44c",
+  "manual_sha256": "dd0df02d67013818c8e1bf6361bdda2471f46a25a289be763e04d28579c26560",
+  "pdf_sha256": "a4b0ea88185f5b4b4291dc694258f0f49f53890e778ca55fc7c2a5459020c6da",
   "limitations": [
     "Google test ads on an emulator; real creatives, fill, paid impressions and revenue are outside these screenshots.",
     "The App Open captures show App Open on every eligible entry (chance 100); the published default is off, chance 30, cap 1.",
@@ -270,6 +257,25 @@
         "app-debug-androidTest.apk": "82304f38b692732549bc0fc4b4d935f57ec144e9c66392abba3daa9df694ce7e"
       },
       "scope": "#3297 keeps the strip reserved and empty while App Open's hold hides the banner, so the page no longer reaches down to the menu after the ad closes, and AppOpenOnlineDeviceTest now reads the page 300 px from its end before the ad. The three App Open screenshots were captured again at 4cb838cf6 with #3270's capture-supplement.sh (paths only adapted; both tests OK (1 test)) and process_supplement.py's processing (Lanczos 1080x2400 -> 720x1600, 256-color MEDIANCUT, no dithering), on the same device profile: a task-owned API 36 emulator (AVD tw_issue3297, google_apis arm64-v8a, pixel_6, 1080x2400 at 420 dpi), headless with SwiftShader, three-button navigation, system locale en-US, timezone Asia/Seoul, the Seoul corpus fixture. The debug build carried the private Firebase configuration (analytics stays off for the DE region the test passes; the file was removed after the run). Android's one-time 'Viewing full screen' hint was marked as seen on the emulator beforehand (settings secure immersive_mode_confirmations), as a used device has; nothing was done to the ad by hand. Google's App Open test creative differs from the earlier capture (the test unit rotates its creatives). The closed step's caption now says the banner's space above the menu stays empty. The Hourly and Daily banner screenshots were not replaced: the same run's banner captures show the same layout, and #3297 does not change a shown banner; the manual's text and PDF were rebuilt and every page was rendered and looked at."
+    },
+    {
+      "id": "issue-3372-banner-back-at-close",
+      "issue": 3372,
+      "date": "2026-12-06 (Asia/Seoul)",
+      "product_commit": "56b00c3c6",
+      "changed_sources": [
+        "android/app/src/androidTest/java/net/wizardfactory/todayweather/AppOpenOnlineDeviceTest.kt",
+        "android/tools/emulator/run-ads-check.sh",
+        "android/app/src/main/java/net/wizardfactory/todayweather/MainActivity.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ads/TwAds.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenService.kt",
+        "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BannerDecision.kt"
+      ],
+      "apk_sha256": {
+        "app-debug.apk": "b4feb6878aaabd70096c4d6ed10288f229e3898fea673decb35fbf41b4eb5e23",
+        "app-debug-androidTest.apk": "c2946d7b7b0cdd13175178e6c24a94dde8639290ee850ab752eeeac3f4fa9ad9"
+      },
+      "scope": "#3372 (AK, 2026-12-06): the banner held for an App Open ad returns at the end of the presentation as the SDK reports it, with no interaction. The closed step now shows the banner back, and the separate 'The banner returns' step and its screenshot app-open-banner-back.png are removed; the closed step's caption and expected text say so. The two App Open screenshots were captured again at 56b00c3c6 by the online release gate android/tools/emulator/run-ads-check.sh (its banner check and AppOpenOnlineDeviceTest both OK (1 test)), with #3297's processing (Lanczos 1080x2400 -> 720x1600, 256-color MEDIANCUT, no dithering), on the same device profile: a task-owned API 36 emulator (AVD tw_api36_3372, google_apis arm64-v8a, pixel_6, 1080x2400 at 420 dpi), headless with SwiftShader, three-button navigation, system locale en-US, timezone Asia/Seoul, the Seoul corpus fixture. The debug build carried the private Firebase configuration the gate requires (removed after the run). Android's one-time 'Viewing full screen' hint was marked as seen beforehand (settings secure immersive_mode_confirmations), as a used device has; nothing was done to the ad by hand. The Hourly, Daily and App Open shown screenshots' layout is unchanged by #3372 (the shown one was recaptured with the run); the manual's text and PDF were rebuilt and every page was rendered and looked at."
     }
   ]
 }
