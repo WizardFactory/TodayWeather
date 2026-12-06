@@ -144,13 +144,22 @@ struct MatrixScreenshotTests {
                 var measurement = ScreenshotMeasurement("matrix-\(name)")
                 let native = measurement.render { render(view.frame(width: display.width), display, width: display.width, language: language) }
                 let file = Self.file(display, language, try #require(block["file"]?.stringValue))
-                let reference = try measurement.reference(WeatherScreenshotTests.referenceFile(file, block: content.blocks[index], content: content))
+                let reference = try measurement.reference(Self.nativeReferences.contains(name)
+                    ? "hourly-columns-matrix-\(name).png"
+                    : WeatherScreenshotTests.referenceFile(file, block: content.blocks[index], content: content))
                 let hidden = Int((block["hidden"]?.numberValue?.double ?? 0) * Double(display.scale))
                 try report.measure(measurement, name, native, reference, hidden: hidden)
             }
         }
         report.print("forecast")
     }
+
+    /// Blocks compared with a native render instead of the Cordova capture, since that comparison ended on 2026-11-24
+    /// (#3180): the 440 pt hourly charts, whose columns are whole visible columns since IOS-HOURLY-KO-05 (#3360), 440 / 7
+    /// = 62.86 pt instead of Cordova's 60 pt. `HourlyColumnsReference/hourly-columns-source.md` records their source.
+    nonisolated static let nativeReferences: Set<String> = [
+        "440x956-en-US-forecast-kma-seoul-hourly-1", "440x956-ko-KR-forecast-kma-seoul-hourly-1",
+    ]
 
     /// WeatherScreenshotTests.content at a display and in a language: the served response converted with the place's
     /// fields, opened at the display's chart metrics with the language's texts.

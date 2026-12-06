@@ -1,0 +1,14 @@
+{
+  "source_commit": "fd1e43005c00964edb6b8a8feab2ebe2b1e09900",
+  "source_artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47576452289/artifacts/15958208929",
+  "files": [
+    {
+      "name": "hourly-columns-matrix-440x956-en-US-forecast-kma-seoul-hourly-1.png",
+      "sha256": "f418276fcef41042918c3ec36d5df6e8ab33eeae18c08e55b305ad0bd883e1d0"
+    },
+    {
+      "name": "hourly-columns-matrix-440x956-ko-KR-forecast-kma-seoul-hourly-1.png",
+      "sha256": "bc04b2f25b47df84857540c535fe3b3a54b1721f983ba822db6ec48bbd9b960f"
+    }
+  ]
+}
