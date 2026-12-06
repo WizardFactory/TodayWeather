@@ -45,7 +45,9 @@ import org.robolectric.annotation.GraphicsMode
  * AND-WIDGET-COND-01 (#2613): every phrase the server can send for a widget (the weather condition, the air grade word
  * and the air summary, copied with provenance into `widget-phrases/server-phrases.json`) is drawn whole or left out in
  * all seven languages: never with an ellipsis or clipped, and never pushing out or clipping anything that the shortest
- * phrases leave intact. A left-out condition stays the sky icon's description; a left-out grade, the face's. Each widget
+ * phrases leave intact, and never outside the card's rounded corners. Before a phrase is left out, the current and air
+ * cards give up vertical padding (12 dp down to 6 dp). A left-out condition stays the sky icon's description; a
+ * left-out grade, the face's. Each widget
  * is checked at its smallest declared sizes, the store capture launcher's cell (420 dpi) and the smallest layout that
  * shows the phrase, at font scales 1.0 and 1.3. The outcome of every phrase is written to
  * `reports/verification/android-widgets/phrase-fit-outcomes.tsv`, with the longest phrase each slot fits in
@@ -98,7 +100,7 @@ class WidgetPhraseFitTest {
 
     /** A phrase's [result]: default, wrapped, shrunk or omitted. */
     private class Outcome(val kind: Kind, val layout: DpSize, val cell: Pair<Int, Int>, val scale: Float, val tag: String,
-        val slot: Slot, val phrase: String, val pairedWith: String, val result: String, val widthDp: Float) {
+        val slot: Slot, val phrase: String, val pairedWith: String, val result: String, val widthDp: Float, val padding: Int) {
         val drawn get() = result != "omitted"
     }
 
@@ -138,13 +140,13 @@ class WidgetPhraseFitTest {
                     val phraseCases = if (style == WidgetStyle.CLASSIC) all else all.take(3)
                     val where = "$tag $scale $kind $style ${width}x$height (${layout.width.value.toInt()}x${layout.height.value.toInt()})"
                     // What the layout already gets wrong with the shortest phrases is not caused by the phrase.
-                    val reference = check(context, kind, display(base, formats, conditions.last(), grades.last(), summaries.last()),
+                    val reference = check(context, kind, display(base, formats, conditions.last(), grades.last(), summaries.last(), style),
                         width, height, layout).first.filter { !it.phrase }
                     reference.forEach { unrelated += "$where: ${it.message}" }
                     val known = reference.map { it.text }.toSet()
                     for ((condition, grade) in phraseCases) {
                         val summary = if (kind == Kind.AIR) summaries.first() else summaries.last()
-                        val data = display(base, formats, condition, grade, summary)
+                        val data = display(base, formats, condition, grade, summary, style)
                         val (problems, host) = check(context, kind, data, width, height, layout)
                         for (problem in problems) {
                             if (problem.phrase || problem.text !in known) failures += "$where condition='$condition' grade='$grade': ${problem.message}"
@@ -176,13 +178,49 @@ class WidgetPhraseFitTest {
         }
     }
 
-    private fun display(base: JsonObject, formats: DeviceWeatherFormats, condition: String, grade: String, summary: String): Display {
+    /**
+     * At font scale 1.3 the 2×2 current widget (its 130 × 150 dp layout) has no room for a condition at 12 dp padding. The
+     * card gives up padding, down to 6 dp, before the condition is left out, so a short condition is drawn whole (except
+     * Korean in the paper style, whose frame takes 6 dp more); with nothing left out, the padding stays 12 dp.
+     */
+    @Test fun largeTextTakesCardPaddingBeforeLeavingOutTheCondition() {
+        val base = WeatherConverter.convert(Json.parseToJsonElement(
+            File(project, "../core-domain/src/test/resources/corpus/inputs/kma-seoul.json").readText()))!!
+        val config = Configuration(activity.get().resources.configuration).apply { fontScale = 1.3f }
+        for ((tag, condition, grade) in listOf(Triple("en-US", "Clear", "Good"), Triple("ko-KR", "맑음", "좋음"))) {
+            val context = AppLocale.wrap(activity.get().createConfigurationContext(config), listOf(tag))
+            val normal = AppLocale.wrap(activity.get(), listOf(tag))
+            for (style in WidgetStyle.entries) {
+                val data = display(base, DeviceWeatherFormats(listOf(tag)), condition, grade, "", style)
+                // What the style gets wrong without a condition (the paper reading's ellipsis) is not about the condition.
+                val known = check(context, Kind.CURRENT, display(base, DeviceWeatherFormats(listOf(tag)), "", grade, "", style), 130, 150,
+                    DpSize(130.dp, 150.dp)).first.filter { !it.phrase }.map { it.text }
+                val (problems, host) = check(context, Kind.CURRENT, data, 130, 150, DpSize(130.dp, 150.dp))
+                assertTrue("$tag $style: $problems", problems.none { it.phrase || it.text !in known })
+                val drawn = host.descendants.filterIsInstance<TextView>().any { it.text.toString() == condition }
+                if (tag == "ko-KR" && style == WidgetStyle.PAPER) {
+                    // The paper frame takes 6 dp more; a Korean line does not fit even at 6 dp padding and stays the icon's description.
+                    assertTrue("$tag $style: '$condition' is left out", !drawn && host.descendants.any { it.contentDescription == condition })
+                    assertTrue("$tag $style: the card gives up all it can", cardPadding(host) == 12 || cardPadding(host) == 6)
+                    continue
+                }
+                assertTrue("$tag $style: '$condition' is drawn", drawn)
+                assertTrue("$tag $style: the card keeps at least 6 dp padding", cardPadding(host) in 6 until 12)
+            }
+            val host = check(normal, Kind.CURRENT, display(base, DeviceWeatherFormats(listOf(tag)), condition, grade, ""), 130, 150,
+                DpSize(130.dp, 150.dp)).second
+            assertTrue("$tag at 1.0 keeps 12 dp padding", cardPadding(host) == 12)
+        }
+    }
+
+    private fun display(base: JsonObject, formats: DeviceWeatherFormats, condition: String, grade: String, summary: String,
+        style: WidgetStyle = WidgetStyle.CLASSIC): Display {
         val current = base["currentWeather"]!!.jsonObject
         val air = JsonObject(mapOf("aqiGrade" to JsonPrimitive(3), "aqiStr" to JsonPrimitive(grade), "aqiValue" to JsonPrimitive(120),
             "pm10Value" to JsonPrimitive(24), "pm25Value" to JsonPrimitive(12), "o3Value" to JsonPrimitive(0.035)))
         val weather = JsonObject(base - "airInfo" - "airInfoList" + ("currentWeather" to JsonObject(current + mapOf(
             "weather" to JsonPrimitive(condition), "summaryAir" to JsonPrimitive(summary), "arpltn" to air))))
-        return Display("current", "Seoul", readings = WidgetReadings(weather, "C", YesterdayText("", ""), formats),
+        return Display("current", "Seoul", style = style, readings = WidgetReadings(weather, "C", YesterdayText("", ""), formats),
             updated = "12/5/2026, 7:31", shortTime = "7:31", timeZoneId = "Asia/Seoul")
     }
 
@@ -218,6 +256,10 @@ class WidgetPhraseFitTest {
                         label.totalPaddingTop + lines.height,
                     )
                     if (!label.getLocalVisibleRect(visible) || !visible.contains(drawn)) fail("is clipped by the card: drawn $drawn, visible $visible")
+                    else {
+                        val box = Rect(drawn).also { host.offsetDescendantRectToMyCoords(label, it) }
+                        outsideCorner(box, card, cornerRadius(context, data.style))?.let { fail("at $box crosses the card's rounded corner at $it") }
+                    }
                 }
             }
         }
@@ -250,6 +292,24 @@ class WidgetPhraseFitTest {
         return found to host
     }
 
+    /** The card's corner radius in px (`StyledPanel`'s frame). */
+    private fun cornerRadius(context: Context, style: WidgetStyle) =
+        (if (style == WidgetStyle.BLUE) 24 else 17) * context.resources.displayMetrics.density
+
+    /** A corner of [box] that lies outside the card's rounded outline, or null when the whole box is inside. */
+    private fun outsideCorner(box: Rect, card: Rect, radius: Float): Pair<Int, Int>? {
+        val corners = listOf(box.left to box.top, box.right to box.top, box.left to box.bottom, box.right to box.bottom)
+        return corners.firstOrNull { (x, y) ->
+            val cx = when { x < card.left + radius -> card.left + radius; x > card.right - radius -> card.right - radius; else -> return@firstOrNull false }
+            val cy = when { y < card.top + radius -> card.top + radius; y > card.bottom - radius -> card.bottom - radius; else -> return@firstOrNull false }
+            (x - cx) * (x - cx) + (y - cy) * (y - cy) > radius * radius
+        }
+    }
+
+    /** The card's vertical padding in dp: the first view inside the host that carries padding is the card's frame. */
+    private fun cardPadding(host: AppWidgetHostView) = host.descendants.firstOrNull { it.paddingTop > 0 || it.paddingLeft > 0 }
+        ?.let { (it.paddingTop / it.resources.displayMetrics.density).roundToInt() } ?: 0
+
     private fun outcomesOf(context: Context, host: AppWidgetHostView, kind: Kind, layout: DpSize, cell: Pair<Int, Int>, scale: Float,
         tag: String, data: Display, condition: String, grade: String): List<Outcome> {
         val weather = data.readings!!
@@ -263,14 +323,17 @@ class WidgetPhraseFitTest {
             }
             val label = labels.firstOrNull { it.text.toString().trim() == text }
             val result = if (label == null) "omitted" else {
-                val sp = (label.textSize / label.resources.displayMetrics.scaledDensity * 10).roundToInt() / 10.0
+                // The size in sp through the font scale's own (non-linear since API 34) conversion.
+                val sp = (android.util.TypedValue.deriveDimension(android.util.TypedValue.COMPLEX_UNIT_SP, label.textSize,
+                    label.resources.displayMetrics) * 10).roundToInt() / 10.0
                 when {
                     sp == slot.size.toDouble() && label.lineCount == 1 -> "default"
                     sp == slot.size.toDouble() -> "wrapped"
                     else -> "shrunk ${sp}sp ${label.lineCount} line(s)"
                 }
             }
-            Outcome(kind, layout, cell, scale, tag, slot, text, paired, result, paint.measureText(text) / context.resources.displayMetrics.density)
+            Outcome(kind, layout, cell, scale, tag, slot, text, paired, result, paint.measureText(text) / context.resources.displayMetrics.density,
+                cardPadding(host))
         }
         return when (kind) {
             Kind.CURRENT -> listOfNotNull(outcome(Slot.CONDITION_CURRENT, condition, grade), outcome(Slot.AIR_LINE, weather.airGrade, condition))
@@ -285,9 +348,10 @@ class WidgetPhraseFitTest {
     private fun writeOutcomes(out: File, outcomes: List<Outcome>) {
         val rows = outcomes.map { o ->
             listOf(o.kind, o.slot, "${o.layout.width.value.toInt()}x${o.layout.height.value.toInt()}", "${o.cell.first}x${o.cell.second}",
-                o.scale, o.tag, o.phrase, o.pairedWith, o.result, o.phrase.length, "%.1f".format(java.util.Locale.ROOT, o.widthDp)).joinToString("\t")
+                o.scale, o.tag, o.phrase, o.pairedWith, o.result, o.phrase.length, "%.1f".format(java.util.Locale.ROOT, o.widthDp),
+                o.padding).joinToString("\t")
         }.distinct()
-        File(out, "phrase-fit-outcomes.tsv").writeText((listOf("widget\tslot\tlayout\tcell\tscale\tlanguage\tphrase\tbeside\toutcome\tchars\twidth_dp_at_default_size") + rows).joinToString("\n") + "\n")
+        File(out, "phrase-fit-outcomes.tsv").writeText((listOf("widget\tslot\tlayout\tcell\tscale\tlanguage\tphrase\tbeside\toutcome\tchars\twidth_dp_at_default_size\tcard_padding_dp") + rows).joinToString("\n") + "\n")
         // Per slot, layout and scale: the widest phrase still drawn and the narrowest one left out.
         val budgets = outcomes.groupBy { Triple(it.slot, "${it.layout.width.value.toInt()}x${it.layout.height.value.toInt()}", it.scale) }.map { (key, group) ->
             val shown = group.filter { it.drawn }.maxByOrNull { it.widthDp }

@@ -6,7 +6,9 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.graphics.Typeface
+import android.text.BoringLayout
 import android.text.StaticLayout
+import android.text.TextDirectionHeuristics
 import android.text.TextPaint
 import android.util.TypedValue
 import android.widget.RemoteViews
@@ -198,7 +200,7 @@ private fun StyledPanel(context: Context, kind: Kind, data: Display?) {
     val roomy = size.height >= 150.dp
     val strip = size.height < 100.dp
     val forecastPanel = kind == Kind.CLOCK || kind == Kind.FORECAST
-    val verticalPadding = when {
+    val cardPadding = when {
         strip || (forecastPanel && size.height < 180.dp) -> 1.dp
         forecastPanel && size.height < 200.dp -> 3.dp
         roomy -> 12.dp
@@ -207,8 +209,8 @@ private fun StyledPanel(context: Context, kind: Kind, data: Display?) {
     val action = actionStartActivity(WidgetOptions.openIntent(context, data?.placeKey))
     val horizontalPadding = when { compact -> 3.dp; wide -> 16.dp; else -> 10.dp }
     val contentWidth = size.width - horizontalPadding * 2
-    val frame = GlanceModifier.fillMaxSize().cornerRadius(if (style == WidgetStyle.BLUE) 24.dp else 17.dp).background(style.background).clickable(action)
-        .padding(horizontal = horizontalPadding, vertical = verticalPadding)
+    fun frame(verticalPadding: Dp) = GlanceModifier.fillMaxSize().cornerRadius(if (style == WidgetStyle.BLUE) 24.dp else 17.dp)
+        .background(style.background).clickable(action).padding(horizontal = horizontalPadding, vertical = verticalPadding)
     if (data == null || data.message != null) {
         val message = when {
             data == null -> R.string.app_name
@@ -216,7 +218,7 @@ private fun StyledPanel(context: Context, kind: Kind, data: Display?) {
             data.message == R.string.widget_display_expired && !wide && !strip -> R.string.widget_display_expired_card
             else -> data.message ?: R.string.app_name
         }
-        Box(frame, contentAlignment = Alignment.Center) {
+        Box(frame(cardPadding), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 if (data?.manualRefresh == true && message == R.string.widget_display_no_weather) {
                     if (!compact && !strip) Label(data.title, 14, bold = true)
@@ -237,7 +239,65 @@ private fun StyledPanel(context: Context, kind: Kind, data: Display?) {
         return
     }
     val weather = data.readings ?: return
-    Column(frame, verticalAlignment = Alignment.CenterVertically,
+    val card = !compact && !strip
+    // The current card: the reading, condition and air line share what the place, low/high and yesterday rows leave.
+    val temperatureSize = if (wide) 33 else 24
+    val range = weather.days.find { it.offset == 0 }?.value.orEmpty()
+    fun currentAt(verticalPadding: Dp): CurrentPlan = if (!roomy) CurrentPlan(26, null, null, "") else {
+        val rest = size.height - verticalPadding * 2 - headerHeight(context, data, 15) - lineHeight(context, 17, text = range) -
+            (if (data.yesterday) lineHeight(context, 13, text = weather.comparison) else 0.dp) -
+            (if (wide && data.yesterday) lineHeight(context, 14) else 0.dp) - (if (style == WidgetStyle.PAPER) 6.dp else 0.dp) -
+            // Rows are whole pixels: keep one for their rounding.
+            (1 / context.resources.displayMetrics.density).dp
+        planCurrent(context, weather, data.yesterday, contentWidth, rest, lineHeight(context, temperatureSize, bold = true,
+            text = weather.degrees.ifEmpty { weather.current }))
+    }
+    // The air card: the number row (with the grade word) and the summary share what the place, heading and pollutant rows leave.
+    val airCodes = if (wide) listOf("pm25" to "PM2.5", "pm10" to "PM10", "o3" to "O₃") else listOf("pm10" to "PM10", "pm25" to "PM2.5")
+    val airValues = airCodes.mapNotNull { (code, title) -> weather.pollutant(code)?.let { title to it } }
+    val airHeading = context.getString(R.string.widget_display_air) + " · AQI"
+    val face = when (weather.airLevel) {
+        1 -> R.drawable.widget_ic_sentiment_satisfied_white_48dp
+        2 -> R.drawable.widget_ic_sentiment_neutral_white_48dp
+        3 -> R.drawable.widget_ic_sentiment_dissatisfied_white_48dp
+        4, 5, 6 -> R.drawable.widget_ic_sentiment_very_dissatisfied_white_48dp
+        else -> null
+    }
+    val faceSize = if (roomy) 32.dp else 19.dp
+    val index = weather.airIndex ?: "–"
+    val indexSize = if (roomy) 27 else 17
+    val gradeGap = textWidth(context, "  ", if (roomy) 14 else 12)
+    fun airAt(verticalPadding: Dp): AirPlan {
+        val numberRow = maxOf(lineHeight(context, indexSize, bold = true, text = index), faceSize)
+        val pollutantRows = if (!wide && roomy) airValues.fold(0.dp) { sum, (title, value) ->
+            sum + maxOf(lineHeight(context, 13, text = title), lineHeight(context, 14, bold = true, text = value)) }
+            else if (airValues.isEmpty()) 0.dp else airValues.maxOf { (title, value) ->
+                lineHeight(context, 12, text = title) + lineHeight(context, if (wide) 15 else 13, bold = true, text = value) }
+        val rest = size.height - verticalPadding * 2 - headerHeight(context, data, if (roomy) 15 else 13) -
+            (if (roomy) lineHeight(context, 12, text = airHeading) else 0.dp) - pollutantRows
+        val summary = if (roomy && wide) weather.airSummary?.let { fitPhrase(context, it, contentWidth, 13, height = rest - numberRow) } else null
+        // The grade word wraps beside the number, no taller than it; left out, the face names the grade.
+        val grade = weather.airName?.let {
+            fitPhrase(context, it, contentWidth - (if (face != null) faceSize else 0.dp) -
+                textWidth(context, index, indexSize, bold = true) - gradeGap, if (roomy) 14 else 12,
+                height = minOf(numberRow, rest - (summary?.height ?: 0.dp)))
+        }
+        return AirPlan(summary, grade)
+    }
+    // A phrase that would be left out first takes height from the card's vertical padding, no more than it needs.
+    val (verticalPadding, cardPlan) = when {
+        !card -> cardPadding to null
+        kind == Kind.CURRENT -> leastPadding(cardPadding, ::currentAt) { plan ->
+            (if (roomy && weather.condition.isNotBlank() && plan.condition == null) 1 else 0) +
+                (if (roomy && !data.yesterday && weather.airGrade.isNotBlank() && (plan.air == null || plan.airText != weather.airGrade)) 1 else 0)
+        }
+        kind == Kind.AIR -> leastPadding(cardPadding, ::airAt) { plan ->
+            (if (roomy && wide && weather.airSummary != null && plan.summary == null) 1 else 0) +
+                (if (weather.airName != null && plan.grade == null) 1 else 0)
+        }
+        else -> cardPadding to null
+    }
+    Column(frame(verticalPadding), verticalAlignment = Alignment.CenterVertically,
         horizontalAlignment = if (compact) Alignment.CenterHorizontally else Alignment.Start) {
         if (compact) {
             Label(data.title, 10, primary, bold = true)
@@ -258,18 +318,7 @@ private fun StyledPanel(context: Context, kind: Kind, data: Display?) {
                 Kind.CURRENT -> {
                     val center = if (style == WidgetStyle.BLUE) Alignment.Start else Alignment.CenterHorizontally
                     val align = if (style == WidgetStyle.BLUE) TextAlign.Start else TextAlign.Center
-                    val temperatureSize = if (wide) 33 else 24
-                    val range = weather.days.find { it.offset == 0 }?.value.orEmpty()
-                    val plan = if (!roomy) CurrentPlan(26, null, null, "") else {
-                        // The reading, condition and air line share what the place, low/high and yesterday rows leave.
-                        val rest = size.height - verticalPadding * 2 - headerHeight(context, data, 15) - lineHeight(context, 17, text = range) -
-                            (if (data.yesterday) lineHeight(context, 13, text = weather.comparison) else 0.dp) -
-                            (if (wide && data.yesterday) lineHeight(context, 14) else 0.dp) - (if (style == WidgetStyle.PAPER) 6.dp else 0.dp) -
-                            // Rows are whole pixels: keep one for their rounding.
-                            (1 / context.resources.displayMetrics.density).dp
-                        planCurrent(context, weather, data.yesterday, contentWidth, rest, lineHeight(context, temperatureSize, bold = true,
-                            text = weather.degrees.ifEmpty { weather.current }))
-                    }
+                    val plan = cardPlan as CurrentPlan
                     Column(GlanceModifier.fillMaxWidth().defaultWeight(), horizontalAlignment = center, verticalAlignment = Alignment.CenterVertically) {
                         val surround = if (style == WidgetStyle.PAPER) GlanceModifier.cornerRadius(12.dp).background(style.surface)
                             .padding(horizontal = 6.dp, vertical = 3.dp) else GlanceModifier
@@ -294,12 +343,13 @@ private fun StyledPanel(context: Context, kind: Kind, data: Display?) {
                         val dated = roomy && data.timeZoneId != null
                         // The condition wraps under the reading in the width the clock leaves and the height the forecast row leaves.
                         val condition = if (!roomy || weather.condition.isBlank()) null else {
-                            val clockWidth = clockWidth(context, clockSize, dated)
+                            val clockWidth = clockWidth(context, clockSize, dated, paper = style == WidgetStyle.PAPER)
                             val reading = maxOf(37.dp.takeIf { skyArtwork(weather.sky) != null } ?: 0.dp, lineHeight(context, 25, bold = true))
                             val forecast = cellsHeight(context, weather, data.daily, inlineIcon = size.height < 180.dp, style) +
                                 (if (size.height >= 270.dp) cellsHeight(context, weather, !data.daily, inlineIcon = false, style) else 0.dp)
                             val row = size.height - verticalPadding * 2 - headerHeight(context, data, 15) - forecast
-                            val width = contentWidth - clockWidth
+                            // The paper style frames the reading and condition with 7 dp on each side.
+                            val width = contentWidth - clockWidth - (if (style == WidgetStyle.PAPER) 14.dp else 0.dp)
                             fitPhrase(context, weather.condition, width, 12, height = row - reading - (if (style == WidgetStyle.PAPER) 6.dp else 0.dp))
                                 ?.let { it to width }
                         }
@@ -328,46 +378,18 @@ private fun StyledPanel(context: Context, kind: Kind, data: Display?) {
                     Cells(context, weather, data.daily, data.yesterday, wide, dense = dense, fitWidth = fitWidth)
                 }
                 Kind.AIR -> {
-                    val codes = if (wide) listOf("pm25" to "PM2.5", "pm10" to "PM10", "o3" to "O₃")
-                        else listOf("pm10" to "PM10", "pm25" to "PM2.5")
-                    val values = codes.mapNotNull { (code, title) -> weather.pollutant(code)?.let { title to it } }
-                    val heading = context.getString(R.string.widget_display_air) + " · AQI"
-                    val faceSize = if (roomy) 32.dp else 19.dp
-                    val index = weather.airIndex ?: "–"
-                    val indexSize = if (roomy) 27 else 17
-                    val numberRow = maxOf(lineHeight(context, indexSize, bold = true, text = index), faceSize)
-                    val pollutantRows = if (!wide && roomy) values.fold(0.dp) { sum, (title, value) ->
-                        sum + maxOf(lineHeight(context, 13, text = title), lineHeight(context, 14, bold = true, text = value)) }
-                        else if (values.isEmpty()) 0.dp else values.maxOf { (title, value) ->
-                            lineHeight(context, 12, text = title) + lineHeight(context, if (wide) 15 else 13, bold = true, text = value) }
-                    // The number row and the summary share what the place, heading and pollutant rows leave.
-                    val rest = size.height - verticalPadding * 2 - headerHeight(context, data, if (roomy) 15 else 13) -
-                        (if (roomy) lineHeight(context, 12, text = heading) else 0.dp) - pollutantRows
-                    val summary = if (roomy && wide) weather.airSummary?.let { fitPhrase(context, it, contentWidth, 13, height = rest - numberRow) } else null
+                    val (summary, grade) = cardPlan as AirPlan
+                    val values = airValues
                     Column(GlanceModifier.fillMaxWidth().defaultWeight(), verticalAlignment = Alignment.CenterVertically) {
-                        if (roomy) Label(heading, 12, secondary)
+                        if (roomy) Label(airHeading, 12, secondary)
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            val face = when (weather.airLevel) {
-                                1 -> R.drawable.widget_ic_sentiment_satisfied_white_48dp
-                                2 -> R.drawable.widget_ic_sentiment_neutral_white_48dp
-                                3 -> R.drawable.widget_ic_sentiment_dissatisfied_white_48dp
-                                4, 5, 6 -> R.drawable.widget_ic_sentiment_very_dissatisfied_white_48dp
-                                else -> null
-                            }
-                            // The grade word wraps beside the number, no taller than it; left out, the face names the grade.
-                            val gap = textWidth(context, "  ", if (roomy) 14 else 12)
-                            val grade = weather.airName?.let {
-                                fitPhrase(context, it, contentWidth - (if (face != null) faceSize else 0.dp) -
-                                    textWidth(context, index, indexSize, bold = true) - gap, if (roomy) 14 else 12,
-                                    height = minOf(numberRow, rest - (summary?.height ?: 0.dp)))
-                            }
                             if (face != null) Image(ImageProvider(face), weather.airName.takeIf { grade == null }, GlanceModifier.size(faceSize),
                                 colorFilter = ColorFilter.tint(primary))
                             Label(index, indexSize, bold = true)
                             when {
                                 grade == null -> Unit
                                 grade.lines == 1 && grade.size == (if (roomy) 14 else 12) -> Label("  " + weather.airName, grade.size, secondary)
-                                else -> Column(GlanceModifier.defaultWeight().padding(start = gap)) {
+                                else -> Column(GlanceModifier.defaultWeight().padding(start = gradeGap)) {
                                     Label(weather.airName.orEmpty(), grade.size, secondary, lines = grade.lines)
                                 }
                             }
@@ -480,13 +502,15 @@ private fun ClockDate(context: Context, zone: String, alignEnd: Boolean) {
 }
 
 /** The widest the clock's time (and its date when [dated]) can draw at [sp]: a two-digit hour late in December. */
-private fun clockWidth(context: Context, sp: Int, dated: Boolean): Dp {
+private fun clockWidth(context: Context, sp: Int, dated: Boolean, paper: Boolean): Dp {
     val preference = android.provider.Settings.System.getString(context.contentResolver, android.provider.Settings.System.TIME_12_24)
     val formats = DeviceWeatherFormats()
     val widest = Calendar.getInstance().apply { set(2026, Calendar.DECEMBER, 28, 22, 58) }
     val time = android.text.format.DateFormat.format(formats.widgetClockPattern(preference), widest).toString()
     val date = android.text.format.DateFormat.format(formats.clockDatePattern, widest).toString()
-    return maxOf(textWidth(context, time, sp, bold = true), if (dated) textWidth(context, date, 12) else 0.dp)
+    // The paper face draws the time in regular serif (`widget_paper_clock_face`), the others in bold.
+    val drawn = if (paper) textWidth(context, time, sp, typeface = Typeface.SERIF) else textWidth(context, time, sp, bold = true)
+    return maxOf(drawn, if (dated) textWidth(context, date, 12) else 0.dp)
 }
 
 @Composable
@@ -674,26 +698,70 @@ private fun textPaint(context: Context, size: Int, bold: Boolean) = TextPaint(an
     textLocale = context.resources.configuration.locales[0]
 }
 
-// The TextView's default break strategy. Lint expects LineBreaker's constant (API 29) for the same value.
+// High-quality breaking, the TextView default, so the measured lines match the drawn ones. setBreakStrategy takes
+// Layout.BREAK_STRATEGY_HIGH_QUALITY, a compile-time constant (1) available from API 23; the app's minSdk is 24, so the
+// call and the value are valid on every supported level. Since API 29 the parameter's typedef names only
+// LineBreaker.BREAK_STRATEGY_HIGH_QUALITY, which has the same value (1) but exists only from API 29; lint's WrongConstant
+// does not see that the two are equal, so it is suppressed here rather than referencing the API 29 class.
 @SuppressLint("WrongConstant")
 private fun textLayout(text: String, paint: TextPaint, width: Int): StaticLayout =
     StaticLayout.Builder.obtain(text, 0, text.length, paint, width).setIncludePad(true)
         .setBreakStrategy(android.text.Layout.BREAK_STRATEGY_HIGH_QUALITY)
         .apply { if (android.os.Build.VERSION.SDK_INT >= 28) setUseLineSpacingFromFallbacks(true) }.build()
 
-/** The height of one line of [text] at [size] sp. */
-private fun lineHeight(context: Context, size: Int, bold: Boolean = false, text: String = "Ag"): Dp =
-    (textLayout(text.ifEmpty { "Ag" }, textPaint(context, size, bold), Int.MAX_VALUE / 2).height / context.resources.displayMetrics.density).dp
+/**
+ * The height a TextView gives [text] in [layout]. TextView draws one line of plain text with a BoringLayout, which from
+ * API 33 also takes the line height of fallback fonts (`㎍`, CJK) and can be taller than the StaticLayout.
+ */
+private fun drawnHeight(text: String, paint: TextPaint, layout: StaticLayout): Int {
+    if (layout.lineCount != 1 || android.os.Build.VERSION.SDK_INT < 33) return layout.height
+    val boring = BoringLayout.isBoring(text, paint, TextDirectionHeuristics.FIRSTSTRONG_LTR, true, null) ?: return layout.height
+    return maxOf(layout.height, boring.bottom - boring.top)
+}
 
-/** The width of [text] on one line at [size] sp. */
-private fun textWidth(context: Context, text: String, size: Int, bold: Boolean = false): Dp =
-    (textPaint(context, size, bold).measureText(text) / context.resources.displayMetrics.density).dp
+/** The height of one line of [text] at [size] sp. */
+private fun lineHeight(context: Context, size: Int, bold: Boolean = false, text: String = "Ag"): Dp {
+    val line = text.ifEmpty { "Ag" }
+    val paint = textPaint(context, size, bold)
+    return (drawnHeight(line, paint, textLayout(line, paint, Int.MAX_VALUE / 2)) / context.resources.displayMetrics.density).dp
+}
+
+/** The width of [text] on one line at [size] sp, in [typeface] when given. */
+private fun textWidth(context: Context, text: String, size: Int, bold: Boolean = false, typeface: Typeface? = null): Dp =
+    (textPaint(context, size, bold).apply { if (typeface != null) this.typeface = typeface }.measureText(text) /
+        context.resources.displayMetrics.density).dp
 
 /** A phrase's size, its line count and the height its lines take. */
 private data class PhraseFit(val size: Int, val lines: Int, val height: Dp)
 
 /** The smallest sky icon the current card shrinks to for its condition: the icon it uses below 150 dp. */
 private const val SMALLEST_CURRENT_ICON = 26
+
+/** The air card's summary and grade word, each null when left out. */
+private data class AirPlan(val summary: PhraseFit?, val grade: PhraseFit?)
+
+/** The least vertical padding a card gives up so that a server phrase is not left out. */
+private const val SMALLEST_CARD_PADDING = 6
+
+/**
+ * The card's vertical padding and its layout: [padding] unless the layout there leaves out a phrase ([omitted] counts
+ * them); then the largest padding, in 1 dp steps down to [SMALLEST_CARD_PADDING] dp, that leaves out fewer, and
+ * fewest.
+ */
+private fun <T> leastPadding(padding: Dp, layout: (Dp) -> T, omitted: (T) -> Int): Pair<Dp, T> {
+    var best = padding to layout(padding)
+    var fewest = omitted(best.second)
+    for (dp in padding.value.toInt() - 1 downTo SMALLEST_CARD_PADDING) {
+        if (fewest == 0) break
+        val next = layout(dp.dp)
+        val count = omitted(next)
+        if (count < fewest) {
+            best = dp.dp to next
+            fewest = count
+        }
+    }
+    return best
+}
 
 /** The current card's sky icon, condition and air line (with the text it shows), each null when left out. */
 private data class CurrentPlan(val icon: Int, val condition: PhraseFit?, val air: PhraseFit?, val airText: String)
@@ -754,7 +822,7 @@ private fun fitPhrase(context: Context, text: String, width: Dp, preferred: Int,
         val paint = textPaint(context, size, bold)
         if (pieces.any { paint.measureText(it) > widthPx }) continue
         val layout = textLayout(text, paint, widthPx)
-        val taken = (layout.height / density).dp
+        val taken = (drawnHeight(text, paint, layout) / density).dp
         if (layout.lineCount <= lines && taken <= height) return PhraseFit(size, layout.lineCount, taken)
     }
     return null
