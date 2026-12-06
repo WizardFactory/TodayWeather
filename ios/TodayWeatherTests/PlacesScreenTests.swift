@@ -33,7 +33,10 @@ struct PlacesFixture {
             let path = url.path
             if path.hasPrefix("/geocode/v000903/coord/") { return .answer(0, geocode) }
             if path.hasPrefix("/geocode/v000903/addr/") { return .answer(0, Data(StartServer.geocodeLondon.utf8)) }
-            return .answer(0, path.contains("/51.5") ? london : seoul)
+            // Verification only: each weather answer arrives after TW_PLACES_WEATHER_DELAY seconds (real time), the slow
+            // answers a loaded machine causes.
+            let delay = Double(ProcessInfo.processInfo.environment["TW_PLACES_WEATHER_DELAY"] ?? "") ?? 0
+            return .answer(delay, path.contains("/51.5") ? london : seoul)
         }
     }
 
