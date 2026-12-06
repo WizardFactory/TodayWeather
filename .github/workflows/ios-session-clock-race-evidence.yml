@@ -13,14 +13,14 @@ permissions:
 env:
   DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
   BASE: "fd1e43005c00964edb6b8a8feab2ebe2b1e09900"
-  ITERATIONS: "60"
+  ITERATIONS: "150"
   TEST_FILE: ios/Core/Tests/TWDataTests/WeatherSessionTests.swift
 
 jobs:
   loop:
     if: github.repository == 'WizardFactory/TodayWeather'
     runs-on: macos-26
-    timeout-minutes: 120
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
         with:
@@ -47,11 +47,11 @@ jobs:
             label=$1
             cp "$out/WeatherSessionTests.$label.swift" "$GITHUB_WORKSPACE/$TEST_FILE"
             swift build --build-tests > "$out/build-$label.log" 2>&1 || { tail -n 40 "$out/build-$label.log"; exit 1; }
-            # CPU stress: four busy processes per core at normal priority for the whole loop, while the tests run at
+            # CPU stress: six busy processes per core at normal priority for the whole loop, while the tests run at
             # nice 19, so the tests' tasks wait for the CPU (the first run, two loops per core at equal priority, did
             # not reproduce the race on the base file).
             pids=()
-            for _ in $(seq 1 $((cpus * 4))); do (while :; do :; done) & pids+=($!); done
+            for _ in $(seq 1 $((cpus * 6))); do (while :; do :; done) & pids+=($!); done
             pass=0; fail=0
             for i in $(seq 1 "$ITERATIONS"); do
               if nice -n 19 swift test --skip-build --filter 'WeatherSessionTests' > "$out/$label-$i.log" 2>&1; then
@@ -65,7 +65,7 @@ jobs:
             done
             kill "${pids[@]}" 2>/dev/null || true
             wait 2>/dev/null || true
-            echo "$label: $pass passed, $fail failed of $ITERATIONS (stress $((cpus * 4)) busy loops on $cpus CPUs, tests at nice 19)" | tee -a "$out/summary.txt" >> "$GITHUB_STEP_SUMMARY"
+            echo "$label: $pass passed, $fail failed of $ITERATIONS (stress $((cpus * 6)) busy loops on $cpus CPUs, tests at nice 19)" | tee -a "$out/summary.txt" >> "$GITHUB_STEP_SUMMARY"
           }
           loop base
           loop head
