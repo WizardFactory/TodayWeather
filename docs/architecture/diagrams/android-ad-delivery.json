@@ -63,7 +63,7 @@
       "col": 3,
       "type": "external",
       "label": "Show App Open ad",
-      "sublabel": "Banner held until interaction",
+      "sublabel": "Banner hidden until close",
       "width": 156
     },
     {
