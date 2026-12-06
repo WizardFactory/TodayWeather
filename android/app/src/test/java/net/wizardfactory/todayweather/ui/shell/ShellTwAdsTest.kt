@@ -106,7 +106,8 @@ class ShellTwAdsTest {
      * A main activity's presenter, as MainActivity's, with its view model's banner [ads], which follows its token's
      * presentation as `OpenedModel` makes it follow (PR-4, #3372). A recreated activity is a new presenter with the same
      * [token] and banner. [ends] counts the ends the presenter itself heard (PR-3's, on its resume). [resume] and [pause]
-     * are its activity's, in MainActivity's order: the banner's activity resumed (CODEX-3375-1) and App Open's presenter.
+     * are its activity's, in MainActivity's order: the banner's activity resumed (CODEX-3375-1), App Open's presenter and,
+     * for a resume that is an entry, App Open's entry ([entry]: whether it is an opportunity).
      */
     private inner class Presenter(val ads: TwAds, override val token: Any = Any()) : AppOpenPresenter {
         var events: AppOpenEvents? = null
@@ -122,9 +123,10 @@ class ShellTwAdsTest {
         override fun ended(failed: Boolean) {
             ends++
         }
-        fun resume() {
+        fun resume(entry: Boolean? = null) {
             ads.setResumed(true)
             appOpen.attach(this)
+            entry?.let { appOpen.entry(this, opportunity = it, cold = false) }
         }
         fun pause() {
             appOpen.detach(this)
@@ -570,6 +572,43 @@ class ShellTwAdsTest {
         assertTrue(bannerShown())
     }
 
+    /**
+     * CODEX-3375-5: while A is in the background its strip changes width and the spacing passes, so its resume has a
+     * request to make; the resume is an entry and App Open's ready ad presents from it (PR-2). The presentation holds the
+     * banner first: nothing is requested before or during it, and exactly one request follows at its end.
+     */
+    @Test
+    fun CODEX_3375_5_aResumeThatPresentsAppOpenRequestsTheBannerOnlyAfterTheAd() {
+        val adapter = resumedWithANewWidth(opportunity = true)
+        assertTrue("App Open presents from the resume", appOpen.presenting)
+        assertEquals("no banner request before or during the presentation", listOf(328), adapter.widths)
+        assertFalse(bannerShown())
+        close()
+        settle()
+        assertEquals("one request at the end", 2, adapter.widths.size)
+        assertEquals(listOf(328, WIDER_STRIP_DP), adapter.widths)
+    }
+
+    /** CODEX-3375-5's control: a resume with no ad at its entry requests the new width in that resume. */
+    @Test
+    fun CODEX_3375_5_aResumeWithoutAnAdRequestsTheBannerAtOnce() {
+        val adapter = resumedWithANewWidth(opportunity = false)
+        assertFalse(appOpen.presenting)
+        assertEquals("one request in the resume", listOf(328, WIDER_STRIP_DP), adapter.widths)
+    }
+
+    /** A's loaded 328 dp banner; A pauses, its window widens and the spacing passes; A resumes as an entry. */
+    private fun resumedWithANewWidth(opportunity: Boolean): Adapter {
+        val adapter = loadedAndScrolled()
+        presenter.pause()
+        width = 380.dp
+        settle()
+        rule.mainClock.advanceTimeBy(TwAds.SPACING_MS)
+        assertEquals("nothing requested while paused", listOf(328), adapter.widths)
+        presenter.resume(entry = opportunity)
+        return adapter
+    }
+
     /** PR-4: an ad that fails to show returns the banner as a close does. */
     @Test
     fun PR_4_aPresentationThatFailsToShowReturnsTheBanner() {
@@ -695,5 +734,8 @@ class ShellTwAdsTest {
         val SIDE_MENU_CONTROL = listOf(true, false)
 
         const val PAGE = "page"
+
+        /** The strip of a 380 dp window (16 dp margins). */
+        const val WIDER_STRIP_DP = 348
     }
 }
