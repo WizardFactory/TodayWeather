@@ -1,5 +1,6 @@
 package net.wizardfactory.todayweather.widget
 
+import android.annotation.SuppressLint
 import android.appwidget.AppWidgetManager
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -673,6 +674,8 @@ private fun textPaint(context: Context, size: Int, bold: Boolean) = TextPaint(an
     textLocale = context.resources.configuration.locales[0]
 }
 
+// The TextView's default break strategy. Lint expects LineBreaker's constant (API 29) for the same value.
+@SuppressLint("WrongConstant")
 private fun textLayout(text: String, paint: TextPaint, width: Int): StaticLayout =
     StaticLayout.Builder.obtain(text, 0, text.length, paint, width).setIncludePad(true)
         .setBreakStrategy(android.text.Layout.BREAK_STRATEGY_HIGH_QUALITY)
