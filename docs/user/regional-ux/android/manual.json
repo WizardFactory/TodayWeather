@@ -1,0 +1,174 @@
+{
+  "title": "TodayWeather regional forecasts on Android",
+  "scenario": "Open a saved place in TodayWeather. The emulator captures show an offline Seoul example, the start screen or the Android Home Screen.",
+  "steps": [
+    {
+      "title": "Use the Korean shell",
+      "instruction": "Select Seoul in Locations, then use the floating bar to change views.",
+      "screenshot": "screenshots/integrated-android-ko-KR-01-compare.png",
+      "caption": "SC-1 | ko-KR | Seoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
+      "expected": "Locations, Hourly, Daily and Air are available in the Korean shell."
+    },
+    {
+      "title": "Open air quality",
+      "instruction": "Select Air from the tab bar and choose a pollutant or station if offered.",
+      "screenshot": "screenshots/integrated-android-ko-KR-04-air.png",
+      "caption": "SC-1 | ko-KR | Seoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
+      "expected": "The app shows available air data for the viewed place."
+    },
+    {
+      "title": "Open the menu",
+      "instruction": "Open the menu to find Korean nationwide weather and air entries. Use Wind map to open the external map; here the viewed city is Tokyo.",
+      "screenshot": "screenshots/ko-KR-tokyo-menu.png",
+      "caption": "SC-1 and SC-4 | ko-KR | Tokyo | Pixel 8 emulator, 945 x 1680 px, font scale 1.0.",
+      "expected": "The wind map follows the location shown in the forecast."
+    },
+    {
+      "title": "Use a three-tab shell",
+      "instruction": "Outside Korea, open Hourly or Daily from the floating tab bar. Add a location when starting with an empty list.",
+      "screenshot": "screenshots/natural-main.png",
+      "caption": "SC-2 and SC-8 | English UI; full locale tag unrecorded | Pixel Fold, no saved place.",
+      "expected": "The international shell has three tabs. A saved Air startup resolves to Hourly."
+    },
+    {
+      "title": "Read the Forecast and Clock widgets (ko-KR)",
+      "instruction": "On the Home Screen, find the TodayWeather Forecast or Clock widget for your saved city.",
+      "screenshot": "screenshots/ko-KR-forecast-clock-widgets.png",
+      "caption": "SC-8 | ko-KR | Seoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
+      "expected": "Both widgets show Seoul and the fixture temperature 3.3°C. Every Forecast hour label is complete, and the Clock widget shows the sky condition in full."
+    },
+    {
+      "title": "Check current weather and air quality (ko-KR)",
+      "instruction": "On the Home Screen, look for the Current Weather and Air widgets.",
+      "screenshot": "screenshots/ko-KR-current-air-widgets.png",
+      "caption": "SC-8 | ko-KR | Seoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
+      "expected": "The fixture shows the current temperature 3.3°C for Seoul, the whole sky condition and AQI 40 with pollutant concentrations."
+    },
+    {
+      "title": "Read the daily forecast widget at larger text size",
+      "instruction": "On the Home Screen, find the daily Forecast widget. Read today's and tomorrow's temperature ranges below their labels.",
+      "screenshot": "screenshots/fr-FR-daily-widget-large.png",
+      "caption": "SC-8 | fr-FR | Seoul | Pixel 8 emulator, API 36, 945 x 1680 px, 1.3 font scale.",
+      "expected": "Both columns show their full ranges, 2/8° for Aujourd’hui and 4/11° for Demain."
+    },
+    {
+      "title": "Read the hourly forecast (ko-KR)",
+      "instruction": "Choose Seoul and select the hourly forecast. Expand the chart to see additional details.",
+      "screenshot": "screenshots/integrated-android-ko-KR-02-hourly.png",
+      "caption": "SC-1 | ko-KR | Seoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
+      "expected": "The forecast shows four tabs, including Air."
+    },
+    {
+      "title": "Read the hourly forecast (en-US)",
+      "instruction": "Choose Seoul and select the hourly forecast. Expand the chart to see additional details.",
+      "screenshot": "screenshots/integrated-android-en-US-02-hourly.png",
+      "caption": "SC-2 | en-US | Seoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
+      "expected": "The forecast shows three tabs. Air details can be opened from the forecast when available."
+    },
+    {
+      "title": "Read the hourly forecast (ja-JP)",
+      "instruction": "Choose Seoul and select the hourly forecast. Expand the chart to see additional details.",
+      "screenshot": "screenshots/integrated-android-ja-JP-02-hourly.png",
+      "caption": "SC-2 | ja-JP | Seoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
+      "expected": "The forecast shows three tabs. Air details can be opened from the forecast when available."
+    },
+    {
+      "title": "Read the hourly forecast (fr-FR)",
+      "instruction": "Choose Séoul and select the hourly forecast. Expand the chart to see additional details.",
+      "screenshot": "screenshots/integrated-android-fr-FR-02-hourly.png",
+      "caption": "SC-2 | fr-FR | Séoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
+      "expected": "The forecast shows three tabs. Air details can be opened from the forecast when available."
+    },
+    {
+      "title": "Read the hourly forecast (es-ES)",
+      "instruction": "Choose Seúl and select the hourly forecast. Expand the chart to see additional details.",
+      "screenshot": "screenshots/integrated-android-es-ES-02-hourly.png",
+      "caption": "SC-2 | es-ES | Seúl | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
+      "expected": "The forecast shows three tabs. Air details can be opened from the forecast when available."
+    },
+    {
+      "title": "Read the hourly forecast (de-DE)",
+      "instruction": "Choose Seoul and select the hourly forecast. Expand the chart to see additional details.",
+      "screenshot": "screenshots/integrated-android-de-DE-02-hourly.png",
+      "caption": "SC-2 | de-DE | Seoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
+      "expected": "The forecast shows three tabs. Air details can be opened from the forecast when available."
+    },
+    {
+      "title": "Read the hourly forecast (pt-BR)",
+      "instruction": "Choose Seul and select the hourly forecast. Expand the chart to see additional details.",
+      "screenshot": "screenshots/integrated-android-pt-BR-02-hourly.png",
+      "caption": "SC-2 | pt-BR | Seul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
+      "expected": "The forecast shows three tabs. Air details can be opened from the forecast when available."
+    },
+    {
+      "title": "Read daily temperature ranges (en-US)",
+      "instruction": "Choose Seoul and tap Daily in the forecast tab bar.",
+      "screenshot": "screenshots/integrated-android-en-US-03-daily.png",
+      "caption": "SC-7 | en-US | Seoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
+      "expected": "The chart shows each day's minimum and maximum, with precipitation shown when available."
+    },
+    {
+      "title": "Read air-quality observations (en-US)",
+      "instruction": "From Hourly, tap Air & pollen and open the air-quality details.",
+      "screenshot": "screenshots/integrated-android-en-US-04-air.png",
+      "caption": "SC-6 | en-US | Seoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
+      "expected": "The sheet shows the Seoul station observations and pollutant concentrations."
+    },
+    {
+      "title": "Read the Forecast and Clock widgets (en-US)",
+      "instruction": "On the Home Screen, find the TodayWeather Forecast or Clock widget for your saved city.",
+      "screenshot": "screenshots/integrated-android-en-US-05-widgets.png",
+      "caption": "SC-8 | en-US | Seoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
+      "expected": "Both widgets show Seoul and the fixture temperature 37°F. The Clock widget shows the sky condition in full."
+    },
+    {
+      "title": "Read the Forecast and Clock widgets (ja-JP)",
+      "instruction": "On the Home Screen, find the TodayWeather Forecast or Clock widget for your saved city.",
+      "screenshot": "screenshots/integrated-android-ja-JP-05-widgets.png",
+      "caption": "SC-8 | ja-JP | Seoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
+      "expected": "Both widgets show Seoul and the fixture temperature 3.3°C. The Clock widget shows the sky condition in full."
+    },
+    {
+      "title": "Read the Forecast and Clock widgets (fr-FR)",
+      "instruction": "On the Home Screen, find the TodayWeather Forecast or Clock widget for your saved city.",
+      "screenshot": "screenshots/integrated-android-fr-FR-05-widgets.png",
+      "caption": "SC-8 | fr-FR | Séoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
+      "expected": "Both widgets show Séoul and the fixture temperature 3,3°C. The Clock widget shows the sky condition in full."
+    },
+    {
+      "title": "Read the Forecast and Clock widgets (es-ES)",
+      "instruction": "On the Home Screen, find the TodayWeather Forecast or Clock widget for your saved city.",
+      "screenshot": "screenshots/integrated-android-es-ES-05-widgets.png",
+      "caption": "SC-8 | es-ES | Seúl | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
+      "expected": "Both widgets show Seúl and the fixture temperature 3,3°C. The Clock widget shows the sky condition in full."
+    },
+    {
+      "title": "Read the Forecast and Clock widgets (de-DE)",
+      "instruction": "On the Home Screen, find the TodayWeather Forecast or Clock widget for your saved city.",
+      "screenshot": "screenshots/integrated-android-de-DE-05-widgets.png",
+      "caption": "SC-8 | de-DE | Seoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
+      "expected": "Both widgets show Seoul and the fixture temperature 3,3°C. The Clock widget shows the sky condition in full."
+    },
+    {
+      "title": "Read the Forecast and Clock widgets (pt-BR)",
+      "instruction": "On the Home Screen, find the TodayWeather Forecast or Clock widget for your saved city.",
+      "screenshot": "screenshots/integrated-android-pt-BR-05-widgets.png",
+      "caption": "SC-8 | pt-BR | Seul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
+      "expected": "Both widgets show Seul and the fixture temperature 3,3°C. The Clock widget shows the sky condition in full."
+    },
+    {
+      "title": "Check current weather and air quality (en-US)",
+      "instruction": "On the Home Screen, look for the Current Weather and Air widgets.",
+      "screenshot": "screenshots/integrated-android-en-US-06-widgets.png",
+      "caption": "SC-8 | en-US | Seoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
+      "expected": "The fixture shows the current temperature 37°F for Seoul, the whole sky condition and AQI 50 with pollutant concentrations."
+    },
+    {
+      "title": "Read the current condition on a Spanish widget",
+      "instruction": "On the Home Screen, look for the Current Weather widget for your saved city.",
+      "screenshot": "screenshots/integrated-android-es-ES-06-widgets.png",
+      "caption": "SC-8 | es-ES | Seúl | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
+      "expected": "The widget shows the current temperature 3,3°C for Seúl and the whole sky condition, Mayormente nublado, on two lines in smaller text. The Air widget shows AQI 40 with pollutant concentrations."
+    }
+  ]
+}

@@ -1,0 +1,195 @@
+{
+  "title": "TodayWeather regional forecasts on Web",
+  "scenario": "Open a saved place in the browser or PWA. These captures use offline sample conditions. PWA examples show the installed app running in its own Chromium window.",
+  "steps": [
+    {
+      "title": "ko-KR forecast tabs",
+      "instruction": "Open Seoul and select Hourly. On a narrow screen, open the menu to switch saved places.",
+      "screenshot": "screenshots/ko-KR-desktop.png",
+      "caption": "SC-1 | ko-KR | Seoul | desktop, 1280 x 900.",
+      "expected": "Hourly, Daily and Overview are available. The Korean shell also includes Air."
+    },
+    {
+      "title": "ko-KR forecast tabs",
+      "instruction": "Open Seoul and select Hourly. On a narrow screen, open the menu to switch saved places.",
+      "screenshot": "screenshots/ko-KR-installed-pwa.png",
+      "caption": "SC-1 | ko-KR | Seoul | installed Chromium PWA, 390 x 844.",
+      "expected": "Hourly, Daily and Overview are available. The Korean shell also includes Air."
+    },
+    {
+      "title": "en-US forecast tabs",
+      "instruction": "Open Tokyo and select Hourly. On a narrow screen, open the menu to switch saved places.",
+      "screenshot": "screenshots/en-US-desktop.png",
+      "caption": "SC-2 | en-US | Tokyo | desktop, 1280 x 900.",
+      "expected": "Hourly, Daily and Overview are available."
+    },
+    {
+      "title": "en-US forecast tabs",
+      "instruction": "Open Tokyo and select Hourly. On a narrow screen, open the menu to switch saved places.",
+      "screenshot": "screenshots/en-US-installed-pwa.png",
+      "caption": "SC-2 | en-US | Tokyo | installed Chromium PWA, 390 x 844.",
+      "expected": "Hourly, Daily and Overview are available."
+    },
+    {
+      "title": "ja-JP forecast tabs",
+      "instruction": "Open Tokyo and select the hourly forecast.",
+      "screenshot": "screenshots/ja-JP-desktop.png",
+      "caption": "SC-2 | ja-JP | Tokyo | desktop Chromium, 1280 x 900, 100% app text.",
+      "expected": "The forecast tabs and hourly metric controls appear in Japanese."
+    },
+    {
+      "title": "ja-JP forecast tabs",
+      "instruction": "Open Tokyo and select the hourly forecast.",
+      "screenshot": "screenshots/ja-JP-installed-pwa.png",
+      "caption": "SC-2 | ja-JP | Tokyo | installed Chromium PWA, 390 x 844, 100% app text.",
+      "expected": "The forecast tabs and hourly metric controls appear in Japanese."
+    },
+    {
+      "title": "fr-FR forecast tabs",
+      "instruction": "Open Paris and select Par heure.",
+      "screenshot": "screenshots/fr-FR-desktop.png",
+      "caption": "SC-2 | fr-FR | Paris | desktop Chromium, 1280 x 900, 100% app text.",
+      "expected": "The tabs read Par heure, Par jour, Aperçu. The metric row includes Météo and Vent et rafales."
+    },
+    {
+      "title": "fr-FR forecast tabs",
+      "instruction": "Open Paris and select Par heure.",
+      "screenshot": "screenshots/fr-FR-installed-pwa.png",
+      "caption": "SC-2 | fr-FR | Paris | installed Chromium PWA, 390 x 844, 100% app text.",
+      "expected": "The tabs read Par heure, Par jour, Aperçu. The metric row includes Météo and Vent et rafales."
+    },
+    {
+      "title": "es-ES forecast tabs",
+      "instruction": "Open Madrid and select Por hora.",
+      "screenshot": "screenshots/es-ES-desktop.png",
+      "caption": "SC-2 | es-ES | Madrid | desktop Chromium, 1280 x 900, 100% app text.",
+      "expected": "The tabs read Por hora, Por día, Resumen. The metric row includes Tiempo and Viento y rachas."
+    },
+    {
+      "title": "es-ES forecast tabs",
+      "instruction": "Open Madrid and select Por hora.",
+      "screenshot": "screenshots/es-ES-installed-pwa.png",
+      "caption": "SC-2 | es-ES | Madrid | installed Chromium PWA, 390 x 844, 100% app text.",
+      "expected": "The tabs read Por hora, Por día, Resumen. The metric row includes Tiempo and Viento y rachas."
+    },
+    {
+      "title": "de-DE forecast tabs",
+      "instruction": "Open Berlin and select Stündlich.",
+      "screenshot": "screenshots/de-DE-desktop.png",
+      "caption": "SC-2 | de-DE | Berlin | desktop Chromium, 1280 x 900, 100% app text.",
+      "expected": "The tabs read Stündlich, Täglich, Überblick. The metric row includes Wetter and Wind und Böen."
+    },
+    {
+      "title": "de-DE forecast tabs",
+      "instruction": "Open Berlin and select Stündlich.",
+      "screenshot": "screenshots/de-DE-installed-pwa.png",
+      "caption": "SC-2 | de-DE | Berlin | installed Chromium PWA, 390 x 844, 100% app text.",
+      "expected": "The tabs read Stündlich, Täglich, Überblick. The metric row includes Wetter and Wind und Böen."
+    },
+    {
+      "title": "pt-BR forecast tabs",
+      "instruction": "Open São Paulo and select Por hora.",
+      "screenshot": "screenshots/pt-BR-desktop.png",
+      "caption": "SC-2 | pt-BR | São Paulo | desktop Chromium, 1280 x 900, 100% app text.",
+      "expected": "The tabs read Por hora, Por dia, Resumo. The metric row includes Tempo and Vento e rajadas."
+    },
+    {
+      "title": "pt-BR forecast tabs",
+      "instruction": "Open São Paulo and select Por hora.",
+      "screenshot": "screenshots/pt-BR-installed-pwa.png",
+      "caption": "SC-2 | pt-BR | São Paulo | installed Chromium PWA, 390 x 844, 100% app text.",
+      "expected": "The tabs read Por hora, Por dia, Resumo. The metric row includes Tempo and Vento e rajadas."
+    },
+    {
+      "title": "Read hourly times at larger text size (de-DE)",
+      "instruction": "In Settings, set text size to 130%. Open the hourly forecast for Berlin, focus the chart and press End.",
+      "screenshot": "screenshots/de-DE-large-type-hourly.png",
+      "caption": "SC-8 | de-DE | Berlin | installed Chromium PWA, 320 x 844, 130% app text.",
+      "expected": "The chart scrolls to the last hour. The localized time labels remain separated."
+    },
+    {
+      "title": "Read hourly times at larger text size (pt-BR)",
+      "instruction": "In Settings, set text size to 130%. Open the São Paulo hourly forecast and scroll down to the chart.",
+      "screenshot": "screenshots/pt-BR-large-type-hourly.png",
+      "caption": "SC-8 | pt-BR | São Paulo | installed Chromium PWA, 320 x 844, 130% app text.",
+      "expected": "The time labels remain separated, and the metric buttons flow onto separate rows."
+    },
+    {
+      "title": "Keep the Air tab while viewing Tokyo",
+      "instruction": "In the Korean shell, open Tokyo and select the Air tab.",
+      "screenshot": "screenshots/kr-tokyo-air.png",
+      "caption": "SC-1 | ko-KR | Tokyo | desktop; air readings are absent in this forecast fixture.",
+      "expected": "The tab remains available for a Korean device. The page shows available data or an explanation that data is unavailable."
+    },
+    {
+      "title": "Set the startup view",
+      "instruction": "Open Settings and find Startup view. Choose the forecast that should open next time.",
+      "screenshot": "screenshots/us-startup.png",
+      "caption": "SC-2 | en-US | desktop; startup options.",
+      "expected": "Outside Korea, Hourly opens if your saved startup view was Air."
+    },
+    {
+      "title": "Read an active warning",
+      "instruction": "Select the notice above the forecast. Read the issuer, local validity and advice. Select the official source for updates.",
+      "screenshot": "screenshots/warning-detail.png",
+      "caption": "SC-3 | en-US | Madrid | AEMET fixture; example advisory only.",
+      "expected": "The notice clears after its validity ends or its source becomes stale."
+    },
+    {
+      "title": "Read a warning for Paris",
+      "instruction": "Open Par heure and select the Paris warning. Read the original Météo-France text and choose Source officielle for updates.",
+      "screenshot": "screenshots/fr-paris-warning.png",
+      "caption": "SC-3 | fr-FR | Paris | Météo-France thunderstorm fixture | installed Chromium PWA, 390 x 844.",
+      "expected": "The warning shows Orages and the original French advice. The forecast removes it when the source becomes stale."
+    },
+    {
+      "title": "Find the official warning portal",
+      "instruction": "When there is no active notice, find Official warnings at the bottom of the forecast. Open Wind map from the menu for the selected city.",
+      "screenshot": "screenshots/warning-expired.png",
+      "caption": "SC-4 | en-US | Madrid | forecast after fixture expiry.",
+      "expected": "The links open external websites. The map opens at the selected city's coordinates."
+    },
+    {
+      "title": "Explore the hourly metrics",
+      "instruction": "Select Wind & Gusts above the hourly forecast. Select Feels, UV and Humidity for available heat metrics.",
+      "screenshot": "screenshots/wind-pill.png",
+      "caption": "SC-5 and SC-8 | en-US | Tokyo | offline gust and heat data.",
+      "expected": "The active control changes the displayed measurements. The available controls vary with data."
+    },
+    {
+      "title": "Read pollen units and sources",
+      "instruction": "Select the pollen chip and read the value, date and source. CAMS reports a local-day maximum in grains per cubic metre. Google reports a UTC-date index; KMA uses a separate grade.",
+      "screenshot": "screenshots/cams-pollen.png",
+      "caption": "SC-5 | international English | Berlin | CAMS fixture.",
+      "expected": "The display identifies the source and its units. An expired or unavailable forecast leaves the pollen entry hidden."
+    },
+    {
+      "title": "Open air details in place",
+      "instruction": "Select Air details from Overview or use the air-quality control where available in Hourly. Check the source beside each group of values.",
+      "screenshot": "screenshots/air-detail.png",
+      "caption": "SC-6 | en-US | Tokyo | OpenWeather forecast-only fixture.",
+      "expected": "Observed and forecast values appear in separate groups when available. Close returns you to the forecast."
+    },
+    {
+      "title": "Compare station and model air data",
+      "instruction": "In Mexico City, select the AQI chip above Hourly. Scroll inside the sheet from the station observation to the model forecast.",
+      "screenshot": "screenshots/mx-aqi-mixed.png",
+      "caption": "SC-6 | en-MX | Mexico City | EPA AQI 135 sample station and OpenWeather forecast, 540 x 1100.",
+      "expected": "The observation retains its station attribution. The model forecast has its own source."
+    },
+    {
+      "title": "Find the daytime UV window",
+      "instruction": "Open Hourly and look for the UV time range when the index reaches 3 or higher.",
+      "screenshot": "screenshots/uv-window.png",
+      "caption": "SC-7 | international English | Sydney coordinates | 390 x 844.",
+      "expected": "The time range describes the qualifying daytime forecast window."
+    },
+    {
+      "title": "Read daily temperatures and rain",
+      "instruction": "Open Daily. Read the low and high temperatures across each bar and check the rain chance and amount.",
+      "screenshot": "screenshots/cl-daily-metric.png",
+      "caption": "SC-7 | en-CL | Santiago | fixture with a 3 to 22 C range, 65% chance and 12 mm rain.",
+      "expected": "The amount follows your saved precipitation units. Missing measurements are omitted."
+    }
+  ]
+}
