@@ -43,8 +43,9 @@ integrated revision.
 
 #3345 changes only the Android widget renderer's hourly heading fit; the
 Daily Forecast widget's cells are unchanged. Android app screens and the
-`91f9bda0` Daily widget page therefore carry forward. Hourly Forecast
-widget pages wait for launcher originals at `f1da91e2`. The Android
+`91f9bda0` Daily widget page therefore carried forward to `f1da91e2`.
+Hourly Forecast widget pages needed new launcher originals; the
+[final capture](#final-capture-at-91bd5708) supplied them. The Android
 guide's Pixel Fold page was an `ee364fd4` original. That revision
 differs in the activity, shell language, regional strings and forecast
 views that render it. The Fold shell-fit original from
@@ -246,7 +247,8 @@ Each scenario below keeps the tested SHA.
   393 × 852 pt window, larger Dynamic Type, spoken VoiceOver, a physical
   device and an actual Safari visit were not measured. Its originals show
   the fixture's repeated hour as two adjacent `오후 2시` labels.
-- The same check passed again on the final code in
+- The same check passed again, on iOS product sources identical to the
+  final integration's, in
   [run 47577664209, attempt 1](https://github.com/WizardFactory/TodayWeather/actions/runs/47577664209/artifacts/15959149996)
   at verification-only `ed119cc9`: integration `fd1e4300` plus six test,
   capture-tool and workflow files. The workflow's source receipt records
@@ -280,14 +282,16 @@ calls for representative actual three-tab and four-tab manual images.
 The [spec's platform checks](../../../../specs/issue-2613-regional-ux.md#8-verification-approach)
 also accept fixture-driven UI and unit results. The rows below identify
 the behavior still missing direct proof. A focused execution can supply
-assertions and selected originals. Final manual and store intake still
-requires the complete shared set of 112 accepted originals (42 Android,
-35 iPhone and 35 iPad). The earlier shared run below supplied 41 accepted
-originals and 20 separately inspected iOS app-only frames.
+assertions and selected originals. Final manual and store intake
+required the complete shared set of 112 accepted originals (42 Android,
+35 iPhone and 35 iPad), which the
+[final capture at `91bd5708`](#final-capture-at-91bd5708) supplied. The
+earlier shared run below supplied 41 accepted originals and 20 separately
+inspected iOS app-only frames.
 
 | Area | Focused evidence still needed | Existing route and owner |
 | --- | --- | --- |
-| SC-1 / SC-4 · iOS links | Korean Tokyo data, four tabs, visible Wind-view footer and the intercepted JMA URL are verified at `969e7176`. A real swipe and coordinate tap at `aef8bd2c`, and again on the final code at `ed119cc9`, reach the Weather-view footer and record the JMA URL. Banner-strip, 393 pt, larger-type and spoken VoiceOver variants are unmeasured. On the final code at `ed119cc9` (first at `4f3d95a1`), Bangkok (TH, no portal) shows no warning banner, official footer or menu link, and the recording opener receives nothing. The London (GB) control shows both and hands off the Met Office warnings URL. Other unmapped countries, the four-tab shell, a real browser open and a device are unmeasured. | iPhone 17/iOS 26.5, `ManualScenarioTests/koreanTokyoFooterAndWindResetAfterSavedCityChange()` in the [focused run](https://github.com/WizardFactory/TodayWeather/actions/runs/47506035862/artifacts/15928295460), [RX-4](https://github.com/WizardFactory/TodayWeather/issues/3312). The Weather-view reach uses XCUITest `ManualUITests/testKoreanTokyoWeatherFooterCanBeReachedBySwiping` in the [`aef8bd2c` run](https://github.com/WizardFactory/TodayWeather/actions/runs/47529825636/artifacts/15937142111) and the final-code [`ed119cc9` run 47577664209](https://github.com/WizardFactory/TodayWeather/actions/runs/47577664209/artifacts/15959149996). The omission uses `ManualScenarioTests/unmappedCountryOmitsOfficialWarningLinks` at 393 × 852 pt, Large. The record of reference is the same final-code run 47577664209; its Bangkok and London originals are byte-identical to those of the earlier verification-only [run 47550474158](https://github.com/WizardFactory/TodayWeather/actions/runs/47550474158/artifacts/15946127823) at `4f3d95a1`. The first attempt, run 47548900280 at `be96f31e`, timed out waiting 8 s for London's first screen and is kept as a diagnostic. |
+| SC-1 / SC-4 · iOS links | Korean Tokyo data, four tabs, visible Wind-view footer and the intercepted JMA URL are verified at `969e7176`. A real swipe and coordinate tap at `aef8bd2c`, and again at `ed119cc9`, whose iOS product sources equal the final integration's, reach the Weather-view footer and record the JMA URL. Banner-strip, 393 pt, larger-type and spoken VoiceOver variants are unmeasured. At `ed119cc9` (first at `4f3d95a1`), Bangkok (TH, no portal) shows no warning banner, official footer or menu link, and the recording opener receives nothing. The London (GB) control shows both and hands off the Met Office warnings URL. Other unmapped countries, the four-tab shell, a real browser open and a device are unmeasured. | iPhone 17/iOS 26.5, `ManualScenarioTests/koreanTokyoFooterAndWindResetAfterSavedCityChange()` in the [focused run](https://github.com/WizardFactory/TodayWeather/actions/runs/47506035862/artifacts/15928295460), [RX-4](https://github.com/WizardFactory/TodayWeather/issues/3312). The Weather-view reach uses XCUITest `ManualUITests/testKoreanTokyoWeatherFooterCanBeReachedBySwiping` in the [`aef8bd2c` run](https://github.com/WizardFactory/TodayWeather/actions/runs/47529825636/artifacts/15937142111) and the [`ed119cc9` run 47577664209](https://github.com/WizardFactory/TodayWeather/actions/runs/47577664209/artifacts/15959149996). The omission uses `ManualScenarioTests/unmappedCountryOmitsOfficialWarningLinks` at 393 × 852 pt, Large. The record of reference is the same `ed119cc9` run 47577664209; its Bangkok and London originals are byte-identical to those of the earlier verification-only [run 47550474158](https://github.com/WizardFactory/TodayWeather/actions/runs/47550474158/artifacts/15946127823) at `4f3d95a1`. The first attempt, run 47548900280 at `be96f31e`, timed out waiting 8 s for London's first screen and is kept as a diagnostic. |
 | SC-5 · Calm and missing gust | iOS hosted and Android app-content results both record sustained wind without gusts, then omit unsupported Wind and select Weather for a calm saved city. The Berlin/Tokyo forecasts and SC-7 UV/Daily results are recorded above. | iOS `969e7176` hosted selector and Android `c6fc5880` Robolectric with offline inputs. |
 | SC-8 · Layout scope | The Android and iOS focused runs verify sampled targets and selected semantics. The iOS 393 pt case now verifies Tier 2 center hits and wind/gust accessibility labels with units. The three iPad tab targets occupy a centered 592 pt span in both tested orientations. The outer surface bounds and other unit-bearing combinations remain unmeasured. | The [iOS passing hit-target record](https://github.com/WizardFactory/TodayWeather/actions/runs/47504264324/artifacts/15927250602) supersedes the earlier failing hit assertions for the fresh Hourly state. RX-3's wide-menu result is from Robolectric. |
 
@@ -427,7 +431,9 @@ interaction check.
   at `8cbb33d7d6230b62fcb96ae76f66af728142686b` contains five distinct
   1320 x 2868 px originals. The exact-revision native receipt verifies
   four tabs, two Seoul widget readings of 3° and the Korean SpringBoard
-  Add Widget control. The manual uses `raw/store-05-widgets.png`.
+  Add Widget control. An earlier guide used its `raw/store-05-widgets.png`;
+  iOS page 22 now comes from the
+  [shared integration capture](#shared-integration-capture) at `4cfb175c`.
   The iPhone 17 Pro Max simulator used ad-free Debug on iOS 26.5 with
   the offline Seoul fixture and unmeasured default type. The paired iPad
   material from this revision is app-only.
@@ -468,7 +474,7 @@ interaction check.
   placement and the shared seven-locale capture open.
   [Path comparison](https://github.com/WizardFactory/TodayWeather/compare/4ee3fc5aed0d3154f547a6453e3ec5779d01a9c3...d715ddf8cda61b4335d073a8e3a779f766f0336a)
 - The iOS guide's 18 app-hosted pages from `d3e6b16d` and `b6a26d76`
-  now use the same-named originals from the
+  were then replaced by the same-named originals from the
   [`4ee3fc5a` pilot artifact](https://github.com/WizardFactory/TodayWeather/actions/runs/47479520318/artifacts/15917045068).
   The iOS app and widget sources at `4ee3fc5a` match `110f1691e`; only
   test and capture-tool files under `ios/` differ. Each replacement was
@@ -478,8 +484,8 @@ interaction check.
   to the earlier pages. The other twelve differ in run-time fixture dates
   and in the current numeric date and hour formats. Pages 1–10, 14–21
   were rebuilt, rendered and visually checked.
-- The same 18 pages were then re-sourced at the final integration
-  `fd1e4300` from one dispatch of the same pilot,
+- The same 18 pages were then re-sourced at integration `fd1e4300`,
+  the intended final revision at that time, from one dispatch of the same pilot,
   [run 47581705330, attempt 1](https://github.com/WizardFactory/TodayWeather/actions/runs/47581705330/artifacts/15959844796).
   All 13 `RegionalWeatherTests` cases passed. The run's only failure,
   `MatrixScreenshotTests/weatherPages(size:language:)`, failed the same
@@ -602,16 +608,18 @@ from those rehearsals.
 was dispatched once from integration at
 `110f1691eebf59b8fdf58f1d86b440febc8d943c`, tree
 `8ca71db8153010d307c698875301bd36b8d2ebb9`. The coordinator's
-capture target is 21 device/locale receipts and 112 genuine originals.
-The current intake verifies 82 originals across 15 accepted device/locale receipts.
+capture target was 21 device/locale receipts and 112 genuine originals.
+This run's intake verified 82 originals across 15 accepted device/locale
+receipts. The [final capture](#final-capture-at-91bd5708) later supplied
+all 21 receipts.
 
 | Locale | iPhone 17 Pro Max | iPad Pro 13-inch M5 |
 | --- | --- | --- |
-| ko-KR | No accepted receipt · [Diagnostic 15926955169](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926955169) · [Layout 15926214197](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926214197) | Pending |
+| ko-KR | No accepted receipt · [Diagnostic 15926955169](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926955169) · [Layout 15926214197](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926214197) | No receipt in this run |
 | en-US | 5 verified · [Raw 15927491271](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15927491271) · [Layout 15927575832](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15927575832) | 5 verified · [Raw 15927731938](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15927731938) · [Layout 15928125171](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15928125171) |
 | ja-JP | No accepted receipt · [Diagnostic 15927931767](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15927931767) · [Layout 15928195827](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15928195827) | 5 verified · [Raw 15927232352](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15927232352) · [Layout 15927421365](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15927421365) |
 | fr-FR | 5 verified · [Raw 15927867049](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15927867049) · [Layout 15928046175](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15928046175) | 5 verified · [Raw 15926770344](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926770344) · [Layout 15926735472](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926735472) |
-| es-ES | 5 verified · [Raw 15925888782](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15925888782) · [Layout 15925549606](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15925549606) | Pending |
+| es-ES | 5 verified · [Raw 15925888782](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15925888782) · [Layout 15925549606](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15925549606) | No receipt in this run |
 | de-DE | 5 verified · [Raw 15927995082](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15927995082) · [Layout 15927537357](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15927537357) | No accepted receipt · [Diagnostic 15926579059](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926579059) · [Layout 15926479399](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926479399) |
 | pt-BR | 5 verified · [Raw 15925444395](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15925444395) · [Layout 15926510618](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926510618) | No accepted receipt · [Diagnostic 15926692257](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926692257) |
 
@@ -624,12 +632,12 @@ The current intake verifies 82 originals across 15 accepted device/locale receip
   The other six locales show complete hour labels in the original
   owner's visual review. The Korean truncation fails the
   [place-name-only ellipsis rule](../../../../specs/design-system.md#33-type-roles).
-  The original remains accepted as authentic and the affected guide
-  screenshot is marked for refresh after independent verification of
+  The original stayed accepted as authentic, and the affected guide
+  screenshot was marked for refresh after independent verification of
   the Android author's fix. Fixed by
   [#3345](https://github.com/WizardFactory/TodayWeather/pull/3345); the
   [final capture](#final-capture-at-91bd5708) shows every Korean
-  Forecast hour, and guide page 5 now uses it.
+  Forecast hour, and guide page 5 uses it.
   [Raw and receipts 15926467204](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926467204) ·
   [Device and font 15926229188](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926229188)
   The interim [Android guide](../../../user/regional-ux/android/manual.pdf)
@@ -637,13 +645,15 @@ The current intake verifies 82 originals across 15 accepted device/locale receip
   examples; those pages now come from the
   [final capture](#final-capture-at-91bd5708). All pages were rendered, visually reviewed and checked
   against their editable copy, source file hashes and embedded pixels.
-  The en-US Hourly image on page 9 still shows the legend crossing the
-  blue `39` label. The source PNG and rendered page match.
-  Pages 1 and 2 now use the `ko-KR/store-01-compare.png` and
-  `store-04-air.png` originals from this capture. Page 3 uses the Korean
+  In that guide, the en-US Hourly image on page 9 showed the legend
+  crossing the blue `39` label, and the source PNG and rendered page
+  matched. Its pages 1 and 2 used the `ko-KR/store-01-compare.png` and
+  `store-04-air.png` originals from this capture, and page 3 the Korean
   Tokyo menu original from the `e1927375` scenario supplement. Both
-  revisions match `f1da91e2` in Android app, core and resource sources
+  revisions matched `f1da91e2` in Android app, core and resource sources
   except the #3345 widget renderer, which these screens do not use.
+  Page 3 is carried forward unchanged; its comparison with `91bd5708` is
+  in [Product equivalence to final integration `91bd5708`](#product-equivalence-to-final-integration-91bd5708).
 - Defect **AND-HOURLY-KO-01**, fixed by
   [#3351](https://github.com/WizardFactory/TodayWeather/pull/3351) in
   integration `264023ef`: in the
@@ -653,23 +663,25 @@ The current intake verifies 82 originals across 15 accepted device/locale receip
   scale 1.0. The other six locales' labels (`21時`, `9 PM`, `21 h`,
   `21`, `21 Uhr`, `21`) keep visible gaps. The app chart sources are
   unchanged between `110f1691e` and `f1da91e2`, so that revision
-  carries the same layout. Guide pages 1 and 8 still show the earlier
-  build. The ko-KR iPhone Hourly chart had the same collision
+  carries the same layout. Guide pages 1 and 8 showed this build until
+  the final capture. The ko-KR iPhone Hourly chart had the same collision
   (**IOS-HOURLY-KO-01**, iOS guide page 23), fixed by
   [#3352](https://github.com/WizardFactory/TodayWeather/pull/3352).
-  The affected pages wait for the final capture.
+  Android pages 1 and 8 and iOS page 23 now come from the
+  [final capture](#final-capture-at-91bd5708), which shows both fixes.
 - Accepted Apple rows capture the actual first Home Screen with two
   populated widgets and four distinct forecast app screens on iOS 26.5.
   Verified Apple device samples recorded Dynamic Type Large. The iPhone
   originals are 1320 × 2868 px and the iPad originals 2064 × 2752 px.
-  The Hourly chart legend overlaps a temperature marker in the es-ES
-  and pt-BR iPhone originals. The fr-FR iPhone original also retains
-  the earlier overlap between the legend and the blue point. The
+  In this run the Hourly chart legend overlapped a temperature marker
+  in the es-ES and pt-BR iPhone originals, and the fr-FR iPhone original
+  kept the earlier overlap between the legend and the blue point. The
   40-page interim
-  [iOS guide](../../../user/regional-ux/ios/manual.pdf) refreshes selected
-  examples and adds French and Japanese iPad Home Screen examples. The
-  final page shows Tokyo's official warning footer on the Weather view,
-  reached by swiping, from the separate final-code `ed119cc9` run.
+  [iOS guide](../../../user/regional-ux/ios/manual.pdf) refreshed selected
+  examples and added French and Japanese iPad Home Screen examples. Its
+  Hourly and Air pages 23–30 and 37 now come from the
+  [final capture](#final-capture-at-91bd5708). The guide's last page shows Tokyo's official warning footer on the Weather view,
+  reached by swiping, from the separate `ed119cc9` run.
   All pages were rendered, visually reviewed and checked for editable
   text, source hashes and embedded pixels.
 - The ko-KR iPhone did not issue a receipt on its first attempt. The
@@ -731,7 +743,8 @@ captures retain their original sources.
 The focused es-ES follow-up at `5c687815` exercised the native add and cancel
 controls and captured both Home Screens. That set documents the capture
 tool correction under its own revision. The Android es-ES row at
-`4cfb175c` still has no accepted originals. [Focused follow-up](https://github.com/WizardFactory/TodayWeather/actions/runs/47495841976/artifacts/15922019380)
+`4cfb175c` received no accepted originals; the later shared runs at
+`110f1691e` and [`91bd5708`](#final-capture-at-91bd5708) supplied them. [Focused follow-up](https://github.com/WizardFactory/TodayWeather/actions/runs/47495841976/artifacts/15922019380)
 
 The ko-KR iPad Pro 13-inch M5 simulator on iOS 26.5 and Xcode 26.6 (17F113)
 produced five accepted 2064 × 2752 px originals at Dynamic Type Large.
@@ -839,15 +852,16 @@ their scroll widths matched their client widths at normal type.
 | de-DE | Berlin, Sonnig | Stündlich, Täglich, Überblick | iOS Madrid pilot shows Stündlich, Wind und Böen and Amtliche Wetterwarnungen. Android API 24 recorded `8.11.` and `0,5 mm` in the forecast fixture. |
 | pt-BR | São Paulo, Ensolarado | Por hora, Por dia, Resumo | iOS Madrid pilot shows Por hora, Vento e rajadas and Alertas meteorológicos oficiais. Android API 24 recorded Por hora and Por dia in region BR, with a 321 x 126 px Hourly hit box. |
 
-At 390 CSS px the hourly metric controls wrap onto two rows. The German
-hour labels sit close together under the chart. The mobile and desktop
-metric controls still show English fallback wording in both locales.
+At 390 CSS px the hourly metric controls wrapped onto two rows. The German
+hour labels sat close together under the chart. The mobile and desktop
+metric controls then showed English fallback wording in both locales,
+before [#3342](#reviewed-web-regional-wording-and-request-locales-2026-12-05).
 
 The [iOS Madrid pilot originals and slot measurements](https://github.com/WizardFactory/TodayWeather/actions/runs/47436302861/artifacts/15897931939)
 are from `b6a26d76d`. Each locale has four app originals at 375 x 667 pt,
 Large Dynamic Type. In both, the warning validity wraps to two lines.
 The hourly tab and official-warning menu label each occupy one line.
-The [iOS guide](../../../user/regional-ux/ios/manual.pdf) now shows the
+The [iOS guide](../../../user/regional-ux/ios/manual.pdf) shows the
 same Hourly and menu states from the pilot below, re-sourced at `fd1e4300`. That pilot lacked the startup chooser, actual
 Home Screen captures and larger-type checks for those two locales. The
 focused supplement below extends its coverage.
