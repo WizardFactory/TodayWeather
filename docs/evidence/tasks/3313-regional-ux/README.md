@@ -355,7 +355,7 @@ Portrait tab positions start at x220, x418 and x616, all y1296.
 Landscape positions start at x392, x590 and x788, all y952. The target
 span is 592 pt in both orientations, with equal margins of 220 pt and
 392 pt respectively. The XCTest attachment records the target bounds.
-The [shared-run legend overlaps](#shared-integration-capture)
+The [legend overlaps in the final capture](#final-capture-at-91bd5708)
 remain in the authentic originals and affect chart readability at the
 marked points. The Tier 2 center-hit assertion above is a separate
 interaction check.
@@ -535,8 +535,10 @@ from those rehearsals.
     widget draws `Mayormente nublado` whole on two lines in smaller
     text, with a smaller sky icon. Its glyph run measures 31 px against
     36 px for `Mostly cloudy` in en-US.
-  - **Chart legend.** The Hourly legend still crosses a temperature
-    point in the en-US, fr-FR, es-ES, de-DE and pt-BR originals.
+  - **Chart legend.** The Hourly legend crosses a temperature point in
+    the ko-KR, en-US, fr-FR, es-ES, de-DE and pt-BR originals; only
+    ja-JP is clear. The Korean comparison original on page 1 shows the
+    same overlap at the blue `4`.
   - **Widget cell height.** The launcher gives the widget cell one of
     two heights 2 px apart. The height varies by run and locale; in
     this run en-US and ja-JP got the shorter one. Widget content can
@@ -590,9 +592,9 @@ from those rehearsals.
   WidgetKit and catalog sources are identical at `fd1e4300` and
   `91bd5708`. The pages show four Korean tabs and three tabs elsewhere,
   separated Korean hour labels (#3352) and the German `Orte` tab
-  (#3361). The Hourly legend still covers a
-  temperature point in the en-US, fr-FR, es-ES, de-DE and pt-BR iPhone
-  originals.
+  (#3361). The Hourly legend covers a temperature point in the en-US,
+  fr-FR, es-ES, de-DE and pt-BR iPhone originals; ko-KR and ja-JP are
+  clear.
 
 ## Approved shared capture at `110f1691e`
 
