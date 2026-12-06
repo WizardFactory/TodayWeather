@@ -1,23 +1,22 @@
 {
   "product": "TodayWeather native Apple Watch app (TodayWeatherWatch), #3340",
   "date": "2026-12-06",
-  "captured_at": "2026-12-06 05:40-05:43 Asia/Seoul",
+  "captured_at": "2026-12-06 11:40-11:43 Asia/Seoul",
   "device": "Apple Watch SE 3 (40mm) simulator FF2B21E1-1543-442A-AF24-AA2705ED5FE2, watchOS 27.2 (24S118), Korean (ko-KR), Xcode 27.2 (27B52)",
   "source": {
-    "base": "f0084e6eed661b29ef62cb7e449dccc1e76adf32",
-    "app_commit": "821b5026203c3a9845a164e7ea9b37da1ca55409",
-    "note": "The Debug capture build was made from the working tree that was then committed unchanged as app_commit (Korean location reason and the Debug-only capture launch arguments on top of base)."
+    "base": "702ff1d842bb0b652312fd13a8931e1f51636341",
+    "note": "The Debug capture build was made from the working tree on watch/3340-manual-watch-face adding #if DEBUG-only WatchCaptureComplicationPreview.swift and -TWWatchCaptureComplication support on top of base (feature/3325-apple-watch)."
   },
-  "capture": "ios/tools/watch-manual/run-watch-capture.sh: Debug Watch app, ad hoc signed, TW_SERVER_URL=http://127.0.0.1:18463 (ios/tools/watch-manual/fixture_server.py). Each screen is a fresh launch with the Debug-only launch arguments -TWWatchCaptureCatalog (a schema-2 phone catalog applied through WatchPhoneSyncInbox) and -TWWatchCaptureRoute (a todayweather-watch:// route passed to WatchAppSession.handleURL). Screenshots with xcrun simctl io screenshot; no status bar override.",
+  "capture": "ios/tools/watch-manual/run-watch-capture.sh: Debug Watch app, ad hoc signed, TW_SERVER_URL=http://127.0.0.1:18463 (ios/tools/watch-manual/fixture_server.py). Each screen is a fresh launch with the Debug-only launch arguments -TWWatchCaptureCatalog (a schema-2 phone catalog applied through WatchPhoneSyncInbox), -TWWatchCaptureRoute (a todayweather-watch:// route passed to WatchAppSession.handleURL), and -TWWatchCaptureComplication <mode> (Debug-only Modular-style Watch Face complication slot preview driven by real TWWatch formatters and cached local fixture snapshots). Screenshots with xcrun simctl io screenshot; no status bar override.",
   "data": {
-    "weather": "Corpus responses kma-seoul and vc-london from ios/Core/Tests/TWWatchTests/Corpus/inputs (2026-11-08 captures), every timestamp moved forward by a whole number of hours so the anchor is within the hour before the server started (2026-12-05T20:39:53Z): kma-seoul 677 h (daily rows 28 days), vc-london 676 h (28 days). Values, places and units unchanged.",
+    "weather": "Corpus responses kma-seoul and vc-london from ios/Core/Tests/TWWatchTests/Corpus/inputs (2026-11-08 captures), every timestamp moved forward by a whole number of hours so the anchor is within the hour before the server started (2026-12-06T02:39:58Z): kma-seoul 683 h (daily rows 28 days), vc-london 682 h (29 days). Values, places and units unchanged.",
     "position": "a simulated position at Seoul City Hall, a public landmark (set in run-watch-capture.sh); the served corpus response kma-seoul names the area 회현동",
     "saved_places": "fictional catalog entries 광화문 (served kma-seoul) and 런던 (served vc-london); revision 2 removes 광화문",
     "requests": "11 GET /weather/v000903/coord/<coord> to the local server, all 200 (app and complication extension); no other host"
   },
-  "privacy": "No account, advertising, Firebase, private input or personal location. No coordinate is recorded here. The capture-time server log replaced the coordinates in each path; the server now logs only a route name and the status.",
+  "privacy": "No account, advertising, Firebase, private input or personal location. No coordinate is recorded here. The local fixture server logs only a fixed route name and status.",
   "not_captured": [
-    "Watch face complications (F1-F3) and their taps: the watchOS Simulator takes no touch input for face editing",
+    "Interactive system watch face editing and live WidgetKit complication gallery on watchOS Simulator: the 5 face-*.png images are rendered by the Debug-only WatchCaptureComplicationPreview view using production TWWatch formatters and cached local fixture snapshots",
     "Content below the first screen (W1 observation time, low/high, rows): no scroll input on the simulator",
     "VoiceOver speech, Always On, monochrome tint, physical hardware, cellular and GPS-only use"
   ],
@@ -34,7 +33,72 @@
         324,
         394
       ],
-      "sha256": "90e3868d7d30f6e851490629800cfefa285d3c0c5cb00afab24cba0af8314b32"
+      "sha256": "cb05e35829d00d88cb5fff14c8c01c67fc22d696a316f84140ec406b42b4f00f"
+    },
+    "screenshots/face-f1-departure.png": {
+      "screen": "F1 preview",
+      "state": "Debug complication preview: 기온 · 어제 비교 rectangular and circular slots (KMA normal)",
+      "captured_pixels": [
+        324,
+        394
+      ],
+      "size": [
+        324,
+        394
+      ],
+      "sha256": "7d69ee38d1c1b3f5c31b1ccc69b59867b464f0b8f898cebce8a0f5379e035e23"
+    },
+    "screenshots/face-f2-rain.png": {
+      "screen": "F2 preview",
+      "state": "Debug complication preview: 시간별 강수 rectangular-only slot (KMA normal) and circular unsupported notice",
+      "captured_pixels": [
+        324,
+        394
+      ],
+      "size": [
+        324,
+        394
+      ],
+      "sha256": "f28be09973f26b17509a1ddc492e29287f6a6e1c3e7257d38c5686b6634a0445"
+    },
+    "screenshots/face-f3-air.png": {
+      "screen": "F3 preview",
+      "state": "Debug complication preview: 대기질 PM2.5 (default) and PM10 (selected) rectangular and circular slots (KMA normal)",
+      "captured_pixels": [
+        324,
+        394
+      ],
+      "size": [
+        324,
+        394
+      ],
+      "sha256": "e9252fbfe8f32c96760d04e5b35acc97bdbf054913dedf0f6c031fb088b6396b"
+    },
+    "screenshots/face-stale-expired.png": {
+      "screen": "F1 freshness preview",
+      "state": "Debug complication preview: dated (1-3h, rectangular 이전 관측 vs circular 갱신) and expired (>3h, 갱신 필요 / 갱신)",
+      "captured_pixels": [
+        324,
+        394
+      ],
+      "size": [
+        324,
+        394
+      ],
+      "sha256": "64d08788ca76889d7eefe1a3d4825662b05881a9a7a592f646c1b20fad605d3e"
+    },
+    "screenshots/face-unknown-removed.png": {
+      "screen": "F1/removed preview",
+      "state": "Debug complication preview: overseas VC unknown observation time (런던 시각 미상 · 확인 필요 / 미상) and removed saved place (광화문 · 삭제됨 / 장소 선택 필요 / 장소)",
+      "captured_pixels": [
+        324,
+        394
+      ],
+      "size": [
+        324,
+        394
+      ],
+      "sha256": "031ef372eb45e1ad7b800ee3863609bb8ac52eab476f859cc8b2db338d9eca95"
     },
     "screenshots/w1-current.png": {
       "screen": "W1",
@@ -47,7 +111,7 @@
         324,
         394
       ],
-      "sha256": "01a577e5758260706932a7bf4c6543f639200021545b324e98c33c6f4b4667ce"
+      "sha256": "17f833819adbed606ffddaa285a24703669a14b8d01fd360ae53a7f81c311b4e"
     },
     "screenshots/w2-rain.png": {
       "screen": "W2",
@@ -60,7 +124,7 @@
         324,
         394
       ],
-      "sha256": "10c98455937b4f5c940849853b332230d95e64f6eb6623c8dd31b59ef82fb4d1"
+      "sha256": "3b6e72c9bc4867904eccb0e1d3f96fb08da61201022425ee3f1ef980f54fd4f7"
     },
     "screenshots/w3-air-pm25.png": {
       "screen": "W3",
@@ -73,7 +137,7 @@
         324,
         394
       ],
-      "sha256": "420c4b98af2f04811db6929b682f0de7c5a9422ed4da53fbf9692af599b13960"
+      "sha256": "2dbf7cb6753486cd9c461a084ac384a9350d522da1b6703c3699fa5269c05542"
     },
     "screenshots/w3-air-pm10.png": {
       "screen": "W3",
@@ -86,7 +150,7 @@
         324,
         394
       ],
-      "sha256": "761717ebf0451ef594e4ff3d459178b7f58cb824acf05a47e233bd97ec38bd0d"
+      "sha256": "3c04ce798dc77b8c94b03ecf0c0768c9751d540ce3ea8b9accb8392bf5075cb8"
     },
     "screenshots/w4-places.png": {
       "screen": "W4",
@@ -99,7 +163,7 @@
         324,
         394
       ],
-      "sha256": "06da13c0257c2bce84bd11a9e5900a181c5d8607df723408bc702fcd86581815"
+      "sha256": "29ecf3a1f412f3b7de1b7f308526abc96963df7a1d9d9ca1f1c7bca38a48ea07"
     },
     "screenshots/w1-london.png": {
       "screen": "W1",
@@ -112,7 +176,7 @@
         324,
         394
       ],
-      "sha256": "ff0769c52b3f2bf8715ced8186ce13b16fb84f82739bc3116134f4d9c30f588f"
+      "sha256": "29a017f6a14e0aed35e545fe3709eb833aa3257d94a59bc78631b696fb7fd798"
     },
     "screenshots/w2-london.png": {
       "screen": "W2",
@@ -125,7 +189,7 @@
         324,
         394
       ],
-      "sha256": "a98581a13ad38e71c2838a5469483c2c0dfc4c75b44115cfb734aedb87cca020"
+      "sha256": "d6f247036ea6879dcc9d02bbbe929fb28902d47fe94a19ddf8c541fd1e24876a"
     },
     "screenshots/w1-current-large.png": {
       "screen": "W1",
@@ -138,7 +202,7 @@
         324,
         394
       ],
-      "sha256": "5eab58cfec5b4a576f0196d62fc7a6aa5ca84f76cb21cb47593ea63669660f77"
+      "sha256": "b00a167f69eef8c0f6120024ed14b019e9e7a82cee5f2b3f01317ce0223e5f60"
     },
     "screenshots/w5-offline.png": {
       "screen": "W5",
@@ -151,7 +215,7 @@
         324,
         394
       ],
-      "sha256": "5f5ac24b98188d1bbb10118d7dd6e6047f6566ff34ef6fcf3030682be047d293"
+      "sha256": "67cddb30463ef3f0152fadfb690a339df0a78baa5a7a6f7808a03d203ca13443"
     },
     "screenshots/w5-denied.png": {
       "screen": "W5",
@@ -164,7 +228,7 @@
         324,
         394
       ],
-      "sha256": "f6f6a3aeb463931ff7a9494fe502fa3d58abad2bdf7a9c4e825a6653a042d798"
+      "sha256": "828ee85df57a3ee87ce3f6ab818320552f2968cf9b2d7d117f70355ffd162fc9"
     },
     "screenshots/w5-removed.png": {
       "screen": "W5",
@@ -177,7 +241,7 @@
         324,
         394
       ],
-      "sha256": "3d31d368393e759804490046fd48b5fe1d8115773cb173816658d76fd322b989"
+      "sha256": "3c4b40b833330a27ab78e888b67ce4c717926fe74bf2a7d4c81cf29b2e7622f6"
     },
     "screenshots/w4-removed.png": {
       "screen": "W4",
@@ -190,7 +254,7 @@
         324,
         394
       ],
-      "sha256": "a5bd3b5eb9f0b1fd90acaf9fc15e7b89ffec6805b971d61a3aeb6d1e3d71796a"
+      "sha256": "15a98c9c070f1043dc1edb28f7dbd21ca93693a681955d517aa46a01c142e21d"
     }
   }
 }

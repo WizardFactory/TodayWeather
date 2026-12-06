@@ -11,6 +11,16 @@ import TWWatch
 ///                                    as a WatchConnectivity delivery from the phone would be
 ///   -TWWatchCaptureRoute <URL>      a `todayweather-watch://` URL, passed to `WatchAppSession.handleURL`
 ///                                    as a complication tap would be
+///   -TWWatchCaptureComplication <mode>  renders a Debug-only Watch Face complication slot preview
+///                                    from real `TWWatch` formatters and local fixture snapshots
+enum WatchCaptureComplicationMode: String {
+    case f1Departure = "f1-departure"
+    case f2Rain = "f2-rain"
+    case f3Air = "f3-air"
+    case staleExpired = "stale-expired"
+    case unknownRemoved = "unknown-removed"
+}
+
 enum WatchCaptureLaunch {
     static func catalogMessage(arguments: [String] = ProcessInfo.processInfo.arguments) -> [String: Any]? {
         guard let json = value(after: "-TWWatchCaptureCatalog", in: arguments),
@@ -22,6 +32,13 @@ enum WatchCaptureLaunch {
 
     static func route(arguments: [String] = ProcessInfo.processInfo.arguments) -> URL? {
         value(after: "-TWWatchCaptureRoute", in: arguments).flatMap(URL.init(string:))
+    }
+
+    static func complicationMode(
+        arguments: [String] = ProcessInfo.processInfo.arguments
+    ) -> WatchCaptureComplicationMode? {
+        value(after: "-TWWatchCaptureComplication", in: arguments)
+            .flatMap(WatchCaptureComplicationMode.init(rawValue:))
     }
 
     private static func value(after flag: String, in arguments: [String]) -> String? {

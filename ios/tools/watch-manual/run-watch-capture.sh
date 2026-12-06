@@ -7,9 +7,11 @@
 # private input in the build. The simulator's position is a public landmark (Seoul City Hall); the saved places are
 # fictional catalog entries with public coordinates.
 # The app is driven through its Debug-only launch arguments (TodayWeatherWatch/WatchCaptureLaunch.swift): a phone
-# catalog applied through the WatchConnectivity inbox and a todayweather-watch:// route passed to the URL handler.
-# watchOS Simulators cannot open the app's URL scheme with `simctl openurl` and take no touch input, so each screen is
-# a fresh launch. A location grant takes effect after a reboot of the simulator, so the run reboots it twice.
+# catalog applied through the WatchConnectivity inbox, a todayweather-watch:// route passed to the URL handler, and
+# -TWWatchCaptureComplication <mode> for Debug-only Watch Face complication slot previews driven by real TWWatch
+# formatters and the local fixture snapshots. watchOS Simulators cannot open the app's URL scheme with `simctl openurl`
+# and take no touch input, so each screen is a fresh launch. A location grant takes effect after a reboot of the
+# simulator, so the run reboots it twice.
 # Screenshots go to <out-dir>/raw/<name>.png, with the applied shift in <out-dir>/shift.json and the requests (route
 # names and statuses only, no path or coordinate) in <out-dir>/requests.json. watchOS runtimes refuse
 # `simctl ui content_size`, so the larger text is the UIKit text size preference, read at boot. At the end the app is
@@ -120,6 +122,12 @@ shot w4-places -TWWatchCaptureRoute "$ROUTE/places?place=current"
 # An overseas saved place (VC): no observation time, so the detail says 시각 미상.
 shot w1-london -TWWatchCaptureRoute "$ROUTE/today?place=capture-london"
 shot w2-london -TWWatchCaptureRoute "$ROUTE/rain?place=capture-london&metric=rain"
+# Debug-only Watch Face complication slot previews fed from the cached local fixture snapshots above.
+shot face-f1-departure -TWWatchCaptureComplication f1-departure
+shot face-f2-rain -TWWatchCaptureComplication f2-rain
+shot face-f3-air -TWWatchCaptureComplication f3-air
+shot face-stale-expired -TWWatchCaptureComplication stale-expired
+shot face-unknown-removed -TWWatchCaptureComplication unknown-removed
 # Larger text on the smallest screen.
 text_size UICTContentSizeCategoryAccessibilityL
 reboot
