@@ -51,7 +51,7 @@ import org.robolectric.annotation.GraphicsMode
  * emulates them ([RobolectricSystemUi]): a status bar and three-button or gesture navigation, edge to edge as the app lays
  * out (enableShellSystemBars).
  * - An App Open presentation (spec PR-3, PR-4): TwAds holds the banner, which hides its view while its strip stays
- *   planned (#3297 design F), the ad hides the system bars, then it is dismissed and the next interaction ends the hold.
+ *   planned (#3297 design F), the ad hides the system bars, then it is dismissed and its end ends the hold (#3372).
  *   The page keeps its offset near its end and far from it.
  * - The activity's recreation at a page's end: the first frame lays out with the bars from before, so the end stays the end.
  */
@@ -126,16 +126,13 @@ class ShellScrollOffsetTest {
         rule.waitForIdle()
     }
 
-    /** The ad is dismissed: the bars come back and it no longer covers the app; the hold lasts until the next interaction. */
+    /**
+     * The ad is dismissed: the bars come back, it no longer covers the app, and the end of its presentation ends the hold,
+     * so the banner shows again with no interaction (PR-4, #3372).
+     */
     private fun dismiss() {
         systemBars(shown = true)
         banner.presented = false
-        rule.waitForIdle()
-        quiet()
-    }
-
-    /** The next interaction ends the hold: the banner shows again. */
-    private fun endHold() {
         banner.held = false
         rule.waitForIdle()
         quiet()
@@ -175,7 +172,7 @@ class ShellScrollOffsetTest {
         quiet()
     }
 
-    /** Spec PR-3, PR-4: presented over a page [fromEnd] px from its end, dismissed, then the hold ends: the offset stays. */
+    /** Spec PR-3, PR-4: presented over a page [fromEnd] px from its end and dismissed: the offset stays, the banner returns. */
     private fun appOpenKeepsTheOffset(fromEnd: Float) {
         show(RobolectricSystemUi.THREE_BUTTON_NAVIGATION)
         scrollBy(1_000_000f)
@@ -189,13 +186,12 @@ class ShellScrollOffsetTest {
         systemBars(shown = false)
         assertEquals("under the ad", before, offset(), 0.5f)
         assertEmptyStripAt("under the ad", viewport, strip)
-        // Dismissed: the bars come back; the banner stays hidden until the next interaction.
+        // Dismissed: the bars come back and the banner shows again at once, in the same strip.
         dismiss()
         assertEquals("after the dismissal", before, offset(), 0.5f)
-        assertEmptyStripAt("after the dismissal", viewport, strip)
-        endHold()
-        assertEquals("after the hold", before, offset(), 0.5f)
-        assertTrue(exists(ShellTags.BANNER))
+        assertTrue("the banner is back", exists(ShellTags.BANNER))
+        assertEquals("the strip's top after the dismissal", strip, stripTop(), 0.5f)
+        assertEquals("the viewport's end after the dismissal", viewport, viewportBottom(), 0.5f)
     }
 
     /**
@@ -252,8 +248,7 @@ class ShellScrollOffsetTest {
         assertEquals("recreated under the ad", before, offset(), 0.5f)
         dismiss()
         assertEquals("after the dismissal", before, offset(), 0.5f)
-        endHold()
-        assertEquals("after the hold", before, offset(), 0.5f)
+        assertTrue("the banner is back", exists(ShellTags.BANNER))
     }
 
     /** CODEX-3348-2: the side menu scrolled to its end keeps its offset while the ad hides the system bars. */
@@ -279,7 +274,7 @@ class ShellScrollOffsetTest {
 
     /**
      * CODEX-3348-3: the window shrinks while the ad shows, so short that BA-7 omits the banner: the strip goes at once,
-     * and does not come back after the hold.
+     * and does not come back when the ad ends.
      */
     @Test
     fun aWindowThatShrinksUnderTheAdDropsTheStripAtOnce() {
@@ -292,8 +287,6 @@ class ShellScrollOffsetTest {
         assertEquals(null, banner.slot)
         dismiss()
         assertFalse("still omitted after the dismissal", exists(ShellTags.BANNER_STRIP))
-        endHold()
-        assertFalse("and after the hold", exists(ShellTags.BANNER_STRIP))
     }
 
     /**

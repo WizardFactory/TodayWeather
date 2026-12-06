@@ -38,7 +38,7 @@ object BannerDecision {
         /** The previous request's time plus the spacing; null: no previous request. */
         val requestNotBefore: Long?,
         val now: Long,
-        /** A full-screen ad holds the banner (PR-4): from its presentation to the next deliberate interaction. */
+        /** A full-screen ad holds the banner (PR-4): from its presentation to its end, closed or failed to show (#3372). */
         val held: Boolean = false,
     )
 

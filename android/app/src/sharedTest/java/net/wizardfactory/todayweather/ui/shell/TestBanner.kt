@@ -29,7 +29,7 @@ class TestBanner(wanted: Boolean = true, loaded: Boolean = true, heightDp: Int =
     var wanted by mutableStateOf(wanted)
     var loaded by mutableStateOf(loaded)
     var heightDp by mutableIntStateOf(heightDp)
-    /** TwAds's hold for a full-screen App Open ad (PR-4), from its presentation to the next interaction: the view hides. */
+    /** TwAds's hold for a full-screen App Open ad (PR-4), from its presentation to its end (#3372): the view hides. */
     var held by mutableStateOf(false)
     /**
      * A full-screen ad is presented over the app (between its show and dismiss callbacks); a change is delivered to the

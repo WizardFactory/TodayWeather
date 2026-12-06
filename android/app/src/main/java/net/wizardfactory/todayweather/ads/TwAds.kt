@@ -81,7 +81,7 @@ class TwAds(
     /** The banner wants a strip: the shell reserves one at the next stable transition when the layout fits it (BA-3, BA-7). */
     val wanted: StateFlow<Boolean> = wantedFlow.asStateFlow()
 
-    /** Hidden for a full-screen App Open ad until the next interaction ([holdForFullScreen]). */
+    /** Hidden for a full-screen App Open ad until its presentation ends ([holdForFullScreen]). */
     private var held = false
 
     init {
@@ -150,7 +150,7 @@ class TwAds(
 
     /**
      * A full-screen App Open ad is presented (#3258, spec PR-4): the banner is hidden, and stays loaded, until
-     * [releaseFullScreenHold]; its strip stays planned (#3297). The presentation itself is owned by App Open's owner
+     * [releaseFullScreenHold] at the presentation's end; its strip stays planned (#3297). The presentation itself is owned by App Open's owner
      * (`AppOpenService`), which tells the presenting activity's shell only.
      */
     fun holdForFullScreen() {
@@ -159,7 +159,10 @@ class TwAds(
         evaluate()
     }
 
-    /** The next deliberate weather interaction (a tap, a scroll, a tab switch) after a hold shows the banner again. */
+    /**
+     * The presentation ended, closed or failed to show (PR-4, #3372): the banner returns as the ordinary rules decide, with
+     * no interaction needed; the shell's strip applies its plan after a quiet period (#3297).
+     */
     fun releaseFullScreenHold() {
         if (!held) return
         held = false

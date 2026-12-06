@@ -307,7 +307,7 @@ class MainActivity : ComponentActivity() {
                     share = weatherShare::share, onInteraction = ::interacted)
             }
         }
-        // An accessibility service's action makes no touch and no key event here (PR-4, CODEX-3348-5).
+        // An accessibility service's action makes no touch and no key event here (PR-1, E-8, CODEX-3348-5).
         observeAccessibilityActions(findViewById(android.R.id.content), ::interacted)
     }
 
@@ -356,16 +356,16 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * A deliberate interaction, the one point every user action reaches (PR-4, CODEX-3348-5): a touch or mouse button,
+     * A deliberate interaction, the one point every user action reaches (CODEX-3348-5): a touch or mouse button,
      * an accessibility service's click ([observeAccessibilityActions]), and a content key, a tab selected and a scroll by
      * any input ([AppContent]'s `onInteraction`, [DeliberateInteractions]). Every action of the shell (share, menu, place
      * switch, the pages and popups the user opens) comes by one of these. A cover the app opens itself (a retry prompt, a
      * message, S02's own focus) is none, nor is a long click on a text field (text selection).
-     * A cold launch's App Open window ends and a banner held for App Open returns.
+     * A cold launch's App Open window and a pending entry opportunity end (PR-1, E-8). A banner held for App Open returns
+     * at the end of its presentation, not here (PR-4, #3372).
      */
     private fun interacted() {
         app.appOpen.endColdWindow()
-        opened.ads.releaseFullScreenHold()
     }
 
     /** Every activity this one starts (hand-offs, shares, settings, ads) marks its return as no App Open entry (E-9). */
@@ -475,7 +475,7 @@ fun AppContent(
      * over the app: the banner hides under it until the app is back in front (BA-6, CODEX-3271-4).
      */
     share: ((WeatherView, String?) -> Boolean)? = null,
-    /** A deliberate weather interaction: a tab selected or a scroll, by any input (PR-4, #3258). */
+    /** A deliberate weather interaction: a tab selected or a scroll, by any input (App Open's PR-1 and E-8, #3258). */
     onInteraction: () -> Unit = {},
 ) {
     val theme = Theme.of(state.settings.theme)
@@ -486,7 +486,7 @@ fun AppContent(
     // The activity's draw-ready chart layouts and paths (#3232), kept across tab visits and rebuilt on activity recreation.
     val preparedCharts = remember { PreparedChartCache() }
     val navigation = rememberShellNavigation(startTab ?: StartupPage.tab(state.settings.startupPage))
-    // PR-4 (#3258): every change of the selected tab is the user's deliberate interaction, from the tab bar or a page's
+    // PR-1, E-8 (#3258): every change of the selected tab is the user's deliberate interaction, from the tab bar or a page's
     // own link (S03's air cells, S05's current weather), by any input; the tab the composition opens on is not.
     val interaction by rememberUpdatedState(onInteraction)
     LaunchedEffect(navigation) { snapshotFlow { navigation.selected }.drop(1).collect { interaction() } }
@@ -725,7 +725,7 @@ fun AppContent(
             },
             // `doTabForecast`: with no enabled place a weather or Air tab asks how to start instead.
             onTabTap = { tab ->
-                // Any selection of a tab, by touch, keyboard or accessibility, is the user's (PR-4).
+                // Any selection of a tab, by touch, keyboard or accessibility, is the user's (PR-1, E-8).
                 onInteraction()
                 val none = tab != Tab.LOCATIONS && PlaceIndex.enabledCount(state.places.map { it.disable }) == 0
                 if (none) session.openStartPopup()
@@ -1053,7 +1053,7 @@ interface AlertIntro {
 }
 
 /**
- * Reports the user's scrolls inside [content] to [onInteraction] (PR-4, #3258): touch, mouse, keyboard and accessibility
+ * Reports the user's scrolls inside [content] to [onInteraction] (PR-1, E-8, #3258): touch, mouse, keyboard and accessibility
  * scrolls all reach the scrollables' nested scroll as user input, while no touch need reach the activity.
  */
 @Composable
@@ -1101,7 +1101,7 @@ private val NON_CONTENT_KEYS = setOf(
 )
 
 /**
- * Reports every click an accessibility service performs in the views under [root] to [onAction] (PR-4, CODEX-3348-5):
+ * Reports every click an accessibility service performs in the views under [root] to [onAction] (PR-1, E-8, CODEX-3348-5):
  * the view (Compose's node provider for its nodes) reports the click it performed as a clicked event, which passes
  * [root] on its way to the window. Such an action makes no touch and no key event in the activity.
  */
