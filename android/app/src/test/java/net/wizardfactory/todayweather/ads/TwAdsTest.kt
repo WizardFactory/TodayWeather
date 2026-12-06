@@ -11,6 +11,7 @@ import kotlinx.coroutines.test.runTest
 import net.wizardfactory.todayweather.analytics.RemoteBannerConfig
 import net.wizardfactory.todayweather.analytics.RemoteConfigSource
 import net.wizardfactory.todayweather.core.domain.ads.BannerPolicy
+import net.wizardfactory.todayweather.core.domain.shell.FullScreenPresentation
 import net.wizardfactory.todayweather.core.domain.shell.Strip
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -440,21 +441,44 @@ class TwAdsTest {
             "an invalid pair is ignored whole")
     }
 
+    /** App Open's presentation of one token, as its owner reports it: [start] and [end] at the SDK's moments. */
+    private class Presentation : FullScreenPresentation {
+        private val listeners = mutableListOf<FullScreenPresentation.Listener>()
+        override var presenting = false
+            private set
+        val listening: Int get() = listeners.size
+        fun start() {
+            presenting = true
+            listeners.toList().forEach { it.presentationStarted() }
+        }
+        fun end() {
+            presenting = false
+            listeners.toList().forEach { it.presentationEnded() }
+        }
+        override fun addListener(listener: FullScreenPresentation.Listener) {
+            listeners += listener
+        }
+        override fun removeListener(listener: FullScreenPresentation.Listener) {
+            listeners -= listener
+        }
+    }
+
     /**
-     * PR-4 (#3372): the banner is hidden while App Open's ad is presented and returns when the presentation ends with the
+     * PR-4 (#3372): the banner is hidden while the presentation it follows is presenting and returns at its end, the
      * ad's close, with no interaction; the hold hides the view only and keeps the loaded banner and its strip.
      */
     @Test
     fun PR_4_theBannerIsHiddenWhileTheAdIsPresentedAndReturnsAtItsClose() = runTest {
         val ads = ads()
-        val cover = AppOpenCover(ads, AppOpenResume())
+        val presentation = Presentation()
+        ads.follow(presentation)
         val banner = Banner()
         ads.attach(banner)
         ads.reserve()
         ads.onSdkReady()
         banner.load()
         assertTrue(ads.shown.value)
-        cover.presenting()
+        presentation.start()
         assertFalse(ads.shown.value)
         // #3297 design F: the hold hides the view only; the banner still wants its strip, so the shell keeps it reserved.
         assertTrue(ads.wanted.value, "the strip's plan is kept while held")
@@ -463,28 +487,31 @@ class TwAdsTest {
         runCurrent()
         assertFalse(ads.shown.value)
         assertTrue(ads.wanted.value)
-        cover.ended(failed = false)
+        presentation.end()
         assertTrue(ads.shown.value, "back at the close, with no interaction")
         assertEquals(1, banner.created.size, "the loaded banner was kept, not requested again")
         assertEquals(0, banner.destroyed)
         assertEquals(listOf("ad_policy_exposure 0", "show", "hide", "show"), events)
-        ads.releaseFullScreenHold()
-        assertEquals(listOf("ad_policy_exposure 0", "show", "hide", "show"), events, "a release without a hold changes nothing")
+        ads.unfollow()
+        assertEquals(0, presentation.listening, "an unfollowed presentation keeps no listener")
+        presentation.start()
+        assertTrue(ads.shown.value, "an unfollowed presentation holds nothing")
     }
 
-    /** PR-4: a presentation that fails to show ends the hold as a close does. */
+    /** PR-4: the owner reports a presentation that fails to show as an end: it leaves no hold. */
     @Test
     fun PR_4_aPresentationThatFailsToShowReturnsTheBanner() = runTest {
         val ads = ads()
-        val cover = AppOpenCover(ads, AppOpenResume())
+        val presentation = Presentation()
+        ads.follow(presentation)
         val banner = Banner()
         ads.attach(banner)
         ads.reserve()
         ads.onSdkReady()
         banner.load()
-        cover.presenting()
+        presentation.start()
         assertFalse(ads.shown.value)
-        cover.ended(failed = true)
+        presentation.end()
         assertTrue(ads.shown.value)
     }
 
@@ -495,28 +522,30 @@ class TwAdsTest {
     @Test
     fun PR_4_atTheEndTheOrdinaryRulesDecide() = runTest {
         val ads = ads()
-        val cover = AppOpenCover(ads, AppOpenResume())
+        val presentation = Presentation()
+        ads.follow(presentation)
         val banner = Banner()
         ads.attach(banner)
         ads.reserve()
         ads.onSdkReady()
         banner.load()
-        cover.presenting()
+        presentation.start()
         ads.setShowAds(false)
-        cover.ended(failed = false)
+        presentation.end()
         assertFalse(ads.shown.value, "not wanted at the close: hidden")
         ads.setShowAds(true)
         assertTrue(ads.shown.value)
 
         val later = ads()
-        val laterCover = AppOpenCover(later, AppOpenResume())
+        val laterPresentation = Presentation()
+        later.follow(laterPresentation)
         val loading = Banner()
         later.attach(loading)
         later.reserve()
         later.onSdkReady()
         assertEquals(1, loading.created.size, "requested")
-        laterCover.presenting()
-        laterCover.ended(failed = false)
+        laterPresentation.start()
+        laterPresentation.end()
         assertFalse(later.shown.value, "not loaded at the close: nothing to show")
         loading.load()
         assertTrue(later.shown.value, "shown when it loads")

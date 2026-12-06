@@ -87,7 +87,6 @@ import kotlin.random.Random
 import net.wizardfactory.todayweather.ads.AppOpenEvents
 import net.wizardfactory.todayweather.ads.AppOpenPresenter
 import net.wizardfactory.todayweather.ads.AppOpenResume
-import net.wizardfactory.todayweather.ads.AppOpenCover
 import net.wizardfactory.todayweather.ads.onActivityResumed
 import net.wizardfactory.todayweather.ads.ReadyAppOpenAd
 import net.wizardfactory.todayweather.core.domain.ads.AppOpenEntries
@@ -178,9 +177,10 @@ class MainActivity : ComponentActivity() {
         override fun present(ad: ReadyAppOpenAd, events: AppOpenEvents) = ad.show(this@MainActivity, events)
         override fun weatherSettled() = opened.weatherSettled()
 
-        override fun presenting() = opened.appOpenCover.presenting()
+        // PR-3: one reload at the return. The banner follows the presentation itself (PR-4, TwAds.follow).
+        override fun presenting() = opened.appOpenResume.presenting()
 
-        override fun ended(failed: Boolean) = opened.appOpenCover.ended(failed)
+        override fun ended(failed: Boolean) = opened.appOpenResume.ended(failed)
     }
 
     /** The intent of this entry for App Open's routing (E-8): the launch intent or the latest new one, until resumed. */
@@ -362,7 +362,7 @@ class MainActivity : ComponentActivity() {
      * switch, the pages and popups the user opens) comes by one of these. A cover the app opens itself (a retry prompt, a
      * message, S02's own focus) is none, nor is a long click on a text field (text selection).
      * A cold launch's App Open window and a pending entry opportunity end (PR-1, E-8). A banner held for App Open returns
-     * at the end of its presentation, not here (PR-4, #3372).
+     * at the end of its presentation, not here (PR-4, #3372, TwAds.follow).
      */
     private fun interacted() {
         app.appOpen.endColdWindow()
@@ -963,13 +963,10 @@ class OpenedModel(app: Application) : AndroidViewModel(app) {
      * App Open's presentation as this app open's shell sees it (#3297, CODEX-3348-21): only an ad its own activity
      * presented covers it. Created once, so the shell's registration is stable across recompositions and recreations.
      */
-    val appOpenPresentation = twApp.appOpen.presentation(appOpenToken)
+    val appOpenPresentation = twApp.appOpen.presentation(appOpenToken).also(ads::follow)
 
     /** The activity's resume reload around App Open: the weather resumes once per entry (PR-3). */
     val appOpenResume = AppOpenResume()
-
-    /** What a presentation from this app open's activity does to its banner and its return (PR-3, PR-4). */
-    val appOpenCover = AppOpenCover(ads, appOpenResume)
 
     /**
      * The selected place's first weather load has settled (App Open's cold window, AO-6..AO-6b): its weather is held, or
@@ -1026,6 +1023,7 @@ class OpenedModel(app: Application) : AndroidViewModel(app) {
     override fun onCleared() {
         connectivity.unregisterNetworkCallback(online)
         locationSwitch.unregister()
+        ads.unfollow()
     }
 }
 

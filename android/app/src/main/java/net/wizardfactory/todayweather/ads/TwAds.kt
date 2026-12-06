@@ -11,6 +11,7 @@ import net.wizardfactory.todayweather.analytics.RemoteBannerConfig
 import net.wizardfactory.todayweather.core.domain.ads.BannerGate
 import net.wizardfactory.todayweather.core.domain.ads.BannerInputs
 import net.wizardfactory.todayweather.core.domain.shell.BannerDecision
+import net.wizardfactory.todayweather.core.domain.shell.FullScreenPresentation
 import net.wizardfactory.todayweather.core.domain.shell.Strip
 
 /** One banner of the current activity (the AdMob plugin's banner view). */
@@ -32,7 +33,8 @@ interface BannerAdapter {
  *   the Remote Config policy is final, and both `tw_banner_enabled` (every format) and `tw_app_banner_enabled` (this
  *   format) are on;
  * - wanted: [BannerGate] allows it (after `tw_banner_delay_seconds`) and no page hides it ([setShowAds]); App Open's hold
- *   ([holdForFullScreen], the build's only full-screen format since #3262) hides the view and keeps the strip's plan;
+ *   (while the presentation it [follow]s is presenting; App Open is the build's only full-screen format since #3262) hides
+ *   the view and keeps the strip's plan;
  * - the shell's strip ([place]): the reserved width, whether the window has a slot of that width now, and whether
  *   something covers it (BA-6);
  * - the no-fill widths of this activity, the load (none, loading or loaded at a width) and the 5 s spacing.
@@ -81,8 +83,17 @@ class TwAds(
     /** The banner wants a strip: the shell reserves one at the next stable transition when the layout fits it (BA-3, BA-7). */
     val wanted: StateFlow<Boolean> = wantedFlow.asStateFlow()
 
-    /** Hidden for a full-screen App Open ad until its presentation ends ([holdForFullScreen]). */
-    private var held = false
+    /** App Open's presentation over this view model's activity ([follow]); none: never held. */
+    private var presentation: FullScreenPresentation? = null
+
+    /** Its start and end, as App Open's owner reports them at the SDK's moments, decide again at once. */
+    private val presentationListener = object : FullScreenPresentation.Listener {
+        override fun presentationStarted() = evaluate()
+        override fun presentationEnded() = evaluate()
+    }
+
+    /** Hidden for a full-screen App Open ad while it is presented over this activity (PR-4). */
+    private val held: Boolean get() = presentation?.presenting == true
 
     init {
         config.load()
@@ -149,24 +160,24 @@ class TwAds(
     }
 
     /**
-     * A full-screen App Open ad is presented (#3258, spec PR-4): the banner is hidden, and stays loaded, until
-     * [releaseFullScreenHold] at the presentation's end; its strip stays planned (#3297). The presentation itself is owned by App Open's owner
-     * (`AppOpenService`), which tells the presenting activity's shell only.
+     * App Open's presentation as this view model's activity sees it (#3258, spec PR-4, #3372; `AppOpenService.presentation`
+     * of its token): while it is presenting, from the SDK's show to its dismissal or failure, the banner is hidden and stays
+     * loaded, and its strip stays planned (#3297). At its end, as the SDK reports it, the banner returns as the ordinary
+     * rules decide, with no interaction and whether or not the activity has resumed (it may be visible beside another
+     * window); a presentation that fails to show ends the same way. The view model follows its presentation once and
+     * stops in [unfollow] when it is cleared.
      */
-    fun holdForFullScreen() {
-        if (held) return
-        held = true
+    fun follow(presentation: FullScreenPresentation) {
+        this.presentation?.removeListener(presentationListener)
+        this.presentation = presentation
+        presentation.addListener(presentationListener)
         evaluate()
     }
 
-    /**
-     * The presentation ended, closed or failed to show (PR-4, #3372): the banner returns as the ordinary rules decide, with
-     * no interaction needed; the shell's strip applies its plan after a quiet period (#3297).
-     */
-    fun releaseFullScreenHold() {
-        if (!held) return
-        held = false
-        evaluate()
+    /** The view model is cleared: the presentation's owner keeps no listener of it. */
+    fun unfollow() {
+        presentation?.removeListener(presentationListener)
+        presentation = null
     }
 
     private fun eligible(): Boolean {
