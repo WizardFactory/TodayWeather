@@ -3,7 +3,7 @@
 | Surface | Illustrated guide | Editable source | Capture revision |
 | --- | --- | --- | --- |
 | Web desktop and installed PWA | [PDF](web/manual.pdf) | [JSON](web/manual.json) | Integration `f1da91e2` recapture of the `afdc4e251` baseline pages and reviewed regional-language build `1e3573df` |
-| Android | [PDF](android/manual.pdf) | [JSON](android/manual.json) | Fold shell at final `fd1e4300`, larger-text widget `91f9bda0`, shared seven-locale capture `110f1691e` and Korean Tokyo menu `e1927375` |
+| Android | [PDF](android/manual.pdf) | [JSON](android/manual.json) | Final seven-locale capture and Fold shell at `91bd5708`, larger-text widget `91f9bda0` and Korean Tokyo menu `e1927375` |
 | iOS | [PDF](ios/manual.pdf) | [JSON](ios/manual.json) | Pilot at final `fd1e4300`, larger-text checks `3c18568e`, shared captures `4cfb175c` and `110f1691e`, and Korean Tokyo footer `ed119cc9` (final `fd1e4300` product sources) |
 
 A device set to Korea retains Air alongside the other tabs. Elsewhere, open
@@ -21,11 +21,11 @@ and dates. The Canadian French iOS widget uses a hosted WidgetKit view.
 The iOS guide includes integrated app views in all seven languages and
 Home Screen widgets in all seven across the two shared runs. Its last
 page shows the Tokyo official warning link above the tab bar in Korean. The Android
-draft includes Hourly and Home
-Screen examples in all seven languages from the shared integration run.
-It shows both widget pages for Korean and US English. The Korean
-Forecast widget's last hour is shortened in the captured build and is
-marked for refresh.
+guide includes Hourly and Home
+Screen examples in all seven languages from the final capture.
+It shows both widget pages for Korean and US English and a Spanish
+Current Weather widget. Widgets show the sky condition whole or leave
+it out; they never cut it short.
 The Web guide shows the larger-text hourly chart in German and Brazilian
 Portuguese after the chart label spacing fix.
 See the [scenario evidence and remaining verification](../../evidence/tasks/3313-regional-ux/README.md).

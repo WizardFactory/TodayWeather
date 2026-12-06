@@ -5,116 +5,137 @@
       "execution": "Focused #3329 native launcher checks, Pixel 8 API 36 Google APIs emulator, 420 dpi, system font scale 1.3, offline Seoul.",
       "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47491050660/artifacts/15920199043",
       "scope": "Actual Android Home Screen Daily Forecast widget at fr-FR. Production Android paths match integration 50f7d96c.",
-      "productEquivalence": "Android app, core and resource sources match f1da91e2c7959d63a98e40aaf59e05552b660cd4 except widget/WeatherWidgets.kt (#3345 hourly heading fit; Daily cells unchanged). By the final integration fd1e43005c00964edb6b8a8feab2ebe2b1e09900, the widget renderer changed only the yesterday comparison's decimal separator (#3356), which this Daily Forecast widget does not show."
-    },
-    "integrated-android-ko-KR": {
-      "revision": "110f1691eebf59b8fdf58f1d86b440febc8d943c",
-      "captureRun": "47503823735",
-      "execution": "Pixel 8 emulator, default-device matrix, offline Seoul fixture, font scale 1.0",
-      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926467204",
-      "layoutArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926229188",
-      "receipt": "verified",
-      "fixtureSha256": "433807f9ddfaecd320ec8c57ddda03f232cdd0529586ed5b61c79360674d979a",
-      "locale": "ko-KR",
-      "resolvedRegion": "KR",
-      "productEquivalence": "Android app, core and resource sources match f1da91e2c7959d63a98e40aaf59e05552b660cd4 except widget/WeatherWidgets.kt (#3345). By the final integration fd1e43005c00964edb6b8a8feab2ebe2b1e09900 the Weather and Daily tabs, Hourly chart, Air page, formats, widget renderer (#3351, #3356) and four German catalog entries (#3361) changed; pages from this source wait for the final capture."
-    },
-    "integrated-android-en-US": {
-      "revision": "110f1691eebf59b8fdf58f1d86b440febc8d943c",
-      "captureRun": "47503823735",
-      "execution": "Pixel 8 emulator, default-device matrix, offline Seoul fixture, font scale 1.0",
-      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926467204",
-      "layoutArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926229188",
-      "receipt": "verified",
-      "fixtureSha256": "af7f847b0504ebcb04ee78c53bea96327ae11cf189b9f53fcc6697ae63bb0b0d",
-      "locale": "en-US",
-      "resolvedRegion": "US",
-      "productEquivalence": "Android app, core and resource sources match f1da91e2c7959d63a98e40aaf59e05552b660cd4 except widget/WeatherWidgets.kt (#3345). By the final integration fd1e43005c00964edb6b8a8feab2ebe2b1e09900 the Weather and Daily tabs, Hourly chart, Air page, formats, widget renderer (#3351, #3356) and four German catalog entries (#3361) changed; pages from this source wait for the final capture."
-    },
-    "integrated-android-ja-JP": {
-      "revision": "110f1691eebf59b8fdf58f1d86b440febc8d943c",
-      "captureRun": "47503823735",
-      "execution": "Pixel 8 emulator, default-device matrix, offline Seoul fixture, font scale 1.0",
-      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926467204",
-      "layoutArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926229188",
-      "receipt": "verified",
-      "fixtureSha256": "8bdf2f66612e2ded32f11d1b8ed58cd7e63954bba94a2fcfc3cf7c2a0a78264c",
-      "locale": "ja-JP",
-      "resolvedRegion": "JP",
-      "productEquivalence": "Android app, core and resource sources match f1da91e2c7959d63a98e40aaf59e05552b660cd4 except widget/WeatherWidgets.kt (#3345). By the final integration fd1e43005c00964edb6b8a8feab2ebe2b1e09900 the Weather and Daily tabs, Hourly chart, Air page, formats, widget renderer (#3351, #3356) and four German catalog entries (#3361) changed; pages from this source wait for the final capture."
-    },
-    "integrated-android-fr-FR": {
-      "revision": "110f1691eebf59b8fdf58f1d86b440febc8d943c",
-      "captureRun": "47503823735",
-      "execution": "Pixel 8 emulator, default-device matrix, offline Seoul fixture, font scale 1.0",
-      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926467204",
-      "layoutArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926229188",
-      "receipt": "verified",
-      "fixtureSha256": "fe23b7c1110aeb6472fd2f6c113b19b82e9a22b3640ee6c6d64f8f3d655bb1f2",
-      "locale": "fr-FR",
-      "resolvedRegion": "FR",
-      "productEquivalence": "Android app, core and resource sources match f1da91e2c7959d63a98e40aaf59e05552b660cd4 except widget/WeatherWidgets.kt (#3345). By the final integration fd1e43005c00964edb6b8a8feab2ebe2b1e09900 the Weather and Daily tabs, Hourly chart, Air page, formats, widget renderer (#3351, #3356) and four German catalog entries (#3361) changed; pages from this source wait for the final capture."
-    },
-    "integrated-android-es-ES": {
-      "revision": "110f1691eebf59b8fdf58f1d86b440febc8d943c",
-      "captureRun": "47503823735",
-      "execution": "Pixel 8 emulator, default-device matrix, offline Seoul fixture, font scale 1.0",
-      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926467204",
-      "layoutArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926229188",
-      "receipt": "verified",
-      "fixtureSha256": "476eb2c43f14acf67bc64627fdb34d08f2ca0bdf5b0b781e490943b1dd22302f",
-      "locale": "es-ES",
-      "resolvedRegion": "ES",
-      "productEquivalence": "Android app, core and resource sources match f1da91e2c7959d63a98e40aaf59e05552b660cd4 except widget/WeatherWidgets.kt (#3345). By the final integration fd1e43005c00964edb6b8a8feab2ebe2b1e09900 the Weather and Daily tabs, Hourly chart, Air page, formats, widget renderer (#3351, #3356) and four German catalog entries (#3361) changed; pages from this source wait for the final capture."
-    },
-    "integrated-android-de-DE": {
-      "revision": "110f1691eebf59b8fdf58f1d86b440febc8d943c",
-      "captureRun": "47503823735",
-      "execution": "Pixel 8 emulator, default-device matrix, offline Seoul fixture, font scale 1.0",
-      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926467204",
-      "layoutArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926229188",
-      "receipt": "verified",
-      "fixtureSha256": "7ca81e2f01586f1be06bd585a8f83b8c9c87f161a38a78aab49f872fcb36ec92",
-      "locale": "de-DE",
-      "resolvedRegion": "DE",
-      "productEquivalence": "Android app, core and resource sources match f1da91e2c7959d63a98e40aaf59e05552b660cd4 except widget/WeatherWidgets.kt (#3345). By the final integration fd1e43005c00964edb6b8a8feab2ebe2b1e09900 the Weather and Daily tabs, Hourly chart, Air page, formats, widget renderer (#3351, #3356) and four German catalog entries (#3361) changed; pages from this source wait for the final capture."
-    },
-    "integrated-android-pt-BR": {
-      "revision": "110f1691eebf59b8fdf58f1d86b440febc8d943c",
-      "captureRun": "47503823735",
-      "execution": "Pixel 8 emulator, default-device matrix, offline Seoul fixture, font scale 1.0",
-      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926467204",
-      "layoutArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926229188",
-      "receipt": "verified",
-      "fixtureSha256": "747e2518982f68efa38d022d0a3bf51952920644c75ef68b43e04e7773ec9a33",
-      "locale": "pt-BR",
-      "resolvedRegion": "BR",
-      "productEquivalence": "Android app, core and resource sources match f1da91e2c7959d63a98e40aaf59e05552b660cd4 except widget/WeatherWidgets.kt (#3345). By the final integration fd1e43005c00964edb6b8a8feab2ebe2b1e09900 the Weather and Daily tabs, Hourly chart, Air page, formats, widget renderer (#3351, #3356) and four German catalog entries (#3361) changed; pages from this source wait for the final capture."
+      "productEquivalence": "Android app, core and resource sources match f1da91e2c7959d63a98e40aaf59e05552b660cd4 except widget/WeatherWidgets.kt. Up to the final integration 91bd570830c9c35bbfc658f0b3df6289b320bb31 the renderer changed the hourly heading fit (#3345), the yesterday comparison's decimal separator (#3356), the condition and air-grade fit (#3370) and the Current widget's yesterday row (#3371). The Daily Forecast branch keeps its card padding, Reading and Cells; its width changes only through the side padding rounded to whole pixels, which equals 16 dp at 420 dpi. Equivalent by code reading; not re-captured at the final SHA."
     },
     "scenario-supplement-e1927375": {
       "revision": "e192737513dd7e1b803e041ec5b5aad0bf09688d",
       "captureRun": "47501611063",
       "execution": "Pixel 8 API 36 Google APIs emulator, 945 x 1680 px at 420 dpi, font scale 1.0, gestural navigation, app language ko-KR, device region KR, offline Tokyo fixture; RegionalScenarioEvidenceDeviceTest",
       "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47501611063/artifacts/15924269524",
-      "productEquivalence": "Android app, core and resource sources match f1da91e2c7959d63a98e40aaf59e05552b660cd4 except widget/WeatherWidgets.kt (#3345). The menu shown here is unchanged at the final integration fd1e43005c00964edb6b8a8feab2ebe2b1e09900."
+      "productEquivalence": "Android app, core and resource sources match f1da91e2c7959d63a98e40aaf59e05552b660cd4 and the final integration 91bd570830c9c35bbfc658f0b3df6289b320bb31 except widget/WeatherWidgets.kt. The menu shown here does not use the widget renderer. Not re-captured at the final SHA."
     },
-    "release-fold-fd1e4300": {
-      "revision": "fd1e43005c00964edb6b8a8feab2ebe2b1e09900",
-      "captureRun": "47576449634",
+    "final-android-ko-KR": {
+      "revision": "91bd570830c9c35bbfc658f0b3df6289b320bb31",
+      "captureRun": "47640986657",
       "attempt": 1,
-      "job": "Device suites (fold-api36), job 145850866574, success",
+      "execution": "Final localized capture, Pixel 8 API 36 Google APIs emulator, 420 dpi, font scale 1.0, offline Seoul fixture, store_capture_mode full.",
+      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15984543402",
+      "artifactId": 15984543402,
+      "layoutArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15985215178",
+      "packageArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15987811775",
+      "receipt": "verified: capture.json listed in the package receipts, source 91bd5708, raw SHA-256 equals capture.json images[]",
+      "fixtureSha256": "474099542d6f1a3d2e995888fb9124dd2af716ecc47bcdeb90cbe6a17ae738a8",
+      "locale": "ko-KR",
+      "resolvedRegion": "KR",
+      "note": "Raw unframed original. The launcher gives the widget cell one of two heights 2 px apart by run and locale, so widget content can sit 1-4 px higher or lower between runs; nothing is cut at either height."
+    },
+    "final-android-en-US": {
+      "revision": "91bd570830c9c35bbfc658f0b3df6289b320bb31",
+      "captureRun": "47640986657",
+      "attempt": 1,
+      "execution": "Final localized capture, Pixel 8 API 36 Google APIs emulator, 420 dpi, font scale 1.0, offline Seoul fixture, store_capture_mode full.",
+      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15984543402",
+      "artifactId": 15984543402,
+      "layoutArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15985215178",
+      "packageArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15987811775",
+      "receipt": "verified: capture.json listed in the package receipts, source 91bd5708, raw SHA-256 equals capture.json images[]",
+      "fixtureSha256": "893fb67555741cc2fcb0a84c3728c5afdcf2f23b1b2efd74840162ccff41e493",
+      "locale": "en-US",
+      "resolvedRegion": "US",
+      "note": "Raw unframed original. The launcher gives the widget cell one of two heights 2 px apart by run and locale, so widget content can sit 1-4 px higher or lower between runs; nothing is cut at either height."
+    },
+    "final-android-ja-JP": {
+      "revision": "91bd570830c9c35bbfc658f0b3df6289b320bb31",
+      "captureRun": "47640986657",
+      "attempt": 1,
+      "execution": "Final localized capture, Pixel 8 API 36 Google APIs emulator, 420 dpi, font scale 1.0, offline Seoul fixture, store_capture_mode full.",
+      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15984543402",
+      "artifactId": 15984543402,
+      "layoutArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15985215178",
+      "packageArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15987811775",
+      "receipt": "verified: capture.json listed in the package receipts, source 91bd5708, raw SHA-256 equals capture.json images[]",
+      "fixtureSha256": "1b722f0e0abb11bf354fbab03d57da89ba569f7f51413a4907508f816012dbc9",
+      "locale": "ja-JP",
+      "resolvedRegion": "JP",
+      "note": "Raw unframed original. The launcher gives the widget cell one of two heights 2 px apart by run and locale, so widget content can sit 1-4 px higher or lower between runs; nothing is cut at either height."
+    },
+    "final-android-fr-FR": {
+      "revision": "91bd570830c9c35bbfc658f0b3df6289b320bb31",
+      "captureRun": "47640986657",
+      "attempt": 1,
+      "execution": "Final localized capture, Pixel 8 API 36 Google APIs emulator, 420 dpi, font scale 1.0, offline Seoul fixture, store_capture_mode full.",
+      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15984543402",
+      "artifactId": 15984543402,
+      "layoutArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15985215178",
+      "packageArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15987811775",
+      "receipt": "verified: capture.json listed in the package receipts, source 91bd5708, raw SHA-256 equals capture.json images[]",
+      "fixtureSha256": "37d337232090444a421add2fe0d15815d73b5342e4dfcf75bcfd9e126838c497",
+      "locale": "fr-FR",
+      "resolvedRegion": "FR",
+      "note": "Raw unframed original. The launcher gives the widget cell one of two heights 2 px apart by run and locale, so widget content can sit 1-4 px higher or lower between runs; nothing is cut at either height."
+    },
+    "final-android-es-ES": {
+      "revision": "91bd570830c9c35bbfc658f0b3df6289b320bb31",
+      "captureRun": "47640986657",
+      "attempt": 1,
+      "execution": "Final localized capture, Pixel 8 API 36 Google APIs emulator, 420 dpi, font scale 1.0, offline Seoul fixture, store_capture_mode full.",
+      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15984543402",
+      "artifactId": 15984543402,
+      "layoutArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15985215178",
+      "packageArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15987811775",
+      "receipt": "verified: capture.json listed in the package receipts, source 91bd5708, raw SHA-256 equals capture.json images[]",
+      "fixtureSha256": "6194dfbb65c0c046065a9c345e466c58f6f6c43a3110ac33c724d6bd2cf4c2c0",
+      "locale": "es-ES",
+      "resolvedRegion": "ES",
+      "note": "Raw unframed original. The launcher gives the widget cell one of two heights 2 px apart by run and locale, so widget content can sit 1-4 px higher or lower between runs; nothing is cut at either height."
+    },
+    "final-android-de-DE": {
+      "revision": "91bd570830c9c35bbfc658f0b3df6289b320bb31",
+      "captureRun": "47640986657",
+      "attempt": 1,
+      "execution": "Final localized capture, Pixel 8 API 36 Google APIs emulator, 420 dpi, font scale 1.0, offline Seoul fixture, store_capture_mode full.",
+      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15984543402",
+      "artifactId": 15984543402,
+      "layoutArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15985215178",
+      "packageArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15987811775",
+      "receipt": "verified: capture.json listed in the package receipts, source 91bd5708, raw SHA-256 equals capture.json images[]",
+      "fixtureSha256": "ad467393c92c5a7d886cb6c506658c81d101dc720a2f9339df835f41fd95092f",
+      "locale": "de-DE",
+      "resolvedRegion": "DE",
+      "note": "Raw unframed original. The launcher gives the widget cell one of two heights 2 px apart by run and locale, so widget content can sit 1-4 px higher or lower between runs; nothing is cut at either height."
+    },
+    "final-android-pt-BR": {
+      "revision": "91bd570830c9c35bbfc658f0b3df6289b320bb31",
+      "captureRun": "47640986657",
+      "attempt": 1,
+      "execution": "Final localized capture, Pixel 8 API 36 Google APIs emulator, 420 dpi, font scale 1.0, offline Seoul fixture, store_capture_mode full.",
+      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15984543402",
+      "artifactId": 15984543402,
+      "layoutArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15985215178",
+      "packageArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15987811775",
+      "receipt": "verified: capture.json listed in the package receipts, source 91bd5708, raw SHA-256 equals capture.json images[]",
+      "fixtureSha256": "62ca9d0c96d74a5e6aa74775e73fa977549ef9c42cf0f89f5dbbe7627e429ed2",
+      "locale": "pt-BR",
+      "resolvedRegion": "BR",
+      "note": "Raw unframed original. The launcher gives the widget cell one of two heights 2 px apart by run and locale, so widget content can sit 1-4 px higher or lower between runs; nothing is cut at either height."
+    },
+    "release-fold-91bd5708": {
+      "revision": "91bd570830c9c35bbfc658f0b3df6289b320bb31",
+      "captureRun": "47640893122",
+      "attempt": "1 (job carried into successful attempt 2)",
+      "job": "Device suites (fold-api36), attempt 1 job 146054924274, success; attempt 2 job 146060118477, success. Attempt 1 failed elsewhere before any test (phone-api24 adb install timeout, a Gradle plugin download in one build job).",
       "execution": "Android release verification, Pixel Fold API 36 Google APIs emulator (tw_api36_fold), shell-fit suite in gestural navigation; natural state 841 x 701 dp.",
-      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47576449634/artifacts/15956781866",
-      "artifactId": 15956781866,
-      "note": "Byte-identical to the earlier ee364fd4 original from run 47411372133 attempt 2. The run's overall failure came from the phone-api24 leg timing out while installing the APK, before any test ran."
+      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47640893122/artifacts/15984252634",
+      "artifactId": 15984252634,
+      "note": "device-suites-fold-api36.tar.gz: device-suites/shell-fit/gestural/shell-fit/natural-main.png. Byte-identical to the fd1e4300 (run 47576449634) and ee364fd4 (run 47411372133) originals."
     }
   },
   "screenshots": [
     {
       "path": "screenshots/integrated-android-ko-KR-01-compare.png",
-      "sha256": "0dd1dbbe9009d51d1028a237c28d0b5e8299ba6aaf4ffb0005892602824564b2",
+      "sha256": "72bf1fecc1839b369c3e47bcc881ec8fe7231d2c072334f391e28442de9d7fb1",
       "context": "SC-1 | ko-KR | Seoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
-      "source": "integrated-android-ko-KR",
+      "source": "final-android-ko-KR",
       "original": "ko-KR/store-01-compare.png",
       "pixels": [
         1080,
@@ -124,9 +145,9 @@
     },
     {
       "path": "screenshots/integrated-android-ko-KR-04-air.png",
-      "sha256": "374c351ab49d1d11f532de97cfa1d7987d98bd3b82fc8615ded7bcb49c0c500e",
+      "sha256": "eb67310a6e08fb0eea8b09eface0c3ac8080ac3b584ebdcdf2a7648a14fea310",
       "context": "SC-1 | ko-KR | Seoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
-      "source": "integrated-android-ko-KR",
+      "source": "final-android-ko-KR",
       "original": "ko-KR/store-04-air.png",
       "pixels": [
         1080,
@@ -149,7 +170,7 @@
       "path": "screenshots/natural-main.png",
       "sha256": "6b0d76e86e7008ee7f2d2d56779a7017b84bf17fd3355763b39a698ba844b3f8",
       "context": "SC-2 and SC-8 | English UI; full locale tag unrecorded | Pixel Fold, no saved place.",
-      "source": "release-fold-fd1e4300",
+      "source": "release-fold-91bd5708",
       "pixels": [
         2208,
         1840
@@ -158,9 +179,9 @@
     },
     {
       "path": "screenshots/ko-KR-forecast-clock-widgets.png",
-      "sha256": "2d786e8c87d046b525baab90f2096517c4e285e73d98f308680180c2a361a933",
+      "sha256": "650a024f0189b8c440326b6b25edd412b7030d63c4c300c58b02cc607f51bb33",
       "context": "SC-8 | ko-KR | Seoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
-      "source": "integrated-android-ko-KR",
+      "source": "final-android-ko-KR",
       "original": "ko-KR/store-05-widgets.png",
       "pixels": [
         1080,
@@ -170,9 +191,9 @@
     },
     {
       "path": "screenshots/ko-KR-current-air-widgets.png",
-      "sha256": "8af3e7fd967ffac27125b92b0b2baa222ee2e22632d346eb004828da94c5a2cc",
+      "sha256": "682b17e08a486516f535634c55606dfbcf61a0bd8e67f2acd27bad416f3cf4a7",
       "context": "SC-8 | ko-KR | Seoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
-      "source": "integrated-android-ko-KR",
+      "source": "final-android-ko-KR",
       "original": "ko-KR/store-06-widgets.png",
       "pixels": [
         1080,
@@ -193,9 +214,9 @@
     },
     {
       "path": "screenshots/integrated-android-ko-KR-02-hourly.png",
-      "sha256": "47d0c1c613d7a6d50364586513b01b86a662bf87519829c9ea9b77c66e46c3c1",
+      "sha256": "9d816c6a9955ec94ce5dc8493bc01bec23703de46b22c5b688a5bbccbba60185",
       "context": "SC-1 | ko-KR | Seoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
-      "source": "integrated-android-ko-KR",
+      "source": "final-android-ko-KR",
       "original": "ko-KR/store-02-hourly.png",
       "pixels": [
         1080,
@@ -205,9 +226,9 @@
     },
     {
       "path": "screenshots/integrated-android-en-US-02-hourly.png",
-      "sha256": "e6f50089a9b5212636ef7da2c060289b1df0a916061164f7dcc93e86afcb8406",
+      "sha256": "d53d4061a76f6b31e2089afe5cb5612426eaaaa01adcfb2e76e3b5e2fcce398a",
       "context": "SC-2 | en-US | Seoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
-      "source": "integrated-android-en-US",
+      "source": "final-android-en-US",
       "original": "en-US/store-02-hourly.png",
       "pixels": [
         1080,
@@ -217,9 +238,9 @@
     },
     {
       "path": "screenshots/integrated-android-ja-JP-02-hourly.png",
-      "sha256": "50dee9699e9d4de26a7bbcd539f508fe7622e2697074601cc6af8cb3f37c2923",
+      "sha256": "f6a9f3b00d466336f1d32986cf14668527eef86a377143431781d4d293904e53",
       "context": "SC-2 | ja-JP | Seoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
-      "source": "integrated-android-ja-JP",
+      "source": "final-android-ja-JP",
       "original": "ja-JP/store-02-hourly.png",
       "pixels": [
         1080,
@@ -229,9 +250,9 @@
     },
     {
       "path": "screenshots/integrated-android-fr-FR-02-hourly.png",
-      "sha256": "a58c7c713820ab81f6b6518bec512464789411c304006a053dcf51c9da811ab2",
+      "sha256": "9e3b601cb9acb9020bc143e1c6a69d57e0cb954ca502e9d59da37834a413ed03",
       "context": "SC-2 | fr-FR | Séoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
-      "source": "integrated-android-fr-FR",
+      "source": "final-android-fr-FR",
       "original": "fr-FR/store-02-hourly.png",
       "pixels": [
         1080,
@@ -241,9 +262,9 @@
     },
     {
       "path": "screenshots/integrated-android-es-ES-02-hourly.png",
-      "sha256": "977cae6aa4fb7d5ee4e0d41b261b01e0ed9a91a8a4d1b014add27f1a0d90870c",
+      "sha256": "d8a793f6078e592ecbf6877616498dd89fecfbc28833eb9423e730c5375583a5",
       "context": "SC-2 | es-ES | Seúl | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
-      "source": "integrated-android-es-ES",
+      "source": "final-android-es-ES",
       "original": "es-ES/store-02-hourly.png",
       "pixels": [
         1080,
@@ -253,9 +274,9 @@
     },
     {
       "path": "screenshots/integrated-android-de-DE-02-hourly.png",
-      "sha256": "4a484f33965dbc26641b63bfccf233ebac37690556b4f31c04c7024d928f89c9",
+      "sha256": "09bdfbff349ab1792ec878f47e667e4c97e97420799769e4442626a65dd51699",
       "context": "SC-2 | de-DE | Seoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
-      "source": "integrated-android-de-DE",
+      "source": "final-android-de-DE",
       "original": "de-DE/store-02-hourly.png",
       "pixels": [
         1080,
@@ -265,9 +286,9 @@
     },
     {
       "path": "screenshots/integrated-android-pt-BR-02-hourly.png",
-      "sha256": "6c8c9b5dc5b3c6f8d85d88cda2cd6a0016d9618f443d1244661fbb1d2ef655f6",
+      "sha256": "ade65e02ccc07ab2c93545fac7d2433a1be0fccdbff7e7583c5367e8b1cbe7c7",
       "context": "SC-2 | pt-BR | Seul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
-      "source": "integrated-android-pt-BR",
+      "source": "final-android-pt-BR",
       "original": "pt-BR/store-02-hourly.png",
       "pixels": [
         1080,
@@ -277,9 +298,9 @@
     },
     {
       "path": "screenshots/integrated-android-en-US-03-daily.png",
-      "sha256": "13f7aebe7e31232c6a2b53ae4a17e5ed441cff573049cfa5306f1730d0698438",
+      "sha256": "6738fcd2baf76cc82436d8a1460646555b63ef011aefc306b28f8068157ac40e",
       "context": "SC-7 | en-US | Seoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
-      "source": "integrated-android-en-US",
+      "source": "final-android-en-US",
       "original": "en-US/store-03-daily.png",
       "pixels": [
         1080,
@@ -289,9 +310,9 @@
     },
     {
       "path": "screenshots/integrated-android-en-US-04-air.png",
-      "sha256": "4718e3606362a1b067671ebf018d456bf62ffbf0080c01c939fc5b1ad91752cd",
+      "sha256": "26ed98d97e05465182b65da8ce87e513522998ed63c5c86704ac2974b74efe73",
       "context": "SC-6 | en-US | Seoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
-      "source": "integrated-android-en-US",
+      "source": "final-android-en-US",
       "original": "en-US/store-04-air.png",
       "pixels": [
         1080,
@@ -301,9 +322,9 @@
     },
     {
       "path": "screenshots/integrated-android-en-US-05-widgets.png",
-      "sha256": "b7b3ff13b59c4296e29ba99d49c64e39f2bb4dc93062fc08ede0aa35af2cda00",
+      "sha256": "47e8a544dafc73614739d75dc449c52fbe85506ab5c3a9ae4aef22bf8e1a916d",
       "context": "SC-8 | en-US | Seoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
-      "source": "integrated-android-en-US",
+      "source": "final-android-en-US",
       "original": "en-US/store-05-widgets.png",
       "pixels": [
         1080,
@@ -313,9 +334,9 @@
     },
     {
       "path": "screenshots/integrated-android-ja-JP-05-widgets.png",
-      "sha256": "ca55507c870a2040833fe150e942cf174605859ff4a8ffe297919eb8eb34ef52",
+      "sha256": "93edccb08eda8350519a17abb21ed869c8fcfca02a5b425e94a7f2bd0beb1fdc",
       "context": "SC-8 | ja-JP | Seoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
-      "source": "integrated-android-ja-JP",
+      "source": "final-android-ja-JP",
       "original": "ja-JP/store-05-widgets.png",
       "pixels": [
         1080,
@@ -325,9 +346,9 @@
     },
     {
       "path": "screenshots/integrated-android-fr-FR-05-widgets.png",
-      "sha256": "331fb4af9ed8bf5d61df07b619d5c532e72eb8e8c1812fb83207f754e9db0a7d",
+      "sha256": "a47a9cb12c93e940cf83827d57a0306e23e1bf94a85134f2a4f2639d0ba5191b",
       "context": "SC-8 | fr-FR | Séoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
-      "source": "integrated-android-fr-FR",
+      "source": "final-android-fr-FR",
       "original": "fr-FR/store-05-widgets.png",
       "pixels": [
         1080,
@@ -337,9 +358,9 @@
     },
     {
       "path": "screenshots/integrated-android-es-ES-05-widgets.png",
-      "sha256": "5029d3bad919f15786ca35f3f27c15d0e30ff86d5609ce28693310e38171b838",
+      "sha256": "b4e2ab64d188206a3e73fbb91e6502d49a375d86d7664143fa20cf2de3c8314c",
       "context": "SC-8 | es-ES | Seúl | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
-      "source": "integrated-android-es-ES",
+      "source": "final-android-es-ES",
       "original": "es-ES/store-05-widgets.png",
       "pixels": [
         1080,
@@ -349,9 +370,9 @@
     },
     {
       "path": "screenshots/integrated-android-de-DE-05-widgets.png",
-      "sha256": "9b5097b6052eb664e86c6eddc407b51f7c9b2f197d5a910271895c0b34cf3e4b",
+      "sha256": "e152cb545ffb0b82fbe3af5c19c14849041e99d1a7a9629f493a23cd74f1cb77",
       "context": "SC-8 | de-DE | Seoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
-      "source": "integrated-android-de-DE",
+      "source": "final-android-de-DE",
       "original": "de-DE/store-05-widgets.png",
       "pixels": [
         1080,
@@ -361,9 +382,9 @@
     },
     {
       "path": "screenshots/integrated-android-pt-BR-05-widgets.png",
-      "sha256": "5eadd7b9d83b832996a492f0b27b0dd9a64e3e7eb43cf4c578a2abbdddbca8f2",
+      "sha256": "c02b01d333300c914000e9deac8c165044ad22b96d23593ed5e1bef0ee60382c",
       "context": "SC-8 | pt-BR | Seul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
-      "source": "integrated-android-pt-BR",
+      "source": "final-android-pt-BR",
       "original": "pt-BR/store-05-widgets.png",
       "pixels": [
         1080,
@@ -373,15 +394,27 @@
     },
     {
       "path": "screenshots/integrated-android-en-US-06-widgets.png",
-      "sha256": "04aeb161e4bce6edf3db91b4985897edb307cd5f29eb054309f9c15a80e2a078",
+      "sha256": "1ed22cb8d2eec97afeb91b5abb3febff0397d646c3f7f3c6bc2a0cff81c81a02",
       "context": "SC-8 | en-US | Seoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
-      "source": "integrated-android-en-US",
+      "source": "final-android-en-US",
       "original": "en-US/store-06-widgets.png",
       "pixels": [
         1080,
         1920
       ],
       "observedCity": "Seoul"
+    },
+    {
+      "path": "screenshots/integrated-android-es-ES-06-widgets.png",
+      "sha256": "7058c6d04efb57fab545e2ab240b32a536d0d14a81b82585bf6942402a072be9",
+      "context": "SC-8 | es-ES | Seúl | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
+      "source": "final-android-es-ES",
+      "original": "es-ES/store-06-widgets.png",
+      "pixels": [
+        1080,
+        1920
+      ],
+      "observedCity": "Seúl"
     }
   ]
 }

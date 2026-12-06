@@ -35,14 +35,14 @@
       "instruction": "On the Home Screen, find the TodayWeather Forecast or Clock widget for your saved city.",
       "screenshot": "screenshots/ko-KR-forecast-clock-widgets.png",
       "caption": "SC-8 | ko-KR | Seoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
-      "expected": "Both widgets show Seoul and the fixture temperature 3.3°C. In this capture, the last Forecast hour is shortened. The Clock widget shows the full hour."
+      "expected": "Both widgets show Seoul and the fixture temperature 3.3°C. Every Forecast hour label is complete, and the Clock widget shows the sky condition in full."
     },
     {
       "title": "Check current weather and air quality (ko-KR)",
       "instruction": "On the Home Screen, look for the Current Weather and Air widgets.",
       "screenshot": "screenshots/ko-KR-current-air-widgets.png",
       "caption": "SC-8 | ko-KR | Seoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
-      "expected": "The fixture shows the current temperature 3.3°C for Seoul and AQI 40 with pollutant concentrations."
+      "expected": "The fixture shows the current temperature 3.3°C for Seoul, the whole sky condition and AQI 40 with pollutant concentrations."
     },
     {
       "title": "Read the daily forecast widget at larger text size",
@@ -119,49 +119,56 @@
       "instruction": "On the Home Screen, find the TodayWeather Forecast or Clock widget for your saved city.",
       "screenshot": "screenshots/integrated-android-en-US-05-widgets.png",
       "caption": "SC-8 | en-US | Seoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
-      "expected": "Both widgets show Seoul and the fixture temperature 37°F."
+      "expected": "Both widgets show Seoul and the fixture temperature 37°F. The Clock widget shows the sky condition in full."
     },
     {
       "title": "Read the Forecast and Clock widgets (ja-JP)",
       "instruction": "On the Home Screen, find the TodayWeather Forecast or Clock widget for your saved city.",
       "screenshot": "screenshots/integrated-android-ja-JP-05-widgets.png",
       "caption": "SC-8 | ja-JP | Seoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
-      "expected": "Both widgets show Seoul and the fixture temperature 3.3°C."
+      "expected": "Both widgets show Seoul and the fixture temperature 3.3°C. The Clock widget shows the sky condition in full."
     },
     {
       "title": "Read the Forecast and Clock widgets (fr-FR)",
       "instruction": "On the Home Screen, find the TodayWeather Forecast or Clock widget for your saved city.",
       "screenshot": "screenshots/integrated-android-fr-FR-05-widgets.png",
       "caption": "SC-8 | fr-FR | Séoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
-      "expected": "Both widgets show Séoul and the fixture temperature 3,3°C."
+      "expected": "Both widgets show Séoul and the fixture temperature 3,3°C. The Clock widget shows the sky condition in full."
     },
     {
       "title": "Read the Forecast and Clock widgets (es-ES)",
       "instruction": "On the Home Screen, find the TodayWeather Forecast or Clock widget for your saved city.",
       "screenshot": "screenshots/integrated-android-es-ES-05-widgets.png",
       "caption": "SC-8 | es-ES | Seúl | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
-      "expected": "Both widgets show Seúl and the fixture temperature 3,3°C."
+      "expected": "Both widgets show Seúl and the fixture temperature 3,3°C. The Clock widget shows the sky condition in full."
     },
     {
       "title": "Read the Forecast and Clock widgets (de-DE)",
       "instruction": "On the Home Screen, find the TodayWeather Forecast or Clock widget for your saved city.",
       "screenshot": "screenshots/integrated-android-de-DE-05-widgets.png",
       "caption": "SC-8 | de-DE | Seoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
-      "expected": "Both widgets show Seoul and the fixture temperature 3,3°C."
+      "expected": "Both widgets show Seoul and the fixture temperature 3,3°C. The Clock widget shows the sky condition in full."
     },
     {
       "title": "Read the Forecast and Clock widgets (pt-BR)",
       "instruction": "On the Home Screen, find the TodayWeather Forecast or Clock widget for your saved city.",
       "screenshot": "screenshots/integrated-android-pt-BR-05-widgets.png",
       "caption": "SC-8 | pt-BR | Seul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
-      "expected": "Both widgets show Seul and the fixture temperature 3,3°C."
+      "expected": "Both widgets show Seul and the fixture temperature 3,3°C. The Clock widget shows the sky condition in full."
     },
     {
       "title": "Check current weather and air quality (en-US)",
       "instruction": "On the Home Screen, look for the Current Weather and Air widgets.",
       "screenshot": "screenshots/integrated-android-en-US-06-widgets.png",
       "caption": "SC-8 | en-US | Seoul | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
-      "expected": "The fixture shows the current temperature 37°F for Seoul and AQI 50 with pollutant concentrations."
+      "expected": "The fixture shows the current temperature 37°F for Seoul, the whole sky condition and AQI 50 with pollutant concentrations."
+    },
+    {
+      "title": "Read the current condition on a Spanish widget",
+      "instruction": "On the Home Screen, look for the Current Weather widget for your saved city.",
+      "screenshot": "screenshots/integrated-android-es-ES-06-widgets.png",
+      "caption": "SC-8 | es-ES | Seúl | Pixel 8 emulator, 1080 x 1920 px, font scale 1.0.",
+      "expected": "The widget shows the current temperature 3,3°C for Seúl and the whole sky condition, Mayormente nublado, on two lines in smaller text. The Air widget shows AQI 40 with pollutant concentrations."
     }
   ]
 }

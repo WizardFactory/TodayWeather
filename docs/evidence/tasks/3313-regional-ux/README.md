@@ -489,6 +489,68 @@ interaction check.
   renders and raw test/Archify output are kept in the task's ignored evidence
   directory. Published manifest hashes correspond to the retained files.
 
+## Final capture at `91bd5708`
+
+[Run 47640986657](https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657)
+was the only full capture dispatched at the final integration
+`91bd570830c9c35bbfc658f0b3df6289b320bb31`. All 21 device/locale receipts
+record that source. The [store package](https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15987811775)
+holds 112 framed originals; the guides use the unframed raw originals
+behind it. Each raw file was accepted only if three checks passed:
+its receipt `capture.json` appears in the package's receipt list, the
+receipt names the final SHA, and the file's SHA-256 equals the
+receipt's `images` entry. The fixture hashes equal those of the
+rehearsal captures at `fd1e4300` and `bf41a76c`. No guide image comes
+from those rehearsals.
+
+- **Android.** The [raw Pixel 8 originals](https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15984543402)
+  ([layout and font readback](https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15985215178))
+  supply guide pages 1, 2, 5, 6 and 8–23, plus a new page 24. The
+  emulator runs API 36 at 420 dpi, 1080 × 1920 px and font scale 1.0.
+  - **Checks.** Korean hour labels are separated (#3351). The German
+    tab reads `Orte` (#3361). Every Forecast widget hour label is
+    complete in all seven languages, including Korean `오후 12시`
+    (AND-HOME-KO-01, #3345). The Clock widget shows each sky condition
+    whole on one line.
+  - **New page 24.** It shows the es-ES Current Weather widget. That
+    widget draws `Mayormente nublado` whole on two lines in smaller
+    text, with a smaller sky icon. Its glyph run measures 31 px against
+    36 px for `Mostly cloudy` in en-US.
+  - **Chart legend.** The Hourly legend still crosses a temperature
+    point in the en-US, fr-FR, es-ES, de-DE and pt-BR originals.
+  - **Widget cell height.** The launcher gives the widget cell one of
+    two heights 2 px apart. The height varies by run and locale; in
+    this run en-US and ja-JP got the shorter one. Widget content can
+    therefore sit 1–4 px higher or lower between runs. Nothing is cut
+    at either height.
+- **Android Fold.** Page 4 cites
+  [android-release run 47640893122](https://github.com/WizardFactory/TodayWeather/actions/runs/47640893122/artifacts/15984252634).
+  Its `fold-api36` device suite passed in attempt 1 (job 146054924274)
+  and carried into the successful attempt 2. Attempt 1 failed elsewhere
+  before any test ran: a phone API 24 `adb install` timeout and a
+  Gradle plugin download in one build job. The gestural
+  `shell-fit/natural-main.png` is byte-identical to the `fd1e4300` and
+  `ee364fd4` originals (SHA-256 `6b0d76e8…`).
+- **AND-WIDGET-COND-01.** In the `fd1e4300` rehearsal capture
+  (run 47576557662), the es-ES and pt-BR Current Weather widgets cut the
+  server condition to `Mayormente nubl…` and `Predomínio de nu…`. That
+  broke the place-name-only ellipsis rule.
+  [#3370](https://github.com/WizardFactory/TodayWeather/pull/3370)
+  draws a server condition or air-grade phrase whole or leaves it out,
+  trying in turn:
+  - one line;
+  - two lines;
+  - smaller text down to 10 sp;
+  - less vertical card padding.
+
+  If none fits, it omits the phrase and keeps the condition as the
+  icon's accessibility description. `WidgetPhraseUnchangedTest` pins
+  the layouts whose phrase already fit to their earlier rendering.
+  [#3371](https://github.com/WizardFactory/TodayWeather/pull/3371)
+  applies the same fit to the Current widget's opt-in yesterday row.
+  The final capture keeps that option off. The final es-ES widget
+  appears on page 24.
+
 ## Approved shared capture at `110f1691e`
 
 [Run 47503823735](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735)
@@ -519,12 +581,16 @@ The current intake verifies 82 originals across 15 accepted device/locale receip
   [place-name-only ellipsis rule](../../../../specs/design-system.md#33-type-roles).
   The original remains accepted as authentic and the affected guide
   screenshot is marked for refresh after independent verification of
-  the Android author's fix.
+  the Android author's fix. Fixed by
+  [#3345](https://github.com/WizardFactory/TodayWeather/pull/3345); the
+  [final capture](#final-capture-at-91bd5708) shows every Korean
+  Forecast hour, and guide page 5 now uses it.
   [Raw and receipts 15926467204](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926467204) ·
   [Device and font 15926229188](https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15926229188)
   The interim [Android guide](../../../user/regional-ux/android/manual.pdf)
-  has 23 pages and uses this capture for seven-locale Hourly and Home
-  examples. All pages were rendered, visually reviewed and checked
+  then had 23 pages and used this capture for seven-locale Hourly and Home
+  examples; those pages now come from the
+  [final capture](#final-capture-at-91bd5708). All pages were rendered, visually reviewed and checked
   against their editable copy, source file hashes and embedded pixels.
   The en-US Hourly image on page 9 still shows the legend crossing the
   blue `39` label. The source PNG and rendered page match.
