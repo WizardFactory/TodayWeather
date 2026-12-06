@@ -208,7 +208,7 @@ private fun StyledPanel(context: Context, kind: Kind, data: Display?) {
     }
     val action = actionStartActivity(WidgetOptions.openIntent(context, data?.placeKey))
     val horizontalPadding = when { compact -> 3.dp; wide -> 16.dp; else -> 10.dp }
-    val contentWidth = size.width - horizontalPadding * 2
+    val contentWidth = size.width - drawnPadding(context, horizontalPadding) * 2
     fun frame(verticalPadding: Dp) = GlanceModifier.fillMaxSize().cornerRadius(if (style == WidgetStyle.BLUE) 24.dp else 17.dp)
         .background(style.background).clickable(action).padding(horizontal = horizontalPadding, vertical = verticalPadding)
     if (data == null || data.message != null) {
@@ -244,9 +244,11 @@ private fun StyledPanel(context: Context, kind: Kind, data: Display?) {
     val temperatureSize = if (wide) 33 else 24
     val range = weather.days.find { it.offset == 0 }?.value.orEmpty()
     fun currentAt(verticalPadding: Dp): CurrentPlan = if (!roomy) CurrentPlan(26, null, null, "") else {
-        val rest = size.height - verticalPadding * 2 - headerHeight(context, data, 15) - lineHeight(context, 17, text = range) -
+        val rest = size.height - drawnPadding(context, verticalPadding) * 2 - headerHeight(context, data, 15) - lineHeight(context, 17, text = range) -
             (if (data.yesterday) lineHeight(context, 13, text = weather.comparison) else 0.dp) -
-            (if (wide && data.yesterday) lineHeight(context, 14) else 0.dp) - (if (style == WidgetStyle.PAPER) 6.dp else 0.dp) -
+            (if (wide && data.yesterday) weather.days.find { it.offset == -1 }?.let {
+                lineHeight(context, 14, text = context.getString(R.string.LOC_YESTERDAY) + " " + it.value) } ?: 0.dp else 0.dp) -
+            (if (style == WidgetStyle.PAPER) drawnPadding(context, 3.dp) * 2 else 0.dp) -
             // Rows are whole pixels: keep one for their rounding.
             (1 / context.resources.displayMetrics.density).dp
         planCurrent(context, weather, data.yesterday, contentWidth, rest, lineHeight(context, temperatureSize, bold = true,
@@ -273,7 +275,7 @@ private fun StyledPanel(context: Context, kind: Kind, data: Display?) {
             sum + maxOf(lineHeight(context, 13, text = title), lineHeight(context, 14, bold = true, text = value)) }
             else if (airValues.isEmpty()) 0.dp else airValues.maxOf { (title, value) ->
                 lineHeight(context, 12, text = title) + lineHeight(context, if (wide) 15 else 13, bold = true, text = value) }
-        val rest = size.height - verticalPadding * 2 - headerHeight(context, data, if (roomy) 15 else 13) -
+        val rest = size.height - drawnPadding(context, verticalPadding) * 2 - headerHeight(context, data, if (roomy) 15 else 13) -
             (if (roomy) lineHeight(context, 12, text = airHeading) else 0.dp) - pollutantRows
         val summary = if (roomy && wide) weather.airSummary?.let { fitPhrase(context, it, contentWidth, 13, height = rest - numberRow) } else null
         // The grade word wraps beside the number, no taller than it; left out, the face names the grade.
@@ -347,10 +349,11 @@ private fun StyledPanel(context: Context, kind: Kind, data: Display?) {
                             val reading = maxOf(37.dp.takeIf { skyArtwork(weather.sky) != null } ?: 0.dp, lineHeight(context, 25, bold = true))
                             val forecast = cellsHeight(context, weather, data.daily, inlineIcon = size.height < 180.dp, style) +
                                 (if (size.height >= 270.dp) cellsHeight(context, weather, !data.daily, inlineIcon = false, style) else 0.dp)
-                            val row = size.height - verticalPadding * 2 - headerHeight(context, data, 15) - forecast
+                            val row = size.height - drawnPadding(context, verticalPadding) * 2 - headerHeight(context, data, 15) - forecast
                             // The paper style frames the reading and condition with 7 dp on each side.
-                            val width = contentWidth - clockWidth - (if (style == WidgetStyle.PAPER) 14.dp else 0.dp)
-                            fitPhrase(context, weather.condition, width, 12, height = row - reading - (if (style == WidgetStyle.PAPER) 6.dp else 0.dp))
+                            val width = contentWidth - clockWidth - (if (style == WidgetStyle.PAPER) drawnPadding(context, 7.dp) * 2 else 0.dp)
+                            fitPhrase(context, weather.condition, width, 12,
+                                height = row - reading - (if (style == WidgetStyle.PAPER) drawnPadding(context, 3.dp) * 2 else 0.dp))
                                 ?.let { it to width }
                         }
                         Row(GlanceModifier.fillMaxWidth().defaultWeight(), verticalAlignment = Alignment.CenterVertically) {
@@ -510,7 +513,7 @@ private fun clockWidth(context: Context, sp: Int, dated: Boolean, paper: Boolean
     val date = android.text.format.DateFormat.format(formats.clockDatePattern, widest).toString()
     // The paper face draws the time in regular serif (`widget_paper_clock_face`), the others in bold.
     val drawn = if (paper) textWidth(context, time, sp, typeface = Typeface.SERIF) else textWidth(context, time, sp, bold = true)
-    return maxOf(drawn, if (dated) textWidth(context, date, 12) else 0.dp)
+    return maxOf(drawn, if (dated) textWidth(context, date, 12, fromLayout = true) else 0.dp) + RESERVE_MARGIN
 }
 
 @Composable
@@ -565,7 +568,7 @@ private fun Strip(context: Context, kind: Kind, data: Display, weather: WidgetRe
             val pollutants = listOfNotNull(weather.pollutant("pm25")?.let { "PM2.5 $it" },
                 weather.pollutant("pm10")?.let { "PM10 $it" },
                 weather.pollutant("o3")?.takeIf { wide }?.let { "O₃ $it" }).joinToString("  ")
-            val rest = LocalSize.current.height - 2.dp - maxOf(lineHeight(context, 10, bold = true, text = data.title),
+            val rest = LocalSize.current.height - drawnPadding(context, 1.dp) * 2 - maxOf(lineHeight(context, 10, bold = true, text = data.title),
                 if (data.manualRefresh && data.placeKey != null) 16.dp else lineHeight(context, 9, text = data.shortTime)) -
                 lineHeight(context, 9, text = pollutants)
             val number = weather.airGrade.substringAfter(" · ", "").ifEmpty { null }
@@ -692,8 +695,14 @@ private fun fitHourHeadings(context: Context, headings: List<String>, width: Dp,
 /** The smallest size a server phrase is reduced to before it is left out. */
 private const val SMALLEST_PHRASE_SIZE = 10
 
-private fun textPaint(context: Context, size: Int, bold: Boolean) = TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-    textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, size.toFloat(), context.resources.displayMetrics)
+/**
+ * The paint a label at [size] sp draws with. Sizes set from code (Glance labels, the clock's time) are exact; a size
+ * written in a layout file ([fromLayout], the clock's date) is read as whole pixels, rounded as `getDimensionPixelSize`
+ * rounds it (12 sp at 1.3 × 2.625: 40.95, drawn at 41).
+ */
+private fun textPaint(context: Context, size: Int, bold: Boolean, fromLayout: Boolean = false) = TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+    val exact = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, size.toFloat(), context.resources.displayMetrics)
+    textSize = if (fromLayout) maxOf(1, (exact + 0.5f).toInt()).toFloat() else exact
     typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
     textLocale = context.resources.configuration.locales[0]
 }
@@ -726,10 +735,23 @@ private fun lineHeight(context: Context, size: Int, bold: Boolean = false, text:
     return (drawnHeight(line, paint, textLayout(line, paint, Int.MAX_VALUE / 2)) / context.resources.displayMetrics.density).dp
 }
 
-/** The width of [text] on one line at [size] sp, in [typeface] when given. */
-private fun textWidth(context: Context, text: String, size: Int, bold: Boolean = false, typeface: Typeface? = null): Dp =
-    (textPaint(context, size, bold).apply { if (typeface != null) this.typeface = typeface }.measureText(text) /
+/**
+ * The width a TextView needs for [text] on one line at [size] sp, in [typeface] when given: whole pixels, rounded up as
+ * TextView rounds its desired width, so text laid out in exactly this width does not wrap.
+ */
+private fun textWidth(context: Context, text: String, size: Int, bold: Boolean = false, typeface: Typeface? = null,
+    fromLayout: Boolean = false): Dp =
+    (kotlin.math.ceil(textPaint(context, size, bold, fromLayout).apply { if (typeface != null) this.typeface = typeface }.measureText(text)) /
         context.resources.displayMetrics.density).dp
+
+/** What [padding] takes when drawn: Glance gives a padding whole pixels, rounded down (`toPixels`). */
+private fun drawnPadding(context: Context, padding: Dp): Dp {
+    val density = context.resources.displayMetrics.density
+    return (kotlin.math.floor(padding.value * density) / density).dp
+}
+
+/** What a reserved column adds to its text's width: the row's dp-to-pixel rounding can take up to a pixel from it. */
+private val RESERVE_MARGIN = 1.dp
 
 /** A phrase's size, its line count and the height its lines take. */
 private data class PhraseFit(val size: Int, val lines: Int, val height: Dp)

@@ -5,6 +5,7 @@ import android.appwidget.AppWidgetHostView
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Rect
+import android.os.LocaleList
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
@@ -16,6 +17,7 @@ import androidx.core.view.descendants
 import androidx.glance.appwidget.ExperimentalGlanceRemoteViewsApi
 import androidx.glance.appwidget.GlanceRemoteViews
 import java.io.File
+import java.util.Locale
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
@@ -30,6 +32,7 @@ import net.wizardfactory.todayweather.DeviceWeatherFormats
 import net.wizardfactory.todayweather.core.domain.WeatherConverter
 import net.wizardfactory.todayweather.core.domain.YesterdayText
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -37,6 +40,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowChoreographer
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -61,6 +65,10 @@ class WidgetPhraseFitTest {
     private lateinit var activity: ActivityController<Activity>
 
     @Before fun openHostWindow() {
+        // The clocks show their widest time and date: 22:58 in Seoul on 28 December (오후 10:58, 28.12.2026, 10:58 PM).
+        // Robolectric moves its clock on by a frame delay at each layout pass; with none, it stays there (render checks).
+        ShadowChoreographer.setFrameDelay(java.time.Duration.ZERO)
+        android.os.SystemClock.setCurrentTimeMillis(WIDEST_TIME)
         activity = Robolectric.buildActivity(Activity::class.java).setup()
     }
 
@@ -78,10 +86,10 @@ class WidgetPhraseFitTest {
         phrases[name]!!.jsonObject.values.map { (it.jsonObject[language] as JsonPrimitive).content }.distinct()
 
     /** Launcher sizes in dp: the smallest declared resize size, the declared size, the capture launcher's cell and the
-     *  smallest layout that shows the phrase. */
+     *  smallest layout that shows the phrase, and the wide layouts (current 245 × 150, clock 300 × 150). */
     private val sizes = mapOf(
-        Kind.CURRENT to listOf(48 to 50, 110 to 110, 140 to 174, 130 to 150),
-        Kind.CLOCK to listOf(130 to 50, 250 to 110, 293 to 174, 245 to 150),
+        Kind.CURRENT to listOf(48 to 50, 110 to 110, 140 to 174, 130 to 150, 245 to 150),
+        Kind.CLOCK to listOf(130 to 50, 250 to 110, 293 to 174, 245 to 150, 300 to 150),
         Kind.AIR to listOf(130 to 50, 180 to 110, 216 to 174, 130 to 100, 245 to 150),
     )
 
@@ -104,13 +112,29 @@ class WidgetPhraseFitTest {
         val drawn get() = result != "omitted"
     }
 
+    private enum class Variant { PLAIN, YESTERDAY, DAILY }
+
+    /** Run [block] with the device's own locale set to [tag], as the clock, its date and the number formats read it. */
+    private fun <T> inSystemLocale(tag: String, block: () -> T): T {
+        val locale = Locale.getDefault()
+        val list = LocaleList.getDefault()
+        Locale.setDefault(Locale.forLanguageTag(tag))
+        LocaleList.setDefault(LocaleList.forLanguageTags(tag))
+        try {
+            return block()
+        } finally {
+            Locale.setDefault(locale)
+            LocaleList.setDefault(list)
+        }
+    }
+
     @Test fun everyServerPhraseIsDrawnWholeOrLeftOut() {
         val failures = mutableListOf<String>()
         val unrelated = sortedSetOf<String>()
         val outcomes = mutableListOf<Outcome>()
         val base = WeatherConverter.convert(Json.parseToJsonElement(
             File(project, "../core-domain/src/test/resources/corpus/inputs/kma-seoul.json").readText()))!!
-        for ((tag, language) in languages) {
+        for ((tag, language) in languages) inSystemLocale(tag) {
             val formats = DeviceWeatherFormats(listOf(tag))
             val conditions = table("conditions", language).sortedByDescending { it.length }
             val grades = table("airGrades", language).sortedByDescending { it.length }
@@ -123,6 +147,7 @@ class WidgetPhraseFitTest {
             for (scale in listOf(1f, 1.3f)) {
                 val config = Configuration(activity.get().resources.configuration).apply { fontScale = scale }
                 val context = AppLocale.wrap(activity.get().createConfigurationContext(config), listOf(tag))
+                val yesterdayText = widgetYesterdayText(context, formats)
                 for ((kind, cells) in sizes) for ((width, height) in cells) for (style in WidgetStyle.entries) {
                     val layout = layoutFor(width, height)
                     val shown = when (kind) {
@@ -130,28 +155,43 @@ class WidgetPhraseFitTest {
                         Kind.CLOCK -> layout.width >= 245.dp && layout.height >= 150.dp
                         else -> true
                     }
-                    val all = when {
-                        !shown -> cases.take(1)
-                        kind == Kind.AIR -> grades.map { conditions.first() to it }
-                        kind == Kind.CLOCK -> conditions.map { it to grades.first() }
-                        else -> cases
+                    // The current widget with the yesterday comparison instead of the air line, and the clock widget with
+                    // daily cells, in the default style.
+                    val variants = listOf(Variant.PLAIN) + when {
+                        style != WidgetStyle.CLASSIC -> emptyList()
+                        kind == Kind.CURRENT -> listOf(Variant.YESTERDAY)
+                        kind == Kind.CLOCK -> listOf(Variant.DAILY)
+                        else -> emptyList()
                     }
-                    // Every phrase in the default style; the longest ones in the other styles.
-                    val phraseCases = if (style == WidgetStyle.CLASSIC) all else all.take(3)
-                    val where = "$tag $scale $kind $style ${width}x$height (${layout.width.value.toInt()}x${layout.height.value.toInt()})"
-                    // What the layout already gets wrong with the shortest phrases is not caused by the phrase.
-                    val reference = check(context, kind, display(base, formats, conditions.last(), grades.last(), summaries.last(), style),
-                        width, height, layout).first.filter { !it.phrase }
-                    reference.forEach { unrelated += "$where: ${it.message}" }
-                    val known = reference.map { it.text }.toSet()
-                    for ((condition, grade) in phraseCases) {
-                        val summary = if (kind == Kind.AIR) summaries.first() else summaries.last()
-                        val data = display(base, formats, condition, grade, summary, style)
-                        val (problems, host) = check(context, kind, data, width, height, layout)
-                        for (problem in problems) {
-                            if (problem.phrase || problem.text !in known) failures += "$where condition='$condition' grade='$grade': ${problem.message}"
+                    for (variant in variants) {
+                        val all = when {
+                            !shown -> cases.take(1)
+                            kind == Kind.AIR -> grades.map { conditions.first() to it }
+                            kind == Kind.CLOCK -> conditions.map { it to grades.first() }
+                            variant == Variant.YESTERDAY -> conditions.map { it to grades.last() }
+                            else -> cases
                         }
-                        if (style == WidgetStyle.CLASSIC && shown) outcomes += outcomesOf(context, host, kind, layout, width to height, scale, tag, data, condition, grade)
+                        // Every phrase in the default style; the longest ones in the other styles.
+                        val phraseCases = if (style == WidgetStyle.CLASSIC) all else all.take(3)
+                        val where = "$tag $scale $kind $style ${width}x$height (${layout.width.value.toInt()}x${layout.height.value.toInt()})" +
+                            (if (variant == Variant.PLAIN) "" else " ${variant.name.lowercase()}")
+                        fun data(condition: String, grade: String, summary: String) = display(base, formats, condition, grade, summary, style,
+                            yesterday = variant == Variant.YESTERDAY, daily = variant == Variant.DAILY, labels = yesterdayText)
+                        // What the layout already gets wrong with the shortest phrases is not caused by the phrase.
+                        val reference = check(context, kind, data(conditions.last(), grades.last(), summaries.last()), width, height, layout)
+                            .first.filter { !it.phrase }
+                        reference.forEach { unrelated += "$where: ${it.message}" }
+                        val known = reference.map { it.text }.toSet()
+                        for ((condition, grade) in phraseCases) {
+                            val summary = if (kind == Kind.AIR) summaries.first() else summaries.last()
+                            val data = data(condition, grade, summary)
+                            val (problems, host) = check(context, kind, data, width, height, layout)
+                            for (problem in problems) {
+                                if (problem.phrase || problem.text !in known) failures += "$where condition='$condition' grade='$grade': ${problem.message}"
+                            }
+                            if (style == WidgetStyle.CLASSIC && shown && variant == Variant.PLAIN)
+                                outcomes += outcomesOf(context, host, kind, layout, width to height, scale, tag, data, condition, grade)
+                        }
                     }
                 }
             }
@@ -167,7 +207,7 @@ class WidgetPhraseFitTest {
     @Test fun theCapturedSpanishAndPortugueseConditionsAppearWhole() {
         val base = WeatherConverter.convert(Json.parseToJsonElement(
             File(project, "../core-domain/src/test/resources/corpus/inputs/kma-seoul.json").readText()))!!
-        for ((tag, condition, grade) in listOf(Triple("es-ES", "Mayormente nublado", "Buena"), Triple("pt-BR", "Predomínio de nuvens", "Boa"))) {
+        for ((tag, condition, grade) in listOf(Triple("es-ES", "Mayormente nublado", "Buena"), Triple("pt-BR", "Predomínio de nuvens", "Boa"))) inSystemLocale(tag) {
             val context = AppLocale.wrap(activity.get(), listOf(tag))
             val data = display(base, DeviceWeatherFormats(listOf(tag)), condition, grade, "")
             val (problems, host) = check(context, Kind.CURRENT, data, 140, 174, layoutFor(140, 174))
@@ -175,19 +215,22 @@ class WidgetPhraseFitTest {
             val label = host.descendants.filterIsInstance<TextView>().singleOrNull { it.text.toString() == condition }
             assertTrue("$tag: '$condition' is drawn", label != null)
             assertTrue("$tag: '$condition' is whole", label!!.layout.getEllipsisCount(label.layout.lineCount - 1) == 0)
+            // Two lines, not one smaller line. Two lines at 14 sp do not fit the 130 × 150 dp layout this cell uses (the
+            // reading is at least the temperature's height), so the phrase takes 13 sp and the icon gives up 9 dp.
+            assertEquals("$tag: '$condition'", Fit(13.0, 2, 33, 12), fitOf(host, condition))
         }
     }
 
     /**
      * At font scale 1.3 the 2×2 current widget (its 130 × 150 dp layout) has no room for a condition at 12 dp padding. The
-     * card gives up padding, down to 6 dp, before the condition is left out, so a short condition is drawn whole (except
-     * Korean in the paper style, whose frame takes 6 dp more); with nothing left out, the padding stays 12 dp.
+     * card gives up padding, down to 6 dp, before the condition is left out, so a short condition is drawn whole in every
+     * style; with nothing left out, the padding stays 12 dp.
      */
     @Test fun largeTextTakesCardPaddingBeforeLeavingOutTheCondition() {
         val base = WeatherConverter.convert(Json.parseToJsonElement(
             File(project, "../core-domain/src/test/resources/corpus/inputs/kma-seoul.json").readText()))!!
         val config = Configuration(activity.get().resources.configuration).apply { fontScale = 1.3f }
-        for ((tag, condition, grade) in listOf(Triple("en-US", "Clear", "Good"), Triple("ko-KR", "맑음", "좋음"))) {
+        for ((tag, condition, grade) in listOf(Triple("en-US", "Clear", "Good"), Triple("ko-KR", "맑음", "좋음"))) inSystemLocale(tag) {
             val context = AppLocale.wrap(activity.get().createConfigurationContext(config), listOf(tag))
             val normal = AppLocale.wrap(activity.get(), listOf(tag))
             for (style in WidgetStyle.entries) {
@@ -198,12 +241,6 @@ class WidgetPhraseFitTest {
                 val (problems, host) = check(context, Kind.CURRENT, data, 130, 150, DpSize(130.dp, 150.dp))
                 assertTrue("$tag $style: $problems", problems.none { it.phrase || it.text !in known })
                 val drawn = host.descendants.filterIsInstance<TextView>().any { it.text.toString() == condition }
-                if (tag == "ko-KR" && style == WidgetStyle.PAPER) {
-                    // The paper frame takes 6 dp more; a Korean line does not fit even at 6 dp padding and stays the icon's description.
-                    assertTrue("$tag $style: '$condition' is left out", !drawn && host.descendants.any { it.contentDescription == condition })
-                    assertTrue("$tag $style: the card gives up all it can", cardPadding(host) == 12 || cardPadding(host) == 6)
-                    continue
-                }
                 assertTrue("$tag $style: '$condition' is drawn", drawn)
                 assertTrue("$tag $style: the card keeps at least 6 dp padding", cardPadding(host) in 6 until 12)
             }
@@ -213,14 +250,63 @@ class WidgetPhraseFitTest {
         }
     }
 
+    /** What the current card did with its condition: size in sp and lines (null when left out), sky icon and card padding in dp. */
+    private data class Fit(val sp: Double?, val lines: Int, val icon: Int, val padding: Int)
+
+    private fun fitOf(host: AppWidgetHostView, condition: String): Fit {
+        val label = host.descendants.filterIsInstance<TextView>().firstOrNull { it.text.toString() == condition }
+        val density = host.resources.displayMetrics.density
+        val icon = host.descendants.filterIsInstance<android.widget.ImageView>().first { it.width < host.width }
+        return Fit(label?.let { spOf(it) }, label?.lineCount ?: 0, (icon.height / density).roundToInt(), cardPadding(host))
+    }
+
+    /**
+     * The rule's steps in order, in the current card (each case would come out differently if a step were skipped or
+     * moved): one line at 14 sp; else two lines at 14 sp; else a smaller size, keeping the 42 dp icon while that gives the
+     * same size; else the icon down to 26 dp where that buys a larger size (and no smaller than that size needs); else
+     * vertical card padding from 12 dp down to 6 dp, only as far as needed; else left out, with the card unchanged and
+     * the condition as the icon's description.
+     */
+    @Test fun theRuleIsAppliedInOrder() {
+        val base = WeatherConverter.convert(Json.parseToJsonElement(
+            File(project, "../core-domain/src/test/resources/corpus/inputs/kma-seoul.json").readText()))!!
+        data class Case(val step: String, val tag: String, val condition: String, val grade: String, val scale: Float,
+            val size: Int, val expected: Fit)
+        val cases = listOf(
+            Case("1 line at the default size", "en-US", "Clear", "Good", 1f, 150, Fit(14.0, 1, 42, 12)),
+            Case("2 lines at the default size", "es-ES", "Mayormente nublado", "Buena", 1f, 180, Fit(14.0, 2, 42, 12)),
+            Case("smaller, the icon kept", "en-US", "Light rain at times", "Good", 1f, 150, Fit(13.0, 1, 42, 12)),
+            Case("the icon traded for a larger size", "en-US", "Heavy rain at times", "Good", 1f, 150, Fit(13.0, 2, 33, 12)),
+            Case("card padding, only as far as needed", "en-US", "Clear", "Good", 1.3f, 150, Fit(10.0, 1, 36, 10)),
+            Case("left out, the card unchanged", "en-US", "Heavy rain at times", "Good", 1.3f, 150, Fit(null, 0, 42, 12)),
+        )
+        val wrong = cases.mapNotNull { case ->
+            inSystemLocale(case.tag) {
+                val config = Configuration(activity.get().resources.configuration).apply { fontScale = case.scale }
+                val context = AppLocale.wrap(activity.get().createConfigurationContext(config), listOf(case.tag))
+                val data = display(base, DeviceWeatherFormats(listOf(case.tag)), case.condition, case.grade, "")
+                val (problems, host) = check(context, Kind.CURRENT, data, 130, case.size, DpSize(130.dp, case.size.dp))
+                val fit = fitOf(host, case.condition)
+                when {
+                    problems.isNotEmpty() -> "${case.step}: $problems"
+                    fit != case.expected -> "${case.step}: '${case.condition}' at ${case.scale} is $fit, expected ${case.expected}"
+                    else -> null
+                }
+            }
+        }
+        assertTrue(wrong.joinToString("\n"), wrong.isEmpty())
+    }
+
     private fun display(base: JsonObject, formats: DeviceWeatherFormats, condition: String, grade: String, summary: String,
-        style: WidgetStyle = WidgetStyle.CLASSIC): Display {
+        style: WidgetStyle = WidgetStyle.CLASSIC, yesterday: Boolean = false, daily: Boolean = false,
+        labels: YesterdayText = YesterdayText("", "")): Display {
         val current = base["currentWeather"]!!.jsonObject
         val air = JsonObject(mapOf("aqiGrade" to JsonPrimitive(3), "aqiStr" to JsonPrimitive(grade), "aqiValue" to JsonPrimitive(120),
             "pm10Value" to JsonPrimitive(24), "pm25Value" to JsonPrimitive(12), "o3Value" to JsonPrimitive(0.035)))
         val weather = JsonObject(base - "airInfo" - "airInfoList" + ("currentWeather" to JsonObject(current + mapOf(
             "weather" to JsonPrimitive(condition), "summaryAir" to JsonPrimitive(summary), "arpltn" to air))))
-        return Display("current", "Seoul", style = style, readings = WidgetReadings(weather, "C", YesterdayText("", ""), formats),
+        return Display("current", "Seoul", daily = daily, yesterday = yesterday, style = style,
+            readings = WidgetReadings(weather, "C", labels, formats),
             updated = "12/5/2026, 7:31", shortTime = "7:31", timeZoneId = "Asia/Seoul")
     }
 
@@ -292,6 +378,10 @@ class WidgetPhraseFitTest {
         return found to host
     }
 
+    /** A label's size in sp through the font scale's own (non-linear since API 34) conversion. */
+    private fun spOf(label: TextView) = (android.util.TypedValue.deriveDimension(android.util.TypedValue.COMPLEX_UNIT_SP, label.textSize,
+        label.resources.displayMetrics) * 10).roundToInt() / 10.0
+
     /** The card's corner radius in px (`StyledPanel`'s frame). */
     private fun cornerRadius(context: Context, style: WidgetStyle) =
         (if (style == WidgetStyle.BLUE) 24 else 17) * context.resources.displayMetrics.density
@@ -323,9 +413,7 @@ class WidgetPhraseFitTest {
             }
             val label = labels.firstOrNull { it.text.toString().trim() == text }
             val result = if (label == null) "omitted" else {
-                // The size in sp through the font scale's own (non-linear since API 34) conversion.
-                val sp = (android.util.TypedValue.deriveDimension(android.util.TypedValue.COMPLEX_UNIT_SP, label.textSize,
-                    label.resources.displayMetrics) * 10).roundToInt() / 10.0
+                val sp = spOf(label)
                 when {
                     sp == slot.size.toDouble() && label.lineCount == 1 -> "default"
                     sp == slot.size.toDouble() -> "wrapped"
@@ -380,6 +468,10 @@ class WidgetPhraseFitTest {
         shadowOf(Looper.getMainLooper()).idle()
         host.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
         host.layout(0, 0, w, h)
+        assertEquals("the clock still shows 22:58", WIDEST_TIME / 60_000, org.robolectric.shadows.ShadowSystem.currentTimeMillis() / 60_000)
         return host
     }
 }
+
+/** 22:58 in Seoul on 28 December 2026: the widest time and date the clock cards draw. */
+internal val WIDEST_TIME = java.time.Instant.parse("2026-12-28T13:58:00Z").toEpochMilli()

@@ -5,6 +5,7 @@ import android.appwidget.AppWidgetHostView
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Rect
+import android.os.LocaleList
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
@@ -18,6 +19,7 @@ import androidx.core.view.descendants
 import androidx.glance.appwidget.ExperimentalGlanceRemoteViewsApi
 import androidx.glance.appwidget.GlanceRemoteViews
 import java.io.File
+import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -38,16 +40,30 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowChoreographer
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
  * AND-WIDGET-COND-01 (#2613): where a server phrase already fit on one line at its default size, the widgets render
- * exactly as before the fit rule: every text, size, icon and position equals the layout recorded on fd1e4300
- * (`widget-phrases/unchanged-layouts.txt`). "Already fit" is judged in each layout's own size, the space its bucket
- * guarantees, with the clock at its widest time. Typical conditions and the two best air grades in all seven languages, drawn in the store capture's
- * launcher cells (420 dpi) at font scale 1.0, in all three styles.
+ * exactly as before the fit rule: every text, size, icon and position equals the layout recorded on the base
+ * (`widget-phrases/unchanged-layouts.txt`). Typical conditions and the two best air grades in all seven languages, with
+ * the device locale set to each language (its clock, date and formats) and the clock at its widest time (22:58 in Seoul
+ * on 28 December), drawn in the store capture's launcher cells (420 dpi) at font scale 1.0, in all three styles.
+ *
+ * "Already fit" is judged in each layout's own size, the space its bucket guarantees: the phrases sit on one line, whole
+ * and visible, and anything else drawn wrongly is drawn the same way with the shortest phrases of the language (so it is
+ * not about the phrase, like the paper reading's ellipsis).
+ *
+ * The golden is recorded from the base layout code, integration/2613-localization at 9c13ff3b:
+ * ```
+ * W=android/app/src/main/java/net/wizardfactory/todayweather/widget/WeatherWidgets.kt
+ * G=android/app/src/test/resources/widget-phrases/unchanged-layouts.txt
+ * git show 9c13ff3b:$W > $W && rm $G
+ * android/gradlew -p android --offline :app:testDebugUnitTest --tests '*WidgetPhraseUnchangedTest'   # fails: recording
+ * cp reports/verification/android-widgets/unchanged-layouts.txt $G && git checkout -- $W
+ * ```
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -57,6 +73,9 @@ class WidgetPhraseUnchangedTest {
     private lateinit var activity: ActivityController<Activity>
 
     @Before fun openHostWindow() {
+        // The clock shows its widest time and date, 22:58 in Seoul on 28 December, and stays there (see WidgetPhraseFitTest).
+        ShadowChoreographer.setFrameDelay(java.time.Duration.ZERO)
+        android.os.SystemClock.setCurrentTimeMillis(WIDEST_TIME)
         activity = Robolectric.buildActivity(Activity::class.java).setup()
     }
 
@@ -75,23 +94,63 @@ class WidgetPhraseUnchangedTest {
     private val cells = listOf(Triple(Kind.CURRENT, 140 to 174, DpSize(130.dp, 150.dp)),
         Triple(Kind.AIR, 216 to 174, DpSize(200.dp, 150.dp)), Triple(Kind.CLOCK, 293 to 174, DpSize(245.dp, 150.dp)))
 
+    private fun conditions(language: String) = phrases["conditions"]!!.jsonObject.values.map { (it.jsonObject[language] as JsonPrimitive).content }
+    private fun grades(language: String) = phrases["airGrades"]!!.jsonObject.values.map { (it.jsonObject[language] as JsonPrimitive).content }
+
+    /** Run [block] with the device's own locale set to [tag], as the clock, its date and the number formats read it. */
+    private fun <T> inSystemLocale(tag: String, block: () -> T): T {
+        val locale = Locale.getDefault()
+        val list = LocaleList.getDefault()
+        Locale.setDefault(Locale.forLanguageTag(tag))
+        LocaleList.setDefault(LocaleList.forLanguageTags(tag))
+        try {
+            return block()
+        } finally {
+            Locale.setDefault(locale)
+            LocaleList.setDefault(list)
+        }
+    }
+
+    /** Every text drawn wrongly: outside the card, clipped, with an ellipsis (except the place name) or partly hidden. */
+    private fun problems(host: AppWidgetHostView, data: Display): List<Pair<String, String>> {
+        val card = Rect(0, 0, host.width, host.height)
+        return host.descendants.filterIsInstance<TextView>().filter { it.text.isNotEmpty() }.mapNotNull { label ->
+            val text = label.text.toString()
+            val bounds = Rect(0, 0, label.width, label.height).also { host.offsetDescendantRectToMyCoords(label, it) }
+            val lines = label.layout
+            val visible = Rect()
+            val drawn = Rect(
+                label.compoundPaddingLeft + kotlin.math.floor((0 until lines.lineCount).minOf(lines::getLineLeft)).toInt(),
+                label.totalPaddingTop,
+                label.compoundPaddingLeft + kotlin.math.ceil((0 until lines.lineCount).maxOf(lines::getLineRight)).toInt(),
+                label.totalPaddingTop + lines.height,
+            )
+            when {
+                bounds.isEmpty || !card.contains(bounds) -> text to "outside"
+                lines.height > label.height -> text to "clipped"
+                text != data.title && (0 until lines.lineCount).any { lines.getEllipsisCount(it) > 0 } -> text to "ellipsis"
+                !label.getLocalVisibleRect(visible) || !visible.contains(drawn) -> text to "hidden"
+                else -> null
+            }
+        }.toList()
+    }
+
     private fun phrase(table: String, key: String, language: String) =
         (phrases[table]!!.jsonObject[key]!!.jsonObject[language] as JsonPrimitive).content
 
     @Test fun phrasesThatAlreadyFitRenderExactlyAsBefore() {
-        // The clock shows its widest time, 22:58 in Seoul on 28 December, so a phrase that leaves the clock too little room
-        // at another time does not count as fitting.
-        android.os.SystemClock.setCurrentTimeMillis(java.time.Instant.parse("2026-12-28T13:58:00Z").toEpochMilli())
         val golden = javaClass.classLoader!!.getResource("widget-phrases/unchanged-layouts.txt")?.readText()
             ?.lines()?.filter { it.isNotBlank() }?.associate { it.substringBefore('\t') to it.substringAfter('\t') }
         val base = WeatherConverter.convert(Json.parseToJsonElement(
             File(project, "../core-domain/src/test/resources/corpus/inputs/kma-seoul.json").readText()))!!
         val observed = linkedMapOf<String, String>()
-        for ((tag, language) in languages) {
+        for ((tag, language) in languages) inSystemLocale(tag) {
             val formats = DeviceWeatherFormats(listOf(tag))
             val config = Configuration(activity.get().resources.configuration).apply { fontScale = 1f }
             val context = AppLocale.wrap(activity.get().createConfigurationContext(config), listOf(tag))
             val summary = phrase("airSummaries", "LOC_AIR_QUALITY_IS_GOOD", language)
+            val shortestCondition = conditions(language).minBy { it.length }
+            val shortestGrade = grades(language).minBy { it.length }
             for (conditionKey in typicalConditions) for (gradeKey in typicalGrades) for ((kind, cell, layout) in cells) for (style in WidgetStyle.entries) {
                 if (kind == Kind.AIR && conditionKey != typicalConditions.first()) continue
                 if (kind == Kind.CLOCK && gradeKey != typicalGrades.first()) continue
@@ -100,28 +159,17 @@ class WidgetPhraseUnchangedTest {
                 val data = display(base, formats, condition, grade, summary, style)
                 val key = "$tag|$kind|$style|$conditionKey|$gradeKey"
                 if (golden == null) {
-                    // Recording: only cases where nothing was wrong are about "unchanged": in the layout's own size (the
-                    // space its bucket guarantees) the phrases fit on one line and every text is whole inside the card.
-                    val bucket = render(context, kind, data, layout.width.value.toInt(), layout.height.value.toInt(), layout)
+                    // Recording: only cases where nothing about the phrase was wrong in the layout's own size.
+                    val size = layout.width.value.toInt() to layout.height.value.toInt()
                     val phraseTexts = setOf(condition, data.readings!!.airGrade, grade, summary)
-                    val labels = bucket.descendants.filterIsInstance<TextView>().filter { it.text.isNotEmpty() }.toList()
-                    val card = Rect(0, 0, bucket.width, bucket.height)
-                    val whole = labels.all { label ->
-                        val bounds = Rect(0, 0, label.width, label.height).also { bucket.offsetDescendantRectToMyCoords(label, it) }
-                        val lines = label.layout
-                        val visible = Rect()
-                        val drawn = Rect(
-                            label.compoundPaddingLeft + kotlin.math.floor((0 until lines.lineCount).minOf(lines::getLineLeft)).toInt(),
-                            label.totalPaddingTop,
-                            label.compoundPaddingLeft + kotlin.math.ceil((0 until lines.lineCount).maxOf(lines::getLineRight)).toInt(),
-                            label.totalPaddingTop + lines.height,
-                        )
-                        !bounds.isEmpty && card.contains(bounds) && lines.height <= label.height &&
-                            label.getLocalVisibleRect(visible) && visible.contains(drawn) &&
-                            (label.text.toString() == data.title || (0 until lines.lineCount).all { lines.getEllipsisCount(it) == 0 }) &&
-                            (label.text.toString().trim() !in phraseTexts || lines.lineCount == 1)
-                    }
-                    if (labels.none { it.text.toString().trim() in phraseTexts } || !whole) continue
+                    val bucket = render(context, kind, data, size.first, size.second, layout)
+                    val found = problems(bucket, data)
+                    val shown = bucket.descendants.filterIsInstance<TextView>().filter { it.text.toString().trim() in phraseTexts }.toList()
+                    val known = problems(render(context, kind, display(base, formats, shortestCondition, shortestGrade, summary, style),
+                        size.first, size.second, layout), data).map { it.first }.toSet()
+                    val fits = shown.isNotEmpty() && shown.all { it.lineCount == 1 } &&
+                        found.none { (text, _) -> text.trim() in phraseTexts || text !in known }
+                    if (!fits) continue
                 } else if (key !in golden) continue
                 observed[key] = signature(render(context, kind, data, cell.first, cell.second, layout))
             }
@@ -131,6 +179,9 @@ class WidgetPhraseUnchangedTest {
         assertTrue("record widget-phrases/unchanged-layouts.txt from the base layout first", golden != null)
         for (language in listOf("ko-KR", "en-US", "ja-JP", "de-DE")) for (kind in listOf(Kind.CURRENT, Kind.CLOCK, Kind.AIR)) {
             assertTrue("$language $kind has typical cases", golden!!.keys.count { it.startsWith("$language|$kind|") } >= 3)
+        }
+        for (kind in listOf(Kind.CURRENT, Kind.CLOCK, Kind.AIR)) for (style in WidgetStyle.entries) {
+            assertTrue("$kind $style has typical cases", golden!!.keys.count { it.split('|').let { k -> k[1] == "$kind" && k[2] == "$style" } } >= 3)
         }
         val changed = golden!!.filter { (key, layout) -> observed[key] != layout }.keys
         assertEquals("cases whose layout changed: $changed", 0, changed.size)
@@ -176,6 +227,7 @@ class WidgetPhraseUnchangedTest {
         shadowOf(Looper.getMainLooper()).idle()
         host.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
         host.layout(0, 0, w, h)
+        assertEquals("the clock still shows 22:58", WIDEST_TIME / 60_000, org.robolectric.shadows.ShadowSystem.currentTimeMillis() / 60_000)
         return host
     }
 }
