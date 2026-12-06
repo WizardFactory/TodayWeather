@@ -243,16 +243,30 @@ private fun StyledPanel(context: Context, kind: Kind, data: Display?) {
     // The current card: the reading, condition and air line share what the place, low/high and yesterday rows leave.
     val temperatureSize = if (wide) 33 else 24
     val range = weather.days.find { it.offset == 0 }?.value.orEmpty()
-    fun currentAt(verticalPadding: Dp): CurrentPlan = if (!roomy) CurrentPlan(26, null, null, "") else {
+    // The yesterday comparison, the row the user opted into: one line at 13 sp, as before, where TextView draws it whole
+    // in the width (its width rounded up to whole pixels); otherwise two lines, then smaller, in the height the place,
+    // reading and low/high rows leave, else left out.
+    val comparisonLine = data.yesterday && (weather.comparison.isBlank() ||
+        textWidth(context, weather.comparison, 13).value * context.resources.displayMetrics.density <=
+            (contentWidth.value * context.resources.displayMetrics.density).toInt() + 0.01f)
+    fun currentAt(verticalPadding: Dp): CurrentPlan {
+        val temperature = lineHeight(context, temperatureSize, bold = true, text = weather.degrees.ifEmpty { weather.current })
+        val art = skyArtwork(weather.sky) != null
+        val frame = if (style == WidgetStyle.PAPER) drawnPadding(context, 3.dp) * 2 else 0.dp
+        // Rows are whole pixels: keep one for their rounding.
+        val pixel = (1 / context.resources.displayMetrics.density).dp
+        fun comparisonIn(height: Dp) = if (!data.yesterday || comparisonLine) null else fitPhrase(context, weather.comparison, contentWidth, 13, height = height)
+        if (!roomy) return CurrentPlan(26, null, null, "", comparisonIn(size.height - drawnPadding(context, verticalPadding) * 2 -
+            headerHeight(context, data, 13) - maxOf(if (art) 26.dp else 0.dp, temperature) - frame - lineHeight(context, 14, text = range) - pixel))
         val rest = size.height - drawnPadding(context, verticalPadding) * 2 - headerHeight(context, data, 15) - lineHeight(context, 17, text = range) -
-            (if (data.yesterday) lineHeight(context, 13, text = weather.comparison) else 0.dp) -
+            (if (comparisonLine) lineHeight(context, 13, text = weather.comparison) else 0.dp) -
             (if (wide && data.yesterday) weather.days.find { it.offset == -1 }?.let {
                 lineHeight(context, 14, text = context.getString(R.string.LOC_YESTERDAY) + " " + it.value) } ?: 0.dp else 0.dp) -
-            (if (style == WidgetStyle.PAPER) drawnPadding(context, 3.dp) * 2 else 0.dp) -
-            // Rows are whole pixels: keep one for their rounding.
-            (1 / context.resources.displayMetrics.density).dp
-        planCurrent(context, weather, data.yesterday, contentWidth, rest, lineHeight(context, temperatureSize, bold = true,
-            text = weather.degrees.ifEmpty { weather.current }))
+            frame - pixel
+        // The comparison comes before the condition: it takes what it needs beside the smallest reading, the condition the rest.
+        val comparison = comparisonIn(rest - maxOf(if (art) SMALLEST_CURRENT_ICON.dp else 0.dp, temperature))
+        return planCurrent(context, weather, data.yesterday, contentWidth, rest - (comparison?.height ?: 0.dp), temperature)
+            .copy(comparison = comparison)
     }
     // The air card: the number row (with the grade word) and the summary share what the place, heading and pollutant rows leave.
     val airCodes = if (wide) listOf("pm25" to "PM2.5", "pm10" to "PM10", "o3" to "O₃") else listOf("pm10" to "PM10", "pm25" to "PM2.5")
@@ -289,8 +303,10 @@ private fun StyledPanel(context: Context, kind: Kind, data: Display?) {
     // A phrase that would be left out first takes height from the card's vertical padding, no more than it needs.
     val (verticalPadding, cardPlan) = when {
         !card -> cardPadding to null
+        // A left-out yesterday comparison counts twice: the row the user opted into keeps its place before the condition.
         kind == Kind.CURRENT -> leastPadding(cardPadding, ::currentAt) { plan ->
             (if (roomy && weather.condition.isNotBlank() && plan.condition == null) 1 else 0) +
+                (if (roomy && data.yesterday && !comparisonLine && plan.comparison == null) 2 else 0) +
                 (if (roomy && !data.yesterday && weather.airGrade.isNotBlank() && (plan.air == null || plan.airText != weather.airGrade)) 1 else 0)
         }
         kind == Kind.AIR -> leastPadding(cardPadding, ::airAt) { plan ->
@@ -332,7 +348,8 @@ private fun StyledPanel(context: Context, kind: Kind, data: Display?) {
                     Column(GlanceModifier.fillMaxWidth(), horizontalAlignment = center) {
                         Label(range, if (roomy) 17 else 14)
                         if (data.yesterday) {
-                            Label(weather.comparison, 13, secondary)
+                            if (comparisonLine) Label(weather.comparison, 13, secondary)
+                            else plan.comparison?.let { PhraseLabel(weather.comparison, it, 13, align) }
                             if (wide && roomy) weather.days.find { it.offset == -1 }?.let {
                                 Label(context.getString(R.string.LOC_YESTERDAY) + " " + it.value, 14, secondary)
                             }
@@ -785,8 +802,12 @@ private fun <T> leastPadding(padding: Dp, layout: (Dp) -> T, omitted: (T) -> Int
     return best
 }
 
-/** The current card's sky icon, condition and air line (with the text it shows), each null when left out. */
-private data class CurrentPlan(val icon: Int, val condition: PhraseFit?, val air: PhraseFit?, val airText: String)
+/**
+ * The current card's sky icon, condition and air line (with the text it shows), each null when left out, and the fitted
+ * yesterday comparison where it does not fit one line at its default size (null otherwise, or when left out).
+ */
+private data class CurrentPlan(val icon: Int, val condition: PhraseFit?, val air: PhraseFit?, val airText: String,
+    val comparison: PhraseFit? = null)
 
 /**
  * Lay out the current card's reading, condition and air line in [height]. The air line is placed whole first (one line,

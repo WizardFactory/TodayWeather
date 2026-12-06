@@ -29,6 +29,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import net.wizardfactory.todayweather.AppLocale
 import net.wizardfactory.todayweather.DeviceWeatherFormats
+import net.wizardfactory.todayweather.R
 import net.wizardfactory.todayweather.core.domain.WeatherConverter
 import net.wizardfactory.todayweather.core.domain.YesterdayText
 import org.junit.After
@@ -203,6 +204,138 @@ class WidgetPhraseFitTest {
         assertTrue("${failures.size} widget phrase cases fail (see phrase-fit-failures.txt); first: ${failures.take(5)}", failures.isEmpty())
     }
 
+    /**
+     * AND-WIDGET-YDAY-01: the yesterday comparison (`LOC_THAN_YESTERDAY` / `LOC_SAME_AS_YESTERDAY`), the row the user
+     * opted into, is drawn whole in every language: never with an ellipsis or clipped, and never pushing out anything
+     * the shortest comparison leaves intact. At font scale 1.0 in the default 2×2 cell it is always drawn; elsewhere it
+     * may be left out whole. Each language's same-as-yesterday text and the widest differences (−12.3 and +12.3, in its
+     * own decimal separator) are drawn beside the longest and the shortest condition, in every style, in each layout
+     * of the current widget that has the row. The outcomes are written to `yesterday-fit-outcomes.tsv`, and what the
+     * other yesterday texts (the strip's detail, the daily cells' heading) do in their default cells is checked too.
+     */
+    @Test fun theYesterdayComparisonIsDrawnWholeOrLeftOut() {
+        val failures = mutableListOf<String>()
+        val unrelated = sortedSetOf<String>()
+        val rows = mutableListOf("language\tscale\tstyle\tlayout\tcell\tcomparison\tcondition\toutcome")
+        val base = WeatherConverter.convert(Json.parseToJsonElement(
+            File(project, "../core-domain/src/test/resources/corpus/inputs/kma-seoul.json").readText()))!!
+        // The current widget's default cell, then each layout that draws the comparison as a row.
+        val cells = listOf(140 to 174, 130 to 150, 245 to 150, 130 to 100, 245 to 100, 130 to 180, 245 to 180, 300 to 200, 300 to 270)
+        // 3.3 °C now: yesterday the same, 12.3° warmer and 12.3° colder.
+        val yesterdays = listOf(3.3, 15.6, -9.0)
+        for ((tag, language) in languages) inSystemLocale(tag) {
+            val formats = DeviceWeatherFormats(listOf(tag))
+            val conditions = table("conditions", language).sortedByDescending { it.length }
+            val grade = table("airGrades", language).minBy { it.length }
+            for (scale in listOf(1f, 1.3f)) {
+                val config = Configuration(activity.get().resources.configuration).apply { fontScale = scale }
+                val context = AppLocale.wrap(activity.get().createConfigurationContext(config), listOf(tag))
+                val labels = widgetYesterdayText(context, formats)
+                fun data(condition: String, yesterdayT1h: Double, style: WidgetStyle) = display(base, formats, condition, grade, "", style,
+                    yesterday = true, labels = labels, yesterdayT1h = yesterdayT1h)
+                val shortest = yesterdays.minBy { data("", it, WidgetStyle.CLASSIC).readings!!.comparison.length }
+                for ((width, height) in cells) for (style in WidgetStyle.entries) {
+                    val layout = layoutFor(width, height)
+                    val where = "$tag $scale $style ${width}x$height (${layout.width.value.toInt()}x${layout.height.value.toInt()})"
+                    for (yesterdayT1h in yesterdays) for (condition in listOf(conditions.first(), conditions.last())) {
+                        // What the layout already gets wrong with the shortest comparison beside the same condition is not
+                        // caused by the comparison.
+                        val known = check(context, Kind.CURRENT, data(condition, shortest, style), width, height, layout).first
+                            .filter { !it.phrase }.map { it.text }.toSet()
+                        val shown = data(condition, yesterdayT1h, style)
+                        val comparison = shown.readings!!.comparison
+                        val (problems, host) = check(context, Kind.CURRENT, shown, width, height, layout)
+                        for (problem in problems) when {
+                            !problem.phrase && problem.text in known -> Unit
+                            // The paper frame around a 42 dp icon and the temperature is wider than a 130–139 dp card: the
+                            // temperature ends with an ellipsis wherever the icon keeps 42 dp ("Not changed" in #3370).
+                            style == WidgetStyle.PAPER && width < 140 && problem.text == shown.readings.degrees ->
+                                unrelated += "$where '$comparison' beside '$condition': ${problem.message}"
+                            else -> failures += "$where '$comparison' beside '$condition': ${problem.message}"
+                        }
+                        val label = host.descendants.filterIsInstance<TextView>().firstOrNull { it.text.toString() == comparison }
+                        val outcome = when {
+                            label == null -> "omitted"
+                            spOf(label) == 13.0 && label.lineCount == 1 -> "default"
+                            spOf(label) == 13.0 -> "two lines"
+                            else -> "shrunk ${spOf(label)}sp ${label.lineCount} line(s)"
+                        }
+                        if (label == null && scale == 1f && width to height == 140 to 174)
+                            failures += "$where '$comparison' beside '$condition' is left out in the default cell at 1.0"
+                        rows += "$tag\t$scale\t$style\t${layout.width.value.toInt()}x${layout.height.value.toInt()}\t${width}x$height\t$comparison\t$condition\t$outcome"
+                    }
+                }
+                // The strip's detail (the comparison beside the temperature, two lines at 12 sp) is only in resized cells and
+                // is not changed: what it does is recorded.
+                for ((width, height) in listOf(130 to 50, 245 to 50)) for (yesterdayT1h in yesterdays) {
+                    val shown = data(conditions.last(), yesterdayT1h, WidgetStyle.CLASSIC)
+                    val comparison = shown.readings!!.comparison
+                    val (problems, _) = check(context, Kind.CURRENT, shown, width, height, layoutFor(width, height))
+                    problems.filter { it.text == comparison }.forEach { unrelated += "$tag $scale CLASSIC ${width}x$height strip: ${it.message}" }
+                }
+                // The other yesterday texts in their widgets' default cells at 1.0: the daily cells' heading (forecast and
+                // clock widgets, 4×2: 293 × 174 dp).
+                if (scale == 1f) for (kind in listOf(Kind.FORECAST, Kind.CLOCK)) for (style in WidgetStyle.entries) {
+                    val daily = display(base, formats, conditions.last(), grade, "", style, yesterday = true, daily = true, labels = labels)
+                    val (problems, _) = check(context, kind, daily, 293, 174, layoutFor(293, 174))
+                    val heading = context.getString(R.string.LOC_YESTERDAY)
+                    problems.filter { it.text.contains(heading) }.forEach { failures += "$tag 1.0 $kind $style 293x174 daily: ${it.message}" }
+                }
+            }
+        }
+        val out = File(project, "../../reports/verification/android-widgets").apply { mkdirs() }
+        File(out, "yesterday-fit-outcomes.tsv").writeText(rows.joinToString("\n") + "\n")
+        File(out, "yesterday-fit-failures.txt").writeText(failures.joinToString("\n"))
+        File(out, "yesterday-fit-unrelated.txt").writeText(unrelated.joinToString("\n"))
+        assertTrue("${failures.size} yesterday comparison cases fail (see yesterday-fit-failures.txt); first: ${failures.take(5)}", failures.isEmpty())
+    }
+
+    /**
+     * The captured defect, rendered: French and Portuguese with "yesterday" on in the default 2×2 current widget
+     * (140 × 174 dp) at font scale 1.0, in every style, beside the longest and the shortest condition, for the
+     * corpus comparison (−2.3), the same as yesterday and ±12.3. Each card is drawn (Robolectric's native graphics,
+     * not a device) to `reports/verification/android-widgets/yesterday-bitmaps/`, and its comparison must be whole.
+     */
+    @Test fun theCapturedFrenchAndPortugueseComparisonsAppearWhole() {
+        val base = WeatherConverter.convert(Json.parseToJsonElement(
+            File(project, "../core-domain/src/test/resources/corpus/inputs/kma-seoul.json").readText()))!!
+        val out = File(project, "../../reports/verification/android-widgets/yesterday-bitmaps").apply { mkdirs() }
+        for ((tag, language) in listOf("fr-FR" to "fr", "pt-BR" to "pt")) inSystemLocale(tag) {
+            val formats = DeviceWeatherFormats(listOf(tag))
+            val context = AppLocale.wrap(activity.get(), listOf(tag))
+            val labels = widgetYesterdayText(context, formats)
+            val grade = table("airGrades", language).minBy { it.length }
+            val conditions = table("conditions", language).let { all -> listOf(all.maxBy { it.length }, all.minBy { it.length }) }
+            for (style in WidgetStyle.entries) for (yesterdayT1h in listOf(5.6, 3.3, 15.6, -9.0)) for ((n, condition) in conditions.withIndex()) {
+                val shown = display(base, formats, condition, grade, "", style, yesterday = true, labels = labels, yesterdayT1h = yesterdayT1h)
+                val comparison = shown.readings!!.comparison
+                val (problems, host) = check(context, Kind.CURRENT, shown, 140, 174, layoutFor(140, 174))
+                assertTrue("$tag $style '$comparison' beside '$condition': $problems", problems.none { it.text == comparison })
+                assertTrue("$tag $style '$comparison' is left out", host.descendants.filterIsInstance<TextView>().any { it.text.toString() == comparison })
+                savePng(host, File(out, "$tag-$style-${if (n == 0) "longest" else "shortest"}-condition-$yesterdayT1h.png"))
+            }
+        }
+    }
+
+    /**
+     * Draw [host] on a dark wallpaper colour into [file] (Robolectric's native graphics, not a device). Drawing starts
+     * an 80 ms animator that never ends while the clock is held, so animators run with no duration while it is drawn.
+     */
+    private fun savePng(host: AppWidgetHostView, file: File) {
+        val scale = android.animation.ValueAnimator::class.java.getMethod("setDurationScale", Float::class.javaPrimitiveType)
+        val before = android.animation.ValueAnimator.getDurationScale()
+        scale.invoke(null, 0f)
+        try {
+            val bitmap = android.graphics.Bitmap.createBitmap(host.width, host.height, android.graphics.Bitmap.Config.ARGB_8888)
+            android.graphics.Canvas(bitmap).apply { drawColor(0xFF2B2F36.toInt()); host.draw(this) }
+            file.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+            bitmap.recycle()
+            shadowOf(Looper.getMainLooper()).idle()
+        } finally {
+            scale.invoke(null, before)
+        }
+    }
+
     /** The store capture's own phrases appear whole in its 2×2 current widget (140 × 174 dp at 420 dpi) at font scale 1.0. */
     @Test fun theCapturedSpanishAndPortugueseConditionsAppearWhole() {
         val base = WeatherConverter.convert(Json.parseToJsonElement(
@@ -297,10 +430,58 @@ class WidgetPhraseFitTest {
         assertTrue(wrong.joinToString("\n"), wrong.isEmpty())
     }
 
+    /** What the current card did with the yesterday comparison (size and lines, 0 when left out) and its condition, and its padding. */
+    private data class ComparisonFit(val sp: Double?, val lines: Int, val condition: Double?, val padding: Int)
+
+    /**
+     * The rule's steps for the yesterday comparison, in the current card (CLASSIC unless named, real locale, 130 dp wide):
+     * one line at 13 sp; else two lines; else smaller; else vertical card padding, the comparison before the condition
+     * (the condition gives way first); else left out. Each case would come out differently if a step were skipped or
+     * moved, or if the condition kept its place before the comparison.
+     */
+    @Test fun theYesterdayRuleIsAppliedInOrder() {
+        val base = WeatherConverter.convert(Json.parseToJsonElement(
+            File(project, "../core-domain/src/test/resources/corpus/inputs/kma-seoul.json").readText()))!!
+        data class Case(val step: String, val tag: String, val condition: String, val yesterdayT1h: Double, val scale: Float,
+            val cell: Pair<Int, Int>, val style: WidgetStyle, val expected: ComparisonFit)
+        val cases = listOf(
+            Case("1 line at the default size", "fr-FR", "Ciel dégagé", 3.3, 1f, 140 to 174, WidgetStyle.CLASSIC, ComparisonFit(13.0, 1, 14.0, 12)),
+            Case("2 lines at the default size, the condition smaller", "fr-FR", "Ciel dégagé", 15.6, 1f, 140 to 174, WidgetStyle.CLASSIC, ComparisonFit(13.0, 2, 12.0, 12)),
+            Case("smaller, the condition left out", "es-ES", "Seco", 15.6, 1.3f, 140 to 174, WidgetStyle.CLASSIC, ComparisonFit(11.0, 2, null, 12)),
+            Case("card padding, only as far as needed", "es-ES", "Seco", 15.6, 1.3f, 140 to 174, WidgetStyle.PAPER, ComparisonFit(10.0, 2, null, 11)),
+            Case("left out", "es-ES", "Seco", 15.6, 1.3f, 130 to 100, WidgetStyle.CLASSIC, ComparisonFit(null, 0, null, 6)),
+        )
+        val wrong = cases.mapNotNull { case ->
+            inSystemLocale(case.tag) {
+                val config = Configuration(activity.get().resources.configuration).apply { fontScale = case.scale }
+                val context = AppLocale.wrap(activity.get().createConfigurationContext(config), listOf(case.tag))
+                val formats = DeviceWeatherFormats(listOf(case.tag))
+                val data = display(base, formats, case.condition, "", "", case.style, yesterday = true,
+                    labels = widgetYesterdayText(context, formats), yesterdayT1h = case.yesterdayT1h)
+                val comparison = data.readings!!.comparison
+                val (width, height) = case.cell
+                val (problems, host) = check(context, Kind.CURRENT, data, width, height, layoutFor(width, height))
+                val labels = host.descendants.filterIsInstance<TextView>().toList()
+                val row = labels.firstOrNull { it.text.toString() == comparison }
+                val fit = ComparisonFit(row?.let { spOf(it) }, row?.lineCount ?: 0,
+                    labels.firstOrNull { it.text.toString() == case.condition }?.let { spOf(it) }, cardPadding(host))
+                when {
+                    problems.any { it.phrase } -> "${case.step}: $problems"
+                    fit != case.expected -> "${case.step}: '$comparison' beside '${case.condition}' at ${case.scale} in ${case.style} " +
+                        "${width}x$height is $fit, expected ${case.expected}"
+                    else -> null
+                }
+            }
+        }
+        assertTrue(wrong.joinToString("\n"), wrong.isEmpty())
+    }
+
     private fun display(base: JsonObject, formats: DeviceWeatherFormats, condition: String, grade: String, summary: String,
         style: WidgetStyle = WidgetStyle.CLASSIC, yesterday: Boolean = false, daily: Boolean = false,
-        labels: YesterdayText = YesterdayText("", "")): Display {
-        val current = base["currentWeather"]!!.jsonObject
+        labels: YesterdayText = YesterdayText("", ""), yesterdayT1h: Double? = null): Display {
+        val observed = base["currentWeather"]!!.jsonObject
+        val current = if (yesterdayT1h == null) observed else JsonObject(observed + ("yesterday" to
+            JsonObject(observed["yesterday"]!!.jsonObject + ("t1h" to JsonPrimitive(yesterdayT1h)))))
         val air = JsonObject(mapOf("aqiGrade" to JsonPrimitive(3), "aqiStr" to JsonPrimitive(grade), "aqiValue" to JsonPrimitive(120),
             "pm10Value" to JsonPrimitive(24), "pm25Value" to JsonPrimitive(12), "o3Value" to JsonPrimitive(0.035)))
         val weather = JsonObject(base - "airInfo" - "airInfoList" + ("currentWeather" to JsonObject(current + mapOf(
@@ -318,7 +499,8 @@ class WidgetPhraseFitTest {
     private fun check(context: Context, kind: Kind, data: Display, width: Int, height: Int, layout: DpSize): Pair<List<Problem>, AppWidgetHostView> {
         val host = render(context, kind, data, width, height, layout)
         val weather = data.readings!!
-        val phrases = setOf(weather.condition, weather.airGrade, weather.airName, weather.airSummary)
+        val phrases = setOf(weather.condition, weather.airGrade, weather.airName, weather.airSummary) +
+            listOfNotNull(weather.comparison.takeIf { data.yesterday && it.isNotBlank() })
         val labels = host.descendants.filterIsInstance<TextView>().filter { it.text.isNotEmpty() }.toList()
         val card = Rect(0, 0, host.width, host.height)
         val found = mutableListOf<Problem>()

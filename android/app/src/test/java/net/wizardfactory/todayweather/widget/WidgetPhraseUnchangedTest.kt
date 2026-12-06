@@ -188,14 +188,87 @@ class WidgetPhraseUnchangedTest {
         assertEquals(golden.size, observed.size)
     }
 
+    /**
+     * AND-WIDGET-YDAY-01: with the yesterday comparison on, where the comparison and the condition already fit on one line
+     * at their default sizes, the current widget renders exactly as recorded on the base
+     * (`widget-phrases/unchanged-yesterday-layouts.txt`). Typical conditions, each language's same-as-yesterday text and
+     * the differences −2.3, −12.3 and +12.3, in the 2×2 capture cell and the wide 245 × 150 dp layout, at 1.0 and 1.3, in
+     * all three styles; "already fit" is judged as above, in the layout's own size.
+     *
+     * The golden is recorded from integration/2613-localization at bf41a76c (the layouts with the comparison off are
+     * checked by the test above):
+     * ```
+     * W=android/app/src/main/java/net/wizardfactory/todayweather/widget/WeatherWidgets.kt
+     * G=android/app/src/test/resources/widget-phrases/unchanged-yesterday-layouts.txt
+     * git show bf41a76c:$W > $W && rm $G
+     * android/gradlew -p android --offline :app:testDebugUnitTest --tests '*WidgetPhraseUnchangedTest.yesterday*'   # fails: recording
+     * cp reports/verification/android-widgets/unchanged-yesterday-layouts.txt $G && git checkout -- $W
+     * ```
+     */
+    @Test fun yesterdayLayoutsThatAlreadyFitRenderExactlyAsBefore() {
+        val golden = javaClass.classLoader!!.getResource("widget-phrases/unchanged-yesterday-layouts.txt")?.readText()
+            ?.lines()?.filter { it.isNotBlank() }?.associate { it.substringBefore('\t') to it.substringAfter('\t') }
+        val base = WeatherConverter.convert(Json.parseToJsonElement(
+            File(project, "../core-domain/src/test/resources/corpus/inputs/kma-seoul.json").readText()))!!
+        val cells = listOf(Triple("2x2", 140 to 174, DpSize(130.dp, 150.dp)), Triple("wide", 245 to 150, DpSize(245.dp, 150.dp)))
+        // 3.3 °C now: yesterday the same, 2.3° warmer (the corpus), 12.3° warmer and 12.3° colder.
+        val yesterdays = listOf(3.3, 5.6, 15.6, -9.0)
+        val observed = linkedMapOf<String, String>()
+        for ((tag, language) in languages) inSystemLocale(tag) {
+            val formats = DeviceWeatherFormats(listOf(tag))
+            val shortestCondition = conditions(language).minBy { it.length }
+            val grade = phrase("airGrades", "LOC_GOOD", language)
+            for (scale in listOf(1f, 1.3f)) {
+                val config = Configuration(activity.get().resources.configuration).apply { fontScale = scale }
+                val context = AppLocale.wrap(activity.get().createConfigurationContext(config), listOf(tag))
+                val labels = widgetYesterdayText(context, formats)
+                for (conditionKey in typicalConditions.take(5)) for (yesterdayT1h in yesterdays) for ((cellName, cell, layout) in cells)
+                    for (style in WidgetStyle.entries) {
+                        val condition = phrase("conditions", conditionKey, language)
+                        val data = display(base, formats, condition, grade, "", style, labels, yesterdayT1h)
+                        val comparison = data.readings!!.comparison
+                        val key = "$tag|$scale|$cellName|$style|$conditionKey|$yesterdayT1h"
+                        if (golden == null) {
+                            val size = layout.width.value.toInt() to layout.height.value.toInt()
+                            val phraseTexts = setOf(condition, comparison)
+                            val bucket = render(context, Kind.CURRENT, data, size.first, size.second, layout)
+                            val found = problems(bucket, data)
+                            val shown = bucket.descendants.filterIsInstance<TextView>().filter { it.text.toString().trim() in phraseTexts }.toList()
+                            val known = problems(render(context, Kind.CURRENT, display(base, formats, shortestCondition, grade, "", style,
+                                labels, 3.3), size.first, size.second, layout), data).map { it.first }.toSet()
+                            val fits = shown.size == 2 && shown.all { it.lineCount == 1 } &&
+                                found.none { (text, _) -> text.trim() in phraseTexts || text !in known }
+                            if (!fits) continue
+                        } else if (key !in golden) continue
+                        observed[key] = signature(render(context, Kind.CURRENT, data, cell.first, cell.second, layout))
+                    }
+            }
+        }
+        val out = File(project, "../../reports/verification/android-widgets").apply { mkdirs() }
+        File(out, "unchanged-yesterday-layouts.txt").writeText(observed.entries.joinToString("\n") { "${it.key}\t${it.value}" } + "\n")
+        assertTrue("record widget-phrases/unchanged-yesterday-layouts.txt from the base layout first", golden != null)
+        // At 1.3 few layouts already fit (the condition is often left out), so that scale is covered per style.
+        for (style in WidgetStyle.entries) {
+            for (language in languages.map { it.first }) assertTrue("$language 1.0 $style has typical cases",
+                golden!!.keys.count { it.split('|').let { k -> k[0] == language && k[1] == "1.0" && k[3] == "$style" } } >= 3)
+            assertTrue("1.3 $style has typical cases", golden!!.keys.count { it.split('|').let { k -> k[1] == "1.3" && k[3] == "$style" } } >= 3)
+        }
+        val changed = golden!!.filter { (key, layout) -> observed[key] != layout }.keys
+        assertEquals("cases whose layout changed: $changed", 0, changed.size)
+        assertEquals(golden.size, observed.size)
+    }
+
     private fun display(base: JsonObject, formats: DeviceWeatherFormats, condition: String, grade: String, summary: String,
-        style: WidgetStyle): Display {
-        val current = base["currentWeather"]!!.jsonObject
+        style: WidgetStyle, labels: YesterdayText? = null, yesterdayT1h: Double? = null): Display {
+        val observed = base["currentWeather"]!!.jsonObject
+        val current = if (yesterdayT1h == null) observed else JsonObject(observed + ("yesterday" to
+            JsonObject(observed["yesterday"]!!.jsonObject + ("t1h" to JsonPrimitive(yesterdayT1h)))))
         val air = JsonObject(mapOf("aqiGrade" to JsonPrimitive(1), "aqiStr" to JsonPrimitive(grade), "aqiValue" to JsonPrimitive(40),
             "pm10Value" to JsonPrimitive(24), "pm25Value" to JsonPrimitive(12), "o3Value" to JsonPrimitive(0.035)))
         val weather = JsonObject(base - "airInfo" - "airInfoList" + ("currentWeather" to JsonObject(current + mapOf(
             "weather" to JsonPrimitive(condition), "summaryAir" to JsonPrimitive(summary), "arpltn" to air))))
-        return Display("current", "Seoul", style = style, readings = WidgetReadings(weather, "C", YesterdayText("", ""), formats),
+        return Display("current", "Seoul", yesterday = labels != null, style = style,
+            readings = WidgetReadings(weather, "C", labels ?: YesterdayText("", ""), formats),
             updated = "12/5/2026, 7:31", shortTime = "7:31", timeZoneId = "Asia/Seoul")
     }
 
