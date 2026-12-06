@@ -4,7 +4,7 @@
 | --- | --- | --- | --- |
 | Web desktop and installed PWA | [PDF](web/manual.pdf) | [JSON](web/manual.json) | Integration `f1da91e2` recapture of the `afdc4e251` baseline pages and reviewed regional-language build `1e3573df` |
 | Android | [PDF](android/manual.pdf) | [JSON](android/manual.json) | Final seven-locale capture and Fold shell at `91bd5708`, larger-text widget `91f9bda0` and Korean Tokyo menu `e1927375` |
-| iOS | [PDF](ios/manual.pdf) | [JSON](ios/manual.json) | Pilot at final `fd1e4300`, larger-text checks `3c18568e`, shared captures `4cfb175c` and `110f1691e`, and Korean Tokyo footer `ed119cc9` (final `fd1e4300` product sources) |
+| iOS | [PDF](ios/manual.pdf) | [JSON](ios/manual.json) | Final capture `91bd5708` for Hourly and Air; pilot `fd1e4300` and Korean Tokyo footer `ed119cc9`, identical in iOS product sources; larger-text checks `3c18568e` and Home Screen widgets from `4cfb175c` and `110f1691e`, carried forward by equivalence |
 
 A device set to Korea retains Air alongside the other tabs. Elsewhere, open
 air information from the forecast when available. Change the viewed city

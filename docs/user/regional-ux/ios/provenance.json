@@ -5,7 +5,7 @@
       "execution": "Focused #3327 hosted iOS app tests, iPhone 17/iOS 26.5, 375 x 667 pt, xxxLarge Dynamic Type, offline fixtures.",
       "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47490649286/artifacts/15920394695",
       "scope": "Whole menu and startup geometry on an iPhone 17 app host. Production iOS code matches the joint preparation source 3a05f3ea.",
-      "productEquivalence": "iOS app, widget, Core and resource sources match f1da91e2c7959d63a98e40aaf59e05552b660cd4 except test and capture-tool files. By the final integration fd1e43005c00964edb6b8a8feab2ebe2b1e09900, the Forecast page, Hourly chart, Air screens, share text, number formatting (#3352, #3354, #3355, #3360) and four German catalog entries (#3361) changed; widget, menu, startup and regional sheet views did not. Pages showing the changed screens wait for the final capture (docs/evidence/tasks/3313-regional-ux/README.md#product-equivalence-to-integration-f1da91e2)."
+      "productEquivalence": "iOS app, WidgetKit, Core and resource sources at the final integration 91bd570830c9c35bbfc658f0b3df6289b320bb31 differ from f1da91e2c7959d63a98e40aaf59e05552b660cd4 only in the Forecast page, Hourly chart, Air screens, share text, number formatting (#3352, #3354, #3355, #3360) and four German catalog entries (#3361); after fd1e43005c00964edb6b8a8feab2ebe2b1e09900 only tests and test references changed (#3367, #3368). Pages from this source show widget, menu, startup or regional sheet views, which did not change. Not re-captured at the final SHA (docs/evidence/tasks/3313-regional-ux/README.md#product-equivalence-to-final-integration-91bd5708)."
     },
     "integrated-iphone69-ko-KR": {
       "revision": "4cfb175ce292276252cf31d1621427edc2fa4a24",
@@ -17,19 +17,7 @@
       "fixtureSha256": "433807f9ddfaecd320ec8c57ddda03f232cdd0529586ed5b61c79360674d979a",
       "locale": "ko-KR",
       "resolvedRegion": "KR",
-      "productEquivalence": "iOS app, widget, Core and resource sources match f1da91e2c7959d63a98e40aaf59e05552b660cd4 except test and capture-tool files. By the final integration fd1e43005c00964edb6b8a8feab2ebe2b1e09900, the Forecast page, Hourly chart, Air screens, share text, number formatting (#3352, #3354, #3355, #3360) and four German catalog entries (#3361) changed; widget, menu, startup and regional sheet views did not. Pages showing the changed screens wait for the final capture (docs/evidence/tasks/3313-regional-ux/README.md#product-equivalence-to-integration-f1da91e2)."
-    },
-    "integrated-iphone69-ja-JP": {
-      "revision": "4cfb175ce292276252cf31d1621427edc2fa4a24",
-      "captureRun": "47493253247",
-      "execution": "iPhone 17 Pro Max simulator, default-device matrix, offline Seoul fixture, Dynamic Type large",
-      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/artifacts/15921249374",
-      "layoutArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47493253247/artifacts/15921169447",
-      "receipt": "app-only",
-      "fixtureSha256": null,
-      "locale": "ja-JP",
-      "resolvedRegion": "JP",
-      "productEquivalence": "iOS app, widget, Core and resource sources match f1da91e2c7959d63a98e40aaf59e05552b660cd4 except test and capture-tool files. By the final integration fd1e43005c00964edb6b8a8feab2ebe2b1e09900, the Forecast page, Hourly chart, Air screens, share text, number formatting (#3352, #3354, #3355, #3360) and four German catalog entries (#3361) changed; widget, menu, startup and regional sheet views did not. Pages showing the changed screens wait for the final capture (docs/evidence/tasks/3313-regional-ux/README.md#product-equivalence-to-integration-f1da91e2)."
+      "productEquivalence": "iOS app, WidgetKit, Core and resource sources at the final integration 91bd570830c9c35bbfc658f0b3df6289b320bb31 differ from f1da91e2c7959d63a98e40aaf59e05552b660cd4 only in the Forecast page, Hourly chart, Air screens, share text, number formatting (#3352, #3354, #3355, #3360) and four German catalog entries (#3361); after fd1e43005c00964edb6b8a8feab2ebe2b1e09900 only tests and test references changed (#3367, #3368). Pages from this source show widget, menu, startup or regional sheet views, which did not change. Not re-captured at the final SHA (docs/evidence/tasks/3313-regional-ux/README.md#product-equivalence-to-final-integration-91bd5708)."
     },
     "integrated-ipad13-ko-KR": {
       "revision": "4cfb175ce292276252cf31d1621427edc2fa4a24",
@@ -41,7 +29,7 @@
       "fixtureSha256": "433807f9ddfaecd320ec8c57ddda03f232cdd0529586ed5b61c79360674d979a",
       "locale": "ko-KR",
       "resolvedRegion": "KR",
-      "productEquivalence": "iOS app, widget, Core and resource sources match f1da91e2c7959d63a98e40aaf59e05552b660cd4 except test and capture-tool files. By the final integration fd1e43005c00964edb6b8a8feab2ebe2b1e09900, the Forecast page, Hourly chart, Air screens, share text, number formatting (#3352, #3354, #3355, #3360) and four German catalog entries (#3361) changed; widget, menu, startup and regional sheet views did not. Pages showing the changed screens wait for the final capture (docs/evidence/tasks/3313-regional-ux/README.md#product-equivalence-to-integration-f1da91e2)."
+      "productEquivalence": "iOS app, WidgetKit, Core and resource sources at the final integration 91bd570830c9c35bbfc658f0b3df6289b320bb31 differ from f1da91e2c7959d63a98e40aaf59e05552b660cd4 only in the Forecast page, Hourly chart, Air screens, share text, number formatting (#3352, #3354, #3355, #3360) and four German catalog entries (#3361); after fd1e43005c00964edb6b8a8feab2ebe2b1e09900 only tests and test references changed (#3367, #3368). Pages from this source show widget, menu, startup or regional sheet views, which did not change. Not re-captured at the final SHA (docs/evidence/tasks/3313-regional-ux/README.md#product-equivalence-to-final-integration-91bd5708)."
     },
     "integrated-ipad13-de-DE": {
       "revision": "4cfb175ce292276252cf31d1621427edc2fa4a24",
@@ -53,7 +41,7 @@
       "fixtureSha256": "7ca81e2f01586f1be06bd585a8f83b8c9c87f161a38a78aab49f872fcb36ec92",
       "locale": "de-DE",
       "resolvedRegion": "DE",
-      "productEquivalence": "iOS app, widget, Core and resource sources match f1da91e2c7959d63a98e40aaf59e05552b660cd4 except test and capture-tool files. By the final integration fd1e43005c00964edb6b8a8feab2ebe2b1e09900, the Forecast page, Hourly chart, Air screens, share text, number formatting (#3352, #3354, #3355, #3360) and four German catalog entries (#3361) changed; widget, menu, startup and regional sheet views did not. Pages showing the changed screens wait for the final capture (docs/evidence/tasks/3313-regional-ux/README.md#product-equivalence-to-integration-f1da91e2)."
+      "productEquivalence": "iOS app, WidgetKit, Core and resource sources at the final integration 91bd570830c9c35bbfc658f0b3df6289b320bb31 differ from f1da91e2c7959d63a98e40aaf59e05552b660cd4 only in the Forecast page, Hourly chart, Air screens, share text, number formatting (#3352, #3354, #3355, #3360) and four German catalog entries (#3361); after fd1e43005c00964edb6b8a8feab2ebe2b1e09900 only tests and test references changed (#3367, #3368). Pages from this source show widget, menu, startup or regional sheet views, which did not change. Not re-captured at the final SHA (docs/evidence/tasks/3313-regional-ux/README.md#product-equivalence-to-final-integration-91bd5708)."
     },
     "shared-110f1691-iphone69-en-US": {
       "revision": "110f1691eebf59b8fdf58f1d86b440febc8d943c",
@@ -65,7 +53,7 @@
       "receipt": "verified",
       "fixtureSha256": "af7f847b0504ebcb04ee78c53bea96327ae11cf189b9f53fcc6697ae63bb0b0d",
       "resolvedRegion": "US",
-      "productEquivalence": "iOS app, widget, Core and resource sources match f1da91e2c7959d63a98e40aaf59e05552b660cd4 except test and capture-tool files. By the final integration fd1e43005c00964edb6b8a8feab2ebe2b1e09900, the Forecast page, Hourly chart, Air screens, share text, number formatting (#3352, #3354, #3355, #3360) and four German catalog entries (#3361) changed; widget, menu, startup and regional sheet views did not. Pages showing the changed screens wait for the final capture (docs/evidence/tasks/3313-regional-ux/README.md#product-equivalence-to-integration-f1da91e2)."
+      "productEquivalence": "iOS app, WidgetKit, Core and resource sources at the final integration 91bd570830c9c35bbfc658f0b3df6289b320bb31 differ from f1da91e2c7959d63a98e40aaf59e05552b660cd4 only in the Forecast page, Hourly chart, Air screens, share text, number formatting (#3352, #3354, #3355, #3360) and four German catalog entries (#3361); after fd1e43005c00964edb6b8a8feab2ebe2b1e09900 only tests and test references changed (#3367, #3368). Pages from this source show widget, menu, startup or regional sheet views, which did not change. Not re-captured at the final SHA (docs/evidence/tasks/3313-regional-ux/README.md#product-equivalence-to-final-integration-91bd5708)."
     },
     "shared-110f1691-iphone69-es-ES": {
       "revision": "110f1691eebf59b8fdf58f1d86b440febc8d943c",
@@ -77,7 +65,7 @@
       "receipt": "verified",
       "fixtureSha256": "476eb2c43f14acf67bc64627fdb34d08f2ca0bdf5b0b781e490943b1dd22302f",
       "resolvedRegion": "ES",
-      "productEquivalence": "iOS app, widget, Core and resource sources match f1da91e2c7959d63a98e40aaf59e05552b660cd4 except test and capture-tool files. By the final integration fd1e43005c00964edb6b8a8feab2ebe2b1e09900, the Forecast page, Hourly chart, Air screens, share text, number formatting (#3352, #3354, #3355, #3360) and four German catalog entries (#3361) changed; widget, menu, startup and regional sheet views did not. Pages showing the changed screens wait for the final capture (docs/evidence/tasks/3313-regional-ux/README.md#product-equivalence-to-integration-f1da91e2)."
+      "productEquivalence": "iOS app, WidgetKit, Core and resource sources at the final integration 91bd570830c9c35bbfc658f0b3df6289b320bb31 differ from f1da91e2c7959d63a98e40aaf59e05552b660cd4 only in the Forecast page, Hourly chart, Air screens, share text, number formatting (#3352, #3354, #3355, #3360) and four German catalog entries (#3361); after fd1e43005c00964edb6b8a8feab2ebe2b1e09900 only tests and test references changed (#3367, #3368). Pages from this source show widget, menu, startup or regional sheet views, which did not change. Not re-captured at the final SHA (docs/evidence/tasks/3313-regional-ux/README.md#product-equivalence-to-final-integration-91bd5708)."
     },
     "shared-110f1691-iphone69-de-DE": {
       "revision": "110f1691eebf59b8fdf58f1d86b440febc8d943c",
@@ -89,7 +77,7 @@
       "receipt": "verified",
       "fixtureSha256": "7ca81e2f01586f1be06bd585a8f83b8c9c87f161a38a78aab49f872fcb36ec92",
       "resolvedRegion": "DE",
-      "productEquivalence": "iOS app, widget, Core and resource sources match f1da91e2c7959d63a98e40aaf59e05552b660cd4 except test and capture-tool files. By the final integration fd1e43005c00964edb6b8a8feab2ebe2b1e09900, the Forecast page, Hourly chart, Air screens, share text, number formatting (#3352, #3354, #3355, #3360) and four German catalog entries (#3361) changed; widget, menu, startup and regional sheet views did not. Pages showing the changed screens wait for the final capture (docs/evidence/tasks/3313-regional-ux/README.md#product-equivalence-to-integration-f1da91e2)."
+      "productEquivalence": "iOS app, WidgetKit, Core and resource sources at the final integration 91bd570830c9c35bbfc658f0b3df6289b320bb31 differ from f1da91e2c7959d63a98e40aaf59e05552b660cd4 only in the Forecast page, Hourly chart, Air screens, share text, number formatting (#3352, #3354, #3355, #3360) and four German catalog entries (#3361); after fd1e43005c00964edb6b8a8feab2ebe2b1e09900 only tests and test references changed (#3367, #3368). Pages from this source show widget, menu, startup or regional sheet views, which did not change. Not re-captured at the final SHA (docs/evidence/tasks/3313-regional-ux/README.md#product-equivalence-to-final-integration-91bd5708)."
     },
     "shared-110f1691-iphone69-pt-BR": {
       "revision": "110f1691eebf59b8fdf58f1d86b440febc8d943c",
@@ -101,7 +89,7 @@
       "receipt": "verified",
       "fixtureSha256": "747e2518982f68efa38d022d0a3bf51952920644c75ef68b43e04e7773ec9a33",
       "resolvedRegion": "BR",
-      "productEquivalence": "iOS app, widget, Core and resource sources match f1da91e2c7959d63a98e40aaf59e05552b660cd4 except test and capture-tool files. By the final integration fd1e43005c00964edb6b8a8feab2ebe2b1e09900, the Forecast page, Hourly chart, Air screens, share text, number formatting (#3352, #3354, #3355, #3360) and four German catalog entries (#3361) changed; widget, menu, startup and regional sheet views did not. Pages showing the changed screens wait for the final capture (docs/evidence/tasks/3313-regional-ux/README.md#product-equivalence-to-integration-f1da91e2)."
+      "productEquivalence": "iOS app, WidgetKit, Core and resource sources at the final integration 91bd570830c9c35bbfc658f0b3df6289b320bb31 differ from f1da91e2c7959d63a98e40aaf59e05552b660cd4 only in the Forecast page, Hourly chart, Air screens, share text, number formatting (#3352, #3354, #3355, #3360) and four German catalog entries (#3361); after fd1e43005c00964edb6b8a8feab2ebe2b1e09900 only tests and test references changed (#3367, #3368). Pages from this source show widget, menu, startup or regional sheet views, which did not change. Not re-captured at the final SHA (docs/evidence/tasks/3313-regional-ux/README.md#product-equivalence-to-final-integration-91bd5708)."
     },
     "shared-110f1691-ipad13-fr-FR": {
       "revision": "110f1691eebf59b8fdf58f1d86b440febc8d943c",
@@ -113,7 +101,7 @@
       "receipt": "verified",
       "fixtureSha256": "fe23b7c1110aeb6472fd2f6c113b19b82e9a22b3640ee6c6d64f8f3d655bb1f2",
       "resolvedRegion": "FR",
-      "productEquivalence": "iOS app, widget, Core and resource sources match f1da91e2c7959d63a98e40aaf59e05552b660cd4 except test and capture-tool files. By the final integration fd1e43005c00964edb6b8a8feab2ebe2b1e09900, the Forecast page, Hourly chart, Air screens, share text, number formatting (#3352, #3354, #3355, #3360) and four German catalog entries (#3361) changed; widget, menu, startup and regional sheet views did not. Pages showing the changed screens wait for the final capture (docs/evidence/tasks/3313-regional-ux/README.md#product-equivalence-to-integration-f1da91e2)."
+      "productEquivalence": "iOS app, WidgetKit, Core and resource sources at the final integration 91bd570830c9c35bbfc658f0b3df6289b320bb31 differ from f1da91e2c7959d63a98e40aaf59e05552b660cd4 only in the Forecast page, Hourly chart, Air screens, share text, number formatting (#3352, #3354, #3355, #3360) and four German catalog entries (#3361); after fd1e43005c00964edb6b8a8feab2ebe2b1e09900 only tests and test references changed (#3367, #3368). Pages from this source show widget, menu, startup or regional sheet views, which did not change. Not re-captured at the final SHA (docs/evidence/tasks/3313-regional-ux/README.md#product-equivalence-to-final-integration-91bd5708)."
     },
     "shared-110f1691-ipad13-ja-JP": {
       "revision": "110f1691eebf59b8fdf58f1d86b440febc8d943c",
@@ -125,19 +113,7 @@
       "receipt": "verified",
       "fixtureSha256": "8bdf2f66612e2ded32f11d1b8ed58cd7e63954bba94a2fcfc3cf7c2a0a78264c",
       "resolvedRegion": "JP",
-      "productEquivalence": "iOS app, widget, Core and resource sources match f1da91e2c7959d63a98e40aaf59e05552b660cd4 except test and capture-tool files. By the final integration fd1e43005c00964edb6b8a8feab2ebe2b1e09900, the Forecast page, Hourly chart, Air screens, share text, number formatting (#3352, #3354, #3355, #3360) and four German catalog entries (#3361) changed; widget, menu, startup and regional sheet views did not. Pages showing the changed screens wait for the final capture (docs/evidence/tasks/3313-regional-ux/README.md#product-equivalence-to-integration-f1da91e2)."
-    },
-    "shared-110f1691-iphone69-fr-FR": {
-      "revision": "110f1691eebf59b8fdf58f1d86b440febc8d943c",
-      "captureRun": "47503823735",
-      "locale": "fr-FR",
-      "execution": "iPhone 17 Pro Max simulator, offline Seoul fixture, Dynamic Type Large",
-      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15927867049",
-      "layoutArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47503823735/artifacts/15928046175",
-      "receipt": "verified",
-      "fixtureSha256": "fe23b7c1110aeb6472fd2f6c113b19b82e9a22b3640ee6c6d64f8f3d655bb1f2",
-      "resolvedRegion": "FR",
-      "productEquivalence": "iOS app, widget, Core and resource sources match f1da91e2c7959d63a98e40aaf59e05552b660cd4 except test and capture-tool files. By the final integration fd1e43005c00964edb6b8a8feab2ebe2b1e09900, the Forecast page, Hourly chart, Air screens, share text, number formatting (#3352, #3354, #3355, #3360) and four German catalog entries (#3361) changed; widget, menu, startup and regional sheet views did not. Pages showing the changed screens wait for the final capture (docs/evidence/tasks/3313-regional-ux/README.md#product-equivalence-to-integration-f1da91e2)."
+      "productEquivalence": "iOS app, WidgetKit, Core and resource sources at the final integration 91bd570830c9c35bbfc658f0b3df6289b320bb31 differ from f1da91e2c7959d63a98e40aaf59e05552b660cd4 only in the Forecast page, Hourly chart, Air screens, share text, number formatting (#3352, #3354, #3355, #3360) and four German catalog entries (#3361); after fd1e43005c00964edb6b8a8feab2ebe2b1e09900 only tests and test references changed (#3367, #3368). Pages from this source show widget, menu, startup or regional sheet views, which did not change. Not re-captured at the final SHA (docs/evidence/tasks/3313-regional-ux/README.md#product-equivalence-to-final-integration-91bd5708)."
     },
     "pilot-fd1e4300": {
       "revision": "fd1e43005c00964edb6b8a8feab2ebe2b1e09900",
@@ -147,7 +123,8 @@
       "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47581705330/artifacts/15959844796",
       "artifactId": 15959844796,
       "scope": "All 13 RegionalWeatherTests cases passed; originals extracted from selected.xcresult attachments. The run's only failure is MatrixScreenshotTests/weatherPages(size:language:), which failed the same way in iOS release verification 47576452289 at this revision and produces none of these pages.",
-      "previousRevision": "4ee3fc5aed0d3154f547a6453e3ec5779d01a9c3 (run 47479520318); five pages are byte-identical, the others differ in fixture timestamps and the rendering changed by #3352, #3354, #3355, #3360 and #3361."
+      "previousRevision": "4ee3fc5aed0d3154f547a6453e3ec5779d01a9c3 (run 47479520318); five pages are byte-identical, the others differ in fixture timestamps and the rendering changed by #3352, #3354, #3355, #3360 and #3361.",
+      "productEquivalence": "iOS app, WidgetKit, Core and resource sources are identical at fd1e43005c00964edb6b8a8feab2ebe2b1e09900 and the final integration 91bd570830c9c35bbfc658f0b3df6289b320bb31; #3367 and #3368 change only tests and test references. Not re-captured at the final SHA."
     },
     "korean-tokyo-footer-ed119cc9": {
       "revision": "ed119cc9df0aeec1fc9628372807f2c5220ef8b6",
@@ -157,8 +134,133 @@
       "execution": "iOS manual scenario evidence (verification-only branch test/3313-ios-scenario-evidence = fd1e4300 plus six test, tool and workflow files), XCUITest ManualUITests/testKoreanTokyoWeatherFooterCanBeReachedBySwiping, ad-free build, iPhone 17/iOS 26.5 Simulator, 402 x 874 pt window, loopback Tokyo fixture.",
       "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47577664209/artifacts/15959149996",
       "artifactId": 15959149996,
-      "productEquivalence": "The workflow's source receipt records identical iOS app, WidgetKit and catalog product sources to final integration fd1e43005c00964edb6b8a8feab2ebe2b1e09900; git diff fd1e4300..ed119cc9 lists six verification files only.",
+      "productEquivalence": "iOS app, WidgetKit, Core and resource sources are identical at fd1e43005c00964edb6b8a8feab2ebe2b1e09900 and the final integration 91bd570830c9c35bbfc658f0b3df6289b320bb31; #3367 and #3368 change only tests and test references. Not re-captured at the final SHA. The capture revision ed119cc9 is fd1e4300 plus six verification-only files.",
       "scope": "Footer frame at y=912, below the window, before swiping and after the first slow swipe; at y=610 (175.3 x 44 pt) and hittable after the second, above the bottom menu at y=776, and unchanged after a further swipe. A coordinate tap at its center recorded https://www.jma.go.jp/bosai/warning/ once through a Simulator-only opener recorder; no browser opened. The fixture repeats one 2 PM hour in all ten hourly entries, so the chart shows two separate 오후 2시 columns."
+    },
+    "final-iphone69-ko-KR": {
+      "revision": "91bd570830c9c35bbfc658f0b3df6289b320bb31",
+      "captureRun": "47640986657",
+      "attempt": 1,
+      "execution": "Final localized capture, iPhone 17 Pro Max simulator, iOS 26.5, Xcode 26.6 (17F113), offline Seoul fixture, Dynamic Type Large, store_capture_mode full.",
+      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15985656861",
+      "artifactId": 15985656861,
+      "packageArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15987811775",
+      "receipt": "verified: capture.json listed in the package receipts, source 91bd5708, raw SHA-256 equals capture.json images[]",
+      "fixtureSha256": "474099542d6f1a3d2e995888fb9124dd2af716ecc47bcdeb90cbe6a17ae738a8",
+      "locale": "ko-KR",
+      "resolvedRegion": "KR",
+      "layoutArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15985317790"
+    },
+    "final-ipad13-ko-KR": {
+      "revision": "91bd570830c9c35bbfc658f0b3df6289b320bb31",
+      "captureRun": "47640986657",
+      "attempt": 1,
+      "execution": "Final localized capture, iPad Pro 13-inch M5 simulator, iOS 26.5, Xcode 26.6 (17F113), offline Seoul fixture, Dynamic Type Large, store_capture_mode full.",
+      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15985594218",
+      "artifactId": 15985594218,
+      "packageArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15987811775",
+      "receipt": "verified: capture.json listed in the package receipts, source 91bd5708, raw SHA-256 equals capture.json images[]",
+      "fixtureSha256": "474099542d6f1a3d2e995888fb9124dd2af716ecc47bcdeb90cbe6a17ae738a8",
+      "locale": "ko-KR",
+      "resolvedRegion": "KR",
+      "layoutArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15986735311"
+    },
+    "final-iphone69-en-US": {
+      "revision": "91bd570830c9c35bbfc658f0b3df6289b320bb31",
+      "captureRun": "47640986657",
+      "attempt": 1,
+      "execution": "Final localized capture, iPhone 17 Pro Max simulator, iOS 26.5, Xcode 26.6 (17F113), offline Seoul fixture, Dynamic Type Large, store_capture_mode full.",
+      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15985425268",
+      "artifactId": 15985425268,
+      "packageArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15987811775",
+      "receipt": "verified: capture.json listed in the package receipts, source 91bd5708, raw SHA-256 equals capture.json images[]",
+      "fixtureSha256": "893fb67555741cc2fcb0a84c3728c5afdcf2f23b1b2efd74840162ccff41e493",
+      "locale": "en-US",
+      "resolvedRegion": "US",
+      "layoutArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15984832226"
+    },
+    "final-iphone69-ja-JP": {
+      "revision": "91bd570830c9c35bbfc658f0b3df6289b320bb31",
+      "captureRun": "47640986657",
+      "attempt": 2,
+      "execution": "Final localized capture, iPhone 17 Pro Max simulator, iOS 26.5, Xcode 26.6 (17F113), offline Seoul fixture, Dynamic Type Large, store_capture_mode full.",
+      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15987223183",
+      "artifactId": 15987223183,
+      "packageArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15987811775",
+      "receipt": "verified: capture.json listed in the package receipts, source 91bd5708, raw SHA-256 equals capture.json images[]",
+      "fixtureSha256": "1b722f0e0abb11bf354fbab03d57da89ba569f7f51413a4907508f816012dbc9",
+      "locale": "ja-JP",
+      "resolvedRegion": "JP"
+    },
+    "final-iphone69-fr-FR": {
+      "revision": "91bd570830c9c35bbfc658f0b3df6289b320bb31",
+      "captureRun": "47640986657",
+      "attempt": 1,
+      "execution": "Final localized capture, iPhone 17 Pro Max simulator, iOS 26.5, Xcode 26.6 (17F113), offline Seoul fixture, Dynamic Type Large, store_capture_mode full.",
+      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15984328650",
+      "artifactId": 15984328650,
+      "packageArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15987811775",
+      "receipt": "verified: capture.json listed in the package receipts, source 91bd5708, raw SHA-256 equals capture.json images[]",
+      "fixtureSha256": "37d337232090444a421add2fe0d15815d73b5342e4dfcf75bcfd9e126838c497",
+      "locale": "fr-FR",
+      "resolvedRegion": "FR",
+      "layoutArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15984736805"
+    },
+    "final-iphone69-es-ES": {
+      "revision": "91bd570830c9c35bbfc658f0b3df6289b320bb31",
+      "captureRun": "47640986657",
+      "attempt": 1,
+      "execution": "Final localized capture, iPhone 17 Pro Max simulator, iOS 26.5, Xcode 26.6 (17F113), offline Seoul fixture, Dynamic Type Large, store_capture_mode full.",
+      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15984248934",
+      "artifactId": 15984248934,
+      "packageArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15987811775",
+      "receipt": "verified: capture.json listed in the package receipts, source 91bd5708, raw SHA-256 equals capture.json images[]",
+      "fixtureSha256": "6194dfbb65c0c046065a9c345e466c58f6f6c43a3110ac33c724d6bd2cf4c2c0",
+      "locale": "es-ES",
+      "resolvedRegion": "ES",
+      "layoutArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15984652117"
+    },
+    "final-iphone69-de-DE": {
+      "revision": "91bd570830c9c35bbfc658f0b3df6289b320bb31",
+      "captureRun": "47640986657",
+      "attempt": 1,
+      "execution": "Final localized capture, iPhone 17 Pro Max simulator, iOS 26.5, Xcode 26.6 (17F113), offline Seoul fixture, Dynamic Type Large, store_capture_mode full.",
+      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15985805228",
+      "artifactId": 15985805228,
+      "packageArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15987811775",
+      "receipt": "verified: capture.json listed in the package receipts, source 91bd5708, raw SHA-256 equals capture.json images[]",
+      "fixtureSha256": "ad467393c92c5a7d886cb6c506658c81d101dc720a2f9339df835f41fd95092f",
+      "locale": "de-DE",
+      "resolvedRegion": "DE",
+      "layoutArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15985735640"
+    },
+    "final-iphone69-pt-BR": {
+      "revision": "91bd570830c9c35bbfc658f0b3df6289b320bb31",
+      "captureRun": "47640986657",
+      "attempt": 1,
+      "execution": "Final localized capture, iPhone 17 Pro Max simulator, iOS 26.5, Xcode 26.6 (17F113), offline Seoul fixture, Dynamic Type Large, store_capture_mode full.",
+      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15985153340",
+      "artifactId": 15985153340,
+      "packageArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15987811775",
+      "receipt": "verified: capture.json listed in the package receipts, source 91bd5708, raw SHA-256 equals capture.json images[]",
+      "fixtureSha256": "62ca9d0c96d74a5e6aa74775e73fa977549ef9c42cf0f89f5dbbe7627e429ed2",
+      "locale": "pt-BR",
+      "resolvedRegion": "BR",
+      "layoutArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15985796401"
+    },
+    "final-ipad13-fr-FR": {
+      "revision": "91bd570830c9c35bbfc658f0b3df6289b320bb31",
+      "captureRun": "47640986657",
+      "attempt": 1,
+      "execution": "Final localized capture, iPad Pro 13-inch M5 simulator, iOS 26.5, Xcode 26.6 (17F113), offline Seoul fixture, Dynamic Type Large, store_capture_mode full.",
+      "artifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15984479743",
+      "artifactId": 15984479743,
+      "packageArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15987811775",
+      "receipt": "verified: capture.json listed in the package receipts, source 91bd5708, raw SHA-256 equals capture.json images[]",
+      "fixtureSha256": "37d337232090444a421add2fe0d15815d73b5342e4dfcf75bcfd9e126838c497",
+      "locale": "fr-FR",
+      "resolvedRegion": "FR",
+      "layoutArtifact": "https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15985360951"
     }
   },
   "screenshots": [
@@ -407,9 +509,9 @@
     },
     {
       "path": "screenshots/iphone-ko-KR-seoul-expanded-hourly.png",
-      "sha256": "473abdbb804ed0438a4cf821916b6f7c949e325a067403c9c4aa86f196ba4878",
+      "sha256": "52f7761d575fe3111f0c728f9137d4d160c92b644dd7a106dcca7eb4fa1109e1",
       "context": "SC-1 | ko-KR | Seoul | iPhone 17 Pro Max simulator, 1320 x 2868 px, Dynamic Type large.",
-      "source": "integrated-iphone69-ko-KR",
+      "source": "final-iphone69-ko-KR",
       "original": "raw/store-02-hourly.png",
       "pixels": [
         1320,
@@ -419,9 +521,9 @@
     },
     {
       "path": "screenshots/ipad-ko-KR-seoul-air.png",
-      "sha256": "322557939eee62cd14611bca1d3050ec7d488e74ffed28ec9ef70e9af7ffbc8d",
+      "sha256": "1aa8bd09a36ca30ae00525dc421ece5420983556d904bb98adef2b01c541aadb",
       "context": "SC-1 and SC-8 | ko-KR | Seoul | iPad Pro 13-inch M5 simulator, 2064 x 2752 px, Dynamic Type large.",
-      "source": "integrated-ipad13-ko-KR",
+      "source": "final-ipad13-ko-KR",
       "original": "raw/store-04-air.png",
       "pixels": [
         2064,
@@ -431,9 +533,9 @@
     },
     {
       "path": "screenshots/integrated-iphone69-en-US-02-hourly.png",
-      "sha256": "f6f4f35add08559757abf3c1693011777e655498762268d718434f673302be24",
+      "sha256": "aa9bcf373a40c09ae83dee44821eb6e45a3c28975d557aae15bb734949ab5b52",
       "context": "SC-2 | en-US | Seoul | iPhone 17 Pro Max simulator, 1320 x 2868 px, Dynamic Type Large.",
-      "source": "shared-110f1691-iphone69-en-US",
+      "source": "final-iphone69-en-US",
       "original": "raw/store-02-hourly.png",
       "pixels": [
         1320,
@@ -443,9 +545,9 @@
     },
     {
       "path": "screenshots/integrated-iphone69-ja-JP-02-hourly.png",
-      "sha256": "b74f19a37858a8df5a505474346a5620efafc70653e5c2ef41772f4425d040b8",
+      "sha256": "c5b4e0087e93ccf41fb9fe50c700b424100afa4628e62b1a98d6b7fa373e6ffc",
       "context": "SC-2 | ja-JP | Seoul | iPhone 17 Pro Max simulator, 1320 x 2868 px, Dynamic Type large.",
-      "source": "integrated-iphone69-ja-JP",
+      "source": "final-iphone69-ja-JP",
       "original": "raw/store-02-hourly.png",
       "pixels": [
         1320,
@@ -455,9 +557,9 @@
     },
     {
       "path": "screenshots/integrated-iphone69-fr-FR-02-hourly.png",
-      "sha256": "9dfb30f8889e83100689e5ebd0adf4aa72275ce7a35b218da853fc7484417347",
+      "sha256": "f3397a0f2eb26c81caf812c9aaae63a750eab5c065b95a5a41146ad312eb2426",
       "context": "SC-2 | fr-FR | Séoul | iPhone 17 Pro Max simulator, 1320 x 2868 px, Dynamic Type Large.",
-      "source": "shared-110f1691-iphone69-fr-FR",
+      "source": "final-iphone69-fr-FR",
       "original": "raw/store-02-hourly.png",
       "pixels": [
         1320,
@@ -467,9 +569,9 @@
     },
     {
       "path": "screenshots/integrated-iphone69-es-ES-02-hourly.png",
-      "sha256": "266fc3203c5b48e634673c7613a115ab200231e81998c51919735aa1af5cad85",
+      "sha256": "5a4594bf89b01d81d0590828e2788e5bc718bf56092c0baa80fee45d89aa3a11",
       "context": "SC-2 | es-ES | Seúl | iPhone 17 Pro Max simulator, 1320 x 2868 px, Dynamic Type Large.",
-      "source": "shared-110f1691-iphone69-es-ES",
+      "source": "final-iphone69-es-ES",
       "original": "raw/store-02-hourly.png",
       "pixels": [
         1320,
@@ -479,9 +581,9 @@
     },
     {
       "path": "screenshots/integrated-iphone69-de-DE-02-hourly.png",
-      "sha256": "85f9b5e1b6c484fb38e5f9615f3a5820e9b73890d433afbfbd6891bd49975707",
+      "sha256": "93e43135abb132899091bda93e315d4a03b9f14f2b9dabbf71ca8799d4db3982",
       "context": "SC-2 | de-DE | Seoul | iPhone 17 Pro Max simulator, 1320 x 2868 px, Dynamic Type Large.",
-      "source": "shared-110f1691-iphone69-de-DE",
+      "source": "final-iphone69-de-DE",
       "original": "raw/store-02-hourly.png",
       "pixels": [
         1320,
@@ -491,9 +593,9 @@
     },
     {
       "path": "screenshots/integrated-iphone69-pt-BR-02-hourly.png",
-      "sha256": "ddfbf45756834e5f49d597358a571a86110f33439ab9d79b6c2ea213aa4c7774",
+      "sha256": "aa61977ae013f495903a2a38013deadb6207c5a7607a917dc7b4b8fc1f79e9bc",
       "context": "SC-2 | pt-BR | Seul | iPhone 17 Pro Max simulator, 1320 x 2868 px, Dynamic Type Large.",
-      "source": "shared-110f1691-iphone69-pt-BR",
+      "source": "final-iphone69-pt-BR",
       "original": "raw/store-02-hourly.png",
       "pixels": [
         1320,
@@ -575,9 +677,9 @@
     },
     {
       "path": "screenshots/integrated-ipad13-fr-FR-04-air.png",
-      "sha256": "3389ca36e1cd71c02ada0fd88976534b62c2ecc310a3e4fd4ae2977a4a25323b",
+      "sha256": "abdc1a8477314c844975083fc45427e321f37c9f02fc2b16b55e9e7acb2aaf08",
       "context": "SC-6 | fr-FR | Séoul | iPad Pro 13-inch M5 simulator, 2064 x 2752 px, Dynamic Type Large.",
-      "source": "shared-110f1691-ipad13-fr-FR",
+      "source": "final-ipad13-fr-FR",
       "original": "raw/store-04-air.png",
       "pixels": [
         2064,

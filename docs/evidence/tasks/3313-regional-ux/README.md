@@ -550,6 +550,30 @@ from those rehearsals.
   applies the same fit to the Current widget's opt-in yesterday row.
   The final capture keeps that option off. The final es-ES widget
   appears on page 24.
+- **iOS.** All 14 Apple receipts were accepted: iOS 26.5, Xcode 26.6
+  (17F113), Dynamic Type Large. Each set has four app scenes and the
+  Home Screen with two widgets. This closes the Spanish and Brazilian
+  Portuguese iPad rows that had no receipt at `110f1691e`. The iPhone
+  ja-JP and iPad de-DE sets passed on attempt 2, after a weather popup
+  following a launch stall. The iPad es-ES set recovered inside its job.
+
+  | Locale | iPhone 17 Pro Max | iPad Pro 13-inch M5 |
+  | --- | --- | --- |
+  | ko-KR | 5 verified · [Raw 15985656861](https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15985656861) | 5 verified · [Raw 15985594218](https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15985594218) |
+  | en-US | 5 verified · [Raw 15985425268](https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15985425268) | 5 verified · [Raw 15986553488](https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15986553488) |
+  | ja-JP | 5 verified (attempt 2) · [Raw 15987223183](https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15987223183) | 5 verified · [Raw 15986510175](https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15986510175) |
+  | fr-FR | 5 verified · [Raw 15984328650](https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15984328650) | 5 verified · [Raw 15984479743](https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15984479743) |
+  | es-ES | 5 verified · [Raw 15984248934](https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15984248934) | 5 verified · [Raw 15986281900](https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15986281900) |
+  | de-DE | 5 verified · [Raw 15985805228](https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15985805228) | 5 verified (attempt 2) · [Raw 15987491979](https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15987491979) |
+  | pt-BR | 5 verified · [Raw 15985153340](https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15985153340) | 5 verified · [Raw 15984788677](https://github.com/WizardFactory/TodayWeather/actions/runs/47640986657/artifacts/15984788677) |
+
+  Guide pages 23–30 and 37 use these raw originals. The iOS app,
+  WidgetKit and catalog sources are identical at `fd1e4300` and
+  `91bd5708`. The pages show four Korean tabs and three tabs elsewhere,
+  separated Korean hour labels (#3352) and the German `Orte` tab
+  (#3361). The Hourly legend still covers a
+  temperature point in the en-US, fr-FR, es-ES, de-DE and pt-BR iPhone
+  originals.
 
 ## Approved shared capture at `110f1691e`
 
