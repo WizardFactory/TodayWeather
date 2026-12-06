@@ -7,17 +7,29 @@ struct TodayWeatherWatchApp: App {
 
     var body: some Scene {
         WindowGroup {
-            TodayWatchView(session: model.session)
-                .onOpenURL { url in
+            #if DEBUG
+            if let mode = WatchCaptureLaunch.complicationMode() {
+                WatchCaptureComplicationPreviewView(mode: mode)
+            } else {
+                todayWatchRoot
+            }
+            #else
+            todayWatchRoot
+            #endif
+        }
+    }
+
+    private var todayWatchRoot: some View {
+        TodayWatchView(session: model.session)
+            .onOpenURL { url in
+                model.session.handleURL(url)
+            }
+            #if DEBUG
+            .onAppear {
+                if let url = WatchCaptureLaunch.route() {
                     model.session.handleURL(url)
                 }
-                #if DEBUG
-                .onAppear {
-                    if let url = WatchCaptureLaunch.route() {
-                        model.session.handleURL(url)
-                    }
-                }
-                #endif
-        }
+            }
+            #endif
     }
 }
