@@ -138,7 +138,12 @@ final class ScriptedWeatherHTTP: WeatherHTTP, @unchecked Sendable {
 
     func enqueue(_ behaviors: Behavior...) { lock.withLock { queue += behaviors } }
 
+    /// Verification only: a real-time delay before each request starts (TW_SESSION_START_DELAY_MS), the late start a
+    /// loaded machine causes.
+    private static let startDelay = Int(ProcessInfo.processInfo.environment["TW_SESSION_START_DELAY_MS"] ?? "") ?? 0
+
     func get(_ url: URL, headers: [String: String]) async throws -> Data {
+        if Self.startDelay > 0 { try? await Task.sleep(for: .milliseconds(Self.startDelay)) }
         let (index, behavior): (Int, Behavior) = lock.withLock {
             recorded.append(Attempt(at: clock.elapsed, url: url, headers: headers))
             let b = byURL(url) ?? (queue.isEmpty ? .hang : queue.removeFirst())

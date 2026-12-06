@@ -12,8 +12,10 @@ permissions:
 
 env:
   DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
-  BASE: "fd1e43005c00964edb6b8a8feab2ebe2b1e09900"
-  ITERATIONS: "150"
+  BASE: "9c13ff3bd7454df2bd6ce899468b1bca87cce242"
+  ITERATIONS: "20"
+  # Each scripted request starts 100 ms (real time) late: the late start a loaded machine causes, every time.
+  TW_SESSION_START_DELAY_MS: "100"
   TEST_FILE: ios/Core/Tests/TWDataTests/WeatherSessionTests.swift
 
 jobs:
@@ -47,14 +49,12 @@ jobs:
             label=$1
             cp "$out/WeatherSessionTests.$label.swift" "$GITHUB_WORKSPACE/$TEST_FILE"
             swift build --build-tests > "$out/build-$label.log" 2>&1 || { tail -n 40 "$out/build-$label.log"; exit 1; }
-            # CPU stress: six busy processes per core at normal priority for the whole loop, while the tests run at
-            # nice 19, so the tests' tasks wait for the CPU (the first run, two loops per core at equal priority, did
-            # not reproduce the race on the base file).
+            # No CPU stress here: the injected start delay stands in for it deterministically (the earlier load-only runs
+            # 47595705003, 47597467180 and 47599266137 reproduced the race on the base file once in 270 iterations).
             pids=()
-            for _ in $(seq 1 $((cpus * 6))); do (while :; do :; done) & pids+=($!); done
             pass=0; fail=0
             for i in $(seq 1 "$ITERATIONS"); do
-              if nice -n 19 swift test --skip-build --filter 'WeatherSessionTests' > "$out/$label-$i.log" 2>&1; then
+              if swift test --skip-build --filter 'WeatherSessionTests' > "$out/$label-$i.log" 2>&1; then
                 # A filter that matched nothing would also succeed: require the seven tests of the suite.
                 grep -q "Test run with 7 tests" "$out/$label-$i.log" || { echo "[$label $i] did not run the 7 tests"; tail -n 20 "$out/$label-$i.log"; exit 1; }
                 pass=$((pass + 1)); rm -f "$out/$label-$i.log"
@@ -63,9 +63,9 @@ jobs:
                 { grep -E "✘|recorded an issue" "$out/$label-$i.log" || true; } | head -n 12 | sed "s/^/[$label $i] /"
               fi
             done
-            kill "${pids[@]}" 2>/dev/null || true
+            [ ${#pids[@]} -eq 0 ] || kill "${pids[@]}" 2>/dev/null || true
             wait 2>/dev/null || true
-            echo "$label: $pass passed, $fail failed of $ITERATIONS (stress $((cpus * 6)) busy loops on $cpus CPUs, tests at nice 19)" | tee -a "$out/summary.txt" >> "$GITHUB_STEP_SUMMARY"
+            echo "$label: $pass passed, $fail failed of $ITERATIONS (start delay ${TW_SESSION_START_DELAY_MS} ms)" | tee -a "$out/summary.txt" >> "$GITHUB_STEP_SUMMARY"
           }
           loop base
           loop head
