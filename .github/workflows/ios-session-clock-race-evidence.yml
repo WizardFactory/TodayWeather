@@ -47,12 +47,14 @@ jobs:
             label=$1
             cp "$out/WeatherSessionTests.$label.swift" "$GITHUB_WORKSPACE/$TEST_FILE"
             swift build --build-tests > "$out/build-$label.log" 2>&1 || { tail -n 40 "$out/build-$label.log"; exit 1; }
-            # CPU stress: two busy processes per core for the whole loop.
+            # CPU stress: four busy processes per core at normal priority for the whole loop, while the tests run at
+            # nice 19, so the tests' tasks wait for the CPU (the first run, two loops per core at equal priority, did
+            # not reproduce the race on the base file).
             pids=()
-            for _ in $(seq 1 $((cpus * 2))); do (while :; do :; done) & pids+=($!); done
+            for _ in $(seq 1 $((cpus * 4))); do (while :; do :; done) & pids+=($!); done
             pass=0; fail=0
             for i in $(seq 1 "$ITERATIONS"); do
-              if swift test --skip-build --filter 'WeatherSessionTests' > "$out/$label-$i.log" 2>&1; then
+              if nice -n 19 swift test --skip-build --filter 'WeatherSessionTests' > "$out/$label-$i.log" 2>&1; then
                 # A filter that matched nothing would also succeed: require the seven tests of the suite.
                 grep -q "Test run with 7 tests" "$out/$label-$i.log" || { echo "[$label $i] did not run the 7 tests"; tail -n 20 "$out/$label-$i.log"; exit 1; }
                 pass=$((pass + 1)); rm -f "$out/$label-$i.log"
@@ -63,7 +65,7 @@ jobs:
             done
             kill "${pids[@]}" 2>/dev/null || true
             wait 2>/dev/null || true
-            echo "$label: $pass passed, $fail failed of $ITERATIONS (stress $((cpus * 2)) busy loops on $cpus CPUs)" | tee -a "$out/summary.txt" >> "$GITHUB_STEP_SUMMARY"
+            echo "$label: $pass passed, $fail failed of $ITERATIONS (stress $((cpus * 4)) busy loops on $cpus CPUs, tests at nice 19)" | tee -a "$out/summary.txt" >> "$GITHUB_STEP_SUMMARY"
           }
           loop base
           loop head
