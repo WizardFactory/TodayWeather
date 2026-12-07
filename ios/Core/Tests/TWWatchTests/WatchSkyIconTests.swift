@@ -83,6 +83,8 @@ struct WatchSkyIconTests {
             "_cloud", "cloud_", "cloud__rain", "rain_cloud",
             "sunny", "cloudy", "rainfall", "sun_bigcloud_unknown", "fog_rain",
             "cloud rain", "sun cloud",
+            "suncloud_rain", "SunSmallCloud_rain", "sun_smallcloudRain", "sun_smallcloudrain",
+            "Cloud_Rain", "sun_Cloud", "sunSmallCloud", "sunsmallcloud", "SUN",
         ]
         for invalid in invalidInputs {
             #expect(WatchSkyCondition(skyIcon: invalid) == nil, "Expected nil for \(String(describing: invalid))")
@@ -311,8 +313,14 @@ struct WatchSkyIconTests {
         #expect(missingTempUnknown.detailVoiceOverText == "런던, 기온 자료 없음, 관측 시각 미상.")
         #expect(missingTempUnknown.voiceOverText == "런던, 관측 시각 미상, 확인 필요.")
 
-        // 7. Absent or unrecognized skyIcon (including partial/malformed tokens even when weatherDescription is present): hides icon & omits spoken sky text
-        for badIcon in [nil, "", "unrecognized_state", "cloud_unknown", "train", "moonstone", "_cloud", "cloud_", "cloud__rain", "rain_cloud", "sunny", "cloudy", "rainfall", "sun_bigcloud_unknown", "fog_rain"] as [String?] {
+        // 7. Absent or unrecognized skyIcon (including partial/malformed/mixed-notation tokens even when weatherDescription is present): hides icon & omits spoken sky text
+        for badIcon in [
+            nil, "", "unrecognized_state", "cloud_unknown", "train", "moonstone",
+            "_cloud", "cloud_", "cloud__rain", "rain_cloud", "sunny", "cloudy",
+            "rainfall", "sun_bigcloud_unknown", "fog_rain",
+            "suncloud_rain", "SunSmallCloud_rain", "sun_smallcloudRain", "sun_smallcloudrain",
+            "Cloud_Rain", "sun_Cloud", "sunSmallCloud", "sunsmallcloud", "SUN",
+        ] as [String?] {
             let badSkySnap = WatchWeatherSnapshot(
                 placeID: "current",
                 selection: .currentLocation,

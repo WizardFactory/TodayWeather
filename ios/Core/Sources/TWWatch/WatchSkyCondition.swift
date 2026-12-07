@@ -1,7 +1,8 @@
 import Foundation
 
-/// Maps server `skyIcon` tokens (both CamelCase from `_parseSkyState` / `_parseWorldSkyState`
-/// and snake_case from `_parseSkyStateLowCase`) to watchOS SF Symbols and fallback Korean labels.
+/// Maps server `skyIcon` tokens (strict PascalCase from `_parseSkyState` / `_parseWorldSkyState`
+/// or strict lowercase snake_case from `_parseSkyStateLowCase`) to watchOS SF Symbols and fallback
+/// Korean labels.
 public enum WatchSkyCondition: String, Equatable, Hashable, Sendable {
     case thunderstorm
     case snowLightning
@@ -45,109 +46,193 @@ public enum WatchSkyCondition: String, Equatable, Hashable, Sendable {
     }
 
     public init?(skyIcon: String?) {
-        guard let trimmed = Self.normalizedNonEmpty(skyIcon) else {
+        guard let trimmed = Self.normalizedNonEmpty(skyIcon),
+              !trimmed.unicodeScalars.contains(where: { CharacterSet.whitespacesAndNewlines.contains($0) }) else {
             return nil
         }
-        let token = trimmed.lowercased()
-        guard !token.unicodeScalars.contains(where: { CharacterSet.whitespacesAndNewlines.contains($0) }),
+
+        if let parsed = Self.parseSnakeCase(trimmed) ?? Self.parsePascalCase(trimmed) {
+            self = parsed
+        } else {
+            return nil
+        }
+    }
+
+    private static func parseSnakeCase(_ token: String) -> WatchSkyCondition? {
+        guard token.unicodeScalars.allSatisfy({ ($0 >= "a" && $0 <= "z") || $0 == "_" }),
               !token.hasPrefix("_"),
               !token.hasSuffix("_"),
               !token.contains("__") else {
             return nil
         }
 
-        if token == "fog" || token == "mist" {
-            self = .fog
-            return
+        let segments = token.split(separator: "_", omittingEmptySubsequences: false)
+        if segments == ["fog"] || segments == ["mist"] {
+            return .fog
+        }
+
+        var index = 0
+        guard index < segments.count else { return nil }
+        let base: Base
+        switch segments[index] {
+        case "cloud": base = .cloud
+        case "sun": base = .sun
+        case "moon": base = .moon
+        default: return nil
+        }
+        index += 1
+
+        var cloudModifier: CloudModifier?
+        if (base == .sun || base == .moon), index < segments.count {
+            switch segments[index] {
+            case "smallcloud":
+                cloudModifier = .small
+                index += 1
+            case "bigcloud", "cloud":
+                cloudModifier = .bigOrDefault
+                index += 1
+            default:
+                break
+            }
+        }
+
+        var precipitation: Precipitation?
+        if index < segments.count {
+            switch segments[index] {
+            case "rainsnow":
+                precipitation = .rainsnow
+                index += 1
+            case "rain":
+                precipitation = .rain
+                index += 1
+            case "snow":
+                precipitation = .snow
+                index += 1
+            case "fog", "mist":
+                precipitation = .fog
+                index += 1
+            default:
+                break
+            }
+        }
+
+        var hasLightning = false
+        if index < segments.count, segments[index] == "lightning" {
+            hasLightning = true
+            index += 1
+        }
+
+        guard index == segments.count else {
+            return nil
+        }
+
+        return resolve(
+            base: base,
+            cloudModifier: cloudModifier,
+            precipitation: precipitation,
+            hasLightning: hasLightning
+        )
+    }
+
+    private static func parsePascalCase(_ token: String) -> WatchSkyCondition? {
+        guard !token.contains("_") else {
+            return nil
+        }
+
+        if token == "Fog" || token == "Mist" {
+            return .fog
         }
 
         var rest = token[...]
 
-        func consumeSegment(_ options: [String]) -> String? {
-            let candidate = rest.hasPrefix("_") ? rest.dropFirst() : rest
-            for option in options where candidate.hasPrefix(option) {
-                rest = candidate.dropFirst(option.count)
+        func consume(_ options: [String]) -> String? {
+            for option in options where rest.hasPrefix(option) {
+                rest = rest.dropFirst(option.count)
                 return option
             }
             return nil
         }
 
         let base: Base
-        if rest.hasPrefix("cloud") {
-            rest = rest.dropFirst("cloud".count)
-            base = .cloud
-        } else if rest.hasPrefix("sun") {
-            rest = rest.dropFirst("sun".count)
-            base = .sun
-        } else if rest.hasPrefix("moon") {
-            rest = rest.dropFirst("moon".count)
-            base = .moon
-        } else {
-            return nil
+        switch consume(["Cloud", "Sun", "Moon"]) {
+        case "Cloud": base = .cloud
+        case "Sun": base = .sun
+        case "Moon": base = .moon
+        default: return nil
         }
 
         var cloudModifier: CloudModifier?
         if base == .sun || base == .moon {
-            if let matched = consumeSegment(["smallcloud", "bigcloud", "cloud"]) {
-                cloudModifier = matched == "smallcloud" ? .small : .bigOrDefault
+            switch consume(["SmallCloud", "BigCloud", "Cloud"]) {
+            case "SmallCloud": cloudModifier = .small
+            case "BigCloud", "Cloud": cloudModifier = .bigOrDefault
+            default: break
             }
         }
 
         let precipitation: Precipitation?
-        if let matched = consumeSegment(["rainsnow", "rain", "snow", "fog", "mist"]) {
-            switch matched {
-            case "rainsnow": precipitation = .rainsnow
-            case "rain": precipitation = .rain
-            case "snow": precipitation = .snow
-            case "fog", "mist": precipitation = .fog
-            default: precipitation = nil
-            }
-        } else {
-            precipitation = nil
+        switch consume(["RainSnow", "Rain", "Snow", "Fog", "Mist"]) {
+        case "RainSnow": precipitation = .rainsnow
+        case "Rain": precipitation = .rain
+        case "Snow": precipitation = .snow
+        case "Fog", "Mist": precipitation = .fog
+        default: precipitation = nil
         }
 
-        let hasLightning = consumeSegment(["lightning"]) != nil
+        let hasLightning = consume(["Lightning"]) != nil
 
         guard rest.isEmpty else {
             return nil
         }
 
+        return resolve(
+            base: base,
+            cloudModifier: cloudModifier,
+            precipitation: precipitation,
+            hasLightning: hasLightning
+        )
+    }
+
+    private static func resolve(
+        base: Base,
+        cloudModifier: CloudModifier?,
+        precipitation: Precipitation?,
+        hasLightning: Bool
+    ) -> WatchSkyCondition {
         if hasLightning {
             switch precipitation {
             case .rain, .rainsnow:
-                self = .thunderstorm
+                return .thunderstorm
             case .snow:
-                self = .snowLightning
+                return .snowLightning
             case .fog, nil:
-                self = .lightning
+                return .lightning
             }
-            return
         }
 
         if let precipitation {
             switch precipitation {
-            case .rainsnow: self = .sleet
-            case .rain: self = .rain
-            case .snow: self = .snow
-            case .fog: self = .fog
+            case .rainsnow: return .sleet
+            case .rain: return .rain
+            case .snow: return .snow
+            case .fog: return .fog
             }
-            return
         }
 
         switch base {
         case .cloud:
-            self = .cloudy
+            return .cloudy
         case .moon:
             switch cloudModifier {
-            case .small: self = .partlyCloudyNight
-            case .bigOrDefault: self = .mostlyCloudyNight
-            case nil: self = .clearNight
+            case .small: return .partlyCloudyNight
+            case .bigOrDefault: return .mostlyCloudyNight
+            case nil: return .clearNight
             }
         case .sun:
             switch cloudModifier {
-            case .small: self = .partlyCloudyDay
-            case .bigOrDefault: self = .mostlyCloudyDay
-            case nil: self = .clearDay
+            case .small: return .partlyCloudyDay
+            case .bigOrDefault: return .mostlyCloudyDay
+            case nil: return .clearDay
             }
         }
     }
