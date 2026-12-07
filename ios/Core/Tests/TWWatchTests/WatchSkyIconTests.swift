@@ -16,11 +16,14 @@ struct WatchSkyIconTests {
             ("SunSmallCloudRainLightning", .thunderstorm, "cloud.bolt.rain.fill", "뇌우"),
             ("CloudRainSnowLightning", .thunderstorm, "cloud.bolt.rain.fill", "뇌우"),
             ("cloud_rainsnow_lightning", .thunderstorm, "cloud.bolt.rain.fill", "뇌우"),
-            // Lightning without rain
+            // Lightning without rain/snow
             ("CloudLightning", .lightning, "cloud.bolt.fill", "천둥번개"),
             ("cloud_lightning", .lightning, "cloud.bolt.fill", "천둥번개"),
             ("MoonLightning", .lightning, "cloud.bolt.fill", "천둥번개"),
-            ("sun_snow_lightning", .lightning, "cloud.bolt.fill", "천둥번개"),
+            // Snow + lightning
+            ("sun_snow_lightning", .snowLightning, "cloud.bolt.fill", "눈과 천둥번개"),
+            ("cloud_snow_lightning", .snowLightning, "cloud.bolt.fill", "눈과 천둥번개"),
+            ("SunSnowLightning", .snowLightning, "cloud.bolt.fill", "눈과 천둥번개"),
             // Sleet (rainsnow)
             ("CloudRainSnow", .sleet, "cloud.sleet.fill", "비 또는 눈"),
             ("cloud_rainsnow", .sleet, "cloud.sleet.fill", "비 또는 눈"),
@@ -73,7 +76,14 @@ struct WatchSkyIconTests {
             #expect(condition?.symbolName != "questionmark.circle")
         }
 
-        let invalidInputs: [String?] = [nil, "", "   ", "\n\t", "unknown", "wind", "partly-clear", "12345"]
+        let invalidInputs: [String?] = [
+            nil, "", "   ", "\n\t",
+            "unknown", "wind", "partly-clear", "12345",
+            "cloud_unknown", "train", "moonstone",
+            "_cloud", "cloud_", "cloud__rain", "rain_cloud",
+            "sunny", "cloudy", "rainfall", "sun_bigcloud_unknown", "fog_rain",
+            "cloud rain", "sun cloud",
+        ]
         for invalid in invalidInputs {
             #expect(WatchSkyCondition(skyIcon: invalid) == nil, "Expected nil for \(String(describing: invalid))")
         }
@@ -301,8 +311,8 @@ struct WatchSkyIconTests {
         #expect(missingTempUnknown.detailVoiceOverText == "런던, 기온 자료 없음, 관측 시각 미상.")
         #expect(missingTempUnknown.voiceOverText == "런던, 관측 시각 미상, 확인 필요.")
 
-        // 7. Absent or unrecognized skyIcon (even when weatherDescription is present): hides icon & omits spoken sky text
-        for badIcon in [nil, "", "unrecognized_state"] as [String?] {
+        // 7. Absent or unrecognized skyIcon (including partial/malformed tokens even when weatherDescription is present): hides icon & omits spoken sky text
+        for badIcon in [nil, "", "unrecognized_state", "cloud_unknown", "train", "moonstone", "_cloud", "cloud_", "cloud__rain", "rain_cloud", "sunny", "cloudy", "rainfall", "sun_bigcloud_unknown", "fog_rain"] as [String?] {
             let badSkySnap = WatchWeatherSnapshot(
                 placeID: "current",
                 selection: .currentLocation,

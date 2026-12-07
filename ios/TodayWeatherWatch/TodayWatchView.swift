@@ -62,18 +62,29 @@ struct TodayWatchView: View {
                         .foregroundStyle(.secondary)
                 } else {
                     if let temp = presentation.detailTemperatureText {
-                        HStack(alignment: .center, spacing: 8) {
+                        if let skySymbol = presentation.detailSkySymbolName {
+                            ViewThatFits(in: .horizontal) {
+                                HStack(alignment: .center, spacing: 8) {
+                                    Text(temp)
+                                        .font(.system(.largeTitle, design: .rounded).weight(.semibold))
+                                        .lineLimit(1)
+                                        .fixedSize(horizontal: true, vertical: false)
+                                    Spacer(minLength: 4)
+                                    skyIconImage(skySymbol)
+                                }
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(temp)
+                                        .font(.system(.largeTitle, design: .rounded).weight(.semibold))
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.75)
+                                    skyIconImage(skySymbol)
+                                }
+                            }
+                        } else {
                             Text(temp)
                                 .font(.system(.largeTitle, design: .rounded).weight(.semibold))
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.75)
-                            if let skySymbol = presentation.detailSkySymbolName {
-                                Spacer(minLength: 4)
-                                Image(systemName: skySymbol)
-                                    .symbolRenderingMode(.multicolor)
-                                    .font(dynamicTypeSize.isAccessibilitySize ? .title3 : .title2)
-                                    .accessibilityHidden(true)
-                            }
                         }
                     } else {
                         Text("자료 없음")
@@ -159,6 +170,13 @@ struct TodayWatchView: View {
             }
             .disabled(session.isRefreshing)
         }
+    }
+
+    private func skyIconImage(_ symbolName: String) -> some View {
+        Image(systemName: symbolName)
+            .symbolRenderingMode(.multicolor)
+            .font(dynamicTypeSize.isAccessibilitySize ? .title3 : .title2)
+            .accessibilityHidden(true)
     }
 
     @ViewBuilder

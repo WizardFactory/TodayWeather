@@ -96,10 +96,10 @@ public enum WatchSnapshotProjector {
             observationStationID: provenance.stationID,
             yesterdayComparison: yesterdayComparison,
             dailyRange: dailyRange,
-            skyIcon: normalizedNonEmpty(currentObj?["skyIcon"]?.stringValue),
+            skyIcon: WatchSkyCondition.normalizedNonEmpty(currentObj?["skyIcon"]?.stringValue),
             weatherSummary: currentObj?["summaryWeather"]?.stringValue ?? currentObj?["weather"]?.stringValue,
-            weatherDescription: normalizedNonEmpty(currentObj?["weather"]?.stringValue)
-                ?? normalizedNonEmpty(currentObj?["desc"]?.stringValue)
+            weatherDescription: WatchSkyCondition.normalizedNonEmpty(currentObj?["weather"]?.stringValue)
+                ?? WatchSkyCondition.normalizedNonEmpty(currentObj?["desc"]?.stringValue)
         )
 
         // Rain and air read raw rows and metadata that `WeatherConverter` drops or reshapes.
@@ -122,14 +122,6 @@ public enum WatchSnapshotProjector {
             rain: rain,
             air: air
         )
-    }
-
-    private static func normalizedNonEmpty(_ value: String?) -> String? {
-        guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !trimmed.isEmpty else {
-            return nil
-        }
-        return trimmed
     }
 
     private static func resolveSource(raw: JSONValue, converted: JSONObject) -> WatchWeatherSource {

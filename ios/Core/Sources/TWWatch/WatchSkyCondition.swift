@@ -4,6 +4,7 @@ import Foundation
 /// and snake_case from `_parseSkyStateLowCase`) to watchOS SF Symbols and fallback Korean labels.
 public enum WatchSkyCondition: String, Equatable, Hashable, Sendable {
     case thunderstorm
+    case snowLightning
     case lightning
     case sleet
     case rain
@@ -17,54 +18,144 @@ public enum WatchSkyCondition: String, Equatable, Hashable, Sendable {
     case clearDay
     case cloudy
 
-    public init?(skyIcon: String?) {
-        guard let raw = skyIcon?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !raw.isEmpty else {
+    private enum Base {
+        case cloud
+        case sun
+        case moon
+    }
+
+    private enum CloudModifier {
+        case small
+        case bigOrDefault
+    }
+
+    private enum Precipitation {
+        case rainsnow
+        case rain
+        case snow
+        case fog
+    }
+
+    static func normalizedNonEmpty(_ value: String?) -> String? {
+        guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty else {
             return nil
         }
-        let token = raw.lowercased()
+        return trimmed
+    }
 
-        if token.contains("lightning") {
-            if token.contains("rain") || token.contains("rainsnow") {
-                self = .thunderstorm
-            } else {
-                self = .lightning
-            }
-        } else if token.contains("rainsnow") {
-            self = .sleet
-        } else if token.contains("rain") {
-            self = .rain
-        } else if token.contains("snow") {
-            self = .snow
-        } else if token.contains("fog") || token.contains("mist") {
+    public init?(skyIcon: String?) {
+        guard let trimmed = Self.normalizedNonEmpty(skyIcon) else {
+            return nil
+        }
+        let token = trimmed.lowercased()
+        guard !token.unicodeScalars.contains(where: { CharacterSet.whitespacesAndNewlines.contains($0) }),
+              !token.hasPrefix("_"),
+              !token.hasSuffix("_"),
+              !token.contains("__") else {
+            return nil
+        }
+
+        if token == "fog" || token == "mist" {
             self = .fog
-        } else if token.contains("moon") && token.contains("cloud") {
-            if token.contains("smallcloud") {
-                self = .partlyCloudyNight
-            } else {
-                self = .mostlyCloudyNight
+            return
+        }
+
+        var rest = token[...]
+
+        func consumeSegment(_ options: [String]) -> String? {
+            let candidate = rest.hasPrefix("_") ? rest.dropFirst() : rest
+            for option in options where candidate.hasPrefix(option) {
+                rest = candidate.dropFirst(option.count)
+                return option
             }
-        } else if token.contains("moon") {
-            self = .clearNight
-        } else if token.contains("sun") && token.contains("cloud") {
-            if token.contains("smallcloud") {
-                self = .partlyCloudyDay
-            } else {
-                self = .mostlyCloudyDay
-            }
-        } else if token.contains("sun") {
-            self = .clearDay
-        } else if token.contains("cloud") {
-            self = .cloudy
+            return nil
+        }
+
+        let base: Base
+        if rest.hasPrefix("cloud") {
+            rest = rest.dropFirst("cloud".count)
+            base = .cloud
+        } else if rest.hasPrefix("sun") {
+            rest = rest.dropFirst("sun".count)
+            base = .sun
+        } else if rest.hasPrefix("moon") {
+            rest = rest.dropFirst("moon".count)
+            base = .moon
         } else {
             return nil
+        }
+
+        var cloudModifier: CloudModifier?
+        if base == .sun || base == .moon {
+            if let matched = consumeSegment(["smallcloud", "bigcloud", "cloud"]) {
+                cloudModifier = matched == "smallcloud" ? .small : .bigOrDefault
+            }
+        }
+
+        let precipitation: Precipitation?
+        if let matched = consumeSegment(["rainsnow", "rain", "snow", "fog", "mist"]) {
+            switch matched {
+            case "rainsnow": precipitation = .rainsnow
+            case "rain": precipitation = .rain
+            case "snow": precipitation = .snow
+            case "fog", "mist": precipitation = .fog
+            default: precipitation = nil
+            }
+        } else {
+            precipitation = nil
+        }
+
+        let hasLightning = consumeSegment(["lightning"]) != nil
+
+        guard rest.isEmpty else {
+            return nil
+        }
+
+        if hasLightning {
+            switch precipitation {
+            case .rain, .rainsnow:
+                self = .thunderstorm
+            case .snow:
+                self = .snowLightning
+            case .fog, nil:
+                self = .lightning
+            }
+            return
+        }
+
+        if let precipitation {
+            switch precipitation {
+            case .rainsnow: self = .sleet
+            case .rain: self = .rain
+            case .snow: self = .snow
+            case .fog: self = .fog
+            }
+            return
+        }
+
+        switch base {
+        case .cloud:
+            self = .cloudy
+        case .moon:
+            switch cloudModifier {
+            case .small: self = .partlyCloudyNight
+            case .bigOrDefault: self = .mostlyCloudyNight
+            case nil: self = .clearNight
+            }
+        case .sun:
+            switch cloudModifier {
+            case .small: self = .partlyCloudyDay
+            case .bigOrDefault: self = .mostlyCloudyDay
+            case nil: self = .clearDay
+            }
         }
     }
 
     public var symbolName: String {
         switch self {
         case .thunderstorm: "cloud.bolt.rain.fill"
-        case .lightning: "cloud.bolt.fill"
+        case .snowLightning, .lightning: "cloud.bolt.fill"
         case .sleet: "cloud.sleet.fill"
         case .rain: "cloud.rain.fill"
         case .snow: "cloud.snow.fill"
@@ -80,6 +171,7 @@ public enum WatchSkyCondition: String, Equatable, Hashable, Sendable {
     public var fallbackKoreanLabel: String {
         switch self {
         case .thunderstorm: "뇌우"
+        case .snowLightning: "눈과 천둥번개"
         case .lightning: "천둥번개"
         case .sleet: "비 또는 눈"
         case .rain: "비"

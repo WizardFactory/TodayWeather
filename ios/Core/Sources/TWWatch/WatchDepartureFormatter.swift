@@ -101,7 +101,7 @@ public enum WatchDepartureFormatter {
         let skyCondition: WatchSkyCondition? = tempText != nil ? WatchSkyCondition(skyIcon: snapshot.departure.skyIcon) : nil
         let resolvedSkySymbolName = skyCondition?.symbolName
         let resolvedSkyConditionText = skyCondition.map {
-            normalizedNonEmpty(snapshot.departure.weatherDescription) ?? $0.fallbackKoreanLabel
+            WatchSkyCondition.normalizedNonEmpty(snapshot.departure.weatherDescription) ?? $0.fallbackKoreanLabel
         }
 
         switch freshness {
@@ -306,14 +306,6 @@ public enum WatchDepartureFormatter {
                 route: route
             )
         }
-    }
-
-    private static func normalizedNonEmpty(_ value: String?) -> String? {
-        guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !trimmed.isEmpty else {
-            return nil
-        }
-        return trimmed
     }
 
     public static func formatNumber(_ value: Double, isFahrenheit: Bool) -> String {
