@@ -4,6 +4,7 @@ import TWWatch
 /// W1 Today screen (entry from Watch launcher or F1 complication tap).
 struct TodayWatchView: View {
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Bindable var session: WatchAppSession
 
     var body: some View {
@@ -61,9 +62,19 @@ struct TodayWatchView: View {
                         .foregroundStyle(.secondary)
                 } else {
                     if let temp = presentation.detailTemperatureText {
-                        Text(temp)
-                            .font(.system(.largeTitle, design: .rounded).weight(.semibold))
-                            .minimumScaleFactor(0.75)
+                        HStack(alignment: .center, spacing: 8) {
+                            Text(temp)
+                                .font(.system(.largeTitle, design: .rounded).weight(.semibold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.75)
+                            if let skySymbol = presentation.detailSkySymbolName {
+                                Spacer(minLength: 4)
+                                Image(systemName: skySymbol)
+                                    .symbolRenderingMode(.multicolor)
+                                    .font(dynamicTypeSize.isAccessibilitySize ? .title3 : .title2)
+                                    .accessibilityHidden(true)
+                            }
+                        }
                     } else {
                         Text("자료 없음")
                             .font(.title3.weight(.semibold))

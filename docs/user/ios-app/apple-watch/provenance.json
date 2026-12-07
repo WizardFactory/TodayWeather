@@ -1,15 +1,15 @@
 {
-  "product": "TodayWeather native Apple Watch app (TodayWeatherWatch), #3340",
-  "date": "2026-12-06",
-  "captured_at": "2026-12-06 11:40-11:43 Asia/Seoul",
+  "product": "TodayWeather native Apple Watch app (TodayWeatherWatch), #3325 / #3340",
+  "date": "2026-12-08",
+  "captured_at": "2026-12-08 06:07-06:11 Asia/Seoul",
   "device": "Apple Watch SE 3 (40mm) simulator FF2B21E1-1543-442A-AF24-AA2705ED5FE2, watchOS 27.2 (24S118), Korean (ko-KR), Xcode 27.2 (27B52)",
   "source": {
-    "base": "702ff1d842bb0b652312fd13a8931e1f51636341",
-    "note": "The Debug capture build was made from the working tree on watch/3340-manual-watch-face adding #if DEBUG-only WatchCaptureComplicationPreview.swift and -TWWatchCaptureComplication support on top of base (feature/3325-apple-watch)."
+    "base": "5b067e2841a20881737cdf6a1dce79cc87bb1a27",
+    "note": "The Debug capture build was made from the working tree on watch/3325-w1-sky-icon adding the W1 sky state icon and VoiceOver condition text on top of base (feature/3325-apple-watch)."
   },
   "capture": "ios/tools/watch-manual/run-watch-capture.sh: Debug Watch app, ad hoc signed, TW_SERVER_URL=http://127.0.0.1:18463 (ios/tools/watch-manual/fixture_server.py). Each screen is a fresh launch with the Debug-only launch arguments -TWWatchCaptureCatalog (a schema-2 phone catalog applied through WatchPhoneSyncInbox), -TWWatchCaptureRoute (a todayweather-watch:// route passed to WatchAppSession.handleURL), and -TWWatchCaptureComplication <mode> (Debug-only Modular-style Watch Face complication slot preview driven by real TWWatch formatters and cached local fixture snapshots). Screenshots with xcrun simctl io screenshot; no status bar override.",
   "data": {
-    "weather": "Corpus responses kma-seoul and vc-london from ios/Core/Tests/TWWatchTests/Corpus/inputs (2026-11-08 captures), every timestamp moved forward by a whole number of hours so the anchor is within the hour before the server started (2026-12-06T02:39:58Z): kma-seoul 683 h (daily rows 28 days), vc-london 682 h (29 days). Values, places and units unchanged.",
+    "weather": "Corpus responses kma-seoul and vc-london from ios/Core/Tests/TWWatchTests/Corpus/inputs (2026-11-08 captures), every timestamp moved forward by a whole number of hours so the anchor is within the hour before the server started (2026-12-07T21:07:50Z): kma-seoul 725 h (daily rows 30 days), vc-london 725 h (30 days). Values, places and units unchanged.",
     "position": "a simulated position at Seoul City Hall, a public landmark (set in run-watch-capture.sh); the served corpus response kma-seoul names the area 회현동",
     "saved_places": "fictional catalog entries 광화문 (served kma-seoul) and 런던 (served vc-london); revision 2 removes 광화문",
     "requests": "11 GET /weather/v000903/coord/<coord> to the local server, all 200 (app and complication extension); no other host"
@@ -33,7 +33,7 @@
         324,
         394
       ],
-      "sha256": "cb05e35829d00d88cb5fff14c8c01c67fc22d696a316f84140ec406b42b4f00f"
+      "sha256": "b646077d33b4b35b68c03ff5336aa27bee96f227d9236e5a9809ad9f67eb613e"
     },
     "screenshots/face-f1-departure.png": {
       "screen": "F1 preview",
@@ -46,7 +46,7 @@
         324,
         394
       ],
-      "sha256": "7d69ee38d1c1b3f5c31b1ccc69b59867b464f0b8f898cebce8a0f5379e035e23"
+      "sha256": "870af0d7ef45db9684f1ad6b4160c80f8ae49f9287f218fa7cb93975ebbe50b3"
     },
     "screenshots/face-f2-rain.png": {
       "screen": "F2 preview",
@@ -59,7 +59,7 @@
         324,
         394
       ],
-      "sha256": "f28be09973f26b17509a1ddc492e29287f6a6e1c3e7257d38c5686b6634a0445"
+      "sha256": "c7038cc904257a2883e1f6bc0fc10321669f8ef2cf1cfc9c1c19982c33f4d0b3"
     },
     "screenshots/face-f3-air.png": {
       "screen": "F3 preview",
@@ -72,7 +72,7 @@
         324,
         394
       ],
-      "sha256": "e9252fbfe8f32c96760d04e5b35acc97bdbf054913dedf0f6c031fb088b6396b"
+      "sha256": "34eda58d24d4d5477faf59da14c28f0dcefcc099a8c939c8df720541d2728357"
     },
     "screenshots/face-stale-expired.png": {
       "screen": "F1 freshness preview",
@@ -85,7 +85,7 @@
         324,
         394
       ],
-      "sha256": "64d08788ca76889d7eefe1a3d4825662b05881a9a7a592f646c1b20fad605d3e"
+      "sha256": "0016a421ae2974d3a577c90a4e7ffe9c32c9fbe5856eeb1f2386d6cd0d7fc238"
     },
     "screenshots/face-unknown-removed.png": {
       "screen": "F1/removed preview",
@@ -98,11 +98,11 @@
         324,
         394
       ],
-      "sha256": "031ef372eb45e1ad7b800ee3863609bb8ac52eab476f859cc8b2db338d9eca95"
+      "sha256": "c88481d2f7a771006cbcd44f042790f07b8e8562531c6286aca9acc27afb353b"
     },
     "screenshots/w1-current.png": {
       "screen": "W1",
-      "state": "departure, current position, KMA",
+      "state": "departure with sky state icon (cloud.moon.fill), current position, KMA",
       "captured_pixels": [
         324,
         394
@@ -111,7 +111,7 @@
         324,
         394
       ],
-      "sha256": "17f833819adbed606ffddaa285a24703669a14b8d01fd360ae53a7f81c311b4e"
+      "sha256": "0c79e4f04ba943e6e063baaa7ae63f646264eed64bce6ddb938807738e9ebf35"
     },
     "screenshots/w2-rain.png": {
       "screen": "W2",
@@ -124,7 +124,7 @@
         324,
         394
       ],
-      "sha256": "3b6e72c9bc4867904eccb0e1d3f96fb08da61201022425ee3f1ef980f54fd4f7"
+      "sha256": "619f5ff7aa11916e41ec33ded4761437a5769e077b0af902e1e688fd64236b47"
     },
     "screenshots/w3-air-pm25.png": {
       "screen": "W3",
@@ -137,7 +137,7 @@
         324,
         394
       ],
-      "sha256": "2dbf7cb6753486cd9c461a084ac384a9350d522da1b6703c3699fa5269c05542"
+      "sha256": "31d20e949e4cdd082d005373690a5fa0f8547c30d67ab0603b62f199be13447b"
     },
     "screenshots/w3-air-pm10.png": {
       "screen": "W3",
@@ -150,7 +150,7 @@
         324,
         394
       ],
-      "sha256": "3c04ce798dc77b8c94b03ecf0c0768c9751d540ce3ea8b9accb8392bf5075cb8"
+      "sha256": "638e8177088ed17e4f49ef8c15086fc8b502b5399cb2b8d830a9c93d6bc5979c"
     },
     "screenshots/w4-places.png": {
       "screen": "W4",
@@ -163,11 +163,11 @@
         324,
         394
       ],
-      "sha256": "29ecf3a1f412f3b7de1b7f308526abc96963df7a1d9d9ca1f1c7bca38a48ea07"
+      "sha256": "ce1fe756195887fa725b21d942d4cf2f43dcdccea7945bbc241b5a7f1718ed64"
     },
     "screenshots/w1-london.png": {
       "screen": "W1",
-      "state": "saved overseas place, VC (observation time unknown)",
+      "state": "saved overseas place with sky state icon (cloud.sun.fill), VC (observation time unknown)",
       "captured_pixels": [
         324,
         394
@@ -176,7 +176,7 @@
         324,
         394
       ],
-      "sha256": "29a017f6a14e0aed35e545fe3709eb833aa3257d94a59bc78631b696fb7fd798"
+      "sha256": "4a0d672f2fafcef35c90ed60b0ecd5a18cbaecdfaba6c5a806b8dc8ce1037c61"
     },
     "screenshots/w2-london.png": {
       "screen": "W2",
@@ -189,11 +189,11 @@
         324,
         394
       ],
-      "sha256": "d6f247036ea6879dcc9d02bbbe929fb28902d47fe94a19ddf8c541fd1e24876a"
+      "sha256": "1e2934aab3f80fee9e5204ac44e3d063c9b31bbf2eff92e52cfe5502b8910a4e"
     },
     "screenshots/w1-current-large.png": {
       "screen": "W1",
-      "state": "UIKit text size AccessibilityL",
+      "state": "departure with sky state icon at UIKit text size AccessibilityL",
       "captured_pixels": [
         324,
         394
@@ -202,7 +202,7 @@
         324,
         394
       ],
-      "sha256": "b00a167f69eef8c0f6120024ed14b019e9e7a82cee5f2b3f01317ce0223e5f60"
+      "sha256": "9336f8ad4f02c83334875c8cca1a7c4967d2620a91505af0a75ee735a61aadc4"
     },
     "screenshots/w5-offline.png": {
       "screen": "W5",
@@ -215,7 +215,7 @@
         324,
         394
       ],
-      "sha256": "67cddb30463ef3f0152fadfb690a339df0a78baa5a7a6f7808a03d203ca13443"
+      "sha256": "fe480505408780bee8c5b91ef50c07f3e30a98ec62d33d139bb255d5649af34f"
     },
     "screenshots/w5-denied.png": {
       "screen": "W5",
@@ -228,7 +228,7 @@
         324,
         394
       ],
-      "sha256": "828ee85df57a3ee87ce3f6ab818320552f2968cf9b2d7d117f70355ffd162fc9"
+      "sha256": "3477368b68e3169633736721d671c3724fc2edf64b016fdf983c9e0a730ffaf0"
     },
     "screenshots/w5-removed.png": {
       "screen": "W5",
@@ -241,7 +241,7 @@
         324,
         394
       ],
-      "sha256": "3c4b40b833330a27ab78e888b67ce4c717926fe74bf2a7d4c81cf29b2e7622f6"
+      "sha256": "d9880573fcabb8fa9d72537c1f4154e2e6eefcd2f98f72c08a26b50b0dd8828d"
     },
     "screenshots/w4-removed.png": {
       "screen": "W4",
@@ -254,7 +254,7 @@
         324,
         394
       ],
-      "sha256": "15a98c9c070f1043dc1edb28f7dbd21ca93693a681955d517aa46a01c142e21d"
+      "sha256": "ae85fcf16acad738177cf84926c0296b859284770702e3b4887d78bd823fbfe1"
     }
   }
 }

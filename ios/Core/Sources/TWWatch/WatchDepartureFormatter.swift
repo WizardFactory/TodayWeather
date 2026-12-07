@@ -24,12 +24,14 @@ public struct WatchDeparturePresentation: Equatable, Sendable {
     public let comparisonDirection: WatchTemperatureDirection?
     public let compactCircular: WatchCompactCircularPresentation
     public let detailTemperatureText: String?
+    public let detailSkySymbolName: String?
+    public let detailSkyConditionText: String?
     public let detailComparisonText: String?
     public let detailObservationTimeText: String
     public let detailRangeText: String?
     /// F1 watch-face VoiceOver text (suppresses live-looking temperature for `.expired` and `.unknownTime`).
     public let voiceOverText: String
-    /// W1 detail-card VoiceOver text matching visible W1 content (temperature, comparison, observation time or `관측 시각 미상`, and daily low/high range).
+    /// W1 detail-card VoiceOver text matching visible W1 content (temperature, sky condition when shown, comparison, observation time or `관측 시각 미상`, and daily low/high range).
     public let detailVoiceOverText: String
     public let route: WatchRoute
 
@@ -42,6 +44,8 @@ public struct WatchDeparturePresentation: Equatable, Sendable {
         comparisonDirection: WatchTemperatureDirection? = nil,
         compactCircular: WatchCompactCircularPresentation,
         detailTemperatureText: String?,
+        detailSkySymbolName: String? = nil,
+        detailSkyConditionText: String? = nil,
         detailComparisonText: String?,
         detailObservationTimeText: String,
         detailRangeText: String?,
@@ -57,6 +61,8 @@ public struct WatchDeparturePresentation: Equatable, Sendable {
         self.comparisonDirection = comparisonDirection
         self.compactCircular = compactCircular
         self.detailTemperatureText = detailTemperatureText
+        self.detailSkySymbolName = detailSkySymbolName
+        self.detailSkyConditionText = detailSkyConditionText
         self.detailComparisonText = detailComparisonText
         self.detailObservationTimeText = detailObservationTimeText
         self.detailRangeText = detailRangeText
@@ -92,6 +98,11 @@ public enum WatchDepartureFormatter {
         }
         let rangeText = validDailyRange.flatMap { formatDailyRange($0, isFahrenheit: isFahrenheit) }
         let spokenRangeText = validDailyRange.flatMap { formatSpokenDailyRange($0, isFahrenheit: isFahrenheit) }
+        let skyCondition: WatchSkyCondition? = tempText != nil ? WatchSkyCondition(skyIcon: snapshot.departure.skyIcon) : nil
+        let resolvedSkySymbolName = skyCondition?.symbolName
+        let resolvedSkyConditionText = skyCondition.map {
+            normalizedNonEmpty(snapshot.departure.weatherDescription) ?? $0.fallbackKoreanLabel
+        }
 
         switch freshness {
         case .normal:
@@ -127,7 +138,10 @@ public enum WatchDepartureFormatter {
             if let spokenComparisonText { spokenParts.append(spokenComparisonText) }
             spokenParts.append(obsTimeText)
 
-            var detailParts = spokenParts
+            var detailParts = [placeName, "현재 \(tempNumberText)도"]
+            if let resolvedSkyConditionText { detailParts.append(resolvedSkyConditionText) }
+            if let spokenComparisonText { detailParts.append(spokenComparisonText) }
+            detailParts.append(obsTimeText)
             if let spokenRangeText { detailParts.append(spokenRangeText) }
 
             return WatchDeparturePresentation(
@@ -144,6 +158,8 @@ public enum WatchDepartureFormatter {
                     isRefreshIndicator: false
                 ),
                 detailTemperatureText: tempText,
+                detailSkySymbolName: resolvedSkySymbolName,
+                detailSkyConditionText: resolvedSkyConditionText,
                 detailComparisonText: comparisonText,
                 detailObservationTimeText: obsTimeText,
                 detailRangeText: rangeText,
@@ -186,7 +202,11 @@ public enum WatchDepartureFormatter {
             spokenParts.append(obsTimeText)
             spokenParts.append("이전 관측")
 
-            var detailParts = spokenParts
+            var detailParts = [placeName, "현재 \(tempNumberText)도"]
+            if let resolvedSkyConditionText { detailParts.append(resolvedSkyConditionText) }
+            if let spokenComparisonText { detailParts.append(spokenComparisonText) }
+            detailParts.append(obsTimeText)
+            detailParts.append("이전 관측")
             if let spokenRangeText { detailParts.append(spokenRangeText) }
 
             return WatchDeparturePresentation(
@@ -204,6 +224,8 @@ public enum WatchDepartureFormatter {
                     isRefreshIndicator: true
                 ),
                 detailTemperatureText: tempText,
+                detailSkySymbolName: resolvedSkySymbolName,
+                detailSkyConditionText: resolvedSkyConditionText,
                 detailComparisonText: comparisonText,
                 detailObservationTimeText: "\(obsTimeText) (이전 관측)",
                 detailRangeText: rangeText,
@@ -252,6 +274,7 @@ public enum WatchDepartureFormatter {
             var detailParts = [placeName]
             if let tempNumberText {
                 detailParts.append("현재 \(tempNumberText)도")
+                if let resolvedSkyConditionText { detailParts.append(resolvedSkyConditionText) }
             } else {
                 detailParts.append("기온 자료 없음")
             }
@@ -273,6 +296,8 @@ public enum WatchDepartureFormatter {
                     isRefreshIndicator: true
                 ),
                 detailTemperatureText: tempText,
+                detailSkySymbolName: resolvedSkySymbolName,
+                detailSkyConditionText: resolvedSkyConditionText,
                 detailComparisonText: comparisonText,
                 detailObservationTimeText: "시각 미상",
                 detailRangeText: rangeText,
@@ -281,6 +306,14 @@ public enum WatchDepartureFormatter {
                 route: route
             )
         }
+    }
+
+    private static func normalizedNonEmpty(_ value: String?) -> String? {
+        guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty else {
+            return nil
+        }
+        return trimmed
     }
 
     public static func formatNumber(_ value: Double, isFahrenheit: Bool) -> String {

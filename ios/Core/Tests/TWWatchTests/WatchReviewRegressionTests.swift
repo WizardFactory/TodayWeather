@@ -451,13 +451,13 @@ struct WatchReviewRegressionTests {
         )
         let kmaPres = WatchDepartureFormatter.format(snapshot: kmaSnap, now: obsAt.addingTimeInterval(300))
         #expect(kmaPres.comparisonDirection == .colder)
+        #expect(!kmaPres.voiceOverText.contains("구름많음"))
         #expect(kmaPres.detailVoiceOverText.contains("회현동"))
-        #expect(kmaPres.detailVoiceOverText.contains("3.3도"))
-        #expect(kmaPres.detailVoiceOverText.contains("어제 이맘때보다 2.3도 낮음"))
+        #expect(kmaPres.detailVoiceOverText.contains("현재 3.3도, 구름많음, 어제 이맘때보다 2.3도 낮음"))
         #expect(kmaPres.detailVoiceOverText.contains("최저 2도"))
         #expect(kmaPres.detailVoiceOverText.contains("최고 8도"))
 
-        // Overseas VC unknownTime: F1 voiceOver suppresses temp, while W1 detailVoiceOverText speaks visible temp, comparison, 관측 시각 미상, and daily range.
+        // Overseas VC unknownTime: F1 voiceOver suppresses temp, while W1 detailVoiceOverText speaks visible temp, sky condition, comparison, 관측 시각 미상, and daily range.
         // Note: London 2026-11-07 15:39 GMT == 2026-11-08 00:39 KST (matching vc-london today civilDate 2026-11-07).
         let vcRaw = try WatchTestCorpus.read("inputs/vc-london.json")
         let vcSnap = try WatchSnapshotProjector.project(
@@ -470,10 +470,10 @@ struct WatchReviewRegressionTests {
         let vcPres = WatchDepartureFormatter.format(snapshot: vcSnap, now: obsAt)
         #expect(vcPres.suppressesLiveValue == true)
         #expect(!vcPres.voiceOverText.contains("9.7"))
+        #expect(!vcPres.voiceOverText.contains("구름적음"))
         #expect(vcPres.voiceOverText.contains("시각 미상"))
         #expect(vcPres.detailVoiceOverText.contains("런던"))
-        #expect(vcPres.detailVoiceOverText.contains("9.7도"))
-        #expect(vcPres.detailVoiceOverText.contains("어제 이맘때보다 1.2도 낮음"))
+        #expect(vcPres.detailVoiceOverText.contains("현재 9.7도, 구름적음, 어제 이맘때보다 1.2도 낮음"))
         #expect(vcPres.detailVoiceOverText.contains("관측 시각 미상"))
         #expect(vcPres.detailVoiceOverText.contains("최저 4.7도"))
         #expect(vcPres.detailVoiceOverText.contains("최고 10.3도"))

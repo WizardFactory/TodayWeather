@@ -56,6 +56,7 @@ public struct WatchDepartureReading: Codable, Hashable, Sendable {
     public let dailyRange: WatchDailyTemperatureRange?
     public let skyIcon: String?
     public let weatherSummary: String?
+    public let weatherDescription: String?
 
     public init(
         currentTemperature: Double?,
@@ -66,7 +67,8 @@ public struct WatchDepartureReading: Codable, Hashable, Sendable {
         yesterdayComparison: WatchYesterdayComparison?,
         dailyRange: WatchDailyTemperatureRange?,
         skyIcon: String?,
-        weatherSummary: String?
+        weatherSummary: String?,
+        weatherDescription: String? = nil
     ) {
         self.currentTemperature = currentTemperature
         self.temperatureUnit = temperatureUnit
@@ -77,6 +79,7 @@ public struct WatchDepartureReading: Codable, Hashable, Sendable {
         self.dailyRange = dailyRange
         self.skyIcon = skyIcon
         self.weatherSummary = weatherSummary
+        self.weatherDescription = weatherDescription
     }
 }
 
