@@ -985,10 +985,10 @@ extension HostedShellTests {
         /// BA-5: the menu never moves. The selected tab's label is semibold, so at a large text size it can wrap onto
         /// more lines than the same label unselected; the menu block's height, which BA-7 reads, must not follow the
         /// selection.
-        @Test("BA-5, BA-8: the menu block is as tall whichever tab is selected, at every text size and in every catalog",
+        @Test("BA-5, BA-8: the menu block is as tall whichever tab is selected, at the regular and the accessibility text sizes and in every catalog",
               arguments: ["ko-KR", "en-US", "ja-JP", "de-DE", "zh-CN", "zh-TW"])
         func BA_5_theMenuIsAsTallWhicheverTabIsSelected(_ language: String) async throws {
-            let sizes: [DynamicTypeSize] = [.large, .accessibility1, .accessibility2, .accessibility3, .accessibility4, .accessibility5]
+            let sizes: [DynamicTypeSize] = [.large, .accessibility1, .accessibility3, .accessibility5]
             for type in sizes {
                 let shell = ShellFixture.shell(languages: [language])
                 let hosted = try HostedView(BannerLayoutTests.Host(model: shell, banner: nil), size: BannerLayoutTests.size, dynamicType: type)

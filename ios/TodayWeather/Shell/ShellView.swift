@@ -171,8 +171,13 @@ struct SplashFrame: View {
 struct CordovaChromeTextSize: ViewModifier {
     @Environment(\.dynamicTypeSize) private var size
 
+    /// The text size the chrome is laid out at when the system's is `size`.
+    static func chrome(_ size: DynamicTypeSize) -> DynamicTypeSize {
+        size.isAccessibilitySize ? size : min(size, .large)
+    }
+
     func body(content: Content) -> some View {
-        content.environment(\.dynamicTypeSize, size.isAccessibilitySize ? size : min(size, .large))
+        content.environment(\.dynamicTypeSize, Self.chrome(size))
     }
 }
 
@@ -217,6 +222,12 @@ struct ShellView: View {
 /// and the banner hears that it is covered, but the page is no term of the tab's plan, so the tab's reservation
 /// underneath follows the tab's own plan as it would without the page. With the keyboard up the page ends at its top
 /// (BA-11).
+///
+/// BA-7 reads the menu block's measured height, and a measurement is a previous layout's: in the update in which the
+/// text size or the menu's width changes, the body still has the height measured before. The measurement therefore
+/// carries what it was measured with (`MenuMeasure`), and the banner hears of a reserved strip as laid out only from a
+/// body whose plan used the menu measured with that body's own inputs; until that measurement arrives the strip is
+/// reported as not laid out, so nothing is requested or shown for a slot the new layout may not have (CODEX-3387-3).
 struct ShellFrame: View {
     let model: ShellModel
     let insets: ShellInsets
@@ -227,18 +238,54 @@ struct ShellFrame: View {
     var reservation: StripReservation? = nil
     var injectedRegion: CGRect? = nil
     @State private var ownReservation = StripReservation()
-    /// The menu block's measured height (0: not laid out yet).
-    @State private var menuBlock: CGFloat = 0
+    /// The menu block's measured height (0: not laid out yet), with what that layout was made with.
+    @State private var menu = MenuMeasure()
     /// The keyboard's height above the window's bottom edge (0: none).
     @State private var keyboard: CGFloat = 0
-    /// What the layout reports to the banner: the strip the window can host now, the strip reserved in this update
-    /// (drawn, except under a page over the tabs, where `covered` is true), whether something covers the banner (what
-    /// hides it in the tab's plan, or a page over the tabs), and the owner's generation.
-    private struct Report: Hashable {
-        var slot: Strip?
-        var reserved: Strip?
+    @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.legibilityWeight) private var legibilityWeight
+
+    /// What the menu block's height follows (BA-8): the text size and weight of its labels, their catalog, and the
+    /// width of the menu's surface, or of its two on a divided window. The selected tab is none of them: `TabMenu` keeps
+    /// each label as tall as the taller of its weights.
+    struct MenuBasis: Equatable, Sendable {
+        var textSize: DynamicTypeSize
+        var bold: Bool
+        var catalog: String
+        var widths: [Double]
+    }
+
+    /// The menu block's height as a layout measured it, and what that layout was made with (nil: none yet).
+    struct MenuMeasure: Equatable, Sendable {
+        var height: CGFloat = 0
+        var basis: MenuBasis?
+    }
+
+    /// What the layout reports to the banner (`ShellBanner.place`): the strip the window can host, the strip reserved
+    /// and laid out, and whether something covers the banner. The report is sent when one of three values changes, each
+    /// with its own `onChange`: SwiftUI runs an `onChange` action at most twice in a frame and drops a third change of
+    /// its value (it logs "tried to update multiple times per frame"), after which the banner would never hear of the
+    /// last one. One frame can change all three in turn (a cover ends, the menu's measurement arrives, the reservation
+    /// follows); each of them changes at most twice in a frame: the cover with the frame's inputs, the plan with them
+    /// and with the measurement, the reservation with each of the plan's targets.
+    private struct Cover: Hashable {
+        /// What hides the banner in the tab's plan, or a page over the tabs.
         var covered: Bool
+        /// The owner's generation: a new owner hears the strip again.
         var generation: Int?
+    }
+
+    private struct Planned: Hashable {
+        var slot: Strip?
+        /// The plan used the menu measured with this body's inputs.
+        var measured: Bool
+    }
+
+    private static func widths(_ placement: FoldDivision.MenuPlacement) -> [Double] {
+        switch placement {
+        case .single(let bounds): [bounds.upperBound - bounds.lowerBound]
+        case .split(let first, let last): [first.upperBound - first.lowerBound, last.upperBound - last.lowerBound]
+        }
     }
 
     var body: some View {
@@ -278,11 +325,24 @@ struct ShellFrame: View {
         let covered = hidden || over != nil
         let window = WindowSize(width: size.width, height: size.height, topInset: insets.statusBar + insets.top,
                                 bottomInset: insets.bottom, sideInsets: insets.leading + insets.trailing)
+        // The menu's measured height is a previous layout's. `measured`: that layout was made with what this body gives
+        // the menu, so its height is this layout's too; otherwise the measurement of this layout is still to come.
+        let basis = MenuBasis(textSize: CordovaChromeTextSize.chrome(textSize), bold: legibilityWeight == .bold,
+                              catalog: catalog.code, widths: Self.widths(division.x.menuPlacement))
+        let menuBlock = menu.height
+        let measured = menu.basis == basis
         let stripWidth = division.x.bannerWidth()
         let bannerHeight = stripWidth > 0 ? banner?.height(stripWidth) ?? 0 : 0
         let plan = banner.map { BottomArea.plan(window, menuBlock: menuBlock, bannerHeight: { _ in bannerHeight },
                                                 wanted: $0.wanted, hidden: hidden, candidateWidth: stripWidth) } ?? StripPlan(slot: nil, target: nil)
         let strip = reservation.reserved
+        // The strip the banner hears of as laid out: none from a plan made with another layout's measurement, whose
+        // slot this layout may not have (BA-7, CODEX-3387-3). The reservation itself is not touched for that.
+        let laid = measured ? strip : nil
+        let tell: () -> Void = {
+            // A strip drawn by a body that a later action already released is no longer the reservation: none.
+            banner?.place(plan.slot, laid == reservation.reserved ? laid : nil, covered)
+        }
         let below = BottomArea.height(menuBlock: menuBlock, banner: strip?.height, bottomInset: insets.bottom)
         // The page's bottom content inset: the stack, or none while the keyboard (over the stack) ends the page (BA-11).
         let contentInset = keyboard > 0 ? 0 : below
@@ -313,7 +373,8 @@ struct ShellFrame: View {
                 MenuBlock(selected: model.selected, colors: colors, catalog: catalog, theme: model.theme, insets: insets,
                           onTap: model.tapTab)
                     .modifier(CordovaChromeTextSize())
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { menuBlock = $0 }
+                    // The height with the inputs of the body that laid it out.
+                    .onGeometryChange(for: MenuMeasure.self) { MenuMeasure(height: $0.size.height, basis: basis) } action: { menu = $0 }
                 Color.clear.frame(height: insets.bottom).allowsHitTesting(false)
             }
             .accessibilityHidden(over != nil)
@@ -392,12 +453,12 @@ struct ShellFrame: View {
         // tab's strip stays reserved by the tab's own plan and is reported with `covered` true while neither the strip
         // nor its guard is drawn. What hears this reads the two together, as `TwAds` does: nothing is requested or shown
         // under a cover (CODEX-3387-2). The slot is this body's, the current window's, also in the update that changes
-        // the window or closes a page: a strip of another size is reported beside it and gets no request.
-        .onChange(of: Report(slot: plan.slot, reserved: strip, covered: covered, generation: banner?.generation),
-                  initial: true) { _, now in
-            // A strip drawn by a body that a later action already released is no longer the reservation: none.
-            banner?.place(now.slot, now.reserved == reservation.reserved ? now.reserved : nil, now.covered)
-        }
+        // the window or closes a page: a strip of another size is reported beside it and gets no request; and a strip
+        // is reported beside a slot only when that slot comes from this layout's own measurement of the menu (`laid`).
+        // Each action sends this body's whole report (`Cover`).
+        .onChange(of: Cover(covered: covered, generation: banner?.generation), initial: true, tell)
+        .onChange(of: Planned(slot: plan.slot, measured: measured), tell)
+        .onChange(of: strip, tell)
     }
 
     /// The shell's own content: the selected place's name in the header bar of the weather and air tabs.

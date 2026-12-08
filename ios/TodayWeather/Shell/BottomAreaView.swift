@@ -297,7 +297,8 @@ struct MenuBlock: View {
 /// for the old theme's colored weather tabs (white text), light otherwise. Each tab is a button of at least 48 × 48 pt
 /// with the selected trait on the current one; a 24 pt glyph over an 11 pt label, which grows with Dynamic Type at
 /// accessibility sizes (the shell's `CordovaChromeTextSize`), wraps onto as many lines as it needs and makes the menu
-/// taller.
+/// taller. A label keeps the height of the taller of its regular and semibold forms, so the menu is as tall whichever
+/// tab is selected (BA-5: the menu never moves; its height is what BA-7 measures).
 struct TabMenu: View {
     let selected: ShellTab
     let colors: ShellColors
@@ -312,6 +313,14 @@ struct TabMenu: View {
     /// The surface's appearance: dark where the menu's text is white (the dark theme, the old theme's weather tabs).
     var scheme: ColorScheme { colors.tabText == CssColor(0xFFFFFF) ? .dark : .light }
 
+    /// A tab's label as it shows selected (semibold) or not.
+    private func label(_ tab: ShellTab, selected: Bool) -> some View {
+        Text(catalog(tab.textKey))
+            .font(.system(size: labelSize, weight: selected ? .semibold : .regular))
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
     var body: some View {
         let surface = RoundedRectangle(cornerRadius: ShellMetrics.menuRadius, style: .continuous)
         let pill = RoundedRectangle(cornerRadius: ShellMetrics.menuTabRadius, style: .continuous)
@@ -323,11 +332,13 @@ struct TabMenu: View {
                         Text(Glyphs.tab(tab))
                             .font(Glyphs.ionicons(ShellMetrics.menuGlyph))
                             .frame(height: ShellMetrics.menuGlyph)
-                        Text(catalog(tab.textKey))
-                            .font(.system(size: labelSize, weight: on ? .semibold : .regular))
-                            .multilineTextAlignment(.center)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(minHeight: labelLine)
+                        // The selected form can wrap onto more lines than the other at a large text size: the label
+                        // reserves the taller of the two, so a tab change does not change the menu's height.
+                        ZStack {
+                            label(tab, selected: !on).hidden().accessibilityHidden(true)
+                            label(tab, selected: on)
+                        }
+                        .frame(minHeight: labelLine)
                     }
                     .foregroundStyle(colors.tabText.color)
                     .padding(.horizontal, 4)
