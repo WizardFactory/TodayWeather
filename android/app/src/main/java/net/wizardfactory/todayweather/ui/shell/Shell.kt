@@ -240,7 +240,7 @@ class TabContent(
 
 /**
  * The frame every screen shares (gate of AN-07, #2886): the page of the selected tab under its header bar, the
- * floating stack with the rounded four-tab menu and the banner (#3270), the full-screen side menu and the exit
+ * bottom stack with the full-width tab bar and the banner (#3270, #3392), the full-screen side menu and the exit
  * confirmation. Android back closes the menu, then a dialog, and on a main tab asks before leaving ([onExit]).
  * [content] gives the selected tab's page and bar; it is composed while its tab is selected, so a page starts afresh
  * each time. [overlay], while not null, shows a page over the tab page and the menu (the settings pages, #2891): the

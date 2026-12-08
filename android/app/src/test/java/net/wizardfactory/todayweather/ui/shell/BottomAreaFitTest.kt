@@ -78,7 +78,7 @@ class BottomAreaFitTest {
 
     /**
      * CODEX-3271-10: a hardware keyboard's Tab moves the focus down Hourly; each focused item the page scrolls into view
-     * lies whole above the floating stack (the banner and the menu), not under it. Hourly with the banner, 24 dp insets.
+     * lies whole above the bottom stack (the banner and the menu), not under it. Hourly with the banner, 24 dp insets.
      */
     @Test
     fun BA_12_tabFocusScrollsItemsAboveTheStack() {

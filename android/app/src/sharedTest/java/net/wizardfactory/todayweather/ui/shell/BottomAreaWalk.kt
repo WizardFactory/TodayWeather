@@ -62,7 +62,7 @@ import net.wizardfactory.todayweather.ui.settings.SettingsTags
 /**
  * BA-12 (#3259, #3270, specs/issue-3246.md) for the JVM and the emulator (src/sharedTest): the production pages over the
  * offline corpus fixtures with a [TestBanner] in one of its [Case]s. Each of Hourly, Daily, Air and Saved Places is
- * scrolled to its end: its last card or row lies whole above the floating stack (the banner strip's top while one is
+ * scrolled to its end: its last card or row lies whole above the bottom stack (the banner strip's top while one is
  * reserved, else the menu block's: content scrolled under the stack does not count), the page's bottom content padding
  * fills the stack's height, and its lowest action that shows runs its own handler (CODEX-3266-6): Hourly's air forecast source row opens its popup, Daily's daily air table opens Air, Air's
  * last unselected station becomes selected and the last place row opens its place; no tap reaches a tab or the banner.
@@ -160,7 +160,7 @@ class BottomAreaWalk(
         quiet()
     }
 
-    /** The floating stack's top: the banner strip's while one is reserved, else the menu block's (with its top padding). */
+    /** The bottom stack's top: the banner strip's while one is reserved, else the menu block's. */
     fun stackTop(): Dp = stackNode().getBoundsInRoot().top
 
     /** [stackTop] in the root's pixels. */
@@ -179,7 +179,7 @@ class BottomAreaWalk(
         val problems = mutableListOf<String>()
         /**
          * Scrolls [page] (the page's scroll container) to its end, as a reader does; then [last]'s bottom, the page's last
-         * row, must show whole above the floating stack (a card taller than the viewport may start above it). Not
+         * row, must show whole above the bottom stack (a card taller than the viewport may start above it). Not
          * `performScrollTo`: it counts the area under the stack as visible and stops with the row under the menu (release
          * CI run 46758598106, Saved Places in landscape with gesture navigation).
          */
@@ -223,7 +223,7 @@ class BottomAreaWalk(
             node.boundsInRoot.toString()).joinToString(" ")
         /**
          * The page's last action: of its actionable elements, the one lowest on the page (scrolled into view, whole and
-         * above the floating stack, or reported), and on Air its last unselected station.
+         * above the bottom stack, or reported), and on Air its last unselected station.
          */
         fun lastAction(page: String, where: String, unselected: Boolean = false): SemanticsNode? {
             fun all() = rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick) and hasAnyAncestor(hasTestTag(page)))

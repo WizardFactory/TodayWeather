@@ -145,9 +145,9 @@ class AdsDeviceTest {
     }
 
     /**
-     * #3211, #3259, #3270: with `-e adFormats banner` the anchored test banner floats directly above the menu on each tab;
+     * #3211, #3259, #3270: with `-e adFormats banner` the anchored test banner sits directly above the tab bar on each tab;
      * with `-e adFormats off` (`tw_banner_enabled` false) it does not appear. Each weather tab is also scrolled to its end,
-     * where its last block lies above the floating stack, and Saved Places' search with the keyboard up hides the banner.
+     * where its last block lies above the bottom stack, and Saved Places' search with the keyboard up hides the banner.
      * The whole screen is captured at each state, prefixed by `-e theme` when given.
      */
     @Test
@@ -164,7 +164,7 @@ class AdsDeviceTest {
                 val banner = rule.onNodeWithTag(ShellTags.BANNER).getBoundsInRoot()
                 val menu = rule.onNodeWithTag(ShellTags.TAB_MENU).getBoundsInRoot()
                 val strip = rule.onNodeWithTag(ShellTags.BANNER_STRIP).getBoundsInRoot()
-                // #3270: directly above the floating menu, 8 dp of gap, at the menu's width (spec BA-1, BA-2).
+                // #3270, #3392: directly above the tab bar, 8 dp of gap, at the bar's width (spec BA-1, BA-2).
                 assertTrue("the banner sits 8 dp above the menu ($banner, menu $menu)", kotlin.math.abs((menu.top - banner.bottom - 8.dp).value) <= 0.6f)
                 assertTrue("at the menu's width ($banner, menu $menu)", kotlin.math.abs((menu.left - banner.left).value) <= 1f &&
                     kotlin.math.abs((menu.right - banner.right).value) <= 1f)
