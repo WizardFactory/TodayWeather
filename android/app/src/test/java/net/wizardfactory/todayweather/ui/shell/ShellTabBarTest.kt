@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import com.google.android.gms.ads.AdSize
 import net.wizardfactory.todayweather.core.domain.shell.BottomArea
 import net.wizardfactory.todayweather.core.domain.shell.Tab
 import net.wizardfactory.todayweather.core.domain.shell.Theme
@@ -109,6 +110,25 @@ class ShellTabBarTest {
         quiet()
     }
 
+    /** Insets in whole pixels: a [top] status bar, a [bottom] navigation bar (three buttons) and [side] at the right. */
+    private fun insetsPx(top: Int, bottom: Int, side: Int = 0) {
+        rule.runOnUiThread {
+            val status = Insets.of(0, top, 0, 0)
+            val nav = Insets.of(0, 0, side, bottom)
+            val tap = Insets.of(0, top, side, bottom)
+            val builder = WindowInsetsCompat.Builder()
+                .setInsets(WindowInsetsCompat.Type.statusBars(), status).setInsetsIgnoringVisibility(WindowInsetsCompat.Type.statusBars(), status)
+                .setInsets(WindowInsetsCompat.Type.navigationBars(), nav).setInsetsIgnoringVisibility(WindowInsetsCompat.Type.navigationBars(), nav)
+                .setInsets(WindowInsetsCompat.Type.tappableElement(), tap).setInsetsIgnoringVisibility(WindowInsetsCompat.Type.tappableElement(), tap)
+            ViewCompat.dispatchApplyWindowInsets(rule.activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0), builder.build())
+        }
+        rule.waitForIdle()
+        quiet()
+    }
+
+    /** A node's laid-out size in pixels. */
+    private fun sizePx(tag: String) = rule.onNodeWithTag(tag).fetchSemanticsNode().size
+
     private fun quiet() {
         rule.mainClock.advanceTimeBy(StripReservation.QUIET_MS + 50)
         rule.waitForIdle()
@@ -152,8 +172,8 @@ class ShellTabBarTest {
     }
 
     /**
-     * The bar's top edge has one hairline in the theme's divider color: its own first row under the banner's gap, and
-     * without a banner the page's last row, the bar meeting the page (one line, not two).
+     * CODEX-3393-2: one hairline in the theme's divider color, the bar's own on its first row, with the banner's strip
+     * above the bar and without one: none at the page's last row, where the strip's gap or the bar follows.
      */
     @Test
     fun aHairlineLiesAtTheBarsTopEdgeInLight() = hairline(Theme.LIGHT)
@@ -167,24 +187,23 @@ class ShellTabBarTest {
         insets()
         val colors = ShellColors.of(theme, Tab.HOURLY)
         val line = hex(colors.tabLine.toArgb())
-        assertTrue(exists(ShellTags.BANNER_STRIP))
-        var image = image()
-        var top = px(bounds(ShellTags.TAB_MENU).top)
-        for (x in listOf(1, image.width / 2, image.width - 2)) {
-            assertEquals("$theme, banner: the hairline on the bar's first row at $x", line, hex(image.getPixel(x, top)))
-            assertEquals("$theme, banner: the gap above it shows the page", hex(colors.page.toArgb()), hex(image.getPixel(x, top - px(4.dp))))
+        fun lines(state: String) {
+            val image = image()
+            val top = px(bounds(ShellTags.TAB_MENU).top)
+            val end = px(bounds(ShellTags.PAGE_VIEWPORT).bottom)
+            for (x in listOf(image.width / 2, image.width - 2)) {
+                val rows = (end - 3..top + 3).filter { hex(image.getPixel(x, it)) == line }
+                assertEquals("$theme, $state: one hairline from the page's end ($end) to the bar ($top) at $x, the bar's first row", listOf(top), rows)
+            }
         }
+        assertTrue(exists(ShellTags.BANNER_STRIP))
+        lines("banner")
         banner.wanted = false
         rule.waitForIdle()
         quiet()
         assertFalse(exists(ShellTags.BANNER_STRIP))
-        image = image()
-        top = px(bounds(ShellTags.TAB_MENU).top)
-        assertEquals("without a banner the page ends at the bar", top, px(bounds(ShellTags.PAGE_VIEWPORT).bottom))
-        for (x in listOf(1, image.width / 2, image.width - 2)) {
-            assertEquals("$theme, no banner: the hairline right above the bar at $x", line, hex(image.getPixel(x, top - 1)))
-            assertEquals("$theme, no banner: one line, the bar's first row is its own color", hex(colors.menuSurface.toArgb()), hex(image.getPixel(x, top)))
-        }
+        assertEquals("without a banner the page ends at the bar", px(bounds(ShellTags.TAB_MENU).top), px(bounds(ShellTags.PAGE_VIEWPORT).bottom))
+        lines("no banner")
     }
 
     /** Per tab: the selected tab shows its filled glyph and no pill, the other three their outlined glyphs. */
@@ -271,6 +290,70 @@ class ShellTabBarTest {
     @Test
     @Config(qualifiers = "w1280dp-h800dp-land")
     fun aTabletWithTheNavigationBarAtTheSideRequestsTheBannerBesideIt() = requestWidth(1280, side = 48)
+
+    /**
+     * CODEX-3393-1: at a fractional density the request is the widest whole dp whose ad the Ads SDK lays out no wider than
+     * the strip's pixels (its own conversion, `AdSize.getWidthInPixels`), and one dp more would be wider; the strip and the
+     * bar are those pixels. The strip's width is set to each of [strips] px by the side inset.
+     */
+    private fun requestAtPixels(vararg strips: Int) {
+        val banner = TestBanner()
+        show(banner)
+        val window = rule.onRoot().fetchSemanticsNode().size.width
+        val problems = mutableListOf<String>()
+        for (strip in strips) {
+            insetsPx(top = px(24.dp), bottom = px(48.dp), side = window - strip)
+            assertEquals("the bar is the strip's $strip px", strip, sizePx(ShellTags.TAB_MENU).width)
+            assertEquals("the strip is $strip px", strip, sizePx(ShellTags.BANNER_STRIP).width)
+            val width = checkNotNull(banner.reserved) { "a strip at $strip px" }
+            val ad = AdSize(width, 50).getWidthInPixels(rule.activity)
+            val wider = AdSize(width + 1, 50).getWidthInPixels(rule.activity)
+            if (ad > strip || wider <= strip) problems += "$strip px: $width dp is $ad px, ${width + 1} dp $wider px"
+        }
+        assertEquals(emptyList<String>(), problems)
+    }
+
+    @Test
+    @Config(qualifiers = "w412dp-h900dp-420dpi")
+    fun at420DpiTheRequestIsTheWidestWholeDpWhoseAdFitsTheStrip() = requestAtPixels(1076, 1080, 1077, 1000)
+
+    @Test
+    @Config(qualifiers = "w412dp-h900dp-390dpi")
+    fun at390DpiTheRequestIsTheWidestWholeDpWhoseAdFitsTheStrip() = requestAtPixels(999, 1001, 1004, 992)
+
+    @Test
+    @Config(qualifiers = "w412dp-h900dp-440dpi")
+    fun at440DpiTheRequestIsTheWidestWholeDpWhoseAdFitsTheStrip() = requestAtPixels(995, 1003, 1080, 1133)
+
+    /**
+     * CODEX-3393-3: BA-7 counts the viewport in the layout's pixels. At 390 dpi, with a 59 px status bar and a 64 dp banner,
+     * a navigation bar that leaves the window exactly 360 dp of viewport in exact dp omits the banner: the layout rounds
+     * the strip (72 dp, 175.5 px) to 176 px, which leaves 877 px, 359.79 dp. One pixel less of navigation bar keeps it, and
+     * then the viewport is the window's pixels less the bars', the bar's and the strip's 176, ending at the strip's top.
+     */
+    @Test
+    @Config(qualifiers = "w443dp-h554dp-390dpi")
+    fun theViewportBa7CountsIsTheLaidOutOne() {
+        val banner = TestBanner(heightDp = 64)
+        show(banner)
+        insetsPx(top = 59, bottom = 117)
+        val height = rule.onRoot().fetchSemanticsNode().size.height
+        val menu = sizePx(ShellTags.TAB_MENU).height
+        val bottom = height - 59 - menu - 1053
+        assertTrue("a navigation bar of $bottom px", bottom in 1..300)
+        insetsPx(top = 59, bottom = bottom)
+        assertEquals("the strip would be 175.5 px: omitted (BA-7)", null, banner.slot)
+        assertFalse(exists(ShellTags.BANNER_STRIP))
+        insetsPx(top = 59, bottom = bottom - 1)
+        assertTrue("one pixel more of viewport keeps it", exists(ShellTags.BANNER_STRIP))
+        val d = rule.density.density
+        val strip = rule.onNodeWithTag(ShellTags.BANNER_STRIP).fetchSemanticsNode()
+        assertEquals("the strip is 176 px", 176, strip.size.height)
+        val viewport = rule.onNodeWithTag(ShellTags.PAGE_VIEWPORT).fetchSemanticsNode().boundsInRoot
+        assertEquals("the viewport ends at the strip's top", strip.boundsInRoot.top, viewport.bottom, 0.5f)
+        assertEquals("878 px of viewport", 878f, viewport.bottom - 59f, 0.5f)
+        assertTrue("at least 360 dp", (viewport.bottom - 59f) / d >= BottomArea.MIN_VIEWPORT_DP)
+    }
 
     /** The strip and the bar have the same edges to the pixel, and the gap between the banner and the bar takes its touches. */
     @Test

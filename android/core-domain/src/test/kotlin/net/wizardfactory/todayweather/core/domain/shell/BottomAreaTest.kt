@@ -53,21 +53,59 @@ class BottomAreaTest {
     }
 
     /**
-     * The width is the layout's whole pixels of the inner width turned back into whole dp, rounded down, so the banner
-     * never overflows the bar's edges, at every density.
+     * The Ads SDK's own conversion of a banner's dp to the pixels its ad view is laid out at (AdMob 25.3.0,
+     * `AdSize.getWidthInPixels`: `(int) TypedValue.applyDimension(COMPLEX_UNIT_DIP, dp, metrics)`, the float product with
+     * the density, truncated). ShellTabBarTest checks it against the SDK itself.
+     */
+    private fun sdkPx(dp: Int, density: Float): Int = (dp.toFloat() * density).toInt()
+
+    /**
+     * CODEX-3393-1: the request is the widest whole dp whose ad, at the SDK's conversion, fits the strip's pixels: never
+     * wider than the strip, and one dp more would be. At 420 dpi a 1,076 px strip takes 410 dp (1,076 px), not 409
+     * (1,073 px); a 1,080 px strip 411 dp (1,078 px). The layout's pixels are the window's whole pixels less the side
+     * insets', which the dp of the [WindowSize] carry.
      */
     @Test
-    fun BA_2_theStripsWidthIsTheInnerWidthInWholeDpAtEveryDensity() {
+    fun BA_2_theRequestIsTheWidestWholeDpWhoseAdFitsTheStripsPixels() {
+        assertEquals(410, BottomArea.stripWidthDp(WindowSize(1076 / 2.625f, 800f, 24f, 48f, 0f), 2.625f))
+        assertEquals(411, BottomArea.stripWidthDp(WindowSize(1080 / 2.625f, 800f, 24f, 48f, 0f), 2.625f))
+        assertEquals(410, BottomArea.stripWidthDp(WindowSize(1128 / 2.625f, 800f, 24f, 48f, 48 / 2.625f), 2.625f))
         val problems = mutableListOf<String>()
-        for (density in listOf(1f, 1.5f, 2f, 2.625f, 2.75f, 3f, 3.5f)) for (tenths in 1500..24000 step 7) {
-            val width = tenths / 10f
-            val dp = BottomArea.stripWidthDp(WindowSize(width, 800f, 24f, 48f, 0f), density)
-            val available = kotlin.math.floor(width * density + 0.001f).toInt()
-            if (dp * density > available + 0.01f) problems += "$density $width: $dp dp overflows $available px"
-            if ((dp + 1) * density <= available - 0.01f) problems += "$density $width: $dp dp leaves a whole dp"
+        for (density in listOf(1f, 1.5f, 2f, 2.4375f, 2.625f, 2.75f, 3f, 3.5f)) for (pixels in 200..3000) {
+            val dp = BottomArea.stripWidthDp(WindowSize(pixels / density, 800f, 24f, 48f, 0f), density)
+            if (sdkPx(dp, density) > pixels) problems += "$density, $pixels px: $dp dp is ${sdkPx(dp, density)} px, wider than the strip"
+            if (sdkPx(dp + 1, density) <= pixels) problems += "$density, $pixels px: ${dp + 1} dp would fit too"
         }
-        assertEquals(emptyList(), problems.take(10))
+        assertEquals(emptyList(), problems.take(10), "${problems.size} widths")
         assertEquals(0, BottomArea.stripWidthDp(WindowSize(0f, 800f, 24f, 48f, 0f)))
+    }
+
+    /**
+     * CODEX-3393-3: BA-7 decides with the pixels the layout gives the stack: the strip is the gap and the banner in whole
+     * pixels as the layout rounds them. At 390 dpi (2.4375) a 1,351 px window with a 59 px status bar, a 117 px navigation
+     * bar, a 122 px tab bar and a 64 dp banner leaves 360 dp in exact dp, but the strip is laid out 176 px high (175.5
+     * rounded), so the viewport is 877 px, 359.79 dp: the banner is omitted.
+     */
+    @Test
+    fun BA_7_theViewportIsCountedInTheLayoutsPixels() {
+        val d = 2.4375f
+        val window = WindowSize(1080 / d, 1351 / d, 59 / d, 117 / d, 0f)
+        assertEquals(StripPlan(null, null), BottomArea.plan(window, 122 / d, { 64 }, wanted = true, hidden = false, density = d))
+        // Every window the plan keeps a banner for has 360 dp of viewport in the layout's pixels: the window's whole
+        // pixels less the bars', the bar's and the strip's, the strip rounded as the layout rounds its dp.
+        val problems = mutableListOf<String>()
+        for (density in listOf(1.5f, 2.4375f, 2.625f, 2.75f, 3.5f)) for (height in 1000..1500) for (banner in listOf(50, 57, 64)) {
+            val top = 59
+            val bottom = 117
+            val menu = 122
+            val plan = BottomArea.plan(WindowSize(1080 / density, height / density, top / density, bottom / density, 0f),
+                menu / density, { banner }, wanted = true, hidden = false, density = density)
+            val strip = Math.round((BottomArea.GAP_DP + banner) * density)
+            val viewport = height - top - bottom - menu - strip
+            if (plan.slot != null && viewport < BottomArea.MIN_VIEWPORT_DP * density) problems += "$density, $height px, $banner dp: $viewport px"
+            if (plan.slot == null && viewport >= BottomArea.MIN_VIEWPORT_DP * density) problems += "$density, $height px, $banner dp: omitted at $viewport px"
+        }
+        assertEquals(emptyList(), problems.take(10), "${problems.size} windows")
     }
 
     @Test

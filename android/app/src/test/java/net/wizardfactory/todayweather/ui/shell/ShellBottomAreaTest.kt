@@ -650,9 +650,10 @@ class ShellBottomAreaTest {
     fun theStripsGapShowsThePageBackgroundAndTheBarIsOpaqueInDark() = marginsAndMenu(Theme.DARK)
 
     /**
-     * The separator (AK, 2026-12-02): one 1 px hairline in the theme's divider color where the page's viewport ends, across
-     * the page's width, with a banner, without one and with the keyboard up; it is no semantics node (no touches, nothing a
-     * service reads).
+     * The separator (AK, 2026-12-02; CODEX-3393-2): one 1 px hairline in the theme's divider color across the width, the
+     * tab bar's own on its first row while the bar shows (with a banner, whose strip lies between the page and the bar, and
+     * without one), none at the page's end then; with the keyboard over the bar, the page's on its last row above the
+     * keyboard. It is no semantics node (no touches, nothing a service reads).
      */
     @Test
     fun aHairlineEndsTheViewportInEveryStateInLight() = separator(Theme.LIGHT)
@@ -666,12 +667,17 @@ class ShellBottomAreaTest {
         insets()
         quiet()
         val color = ShellColors.of(theme, Tab.HOURLY).tabLine.toArgb()
-        fun check(state: String) {
+        fun check(state: String, keyboard: Boolean = false) {
             val bottom = node(ShellTags.PAGE_VIEWPORT).boundsInRoot.bottom
-            val y = (bottom - 0.5f).toInt()
+            val end = (bottom - 0.5f).toInt()
+            val bar = (node(ShellTags.TAB_MENU).boundsInRoot.top + 0.5f).toInt()
             val image = rule.onRoot().captureToImage().asAndroidBitmap()
-            for (x in listOf(1, image.width / 2, image.width - 2)) {
-                assertEquals("$theme, $state: the hairline at ($x, $y), the viewport's last row", Integer.toHexString(color), Integer.toHexString(image.getPixel(x, y)))
+            // Under the keyboard nothing shows: the rows from the page's end to the bar, or with the keyboard to its top.
+            val last = if (keyboard) end else bar + 2
+            val expected = listOf(if (keyboard) end else bar)
+            for (x in listOf(image.width / 2, image.width - 2)) {
+                val rows = (end - 3..last).filter { image.getPixel(x, it) == color }
+                assertEquals("$theme, $state: one hairline at $x (page's last row $end, bar's first row $bar)", expected, rows)
             }
             fun all(node: androidx.compose.ui.semantics.SemanticsNode): List<androidx.compose.ui.semantics.SemanticsNode> =
                 listOf(node) + node.children.flatMap(::all)
@@ -690,7 +696,7 @@ class ShellBottomAreaTest {
         check("no banner")
         insets(ime = 300)
         quiet()
-        check("keyboard")
+        check("keyboard", keyboard = true)
     }
 
     /**

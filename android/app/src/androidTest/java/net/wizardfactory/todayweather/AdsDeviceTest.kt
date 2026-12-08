@@ -96,6 +96,7 @@ class AdsDeviceTest {
             ScreenFitWalk(rule).seed()
             select(Tab.HOURLY)
             rule.waitUntil(120_000) { rule.onAllNodes(hasTestTag(ShellTags.BANNER)).fetchSemanticsNodes().isNotEmpty() }
+            assertTheAdFitsTheStrip("Hourly")
             capture("retired-hourly-banner")
             var tab = Tab.HOURLY
             repeat(SWITCHES) { i ->
@@ -170,6 +171,7 @@ class AdsDeviceTest {
                     kotlin.math.abs((menu.right - banner.right).value) <= 1f)
                 assertTrue("its strip runs from its top to the menu", kotlin.math.abs((banner.top - strip.top).value) <= 0.6f &&
                     kotlin.math.abs((strip.bottom - menu.top).value) <= 0.6f)
+                assertTheAdFitsTheStrip(tab.name)
                 capture("${tab.name.lowercase()}-banner")
             } else {
                 Thread.sleep(10_000)
@@ -340,6 +342,44 @@ class AdsDeviceTest {
     private companion object {
         /** Hourly <-> Daily switches, each after a read past the chart. */
         const val SWITCHES = 12
+    }
+
+    /**
+     * CODEX-3393-1: the loaded ad, in pixels: the AdView fills the strip, and the ad inside it is the request's width at the
+     * Ads SDK's own conversion (`AdSize.getWidthInPixels`), no wider than the strip, with one dp more wider than the strip;
+     * the SDK centers it in the AdView (BaseAdView.onLayout), the odd pixel of what is left on the right.
+     */
+    private fun assertTheAdFitsTheStrip(state: String) {
+        rule.waitUntil(60_000) {
+            var laidOut = false
+            rule.runOnUiThread { laidOut = adView()?.let { it.childCount > 0 && it.getChildAt(0).width > 0 } == true }
+            laidOut
+        }
+        val strip = rule.onNodeWithTag(ShellTags.BANNER_STRIP).fetchSemanticsNode().size.width
+        var report = ""
+        rule.runOnUiThread {
+            val view = checkNotNull(adView())
+            val ad = view.getChildAt(0)
+            val size = checkNotNull(view.adSize)
+            val pixels = size.getWidthInPixels(view.context)
+            val wider = com.google.android.gms.ads.AdSize(size.width + 1, size.height).getWidthInPixels(view.context)
+            report = "$state: strip $strip px, AdView ${view.width} px, request ${size.width} dp = $pixels px (${size.width + 1} dp = $wider px), ad ${ad.width} px at ${ad.left}"
+            assertEquals("$report: the AdView fills the strip", strip, view.width)
+            assertEquals("$report: the ad is the request's SDK pixels", pixels, ad.width)
+            assertTrue("$report: no wider than the strip", pixels <= strip)
+            assertTrue("$report: one dp more would be wider than the strip", wider > strip)
+            assertEquals("$report: centered", (strip - pixels) / 2, ad.left)
+        }
+        android.util.Log.i("AdsDeviceTest", report)
+    }
+
+    private fun adView(): com.google.android.gms.ads.AdView? {
+        fun find(view: android.view.View): com.google.android.gms.ads.AdView? = when (view) {
+            is com.google.android.gms.ads.AdView -> view
+            is android.view.ViewGroup -> (0 until view.childCount).firstNotNullOfOrNull { find(view.getChildAt(it)) }
+            else -> null
+        }
+        return find(rule.activity.window.decorView)
     }
 
     private fun capture(shot: String) {
