@@ -165,19 +165,23 @@ extension HostedShellTests {
             }
         }
 
-        /// The banner as a fixture: it records each request and loads at once, or never answers (a banner still loading).
+        /// The banner as a fixture: it records each request and loads at once, or never answers (a banner still loading);
+        /// a request at one of the `noFill` widths fails at once, inside the call (no fill).
         @MainActor final class Adapter: BannerAdapter {
             let loads: Bool
+            let noFill: Set<Int>
             let log: Log
             var moment: @MainActor () -> Moment? = { nil }
 
-            init(loads: Bool, log: Log) {
+            init(loads: Bool, noFill: Set<Int> = [], log: Log) {
                 self.loads = loads
+                self.noFill = noFill
                 self.log = log
             }
 
             func create(width: Int, onLoaded: @escaping @MainActor () -> Void, onFailed: @escaping @MainActor () -> Void) {
                 if let at = moment() { log.events.append(.request(width: width, at: at)) }
+                if noFill.contains(width) { return onFailed() }
                 if loads { onLoaded() }
             }
 
@@ -399,7 +403,7 @@ extension HostedShellTests {
             /// The tab's scroll view, found before any page covers it.
             private var tabScroll: UIScrollView?
 
-            init(clock: Clock, loads: Bool, pages: Bool, window: Window = .phone, bannerOn: Bool = true) {
+            init(clock: Clock, loads: Bool, pages: Bool, window: Window = .phone, bannerOn: Bool = true, noFill: Set<Int> = []) {
                 self.clock = clock
                 self.loads = loads
                 self.pages = pages
@@ -410,7 +414,7 @@ extension HostedShellTests {
                 self.platform = platform
                 let config = Config(banner: bannerOn)
                 self.config = config
-                let adapter = Adapter(loads: loads, log: log)
+                let adapter = Adapter(loads: loads, noFill: noFill, log: log)
                 let analytics = UsageAnalytics(sdk: PrivacyRowsTests.Sdk(), records: PrivacyRowsTests.Records(),
                                                trafficType: "development", region: "KR")
                 monetization = Monetization(analytics: analytics, settings: AppOpenWiringTests.settings, openURL: { _ in },
@@ -566,6 +570,17 @@ extension HostedShellTests {
                 return Banner(strip: strip.map { [$0.minX, $0.minY, $0.width, $0.height].map(Self.tenth) },
                               shown: monetization.bannerShown, wanted: monetization.bannerWanted, slot: report?.slot, reported: report?.reserved,
                               covered: report?.covered ?? false, requests: log.requests)
+            }
+
+            /// The strip's touch guards in the window (BA-2): one while a strip is drawn, none otherwise.
+            func guards() -> Int {
+                var count = 0
+                var queue: [UIView] = [hosted.window]
+                while let view = queue.popLast() {
+                    if view is BannerStripGuard.GuardView { count += 1 }
+                    queue += view.subviews
+                }
+                return count
             }
 
             /// The menu block on screen (BA-7's measured menu): the surface around the tabs with the block's padding.
@@ -980,6 +995,92 @@ extension HostedShellTests {
             #expect(run.reservation.reserved == slot && last.strip != nil && last.slot == slot && last.reported == slot && !last.covered,
                     "\(name): the strip is on screen and the banner has heard of it: \(last)")
             run.checkLog(name)
+        }
+
+        /// CODEX-3387-6. A width that got no fill is remembered (BA-4): the banner does not want a strip of it again.
+        /// The window is wide, at the large text, with a loaded banner in its 468 pt strip, and the 361 pt width got no
+        /// fill earlier. In one update the window returns to the short 393 pt one and the text to the regular size,
+        /// with a page over the tabs closing in it or without any page. In that update the menu's old measurement
+        /// leaves no slot, the new one gives the 361 pt slot, and the banner, hearing of that slot, does not want it:
+        /// what the layout decides changes several times before it is final (the cover, the measurement, the strip to
+        /// reserve three times, the banner's answer). The end must not depend on how many of those changes one update
+        /// delivers: no strip and no guard stay for the width that failed, nothing is requested at it again, and the
+        /// shell is where the same changes made one at a time, each in a settled update, leave it.
+        @Test("BA-4, BA-5, CODEX-3387-6: a window that returns, in the update that changes the menu's height, to a width that got no fill ends with no strip, no guard and no request at that width, as it does when the changes come one at a time",
+              arguments: [true, false])
+        func BA_4_theStripOfAWidthThatGotNoFillDoesNotStayAfterOneUpdate(_ withPage: Bool) async throws {
+            let clock = Clock()
+            let narrow = try #require(Window.short.slot)
+            let wide = try #require(Window.wide.largeTextSlot)
+            // The first makes the changes in one update, the second one at a time.
+            let runs = (0..<2).map { _ in Run(clock: clock, loads: true, pages: withPage, window: .short, noFill: [narrow.width]) }
+            let (fast, slow) = (runs[0], runs[1])
+            defer { runs.forEach { $0.close() } }
+            func pause(_ ms: Int = 200) async throws {
+                try await Task.sleep(for: .milliseconds(ms))
+                runs.forEach { $0.layout() }
+                try await Task.sleep(for: .milliseconds(60))
+                runs.forEach { $0.layout() }
+            }
+            for run in runs { try run.start() }
+            try await pause(400)
+            for run in runs {
+                let first = run.banner()
+                try #require(first.requests == [narrow.width] && run.reservation.reserved == nil && !first.wanted && first.strip == nil,
+                             "the request at \(narrow.width) pt got no fill and its strip went: \(first)")
+            }
+            // The wider window at the large text: its strip, requested after the spacing and filled.
+            runs.forEach {
+                $0.apply(.window(.wide))
+                $0.apply(.text(true))
+            }
+            try await pause()
+            clock.advance(TwAds.spacingMs)
+            try await pause()
+            if withPage {
+                runs.forEach { $0.apply(.open) }
+                try await pause()
+            }
+            for run in runs {
+                let loaded = run.banner()
+                try #require(loaded.requests == [narrow.width, wide.width] && run.reservation.reserved == wide && loaded.wanted
+                                 && loaded.covered == withPage && loaded.shown == !withPage,
+                             "the \(wide.width) pt strip is reserved with its banner loaded: \(loaded)")
+            }
+
+            // In one update.
+            if withPage { fast.apply(.close) }
+            fast.apply(.window(.short))
+            fast.apply(.text(false))
+            // One at a time.
+            if withPage {
+                slow.apply(.close)
+                try await pause()
+            }
+            slow.apply(.window(.short))
+            try await pause()
+            slow.apply(.text(false))
+            try await pause()
+            clock.advance(TwAds.spacingMs)
+            try await pause()
+
+            for (name, run) in [("in one update", fast), ("one at a time", slow)] {
+                let banner = run.banner()
+                let menu = try run.menuBlock()
+                #expect(BottomArea.fits(Window.short.area, menuBlock: menu, banner: narrow.height),
+                        "\(name): the window has the \(narrow.width) pt slot with the menu on screen: \(menu)")
+                #expect(run.reservation.reserved == nil && banner.strip == nil && run.guards() == 0,
+                        "\(name): no strip and no guard stay for a width that got no fill: reserved \(String(describing: run.reservation.reserved)), guards \(run.guards()), \(banner)")
+                #expect(banner.requests == [narrow.width, wide.width], "\(name): nothing is requested again at the width that got no fill: \(banner)")
+                #expect(!banner.wanted && !banner.shown, "\(name): the banner wants no strip of that width and shows nothing: \(banner)")
+                #expect(banner.slot == narrow && banner.reported == nil && !banner.covered,
+                        "\(name): the banner has heard of the window's slot and of no strip: \(banner)")
+                run.checkLog(name)
+            }
+            let (inOne, oneAtATime) = (fast.banner(), slow.banner())
+            #expect(inOne == oneAtATime, "in one update \(inOne), one at a time \(oneAtATime)")
+            let (tab, tabOneAtATime) = (try fast.tab(), try slow.tab())
+            #expect(tab == tabOneAtATime, "the tab in one update \(tab), one at a time \(tabOneAtATime)")
         }
 
         /// BA-5: the menu never moves. The selected tab's label is semibold, so at a large text size it can wrap onto
