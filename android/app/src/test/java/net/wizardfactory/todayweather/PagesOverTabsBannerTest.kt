@@ -10,12 +10,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -49,6 +52,7 @@ import net.wizardfactory.todayweather.core.storage.UnitSettings
 import net.wizardfactory.todayweather.ui.alarms.AlarmsHost
 import net.wizardfactory.todayweather.ui.alarms.AlarmsTags
 import net.wizardfactory.todayweather.ui.forecast.PhotoLoader
+import net.wizardfactory.todayweather.ui.forecast.ForecastTags
 import net.wizardfactory.todayweather.ui.forecast.WeatherTabHost
 import net.wizardfactory.todayweather.ui.forecast.WeatherTabTags
 import net.wizardfactory.todayweather.ui.forecast.forecastTexts
@@ -257,6 +261,86 @@ class PagesOverTabsBannerTest {
             rule.mainClock.autoAdvance = false
             rule.onNodeWithTag(WeatherTabTags.BELL).performClick()
         }
+
+    private fun hourly() = rule.onNodeWithTag(ForecastTags.PAGE).fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+
+    /** The tab's viewport under the shell (the page over the tabs does not read it). */
+    private fun tabViewportBottom() = rule.onNodeWithTag(ShellTags.PAGE_VIEWPORT, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.bottom
+
+    private fun frames(n: Int) = repeat(n) {
+        rule.mainClock.advanceTimeByFrame()
+        rule.waitForIdle()
+    }
+
+    /**
+     * CODEX-3386-7: Hourly read to its end with the loaded banner, then the weather header's bell opens the alarm page for
+     * [openMs] (with [inside] done on it) and Android back closes it. While the page covers the tab the tab's strip is
+     * held, so the tab is found as it was left: in the first frame after the close its strip is there and its viewport and
+     * offset are unchanged (still the end), the loaded banner shows in it by the next frame, and no request is made.
+     */
+    private fun alarmPageKeepsTheTabAsItWasLeft(openMs: Long, inside: () -> Unit = {}) {
+        val requests = loadedBanner()
+        rule.onNodeWithTag(ForecastTags.PAGE).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 1_000_000f) }
+        settle()
+        val end = hourly().value()
+        assertEquals("Hourly at its end", hourly().maxValue(), end, 0.5f)
+        val viewport = tabViewportBottom()
+        assertTrue(bannerShown())
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithTag(WeatherTabTags.BELL).performClick()
+        frames(3)
+        assertTrue("the alarm page shows", exists(AlarmsTags.PAGE))
+        rule.mainClock.advanceTimeBy(openMs - 48)
+        rule.waitForIdle()
+        inside()
+        assertTrue(exists(AlarmsTags.PAGE))
+        assertFalse("no banner view on the page", bannerShown())
+        assertFalse("no strip on the page", exists(ShellTags.BANNER_STRIP))
+        assertEquals("the tab under the page is unchanged", viewport, tabViewportBottom(), 0.5f)
+        assertEquals("its offset too", end, hourly().value(), 0.5f)
+        androidBack()
+        // Frame by frame up to the one where the page is gone (the alarm page answers back once its state is read).
+        var waited = 0
+        while (exists(AlarmsTags.PAGE) && waited++ < 30) frames(1)
+        assertFalse("closed", exists(AlarmsTags.PAGE))
+        assertTrue("the strip in the first frame after the close", exists(ShellTags.BANNER_STRIP))
+        assertEquals("no viewport change", viewport, tabViewportBottom(), 0.5f)
+        assertEquals("still at the end", end, hourly().value(), 0.5f)
+        frames(1)
+        assertTrue("the loaded banner in it by the next frame", bannerShown())
+        rule.mainClock.autoAdvance = true
+        settle()
+        rule.mainClock.advanceTimeBy(60_000)
+        rule.waitForIdle()
+        assertEquals("a minute later, the same viewport", viewport, tabViewportBottom(), 0.5f)
+        assertEquals("and the same end", end, hourly().value(), 0.5f)
+        assertEquals("at the end of the range", hourly().maxValue(), hourly().value(), 0.5f)
+        assertTrue(bannerShown())
+        assertEquals("no new request", requests, adapter.widths)
+    }
+
+    /** The reviewer's sequence: the page open well past the quiet period (a minute). */
+    @Test
+    fun BA_6_theAlarmPageKeepsTheTabAsItWasLeft() = alarmPageKeepsTheTabAsItWasLeft(60_000)
+
+    /** Closed within the quiet period of the bell's tap. */
+    @Test
+    fun BA_6_anAlarmPageClosedWithinTheQuietPeriodKeepsTheTabAsItWasLeft() = alarmPageKeepsTheTabAsItWasLeft(150)
+
+    /** The time picker inside the page, opened and closed, with the page open past the quiet period. */
+    @Test
+    fun BA_6_theAlarmPagesTimePickerKeepsTheTabAsItWasLeft() = alarmPageKeepsTheTabAsItWasLeft(1_000) {
+        rule.onNodeWithTag(AlarmsTags.ADD).performClick()
+        frames(3)
+        assertTrue("the time picker shows", exists(AlarmsTags.PICKER))
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        rule.onNodeWithTag(AlarmsTags.PICKER_CLOSE).performClick()
+        frames(3)
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        assertFalse(exists(AlarmsTags.PICKER))
+    }
 
     /** A page over a page (units, then one unit's list) keeps it hidden; back to the units page and to the tab brings it back. */
     @Test
