@@ -255,8 +255,9 @@ class TabContent(
  * gap and the area around the menu show the page's background. The menu never moves.
  * The strip is reserved at the adaptive banner's height for its width while the banner wants it, the window keeps a
  * 360 dp viewport with it (BA-7) and nothing hides it (the keyboard, S02's editing, the side menu, the exit question,
- * every [CoverBanner] dialog and a page over the tabs, BA-6); it is reserved or released, changing that padding, only at
- * a stable transition ([StripReservation]), so a fill or a failure never moves anything (BA-5). With the keyboard up the
+ * every [CoverBanner] dialog, BA-6; a page over the tabs holds it instead, below); it is reserved or released, changing
+ * that padding, only at a stable transition ([StripReservation]), so a fill or a failure never moves anything (BA-5),
+ * and never while a full-screen ad or a page over the tabs covers the tab layer. With the keyboard up the
  * page ends at its top (BA-11).
  *
  * The banner shows only where the menu shows (AK, 2026-12-08, #3383): a page over the tabs ([overlay]) covers the menu,
@@ -265,11 +266,10 @@ class TabContent(
  * (null: none), which the app's page routes decide: the composition that first draws the page, the same one in which a
  * menu row's change closes the menu, has no banner view or strip and tells the banner it is covered before any frame
  * shows it, so no request is made on the way to the page or while it shows, a page restored at launch included. The
- * reservation under the page follows BA-5 as for any hiding input: with the plan's target null it is released at the
- * next stable transition, all #3297 rules included; only the unseen tab under the page has its padding meanwhile. The
- * page has no exit animation: the tab shows again with its strip if it is still reserved (a page closed within the
- * quiet period), its loaded banner in it; otherwise without one until the strip returns at the next stable transition
- * (BA-5, BA-7), where a loaded banner of that width shows again with no new request.
+ * page covers the tab layer as a full-screen ad does: while it shows, the tab's strip reservation underneath is held,
+ * neither reserved nor released whatever the plan ([StripReservation]), so the tab is found as it was left. The page has
+ * no exit animation: in the first frame after the close the tab shows with its strip and its viewport unchanged, and its
+ * loaded banner shows in it with no new request; a plan that changed under the page follows BA-5 after the close.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -364,9 +364,9 @@ fun TodayWeatherShell(
             if (measured) {
                 // App Open's hold only hides the banner's view (TwAds), so its strip stays planned and reserved, empty; while
                 // the ad is presented over this window nothing is reserved or released (#3297 design F, BA-4, BA-5). A page
-                // over the tabs is a hiding input like the others: its plan's target is null and the release follows BA-5;
-                // the page shows no strip either way (BannerStripBox, OverlayHost; #3383).
-                reservation.target(plan.target, Triple(window, menuBlockPx, bannerHeight))
+                // over the tabs covers the tab layer the same way: the tab's strip is held while it shows, so the tab is
+                // found as it was left; the page itself shows no strip (BannerStripBox, OverlayHost; #3383, CODEX-3386-7).
+                reservation.target(plan.target, Triple(window, menuBlockPx, bannerHeight), overTabs)
                 // The banner hears of a strip once it is laid out with the pages' padding (BannerStripBox), so a request
                 // waits for a strip on screen (BA-3, CODEX-3271-2); a release needs no layout and is heard at once.
                 report.send()

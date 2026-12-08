@@ -209,4 +209,108 @@ class StripReservationTest {
         advanceTimeBy(quiet + 1)
         assertEquals(strip, reservation.reserved)
     }
+
+    /**
+     * BA-6 (#3383, CODEX-3386-7): a page over the tabs holds the tab's strip whatever the plans say while it shows (the
+     * page's hidden plan, a keyboard or picker in it, a wider strip, no banner), however long; its close with the plan
+     * unchanged changes nothing.
+     */
+    @Test
+    fun aPageOverTheTabsHoldsTheStripWhileItShows() = runTest {
+        val reservation = StripReservation(backgroundScope, strip)
+        reservation.target(strip, "w1")
+        reservation.target(null, "w1", overTabs = true)
+        assertEquals(strip, reservation.reserved, "the page's first plan")
+        advanceTimeBy(60_000)
+        reservation.target(wide, "w1", overTabs = true)
+        reservation.target(null, "w1", overTabs = true)
+        advanceTimeBy(60_000)
+        assertEquals(strip, reservation.reserved, "a minute of plans under the page")
+        reservation.target(strip, "w1")
+        assertEquals(strip, reservation.reserved, "closed: the tab as it was")
+        advanceTimeBy(10_000)
+        assertEquals(strip, reservation.reserved)
+    }
+
+    /**
+     * A plan that changed under the page (its banner no longer wanted) applies a quiet period after the close, as after an
+     * ad's end, whether the close was a tap or came with no touch (Android back, a link).
+     */
+    @Test
+    fun aPlanChangedUnderThePageAppliesAQuietPeriodAfterTheClose() = runTest {
+        val reservation = StripReservation(backgroundScope, strip)
+        reservation.target(strip, "w1")
+        reservation.target(null, "w1", overTabs = true)
+        advanceTimeBy(10_000)
+        reservation.target(null, "w1")
+        assertEquals(strip, reservation.reserved, "at the close")
+        advanceTimeBy(quiet - 1)
+        assertEquals(strip, reservation.reserved)
+        advanceTimeBy(2)
+        assertNull(reservation.reserved)
+    }
+
+    /** An ad presented over a page: its end leaves the page's hold; the close of the page then starts the quiet period. */
+    @Test
+    fun anAdOverAPageEndsUnderThePagesHold() = runTest {
+        val reservation = StripReservation(backgroundScope, strip)
+        reservation.target(strip, "w1")
+        reservation.target(null, "w1", overTabs = true)
+        reservation.presentationStarted()
+        advanceTimeBy(5_000)
+        reservation.presentationEnded()
+        advanceTimeBy(quiet + 1)
+        assertEquals(strip, reservation.reserved, "the page still covers the tab")
+        reservation.target(null, "w1")
+        advanceTimeBy(quiet - 1)
+        assertEquals(strip, reservation.reserved)
+        advanceTimeBy(2)
+        assertNull(reservation.reserved)
+    }
+
+    /** A page closed under an ad (a link): the ad's hold goes on; its end starts the quiet period. */
+    @Test
+    fun aPageClosedUnderAnAdWaitsForTheAdsEnd() = runTest {
+        val reservation = StripReservation(backgroundScope, strip)
+        reservation.target(strip, "w1")
+        reservation.target(null, "w1", overTabs = true)
+        reservation.presentationStarted()
+        reservation.target(null, "w1")
+        advanceTimeBy(10_000)
+        assertEquals(strip, reservation.reserved, "the ad still covers the tab")
+        reservation.presentationEnded()
+        advanceTimeBy(quiet - 1)
+        assertEquals(strip, reservation.reserved)
+        advanceTimeBy(2)
+        assertNull(reservation.reserved)
+    }
+
+    /** CODEX-3386-6's order: the page's first plan just after the ad's end. The page's hold follows the ad's at once. */
+    @Test
+    fun aPageOpenedJustAfterTheAdsEndHoldsTheStrip() = runTest {
+        val reservation = StripReservation(backgroundScope, strip)
+        reservation.target(strip, "w1")
+        reservation.presentationStarted()
+        reservation.target(null, "w1")
+        reservation.presentationEnded()
+        advanceTimeBy(16)
+        reservation.target(null, "w1", overTabs = true)
+        advanceTimeBy(60_000)
+        assertEquals(strip, reservation.reserved)
+    }
+
+    /**
+     * As under an ad (CODEX-3348-14): a plan for another window while the page shows ends the page's protection, since
+     * the viewport changed anyway, and the plans follow the rules as without it until the page closes.
+     */
+    @Test
+    fun aNewWindowUnderThePageEndsItsProtection() = runTest {
+        val reservation = StripReservation(backgroundScope, strip)
+        reservation.target(strip, "w1")
+        reservation.target(null, "w1", overTabs = true)
+        reservation.target(null, "w2", overTabs = true)
+        assertNull(reservation.reserved, "released as without a page, nothing moving")
+        reservation.target(wide, "w2", overTabs = true)
+        assertEquals(wide, reservation.reserved)
+    }
 }

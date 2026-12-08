@@ -87,8 +87,8 @@
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AdMobBanner.kt": "197d0df2728a3b5cb9206435f85d6b70ec8c09f157a02b2951d0b351e03025b4",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenAds.kt": "0482f403482c3872c4a918367e7dd60e8d1266c820ffe3e2df98eccb6e48ed1d",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenService.kt": "89d5883fa226ff02676ec55ce694d756b982c57f5feec00216a858abae510478",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt": "70b7b362662c874ba80c41b320689b5f925e9a19e060c05ed0c2c56b8406dafe",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt": "27dab2c8a954da55ef6c8d1cca77e1398b06eac086beeb929b575499f39aa446",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt": "69f0810ccff3bfb8671237565f079b50435ddef31ae8d554360416ed26fb0a4a",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt": "f3353270c3142e03899cc912b140191825784d219ce7d73cb6559ec028941afe",
     "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BannerDecision.kt": "f0bf875515b83db739744685bbcf0e8b400cbe157367b5d2d6559192b9ed60e2",
     "android/app/build.gradle.kts": "7ae65d881d0b92c9a93498e427e9bcab10f13b4f9b69e3a947803a7973e406ae"
   },
@@ -333,6 +333,16 @@
         "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt"
       ],
       "scope": "Review round 2 of #3383 (CODEX-3386-6): the at-once release of the strip under a page over the tabs is removed; the reservation follows BA-5 and the #3297 rules as for any hiding input, and the strip reservation is again as on #3375. The page shows no banner view and no strip either way. The captures show tabs with their menu and App Open over a tab, none a page over the tabs, so nothing they show changes; the hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "issue-3383-review-3",
+      "issue": 3383,
+      "date": "2026-12-08 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt"
+      ],
+      "scope": "Review round 3 of #3383 (CODEX-3386-7): a page over the tabs covers the tab layer as App Open's ad does, so StripReservation holds the tab's strip while it shows and the tab is found as it was left (viewport and reading position); each cover's end starts a fresh quiet period. The captures show tabs with their menu and App Open over a tab, none a page over the tabs, so nothing they show changes; the hashes are renewed, the capture was not rerun."
     }
   ]
 }

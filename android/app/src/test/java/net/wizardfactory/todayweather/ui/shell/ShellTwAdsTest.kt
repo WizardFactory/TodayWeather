@@ -819,6 +819,9 @@ class ShellTwAdsTest {
         rule.waitForIdle()
         assertEquals("a minute later", withStrip, tabViewportBottom(), 0.5f)
         over = false
+        // The change applied, then one frame and the main looper with the clock held (as ShellBottomAreaTest's BA-6).
+        rule.waitForIdle()
+        assertTrue("not composed yet", exists(OVER))
         rule.mainClock.advanceTimeByFrame()
         rule.waitForIdle()
         assertFalse("closed", exists(OVER))
