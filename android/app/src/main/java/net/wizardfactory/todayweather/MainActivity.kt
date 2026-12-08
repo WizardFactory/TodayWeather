@@ -5,6 +5,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -736,8 +737,9 @@ fun AppContent(
                 if (none) session.openStartPopup()
                 none
             },
-            overlay = {
-                pages.lastOrNull()?.let { route ->
+            // The page over the tabs on top, from the routes that open it: the shell knows of it as it is composed (#3383).
+            overlay = pages.lastOrNull()?.let { route ->
+                val page: @Composable BoxScope.() -> Unit = {
                     key(route) {
                         val focusOverlay = LocalOverlayFocus.current
                         val restoreKey = returnFocus[route]
@@ -757,6 +759,7 @@ fun AppContent(
                         }
                     }
                 }
+                page
             },
             popups = {
                 if (shareSheet.value) CoverBanner()

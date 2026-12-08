@@ -110,7 +110,7 @@ internal class StripReservation(private val scope: CoroutineScope, initial: Stri
 
     /**
      * The layout's plan: [strip] (null: none) for [window]. It follows at a stable transition ([BannerStrip]), or a
-     * release at once while a page over the tabs covers the stack ([covered], #3383). A plan for another window than the
+     * release at once with the opening of a page over the tabs that covers the stack ([covered] turning true, #3383). A plan for another window than the
      * one an ad is presented over only ends the protection: it and later ones follow the rules as without an ad, pending
      * timers with their deadlines, until the presentation ends (CODEX-3348-14, -20).
      */

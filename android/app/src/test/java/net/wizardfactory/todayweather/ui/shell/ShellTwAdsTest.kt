@@ -205,7 +205,7 @@ class ShellTwAdsTest {
                         over = true
                     },
                     onExit = {}, banner = banner, navigation = navigation,
-                    overlay = { if (over) Box(Modifier.fillMaxSize().testTag(OVER)) }) {
+                    overlay = if (!over) null else ({ Box(Modifier.fillMaxSize().testTag(OVER)) })) {
                     TabContent(refreshing = false, page = {
                         val scroll = rememberScrollState()
                         Column(Modifier.fillMaxSize().scrollOwner(scroll).verticalScroll(scroll).testTag(PAGE)) {

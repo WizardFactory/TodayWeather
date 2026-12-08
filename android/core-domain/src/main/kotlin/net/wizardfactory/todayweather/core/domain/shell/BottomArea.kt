@@ -153,9 +153,10 @@ object BottomArea {
  * or a hide inside a reserved strip never moves the content padding under a finger or a fling, and a strip comes back
  * only at such a moment. No moment is stable either while [held] answers true, read at the moment of each decision: a
  * full-screen ad presented over the window (#3297, CODEX-3348-4), so a change queued before it waits until after it.
- * A new width or height is a transition like any other. A release under a page that covers the whole stack ([target]'s
- * `covered`, a page over the tabs, #3383) moves nothing on screen, so it applies at once, touch or not; only [held]
- * defers it. [initial] is the strip an earlier
+ * A new width or height is a transition like any other. The action that covers the whole stack (a page over the tabs
+ * opens, [target]'s `covered` turning true, #3383) releases the strip with it, touch or not: the page hides the change
+ * (BA-5's release with the user action that hides the banner). A release the action could not make (a full-screen ad
+ * [held] the window) waits like any other for a stable transition, after the ad's quiet period. [initial] is the strip an earlier
  * instance had reserved (a recreated activity), kept until the layout asks for another, so a restored reading position is
  * not cut short by a page end without the strip's padding.
  */
@@ -166,17 +167,21 @@ class BannerStrip(initial: Strip? = null, private val held: () -> Boolean = { fa
     private var wanted: Strip? = initial
     private var touching = false
     private var moving = false
+    private var covered = false
 
     /** No touch is down and nothing has moved since the last quiet period. */
     val stable: Boolean get() = !touching && !moving && !held()
 
     /**
-     * The layout asks for [strip] (null: none); returns the reservation. [covered]: a page covers the whole stack, so
-     * a release (null) applies at once, without a stable transition, unless [held].
+     * The layout asks for [strip] (null: none); returns the reservation. [covered]: a page covers the whole stack. The
+     * call where it turns true is the covering action, whose release (null) applies at once, without a stable
+     * transition, unless [held]; later calls while covered follow the stable rule.
      */
     fun target(strip: Strip?, covered: Boolean = false): Strip? {
         wanted = strip
-        if (covered && strip == null && !held()) reserved = null
+        val covering = covered && !this.covered
+        this.covered = covered
+        if (covering && strip == null && !held()) reserved = null
         return settle()
     }
 

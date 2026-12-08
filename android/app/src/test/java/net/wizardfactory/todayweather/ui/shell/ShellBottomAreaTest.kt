@@ -112,14 +112,14 @@ class ShellBottomAreaTest {
             val h = height()
             Box((if (w != null) Modifier.width(w) else Modifier).then(if (h != null) Modifier.height(h) else Modifier)) {
                 TodayWeatherShell(ShellState(theme, "KR", Tab.HOURLY, "2.1.0"), onRefresh = { refreshes++ }, onMenuRow = {}, onExit = {}, banner = banner?.host(),
-                    overlay = {
-                        if (over() && overList) {
+                    overlay = if (!over()) null else ({
+                        if (overList) {
                             val list = rememberScrollState()
                             Column(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.White).scrollOwner(list).verticalScroll(list).testTag(OVER_LIST)) {
                                 repeat(40) { i -> Text("setting $i", Modifier.fillMaxWidth().height(48.dp).clickable {}.testTag(overRow(i))) }
                             }
-                        } else if (over()) Box(Modifier.fillMaxSize().testTag(OVER))
-                    }) {
+                        } else Box(Modifier.fillMaxSize().testTag(OVER))
+                    })) {
                     if (!longPage) TabContent() else TabContent(refreshing = false, page = {
                         val scroll = rememberScrollState()
                         Column(Modifier.fillMaxSize().scrollOwner(scroll).verticalScroll(scroll).testTag(LONG_PAGE)) {
