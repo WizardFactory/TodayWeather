@@ -73,7 +73,7 @@ import org.robolectric.annotation.Config
  * BA-6 for the pages without the tab menu (AK, 2026-12-08, #3383): the app's pages over the tabs (the nationwide and
  * warning pages, the settings pages and the alarm page) and the start choice over the tabs, in the app's own screens
  * ([AppContent]) with the app's real banner decision ([TwAds]) and a banner adapter whose loads answer when told. With
- * one of them shown the banner is hidden, its strip released and the page ends at the navigation bar's inset; closing it
+ * one of them shown there is no banner view and no strip and the page ends at the navigation bar's inset; closing it
  * brings the loaded banner back without a new request; a page a link opens at launch makes no request until it closes.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -203,7 +203,7 @@ class PagesOverTabsBannerTest {
 
     /**
      * [open] shows the page [page] with the clock held: 12 frames (192 ms) later, before any quiet period (300 ms), the
-     * banner is hidden, its strip released and the page ends at the navigation bar's inset; it stays so, with no
+     * banner view and the strip are gone and the page ends at the navigation bar's inset; it stays so, with no
      * request, for a minute. [close] closes it: the loaded banner shows again on the tab with no other input and no new
      * request.
      */

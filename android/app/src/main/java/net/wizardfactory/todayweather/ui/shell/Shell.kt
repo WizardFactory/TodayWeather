@@ -265,10 +265,11 @@ class TabContent(
  * (null: none), which the app's page routes decide: the composition that first draws the page, the same one in which a
  * menu row's change closes the menu, has no banner view or strip and tells the banner it is covered before any frame
  * shows it, so no request is made on the way to the page or while it shows, a page restored at launch included. The
- * page's opening releases the strip with it, unseen (BA-5's release with the user action; under a full-screen ad it
- * waits for the stable transition after the ad). The page has no exit animation: in the frame it closes the tab shows
- * without a strip, and the strip returns at the next stable transition (BA-5, BA-7), where a loaded banner of that
- * width shows again with no new request.
+ * reservation under the page follows BA-5 as for any hiding input: with the plan's target null it is released at the
+ * next stable transition, all #3297 rules included; only the unseen tab under the page has its padding meanwhile. The
+ * page has no exit animation: the tab shows again with its strip if it is still reserved (a page closed within the
+ * quiet period), its loaded banner in it; otherwise without one until the strip returns at the next stable transition
+ * (BA-5, BA-7), where a loaded banner of that width shows again with no new request.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -362,9 +363,10 @@ fun TodayWeatherShell(
             report.hidden = hidden
             if (measured) {
                 // App Open's hold only hides the banner's view (TwAds), so its strip stays planned and reserved, empty; while
-                // the ad is presented over this window nothing is reserved or released (#3297 design F, BA-4, BA-5). The
-                // opening of a page over the tabs releases the strip with it: the page hides the change (#3383).
-                reservation.target(plan.target, Triple(window, menuBlockPx, bannerHeight), covered = overTabs)
+                // the ad is presented over this window nothing is reserved or released (#3297 design F, BA-4, BA-5). A page
+                // over the tabs is a hiding input like the others: its plan's target is null and the release follows BA-5;
+                // the page shows no strip either way (BannerStripBox, OverlayHost; #3383).
+                reservation.target(plan.target, Triple(window, menuBlockPx, bannerHeight))
                 // The banner hears of a strip once it is laid out with the pages' padding (BannerStripBox), so a request
                 // waits for a strip on screen (BA-3, CODEX-3271-2); a release needs no layout and is heard at once.
                 report.send()

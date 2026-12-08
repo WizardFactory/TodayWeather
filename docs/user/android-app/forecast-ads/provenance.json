@@ -87,8 +87,8 @@
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AdMobBanner.kt": "197d0df2728a3b5cb9206435f85d6b70ec8c09f157a02b2951d0b351e03025b4",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenAds.kt": "0482f403482c3872c4a918367e7dd60e8d1266c820ffe3e2df98eccb6e48ed1d",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenService.kt": "89d5883fa226ff02676ec55ce694d756b982c57f5feec00216a858abae510478",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt": "3826ecfac11f98f3c577ef0eabc6fbb0db67ac38318636161ea32a82bbc0c2c0",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt": "0a3654d76d8c749c7cfc1ad1af4b76aa5517d5414fea8458f747152aac0fadfc",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt": "70b7b362662c874ba80c41b320689b5f925e9a19e060c05ed0c2c56b8406dafe",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt": "27dab2c8a954da55ef6c8d1cca77e1398b06eac086beeb929b575499f39aa446",
     "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BannerDecision.kt": "f0bf875515b83db739744685bbcf0e8b400cbe157367b5d2d6559192b9ed60e2",
     "android/app/build.gradle.kts": "7ae65d881d0b92c9a93498e427e9bcab10f13b4f9b69e3a947803a7973e406ae"
   },
@@ -323,6 +323,16 @@
         "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt"
       ],
       "scope": "Review round 1 of #3383 (CODEX-3386-1 to -4): the shell knows a page over the tabs from the routes that compose it, so the page's first frame has no banner view or strip and no uncovered report reaches the banner between the menu and the page; the page's opening releases the strip with it, and one opened under App Open's ad waits for the stable transition after the ad; AdsDeviceTest checks the units page shows before checking the banner is absent. The captures show tabs with their menu and App Open over a tab, none a page over the tabs, so nothing they show changes; the hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "issue-3383-review-2",
+      "issue": 3383,
+      "date": "2026-12-08 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt"
+      ],
+      "scope": "Review round 2 of #3383 (CODEX-3386-6): the at-once release of the strip under a page over the tabs is removed; the reservation follows BA-5 and the #3297 rules as for any hiding input, and the strip reservation is again as on #3375. The page shows no banner view and no strip either way. The captures show tabs with their menu and App Open over a tab, none a page over the tabs, so nothing they show changes; the hashes are renewed, the capture was not rerun."
     }
   ]
 }

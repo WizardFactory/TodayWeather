@@ -1439,9 +1439,9 @@ class ShellBottomAreaTest {
 
     /**
      * BA-6 (AK, 2026-12-08, #3383): a page over the tabs (settings) covers the menu and shows no banner. In the frame it
-     * appears the banner hears that it is covered and the page ends at the navigation bar's inset, with no strip space;
-     * the strip is released at once, without the quiet period. Once it closes the strip and the banner return with no
-     * input, the menu never having moved.
+     * appears there is no banner view and no strip, the banner hears that it is covered and of no laid-out strip, and
+     * the page ends at the navigation bar's inset, with no strip space; the reservation under it follows BA-5. Once it
+     * closes the strip and the banner return with no input, the menu never having moved.
      */
     @Test
     fun BA_6_aPageOverTheTabsCoversTheMenuAndShowsNoBanner() {
@@ -1464,13 +1464,13 @@ class ShellBottomAreaTest {
         // CODEX-3386-1: the composition that first draws the page has no banner view and no strip in the tree.
         assertFalse("no banner view in the page's first frame", exists(ShellTags.BANNER))
         assertFalse("no strip in the page's first frame", exists(ShellTags.BANNER_STRIP))
-        assertNull("released in the page's first frame", banner.reservedStrip)
+        assertNull("the banner hears of no laid-out strip in the page's first frame", banner.reservedStrip)
         rule.mainClock.advanceTimeByFrame()
         rule.mainClock.advanceTimeByFrame()
         val page = bounds(OVER)
         near("the page over the tabs ends at the navigation bar's inset", root().bottom - 48.dp, page.bottom)
         assertFalse("no banner over the page", exists(ShellTags.BANNER))
-        assertFalse("the strip is released at once", exists(ShellTags.BANNER_STRIP))
+        assertFalse("no strip on the page", exists(ShellTags.BANNER_STRIP))
         rule.mainClock.autoAdvance = true
         quiet()
         assertNull(banner.reservedStrip)

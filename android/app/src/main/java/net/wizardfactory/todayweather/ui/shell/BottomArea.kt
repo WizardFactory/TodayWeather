@@ -109,15 +109,14 @@ internal class StripReservation(private val scope: CoroutineScope, initial: Stri
     }
 
     /**
-     * The layout's plan: [strip] (null: none) for [window]. It follows at a stable transition ([BannerStrip]), or a
-     * release at once with the opening of a page over the tabs that covers the stack ([covered] turning true, #3383). A plan for another window than the
-     * one an ad is presented over only ends the protection: it and later ones follow the rules as without an ad, pending
-     * timers with their deadlines, until the presentation ends (CODEX-3348-14, -20).
+     * The layout's plan: [strip] (null: none) for [window]. It follows at a stable transition ([BannerStrip]). A plan for
+     * another window than the one an ad is presented over only ends the protection: it and later ones follow the rules
+     * as without an ad, pending timers with their deadlines, until the presentation ends (CODEX-3348-14, -20).
      */
-    fun target(strip: Strip?, window: Any, covered: Boolean = false) {
+    fun target(strip: Strip?, window: Any) {
         if (presentedOver != null && presentedOver !== ELSEWHERE && presentedOver != window) presentedOver = ELSEWHERE
         this.window = window
-        reserved = machine.target(strip, covered)
+        reserved = machine.target(strip)
     }
 
     fun touchDown() {
