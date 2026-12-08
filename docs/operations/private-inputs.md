@@ -30,7 +30,11 @@ Every object is written with server-side encryption and a conditional create, so
 | `native-inputs` | Android `android/private.properties` and `release/tw-google-services.json` (the Android build's `google-services.json`), iOS `ios/Private.xcconfig` and `ios/GoogleService-Info.plist` | `scripts/private-inputs.py` |
 | `gtm-access` | The GTM access files except `aws-credentials`: `gtm/gtm.env`, the App Store sales report key (`gtm/AuthKey_<key-id>.p8`), `gtm/admob-oauth-client.json`, `gtm/admob-oauth.json` and `gtm/README.md` | `scripts/private-inputs.py`, files named on the command line |
 | none (time only) | Store-build release files | Manual capture on 2026-10-01 |
-| `ios-signing` | iOS distribution certificate, key and provisioning profile | Manual capture on 2026-10-02 |
+| `ios-signing` | iOS distribution certificate, key and provisioning profile; the Watch app and complication profiles when they exist ([Apple Watch signing](#apple-watch-signing-3325)) | Manual capture on 2026-10-02 |
+
+### Apple Watch signing (#3325)
+
+The native iOS archive embeds the Watch app (`net.wizardfactory.todayweather.watchkitapp`) and its complication extension (`net.wizardfactory.todayweather.watchkitapp.widget`); both use the App Group `group.net.wizardfactory.todayweather`. Their private inputs are names in files that already exist: `ios/Private.xcconfig` gains `TW_WATCH_APP_PROVISIONING_PROFILE`, `TW_WATCH_WIDGET_PROVISIONING_PROFILE` and the `[sdk=watchos*]` Release signing lines ([iOS App Store release](../../ios/README.md#app-store-release-in-19)), and the two App Store provisioning profiles join the iOS distribution signing material. When they are first created, take a new `native-inputs` snapshot for `Private.xcconfig` and a new `ios-signing` snapshot that names the iOS and both Watch profiles. The Watch reads no other private value; its `TW_SERVER_URL` is the iPhone app's. As of 2026-12-06 the repository records no creation of these profiles or lines, and no snapshot is known to hold them.
 
 AWS access keys are never part of a snapshot, including the GTM collector's `aws-credentials`. Only `native-inputs` has a built-in file list; the other labels take the files named on the command line.
 

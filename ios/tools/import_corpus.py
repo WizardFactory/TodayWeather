@@ -8,6 +8,8 @@ changes in the source corpus leaves ios/ unchanged.
 
 Outputs (paths relative to ios/):
   Core/Tests/TWDomainTests/Corpus/**   every file of android/core-domain/src/test/resources/corpus/, same paths
+  Core/Tests/TWWatchTests/Corpus/**    the WATCH_FILES subset, same paths and bytes, so the Watch tests ship their own
+                                       bundle resources and never read another target's folder (#3340)
   provenance/corpus.json               source path, last commit and SHA-256 of source and output for every file
 
 Usage: python3 ios/tools/import_corpus.py   (from anywhere inside the repository; needs full Git history)
@@ -23,6 +25,18 @@ ROOT = Path(__file__).resolve().parents[2]
 IOS = ROOT / "ios"
 SOURCE = ROOT / "android" / "core-domain" / "src" / "test" / "resources" / "corpus"
 OUTPUT = IOS / "Core" / "Tests" / "TWDomainTests" / "Corpus"
+WATCH_OUTPUT = IOS / "Core" / "Tests" / "TWWatchTests" / "Corpus"
+# The responses TWWatchTests reads (WatchTestCorpus / RainAirFixture), as paths relative to the corpus root.
+WATCH_FILES = (
+    "conversion/kma-no-air.json",
+    "conversion/kma-sentinels.json",
+    "inputs/kma-seoul-aqicn.json",
+    "inputs/kma-seoul-imperial.json",
+    "inputs/kma-seoul-who.json",
+    "inputs/kma-seoul.json",
+    "inputs/vc-london.json",
+    "inputs/vc-newyork.json",
+)
 PROVENANCE = IOS / "provenance" / "corpus.json"
 
 
@@ -64,12 +78,18 @@ def last_commits(paths):
 def main():
     sources = tracked_files()
     commits = last_commits(sources)
-    # Replace the copy so files removed from the source disappear here too.
+    by_relative = {src.relative_to(SOURCE).as_posix(): src for src in sources}
+    missing = sorted(set(WATCH_FILES) - by_relative.keys())
+    if missing:
+        sys.exit(f"WATCH_FILES not in the tracked corpus: {missing}")
+    # Replace the copies so files removed from the source (or from WATCH_FILES) disappear here too.
     shutil.rmtree(OUTPUT, ignore_errors=True)
+    shutil.rmtree(WATCH_OUTPUT, ignore_errors=True)
+    copies = [(src, OUTPUT) for src in sources] + [(by_relative[f], WATCH_OUTPUT) for f in WATCH_FILES]
     records = []
-    for src in sources:
+    for src, root in copies:
         data = src.read_bytes()
-        out = OUTPUT / src.relative_to(SOURCE)
+        out = root / src.relative_to(SOURCE)
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_bytes(data)
         rel_src = src.relative_to(ROOT).as_posix()
@@ -88,7 +108,7 @@ def main():
         "license": "Same repository and license as android/ and client/ (TodayWeather, WizardFactory)",
         "files": records,
     }, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-    print(f"imported {len(records)} corpus files; provenance in {PROVENANCE.relative_to(ROOT)}")
+    print(f"imported {len(records)} corpus files ({len(WATCH_FILES)} for TWWatchTests); provenance in {PROVENANCE.relative_to(ROOT)}")
 
 
 if __name__ == "__main__":

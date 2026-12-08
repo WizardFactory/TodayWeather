@@ -14,6 +14,8 @@ struct RequestSitesTests {
     static let targetSources = [
         "TodayWeather": ["TodayWeather", "WidgetShared"],
         "WeatherWidget": ["WeatherWidget", "WidgetRefresh", "WidgetShared"],
+        "TodayWeatherWatch": ["TodayWeatherWatch"],
+        "TodayWeatherWatchWidget": ["TodayWeatherWatchWidget"],
     ]
     static let sourceRoots = Set(targetSources.values.flatMap { $0 }).union(["Core/Sources"])
 
@@ -69,11 +71,13 @@ struct RequestSitesTests {
         #expect(Self.filesMatching(Self.network) == [
             "Core/Sources/TWData/PushTransport.swift",
             "Core/Sources/TWData/WeatherPhotoFeed.swift",
+            "Core/Sources/TWWatch/WatchWeatherClient.swift",
             "TodayWeather/Weather/WeatherPageView.swift",
             "WidgetRefresh/WidgetRefresh.swift",
         ], "the sources using a network API")
         #expect(Self.filesMatching(#"\bWeatherRequests\.url\b"#) == [
             "Core/Sources/TWData/WeatherRepository.swift",
+            "Core/Sources/TWWatch/WatchWeatherClient.swift",
             "TodayWeather/Weather/WidgetSharing.swift",
         ], "the app and widget use the weather routes covered by RequestPathsTests")
         let sites = try Self.entry("E3")["sites"]?.arrayValue?.compactMap(\.stringValue)
@@ -92,16 +96,19 @@ struct RequestSitesTests {
     }
 
     /// The WKWebView of the settings is only asked for its user agent and loads nothing; Network's path monitor only
-    /// watches the connection.
+    /// watches the connection (the app's photo feed and the Watch app's retry after reconnection, #3339).
     @Test func webKitAndNetworkSendNothing() {
         #expect(Self.filesMatching(#"\bimport\s+WebKit\b"#) == ["TodayWeather/Settings/SettingsScreens.swift"])
         let webKit = Self.sources["TodayWeather/Settings/SettingsScreens.swift"] ?? ""
         #expect(webKit.range(of: #"\.load(HTML|FileURL|Request)?\(|\bload\("#, options: .regularExpression) == nil,
                 "the WKWebView loads nothing")
-        #expect(Self.filesMatching(#"\bimport\s+Network\b"#) == ["TodayWeather/Shell/AppLaunch.swift"])
-        let launch = Self.sources["TodayWeather/Shell/AppLaunch.swift"] ?? ""
-        #expect(launch.range(of: #"\bNW(Connection|Listener|Browser)\b"#, options: .regularExpression) == nil,
-                "Network is only NWPathMonitor")
+        let monitors = ["TodayWeather/Shell/AppLaunch.swift", "TodayWeatherWatch/TodayWatchModel.swift"]
+        #expect(Self.filesMatching(#"\bimport\s+Network\b"#) == monitors)
+        for file in monitors {
+            let code = Self.sources[file] ?? ""
+            #expect(code.range(of: #"\bNW(Connection|Listener|Browser)\b"#, options: .regularExpression) == nil,
+                    "Network is only NWPathMonitor in \(file)")
+        }
     }
 
     @Test func serverPathsAreWrittenOnlyInTheRequestBuilders() {
@@ -166,8 +173,11 @@ struct RequestSitesTests {
         let objects = try #require(project["objects"] as? [String: [String: Any]])
         let sdks = try #require(try Self.entry("E4")["sdks"]?.arrayValue?.compactMap(\.stringValue))
         let reviewed: [String: Set<String>] = [
-            "TodayWeather": Set(Self.local.keys).union(sdks),
+            // TWWatch builds the versioned Watch catalog the phone sends over WatchConnectivity (#3339).
+            "TodayWeather": Set(["TWData", "TWDomain", "TWModel", "TWResources", "TWStorage", "TWWatch"]).union(sdks),
             "WeatherWidget": ["TWDomain", "TWModel"],
+            "TodayWeatherWatch": ["TWDomain", "TWModel", "TWWatch"],
+            "TodayWeatherWatchWidget": ["TWDomain", "TWModel", "TWWatch"],
             "TodayWeatherTests": [],
             "TodayWeatherUITests": [],
         ]
@@ -229,6 +239,7 @@ struct RequestSitesTests {
         "TWModel": "JSON, no I/O",
         "TWResources": "the copies from client/",
         "TWStorage": "the state file and the Cordova migration; the push requests are built here and sent by TWData",
+        "TWWatch": "Apple Watch weather client, snapshot store, formatters (#3337) and the phone catalog sync payload (#3339)",
     ]
 
     /// `Package.resolved`: Firebase 13.1.1, Google Mobile Ads, UMP, the Places SDK and the packages they depend on.

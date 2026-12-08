@@ -13,7 +13,8 @@ The iOS build never reads `client/`, `android/`, `tw.ios/`, `ta.ios/` or `applew
 | `Support/` | The app's `Info.plist` additions (merged into the generated one), its entitlements (App Group, `aps-environment`) and `App.xcconfig` (the app target's build settings, which include the private `Private.xcconfig`). |
 | `TodayWeatherTests/` | Tests that run inside the app on a simulator. |
 | `TodayWeatherUITests/` | XCUITest tests that drive the app with real touches (IN-11). |
-| `Core/` | Local Swift package. `TWModel` and `TWDomain` use Foundation only (no UIKit or SwiftUI), so they also run with `swift test` on macOS. `TWData` (API client), `TWStorage` (state and the Cordova migration) and `TWResources` (the copies from `client/`). |
+| `TodayWeatherWatch/`, `TodayWeatherWatchWidget/` | The Apple Watch app and its WidgetKit complication extension (#3325); see [Apple Watch](#apple-watch-3325). |
+| `Core/` | Local Swift package. `TWModel` and `TWDomain` use Foundation only (no UIKit or SwiftUI), so they also run with `swift test` on macOS. `TWData` (API client), `TWStorage` (state and the Cordova migration) and `TWResources` (the copies from `client/`). `TWWatch` (the Watch client, snapshot store and formatters) depends only on `TWModel` and `TWDomain`. |
 | `provenance/` | Source path, last commit and hashes of every copied file. |
 | `tools/` | Development tools. They may read `client/` or `android/` when they regenerate copies or build test inputs; the Xcode build does not. |
 
@@ -116,6 +117,32 @@ python3 ios/tools/chart-reference/capture.py provenance ios/build/chart-referenc
 ```
 
 Then run the tests; update `tolerances.json` with the measured values (the test prints them) only for an explained change. After the Android references change, re-run `python3 ios/tools/import_chart_reference.py`; CI fails on a stale copy.
+
+## Apple Watch (#3325)
+
+The Watch app (`TodayWeatherWatch`, bundle ID `net.wizardfactory.todayweather.watchkitapp`) and its complication extension (`TodayWeatherWatchWidget`, `net.wizardfactory.todayweather.watchkitapp.widget`) ship inside the iPhone app: the `TodayWeather` target embeds the Watch app under `Watch/` (build phase *Embed Watch Content*), so an archive of the `TodayWeather` scheme carries it with the same version and build number. Deployment target watchOS 10.0 (AK, 2026-12-05). The Watch app runs without the iPhone (`WKRunsIndependentlyOfCompanionApp`), requests the weather itself with the Watch's own location and has no phone-visit limit. The behavior is specified in [specs/issue-3325.md](../specs/issue-3325.md); the request, cache and sync contract is in the [mobile API flow](../docs/architecture/mobile-api.md#apple-watch-app-and-complications); qualification results are in [the qualification record](../docs/design-system/apple-watch/qualification.md); the [Korean user guide](../docs/user/ios-app/apple-watch/README.md) shows its screens.
+
+| Item | Watch app | Complication extension |
+| --- | --- | --- |
+| Folder (folder-synchronized group) | `TodayWeatherWatch/` | `TodayWeatherWatchWidget/` |
+| Build settings | `Support/WatchApp.xcconfig` | `Support/WatchWidget.xcconfig` |
+| Info.plist additions | `Support/WatchInfo.plist` (URL scheme `todayweather-watch`, `TWServerURL`, the location reason; Korean reason in `TodayWeatherWatch/ko.lproj/InfoPlist.strings`) | `Support/WatchWidgetInfo.plist` (`TWServerURL`) |
+| Entitlements | `Support/WatchApp.entitlements` | `Support/WatchWidget.entitlements` |
+| App Group | `group.net.wizardfactory.todayweather` | `group.net.wizardfactory.todayweather` |
+| Release profile variable | `TW_WATCH_APP_PROVISIONING_PROFILE` | `TW_WATCH_WIDGET_PROVISIONING_PROFILE` |
+
+Both xcconfig files include the ignored `Private.xcconfig`, so the Watch uses the same `TW_SERVER_URL` as the iPhone app; without it `TWServerURL` stays empty and the Watch builds and starts without sending requests. The Watch keeps its state under `watch.v1.*` keys of the App Group on the Watch; it never reads the iPhone widget's store or visit time. Package dependencies: `TWWatch` uses only `TWModel` and `TWDomain`; `TWStorage` (UIKit `UIDevice`) and `TWData` are not Watch dependencies.
+
+```sh
+cd ios/Core && swift test                      # includes TWWatchTests (155 on 2026-12-06)
+cd ios && xcodebuild -project TodayWeather.xcodeproj -scheme TodayWeatherWatch \
+  -destination 'platform=watchOS Simulator,id=<watch simulator udid>' \
+  -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO test   # TWWatchTests on a watchOS simulator
+```
+
+The `TodayWeatherWatch` scheme builds the app and the extension; its test action is the `TWWatchTests` package suite. `TWWatchTests` read their own copy of the corpus subset (`Core/Tests/TWWatchTests/Corpus`, written by `tools/import_corpus.py`). PR CI builds the scheme for the watchOS Simulator without booting one; iOS release verification runs the suite on a watchOS simulator chosen by `tools/watch-simulator.py` (the newest watchOS runtime's smallest Watch, or a `tw_ci_watch` simulator it creates on that runtime) and fails unless at least one test passed and none failed or was skipped (`tools/watch_test_summary.py`).
+
+The Watch user guide's screenshots come from `tools/watch-manual/run-watch-capture.sh <out-dir> <watch simulator udid>`: a Debug build, ad hoc signed, pointed at a local fixture server (`tools/watch-manual/fixture_server.py`) that serves the corpus Seoul and London responses moved to the capture hour (local times through the place's time zone, so a daylight saving change keeps them consistent). The script starts capturing only after the server reports that it listens, and stops when the server exits first; the server's request log holds route names and statuses, no path or coordinate. watchOS Simulators cannot open the URL scheme with `simctl openurl` and take no touches, so Debug builds accept `-TWWatchCaptureCatalog <phone catalog JSON>` (applied through `WatchPhoneSyncInbox`) and `-TWWatchCaptureRoute <todayweather-watch:// URL>` (passed to `WatchAppSession.handleURL`) at launch (`TodayWeatherWatch/WatchCaptureLaunch.swift`); Release builds do not compile them. The script restores the simulator at the end (app uninstalled, location grant and position cleared, text size preference restored).
 
 ## Home Screen weather widget (#3043)
 
@@ -656,7 +683,7 @@ The script builds the app and the UI tests ad hoc signed with `ios/Private.xccon
 
 ## Private inputs
 
-The build and the tests run without private inputs. They live in `~/.config/todayweather/ios/` on the release Mac, and every change to them is backed up to S3 in the same task ([private inputs](../docs/operations/private-inputs.md)). They stay outside Git (ignored by `ios/.gitignore`): the Firebase configuration `GoogleService-Info.plist` of the existing Firebase iOS app (IN-03, IN-04; without it the app does not configure Firebase), and a `Private.xcconfig` with the server URL `TW_SERVER_URL` (IN-04, IN-08; Info.plist `TWServerURL`, empty without it), the weather photo feed `TW_WEATHER_PHOTOS_URL` (IN-07; Info.plist `TWWeatherPhotosURL`, empty without it), the feedback address `TW_MAIL_TO` (IN-12; Info.plist `TWMailTo`, empty without it), the AdMob and Places identifiers (IN-08, IN-10, IN-15) and release signing (IN-19).
+The build and the tests run without private inputs. They live in `~/.config/todayweather/ios/` on the release Mac, and every change to them is backed up to S3 in the same task ([private inputs](../docs/operations/private-inputs.md)). They stay outside Git (ignored by `ios/.gitignore`): the Firebase configuration `GoogleService-Info.plist` of the existing Firebase iOS app (IN-03, IN-04; without it the app does not configure Firebase), and a `Private.xcconfig` with the server URL `TW_SERVER_URL` (IN-04, IN-08; Info.plist `TWServerURL`, empty without it), the weather photo feed `TW_WEATHER_PHOTOS_URL` (IN-07; Info.plist `TWWeatherPhotosURL`, empty without it), the feedback address `TW_MAIL_TO` (IN-12; Info.plist `TWMailTo`, empty without it), the AdMob and Places identifiers (IN-08, IN-10, IN-15) and release signing (IN-19). The Watch app and its complication extension include the same file and read only `TW_SERVER_URL` and their release signing settings (`TW_WATCH_APP_PROVISIONING_PROFILE`, `TW_WATCH_WIDGET_PROVISIONING_PROFILE` and the `[sdk=watchos*]` signing lines in [App Store release](#app-store-release-in-19)); adding them to `Private.xcconfig` is a private input change that needs a new snapshot.
 
 ## App Store release (IN-19)
 
@@ -690,6 +717,26 @@ TW_WIDGET_PROVISIONING_PROFILE = WIDGET_PROFILE_UUID
 The app uses its profile directly. The widget uses the profile named by
 `TW_WIDGET_PROVISIONING_PROFILE` in `Support/Widget.xcconfig`. Command-line provisioning settings
 would also reach Swift package resource bundles, which cannot use the profile.
+
+The archive also signs the embedded Watch app and its complication extension (#3325). They need App Store
+profiles for `net.wizardfactory.todayweather.watchkitapp` and
+`net.wizardfactory.todayweather.watchkitapp.widget`, each with the TodayWeather App Group, and these lines in
+`Private.xcconfig` (placeholders as above):
+
+```xcconfig
+CODE_SIGN_STYLE[config=Release][sdk=watchos*] = Manual
+CODE_SIGN_IDENTITY[config=Release][sdk=watchos*] = Apple Distribution
+DEVELOPMENT_TEAM[config=Release][sdk=watchos*] = TEAM_ID
+TW_WATCH_APP_PROVISIONING_PROFILE = WATCH_APP_PROFILE_UUID
+TW_WATCH_WIDGET_PROVISIONING_PROFILE = WATCH_WIDGET_PROFILE_UUID
+```
+
+`Support/WatchApp.xcconfig` and `Support/WatchWidget.xcconfig` apply the two profile variables to Release
+watchOS device builds only. As of 2026-12-06 no signed archive with the Watch app is recorded: the App IDs,
+profiles and these lines are release prerequisites, not checked configuration. Inspect `Watch/TodayWeatherWatch.app`
+and its `PlugIns/TodayWeatherWatchWidget.appex` in the archive like the iPhone widget: signature, bundle ID,
+matching version and build, the App Group entitlement, `WKCompanionAppBundleIdentifier`
+(`net.wizardfactory.todayweather`) and a minimum watchOS of 10.0 in the packaged `Info.plist`.
 With the approved version and build number in the command environment:
 
 ```sh
