@@ -263,8 +263,11 @@ class TabContent(
  * so it hides the banner whatever page it is and however it opened (a menu row, a bell, a link, a restored state). It
  * ends at the navigation bar's inset and never has a strip under it. The shell knows the page from [overlay] itself
  * (null: none), which the app's page routes decide: the composition that first draws the page, the same one in which a
- * menu row's change closes the menu, has no banner view or strip and tells the banner it is covered before any frame
- * shows it, so no request is made on the way to the page or while it shows, a page restored at launch included. The
+ * menu row's change closes the menu, has no banner view or strip and tells the banner it is covered before that frame
+ * shows it, so from the page's first frame and while it shows no request is made, a page restored at launch included.
+ * Before that composition the banner still holds the tab's state: after the route changes, a decision [TwAds] makes
+ * from outside the shell (App Open's end, `resumeAfter` on a warm return by a link) can start a request with the tab's
+ * strip, as on the base and within BA-6 (CODEX-3386-20). The
  * page does not change the tab's strip underneath (CODEX-3386-7 to -16): the strip's plan is the tab's own, which the
  * page and the dialogs in it do not affect while what hides the banner on the tabs (the keyboard, the app's and the
  * tab's dialogs, the side menu, the exit question, S02's editing) keeps hiding it as without the page, so while the page
@@ -502,6 +505,10 @@ fun TodayWeatherShell(
  * new one. A laid-out strip is paired only with a slot planned in the window it was laid out in (CODEX-3386-9); a box
  * laid out in a newer window waits for that window's plan, one composition later, and the banner hears nothing new
  * meanwhile.
+ *
+ * It reports at the shell's compositions and its strip's layouts, with the covers registered at that moment
+ * (CODEX-3386-17). A dialog whose first frame neither recomposes the shell nor lays out the strip is heard in the next
+ * frame; until then the banner keeps its last value (CODEX-3386-19).
  */
 private class StripReport(
     private val reservation: StripReservation,
