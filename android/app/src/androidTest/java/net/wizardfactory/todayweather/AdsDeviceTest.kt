@@ -37,6 +37,7 @@ import net.wizardfactory.todayweather.ui.forecast.RETRY_DIALOG
 import net.wizardfactory.todayweather.ui.forecast.ForecastTags
 import net.wizardfactory.todayweather.ui.air.AirTags
 import net.wizardfactory.todayweather.ui.places.PlacesTags
+import net.wizardfactory.todayweather.ui.settings.SettingsTags
 import net.wizardfactory.todayweather.ui.shell.MenuRow
 import net.wizardfactory.todayweather.ui.shell.PopupTags
 import net.wizardfactory.todayweather.ui.shell.ShellTags
@@ -209,6 +210,9 @@ class AdsDeviceTest {
         rule.onNodeWithTag(ShellTags.row(MenuRow.UNITS)).performScrollTo().performClick()
         rule.waitForIdle()
         Thread.sleep(3_000)
+        // The units page shows, not the menu left open (CODEX-3386-4): the menu would hide the banner too.
+        rule.onNodeWithTag(SettingsTags.PAGE).assertIsDisplayed()
+        rule.onNodeWithTag(ShellTags.MENU).assertDoesNotExist()
         rule.onNodeWithTag(ShellTags.BANNER).assertDoesNotExist()
         rule.onNodeWithTag(ShellTags.BANNER_STRIP).assertDoesNotExist()
         capture("settings-$formats")

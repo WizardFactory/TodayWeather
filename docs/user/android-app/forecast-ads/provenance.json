@@ -76,19 +76,19 @@
     }
   },
   "sources": {
-    "android/app/src/androidTest/java/net/wizardfactory/todayweather/AdsDeviceTest.kt": "8e1d45d021d9a1c5668c4b3dbd398507e0e24b6a08d6f6b0dac8fd87237efa96",
+    "android/app/src/androidTest/java/net/wizardfactory/todayweather/AdsDeviceTest.kt": "fd40835364b4e67c468ec6d0934a75c149a0d17957af919d7c633f43b03c7d9e",
     "android/app/src/androidTest/java/net/wizardfactory/todayweather/AppOpenOnlineDeviceTest.kt": "72dd01d404fa7d831f72132df964ebd9a962228b1b8a930009890b9652b86532",
     "android/app/src/androidTest/java/net/wizardfactory/todayweather/AppOpenDeviceTest.kt": "0bcc310d1d2055275f367eddba007af084f55eee7479e22647cebc39a3bb2e80",
     "android/app/src/androidTest/java/net/wizardfactory/todayweather/TestRunner.kt": "43e81574d960a0fccd96e97d23506a508b668909e70db58675c93873416e38cf",
     "android/app/src/androidTest/java/net/wizardfactory/todayweather/ScreenFitWalk.kt": "d042197900e5c2b77305a550682625d8e7b250ddc8cf8784d5426dfa1d7fa2f1",
     "android/tools/emulator/run-ads-check.sh": "2406dd81228562b325ddfb9ab883421e1928a3745d5bf087b08f7a4ce49e8dde",
-    "android/app/src/main/java/net/wizardfactory/todayweather/MainActivity.kt": "e8d1713d71eaacd2b569e600ccc95f3ad1df2a7053c27336b8553be6c9933bcd",
+    "android/app/src/main/java/net/wizardfactory/todayweather/MainActivity.kt": "4eab7b411c4a44f7af8f61d20ec0240ddf8685881da755ac1ba492812736bcad",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/TwAds.kt": "208b1d3c385fa9bd403819c0490a6cc167aedbc96676ba3a45d9206b9630e04c",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AdMobBanner.kt": "197d0df2728a3b5cb9206435f85d6b70ec8c09f157a02b2951d0b351e03025b4",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenAds.kt": "0482f403482c3872c4a918367e7dd60e8d1266c820ffe3e2df98eccb6e48ed1d",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenService.kt": "89d5883fa226ff02676ec55ce694d756b982c57f5feec00216a858abae510478",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt": "eec5db0ef36b5c317375ddcb28c9fd750cfbb4c7b132b88d5ab9cebb7825c77a",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt": "c010dadcc0f0eb190f3b94aea30e360d9051ddad40b8b6cf497eec605a9164fe",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt": "3826ecfac11f98f3c577ef0eabc6fbb0db67ac38318636161ea32a82bbc0c2c0",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt": "0a3654d76d8c749c7cfc1ad1af4b76aa5517d5414fea8458f747152aac0fadfc",
     "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BannerDecision.kt": "f0bf875515b83db739744685bbcf0e8b400cbe157367b5d2d6559192b9ed60e2",
     "android/app/build.gradle.kts": "7ae65d881d0b92c9a93498e427e9bcab10f13b4f9b69e3a947803a7973e406ae"
   },
@@ -311,6 +311,18 @@
         "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt"
       ],
       "scope": "After the capture, #3383 (AK, 2026-12-08) made a page over the tabs hide the banner and release its strip (BA-6): the shell counts the page as a hiding input, the page ends at the navigation bar's inset, and the start choice covers the banner like the other dialogs; AdsDeviceTest's banner walk now expects no banner on the units page. Every capture of this manual shows a tab with its menu (Hourly, Daily, App Open over a tab and the tab after it), none a page over the tabs or the start choice, so none of this changes what the captures show; the hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "issue-3383-review-1",
+      "issue": 3383,
+      "date": "2026-12-08 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/androidTest/java/net/wizardfactory/todayweather/AdsDeviceTest.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/MainActivity.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt"
+      ],
+      "scope": "Review round 1 of #3383 (CODEX-3386-1 to -4): the shell knows a page over the tabs from the routes that compose it, so the page's first frame has no banner view or strip and no uncovered report reaches the banner between the menu and the page; the page's opening releases the strip with it, and one opened under App Open's ad waits for the stable transition after the ad; AdsDeviceTest checks the units page shows before checking the banner is absent. The captures show tabs with their menu and App Open over a tab, none a page over the tabs, so nothing they show changes; the hashes are renewed, the capture was not rerun."
     }
   ]
 }

@@ -173,8 +173,8 @@
       "items": [
         "tw_banner_enabled off stops every format. tw_app_banner_enabled (default off) switches the banner; tw_banner_delay_seconds delays only the banner.",
         "One decision reads every input: a request needs a reserved strip the window still has, no no-fill at that width and 5 s since the last request.",
-        "The banner sits 8 dp above the opaque menu at its width (600 dp at most), in a fixed space with no page under it; each page's viewport ends above the stack at a hairline (design E, AK 2026-12-02).",
-        "Keyboard, menus, dialogs, pages over the tabs (no tab menu, no banner: #3383), the privacy form and App Open hide it. Off, unfilled or omitted, the viewport ends at the menu block."
+        "The banner sits 8 dp above the opaque menu at its width (600 dp at most), in a fixed space with no page under it; each tab page's viewport ends above the stack at a hairline (design E, AK 2026-12-02).",
+        "Keyboard, menus, dialogs, pages over the tabs, the privacy form and App Open hide it. A page over the tabs covers the menu and ends at the navigation bar's inset, with no strip (#3383, BA-10). Off, unfilled or omitted, a tab page's viewport ends at the menu block."
       ]
     },
     {
