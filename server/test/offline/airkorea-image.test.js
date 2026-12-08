@@ -2,21 +2,12 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const AqiConverter = require('../../lib/aqi.converter');
+const layout = require('../../lib/airkoreaImageLayout');
 const {LEGACY_820_ENV, pixels, pixels820, imagePath, harness, invoke, pipeline} = require('./airkorea-image-harness');
 
-// Reference NIER LCC (30N, 60N, 126E) matching the 15-landmark characterization
-function projectLcc608(lat, lon) {
-    const r1 = 30 * Math.PI / 180;
-    const r2 = 60 * Math.PI / 180;
-    const n = Math.log(Math.cos(r1) / Math.cos(r2)) /
-        Math.log(Math.tan(Math.PI / 4 + r2 / 2) / Math.tan(Math.PI / 4 + r1 / 2));
-    const F = Math.cos(r1) * Math.pow(Math.tan(Math.PI / 4 + r1 / 2), n) / n;
-    const rho = F / Math.pow(Math.tan(Math.PI / 4 + (lat * Math.PI / 180) / 2), n);
-    const theta = n * (lon - 126.0) * Math.PI / 180;
-    return [
-        Math.round(6297.7707 * rho * Math.sin(theta) + 174.1305),
-        Math.round(6297.7707 * rho * Math.cos(theta) - 6559.3006)
-    ];
+const DEFAULT_608_AREA = {left: 11, right: 597, top: 42, bottom: 761};
+function lccPoint(lat, lon) {
+    return layout.projectLcc608(lat, lon, DEFAULT_608_AREA);
 }
 
 test('default 608x772 calibration decodes and stores 48 KST hours for both pollutants', async () => {
@@ -66,25 +57,54 @@ test('coarse GIF quantization on unused legend segment (2026/12/01/17 style) is 
     assert.equal(AqiConverter.value2grade('airkorea', 'pm10', rows.find(r => r.code === 'pm10').val), 3);
 });
 
-test('NIER LCC geographic projection covers peninsula, coastline, Jeju, Ulleungdo, and rejects out-of-bounds coordinates', async () => {
-    const landmarks = [
-        ['seoul', 37.5665, 126.978, 257, 242],
-        ['daejeon', 36.3504, 127.3845, 294, 372],
-        ['busan', 35.1796, 129.0756, 445, 494],
-        ['jeju', 33.4996, 126.5312, 222, 681],
-        ['ulleungdo', 37.4844, 130.9057, 591, 238],
-        ['baeknyeongdo', 37.9675, 124.6305, 59, 199]
+test('NIER LCC geographic projection covers 15 characterized landmarks (RMSE <= 2.5px), Jeju, Ulleungdo, and rejects out-of-bounds coordinates', async () => {
+    const observed15 = [
+        ['baeknyeongdo_center', 37.947, 124.678, 62.5, 200.5],
+        ['ulleungdo_center', 37.501, 130.866, 587.0, 237.0],
+        ['deokjeokdo_center', 37.227, 126.134, 185.5, 277.5],
+        ['jangsangot_wtip', 38.128, 124.660, 62.0, 182.0],
+        ['seoul_center', 37.5665, 126.978, 258.0, 242.0],
+        ['taean_mohang', 36.790, 126.120, 184.0, 328.0],
+        ['daejeon_center', 36.3504, 127.3845, 294.0, 372.0],
+        ['guryongpo_ecoast', 36.020, 129.575, 486.0, 400.0],
+        ['daegu_center', 35.8714, 128.6014, 402.0, 420.0],
+        ['byeonsan_wtip', 35.630, 126.465, 215.0, 450.0],
+        ['gwangju_center', 35.160, 126.851, 248.0, 501.0],
+        ['heuksando_center', 34.675, 125.425, 122.5, 554.5],
+        ['tsushima_center', 34.417, 129.333, 471.0, 576.5],
+        ['iki_island_center', 33.785, 129.720, 509.0, 641.5],
+        ['jeju_center', 33.377, 126.544, 223.0, 693.0]
     ];
-    for (const [name, lat, lon, ex, ey] of landmarks) {
-        const [px, py] = projectLcc608(lat, lon);
-        assert.ok(Math.abs(px - ex) <= 1 && Math.abs(py - ey) <= 1, name + ' expected near ' + ex + ',' + ey + ' got ' + px + ',' + py);
+    let sqSum = 0;
+    let maxErr = 0;
+    for (const [name, lat, lon, ox, oy] of observed15) {
+        const pt = lccPoint(lat, lon);
+        const err = Math.hypot(pt.x - ox, pt.y - oy);
+        sqSum += err * err;
+        if (err > maxErr) maxErr = err;
+        assert.ok(err <= 3.0, name + ' error ' + err.toFixed(2) + 'px');
+    }
+    const rmse = Math.sqrt(sqSum / observed15.length);
+    assert.ok(rmse <= 2.5, '15-landmark RMSE expected <= 2.5px, got ' + rmse.toFixed(2));
+    assert.ok(maxErr <= 4.0, '15-landmark max error expected <= 4.0px, got ' + maxErr.toFixed(2));
+
+    const sampleStations = [
+        ['seoul', 37.5665, 126.978],
+        ['daejeon', 36.3504, 127.3845],
+        ['busan', 35.1796, 129.0756],
+        ['jeju', 33.4996, 126.5312],
+        ['ulleungdo', 37.4844, 130.9057],
+        ['baeknyeongdo', 37.9675, 124.6305]
+    ];
+    for (const [name, lat, lon] of sampleStations) {
+        const pt = lccPoint(lat, lon);
         const h = harness({
             pixels: pixels({
                 shape: [1, 608, 772, 4],
                 pixelFn(f, x, y, ch) {
                     if (x >= 339 && x <= 588 && y >= 680 && y <= 751) return undefined;
                     if (x < 11 || x >= 597 || y < 42 || y >= 761) return undefined;
-                    return Math.max(Math.abs(x - ex), Math.abs(y - ey)) <= 2 ? [0, 230, 0][ch] : [117, 184, 231][ch];
+                    return Math.max(Math.abs(x - pt.x), Math.abs(y - pt.y)) <= 2 ? [0, 230, 0][ch] : [117, 184, 231][ch];
                 }
             })
         });
@@ -97,14 +117,14 @@ test('NIER LCC geographic projection covers peninsula, coastline, Jeju, Ulleungd
 });
 
 test('wind arrows, dark coastlines, and 1-px AA halos resolve to surrounding clean band without dark-green spikes', async () => {
-    const [sx, sy] = projectLcc608(37.5665, 126.978);
-    // Bright green (0,230,0) background with dark gray core (51,52,52) at center and AA dark-green halo (11,135,11) at r=1
-    // Note: (11,135,11) lies within L_inf<=11 of dark green (0,124,0) and would falsely read ~78 instead of ~38 without halo rejection!
+    const {x: sx, y: sy} = lccPoint(37.5665, 126.978);
+    // Bright green (0,230,0) background with dark gray core (51,52,52) at center and AA dark-green halo (8,135,8) at r=1
+    // (8,135,8) passes center L_inf<=10 (~75) so only the 8-neighbor dark-overlay check catches it and resolves to clean ~49.
     const h = harness({
         pixels: pixels({
             shape: [2, 608, 772, 4],
             bg: [0, 230, 0],
-            overlayAt: {cx: sx, cy: sy, core: [51, 52, 52], halo: [11, 135, 11], rHalo: 1}
+            overlayAt: {cx: sx, cy: sy, core: [51, 52, 52], halo: [8, 135, 8], rHalo: 1}
         })
     });
     const rows = await pipeline(h);
@@ -114,7 +134,7 @@ test('wind arrows, dark coastlines, and 1-px AA halos resolve to surrounding cle
 });
 
 test('faint light-gray internal municipal borders do not wipe out clean center pixels', async () => {
-    const [sx, sy] = projectLcc608(37.5665, 126.978);
+    const {x: sx, y: sy} = lccPoint(37.5665, 126.978);
     const h = harness({
         pixels: pixels({
             shape: [1, 608, 772, 4],
@@ -132,7 +152,7 @@ test('faint light-gray internal municipal borders do not wipe out clean center p
 });
 
 test('legend box pixels and fully obscured >6px overlay regions omit row.val cleanly', async () => {
-    const [sx, sy] = projectLcc608(37.5665, 126.978);
+    const {x: sx, y: sy} = lccPoint(37.5665, 126.978);
     const hObscured = harness({
         pixels: pixels({
             shape: [1, 608, 772, 4],
@@ -163,13 +183,20 @@ test('original-record lookup through the actual hourly job writes and reads both
     assert.equal(h.rows.length, 96, 'already collected publication skips duplicate writes');
 });
 
-test('explicit geographic/map calibration is honored on 608x772', async () => {
+test('explicit geographic/map calibration is honored on 608x772 and logs rectangular warning only on COORDI_* override', async () => {
     const h = harness({env: {AIRKOREA_KOREA_IMAGE_MAP_LEFT: '20', AIRKOREA_KOREA_IMAGE_COORDI_LEFT_LON: '124.5'}});
     assert.equal(h.parser.getImagePos().left, 20);
     assert.equal(h.parser.getDefaultCoordi().top_left.lon, 124.5);
     const map = await invoke(h.parser, 'getPixelMap', imagePath(), 'image/gif', h.dust.coordinate);
     assert.equal(map.map_width, 577);
     assert.equal(map.map_pixel_distance_width, (131.1222 - 124.5) / 577);
+    assert.ok(h.logs.some(l => l.level === 'warn' && l.text.includes('rectangular interpolation')),
+        'custom COORDI_* override on 608x772 must emit warn log about rectangular interpolation');
+
+    const hMapOnly = harness({env: {AIRKOREA_KOREA_IMAGE_MAP_LEFT: '20'}});
+    await invoke(hMapOnly.parser, 'getPixelMap', imagePath(), 'image/gif', hMapOnly.dust.coordinate);
+    assert.ok(!hMapOnly.logs.some(l => l.level === 'warn' && l.text.includes('rectangular interpolation')),
+        'MAP_*-only override preserves NIER LCC and must not warn about rectangular interpolation');
 });
 
 test('explicit 820x820 profile remains functional while default 608x772 rejects 820x820 before writes', async () => {
@@ -324,13 +351,69 @@ test('legacy 820x820 palette boundary delta7 vs delta8 and station rounding chec
     assert.equal((await pipeline(hBetween)).length, 0);
 });
 
-test('non-byte RGB channels in 608x772 legend margins or gradient bar fail before writes', async () => {
+test('non-byte RGB channels and corrupted solid/flat legend interiors fail before writes', async () => {
     for (const [label, fn] of [
         ['margin-nan', (f, x, y, c) => (x === 360 && y === 711 && c === 0 ? NaN : undefined)],
-        ['bar-oob', (f, x, y, c) => (x === 360 && y === 720 && c === 1 ? 256 : undefined)]
+        ['bar-oob', (f, x, y, c) => (x === 360 && y === 720 && c === 1 ? 256 : undefined)],
+        ['yellow-solid-dark-last-frame', (f, x, y, c) => (f === 1 && x >= 449 && x <= 501 && y >= 714 && y <= 726 ? [10, 10, 0][c] : undefined)],
+        ['yellow-flat-mid-last-frame', (f, x, y, c) => (f === 1 && x >= 449 && x <= 501 && y >= 714 && y <= 726 ? [170, 170, 0][c] : undefined)]
     ]) {
-        const h = harness({pixels: pixels({shape: [1, 608, 772, 4], pixelFn: fn})});
+        const h = harness({pixels: pixels({shape: [2, 608, 772, 4], pixelFn: fn})});
         await assert.rejects(pipeline(h), /INVALID_IMAGE/, label);
         assert.equal(h.rows.length, 0, label);
     }
+});
+
+test('non-decimal or exponential geometry overrides fail validation consistently before writes', async () => {
+    for (const [label, env] of [
+        ['exp-map-right', {AIRKOREA_KOREA_IMAGE_MAP_RIGHT: '6e2'}],
+        ['suffix-map-right', {AIRKOREA_KOREA_IMAGE_MAP_RIGHT: '597px'}],
+        ['exp-coordi-lon', {AIRKOREA_KOREA_IMAGE_COORDI_RIGHT_LON: '1.31e2'}]
+    ]) {
+        const h = harness({env});
+        await assert.rejects(pipeline(h), /INVALID_IMAGE/, label);
+        assert.equal(h.rows.length, 0, label);
+    }
+});
+
+test('paired getDustImage tracks consecutive failures per stream across mixed PM10-ok/PM25-bad and path failures', async () => {
+    let pm25Bad = true;
+    const good = pixels({shape: [1, 608, 772, 4]});
+    const bad = pixels820();
+    const h = harness({
+        getPixels(url, type, cb) {
+            cb(null, pm25Bad && url.includes('PM2P5') ? bad : good);
+        }
+    });
+    const pair = {pubDate: '2026-12-09 11:00', pm10: imagePath('pm10'), pm25: imagePath('pm25')};
+
+    await assert.rejects(invoke(h.dust, 'getDustImage', pair), /INVALID_IMAGE/);
+    assert.ok(!h.logs.some(l => l.level === 'error' && l.text.includes('ALERT')), '1st mixed failure must not alert');
+
+    await assert.rejects(invoke(h.dust, 'getDustImage', pair), /INVALID_IMAGE/);
+    assert.ok(h.logs.some(l => l.level === 'error' && l.text.includes('ALERT')), '2nd consecutive PM25 failure must alert even when PM10 succeeded');
+
+    const logsBeforeReset = h.logs.length;
+    pm25Bad = false;
+    await invoke(h.dust, 'getDustImage', pair);
+    pm25Bad = true;
+    await assert.rejects(invoke(h.dust, 'getDustImage', pair), /INVALID_IMAGE/);
+    assert.equal(h.logs.slice(logsBeforeReset).filter(l => l.level === 'error' && l.text.includes('ALERT')).length, 0,
+        'valid pair must reset per-stream alert counter');
+
+    pm25Bad = false;
+    await invoke(h.dust, 'getDustImage', pair);
+    const logsBeforePathFail = h.logs.length;
+    const badPathPair = {pubDate: '2026-12-09 11:00', pm10: imagePath('pm10'), pm25: imagePath('pm10')};
+    await assert.rejects(invoke(h.dust, 'getDustImage', badPathPair), /INVALID_IMAGE/);
+    assert.equal(h.logs.slice(logsBeforePathFail).filter(l => l.level === 'error' && l.text.includes('ALERT')).length, 0);
+    await assert.rejects(invoke(h.dust, 'getDustImage', badPathPair), /INVALID_IMAGE/);
+    assert.ok(h.logs.slice(logsBeforePathFail).some(l => l.level === 'error' && l.text.includes('ALERT')),
+        'repeated invalid path/pollutant mismatch in getDustImage must emit consecutive ALERT');
+    pm25Bad = false;
+    await invoke(h.dust, 'getDustImage', pair);
+    const logsAfterPathReset = h.logs.length;
+    await assert.rejects(invoke(h.dust, 'getDustImage', badPathPair), /INVALID_IMAGE/);
+    assert.equal(h.logs.slice(logsAfterPathReset).filter(l => l.level === 'error' && l.text.includes('ALERT')).length, 0,
+        'valid pair resets path failure counter');
 });

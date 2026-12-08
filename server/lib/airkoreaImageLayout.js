@@ -69,16 +69,24 @@ function invalid(reason) {
     return err;
 }
 
-function number(value) {
-    return value === '' || value == null ? NaN : Number(value);
+function strictInt(value) {
+    if (typeof value === 'number') return Number.isInteger(value) ? value : NaN;
+    if (typeof value !== 'string' || !/^\s*-?\d+\s*$/.test(value)) return NaN;
+    return Number(value);
+}
+
+function strictDecimal(value) {
+    if (typeof value === 'number') return Number.isFinite(value) ? value : NaN;
+    if (typeof value !== 'string' || !/^\s*-?(?:\d+(?:\.\d*)?|\.\d+)\s*$/.test(value)) return NaN;
+    return Number(value);
 }
 
 function geometry(config, profile) {
     var pos = config && config.pixel_pos, geo = config && config.coordi;
     if (!pos || !geo) throw invalid('missing-geometry');
     var p = {}, g = {};
-    ['left', 'right', 'top', 'bottom'].forEach(function (k) { p[k] = number(pos[k]); });
-    ['top_lat', 'bottom_lat', 'left_lon', 'right_lon'].forEach(function (k) { g[k] = number(geo[k]); });
+    ['left', 'right', 'top', 'bottom'].forEach(function (k) { p[k] = strictInt(pos[k]); });
+    ['top_lat', 'bottom_lat', 'left_lon', 'right_lon'].forEach(function (k) { g[k] = strictDecimal(geo[k]); });
     if (!Object.keys(p).every(function (k) { return Number.isInteger(p[k]); }) ||
         p.left < 0 || p.top < 0 || p.right > profile.width || p.bottom > profile.height ||
         p.left >= p.right || p.top >= p.bottom ||
@@ -141,6 +149,31 @@ function validate820(pixels, frameCount) {
     return legends;
 }
 
+function lerpRgb(a, b, t) {
+    return [
+        a[0] + (b[0] - a[0]) * t,
+        a[1] + (b[1] - a[1]) * t,
+        a[2] + (b[2] - a[2]) * t
+    ];
+}
+
+function expectedLegend608(x) {
+    if (x <= 383) return lerpRgb([152, 201, 228], [53, 150, 249], (x - 354) / 29);
+    if (x <= 398) return lerpRgb([150, 255, 150], [0, 254, 0], (x - 384) / 14);
+    if (x <= 444) return lerpRgb([0, 254, 0], [0, 118, 0], (x - 398) / 46);
+    if (x <= 505) return lerpRgb([240, 240, 0], [100, 100, 0], (x - 445) / 60);
+    if (x <= 534) return lerpRgb([255, 150, 150], [255, 0, 0], (x - 506) / 28);
+    return lerpRgb([255, 0, 0], [80, 0, 0], (x - 534) / 33);
+}
+
+function isDefault608Geo(geo) {
+    var def = PROFILES['608x772'].defaultCoordi;
+    return Math.abs(geo.top_lat - def.top_lat) <= 1e-6 &&
+        Math.abs(geo.bottom_lat - def.bottom_lat) <= 1e-6 &&
+        Math.abs(geo.left_lon - def.left_lon) <= 1e-6 &&
+        Math.abs(geo.right_lon - def.right_lon) <= 1e-6;
+}
+
 function validate608(pixels, frameCount) {
     var bar = PROFILES['608x772'].bar;
     var rowSpan = bar.yBottom - bar.yTop + 1;
@@ -179,11 +212,12 @@ function validate608(pixels, frameCount) {
             cols[cx] = avg;
         }
 
-        // 3. Four hue segments in strict order: Blue -> Green -> Yellow -> Red
+        // 3. Four hue segments in strict order: Blue -> Green -> Yellow -> Red + per-column curve check
         var blueStartRMax = -1, blueEndRMin = 256;
         for (var bx = 354; bx <= 383; bx++) {
             var bCol = cols[bx];
             if (!(bCol[2] > bCol[1] && bCol[1] > bCol[0] && bCol[2] >= 200)) throw invalid('legend-blue-order');
+            if (distance(bCol, expectedLegend608(bx)) > 40) throw invalid('legend-curve-mismatch');
             if (bx <= 357 && bCol[0] > blueStartRMax) blueStartRMax = bCol[0];
             if (bx >= 380 && bCol[0] < blueEndRMin) blueEndRMin = bCol[0];
         }
@@ -193,6 +227,7 @@ function validate608(pixels, frameCount) {
         for (var gx = 384; gx <= 444; gx++) {
             var gCol = cols[gx];
             if (gCol[1] - Math.max(gCol[0], gCol[2]) < 40) throw invalid('legend-green-dominance');
+            if (distance(gCol, expectedLegend608(gx)) > 70) throw invalid('legend-curve-mismatch');
             if (gx <= 386 && gCol[0] > greenStartRMax) greenStartRMax = gCol[0];
             if (gx >= 396 && gx <= 404) {
                 if (gCol[0] < greenPeakRMin) greenPeakRMin = gCol[0];
@@ -208,6 +243,7 @@ function validate608(pixels, frameCount) {
         for (var yx = 445; yx <= 505; yx++) {
             var yCol = cols[yx];
             if (Math.abs(yCol[0] - yCol[1]) > 25 || yCol[2] > 35) throw invalid('legend-yellow-hue');
+            if (distance(yCol, expectedLegend608(yx)) > 45) throw invalid('legend-curve-mismatch');
             if (yx <= 448 && yCol[0] > yellowStartRMax) yellowStartRMax = yCol[0];
             if (yx >= 502 && yCol[0] < yellowEndRMin) yellowEndRMin = yCol[0];
         }
@@ -218,6 +254,7 @@ function validate608(pixels, frameCount) {
         for (var rx = 506; rx <= 567; rx++) {
             var rCol = cols[rx];
             if (rCol[0] - Math.max(rCol[1], rCol[2]) < 40) throw invalid('legend-red-dominance');
+            if (distance(rCol, expectedLegend608(rx)) > 75) throw invalid('legend-curve-mismatch');
             if (rx <= 509) {
                 if (rCol[0] > redStartRMax) redStartRMax = rCol[0];
                 if (rCol[1] > redStartGMax) redStartGMax = rCol[1];
@@ -250,8 +287,8 @@ function validate(pixels, config) {
     if (!s || s.length !== 4 || !Number.isInteger(s[0]) || s[0] <= 0 || s[3] !== 4) {
         throw invalid('invalid-shape');
     }
-    var cfgW = config && config.size ? number(config.size.width) : NaN;
-    var cfgH = config && config.size ? number(config.size.height) : NaN;
+    var cfgW = config && config.size ? strictInt(config.size.width) : NaN;
+    var cfgH = config && config.size ? strictInt(config.size.height) : NaN;
     if (s[1] !== cfgW || s[2] !== cfgH) {
         throw invalid('size-config-mismatch');
     }
@@ -259,9 +296,11 @@ function validate(pixels, config) {
     if (!profile) {
         throw invalid('unsupported-canvas');
     }
-    geometry(config, profile);
-    if (profile.id === '608x772') return validate608(pixels, s[0]);
-    return validate820(pixels, s[0]);
+    var geom = geometry(config, profile);
+    var legends = profile.id === '608x772' ? validate608(pixels, s[0]) : validate820(pixels, s[0]);
+    legends.geometry = geom;
+    legends.projection = (profile.id === '608x772' && isDefault608Geo(geom.geo)) ? 'lcc' : 'rect';
+    return legends;
 }
 
 function matchCurve608(r, g, b) {

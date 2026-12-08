@@ -184,7 +184,7 @@ rechecked in production. [Initial runtime evidence and replay](../evidence/tasks
 After original forecast collection, [`AirkoreaDustImageController`](../../server/controllers/airkorea.dust.image.controller.js)
 and [`AirkoreaImageParser`](../../server/lib/airkorea.finedust.image.parser.js)
 validate both source paths and every decoded frame's dimensions, config geometry,
-and legend before station upserts (`[lib/airkoreaImageLayout.js](../../server/lib/airkoreaImageLayout.js)`):
+and legend before station upserts ([`lib/airkoreaImageLayout.js`](../../server/lib/airkoreaImageLayout.js)):
 
 - Under the default `608×772` profile, every frame validates white margins
   (`y=711, 729`) and 5-row vertical averages (`y=718..722`) across the Blue →
@@ -206,9 +206,11 @@ hour. Calendar rollover uses UTC fields as KST wall-clock fields independently o
 original-publication reuse or the host clock. BSON dates encode those KST hours
 as UTC instants; the shared KAQ writer is unchanged. Unsupported layouts,
 malformed legends, missing pairs, or size mismatches reject before station writes
-and increment a parser failure counter that emits
+and increment a per-stream (`PM10`/`PM25`) parser failure counter (including
+`frameStart` path errors) that emits
 `ImgParser> ALERT repeated AirKorea image layout failure` at two or more
-consecutive `INVALID_IMAGE` errors (resetting on valid decode). Repository
+consecutive `INVALID_IMAGE` errors (resetting that stream's counter on its next
+valid decode). Repository
 changes do not overwrite a private host config file until deployment
 reconciliation; see [calibration, rollout and rollback](../operations/airkorea-image-forecast.md).
 The shared app's `airForecastSource=kaq` selection is unchanged.

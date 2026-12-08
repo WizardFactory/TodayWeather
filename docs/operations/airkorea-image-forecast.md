@@ -55,9 +55,10 @@ observed ranges (descriptive observations, not a fixed cycle-to-count table):
     `[0..15], [16..35], [36..75], [76..200]`).
   - With default `608×772` geographic bounds, station lookup projects `(lat, lon)`
     using the fitted NIER 09km Lambert Conformal Conic (`slat1=30°N`,
-    `slat2=60°N`, `olon=126°E`, RMSE `1.16 px` across 15 landmarks). Explicit
-    `AIRKOREA_KOREA_IMAGE_COORDI_*` overrides fall back to rectangular
-    interpolation within the explicit box.
+    `slat2=60°N`, `olon=126°E`, RMSE `1.16 px` across 15 landmarks). `MAP_*`-only
+    overrides keep NIER LCC projection scaled linearly to the configured box,
+    whereas explicit `AIRKOREA_KOREA_IMAGE_COORDI_*` overrides fall back to
+    rectangular interpolation (emitting a one-time parser warning).
   - Sampling excludes the bottom-right white legend box (`338..589 × 679..752`),
     rejects non-opaque pixels and dark wind-arrow/coastline overlays or 1-px AA
     halos (`max(RGB) < 155 && L∞ > 20`, preserving light-gray municipal borders
@@ -72,11 +73,13 @@ observed ranges (descriptive observations, not a fixed cycle-to-count table):
 Both PM10 and PM2.5 paths are required for each collection attempt. A missing or
 invalid path, mismatched image size, or malformed frame legend rejects the pair
 with `INVALID_IMAGE` before station writes. [`AirkoreaImageParser`](../../server/lib/airkorea.finedust.image.parser.js)
-logs the failure reason plus `observed` vs `configured` dimensions and emits
-`ImgParser> ALERT repeated AirKorea image layout failure` once two or more
-consecutive `INVALID_IMAGE` rejections occur, resetting the counter on the next
-valid decode. Existing stored rows are retained; separate Mongo upserts remain
-non-transactional after partial storage failure.
+logs the failure stream (`PM10`, `PM25`, or `default`) and reason plus `observed`
+vs `configured` dimensions and emits `ImgParser> ALERT repeated AirKorea image layout failure`
+once two or more consecutive `INVALID_IMAGE` rejections (including repeated
+missing or invalid paths in `getDustImage`) occur for that stream, resetting
+that stream's counter on its next valid decode. Existing stored rows are
+retained; separate Mongo upserts remain non-transactional after partial storage
+failure.
 
 ## Calibration
 
@@ -122,17 +125,21 @@ evidence only, not independent count/final-hour proof for new cycles.
 After a separately authorized deployment, reconcile any private host
 `config/config.js` overrides alongside checked-in code: replace older `820×820`
 or `820×830` hardcoded dimensions and map/geographic settings with the `608×772`
-defaults above (or set explicit `AIRKOREA_KOREA_IMAGE_*` env vars to override an
-unmodified private config file). Deploying only parser/layout code without
-reconciling private `config/config.js` will trigger repeated `INVALID_IMAGE`
-rejections (`size-config-mismatch`). Deploy [`server/lib/airkoreaImageLayout.js`](../../server/lib/airkoreaImageLayout.js),
+defaults above. `AIRKOREA_KOREA_IMAGE_*` environment variables take effect only
+when the host's `config/config.js` explicitly reads them (like the repository
+file does); private `config/config.js` files with hardcoded literals ignore
+environment overrides and must be edited directly. Deploying only parser/layout
+code without reconciling private `config/config.js` will trigger repeated
+`INVALID_IMAGE` rejections (`size-config-mismatch`). Deploy [`server/lib/airkoreaImageLayout.js`](../../server/lib/airkoreaImageLayout.js),
 [`server/lib/airkorea.finedust.image.parser.js`](../../server/lib/airkorea.finedust.image.parser.js),
 the image controllers, and `config/config.js` together while preserving
 credentials and unrelated private settings.
 
 Observe the next scheduled `kecoForecast` job; never trigger `/gather/*` as a
-health probe. Check gather logs for `ImgParser> Unsupported AirKorea image layout`
-or `ALERT repeated AirKorea image layout failure`, and inspect new
+health probe. Check gather logs for `ImgParser> Unsupported AirKorea image layout`,
+`ALERT repeated AirKorea image layout failure`, and any unexpected
+`ImgParser> 608x772 using rectangular interpolation` warning (indicating a custom
+`COORDI_*` override mismatched the default NIER LCC box), and inspect new
 `arpltnhourlyforecasts` rows: both pollutant codes, expected publication, each
 image's complete time range, finite nonnegative values matching expected AQI
 grades, correct KST text and corresponding UTC dates, and representative
@@ -141,7 +148,7 @@ coastal/island/mainland station coverage. Read a coordinate request with
 app sends `airForecastSource=kaq`; KAQ collection is outside `#3384`.
 
 Rollback by restoring the exact prior code and private calibration through the
-existing release procedure (or pin `AIRKOREA_KOREA_IMAGE_*` to `820×820` only if
-provider reverts to `820×820`). Preserve Mongo rows and credentials; never
+existing release procedure (or pin `AIRKOREA_KOREA_IMAGE_*` to `820×820` on an
+env-aware `config/config.js` only if the provider reverts to `820×820`). Preserve Mongo rows and credentials; never
 automatically delete or rewrite production forecasts. Record unsupported cycles
 and missing occluded frames as gaps.

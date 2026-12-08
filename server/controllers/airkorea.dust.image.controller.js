@@ -255,10 +255,19 @@ AirkoreaDustImageController.prototype.stopDustImageMgr = function(){
 
 AirkoreaDustImageController.prototype.getDustImage = function (imgPaths, callback) {
     var self = this;
-    try {
-        imageLayout.frameStart(imgPaths.pm10,'PM10');
-        imageLayout.frameStart(imgPaths.pm25,'PM25');
-    } catch (error) {return callback(error);}
+    var streamChecks = [['PM10', imgPaths && imgPaths.pm10], ['PM25', imgPaths && imgPaths.pm25]];
+    for (var i = 0; i < streamChecks.length; i++) {
+        var code = streamChecks[i][0];
+        var streamPath = streamChecks[i][1];
+        try {
+            imageLayout.frameStart(streamPath, code);
+        } catch (error) {
+            if (self.parser && typeof self.parser.recordInvalidLayout === 'function') {
+                self.parser.recordInvalidLayout(code, error && error.reason ? error.reason : 'invalid-path', 'path');
+            }
+            return callback(error);
+        }
+    }
 
 
     log.info('get dust image -----------');

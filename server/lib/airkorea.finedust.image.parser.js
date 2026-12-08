@@ -7,48 +7,82 @@ var getPixels = require('get-pixels');
 var layout = require('./airkoreaImageLayout');
 //var fs = require('fs');
 var airkoreaDustImage = require('../config/config').image.airkorea_korea_image;
-var consecutiveInvalidCount = 0;
-
-
 
 function AirkoreaImageParser(){
+    this._consecutiveInvalidByKey = {};
+    this._warnedRectFallback = false;
     return this;
 }
+
+AirkoreaImageParser.prototype.layoutCounterKey = function(path, explicitType){
+    if (explicitType === 'PM10' || explicitType === 'PM25') {
+        return explicitType;
+    }
+    if (typeof path === 'string') {
+        if (/PM2P?5/i.test(path)) return 'PM25';
+        if (/PM10/i.test(path)) return 'PM10';
+    }
+    return 'default';
+};
+
+AirkoreaImageParser.prototype.recordValidLayout = function(key){
+    this._consecutiveInvalidByKey[key || 'default'] = 0;
+};
+
+AirkoreaImageParser.prototype.recordInvalidLayout = function(key, reason, observed){
+    var stream = key || 'default';
+    var count = (this._consecutiveInvalidByKey[stream] || 0) + 1;
+    this._consecutiveInvalidByKey[stream] = count;
+    var configured = (airkoreaDustImage && airkoreaDustImage.size)
+        ? (airkoreaDustImage.size.width + 'x' + airkoreaDustImage.size.height)
+        : 'unknown';
+    log.error('ImgParser> Unsupported AirKorea image layout (stream=' + stream +
+        ', reason=' + (reason || 'invalid-layout') +
+        ', observed=' + (observed || 'unknown') + ', configured=' + configured +
+        ', consecutive=' + count + ')');
+    if (count >= 2) {
+        log.error('ImgParser> ALERT repeated AirKorea image layout failure: ' +
+            count + ' consecutive INVALID_IMAGE (stream=' + stream +
+            ', observed=' + (observed || 'unknown') + ', configured=' + configured + ')');
+    }
+    return count;
+};
 
 AirkoreaImageParser.prototype.getImagePos = function(){
     var pos = airkoreaDustImage.pixel_pos;
     return{
-        left: parseInt(pos.left),
-        right: parseInt(pos.right),
-        top: parseInt(pos.top),
-        bottom: parseInt(pos.bottom)
-    }
+        left: Number(pos.left),
+        right: Number(pos.right),
+        top: Number(pos.top),
+        bottom: Number(pos.bottom)
+    };
 };
 
 AirkoreaImageParser.prototype.getDefaultCoordi = function(){
     var coordi = airkoreaDustImage.coordi;
     return {
         top_left:{
-            lat: parseFloat(coordi.top_lat),
-            lon: parseFloat(coordi.left_lon)
+            lat: Number(coordi.top_lat),
+            lon: Number(coordi.left_lon)
         },
         top_right:{
-            lat: parseFloat(coordi.top_lat),
-            lon: parseFloat(coordi.right_lon)
+            lat: Number(coordi.top_lat),
+            lon: Number(coordi.right_lon)
         },
         bottom_left:{
-            lat: parseFloat(coordi.bottom_lat),
-            lon: parseFloat(coordi.left_lon)
+            lat: Number(coordi.bottom_lat),
+            lon: Number(coordi.left_lon)
         },
         bottom_right:{
-            lat: parseFloat(coordi.bottom_lat),
-            lon: parseFloat(coordi.right_lon)
+            lat: Number(coordi.bottom_lat),
+            lon: Number(coordi.right_lon)
         }
     };
 };
 
 AirkoreaImageParser.prototype.getPixelMap = function(path, type, coordnate, cb){
     var self = this;
+    var streamKey = self.layoutCounterKey(path);
 
     getPixels(path, type, function(err, pixels){
         if(err){
@@ -62,32 +96,28 @@ AirkoreaImageParser.prototype.getPixelMap = function(path, type, coordnate, cb){
         var legends;
         try {
             legends = layout.validate(pixels, airkoreaDustImage);
-            consecutiveInvalidCount = 0;
+            self.recordValidLayout(streamKey);
         }
         catch (error) {
-            consecutiveInvalidCount += 1;
             var reason = (error && error.reason) ? error.reason : 'invalid-layout';
             var observed = (pixels && Array.isArray(pixels.shape) && pixels.shape.length >= 3)
                 ? (pixels.shape[1] + 'x' + pixels.shape[2])
                 : 'unknown';
-            var configured = (airkoreaDustImage && airkoreaDustImage.size)
-                ? (airkoreaDustImage.size.width + 'x' + airkoreaDustImage.size.height)
-                : 'unknown';
-            log.error('ImgParser> Unsupported AirKorea image layout (reason=' + reason +
-                ', observed=' + observed + ', configured=' + configured +
-                ', consecutive=' + consecutiveInvalidCount + ')');
-            if (consecutiveInvalidCount >= 2) {
-                log.error('ImgParser> ALERT repeated AirKorea image layout failure: ' +
-                    consecutiveInvalidCount + ' consecutive INVALID_IMAGE (observed=' +
-                    observed + ', configured=' + configured + ')');
-            }
+            self.recordInvalidLayout(streamKey, reason, observed);
             if (cb) {
                 cb(error);
             }
             return;
         }
 
-        var map_area = self.getImagePos();
+        if (legends && legends.profile === '608x772' && legends.projection === 'rect' && !self._warnedRectFallback) {
+            self._warnedRectFallback = true;
+            log.warn('ImgParser> 608x772 using rectangular interpolation for custom COORDI_* override instead of NIER LCC');
+        }
+
+        var map_area = (legends && legends.geometry && legends.geometry.pos)
+            ? Object.assign({}, legends.geometry.pos)
+            : self.getImagePos();
         var result = {
             image_count: pixels.shape[0],
             image_width: pixels.shape[1],
@@ -105,7 +135,18 @@ AirkoreaImageParser.prototype.getPixelMap = function(path, type, coordnate, cb){
 
         log.info('image count : ', pixels.shape[0]);
 
-        var default_coordinate = self.getDefaultCoordi();
+        var default_coordinate;
+        if (legends && legends.geometry && legends.geometry.geo) {
+            var g = legends.geometry.geo;
+            default_coordinate = {
+                top_left: {lat: g.top_lat, lon: g.left_lon},
+                top_right: {lat: g.top_lat, lon: g.right_lon},
+                bottom_left: {lat: g.bottom_lat, lon: g.left_lon},
+                bottom_right: {lat: g.bottom_lat, lon: g.right_lon}
+            };
+        } else {
+            default_coordinate = self.getDefaultCoordi();
+        }
         // map's width&height (count of pixels)
         result.map_width = map_area.right - map_area.left;
         result.map_height = map_area.bottom - map_area.top;

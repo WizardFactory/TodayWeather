@@ -81,12 +81,11 @@ async function run() {
     var files = {};
     var decodedCounts = {};
     entries.forEach(function (entry) {
+        assert.match(String(entry.sha256 || ''), /^[0-9a-f]{64}$/, 'Manifest entry missing 64-hex sha256: ' + entry.file);
         var filePath = path.resolve(path.dirname(manifestPath), entry.file);
         var buf = fs.readFileSync(filePath);
-        if (entry.sha256) {
-            var digest = crypto.createHash('sha256').update(buf).digest('hex');
-            assert.equal(digest, entry.sha256, 'SHA-256 mismatch for ' + entry.file);
-        }
+        var digest = crypto.createHash('sha256').update(buf).digest('hex');
+        assert.equal(digest, entry.sha256, 'SHA-256 mismatch for ' + entry.file);
         files[entry.url] = buf;
     });
 
@@ -144,7 +143,13 @@ async function run() {
         for (var j = 0; j < 2; j++) {
             var code = j === 0 ? 'pm10' : 'pm25';
             var entry = j === 0 ? pm10Entry : pm25Entry;
-            var expectedCount = entry.expectedFrames !== undefined ? entry.expectedFrames : decodedCounts[entry.url];
+            var decoded = decodedCounts[entry.url];
+            assert.ok(Number.isInteger(decoded) && decoded > 0, 'Missing decoded frame count for ' + code);
+            if (entry.expectedFrames !== undefined) {
+                assert.equal(decoded, entry.expectedFrames,
+                    code + ' decoded frames mismatch for ' + entry.file + ': expected ' + entry.expectedFrames + ', got ' + decoded);
+            }
+            var expectedCount = entry.expectedFrames !== undefined ? entry.expectedFrames : decoded;
             assert.ok(Number.isInteger(expectedCount) && expectedCount > 0,
                 'Missing valid frame count for ' + code);
             var expectedStart = normalizeExpectedStart(entry.expectedStart);
@@ -179,6 +184,11 @@ async function run() {
                 assert.ok(row.dataTime > prevTime,
                     st.stationName + ' ' + code + ' non-increasing dataTime ' + row.dataTime);
                 prevTime = row.dataTime;
+                assert.ok(row.date instanceof Date,
+                    st.stationName + ' ' + code + ' missing UTC Date instance at ' + row.dataTime);
+                var expectedUtc = new Date(row.dataTime.replace(' ', 'T') + ':00+09:00').toISOString();
+                assert.equal(row.date.toISOString(), expectedUtc,
+                    st.stationName + ' ' + code + ' UTC date mismatch for ' + row.dataTime);
                 var grade = AqiConverter.value2grade('airkorea', code, row.val);
                 assert.ok(grade >= 1 && grade <= 4,
                     st.stationName + ' ' + code + ' out-of-range grade ' + grade + ' for val=' + row.val);
