@@ -258,19 +258,25 @@ struct ShellFrame: View {
         var bold: Bool
         var catalog: String
         var widths: [Double]
+
+        /// The basis of a menu laid out at `textSize` (its labels take the chrome's size, `CordovaChromeTextSize`) and
+        /// `legibilityWeight`, in `catalog`, at `placement`'s widths.
+        init(textSize: DynamicTypeSize, legibilityWeight: LegibilityWeight?, catalog: String,
+             placement: FoldDivision.MenuPlacement) {
+            self.textSize = CordovaChromeTextSize.chrome(textSize)
+            bold = legibilityWeight == .bold
+            self.catalog = catalog
+            widths = switch placement {
+            case .single(let bounds): [bounds.upperBound - bounds.lowerBound]
+            case .split(let first, let last): [first.upperBound - first.lowerBound, last.upperBound - last.lowerBound]
+            }
+        }
     }
 
     /// The menu block's height as a layout measured it, and what that layout was made with (nil: none yet).
     struct MenuMeasure: Equatable, Sendable {
         var height: CGFloat = 0
         var basis: MenuBasis?
-    }
-
-    private static func widths(_ placement: FoldDivision.MenuPlacement) -> [Double] {
-        switch placement {
-        case .single(let bounds): [bounds.upperBound - bounds.lowerBound]
-        case .split(let first, let last): [first.upperBound - first.lowerBound, last.upperBound - last.lowerBound]
-        }
     }
 
     var body: some View {
@@ -312,8 +318,8 @@ struct ShellFrame: View {
                                 bottomInset: insets.bottom, sideInsets: insets.leading + insets.trailing)
         // The menu's measured height is a previous layout's. `measured`: that layout was made with what this body gives
         // the menu, so its height is this layout's too; otherwise the measurement of this layout is still to come.
-        let basis = MenuBasis(textSize: CordovaChromeTextSize.chrome(textSize), bold: legibilityWeight == .bold,
-                              catalog: catalog.code, widths: Self.widths(division.x.menuPlacement))
+        let basis = MenuBasis(textSize: textSize, legibilityWeight: legibilityWeight, catalog: catalog.code,
+                              placement: division.x.menuPlacement)
         let menuBlock = menu.height
         let measured = menu.basis == basis
         let stripWidth = division.x.bannerWidth()

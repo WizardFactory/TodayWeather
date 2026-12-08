@@ -342,5 +342,34 @@ extension HostedShellTests {
             bench.update()
             #expect(bench.state.reserved == nil && bench.state.slot == nil && bench.state.requests.isEmpty, "no slot at the large text: \(bench.state)")
         }
+
+        /// CODEX-3387-3: a body knows whether the menu's measurement is its own by what the measurement was made with
+        /// (`ShellFrame.MenuBasis`). Each input the menu's height follows changes the basis: the text size as the
+        /// chrome shows it (sizes above the chrome's largest regular one show as it), the weight, the catalog and the
+        /// menu's widths. In the hosted window SwiftUI gives the decision only the body made with the new measurement,
+        /// so a basis that missed one of them would not show there.
+        @Test("BA-7, CODEX-3387-3: the menu's basis changes with the text size, the weight, the catalog and the menu's widths, and only with them")
+        func theMenuBasisFollowsWhatTheMenuHeightFollows() {
+            typealias Basis = ShellFrame.MenuBasis
+            let single = FoldDivision.MenuPlacement.single(16...377)
+            let base = Basis(textSize: .large, legibilityWeight: .regular, catalog: "ko", placement: single)
+            #expect(Basis(textSize: .xLarge, legibilityWeight: .regular, catalog: "ko", placement: single) == base,
+                    "a regular size above the chrome's shows as it")
+            #expect(Basis(textSize: .large, legibilityWeight: nil, catalog: "ko", placement: single) == base, "no weight is the regular one")
+            for (name, other) in [
+                ("a smaller regular size", Basis(textSize: .small, legibilityWeight: .regular, catalog: "ko", placement: single)),
+                ("an accessibility size", Basis(textSize: .accessibility1, legibilityWeight: .regular, catalog: "ko", placement: single)),
+                ("Bold Text", Basis(textSize: .large, legibilityWeight: .bold, catalog: "ko", placement: single)),
+                ("another catalog", Basis(textSize: .large, legibilityWeight: .regular, catalog: "de", placement: single)),
+                ("another width", Basis(textSize: .large, legibilityWeight: .regular, catalog: "ko", placement: .single(16...484))),
+                ("a divided menu", Basis(textSize: .large, legibilityWeight: .regular, catalog: "ko",
+                                         placement: .split(16...200, 280...464))),
+            ] {
+                #expect(other != base, "\(name) changes the basis: \(other)")
+            }
+            #expect(Basis(textSize: .accessibility1, legibilityWeight: .regular, catalog: "ko", placement: single)
+                        != Basis(textSize: .accessibility3, legibilityWeight: .regular, catalog: "ko", placement: single),
+                    "each accessibility size is its own")
+        }
     }
 }
