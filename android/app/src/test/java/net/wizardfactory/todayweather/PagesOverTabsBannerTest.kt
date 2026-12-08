@@ -286,7 +286,7 @@ class PagesOverTabsBannerTest {
      * as it was left: in the first frame after the close its strip is there and its viewport and offset are unchanged
      * (still the end), the loaded banner shows in it by the next frame, and no request is made.
      */
-    private fun alarmPageKeepsTheTabAsItWasLeft(openMs: Long, inside: () -> Unit = {}) {
+    private fun alarmPageKeepsTheTabAsItWasLeft(openMs: Long, close: () -> Unit = ::androidBack, inside: () -> Unit = {}) {
         val requests = loadedBanner()
         rule.onNodeWithTag(ForecastTags.PAGE).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 1_000_000f) }
         settle()
@@ -306,7 +306,7 @@ class PagesOverTabsBannerTest {
         assertFalse("no strip on the page", exists(ShellTags.BANNER_STRIP))
         assertEquals("the tab under the page is unchanged", viewport, tabViewportBottom(), 0.5f)
         assertEquals("its offset too", end, hourly().value(), 0.5f)
-        androidBack()
+        close()
         // Frame by frame up to the one where the page is gone (the alarm page answers back once its state is read).
         var waited = 0
         while (exists(AlarmsTags.PAGE) && waited++ < 30) frames(1)
@@ -349,6 +349,20 @@ class PagesOverTabsBannerTest {
         rule.waitForIdle()
         assertFalse(exists(AlarmsTags.PICKER))
     }
+
+    /**
+     * CODEX-3386-15: the time picker open inside the alarm page when a link closes the page with it: the tab is found as
+     * after a close with the picker closed first, its loaded banner in the frame after the first.
+     */
+    @Test
+    fun BA_6_anAlarmPageALinkClosesWithItsTimePickerKeepsTheTabAsItWasLeft() =
+        alarmPageKeepsTheTabAsItWasLeft(1_000, close = { pending = LinkRequest(4, LinkRoute.App) }) {
+            rule.onNodeWithTag(AlarmsTags.ADD).performClick()
+            frames(3)
+            assertTrue("the time picker shows", exists(AlarmsTags.PICKER))
+            rule.mainClock.advanceTimeBy(1_000)
+            rule.waitForIdle()
+        }
 
     /** A page over a page (units, then one unit's list) keeps it hidden; back to the units page and to the tab brings it back. */
     @Test

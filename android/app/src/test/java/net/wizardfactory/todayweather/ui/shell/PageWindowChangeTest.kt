@@ -1,6 +1,7 @@
 package net.wizardfactory.todayweather.ui.shell
 
 import android.app.Activity
+import android.view.View
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.layout.Box
@@ -20,6 +21,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -27,6 +29,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -52,6 +57,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -69,7 +75,8 @@ import java.util.concurrent.TimeUnit
  * decision ([TwAds]) and App Open's real process owner, and with a loaded banner or one discarded meanwhile ([Banner]).
  *
  * At every frame the tab's viewport (so its reservation) is the control's. While the page shows nothing of the banner
- * is drawn (no strip box, no banner view) and nothing is requested; once it has closed the strip is the control's, and
+ * is drawn (no strip box, no banner view) and nothing is requested; once it has closed the strip and whether the banner
+ * last heard it is covered are the control's, and
  * after it settles the tab and its strip are the control's. Where the final window has a strip and the banner needs a
  * new one (discarded, or a new width) each run's last request is at that window's strip; a loaded banner in a window of
  * the same width is requested again in neither run. In both runs the banner never hears a laid-out strip matching its
@@ -148,6 +155,15 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner) {
 
         /** A popup inside the page (the alarm page's time picker) shows and closes, then the page closes. */
         POPUP_INSIDE_THE_PAGE(Window.NARROW, Window.NARROW),
+
+        /** CODEX-3386-15: a popup inside the page shows, then a link closes the page with it. */
+        PAGE_CLOSES_WITH_ITS_POPUP(Window.NARROW, Window.NARROW),
+
+        /**
+         * CODEX-3386-16: the keyboard is up on the tab (S02's search); a link opens the page as it starts going down, 8 dp
+         * a frame, and another link closes the page with the keyboard at 88 dp, still going down.
+         */
+        KEYBOARD_GOING_AS_THE_PAGE_OPENS(Window.NARROW, Window.NARROW, pageFirst = false),
     }
 
     /** A window of the test's host: its width and height. */
@@ -181,8 +197,11 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner) {
     /** A request: its width, the host's window and whether the page showed when it was made. */
     private data class Request(val width: Int, val window: Window, val pageShown: Boolean)
 
-    /** One frame of the tab: whether the page shows, the strip's height (dp; null: none), the banner view, the tab's viewport bottom. */
-    private data class Seen(val over: Boolean, val stripDp: Float?, val banner: Boolean, val viewportBottom: Float)
+    /**
+     * One frame of the tab: whether the page shows, the strip's height (dp; null: none), the banner view, the tab's
+     * viewport bottom and whether the banner last heard that it is covered.
+     */
+    private data class Seen(val over: Boolean, val stripDp: Float?, val banner: Boolean, val viewportBottom: Float, val covered: Boolean)
 
     /**
      * One run of the row: its own activity state, banner ([TwAds]) and App Open owner, with a page over the tabs or not
@@ -198,6 +217,9 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner) {
         var editing by mutableStateOf(false)
         var pagePopup by mutableStateOf(false)
         var back: OnBackPressedDispatcher? = null
+        var view: View? = null
+        /** Whether the banner last heard that it is covered. */
+        var covered = false
         /** The requests made before the row's start (the first, at the start window's strip). */
         var before = 0
         val appOpen = AppOpenService(
@@ -260,6 +282,7 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner) {
             val report = Triple(slot, reserved, covered)
             if (lastHeard != report && reserved != null) heard += Heard(slot, reserved, window)
             lastHeard = report
+            this.covered = covered
             ads.place(slot, reserved, covered)
         }
 
@@ -275,6 +298,7 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner) {
             val saved = rememberSaveableStateHolder()
             val w = window
             back = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+            view = LocalView.current
             if (alive) saved.SaveableStateProvider("activity") {
                 Box(Modifier.width(w.width).height(w.height).testTag(HOST)) {
                     val navigation = rememberShellNavigation(Tab.HOURLY)
@@ -316,7 +340,7 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner) {
         val density = rule.density.density
         val strip = rule.onAllNodesWithTag(ShellTags.BANNER_STRIP).fetchSemanticsNodes().firstOrNull()?.boundsInRoot?.height?.div(density)
         val viewport = rule.onNodeWithTag(ShellTags.PAGE_VIEWPORT, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.bottom
-        return Seen(exists(OVER), strip, exists(ShellTags.BANNER), viewport)
+        return Seen(exists(OVER), strip, exists(ShellTags.BANNER), viewport, run.covered)
     }
 
     /** One frame, with the main looper run before it (a change's notice) and after it, as on a device. */
@@ -360,6 +384,18 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner) {
             Row.EXIT_DIALOG_OUTLIVES_THE_PAGE -> back()
             Row.EDITING_OUTLIVES_THE_PAGE -> run.editing = shown
             else -> run.shellPopup = shown
+        }
+    }
+
+    /** The keyboard at [dp] from the window's bottom (0: none), as the window's insets report it to the shell's view. */
+    private fun keyboard(dp: Int) {
+        rule.runOnUiThread {
+            val px = (dp * rule.density.density).toInt()
+            val insets = WindowInsetsCompat.Builder()
+                .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, px))
+                .setVisible(WindowInsetsCompat.Type.ime(), dp > 0)
+                .build()
+            ViewCompat.dispatchApplyWindowInsets(run.view!!, insets)
         }
     }
 
@@ -476,6 +512,37 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner) {
                 shellCover(false)
                 record(30)
             }
+            Row.PAGE_CLOSES_WITH_ITS_POPUP -> {
+                record(2)
+                if (run.page) run.pagePopup = true
+                record(6)
+                recordAfter(1_000)
+                // The link closes the page, and the popup in it with it.
+                page(false)
+                record(8)
+                run.pagePopup = false
+                record(2)
+            }
+            Row.KEYBOARD_GOING_AS_THE_PAGE_OPENS -> {
+                var ime = 300
+                keyboard(ime)
+                record(2)
+                recordAfter(1_000)
+                released("the keyboard a second before the page")
+                page(true)
+                while (ime > 88) {
+                    ime -= 8
+                    keyboard(ime)
+                    record(1)
+                }
+                page(false)
+                while (ime > 0) {
+                    ime = maxOf(0, ime - 8)
+                    keyboard(ime)
+                    record(1)
+                }
+                record(30)
+            }
             Row.POPUP_INSIDE_THE_PAGE -> {
                 record(2)
                 // Only the run with the page has it, as only that run has the page.
@@ -530,6 +597,8 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner) {
 
     @Test
     fun theTabUnderAPageFollowsItsOwnPlanAsWithoutThePage() {
+        // Below API 30 the window's insets carry no keyboard type, so a keyboard cannot be dispatched to the view here.
+        if (row == Row.KEYBOARD_GOING_AS_THE_PAGE_OPENS) assumeTrue("a keyboard in the view's insets", android.os.Build.VERSION.SDK_INT >= 30)
         rule.setContent { key(current) { runs[current].Content() } }
         val controlFinal = scenario(0)
         val pageFinal = scenario(1)
@@ -546,6 +615,7 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner) {
                 assertFalse("no banner view while the page shows, $frames", with.banner)
             } else {
                 assertEquals("the strip once the page has closed, $frames", without.stripDp, with.stripDp)
+                assertEquals("what the banner last heard of a cover once the page has closed, $frames", without.covered, with.covered)
             }
         }
         assertFalse("closed", pageFinal.over)
