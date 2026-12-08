@@ -265,10 +265,10 @@ class TabContent(
  * (null: none), which the app's page routes decide: the composition that first draws the page, the same one in which a
  * menu row's change closes the menu, has no banner view or strip and tells the banner it is covered before any frame
  * shows it, so no request is made on the way to the page or while it shows, a page restored at launch included. The
- * page does not change the tab's strip underneath (CODEX-3386-7 to -12): the strip's plan is the tab's own, which the
- * page and what is in it (its keyboard, its dialogs) do not affect while what the shell shows over the tabs (the app's
- * and the tab's dialogs, the side menu, the exit question, S02's editing) keeps hiding it as without the page, so while
- * the page shows the tab's reservation follows that plan under BA-5 exactly as without the page. An unchanged plan changes nothing, so the tab is found as it was
+ * page does not change the tab's strip underneath (CODEX-3386-7 to -16): the strip's plan is the tab's own, which the
+ * page and the dialogs in it do not affect while what hides the banner on the tabs (the keyboard, the app's and the
+ * tab's dialogs, the side menu, the exit question, S02's editing) keeps hiding it as without the page, so while the page
+ * shows the tab's reservation follows that plan under BA-5 exactly as without the page. An unchanged plan changes nothing, so the tab is found as it was
  * left; a new window's plan applies at its stable transition, under the page or after it, as without one. The page has
  * no exit animation: in the first frame after the close the tab shows with its reserved strip and its viewport, and its
  * loaded banner shows in it with no new request.
@@ -343,9 +343,15 @@ fun TodayWeatherShell(
         // with the same change that closes the menu for it (CODEX-3386-1, -2). The state is for readers outside composition.
         val overTabs = overlay != null
         val overTabsNow = rememberUpdatedState(overTabs)
-        // BA-6: what hides the banner; the user's action (a tap, the keyboard's field) comes first, so the strip goes at its lift.
+        // BA-6: what hides the banner on the tabs; the user's action (a tap, the keyboard's field) comes first, so the strip
+        // goes at its lift. It is the tab's own plan's input, the same under a page over the tabs as without one (#3383,
+        // CODEX-3386-7 to -16): a page and the covers composed inside it are no input of it (BannerCovers). The keyboard is:
+        // no page over the tabs has a text field (the app's fields are S02's search and the start page's), so a keyboard up
+        // while a page shows is the tab's, going down once the page has taken the focus, as it would without the page. A
+        // page with a field of its own would need the keyboard told apart by the field that has the focus; none needs it.
+        val tabHidden = imeVisible || navigation.menuOpen || exitAsked || covers.any || tab.hidesBanner
         // A page over the tabs covers the menu, where alone the banner shows (#3383).
-        val hidden = imeVisible || navigation.menuOpen || exitAsked || covers.any || tab.hidesBanner || overTabs
+        val hidden = tabHidden || overTabs
         val stripWidth = BottomArea.stripWidthDp(window, density.density)
         // The Ads SDK sizes the anchored adaptive banner from the width and the window's or display's height: a new height
         // at the same width asks again (CODEX-3271-3).
@@ -354,13 +360,7 @@ fun TodayWeatherShell(
             if (banner != null && stripWidth > 0) banner.heightDp(stripWidth) else 0
         }
         val menuBlock = menuBlockPx.dp()
-        // The tab's strip follows the tab's own plan, as without a page over the tabs (#3383, CODEX-3386-7 to -12), from
-        // what hides the banner, each by whose it is. The shell's: the side menu, the exit question, S02's editing and every
-        // cover composed outside a page over the tabs (the app's popups, the tab's); they hide the tab's strip under a page
-        // as without one. The page's: the page itself, the covers composed inside it and the keyboard while it shows (the
-        // page takes the focus as it opens, so a tab field's keyboard ends with the opening); they hide only the banner.
-        val tabKeyboard = imeVisible && !overTabs
-        val tabHidden = tabKeyboard || navigation.menuOpen || exitAsked || covers.overTabs || tab.hidesBanner
+        // The tab's strip follows the tab's own plan, as without a page over the tabs.
         val plan = if (banner == null) StripPlan(null, null)
         else BottomArea.plan(window, menuBlock, { bannerHeight }, wanted = banner.wanted, hidden = tabHidden, density = density.density)
         // Nothing is planned before the window and the menu are measured: a restored strip stays until then.
@@ -401,7 +401,7 @@ fun TodayWeatherShell(
         val currentInputMode by rememberUpdatedState(inputMode)
         SideEffect {
             viewport.padding(view, contentPadding * density.density, overBottom * density.density, imeDp * density.density,
-                overTabs = overTabs, dialog = covers.any || exitAsked)
+                overTabs = overTabs, dialog = covers.any || covers.inPage || exitAsked)
         }
         LaunchedEffect(shellFocus, navigation, overTabsNow, modalFocus) {
             snapshotFlow { Triple(navigation.menuOpen, overTabsNow.value, modalFocus.top) }

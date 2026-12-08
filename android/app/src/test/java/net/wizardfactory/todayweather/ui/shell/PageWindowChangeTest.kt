@@ -67,10 +67,10 @@ import org.robolectric.shadows.ShadowLooper
 import java.util.concurrent.TimeUnit
 
 /**
- * A page over the tabs does not change the tab's strip underneath (BA-6, #3383, CODEX-3386-7 to -12): while it shows,
+ * A page over the tabs does not change the tab's strip underneath (BA-6, #3383, CODEX-3386-7 to -16): while it shows,
  * the tab's reservation follows the tab's own plan under BA-5, as it would without the page, and that plan keeps what
- * the shell shows over the tabs (a shell popup, the exit question, S02's editing) while it ignores what the page shows
- * (a popup inside it). One differential table: each [Row] runs twice with the same window changes, touches, popups,
+ * hides the banner on the tabs (a shell popup, the exit question, S02's editing, the tab's keyboard going down) while
+ * it ignores what the page shows (a popup inside it, also as the page closes with it). One differential table: each [Row] runs twice with the same window changes, touches, popups,
  * App Open ad and clock, once with a page over the tabs and once without one (the control), with the app's real banner
  * decision ([TwAds]) and App Open's real process owner, and with a loaded banner or one discarded meanwhile ([Banner]).
  *

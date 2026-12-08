@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -94,6 +95,7 @@ class ShellBottomAreaTest {
         const val NESTED_LOW = "nested-row-low"
         const val OVER_LIST = "over-list"
         fun overRow(i: Int) = "over-row-$i"
+        const val OVER_DIALOG = "over-dialog-button"
         fun row(i: Int) = "row-$i"
     }
 
@@ -106,7 +108,7 @@ class ShellBottomAreaTest {
     private var refreshes = 0
 
     private fun show(banner: TestBanner?, theme: Theme = Theme.LIGHT, width: () -> Dp? = { null }, longPage: Boolean = false, height: () -> Dp? = { null },
-                     over: () -> Boolean = { false }, overList: Boolean = false) {
+                     over: () -> Boolean = { false }, overList: Boolean = false, overDialog: () -> Boolean = { false }) {
         render = {
             val w = width()
             val h = height()
@@ -119,6 +121,11 @@ class ShellBottomAreaTest {
                                 repeat(40) { i -> Text("setting $i", Modifier.fillMaxWidth().height(48.dp).clickable {}.testTag(overRow(i))) }
                             }
                         } else Box(Modifier.fillMaxSize().testTag(OVER))
+                        // A dialog of the page's own, its button at the page's end.
+                        if (overDialog()) Box(Modifier.fillMaxSize()) {
+                            CoverBanner()
+                            Text("ok", Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(48.dp).clickable {}.testTag(OVER_DIALOG))
+                        }
                     })) {
                     if (!longPage) TabContent() else TabContent(refreshing = false, page = {
                         val scroll = rememberScrollState()
@@ -1069,6 +1076,39 @@ class ShellBottomAreaTest {
         assertEquals("the page over the tabs now ends 48 px higher", overEnd - growth, node(OVER_LIST).boundsInRoot.bottom, 1f)
         assertEquals("the page over the tabs did not move", before, listOffset(), 0.5f)
         assertEquals("setting $r stays where it was", top, node(overRow(r)).positionInRoot.y, 0.5f)
+    }
+
+    /**
+     * As above with a dialog of the page's own over it (the alarm page's time picker) whose button at the page's end has
+     * the accessibility focus: the node is the dialog's, not the page's, so the growing inset moves nothing (#3383: the
+     * page's dialogs no longer hide the banner, which the page does, but still cover the page's layer).
+     */
+    @Test @Config(qualifiers = "+h320dp")
+    fun aGrowingInsetMovesNoPageUnderItsOwnFocusedDialog() {
+        var over by mutableStateOf(false)
+        var dialog by mutableStateOf(false)
+        show(TestBanner(wanted = false), longPage = true, over = { over }, overList = true, overDialog = { dialog })
+        insets(navigation = 0)
+        quiet()
+        exploration(true)
+        over = true
+        rule.waitForIdle()
+        quiet()
+        rule.onNodeWithTag(OVER_LIST).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100f) }
+        rule.waitForIdle()
+        dialog = true
+        rule.waitForIdle()
+        quiet()
+        val overEnd = node(OVER_LIST).boundsInRoot.bottom
+        val button = node(OVER_DIALOG)
+        assertTrue("the dialog's button lies across the page's new end", button.fullBottom() > overEnd - 48f + 1f)
+        assertTrue(accessibilityAction(button.id, accessibilityFocus))
+        fun listOffset() = node(OVER_LIST).config[SemanticsProperties.VerticalScrollAxisRange].value()
+        val before = listOffset()
+        insets(navigation = 24)
+        quiet()
+        assertEquals("the page over the tabs now ends 48 px higher", overEnd - 48f, node(OVER_LIST).boundsInRoot.bottom, 1f)
+        assertEquals("the page under its dialog did not move", before, listOffset(), 0.5f)
     }
 
     /**
