@@ -46,6 +46,20 @@ extension HostedShellTests {
             }
         }
 
+        /// The shell as `RootView` draws it in the device's own insets, for the whole-screen captures.
+        struct Screen: View {
+            let monetization: Monetization
+            let window: UUID
+            let shell: ShellModel
+            let launch: AppLaunch
+
+            var body: some View {
+                ShellView(model: shell, content: { launch.tabContent($0) }, banner: monetization.shellBanner(for: window),
+                          page: launch.pageView)
+                    .environment(\.locale, Locale(identifier: "ko_KR"))
+            }
+        }
+
         /// A page of the shell's page slot, as the app opens it.
         enum Kind: String, CaseIterable, CustomTestStringConvertible, Sendable {
             case nation, nationAir, warnings, units, list, alarm
@@ -76,7 +90,8 @@ extension HostedShellTests {
 
         /// The app as it runs on a tab with the selected place's weather: its launch over a server double, `Monetization`
         /// connected to it with the banner on and no delay. `link`: an entry link delivered before the shell exists.
-        /// `googleAds`: real UMP, the Ads SDK and Google's demo banner in place of the fixtures (captures).
+        /// `googleAds`: real UMP, the Ads SDK and Google's demo banner in place of the fixtures, in a window of the device's
+        /// size and safe area (captures).
         @MainActor final class App {
             let launch: AppLaunch
             let monetization: Monetization
@@ -112,8 +127,11 @@ extension HostedShellTests {
                 launch.migrationFinished(ShellFixture.state())
                 let shell = try #require(launch.shell)
                 let window = UUID()
-                hosted = try HostedView(Host(monetization: monetization, window: window, shell: shell, launch: launch, seen: seen),
-                                        size: BannerLayoutTests.size)
+                hosted = googleAds
+                    ? try HostedView(Screen(monetization: monetization, window: window, shell: shell, launch: launch),
+                                     size: BottomAreaCaptureTests.screen)
+                    : try HostedView(Host(monetization: monetization, window: window, shell: shell, launch: launch, seen: seen),
+                                     size: BannerLayoutTests.size)
                 monetization.bannerWindowAppeared(window)
                 monetization.uiStarted()
             }
@@ -263,9 +281,11 @@ extension HostedShellTests {
         }
 
         /// #3383's captures with Google's demo banner (network; `TEST_RUNNER_TW_BANNER_CAPTURE=1`): the Hourly tab with the
-        /// banner, the warnings page scrolled into its list (no banner, no strip) and the tab again after the page's back
-        /// button (the banner back, the same banner). Each picture is taken before its expectations, so a run of the old
-        /// rule keeps what it showed.
+        /// banner, the warnings page scrolled into its list (no banner, no strip), the tab again after the page's back
+        /// button (the banner back, the same banner) and the units page (no banner). Each picture is taken before its
+        /// expectations, so a run of the old rule keeps what it showed. As `BottomAreaCaptureTests`, each capture prints
+        /// `CAPTURE-SCREEN <name>` and holds the screen for `TEST_RUNNER_TW_CAPTURE_PAUSE` seconds for a whole-screen
+        /// capture from outside.
         @Test(.enabled(if: BannerSwitchSmokeTests.enabled))
         func BA_6_captureTheWarningsPageWithGooglesDemoBanner() async throws {
             let app = try App(googleAds: true)
@@ -275,7 +295,7 @@ extension HostedShellTests {
             try #require(app.monetization.bannerShown && app.monetization.banner?.view != nil, "a Google test banner loaded and shows")
             try await app.hosted.settle(800)
             let view = try #require(app.monetization.banner?.view)
-            try BannerSwitchSmokeTests.capture(app.hosted, "page-over-tabs-1-tab")
+            try BottomAreaCaptureTests.capture(app.hosted, "page-over-tabs-1-tab")
             app.open(.warnings)
             try #require(try await app.shows(.warnings))
             try await app.until { app.hosted.element("nation-card-0") != nil }
@@ -284,7 +304,7 @@ extension HostedShellTests {
                 scroll.setContentOffset(CGPoint(x: 0, y: min(end, 220)), animated: false)
             }
             try await app.hosted.settle(800)
-            try BannerSwitchSmokeTests.capture(app.hosted, "page-over-tabs-2-warnings")
+            try BottomAreaCaptureTests.capture(app.hosted, "page-over-tabs-2-warnings")
             #expect(!app.monetization.bannerShown, "no banner on the warnings page")
             #expect(app.hosted.element("admob-banner") == nil && app.hosted.element("shell-banner-strip") == nil,
                     "no banner view and no strip over the page")
@@ -292,10 +312,17 @@ extension HostedShellTests {
             try await app.back(.warnings)
             for _ in 0..<100 where !app.monetization.bannerShown { try await Task.sleep(for: .milliseconds(100)) }
             try await app.hosted.settle(800)
-            try BannerSwitchSmokeTests.capture(app.hosted, "page-over-tabs-3-tab-after-close")
+            try BottomAreaCaptureTests.capture(app.hosted, "page-over-tabs-3-tab-after-close")
             #expect(app.monetization.bannerShown && app.hosted.element("admob-banner") != nil, "the banner is back above the menu")
             #expect(app.monetization.banner?.view === view, "the banner that was loaded: no new request")
-            print("PAGE-OVER-TABS capture shown=\(app.monetization.bannerShown) \(try BannerSwitchSmokeTests.output().path)")
+            app.open(.units)
+            try #require(try await app.shows(.units))
+            try await app.hosted.settle(800)
+            try BottomAreaCaptureTests.capture(app.hosted, "page-over-tabs-4-settings")
+            #expect(!app.monetization.bannerShown, "no banner on the units page")
+            #expect(app.hosted.element("admob-banner") == nil && app.hosted.element("shell-banner-strip") == nil,
+                    "no banner view and no strip over the page")
+            print("PAGE-OVER-TABS capture shown=\(app.monetization.bannerShown) \(try BottomAreaCaptureTests.output().path)")
         }
     }
 }
