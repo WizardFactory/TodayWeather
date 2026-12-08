@@ -12,7 +12,8 @@ import UIKit
 /// only on a screen that shows the four-tab menu. The app's `AppLaunch` puts its pages in the shell's page slot (the
 /// nationwide pages S10 and S11, the warnings S12, the settings pages S07 and S08 and the alarm page S09) over a server
 /// double; the app's `Monetization` runs with a fixture UMP/SDK platform and a fixture banner that loads at once, so no
-/// test here uses the network. `TEST_RUNNER_TW_BANNER_CAPTURE=1` (network, stored tracking answer, as
+/// test here uses the network. Two tests add App Open with a fixture ad presented and closed over the page (PR-4, #3372);
+/// two cover the shell's notice over a page (CODEX-3387-1). `TEST_RUNNER_TW_BANNER_CAPTURE=1` (network, stored tracking answer, as
 /// `BannerSwitchSmokeTests`) adds the captures with Google's demo banner.
 extension HostedShellTests {
     @MainActor struct PageOverTabsBannerTests {
@@ -91,16 +92,19 @@ extension HostedShellTests {
         /// The app as it runs on a tab with the selected place's weather: its launch over a server double, `Monetization`
         /// connected to it with the banner on and no delay. `link`: an entry link delivered before the shell exists.
         /// `googleAds`: real UMP, the Ads SDK and Google's demo banner in place of the fixtures, in a window of the device's
-        /// size and safe area (captures).
+        /// size and safe area (captures). `appOpen`: App Open on at 100 % with a fixture ad loaded, as `AppOpenWiringTests`.
         @MainActor final class App {
             let launch: AppLaunch
             let monetization: Monetization
             let hosted: HostedView
+            let presenter: ScenePresenter
             let folder: URL
             let banner = AppOpenWiringTests.FixtureBanner()
             let seen = SeenInsets()
+            /// The fixture App Open ads loaded so far.
+            let madeAds: () -> [AppOpenSceneTests.FixtureAd]
 
-            init(link: String? = nil, googleAds: Bool = false) throws {
+            init(link: String? = nil, googleAds: Bool = false, appOpen: Bool = false) throws {
                 folder = FileManager.default.temporaryDirectory.appendingPathComponent("page-over-tabs-\(UUID().uuidString)")
                 launch = AppLaunch(store: MemoryStore(),
                                    environment: .init(preferredLanguages: ["ko-KR"], photosURL: nil, version: "test",
@@ -109,9 +113,21 @@ extension HostedShellTests {
                                    location: { TestLocation(system: .authorizedWhenInUse) }, placeSearch: { nil })
                 let analytics = UsageAnalytics(sdk: PrivacyRowsTests.Sdk(), records: PrivacyRowsTests.Records(),
                                                trafficType: "development", region: "KR")
+                var made: [AppOpenSceneTests.FixtureAd] = []
+                madeAds = { made }
                 if googleAds {
                     monetization = Monetization(analytics: analytics, settings: BannerSwitchSmokeTests.settings, openURL: { _ in },
                                                 appOpenDirectory: folder)
+                } else if appOpen {
+                    monetization = Monetization(analytics: analytics, settings: AppOpenWiringTests.settings, openURL: { _ in },
+                                                appOpenDirectory: folder,
+                                                appOpenRequest: { wanted, loaded, _ in
+                                                    guard wanted() else { return }
+                                                    let ad = AppOpenSceneTests.FixtureAd()
+                                                    made.append(ad)
+                                                    loaded(ad)
+                                                }, platform: { AppOpenWiringTests.ReadyPlatform() }, bannerAdapter: { [banner] in banner })
+                    monetization.bannerHeight = { _ in BannerLayoutTests.bannerHeight }
                 } else {
                     monetization = Monetization(analytics: analytics, settings: BannerSwitchSmokeTests.settings, openURL: { _ in },
                                                 appOpenDirectory: folder, platform: { AppOpenWiringTests.ReadyPlatform() },
@@ -119,8 +135,11 @@ extension HostedShellTests {
                     monetization.bannerHeight = { _ in BannerLayoutTests.bannerHeight }
                 }
                 monetization.configSource = {
-                    BannerSwitchSmokeTests.FixedConfig(["tw_banner_enabled": "true", "tw_banner_delay_seconds": "0",
-                                                        "tw_app_banner_enabled": "true"])
+                    var values = ["tw_banner_enabled": "true", "tw_banner_delay_seconds": "0", "tw_app_banner_enabled": "true"]
+                    if appOpen {
+                        values.merge(["tw_app_open_enabled": "true", "tw_app_open_chance": "100", "tw_app_open_daily_cap": "5"]) { $1 }
+                    }
+                    return BannerSwitchSmokeTests.FixedConfig(values)
                 }
                 monetization.connect(launch)
                 if let link { launch.entries.submit(.link(try #require(URL(string: link)))) }
@@ -132,6 +151,7 @@ extension HostedShellTests {
                                      size: BottomAreaCaptureTests.screen)
                     : try HostedView(Host(monetization: monetization, window: window, shell: shell, launch: launch, seen: seen),
                                      size: BannerLayoutTests.size)
+                presenter = ScenePresenter(token: "page-over-tabs-scene") { [weak host = hosted.host] in host }
                 monetization.bannerWindowAppeared(window)
                 monetization.uiStarted()
             }
@@ -140,6 +160,22 @@ extension HostedShellTests {
                 hosted.close()
                 try? FileManager.default.removeItem(at: folder)
             }
+
+            /// The scene becomes active and App Open's route settle period passes.
+            func activate() async throws {
+                monetization.sceneActivated(presenter)
+                try await hosted.settle(Int(AppOpenService.routeSettleMs) + 400)
+            }
+
+            /// Every scene goes to the background, then this one returns: an ordinary return, which App Open may take.
+            func returnFromBackground() async throws {
+                monetization.sceneResigned(presenter)
+                monetization.appOpen.appEnteredBackground()
+                try await activate()
+            }
+
+            /// A fixture App Open ad covers the window.
+            var presented: Bool { hosted.host.presentedViewController != nil }
 
             /// Opens the page as the app's menu rows, links and bells do.
             func open(_ kind: Kind) {
@@ -218,6 +254,85 @@ extension HostedShellTests {
             #expect(app.banner.creates == 1)
         }
 
+        /// App Open returns the banner when its ad closes (PR-4, #3372); a page over the tabs still hides it then.
+        @Test("BA-6 (#3383), PR-4 (#3372): an App Open ad presented and closed over a page over the tabs leaves the loaded banner hidden; it returns when the page closes, with no new request")
+        func BA_6_anAppOpenAdOverAPageLeavesTheBannerHidden() async throws {
+            let app = try App(appOpen: true)
+            defer { app.close() }
+            try await app.until { app.launch.weatherSettled }
+            try await app.activate()
+            #expect(!app.presented, "the settled weather ended the cold launch")
+            try #require(try await app.bannerShows(), "the banner shows on the tab")
+            #expect(app.banner.creates == 1)
+            app.open(.units)
+            try #require(try await app.shows(.units), "the page shows")
+            try await app.hosted.settle()
+            #expect(!app.monetization.bannerShown && app.hosted.element("shell-banner-strip") == nil)
+            try await app.returnFromBackground()
+            try #require(app.presented && app.monetization.appOpen.presenting, "App Open covers the page")
+            #expect(app.monetization.bannerHeldForAppOpen && !app.monetization.bannerShown)
+            let ad = try #require(app.madeAds().first)
+            await ad.close()
+            #expect(!app.monetization.appOpen.presenting && !app.monetization.bannerHeldForAppOpen, "the hold ended with the ad")
+            // Longer than the strip's quiet period and App Open's next load: nothing brings the banner back.
+            try await app.hosted.settle(1000)
+            #expect(app.hosted.element(Kind.units.identifier) != nil, "the page still covers the tabs")
+            #expect(!app.monetization.bannerShown, "the ad's close does not return the banner to a page without the tab menu")
+            #expect(app.hosted.element("shell-banner-strip") == nil && app.hosted.element("shell-banner") == nil)
+            #expect(app.banner.creates == 1, "no request while the page shows")
+            try await app.back(.units)
+            #expect(try await app.bannerShows(), "the banner is back when the tabs show")
+            #expect(app.banner.creates == 1, "the loaded banner: no new request")
+        }
+
+        @Test("BA-6 (#3383), PR-4 (#3372): an App Open ad presented and closed over a page a link opened at launch starts no banner request; the first request follows the page's close")
+        func BA_6_anAppOpenAdOverALinkedPageStartsNoRequest() async throws {
+            let app = try App(link: "https://link.todayweather.ai/warnings", appOpen: true)
+            defer { app.close() }
+            try #require(try await app.shows(.warnings), "the link opened the warnings page over the tabs")
+            try await app.activate()
+            #expect(!app.presented, "a link is a route entry: no ad")
+            #expect(app.banner.creates == 0 && !app.monetization.bannerShown)
+            try await app.returnFromBackground()
+            try #require(app.presented && app.monetization.appOpen.presenting, "App Open covers the page on an ordinary return")
+            let ad = try #require(app.madeAds().first)
+            await ad.close()
+            #expect(!app.monetization.appOpen.presenting && !app.monetization.bannerHeldForAppOpen, "the hold ended with the ad")
+            try await app.hosted.settle(1000)
+            #expect(app.hosted.element(Kind.warnings.identifier) != nil, "the page still covers the tabs")
+            #expect(app.monetization.bannerWanted, "the banner is eligible and fits: only the page holds it")
+            #expect(app.banner.creates == 0, "no request while the page shows, after the ad's close either")
+            #expect(!app.monetization.bannerShown && app.hosted.element("shell-banner-strip") == nil)
+            try await app.back(.warnings)
+            #expect(try await app.bannerShows(), "the banner is requested and shows once the tabs show")
+            #expect(app.banner.creates == 1)
+        }
+
+        /// The star of an unsaved place (#3180) shows the shell's two-second notice and becomes the bell in the same
+        /// position; a second tap there opens S09 over the tabs with the notice still up (CODEX-3387-1).
+        @Test("BA-6 (#3383), CODEX-3387-1: the star's notice still up when the bell opens S09 sits above the page's bottom inset, as far as it sat above the banner")
+        func BA_6_theStarsNoticeOverTheBellsPageSitsAboveThePagesInset() async throws {
+            let app = try App(link: "https://link.todayweather.ai/place/busan")
+            defer { app.close() }
+            try await app.until(10) { app.hosted.element("forecast-star") != nil }
+            try #require(app.hosted.element("forecast-star") != nil, "the link's place is unsaved: its star shows")
+            try #require(try await app.bannerShows(), "the banner shows on the tab")
+            let shell = try #require(app.launch.shell)
+            try app.hosted.tap("forecast-star")
+            #expect(shell.notice != nil, "the star saved the place and shows the notice")
+            try await app.until { app.hosted.element("forecast-bell") != nil && app.hosted.element("shell-notice") != nil }
+            let strip = try BannerLayoutTests.frame(app.hosted, "shell-banner-strip")
+            let onTab = try BannerLayoutTests.frame(app.hosted, "shell-notice")
+            try app.hosted.tap("forecast-bell")
+            #expect(shell.notice != nil && app.launch.alarms?.page != nil, "the bell opened S09 over the tabs while the notice is up")
+            try await app.until { app.hosted.element(Kind.alarm.identifier) != nil }
+            try await app.hosted.settle()
+            let onPage = try BannerLayoutTests.frame(app.hosted, "shell-notice")
+            let bottom = BannerLayoutTests.size.height - BannerLayoutTests.insets.bottom
+            #expect(abs((bottom - onPage.maxY) - (strip.minY - onTab.maxY)) < 0.5,
+                    "above the page's bottom inset by the notice's margin: \(onPage), on the tab \(onTab) above the strip \(strip)")
+        }
+
         /// The shell over a page slot a test opens and closes.
         @MainActor @Observable final class Slot {
             var open = false
@@ -271,6 +386,44 @@ extension HostedShellTests {
             slot.open = false
             try await BannerLayoutTests.until(hosted) { hosted.element("test-banner") != nil }
             #expect(hosted.element("test-banner") != nil && banner.last?.covered == false, "back with the tabs")
+        }
+
+        /// The notice is drawn over a page over the tabs; the strip a finger still holds is not, and its later release must
+        /// not move the notice while the page stays open.
+        @Test("BA-6 (#3383), CODEX-3387-1: the notice over a page opened under a finger sits above the page's bottom inset and stays there when the strip is released")
+        func BA_6_theNoticeOverAPageDoesNotMoveWithTheHiddenStrip() async throws {
+            let banner = BannerLayoutTests.Banner()
+            banner.shown = true
+            let reservation = StripReservation()
+            let slot = Slot()
+            let shell = ShellFixture.shell()
+            let hosted = try HostedView(SlotHost(shell: shell, banner: banner, reservation: reservation, slot: slot),
+                                        size: BannerLayoutTests.size)
+            defer { hosted.close() }
+            try await BannerLayoutTests.until(hosted) { hosted.element("test-banner") != nil }
+            try #require(hosted.element("test-banner") != nil, "the banner shows in its strip")
+            shell.showNotice("즐겨찾기에 추가했습니다")
+            try await BannerLayoutTests.until(hosted) { hosted.element("shell-notice") != nil }
+            let strip = try BannerLayoutTests.frame(hosted, "shell-banner-strip")
+            let onTab = try BannerLayoutTests.frame(hosted, "shell-notice")
+            reservation.touchDown()
+            slot.open = true
+            // Shown again: its two seconds start anew, its place does not change.
+            shell.showNotice("즐겨찾기에 추가했습니다")
+            try await hosted.settle()
+            try #require(reservation.reserved != nil && hosted.element("test-page") != nil, "the page is open, the strip still held")
+            let held = try BannerLayoutTests.frame(hosted, "shell-notice")
+            let bottom = BannerLayoutTests.size.height - BannerLayoutTests.insets.bottom
+            #expect(abs((bottom - held.maxY) - (strip.minY - onTab.maxY)) < 0.5,
+                    "above the page's bottom inset by the notice's margin: \(held), on the tab \(onTab) above the strip \(strip)")
+            reservation.touchUp()
+            try await BannerLayoutTests.until(hosted) { reservation.reserved == nil }
+            try #require(reservation.reserved == nil, "released at the stable moment after the lift")
+            shell.showNotice("즐겨찾기에 추가했습니다")
+            try await hosted.settle()
+            let released = try BannerLayoutTests.frame(hosted, "shell-notice")
+            #expect(abs(released.minY - held.minY) < 0.5 && abs(released.maxY - held.maxY) < 0.5,
+                    "the release does not move the notice: \(held) then \(released)")
         }
 
         /// The topmost vertical scroll view at the middle of the window: the page's.
