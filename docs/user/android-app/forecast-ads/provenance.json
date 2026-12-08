@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "product": "TodayWeather Android native, branch feat/3270-android-floating-menu (2.2.0 candidate work)",
-  "issue": 3270,
-  "product_base_commit": "1e0045e57",
-  "candidate": "Debug build of the commit above (no private Firebase configuration: the banner and App Open need none, and no analytics check was part of this capture); Google's test ad units of the debug build. No release APK.",
-  "capture_date": "2026-12-02",
+  "product": "TodayWeather Android native, branch feat/3392-android-full-width-tab-bar (2.2.0 candidate work)",
+  "issue": 3392,
+  "product_base_commit": "18a678056",
+  "candidate": "Debug build of the commit above, whose app code is that of f02cd3fae (#3392's change; the later commit changes documentation and code comments only), with the private Firebase configuration that android/tools/emulator/run-ads-check.sh requires (copied in for the build, removed right after it, never in Git); Google's test ad units of the debug build. No release APK.",
+  "capture_date": "2026-12-09",
   "environment": {
-    "device": "task-owned API 36 emulator (AVD tw_prerel36, google_apis arm64-v8a), headless with SwiftShader, three-button navigation",
+    "device": "task-owned API 36 emulator (AVD tw_api36_3392, Pixel 8, google_apis arm64-v8a), headless, gesture navigation",
     "system_locale": "en-US",
     "timezone": "Asia/Seoul",
     "raw_pixels": [
@@ -15,20 +15,20 @@
     ],
     "density_dpi": 420
   },
-  "capture": "reports-local script capture-supplement.sh of #3270 (the online part of android/tools/emulator/run-ads-check.sh without its analytics log checks): AdsDeviceTest#hourlyDailySwitchesRequestNoNativeOrInterstitialAdWhileTheBannerShowsAndAnalyticsStaysOff with -e ads online -e adFormats banner, then AppOpenOnlineDeviceTest with -e adFormats appopen, each in a new install; both reported OK (1 test). FixedRemoteConfig (androidTest) supplied the switches; no Firebase console value was changed. ScreenFitWalk / AppOpenDevice seeded the Seoul corpus fixture; the test app has no weather server.",
+  "capture": "android/tools/emulator/run-ads-check.sh, complete (online and offline parts): AdsDeviceTest#hourlyDailySwitchesRequestNoNativeOrInterstitialAdWhileTheBannerShowsAndAnalyticsStaysOff with -e ads online -e adFormats banner -e analyticsRegion DE, then AppOpenOnlineDeviceTest with -e adFormats appopen, each in a new install; both reported OK (1 test) and the script passed (1 banner request, 0 native, 0 interstitial). FixedRemoteConfig (androidTest) supplied the switches; no Firebase console value was changed. ScreenFitWalk / AppOpenDevice seeded the Seoul corpus fixture; the test app has no weather server. app-open-shown.png is kept from the previous edition (see its record).",
   "apk_sha256": {
-    "app-debug.apk": "7cc03d56f96ababd0c42a6dcb56cbc525e75e2656a23f8451157337da38353ec",
-    "app-debug-androidTest.apk": "f26f681e1dd32b9b4e8006c000839ed33639dd731136021d8b4d72a96e1d3598"
+    "app-debug.apk": "be4ab8c9c778ef6e8357cd1f282d9aeb51920c82372ba461624a2a0092b45a8e",
+    "app-debug-androidTest.apk": "180d044f27529811ebb06364eba2f6f41207821f15366e9b9f6fcdf2f20bb729"
   },
   "processing": "RGB, Lanczos resize 1080x2400 -> 720x1600, 256-color MEDIANCUT without dithering. No content replaced or redrawn.",
   "screenshots": {
     "screenshots/hourly-banner.png": {
-      "sha256": "336bc99fa1152d2eac91400ddea6d51393e093c7839e56e375071ba972baca62",
+      "sha256": "fc7f20dfc7022dd7d477a4aba1e2600794d9e60205b46134d29b807a80ecac40",
       "size": [
         720,
         1600
       ],
-      "raw_sha256": "b24df1ae89c8aa32e0f824a7ad8eb64e5c79347ebaf80ff4cef5e731dd8c2ef1",
+      "raw_sha256": "57ab95996ef922030a4b299e7f5db57113fc1c2f259f709003aedd0999ba24a4",
       "raw_size": [
         1080,
         2400
@@ -36,12 +36,12 @@
       "capture": "AdsDeviceTest#hourlyDailySwitchesRequestNoNativeOrInterstitialAdWhileTheBannerShowsAndAnalyticsStaysOff, its first capture (Hourly with the test banner). Raw file retired-hourly-banner.png."
     },
     "screenshots/daily-direct.png": {
-      "sha256": "be95f395f4c96ad5f253806d78e8567da8d57f7eab80cb267f8f5f58d1bcfecc",
+      "sha256": "7ce5d8f989e177ac95c44806fc0b176e8b6e55a3628a83f4c79650d976df0008",
       "size": [
         720,
         1600
       ],
-      "raw_sha256": "f1fd90b8712bf0ae432713a4fab3fc29869db54c01a326a606e4ba8996fd4cf2",
+      "raw_sha256": "25a9b5e91d2e9fbaa0a9e02543e4c61a68f0499947b3aee1e1b087d7f19dbc46",
       "raw_size": [
         1080,
         2400
@@ -59,15 +59,15 @@
         1080,
         2400
       ],
-      "capture": "AppOpenOnlineDeviceTest#PR_2_PR_3_PR_4_googlesTestAdShowsOnAReturnAndClosesToTheSameTab at 56b00c3c6 (#3372), run by android/tools/emulator/run-ads-check.sh: Google's App Open test ad on the return from Home, after the impression callback. Raw file app-open-shown.png."
+      "capture": "AppOpenOnlineDeviceTest#PR_2_PR_3_PR_4_googlesTestAdShowsOnAReturnAndClosesToTheSameTab at 56b00c3c6 (#3372), run by android/tools/emulator/run-ads-check.sh: Google's App Open test ad on the return from Home, after the impression callback. Raw file app-open-shown.png. Kept from the #3270 edition (its environment and APK are in this file at 04561f4ad): the ad covers the whole screen and shows no tab menu, so #3392 does not change it. This run's capture of the same moment carries Android's first-run \"Viewing full screen\" notice of the new emulator over the ad."
     },
     "screenshots/app-open-closed.png": {
-      "sha256": "fb91c0a24b661c2b4bbb49de275a04cb5bd22b44037676eaf05f6fd745ae7d84",
+      "sha256": "7eea27ccc8e9d462b01f3f4faa3f587d69c75b99fe9f72bf88a84e508f4137e4",
       "size": [
         720,
         1600
       ],
-      "raw_sha256": "245be848d4321025d147df94021e6ac7129f8f34f33486dc97907dfa522e7718",
+      "raw_sha256": "927cb1b29f9db73e460cc4cae2cc13dbc1d85a2636ddb2f8bc25858965bab981",
       "raw_size": [
         1080,
         2400
@@ -76,34 +76,34 @@
     }
   },
   "sources": {
-    "android/app/src/androidTest/java/net/wizardfactory/todayweather/AdsDeviceTest.kt": "fd40835364b4e67c468ec6d0934a75c149a0d17957af919d7c633f43b03c7d9e",
+    "android/app/src/androidTest/java/net/wizardfactory/todayweather/AdsDeviceTest.kt": "4cda89d759a2434eb9e3da316425743e15b385ce7c250f328d89956114eaf455",
     "android/app/src/androidTest/java/net/wizardfactory/todayweather/AppOpenOnlineDeviceTest.kt": "72dd01d404fa7d831f72132df964ebd9a962228b1b8a930009890b9652b86532",
     "android/app/src/androidTest/java/net/wizardfactory/todayweather/AppOpenDeviceTest.kt": "0bcc310d1d2055275f367eddba007af084f55eee7479e22647cebc39a3bb2e80",
     "android/app/src/androidTest/java/net/wizardfactory/todayweather/TestRunner.kt": "43e81574d960a0fccd96e97d23506a508b668909e70db58675c93873416e38cf",
     "android/app/src/androidTest/java/net/wizardfactory/todayweather/ScreenFitWalk.kt": "d042197900e5c2b77305a550682625d8e7b250ddc8cf8784d5426dfa1d7fa2f1",
     "android/tools/emulator/run-ads-check.sh": "2406dd81228562b325ddfb9ab883421e1928a3745d5bf087b08f7a4ce49e8dde",
     "android/app/src/main/java/net/wizardfactory/todayweather/MainActivity.kt": "4eab7b411c4a44f7af8f61d20ec0240ddf8685881da755ac1ba492812736bcad",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ads/TwAds.kt": "208b1d3c385fa9bd403819c0490a6cc167aedbc96676ba3a45d9206b9630e04c",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ads/TwAds.kt": "f4538feef6c209f3fad1e63dfaee3215cfa577af71bd5ce128dfd7f43d375a8a",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AdMobBanner.kt": "197d0df2728a3b5cb9206435f85d6b70ec8c09f157a02b2951d0b351e03025b4",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenAds.kt": "0482f403482c3872c4a918367e7dd60e8d1266c820ffe3e2df98eccb6e48ed1d",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenService.kt": "89d5883fa226ff02676ec55ce694d756b982c57f5feec00216a858abae510478",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt": "2ac043459db106be47735b80ce3f398647e00580dce548cf7609b4ce9edbda1d",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt": "2cf3188fa6f4318b5fc486f4ba386a861d9c39972c67207b981a3f96d9949dca",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt": "a9c9eb0e1ecf99e2dd430c599070d0cebb8b75eb0489c5cede0499ca858f5f34",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt": "3ca1a466610de66b38fe8bbbe87e5596057bc68460ee69d17d6c6be989b2966b",
     "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BannerDecision.kt": "f0bf875515b83db739744685bbcf0e8b400cbe157367b5d2d6559192b9ed60e2",
     "android/app/build.gradle.kts": "7ae65d881d0b92c9a93498e427e9bcab10f13b4f9b69e3a947803a7973e406ae"
   },
-  "manual_sha256": "dd0df02d67013818c8e1bf6361bdda2471f46a25a289be763e04d28579c26560",
-  "pdf_sha256": "a4b0ea88185f5b4b4291dc694258f0f49f53890e778ca55fc7c2a5459020c6da",
+  "manual_sha256": "492946de921485ad3370c0f065bb5d0d8140e995875e65bfbd185b27d0a06e95",
+  "pdf_sha256": "94fd12ed255d61a3c55678bc333fa0e0991fbe93f036b522bbd1e656e2cc6405",
   "limitations": [
     "Google test ads on an emulator; real creatives, fill, paid impressions and revenue are outside these screenshots.",
     "The App Open captures show App Open on every eligible entry (chance 100); the published default is off, chance 30, cap 1.",
     "The weather is the Seoul corpus fixture; its summary lines are Korean while the controls follow the English system locale.",
-    "Light theme with three-button navigation only; the dark theme, gesture navigation, a tablet and the keyboard are in docs/evidence/tasks/issue-3270.",
+    "Light theme with gesture navigation only; the dark theme, the largest font scale and a tablet-sized window of the full-width bar are in docs/evidence/tasks/issue-3392/android; three-button navigation and the keyboard (with the earlier menu) in docs/evidence/tasks/issue-3270.",
     "Built with the screenshot-manual skill (PDF title in ASCII: the builder needs a font for non-ASCII text)."
   ],
   "previous_edition": {
-    "commit": "f2be15dd5",
-    "scope": "The #3262 edition (2026-11-30: the banner in its own strip below an opaque rounded menu) is superseded by #3270; its record is in this file at that commit."
+    "commit": "04561f4ad",
+    "scope": "The #3270 edition (2026-12-02, design E: the banner above the floating, opaque rounded menu at its width, with the source updates of #3383) is superseded by #3392; its record is in this file at that commit."
   },
   "source_updates": [
     {
@@ -410,6 +410,18 @@
         "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt"
       ],
       "scope": "Review round 10 of #3383 (CODEX-3386-21), comment only: the shell's KDoc names `TwAds` as code, not as a link it cannot resolve. No behaviour changed and the capture was not rerun; the hashes are renewed."
+    },
+    {
+      "id": "issue-3392",
+      "issue": 3392,
+      "date": "2026-12-09 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ads/TwAds.kt",
+        "android/app/src/androidTest/java/net/wizardfactory/todayweather/AdsDeviceTest.kt"
+      ],
+      "scope": "AK's decision of 2026-12-09: the floating rounded menu becomes a full-width opaque tab bar, as YouTube Android, with the banner at the window's inner width (filled glyph and semibold label on the selected tab, no pill). The three captures that show the menu were taken again with run-ads-check.sh from the debug build of 18a678056 on a new emulator; app-open-shown.png, which shows no menu, is kept. The manual's text and PDF were rebuilt and every page was rendered and looked at. TwAds.kt and AdsDeviceTest.kt changed in comments only."
     }
   ]
 }
