@@ -28,17 +28,17 @@ array of two manifest entries with `code` (`PM10`, `PM25`), local `file`, public
 original `url`, `publication`, `sha256`, `expectedFrames`, `expectedStart` and
 `expectedEnd` (`YYYY-MM-DD HH:mm`, KST). Count the GIF frames independently and
 inspect the visible first/last labels before filling these oracles; do not derive
-them from the implementation under test. Legacy date-only `expectedStart` still
-means midnight and omitted `expectedFrames` uses the decoded count. That legacy
-check proves decode/readback count consistency, not an independently expected
-source length; omitting `expectedEnd` also omits the final-time oracle. Treat
-legacy replay as compatibility/start-time evidence only. New evidence
-should supply all three independent count/time oracles.
+them from the implementation under test. Default runs strictly require
+positive integer `expectedFrames`, `expectedEnd`, and 64-hex `sha256`; legacy
+manifests omitting `expectedFrames` or `expectedEnd` require the explicit
+`--legacy-manifest` flag (treating that run as compatibility/start-time evidence
+only; any present `expectedFrames` and `sha256` remain strictly validated).
 Downloaded provider GIFs and execution output belong in ignored reports.
 
 ```sh
 NODE_PATH=<isolated-dependencies>/node_modules TZ=UTC node server/test/offline/airkorea-image-smoke.js <manifest.json>
 NODE_PATH=<isolated-dependencies>/node_modules TZ=UTC node server/test/offline/airkorea-image-smoke.js --explicit-820 <legacy-820-manifest.json>
+NODE_PATH=<isolated-dependencies>/node_modules TZ=UTC node server/test/offline/airkorea-image-smoke.js --explicit-820 --legacy-manifest <omitted-oracle-manifest.json>
 ```
 
 See [calibration and rollout](../../../docs/operations/airkorea-image-forecast.md),

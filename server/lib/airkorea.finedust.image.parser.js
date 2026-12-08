@@ -8,9 +8,11 @@ var layout = require('./airkoreaImageLayout');
 //var fs = require('fs');
 var airkoreaDustImage = require('../config/config').image.airkorea_korea_image;
 
+// Worker-process diagnostic state shared across scheduled AirkoreaHourlyForecastCtrl().do() runs.
+var consecutiveInvalidByKey = {};
+var warnedRectFallback = false;
+
 function AirkoreaImageParser(){
-    this._consecutiveInvalidByKey = {};
-    this._warnedRectFallback = false;
     return this;
 }
 
@@ -26,13 +28,13 @@ AirkoreaImageParser.prototype.layoutCounterKey = function(path, explicitType){
 };
 
 AirkoreaImageParser.prototype.recordValidLayout = function(key){
-    this._consecutiveInvalidByKey[key || 'default'] = 0;
+    consecutiveInvalidByKey[key || 'default'] = 0;
 };
 
 AirkoreaImageParser.prototype.recordInvalidLayout = function(key, reason, observed){
     var stream = key || 'default';
-    var count = (this._consecutiveInvalidByKey[stream] || 0) + 1;
-    this._consecutiveInvalidByKey[stream] = count;
+    var count = (consecutiveInvalidByKey[stream] || 0) + 1;
+    consecutiveInvalidByKey[stream] = count;
     var configured = (airkoreaDustImage && airkoreaDustImage.size)
         ? (airkoreaDustImage.size.width + 'x' + airkoreaDustImage.size.height)
         : 'unknown';
@@ -110,8 +112,8 @@ AirkoreaImageParser.prototype.getPixelMap = function(path, type, coordnate, cb){
             return;
         }
 
-        if (legends && legends.profile === '608x772' && legends.projection === 'rect' && !self._warnedRectFallback) {
-            self._warnedRectFallback = true;
+        if (legends && legends.profile === '608x772' && legends.projection === 'rect' && !warnedRectFallback) {
+            warnedRectFallback = true;
             log.warn('ImgParser> 608x772 using rectangular interpolation for custom COORDI_* override instead of NIER LCC');
         }
 

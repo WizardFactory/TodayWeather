@@ -70,16 +70,7 @@ observed ranges (descriptive observations, not a fixed cycle-to-count table):
     at `x=680` per frame using spacing-derived non-overlapping neighborhoods,
     samples `r <= 3`, and stores quantized lower thresholds.
 
-Both PM10 and PM2.5 paths are required for each collection attempt. A missing or
-invalid path, mismatched image size, or malformed frame legend rejects the pair
-with `INVALID_IMAGE` before station writes. [`AirkoreaImageParser`](../../server/lib/airkorea.finedust.image.parser.js)
-logs the failure stream (`PM10`, `PM25`, or `default`) and reason plus `observed`
-vs `configured` dimensions and emits `ImgParser> ALERT repeated AirKorea image layout failure`
-once two or more consecutive `INVALID_IMAGE` rejections (including repeated
-missing or invalid paths in `getDustImage`) occur for that stream, resetting
-that stream's counter on its next valid decode. Existing stored rows are
-retained; separate Mongo upserts remain non-transactional after partial storage
-failure.
+Both PM10 and PM2.5 paths are required for each collection attempt. `getDustImage` checks both paths before returning the first path error so a dual failure records diagnostics for every failing stream. A missing or invalid path, mismatched image size, or malformed/flat frame legend rejects the pair with `INVALID_IMAGE` before station writes. [`AirkoreaImageParser`](../../server/lib/airkorea.finedust.image.parser.js) tracks consecutive rejections and the one-time rectangular-fallback warning at worker-process module scope (surviving per-cycle `new AirkoreaHourlyForecastCtrl().do()` runs), logs the failure stream (`PM10`, `PM25`, or `default`) and reason plus `observed` vs `configured` dimensions, and emits `ImgParser> ALERT repeated AirKorea image layout failure` once two or more consecutive `INVALID_IMAGE` rejections occur for that stream, resetting that stream's counter on its next valid decode. Existing stored rows are retained; separate Mongo upserts remain non-transactional after partial storage failure.
 
 ## Calibration
 
@@ -114,11 +105,13 @@ unconfigured legacy `820×820` images. A PASS proves local decoding, storage, an
 readback against isolated memory models, not live Mongo writes, scheduled
 collection, public API delivery, or device UI.
 
-Current characterization manifests supply `expectedFrames`, `expectedStart`
-and `expectedEnd` independently from the inspected image. A legacy manifest
-without `expectedFrames` falls back to the decoded count; without `expectedEnd`
-it omits the final-label assertion. Treat legacy fallback as coherence/start
-evidence only, not independent count/final-hour proof for new cycles.
+`airkorea-image-smoke.js` strictly requires `sha256`, positive integer
+`expectedFrames`, `expectedStart`, and `expectedEnd` (`YYYY-MM-DD HH:00`) by
+default. Legacy manifests that omit `expectedFrames` or `expectedEnd` require
+an explicit `--legacy-manifest` flag; even with `--legacy-manifest`, any
+present `expectedFrames` must be a valid positive integer and `sha256` remains
+mandatory. Treat `--legacy-manifest` runs as coherence/start evidence only, not
+independent count/final-hour proof for new cycles.
 
 ## Authorized rollout and readback
 

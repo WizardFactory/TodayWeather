@@ -4,7 +4,6 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const assert = require('node:assert/strict');
-const getPixels = require('get-pixels');
 const AqiConverter = require('../../lib/aqi.converter');
 const { LEGACY_820_ENV, harness, invoke, pipeline } = require('./airkorea-image-harness');
 
@@ -27,16 +26,48 @@ var EXTENDED_STATIONS = [
 
 function parseArgs(argv) {
     var explicit820 = false;
+    var legacyManifest = false;
     var manifestArg = null;
     for (var i = 0; i < argv.length; i++) {
         var arg = argv[i];
         if (arg === '--explicit-820') {
             explicit820 = true;
-        } else if (!arg.startsWith('--') && !manifestArg) {
+        } else if (arg === '--legacy-manifest') {
+            legacyManifest = true;
+        } else if (arg.startsWith('--')) {
+            throw new Error('Unknown option: ' + arg);
+        } else if (!manifestArg) {
             manifestArg = arg;
         }
     }
-    return { manifestArg: manifestArg, explicit820: explicit820 };
+    return { manifestArg: manifestArg, explicit820: explicit820, legacyManifest: legacyManifest };
+}
+
+function validateManifestEntries(entries, options) {
+    var opts = options || {};
+    var legacyManifest = !!opts.legacyManifest;
+    assert.ok(Array.isArray(entries) && entries.length >= 2, 'Manifest must have PM10 and PM25 entries');
+    var pm10Entry = entries.find(function (e) { return e && e.code === 'PM10'; });
+    var pm25Entry = entries.find(function (e) { return e && e.code === 'PM25'; });
+    assert.ok(pm10Entry && pm25Entry, 'Manifest must include both PM10 and PM25');
+
+    entries.forEach(function (entry) {
+        assert.match(String(entry.sha256 || ''), /^[0-9a-f]{64}$/, 'Manifest entry missing 64-hex sha256: ' + entry.file);
+        normalizeExpectedStart(entry.expectedStart);
+        if (entry.expectedFrames !== undefined) {
+            assert.ok(Number.isInteger(entry.expectedFrames) && entry.expectedFrames > 0,
+                'expectedFrames must be a positive integer for ' + entry.file + ': ' + entry.expectedFrames);
+        } else if (!legacyManifest) {
+            assert.fail('Manifest entry missing expectedFrames (pass --legacy-manifest for legacy manifests): ' + entry.file);
+        }
+        if (entry.expectedEnd !== undefined) {
+            assert.ok(/^\d{4}-\d{2}-\d{2} \d{2}:00$/.test(entry.expectedEnd),
+                'expectedEnd must be YYYY-MM-DD HH:00: ' + entry.expectedEnd);
+        } else if (!legacyManifest) {
+            assert.fail('Manifest entry missing expectedEnd (pass --legacy-manifest for legacy manifests): ' + entry.file);
+        }
+    });
+    return { pm10Entry: pm10Entry, pm25Entry: pm25Entry };
 }
 
 function normalizePubDate(publication) {
@@ -64,24 +95,22 @@ function inCoordiBounds(station, coordi) {
 }
 
 async function run() {
+    var getPixels = require('get-pixels');
     var args = parseArgs(process.argv.slice(2));
     if (!args.manifestArg) {
-        console.error('Usage: node server/test/offline/airkorea-image-smoke.js [--explicit-820] <manifest.json>');
+        console.error('Usage: node server/test/offline/airkorea-image-smoke.js [--explicit-820] [--legacy-manifest] <manifest.json>');
         process.exit(2);
     }
 
     var manifestPath = path.resolve(args.manifestArg);
     var entries = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-    assert.ok(Array.isArray(entries) && entries.length >= 2, 'Manifest must have PM10 and PM25 entries');
-
-    var pm10Entry = entries.find(function (e) { return e.code === 'PM10'; });
-    var pm25Entry = entries.find(function (e) { return e.code === 'PM25'; });
-    assert.ok(pm10Entry && pm25Entry, 'Manifest must include both PM10 and PM25');
+    var validated = validateManifestEntries(entries, { legacyManifest: args.legacyManifest });
+    var pm10Entry = validated.pm10Entry;
+    var pm25Entry = validated.pm25Entry;
 
     var files = {};
     var decodedCounts = {};
     entries.forEach(function (entry) {
-        assert.match(String(entry.sha256 || ''), /^[0-9a-f]{64}$/, 'Manifest entry missing 64-hex sha256: ' + entry.file);
         var filePath = path.resolve(path.dirname(manifestPath), entry.file);
         var buf = fs.readFileSync(filePath);
         var digest = crypto.createHash('sha256').update(buf).digest('hex');
@@ -145,11 +174,11 @@ async function run() {
             var entry = j === 0 ? pm10Entry : pm25Entry;
             var decoded = decodedCounts[entry.url];
             assert.ok(Number.isInteger(decoded) && decoded > 0, 'Missing decoded frame count for ' + code);
-            if (entry.expectedFrames !== undefined) {
+            if (!args.legacyManifest || entry.expectedFrames !== undefined) {
                 assert.equal(decoded, entry.expectedFrames,
                     code + ' decoded frames mismatch for ' + entry.file + ': expected ' + entry.expectedFrames + ', got ' + decoded);
             }
-            var expectedCount = entry.expectedFrames !== undefined ? entry.expectedFrames : decoded;
+            var expectedCount = (!args.legacyManifest || entry.expectedFrames !== undefined) ? entry.expectedFrames : decoded;
             assert.ok(Number.isInteger(expectedCount) && expectedCount > 0,
                 'Missing valid frame count for ' + code);
             var expectedStart = normalizeExpectedStart(entry.expectedStart);
@@ -220,7 +249,16 @@ async function run() {
     console.log(JSON.stringify(report, null, 2));
 }
 
-run().catch(function (err) {
-    console.error(err && err.stack ? err.stack : err);
-    process.exit(1);
-});
+module.exports = {
+    parseArgs: parseArgs,
+    normalizeExpectedStart: normalizeExpectedStart,
+    validateManifestEntries: validateManifestEntries,
+    run: run
+};
+
+if (require.main === module) {
+    run().catch(function (err) {
+        console.error(err && err.stack ? err.stack : err);
+        process.exit(1);
+    });
+}

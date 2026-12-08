@@ -204,13 +204,7 @@ The characterized `05/11/17/23` cycle schedule supplies the first hour as image
 date plus cycle hour plus one hour in KST; frame count determines the final
 hour. Calendar rollover uses UTC fields as KST wall-clock fields independently of
 original-publication reuse or the host clock. BSON dates encode those KST hours
-as UTC instants; the shared KAQ writer is unchanged. Unsupported layouts,
-malformed legends, missing pairs, or size mismatches reject before station writes
-and increment a per-stream (`PM10`/`PM25`) parser failure counter (including
-`frameStart` path errors) that emits
-`ImgParser> ALERT repeated AirKorea image layout failure` at two or more
-consecutive `INVALID_IMAGE` errors (resetting that stream's counter on its next
-valid decode). Repository
+as UTC instants; the shared KAQ writer is unchanged. Unsupported layouts, malformed/flat legends, missing pairs, or size mismatches reject before station writes, diagnose both stream paths, and increment a worker-process-scoped per-stream (`PM10`/`PM25`) parser failure counter (including `frameStart` path errors across scheduled `AirkoreaHourlyForecastCtrl().do()` runs) that emits `ImgParser> ALERT repeated AirKorea image layout failure` at two or more consecutive `INVALID_IMAGE` errors (resetting that stream's counter on its next valid decode). Repository
 changes do not overwrite a private host config file until deployment
 reconciliation; see [calibration, rollout and rollback](../operations/airkorea-image-forecast.md).
 The shared app's `airForecastSource=kaq` selection is unchanged.

@@ -103,6 +103,23 @@ function distance(a, b) {
     return Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]), Math.abs(a[2] - b[2]));
 }
 
+function maxFlatRun(cols, xStart, xEnd, tol) {
+    var best = 0;
+    var run = 0;
+    var anchor = null;
+    for (var x = xStart; x <= xEnd; x++) {
+        var c = cols[x];
+        if (anchor && distance(c, anchor) <= tol) {
+            run += 1;
+        } else {
+            run = 1;
+            anchor = c;
+        }
+        if (run > best) best = run;
+    }
+    return best;
+}
+
 function bandLimits(table) {
     return table.map(function (colour, i) {
         var nearest = Infinity;
@@ -274,6 +291,12 @@ function validate608(pixels, frameCount) {
             redMidRMax < 210 || redMidGMin > 35 ||
             redEndRMin > 135 || redEndGbMin > 45) {
             throw invalid('legend-red-endpoints');
+        }
+        if (maxFlatRun(cols, 354, 383, 8) > 14 ||
+            maxFlatRun(cols, 384, 444, 8) > 20 ||
+            maxFlatRun(cols, 445, 505, 8) > 20 ||
+            maxFlatRun(cols, 506, 567, 8) > 22) {
+            throw invalid('legend-flat-segment');
         }
 
         legends.push({barStart: bar.xStart, barEnd: bar.xEnd});

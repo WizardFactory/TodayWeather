@@ -1,4 +1,6 @@
 'use strict';
+const fs = require('fs');
+const path = require('path');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const AqiConverter = require('../../lib/aqi.converter');
@@ -356,7 +358,8 @@ test('non-byte RGB channels and corrupted solid/flat legend interiors fail befor
         ['margin-nan', (f, x, y, c) => (x === 360 && y === 711 && c === 0 ? NaN : undefined)],
         ['bar-oob', (f, x, y, c) => (x === 360 && y === 720 && c === 1 ? 256 : undefined)],
         ['yellow-solid-dark-last-frame', (f, x, y, c) => (f === 1 && x >= 449 && x <= 501 && y >= 714 && y <= 726 ? [10, 10, 0][c] : undefined)],
-        ['yellow-flat-mid-last-frame', (f, x, y, c) => (f === 1 && x >= 449 && x <= 501 && y >= 714 && y <= 726 ? [170, 170, 0][c] : undefined)]
+        ['yellow-flat-mid-last-frame', (f, x, y, c) => (f === 1 && x >= 449 && x <= 501 && y >= 714 && y <= 726 ? [170, 170, 0][c] : undefined)],
+        ['red-solid-31col-last-frame', (f, x, y, c) => (f === 1 && x >= 522 && x <= 552 && y >= 714 && y <= 726 ? [225, 19, 23][c] : undefined)]
     ]) {
         const h = harness({pixels: pixels({shape: [2, 608, 772, 4], pixelFn: fn})});
         await assert.rejects(pipeline(h), /INVALID_IMAGE/, label);
@@ -416,4 +419,145 @@ test('paired getDustImage tracks consecutive failures per stream across mixed PM
     await assert.rejects(invoke(h.dust, 'getDustImage', badPathPair), /INVALID_IMAGE/);
     assert.equal(h.logs.slice(logsAfterPathReset).filter(l => l.level === 'error' && l.text.includes('ALERT')).length, 0,
         'valid pair resets path failure counter');
+});
+
+test('scheduled per-cycle new Hourly().do() persists per-stream alerts, reset, and one-time rect warning', async () => {
+    const cycles = [
+        ['2026-12-09 05시 발표', '2026/12/09', '05'],
+        ['2026-12-09 11시 발표', '2026/12/09', '11'],
+        ['2026-12-09 17시 발표', '2026/12/09', '17'],
+        ['2026-12-09 23시 발표', '2026/12/09', '23']
+    ];
+    function makeOriginal() {
+        const list = [];
+        for (const [dataTime, day, hour] of cycles) {
+            for (const code of ['PM10', 'PM25']) {
+                const urls = [];
+                urls[code === 'PM10' ? 6 : 7] = imagePath(code.toLowerCase(), day, hour);
+                list.push({dataTime, informCode: code, imageUrl: urls});
+            }
+        }
+        return list;
+    }
+
+    const good = pixels({shape: [1, 608, 772, 4]});
+    const bad = pixels820();
+    let mode = 'pm25-bad';
+    const hMixed = harness({
+        original: makeOriginal(),
+        getPixels(url, type, cb) {
+            if (mode === 'pm25-bad' && url.includes('PM2P5')) return cb(null, bad);
+            return cb(null, good);
+        }
+    });
+
+    await assert.rejects(invoke(new hMixed.Hourly(), 'do', cycles[0][0]), /INVALID_IMAGE/);
+    assert.equal(hMixed.logs.filter(l => l.level === 'error' && l.text.includes('ALERT')).length, 0,
+        '1st Hourly().do() PM25 failure must not alert');
+
+    const beforeCycle2 = hMixed.logs.length;
+    await assert.rejects(invoke(new hMixed.Hourly(), 'do', cycles[1][0]), /INVALID_IMAGE/);
+    assert.ok(hMixed.logs.slice(beforeCycle2).some(l => l.level === 'error' && l.text.includes('ALERT') && l.text.includes('stream=PM25')),
+        '2nd Hourly().do() PM25 failure must ALERT across fresh controller/parser instances');
+    assert.equal(hMixed.rows.length, 0);
+
+    mode = 'both-ok';
+    await invoke(new hMixed.Hourly(), 'do', cycles[2][0]);
+    assert.equal(hMixed.rows.length, 2);
+
+    const beforeCycle4 = hMixed.logs.length;
+    mode = 'pm25-bad';
+    await assert.rejects(invoke(new hMixed.Hourly(), 'do', cycles[3][0]), /INVALID_IMAGE/);
+    const cycle4Logs = hMixed.logs.slice(beforeCycle4);
+    assert.equal(cycle4Logs.filter(l => l.level === 'error' && l.text.includes('ALERT')).length, 0,
+        'valid Hourly().do() cycle must reset PM25 failure counter');
+    assert.ok(cycle4Logs.some(l => l.level === 'error' && l.text.includes('stream=PM25') && l.text.includes('consecutive=1')));
+
+    const hBoth = harness({
+        original: makeOriginal(),
+        getPixels(url, type, cb) { cb(null, bad); }
+    });
+    await assert.rejects(invoke(new hBoth.Hourly(), 'do', cycles[0][0]), /INVALID_IMAGE/);
+    assert.equal(hBoth.logs.filter(l => l.level === 'error' && l.text.includes('ALERT')).length, 0);
+    const beforeBoth2 = hBoth.logs.length;
+    await assert.rejects(invoke(new hBoth.Hourly(), 'do', cycles[1][0]), /INVALID_IMAGE/);
+    const both2Logs = hBoth.logs.slice(beforeBoth2);
+    assert.ok(both2Logs.some(l => l.level === 'error' && l.text.includes('ALERT') && l.text.includes('stream=PM10')),
+        '2nd Hourly().do() must alert for PM10');
+    assert.ok(both2Logs.some(l => l.level === 'error' && l.text.includes('ALERT') && l.text.includes('stream=PM25')),
+        '2nd Hourly().do() must alert for PM25');
+
+    const hWarn = harness({
+        env: {AIRKOREA_KOREA_IMAGE_COORDI_TOP_LAT: '39.5'},
+        original: makeOriginal(),
+        pixels: good
+    });
+    await invoke(new hWarn.Hourly(), 'do', cycles[0][0]);
+    await invoke(new hWarn.Hourly(), 'do', cycles[1][0]);
+    const rectWarns = hWarn.logs.filter(l => l.level === 'warn' && l.text.includes('608x772 using rectangular interpolation'));
+    assert.equal(rectWarns.length, 1, 'custom COORDI_* rect fallback warning must log once per worker across Hourly().do() cycles');
+});
+
+test('getDustImage and Hourly().do() record diagnostics and alerts for both PM10 and PM25 when both paths fail', async () => {
+    const cycles = [
+        ['2026-12-09 05시 발표'],
+        ['2026-12-09 11시 발표']
+    ];
+    const h = harness({
+        original: [
+            {dataTime: cycles[0][0], informCode: 'PM10', imageUrl: []},
+            {dataTime: cycles[0][0], informCode: 'PM25', imageUrl: []},
+            {dataTime: cycles[1][0], informCode: 'PM10', imageUrl: []},
+            {dataTime: cycles[1][0], informCode: 'PM25', imageUrl: []}
+        ]
+    });
+    const badPair = {pubDate: '2026-12-09 05:00', pm10: undefined, pm25: undefined};
+
+    await assert.rejects(invoke(h.dust, 'getDustImage', badPair), /INVALID_IMAGE/);
+    assert.ok(h.logs.some(l => l.level === 'error' && l.text.includes('stream=PM10') && l.text.includes('consecutive=1')),
+        '1st dual missing path must log PM10');
+    assert.ok(h.logs.some(l => l.level === 'error' && l.text.includes('stream=PM25') && l.text.includes('consecutive=1')),
+        '1st dual missing path must also log PM25');
+    assert.equal(h.logs.filter(l => l.level === 'error' && l.text.includes('ALERT')).length, 0);
+
+    const beforeSecond = h.logs.length;
+    await assert.rejects(invoke(new h.Hourly(), 'do', cycles[1][0]), /INVALID_IMAGE/);
+    const secondLogs = h.logs.slice(beforeSecond);
+    assert.ok(secondLogs.some(l => l.level === 'error' && l.text.includes('ALERT') && l.text.includes('stream=PM10')),
+        '2nd dual missing path must ALERT for PM10');
+    assert.ok(secondLogs.some(l => l.level === 'error' && l.text.includes('ALERT') && l.text.includes('stream=PM25')),
+        '2nd dual missing path must also ALERT for PM25');
+});
+
+test('airkorea-image-smoke requires expectedFrames and expectedEnd by default with explicit --legacy-manifest opt-in', () => {
+    const smokeSrc = fs.readFileSync(path.join(__dirname, 'airkorea-image-smoke.js'), 'utf8');
+    assert.ok(smokeSrc.includes('validateManifestEntries'),
+        'airkorea-image-smoke.js must export validateManifestEntries without CLI exit on require');
+    const smoke = require('./airkorea-image-smoke');
+    assert.equal(typeof smoke.validateManifestEntries, 'function');
+
+    const baseSha = 'a'.repeat(64);
+    const valid = [
+        {code: 'PM10', file: 'p10.gif', url: imagePath('pm10'), publication: '2026-12-08 23시 발표', sha256: baseSha, expectedFrames: 48, expectedStart: '2026-12-09 00:00', expectedEnd: '2026-12-10 23:00'},
+        {code: 'PM25', file: 'p25.gif', url: imagePath('pm25'), publication: '2026-12-08 23시 발표', sha256: baseSha, expectedFrames: 48, expectedStart: '2026-12-09 00:00', expectedEnd: '2026-12-10 23:00'}
+    ];
+    assert.doesNotThrow(() => smoke.validateManifestEntries(valid, {legacyManifest: false}));
+
+    const missingSha = valid.map(e => { const c = Object.assign({}, e); delete c.sha256; return c; });
+    assert.throws(() => smoke.validateManifestEntries(missingSha, {legacyManifest: false}), /sha256/);
+    assert.throws(() => smoke.validateManifestEntries(missingSha, {legacyManifest: true}), /sha256/);
+
+    const missingFrames = valid.map(e => { const c = Object.assign({}, e); delete c.expectedFrames; return c; });
+    assert.throws(() => smoke.validateManifestEntries(missingFrames, {legacyManifest: false}), /expectedFrames/);
+    assert.doesNotThrow(() => smoke.validateManifestEntries(missingFrames, {legacyManifest: true}));
+
+    for (const badVal of ['48', 0, -1, 48.5]) {
+        const badFrames = valid.map(e => Object.assign({}, e, {expectedFrames: badVal}));
+        assert.throws(() => smoke.validateManifestEntries(badFrames, {legacyManifest: false}), /expectedFrames/);
+        assert.throws(() => smoke.validateManifestEntries(badFrames, {legacyManifest: true}), /expectedFrames/);
+    }
+
+    const missingEnd = valid.map(e => { const c = Object.assign({}, e); delete c.expectedEnd; return c; });
+    assert.throws(() => smoke.validateManifestEntries(missingEnd, {legacyManifest: false}), /expectedEnd/);
+    assert.doesNotThrow(() => smoke.validateManifestEntries(missingEnd, {legacyManifest: true}));
 });

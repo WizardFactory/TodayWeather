@@ -127,7 +127,7 @@ function harness(options = {}) {
         update(query,row,opts,cb) {rows.push(row); cb();},
         remove(query,cb) {if (cb) cb();}
     };
-    const original = ['PM10','PM25'].map(code => {
+    const original = options.original || ['PM10','PM25'].map(code => {
         const urls = []; urls[code === 'PM10' ? 6 : 7] = imagePath(code.toLowerCase());
         return {dataTime:'2026-12-09 11시 발표',informCode:code,imageUrl:urls};
     });
@@ -147,7 +147,7 @@ function harness(options = {}) {
     const Parser = loader.load('lib/airkorea.finedust.image.parser.js');
     const Dust = loader.load('controllers/airkorea.dust.image.controller.js');
     const Hourly = loader.load('controllers/airkorea.hourly.forecast.controller.js');
-    return {loader, config, parser: new Parser(), dust: new Dust(), hourly: new Hourly(), rows, logs};
+    return {loader, config, Parser, Dust, Hourly, parser: new Parser(), dust: new Dust(), hourly: new Hourly(), rows, logs};
 }
 
 function invoke(obj, method, ...args) {
