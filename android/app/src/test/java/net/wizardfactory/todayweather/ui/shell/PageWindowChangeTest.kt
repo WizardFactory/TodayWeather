@@ -82,11 +82,55 @@ import java.util.concurrent.TimeUnit
  * the same width is requested again in neither run. In both runs the banner never hears a laid-out strip matching its
  * slot unless it is the strip of the window it was laid out in, and every request is at the strip of the window it is
  * made in.
+ *
+ * The [Edge] rows put one event the shell reacts to in the frame the page opens or in the frame it closes (and a shell
+ * popup in the frame the strip is first laid out, without a page): the control has the same event at the same moment
+ * without the page. Besides the above, both runs make as many requests, and neither makes one while anything covers the
+ * banner (the page, a shell popup, the exit question, the side menu, S02's editing, the keyboard, App Open's ad).
  */
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @Config(sdk = [24, 34], qualifiers = "ko-rKR-w384dp-h832dp-xhdpi")
-class PageWindowChangeTest(private val row: Row, private val state: Banner) {
+class PageWindowChangeTest(private val row: Row, private val state: Banner, private val edge: Edge) {
     enum class Banner { LOADED, NONE }
+
+    /** An event the shell reacts to. */
+    enum class Event {
+        /** O07's message (a shell popup) shows. */
+        SHELL_POPUP_ARRIVES,
+        /** A shell popup that showed is answered. */
+        SHELL_POPUP_CLOSES,
+        /** Android back on a tab asks whether to leave. */
+        EXIT_DIALOG_ASKED,
+        SIDE_MENU_OPENS,
+        /** A link selects another tab. */
+        TAB_SWITCHED_BY_LINK,
+        EDITING_STARTS,
+        EDITING_ENDS,
+        /** Consent no longer permits requests: the banner is discarded. */
+        CONSENT_WITHDRAWN,
+        /** Consent permits requests again after it did not (the banner was discarded). */
+        CONSENT_GIVEN,
+        /** Remote Config's fetch, pending since the start, turns the banner on. */
+        REMOTE_CONFIG_ALLOWS,
+        APP_OPEN_STARTS,
+        APP_OPEN_ENDS,
+        /** The window widens. */
+        RESIZE,
+        KEYBOARD_UP,
+        KEYBOARD_DOWN,
+    }
+
+    /** When the [Event] happens: in the frame the page opens, in the frame it closes, or in the frame a strip is first laid out (no page). */
+    enum class Moment { OPEN, CLOSE, STRIP_LAID_OUT }
+
+    /** An [event] at a [moment]; [NONE] for the rows that are not edges. */
+    data class Edge(val event: Event?, val moment: Moment?) {
+        override fun toString() = if (event == null) "-" else "$event@$moment"
+
+        companion object {
+            val NONE = Edge(null, null)
+        }
+    }
 
     /**
      * A path: the window the shell starts in ([from]) and ends in ([to]), and whether the page shows from the start
@@ -156,6 +200,9 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner) {
         /** A popup inside the page (the alarm page's time picker) shows and closes, then the page closes. */
         POPUP_INSIDE_THE_PAGE(Window.NARROW, Window.NARROW),
 
+        /** An [Edge]: one event in the frame the page opens or closes (the window widens for [Event.RESIZE]). */
+        EDGE(Window.NARROW, Window.NARROW, pageFirst = false),
+
         /** CODEX-3386-15: a popup inside the page shows, then a link closes the page with it. */
         PAGE_CLOSES_WITH_ITS_POPUP(Window.NARROW, Window.NARROW),
 
@@ -179,13 +226,28 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner) {
 
     @After fun stop() = scope.cancel()
 
-    private class Source : RemoteConfigSource {
+    /** Remote Config's values; with [pending] the fetch answers only when told ([fetched]), with the banner on. */
+    private class Source(private val pending: Boolean) : RemoteConfigSource {
+        private var done: ((Boolean) -> Unit)? = null
+        private var bannerOn = !pending
         override fun setDefaults(defaults: Map<String, Any>, done: (Boolean) -> Unit) = done(true)
         override fun setSettings(fetchTimeoutSeconds: Long, minimumFetchIntervalSeconds: Long, done: (Boolean) -> Unit) = done(true)
         override fun loadActivated(done: (Boolean) -> Unit) = done(true)
-        override fun fetchAndActivate(done: (Boolean) -> Unit) = done(true)
-        override fun values() = mapOf("tw_banner_enabled" to "true", "tw_banner_delay_seconds" to "0", RemoteBannerConfig.APP_BANNER_ENABLED to "true")
+        override fun fetchAndActivate(done: (Boolean) -> Unit) = if (pending) this.done = done else done(true)
+        override fun values() = mapOf("tw_banner_enabled" to "true", "tw_banner_delay_seconds" to "0",
+            RemoteBannerConfig.APP_BANNER_ENABLED to bannerOn.toString())
+        fun fetched() {
+            bannerOn = true
+            done!!.invoke(true)
+        }
     }
+
+    /** The window the row starts in and the one it ends in. */
+    private val from = row.from
+    private val to = if (edge.event == Event.RESIZE) Window.WIDE else row.to
+
+    /** The page shows from the start. */
+    private val pageFirst = row.pageFirst || edge.moment == Moment.CLOSE
 
     private class Ad : ReadyAppOpenAd {
         override fun show(activity: Activity, events: AppOpenEvents) = error("the presenter presents")
@@ -194,8 +256,8 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner) {
     /** A strip the banner heard was laid out, the slot it heard with it, and the host's window when it heard them. */
     private data class Heard(val slot: Strip?, val laidOut: Strip, val window: Window)
 
-    /** A request: its width, the host's window and whether the page showed when it was made. */
-    private data class Request(val width: Int, val window: Window, val pageShown: Boolean)
+    /** A request: its width, the host's window, whether the page showed and what covered the banner when it was made (none: empty). */
+    private data class Request(val width: Int, val window: Window, val pageShown: Boolean, val covers: List<String>, val atMs: Long)
 
     /**
      * One frame of the tab: whether the page shows, the strip's height (dp; null: none), the banner view, the tab's
@@ -208,7 +270,7 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner) {
      * ([page]). What it saw frame by frame is its [timeline].
      */
     private inner class Run(val page: Boolean) {
-        var window by mutableStateOf(row.from)
+        var window by mutableStateOf(from)
         /** The activity exists; false between a recreated activity's destruction and its successor's creation. */
         var alive by mutableStateOf(true)
         var over by mutableStateOf(false)
@@ -218,10 +280,18 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner) {
         var pagePopup by mutableStateOf(false)
         var back: OnBackPressedDispatcher? = null
         var view: View? = null
+        var navigation: ShellNavigation? = null
+        /** The exit question was asked and not answered; the keyboard's height (dp). */
+        var exit = false
+        var ime = 0
         /** Whether the banner last heard that it is covered. */
         var covered = false
         /** The requests made before the row's start (the first, at the start window's strip). */
         var before = 0
+        /** The clock when the run's scenario started, and when the page opened and closed since then (ms). */
+        var startedAt = 0L
+        var openedAt: Long? = null
+        var closedAt: Long? = null
         val appOpen = AppOpenService(
             request = { loaded, _ -> loaded(Ad()) },
             allowance = DailyAllowance({ null as AllowanceDay? }, { true }),
@@ -238,7 +308,8 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner) {
             track = { _, _ -> true },
             setupDone = { true },
         )
-        val ads = TwAds(scope, RemoteBannerConfig(Source(), scope), { _, _ -> true }) { rule.mainClock.currentTime }
+        val source = Source(pending = edge.event == Event.REMOTE_CONFIG_ALLOWS)
+        val ads = TwAds(scope, RemoteBannerConfig(source, scope), { _, _ -> true }) { rule.mainClock.currentTime }
         val token = Any()
         /** As the view model holds it: the presentation of its own token, created once. */
         val presentation = appOpen.presentation(token)
@@ -256,7 +327,7 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner) {
         private var loaded: (() -> Unit)? = null
         val adapter = object : BannerAdapter {
             override fun create(widthDp: Int, onLoaded: () -> Unit, onFailed: () -> Unit) {
-                requests += Request(widthDp, window, over)
+                requests += Request(widthDp, window, over, coversNow(), rule.mainClock.currentTime - startedAt)
                 loaded = onLoaded
             }
             override fun destroy() {}
@@ -266,6 +337,11 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner) {
         val timeline = mutableListOf<Seen>()
 
         fun load() = loaded!!.invoke()
+
+        /** What covers the banner now, by the test's own account of what it did. */
+        fun coversNow() = listOfNotNull("page".takeIf { over }, "shell popup".takeIf { shellPopup }, "exit question".takeIf { exit },
+            "side menu".takeIf { navigation?.menuOpen == true }, "editing".takeIf { editing }, "keyboard".takeIf { ime > 0 },
+            "App Open".takeIf { appOpen.presenting })
 
         init {
             ads.follow(presentation)
@@ -302,6 +378,7 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner) {
             if (alive) saved.SaveableStateProvider("activity") {
                 Box(Modifier.width(w.width).height(w.height).testTag(HOST)) {
                     val navigation = rememberShellNavigation(Tab.HOURLY)
+                    this@Run.navigation = navigation
                     TodayWeatherShell(ShellState(Theme.LIGHT, "KR", Tab.HOURLY, "2.2.0"), onRefresh = {}, onMenuRow = {}, onExit = {},
                         banner = banner, navigation = navigation,
                         overlay = if (!over) null else ({
@@ -324,7 +401,8 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner) {
         }
     }
 
-    private val runs = listOf(Run(page = false), Run(page = true))
+    /** The control and the run with the page, each created as its scenario starts (Remote Config's timeout runs from then). */
+    private val runs = mutableListOf(Run(page = false))
     private var current by mutableStateOf(0)
     private val run get() = runs[current]
 
@@ -365,7 +443,10 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner) {
 
     /** The page opens or closes in the run with a page; the control does nothing at the same moment. */
     private fun page(shown: Boolean) {
-        if (run.page) run.over = shown
+        if (!run.page) return
+        run.over = shown
+        val at = rule.mainClock.currentTime - run.startedAt
+        if (shown) run.openedAt = at else run.closedAt = at
     }
 
     private fun recreateInto(to: Window) {
@@ -389,6 +470,7 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner) {
 
     /** The keyboard at [dp] from the window's bottom (0: none), as the window's insets report it to the shell's view. */
     private fun keyboard(dp: Int) {
+        run.ime = dp
         rule.runOnUiThread {
             val px = (dp * rule.density.density).toInt()
             val insets = WindowInsetsCompat.Builder()
@@ -408,10 +490,92 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner) {
         assertTrue("App Open presents", run.appOpen.presenting)
     }
 
+    /** What an [Edge]'s event needs before it: the state it ends, set and settled before the row's change. */
+    private fun before(event: Event) {
+        when (event) {
+            Event.SHELL_POPUP_CLOSES -> run.shellPopup = true
+            Event.EDITING_ENDS -> run.editing = true
+            Event.CONSENT_GIVEN -> run.ads.setPermitted(false)
+            Event.APP_OPEN_ENDS -> presentAppOpen()
+            Event.KEYBOARD_DOWN -> keyboard(300)
+            else -> {}
+        }
+        if (edge.moment == Moment.STRIP_LAID_OUT) run.ads.setPermitted(false)
+    }
+
+    /** The [Edge]'s event, in both runs alike. */
+    private fun fire(event: Event) {
+        when (event) {
+            Event.SHELL_POPUP_ARRIVES -> run.shellPopup = true
+            Event.SHELL_POPUP_CLOSES -> run.shellPopup = false
+            Event.EXIT_DIALOG_ASKED -> {
+                back()
+                run.exit = true
+            }
+            Event.SIDE_MENU_OPENS -> run.navigation!!.menuOpen = true
+            Event.TAB_SWITCHED_BY_LINK -> run.navigation!!.selected = Tab.DAILY
+            Event.EDITING_STARTS -> run.editing = true
+            Event.EDITING_ENDS -> run.editing = false
+            Event.CONSENT_WITHDRAWN -> run.ads.setPermitted(false)
+            Event.CONSENT_GIVEN -> run.ads.setPermitted(true)
+            Event.REMOTE_CONFIG_ALLOWS -> {
+                assertFalse("the banner waits for Remote Config", run.ads.wanted.value)
+                run.source.fetched()
+                // The policy reaches the banner through its flow, on the main looper, before the frame.
+                ShadowLooper.idleMainLooper()
+                assertTrue("Remote Config turned it on", run.ads.wanted.value)
+            }
+            Event.APP_OPEN_STARTS -> presentAppOpen()
+            Event.APP_OPEN_ENDS -> run.events!!.dismissed()
+            Event.RESIZE -> run.window = to
+            Event.KEYBOARD_UP -> keyboard(300)
+            Event.KEYBOARD_DOWN -> keyboard(0)
+        }
+    }
+
+    /** What the event left showing goes, so both runs end alike and the banner may return. */
+    private fun undo(event: Event) {
+        when (event) {
+            Event.SHELL_POPUP_ARRIVES -> run.shellPopup = false
+            Event.EXIT_DIALOG_ASKED -> {
+                back()
+                run.exit = false
+            }
+            Event.SIDE_MENU_OPENS -> run.navigation!!.menuOpen = false
+            Event.EDITING_STARTS -> run.editing = false
+            Event.APP_OPEN_STARTS -> run.events!!.dismissed()
+            Event.KEYBOARD_UP -> keyboard(0)
+            else -> {}
+        }
+    }
+
     /** The row's window changes, touches, ad and page, frame by frame with the clock held. */
     private fun change() {
-        val to = row.to
         when (row) {
+            Row.EDGE -> {
+                val event = edge.event!!
+                record(2)
+                if (edge.moment == Moment.CLOSE) recordAfter(1_000)
+                when (edge.moment!!) {
+                    Moment.OPEN -> page(true)
+                    Moment.CLOSE -> page(false)
+                    Moment.STRIP_LAID_OUT -> {
+                        // Permitted again: the next frame plans and reserves the strip, the one after lays it out.
+                        run.ads.setPermitted(true)
+                        record(1)
+                    }
+                }
+                fire(event)
+                record(8)
+                recordAfter(1_000)
+                if (edge.moment == Moment.OPEN) {
+                    page(false)
+                    record(8)
+                    recordAfter(1_000)
+                }
+                undo(event)
+                record(30)
+            }
             Row.SAME_WINDOW -> {
                 record(2)
                 recordAfter(60_000)
@@ -560,17 +724,21 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner) {
 
     /** The row in [run]: the same start, change and settling in either run; returns the run's final frame. */
     private fun scenario(index: Int): Seen {
+        if (runs.size == index) runs += Run(page = index == 1)
         current = index
+        run.startedAt = rule.mainClock.currentTime
         rule.mainClock.autoAdvance = true
         settle()
-        assertNotNull("the start window has a strip", seen().stripDp)
-        if (state == Banner.LOADED) {
+        val remoteConfig = edge.event == Event.REMOTE_CONFIG_ALLOWS
+        // Before Remote Config's fetch nothing is wanted, so nothing is reserved or requested.
+        if (!remoteConfig) assertNotNull("the start window has a strip", seen().stripDp)
+        if (state == Banner.LOADED && !remoteConfig) {
             run.load()
             settle()
             assertTrue("the banner shows", exists(ShellTags.BANNER))
         }
         run.before = run.requests.size
-        if (row.pageFirst) page(true)
+        if (pageFirst) page(true)
         settle()
         if (state == Banner.NONE) {
             // Requests are not permitted, then permitted again (consent): the ad is discarded, so one must be requested.
@@ -579,7 +747,12 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner) {
             run.ads.setPermitted(true)
             settle()
         }
+        edge.event?.let { event ->
+            before(event)
+            settle()
+        }
         rule.mainClock.advanceTimeBy(TwAds.SPACING_MS)
+        ShadowLooper.idleMainLooper(TwAds.SPACING_MS, TimeUnit.MILLISECONDS)
         rule.waitForIdle()
         rule.mainClock.autoAdvance = false
         change()
@@ -598,7 +771,9 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner) {
     @Test
     fun theTabUnderAPageFollowsItsOwnPlanAsWithoutThePage() {
         // Below API 30 the window's insets carry no keyboard type, so a keyboard cannot be dispatched to the view here.
-        if (row == Row.KEYBOARD_GOING_AS_THE_PAGE_OPENS) assumeTrue("a keyboard in the view's insets", android.os.Build.VERSION.SDK_INT >= 30)
+        if (row == Row.KEYBOARD_GOING_AS_THE_PAGE_OPENS || edge.event == Event.KEYBOARD_UP || edge.event == Event.KEYBOARD_DOWN) {
+            assumeTrue("a keyboard in the view's insets", android.os.Build.VERSION.SDK_INT >= 30)
+        }
         rule.setContent { key(current) { runs[current].Content() } }
         val controlFinal = scenario(0)
         val pageFinal = scenario(1)
@@ -621,12 +796,18 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner) {
         assertFalse("closed", pageFinal.over)
         assertEquals("settled: the tab and its strip", controlFinal.copy(banner = false), pageFinal.copy(banner = false))
         assertEquals("settled: the banner shows as without the page", controlFinal.banner, pageFinal.banner)
-        val final = stripWidthOf(row.to)
-        val newWidth = final != stripWidthOf(row.from)
+        val final = stripWidthOf(to)
+        val newWidth = final != stripWidthOf(from)
+        // The banner discarded on the way (consent) or not yet allowed (Remote Config) needs a request too; one withdrawn
+        // needs none.
+        val discarded = edge.event in setOf(Event.CONSENT_GIVEN, Event.REMOTE_CONFIG_ALLOWS) || edge.moment == Moment.STRIP_LAID_OUT
+        val withdrawn = edge.event == Event.CONSENT_WITHDRAWN
         for (r in runs) {
             val since = r.requests.drop(r.before)
             val which = if (r.page) "with the page" else "without the page"
-            if (final != null && (state == Banner.NONE || newWidth)) {
+            if (withdrawn) {
+                // Nothing to compare: the control may have requested before the withdrawal, while the page covered the other.
+            } else if (final != null && (state == Banner.NONE || newWidth || discarded)) {
                 // CODEX-3386-13: the request the final window needs is made, at its strip.
                 assertEquals("$which: the last request since the start, at the final window's strip: ${r.requests}", final, since.lastOrNull()?.width)
             } else if (final != null) {
@@ -634,6 +815,20 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner) {
             }
         }
         assertTrue("nothing requested while the page shows: ${paged.requests}", paged.requests.none { it.pageShown })
+        if (edge.event != null && !withdrawn) {
+            // As many requests with the page as without it, but those the control made while the page showed in the other
+            // run: of these the run with the page makes at most one, after the close (the latest state's).
+            val opened = paged.openedAt ?: Long.MAX_VALUE
+            val closed = paged.closedAt ?: Long.MAX_VALUE
+            val (during, outside) = control.requests.drop(control.before).partition { it.atMs in opened until closed }
+            val made = paged.requests.size - paged.before
+            val expected = outside.size..(outside.size + if (during.isEmpty()) 0 else 1)
+            assertTrue("requests with the page ($made) as without it, but for one owed after the close ($expected): " +
+                "${paged.requests} and ${control.requests}, the page shown from $opened ms to $closed ms", made in expected)
+        }
+        for (r in runs) {
+            assertTrue("no request while anything covers the banner: ${r.requests}", r.requests.none { it.covers.isNotEmpty() })
+        }
         for (r in runs) {
             // A strip kept through a quiet period may be laid out in a new window (BA-5); it never matches a slot then.
             assertTrue("the banner hears no laid-out strip matching its slot but the strip of the window it hears it in: ${r.heard}",
@@ -657,7 +852,12 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner) {
         const val WIDE_STRIP_DP = 348
 
         @JvmStatic
-        @ParameterizedRobolectricTestRunner.Parameters(name = "{0} {1}")
-        fun rows(): List<Array<Any>> = Row.entries.flatMap { row -> Banner.entries.map { arrayOf<Any>(row, it) } }
+        @ParameterizedRobolectricTestRunner.Parameters(name = "{0} {1} {2}")
+        fun rows(): List<Array<Any>> {
+            val plain = Row.entries.filter { it != Row.EDGE }.map { it to Edge.NONE }
+            val edges = Event.entries.flatMap { e -> listOf(Moment.OPEN, Moment.CLOSE).map { Row.EDGE to Edge(e, it) } } +
+                (Row.EDGE to Edge(Event.SHELL_POPUP_ARRIVES, Moment.STRIP_LAID_OUT))
+            return (plain + edges).flatMap { (row, edge) -> Banner.entries.map { arrayOf<Any>(row, it, edge) } }
+        }
     }
 }

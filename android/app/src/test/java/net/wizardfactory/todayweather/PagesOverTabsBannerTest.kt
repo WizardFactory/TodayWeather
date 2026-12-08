@@ -454,6 +454,40 @@ class PagesOverTabsBannerTest {
         assertEquals("no new request", requests, adapter.widths)
     }
 
+    /**
+     * CODEX-3386-17, the reviewer's sequence: a link opens the warnings page at launch, before any banner request; Android
+     * back closes it and O07's message arrives with it. The tab returns under the message: no request is made while the
+     * message shows, frame by frame; answering it requests the banner for the tab.
+     */
+    @Test
+    fun BA_6_aShellPopupArrivingAsAPageClosesRequestsNothingUnderIt() {
+        show(LinkRequest(1, LinkRoute.Page(LinkPage.WARNINGS)))
+        assertTrue("the warnings page shows", exists(NationTags.PAGE))
+        rule.mainClock.advanceTimeBy(10_000)
+        rule.waitForIdle()
+        assertEquals("no request while the page shows", emptyList<Int>(), adapter.widths)
+        rule.mainClock.autoAdvance = false
+        androidBack()
+        messages.tryEmit(PushMessage("title", "body", emptyMap(), "m2", foreground = true))
+        var shown = false
+        repeat(30) {
+            frames(1)
+            if (exists(PopupTags.POPUP)) shown = true
+            if (shown) assertEquals("no request while O07 shows (page shown: ${exists(NationTags.PAGE)})", emptyList<Int>(), adapter.widths)
+        }
+        assertTrue("O07 shows", shown)
+        assertFalse("closed", exists(NationTags.PAGE))
+        rule.mainClock.autoAdvance = true
+        settle()
+        rule.mainClock.advanceTimeBy(10_000)
+        rule.waitForIdle()
+        assertEquals("still none under O07", emptyList<Int>(), adapter.widths)
+        androidBack()
+        settle()
+        assertFalse("answered", exists(PopupTags.POPUP))
+        assertEquals("one request once the tab shows", 1, adapter.widths.size)
+    }
+
     /** The start choice (O02), a dialog over the tabs, hides the banner as the other dialogs do; its answer brings it back. */
     @Test
     fun BA_6_theStartChoiceHidesTheBanner() {
