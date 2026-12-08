@@ -8,7 +8,9 @@ import UIKit
 /// banner's height for a strip width (`height`, whole points), and `place`, which hears the layout's strips: the one that
 /// fits (nil: omitted, BA-7), the one reserved and laid out (nil: none) and whether something covers it (BA-6). Under a
 /// page over the tabs the tab's strip stays reserved by the tab's own plan, is reported as covered and is not drawn
-/// (#3383), so the two are read together.
+/// (#3383), so the two are read together. `wanted` and `shown` are the values a body read; `wants` answers now, for the
+/// slot `place` last told: the layout's decision (`StripDecision`) asks it right after a report, since a width's
+/// no-fill history, which is the banner's, can turn the answer inside that report.
 struct ShellBanner {
     var wanted: Bool
     var shown: Bool
@@ -17,6 +19,8 @@ struct ShellBanner {
     var generation = 0
     var height: @MainActor (Int) -> Int
     var place: @MainActor (_ slot: Strip?, _ reserved: Strip?, _ covered: Bool) -> Void
+    /// Whether the banner wants a strip now.
+    var wants: @MainActor () -> Bool
     var content: AnyView
 }
 
@@ -79,19 +83,32 @@ final class StripReservation {
 /// What the shell reads from its window (#3261): every touch and every pointer scroll, seen and never handled, which
 /// hold the strip (`StripReservation`), the scroll views still moving, and the keyboard's height from the window's
 /// bottom (BA-11), for the keyboard of this window's screen only.
+///
+/// It is also how each body's inputs reach the strip's decision (`StripDecision`, CODEX-3387-6). SwiftUI updates a
+/// representable with the values of the body it ends an update with, so the view always holds the latest body's
+/// inputs; it asks for a layout, and UIKit's layout pass, after SwiftUI's update, settles the decision with them. An
+/// `onChange` action is no such path: SwiftUI was seen to run one twice in a frame and drop a third change of its
+/// value ("tried to update multiple times per frame"), and documents no bound. What the decision changes (the
+/// reservation, the banner's `wanted` and `shown`) gives a new body, which arrives the same way and settles to the
+/// same state.
 struct ShellWindowProbe: UIViewRepresentable {
     let reservation: StripReservation
+    let decision: StripDecision
+    let inputs: StripDecision.Inputs
+    let banner: ShellBanner?
     let keyboard: (CGFloat) -> Void
 
     func makeUIView(context: Context) -> ProbeView {
         let view = ProbeView()
         view.isUserInteractionEnabled = false
         view.update(reservation: reservation, keyboard: keyboard)
+        view.deliver(inputs, banner: banner, to: decision)
         return view
     }
 
     func updateUIView(_ view: ProbeView, context: Context) {
         view.update(reservation: reservation, keyboard: keyboard)
+        view.deliver(inputs, banner: banner, to: decision)
     }
 
     final class ProbeView: UIView {
@@ -100,6 +117,8 @@ struct ShellWindowProbe: UIViewRepresentable {
         private lazy var watcher = TouchWatcher(target: nil, action: nil)
         private(set) lazy var scrollWatcher = ScrollWatcher()
         private var observers: [NSObjectProtocol] = []
+        /// The latest body's inputs for the strip's decision.
+        private var latest: (inputs: StripDecision.Inputs, banner: ShellBanner?, decision: StripDecision)?
 
         func update(reservation: StripReservation, keyboard: @escaping (CGFloat) -> Void) {
             self.keyboard = keyboard
@@ -111,8 +130,23 @@ struct ShellWindowProbe: UIViewRepresentable {
             reservation.scrolling = { [weak self] in self?.window.map(Self.scrolling) ?? false }
         }
 
+        /// A body's inputs: kept, and settled at the layout that follows the update.
+        func deliver(_ inputs: StripDecision.Inputs, banner: ShellBanner?, to decision: StripDecision) {
+            latest = (inputs, banner, decision)
+            setNeedsLayout()
+        }
+
+        /// After SwiftUI's update, outside it: the decision settles with the latest body's inputs. A layout with no
+        /// new inputs settles the same ones again, which changes nothing.
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            guard window != nil, let latest, let reservation else { return }
+            latest.decision.settle(latest.inputs, banner: latest.banner, reservation: reservation)
+        }
+
         override func didMoveToWindow() {
             super.didMoveToWindow()
+            setNeedsLayout()
             watcher.view?.removeGestureRecognizer(watcher)
             scrollWatcher.view?.removeGestureRecognizer(scrollWatcher)
             observers.forEach(NotificationCenter.default.removeObserver)

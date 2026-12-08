@@ -225,9 +225,13 @@ struct ShellView: View {
 ///
 /// BA-7 reads the menu block's measured height, and a measurement is a previous layout's: in the update in which the
 /// text size or the menu's width changes, the body still has the height measured before. The measurement therefore
-/// carries what it was measured with (`MenuMeasure`), and the banner hears of a reserved strip as laid out only from a
-/// body whose plan used the menu measured with that body's own inputs; until that measurement arrives the strip is
-/// reported as not laid out, so nothing is requested or shown for a slot the new layout may not have (CODEX-3387-3).
+/// carries what it was measured with (`MenuMeasure`), and a body whose measurement is not its own decides nothing from
+/// it: the reservation keeps what it has, the banner hears that no strip is laid out, and the strip drawn gets no
+/// creative, so nothing is requested or shown for a slot the new layout may not have (CODEX-3387-3, CODEX-3387-7).
+///
+/// The body decides nothing about the strip itself. It gives its inputs to `StripDecision` through `ShellWindowProbe`,
+/// which settles them after the update, in one call: what the banner hears and what the reservation is asked for do
+/// not pass through further updates of this view (CODEX-3387-6).
 struct ShellFrame: View {
     let model: ShellModel
     let insets: ShellInsets
@@ -238,6 +242,7 @@ struct ShellFrame: View {
     var reservation: StripReservation? = nil
     var injectedRegion: CGRect? = nil
     @State private var ownReservation = StripReservation()
+    @State private var decision = StripDecision()
     /// The menu block's measured height (0: not laid out yet), with what that layout was made with.
     @State private var menu = MenuMeasure()
     /// The keyboard's height above the window's bottom edge (0: none).
@@ -259,26 +264,6 @@ struct ShellFrame: View {
     struct MenuMeasure: Equatable, Sendable {
         var height: CGFloat = 0
         var basis: MenuBasis?
-    }
-
-    /// What the layout reports to the banner (`ShellBanner.place`): the strip the window can host, the strip reserved
-    /// and laid out, and whether something covers the banner. The report is sent when one of three values changes, each
-    /// with its own `onChange`: SwiftUI runs an `onChange` action at most twice in a frame and drops a third change of
-    /// its value (it logs "tried to update multiple times per frame"), after which the banner would never hear of the
-    /// last one. One frame can change all three in turn (a cover ends, the menu's measurement arrives, the reservation
-    /// follows); each of them changes at most twice in a frame: the cover with the frame's inputs, the plan with them
-    /// and with the measurement, the reservation with each of the plan's targets.
-    private struct Cover: Hashable {
-        /// What hides the banner in the tab's plan, or a page over the tabs.
-        var covered: Bool
-        /// The owner's generation: a new owner hears the strip again.
-        var generation: Int?
-    }
-
-    private struct Planned: Hashable {
-        var slot: Strip?
-        /// The plan used the menu measured with this body's inputs.
-        var measured: Bool
     }
 
     private static func widths(_ placement: FoldDivision.MenuPlacement) -> [Double] {
@@ -333,16 +318,13 @@ struct ShellFrame: View {
         let measured = menu.basis == basis
         let stripWidth = division.x.bannerWidth()
         let bannerHeight = stripWidth > 0 ? banner?.height(stripWidth) ?? 0 : 0
-        let plan = banner.map { BottomArea.plan(window, menuBlock: menuBlock, bannerHeight: { _ in bannerHeight },
-                                                wanted: $0.wanted, hidden: hidden, candidateWidth: stripWidth) } ?? StripPlan(slot: nil, target: nil)
         let strip = reservation.reserved
-        // The strip the banner hears of as laid out: none from a plan made with another layout's measurement, whose
-        // slot this layout may not have (BA-7, CODEX-3387-3). The reservation itself is not touched for that.
-        let laid = measured ? strip : nil
-        let tell: () -> Void = {
-            // A strip drawn by a body that a later action already released is no longer the reservation: none.
-            banner?.place(plan.slot, laid == reservation.reserved ? laid : nil, covered)
-        }
+        // What this body gives the strip's decision (`StripDecision`), which settles after the update: the window's
+        // slot (BA-7), what the banner hears, and the strip the reservation is asked for. The banner's `wanted` and
+        // `shown` are read here so that a change of either gives a new body.
+        let inputs = StripDecision.Inputs(window: window, menuBlock: Double(menuBlock), measured: measured, hidden: hidden,
+                                          covered: covered, stripWidth: stripWidth, bannerHeight: bannerHeight, reserved: strip,
+                                          wanted: banner?.wanted ?? false, shown: banner?.shown ?? false)
         let below = BottomArea.height(menuBlock: menuBlock, banner: strip?.height, bottomInset: insets.bottom)
         // The page's bottom content inset: the stack, or none while the keyboard (over the stack) ends the page (BA-11).
         let contentInset = keyboard > 0 ? 0 : below
@@ -393,7 +375,9 @@ struct ShellFrame: View {
                             .frame(height: BottomArea.stripHeight(banner: strip.height) + BottomArea.menuPadding)
                             .accessibilityHidden(true)
                         let bounds = division.x.bannerBounds(width: strip.width)
-                        BannerStripView(strip: strip, banner: strip.width == stripWidth ? banner : nil, colors: colors)
+                        // No creative in a strip of another width, nor from a body whose menu measurement is another
+                        // layout's: its slot is not known yet (CODEX-3387-7).
+                        BannerStripView(strip: strip, banner: measured && strip.width == stripWidth ? banner : nil, colors: colors)
                             .frame(width: CGFloat(strip.width))
                             .padding(.leading, bounds.lowerBound)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -439,26 +423,17 @@ struct ShellFrame: View {
             }
         }
         .background(CssColor(0xF5F5F5).color)
-        .background(ShellWindowProbe(reservation: reservation) { height in
+        // The probe also carries this body's inputs to the strip's decision, settled after the update. The banner hears
+        // of the strip this body lays out, not of a reservation made since: a new strip is reported from the body that
+        // draws it, so a request waits for a strip that is on screen (BA-3, CODEX-3269-4). `reserved` alone does not say
+        // that a strip is on screen: under a page over the tabs (#3383) the tab's strip stays reserved by the tab's own
+        // plan and is reported with `covered` true while neither the strip nor its guard is drawn. What hears this
+        // reads the two together, as `TwAds` does: nothing is requested or shown under a cover (CODEX-3387-2). The slot
+        // is this body's, the current window's, also in the update that changes the window or closes a page: a strip
+        // of another size is reported beside it and gets no request.
+        .background(ShellWindowProbe(reservation: reservation, decision: decision, inputs: inputs, banner: banner) { height in
             if abs(height - keyboard) >= 0.5 { keyboard = height }
         })
-        .onChange(of: plan.target, initial: true) { _, now in
-            reservation.target(now)
-            // A release needs no layout to wait for: the banner hears of it at once and requests nothing more.
-            if reservation.reserved == nil, strip != nil { banner?.place(plan.slot, nil, covered) }
-        }
-        // The banner hears of the strip this body lays out, not of a reservation made in this update's actions: a new
-        // strip is reported with the update that draws it, so a request waits for a strip that is on screen (BA-3,
-        // CODEX-3269-4). `reserved` alone does not say that a strip is on screen: under a page over the tabs (#3383) the
-        // tab's strip stays reserved by the tab's own plan and is reported with `covered` true while neither the strip
-        // nor its guard is drawn. What hears this reads the two together, as `TwAds` does: nothing is requested or shown
-        // under a cover (CODEX-3387-2). The slot is this body's, the current window's, also in the update that changes
-        // the window or closes a page: a strip of another size is reported beside it and gets no request; and a strip
-        // is reported beside a slot only when that slot comes from this layout's own measurement of the menu (`laid`).
-        // Each action sends this body's whole report (`Cover`).
-        .onChange(of: Cover(covered: covered, generation: banner?.generation), initial: true, tell)
-        .onChange(of: Planned(slot: plan.slot, measured: measured), tell)
-        .onChange(of: strip, tell)
     }
 
     /// The shell's own content: the selected place's name in the header bar of the weather and air tabs.

@@ -277,6 +277,12 @@ final class Monetization {
                                // cannot overwrite the owner's strip.
                                guard let self, self.showsBanner(in: window), self.bannerOwnerGeneration == generation else { return }
                                twAds?.place(slot: slot, reserved: reserved, covered: covered)
+                           },
+                           wants: { [weak self, weak twAds] in
+                               // The banner's own answer now, not the value a view read (CODEX-3387-6); none for a
+                               // window that no longer owns it.
+                               guard let self, self.showsBanner(in: window), self.bannerOwnerGeneration == generation else { return false }
+                               return twAds?.wanted ?? false
                            }, content: content)
     }
 
