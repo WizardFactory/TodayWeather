@@ -105,15 +105,15 @@ function distance(a, b) {
 
 function maxFlatRun(cols, xStart, xEnd, tol) {
     var best = 0;
-    var run = 0;
-    var anchor = null;
-    for (var x = xStart; x <= xEnd; x++) {
-        var c = cols[x];
-        if (anchor && distance(c, anchor) <= tol) {
-            run += 1;
-        } else {
-            run = 1;
-            anchor = c;
+    for (var start = xStart; start <= xEnd; start++) {
+        var anchor = cols[start];
+        var run = 1;
+        for (var x = start + 1; x <= xEnd; x++) {
+            if (distance(cols[x], anchor) <= tol) {
+                run += 1;
+            } else {
+                break;
+            }
         }
         if (run > best) best = run;
     }

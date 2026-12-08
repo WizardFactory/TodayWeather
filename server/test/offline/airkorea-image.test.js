@@ -359,7 +359,14 @@ test('non-byte RGB channels and corrupted solid/flat legend interiors fail befor
         ['bar-oob', (f, x, y, c) => (x === 360 && y === 720 && c === 1 ? 256 : undefined)],
         ['yellow-solid-dark-last-frame', (f, x, y, c) => (f === 1 && x >= 449 && x <= 501 && y >= 714 && y <= 726 ? [10, 10, 0][c] : undefined)],
         ['yellow-flat-mid-last-frame', (f, x, y, c) => (f === 1 && x >= 449 && x <= 501 && y >= 714 && y <= 726 ? [170, 170, 0][c] : undefined)],
-        ['red-solid-31col-last-frame', (f, x, y, c) => (f === 1 && x >= 522 && x <= 552 && y >= 714 && y <= 726 ? [225, 19, 23][c] : undefined)]
+        ['red-solid-31col-last-frame', (f, x, y, c) => (f === 1 && x >= 522 && x <= 552 && y >= 714 && y <= 726 ? [225, 19, 23][c] : undefined)],
+        ['red-stepped-30col-last-frame', (f, x, y, c) => {
+            if (f !== 1 || y < 714 || y > 726) return undefined;
+            if (x === 522) return [220, 33, 12][c];
+            if (x >= 523 && x <= 536) return [220, 25, 12][c];
+            if (x >= 537 && x <= 552) return [220, 17, 12][c];
+            return undefined;
+        }]
     ]) {
         const h = harness({pixels: pixels({shape: [2, 608, 772, 4], pixelFn: fn})});
         await assert.rejects(pipeline(h), /INVALID_IMAGE/, label);
