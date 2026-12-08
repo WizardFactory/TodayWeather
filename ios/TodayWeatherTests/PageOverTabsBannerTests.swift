@@ -1,0 +1,301 @@
+import Foundation
+import SwiftUI
+import Testing
+import TWData
+import TWDomain
+import TWModel
+import TWStorage
+import UIKit
+@testable import TodayWeather
+
+/// The banner and the pages that cover the tab menu (#3383, specs/issue-3246.md BA-6; AK, 2026-12-08): the banner shows
+/// only on a screen that shows the four-tab menu. The app's `AppLaunch` puts its pages in the shell's page slot (the
+/// nationwide pages S10 and S11, the warnings S12, the settings pages S07 and S08 and the alarm page S09) over a server
+/// double; the app's `Monetization` runs with a fixture UMP/SDK platform and a fixture banner that loads at once, so no
+/// test here uses the network. `TEST_RUNNER_TW_BANNER_CAPTURE=1` (network, stored tracking answer, as
+/// `BannerSwitchSmokeTests`) adds the captures with Google's demo banner.
+extension HostedShellTests {
+    @MainActor struct PageOverTabsBannerTests {
+        /// The insets the shell last gave a page over the tabs.
+        @MainActor final class SeenInsets {
+            var last: ShellInsets?
+        }
+
+        /// The shell as `RootView` draws it for the banner's window, in an iPhone 16's insets: the launch's tabs and its
+        /// page slot, the app's banner.
+        struct Host: View {
+            let monetization: Monetization
+            let window: UUID
+            let shell: ShellModel
+            let launch: AppLaunch
+            let seen: SeenInsets
+
+            var body: some View {
+                let page = launch.pageView
+                ShellFrame(model: shell, insets: BannerLayoutTests.insets, content: { launch.tabContent($0) },
+                           banner: monetization.shellBanner(for: window),
+                           page: page.map { page in
+                               { insets in
+                                   let view = page(insets)
+                                   if view != nil { seen.last = insets }
+                                   return view
+                               }
+                           })
+                    .environment(\.locale, Locale(identifier: "ko_KR"))
+                    .ignoresSafeArea()
+            }
+        }
+
+        /// A page of the shell's page slot, as the app opens it.
+        enum Kind: String, CaseIterable, CustomTestStringConvertible, Sendable {
+            case nation, nationAir, warnings, units, list, alarm
+
+            var testDescription: String { rawValue }
+
+            /// The page's accessibility identifier.
+            var identifier: String {
+                switch self {
+                case .nation: "nation-page-nation"
+                case .nationAir: "nation-page-nation-air"
+                case .warnings: "nation-page-kma-special"
+                case .units: "settings-units"
+                case .list: "settings-list-startupPage"
+                case .alarm: "alarms-page"
+                }
+            }
+
+            /// The page's back button.
+            var back: String {
+                switch self {
+                case .nation, .nationAir, .warnings: "nation-back"
+                case .units, .list: "settings-back"
+                case .alarm: "alarms-back"
+                }
+            }
+        }
+
+        /// The app as it runs on a tab with the selected place's weather: its launch over a server double, `Monetization`
+        /// connected to it with the banner on and no delay. `link`: an entry link delivered before the shell exists.
+        /// `googleAds`: real UMP, the Ads SDK and Google's demo banner in place of the fixtures (captures).
+        @MainActor final class App {
+            let launch: AppLaunch
+            let monetization: Monetization
+            let hosted: HostedView
+            let folder: URL
+            let banner = AppOpenWiringTests.FixtureBanner()
+            let seen = SeenInsets()
+
+            init(link: String? = nil, googleAds: Bool = false) throws {
+                folder = FileManager.default.temporaryDirectory.appendingPathComponent("page-over-tabs-\(UUID().uuidString)")
+                launch = AppLaunch(store: MemoryStore(),
+                                   environment: .init(preferredLanguages: ["ko-KR"], photosURL: nil, version: "test",
+                                                      serverURL: "https://server.test.invalid"),
+                                   weatherHTTP: try IPadFitTests.server(), weatherCache: nil,
+                                   location: { TestLocation(system: .authorizedWhenInUse) }, placeSearch: { nil })
+                let analytics = UsageAnalytics(sdk: PrivacyRowsTests.Sdk(), records: PrivacyRowsTests.Records(),
+                                               trafficType: "development", region: "KR")
+                if googleAds {
+                    monetization = Monetization(analytics: analytics, settings: BannerSwitchSmokeTests.settings, openURL: { _ in },
+                                                appOpenDirectory: folder)
+                } else {
+                    monetization = Monetization(analytics: analytics, settings: BannerSwitchSmokeTests.settings, openURL: { _ in },
+                                                appOpenDirectory: folder, platform: { AppOpenWiringTests.ReadyPlatform() },
+                                                bannerAdapter: { [banner] in banner })
+                    monetization.bannerHeight = { _ in BannerLayoutTests.bannerHeight }
+                }
+                monetization.configSource = {
+                    BannerSwitchSmokeTests.FixedConfig(["tw_banner_enabled": "true", "tw_banner_delay_seconds": "0",
+                                                        "tw_app_banner_enabled": "true"])
+                }
+                monetization.connect(launch)
+                if let link { launch.entries.submit(.link(try #require(URL(string: link)))) }
+                launch.migrationFinished(ShellFixture.state())
+                let shell = try #require(launch.shell)
+                let window = UUID()
+                hosted = try HostedView(Host(monetization: monetization, window: window, shell: shell, launch: launch, seen: seen),
+                                        size: BannerLayoutTests.size)
+                monetization.bannerWindowAppeared(window)
+                monetization.uiStarted()
+            }
+
+            func close() {
+                hosted.close()
+                try? FileManager.default.removeItem(at: folder)
+            }
+
+            /// Opens the page as the app's menu rows, links and bells do.
+            func open(_ kind: Kind) {
+                switch kind {
+                case .nation: launch.nation?.open(.nation)
+                case .nationAir: launch.nation?.open(.nationAir)
+                case .warnings: launch.nation?.open(.warnings)
+                case .units: launch.settings?.openUnits()
+                case .list: launch.settings?.openList("startupPage")
+                case .alarm: launch.alarms?.open(fav: 1)
+                }
+            }
+
+            /// Waits up to `seconds` for `condition`.
+            func until(_ seconds: Double = 5, _ condition: () -> Bool) async throws {
+                for _ in 0..<Int(seconds * 20) where !condition() { try await hosted.settle(50) }
+            }
+
+            /// The page shows and has finished loading (a nationwide page's back button does nothing while it loads).
+            func shows(_ kind: Kind) async throws -> Bool {
+                try await until { hosted.element(kind.identifier) != nil && launch.nation?.loading != true }
+                return hosted.element(kind.identifier) != nil
+            }
+
+            /// The page's own back button, activated as VoiceOver does: no touch reaches the window. S09 then asks whether
+            /// to save its unsaved defaults (O12); the answer is no.
+            func back(_ kind: Kind) async throws {
+                try hosted.tap(kind.back)
+                guard kind == .alarm else { return }
+                try await until { hosted.element("popup") != nil || hosted.element(kind.identifier) == nil }
+                if hosted.element("popup") != nil { try hosted.tap("popup-button-0") }
+            }
+
+            /// Waits until the banner shows in its strip, or `seconds`.
+            func bannerShows(_ seconds: Double = 5) async throws -> Bool {
+                try await until(seconds) { monetization.bannerShown && hosted.element("shell-banner-strip") != nil }
+                return monetization.bannerShown && hosted.element("shell-banner-strip") != nil
+            }
+        }
+
+        @Test("BA-6 (#3383): a page over the tabs hides the banner and leaves no strip; closing it returns the loaded banner with no interaction and no new request",
+              arguments: Kind.allCases)
+        func BA_6_aPageOverTheTabsShowsNoBanner(_ kind: Kind) async throws {
+            let app = try App()
+            defer { app.close() }
+            try #require(try await app.bannerShows(), "the banner shows on the tab")
+            #expect(app.banner.creates == 1)
+            app.open(kind)
+            try #require(try await app.shows(kind), "the page shows")
+            try await app.hosted.settle()
+            #expect(!app.monetization.bannerShown, "no banner on a page without the tab menu")
+            #expect(app.hosted.element("shell-banner-strip") == nil && app.hosted.element("shell-banner") == nil,
+                    "no strip and no banner view over the page")
+            #expect(app.seen.last == BannerLayoutTests.insets,
+                    "the page gets the window's insets, with no strip space: \(String(describing: app.seen.last))")
+            try await app.back(kind)
+            try await app.until { app.hosted.element(kind.identifier) == nil }
+            #expect(app.hosted.element(kind.identifier) == nil, "the page closed")
+            #expect(try await app.bannerShows(), "the banner is back on the tab without an interaction")
+            #expect(app.banner.creates == 1, "the loaded banner still fits: no new request")
+        }
+
+        @Test("BA-6 (#3383): a page a link opens at launch, before any banner request, makes no request until it closes")
+        func BA_6_aPageOpenedByALinkMakesNoRequestUntilItCloses() async throws {
+            let app = try App(link: "https://link.todayweather.ai/warnings")
+            defer { app.close() }
+            try #require(try await app.shows(.warnings), "the link opened the warnings page over the tabs")
+            // The ads are ready at once (the fixture platform, no delay): a request starts with the first strip laid out.
+            try await app.hosted.settle(1500)
+            #expect(app.monetization.bannerWanted, "the banner is eligible and fits: only the page holds it")
+            #expect(app.banner.creates == 0, "no request while the page shows")
+            #expect(!app.monetization.bannerShown && app.hosted.element("shell-banner-strip") == nil)
+            #expect(app.seen.last == BannerLayoutTests.insets)
+            try await app.back(.warnings)
+            #expect(try await app.bannerShows(), "the banner is requested and shows once the tabs show")
+            #expect(app.banner.creates == 1)
+        }
+
+        /// The shell over a page slot a test opens and closes.
+        @MainActor @Observable final class Slot {
+            var open = false
+            @ObservationIgnored var seen: ShellInsets?
+        }
+
+        struct SlotHost: View {
+            let shell: ShellModel
+            let banner: BannerLayoutTests.Banner
+            let reservation: StripReservation
+            let slot: Slot
+
+            var body: some View {
+                ShellFrame(model: shell, insets: BannerLayoutTests.insets, banner: banner.shell,
+                           page: { insets in
+                               guard slot.open else { return nil }
+                               slot.seen = insets
+                               return AnyView(Color.white.accessibilityElement().accessibilityIdentifier("test-page"))
+                           }, reservation: reservation)
+                    .environment(\.locale, Locale(identifier: "ko_KR"))
+                    .ignoresSafeArea()
+            }
+        }
+
+        /// BA-5 lets the strip go only at a stable transition; the page that opens under a finger shows no banner and gets
+        /// no strip space from its first layout all the same.
+        @Test("BA-6 (#3383): a page opened while a finger is down shows no banner and gets no strip space; the strip's release follows the lift")
+        func BA_6_aPageOpenedUnderAFingerShowsNoBanner() async throws {
+            let banner = BannerLayoutTests.Banner()
+            banner.shown = true
+            let reservation = StripReservation()
+            let slot = Slot()
+            let hosted = try HostedView(SlotHost(shell: ShellFixture.shell(), banner: banner, reservation: reservation, slot: slot),
+                                        size: BannerLayoutTests.size)
+            defer { hosted.close() }
+            try await BannerLayoutTests.until(hosted) { hosted.element("test-banner") != nil }
+            try #require(hosted.element("test-banner") != nil, "the banner shows in its strip")
+            reservation.touchDown()
+            slot.open = true
+            try await hosted.settle(StripReservation.quietMs + 100)
+            #expect(hosted.element("test-page") != nil)
+            #expect(reservation.reserved != nil, "BA-5: nothing is released under the finger")
+            #expect(hosted.element("shell-banner-strip") == nil && hosted.element("test-banner") == nil,
+                    "neither the strip nor the banner is drawn over the page")
+            #expect(slot.seen == BannerLayoutTests.insets, "the window's insets: \(String(describing: slot.seen))")
+            #expect(banner.last?.covered == true, "the banner hears that it is hidden")
+            reservation.touchUp()
+            try await BannerLayoutTests.until(hosted) { reservation.reserved == nil }
+            #expect(reservation.reserved == nil, "released at the stable moment after the lift")
+            #expect(banner.last?.reserved == nil && banner.last?.covered == true)
+            slot.open = false
+            try await BannerLayoutTests.until(hosted) { hosted.element("test-banner") != nil }
+            #expect(hosted.element("test-banner") != nil && banner.last?.covered == false, "back with the tabs")
+        }
+
+        /// The topmost vertical scroll view at the middle of the window: the page's.
+        static func pageScroll(_ hosted: HostedView) -> UIScrollView? {
+            var view = hosted.window.hitTest(CGPoint(x: hosted.window.bounds.midX, y: hosted.window.bounds.midY), with: nil)
+            while let current = view, !(current is UIScrollView) { view = current.superview }
+            return view as? UIScrollView
+        }
+
+        /// #3383's captures with Google's demo banner (network; `TEST_RUNNER_TW_BANNER_CAPTURE=1`): the Hourly tab with the
+        /// banner, the warnings page scrolled into its list (no banner, no strip) and the tab again after the page's back
+        /// button (the banner back, the same banner). Each picture is taken before its expectations, so a run of the old
+        /// rule keeps what it showed.
+        @Test(.enabled(if: BannerSwitchSmokeTests.enabled))
+        func BA_6_captureTheWarningsPageWithGooglesDemoBanner() async throws {
+            let app = try App(googleAds: true)
+            defer { app.close() }
+            app.hosted.window.makeKey()
+            for _ in 0..<300 where !app.monetization.bannerShown { try await Task.sleep(for: .milliseconds(200)) }
+            try #require(app.monetization.bannerShown && app.monetization.banner?.view != nil, "a Google test banner loaded and shows")
+            try await app.hosted.settle(800)
+            let view = try #require(app.monetization.banner?.view)
+            try BannerSwitchSmokeTests.capture(app.hosted, "page-over-tabs-1-tab")
+            app.open(.warnings)
+            try #require(try await app.shows(.warnings))
+            try await app.until { app.hosted.element("nation-card-0") != nil }
+            if let scroll = Self.pageScroll(app.hosted) {
+                let end = max(0, scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height)
+                scroll.setContentOffset(CGPoint(x: 0, y: min(end, 220)), animated: false)
+            }
+            try await app.hosted.settle(800)
+            try BannerSwitchSmokeTests.capture(app.hosted, "page-over-tabs-2-warnings")
+            #expect(!app.monetization.bannerShown, "no banner on the warnings page")
+            #expect(app.hosted.element("admob-banner") == nil && app.hosted.element("shell-banner-strip") == nil,
+                    "no banner view and no strip over the page")
+            #expect(view.window == nil, "the SDK's banner view is in no window")
+            try await app.back(.warnings)
+            for _ in 0..<100 where !app.monetization.bannerShown { try await Task.sleep(for: .milliseconds(100)) }
+            try await app.hosted.settle(800)
+            try BannerSwitchSmokeTests.capture(app.hosted, "page-over-tabs-3-tab-after-close")
+            #expect(app.monetization.bannerShown && app.hosted.element("admob-banner") != nil, "the banner is back above the menu")
+            #expect(app.monetization.banner?.view === view, "the banner that was loaded: no new request")
+            print("PAGE-OVER-TABS capture shown=\(app.monetization.bannerShown) \(try BannerSwitchSmokeTests.output().path)")
+        }
+    }
+}
