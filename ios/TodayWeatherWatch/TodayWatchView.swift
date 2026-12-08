@@ -4,7 +4,6 @@ import TWWatch
 /// W1 Today screen (entry from Watch launcher or F1 complication tap).
 struct TodayWatchView: View {
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Bindable var session: WatchAppSession
 
     var body: some View {
@@ -64,12 +63,12 @@ struct TodayWatchView: View {
                     if let temp = presentation.detailTemperatureText {
                         if let skySymbol = presentation.detailSkySymbolName {
                             ViewThatFits(in: .horizontal) {
-                                HStack(alignment: .center, spacing: 8) {
+                                HStack(alignment: .center, spacing: 0) {
                                     Text(temp)
                                         .font(.system(.largeTitle, design: .rounded).weight(.semibold))
                                         .lineLimit(1)
                                         .fixedSize(horizontal: true, vertical: false)
-                                    Spacer(minLength: 4)
+                                    Spacer(minLength: 8)
                                     skyIconImage(skySymbol)
                                 }
                                 VStack(alignment: .leading, spacing: 4) {
@@ -175,7 +174,8 @@ struct TodayWatchView: View {
     private func skyIconImage(_ symbolName: String) -> some View {
         Image(systemName: symbolName)
             .symbolRenderingMode(.multicolor)
-            .font(dynamicTypeSize.isAccessibilitySize ? .title3 : .title2)
+            .font(.title)
+            .imageScale(.large)
             .accessibilityHidden(true)
     }
 
