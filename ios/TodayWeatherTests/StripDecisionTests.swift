@@ -70,7 +70,7 @@ extension HostedShellTests {
             var basis: Basis { Basis(width: run.stage.window.size.width, large: run.stage.type.isAccessibilitySize) }
 
             /// The body `ShellFrame` evaluates now, with the menu measured for `measure`.
-            private func body(_ measure: Basis) -> (inputs: StripDecision.Inputs, banner: ShellBanner?) {
+            func body(_ measure: Basis) -> (inputs: StripDecision.Inputs, banner: ShellBanner?) {
                 let banner = run.shellBanner()
                 let window = run.stage.window.area
                 let width = BottomArea.stripWidth(window)

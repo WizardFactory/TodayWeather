@@ -118,7 +118,7 @@ struct ShellWindowProbe: UIViewRepresentable {
         private(set) lazy var scrollWatcher = ScrollWatcher()
         private var observers: [NSObjectProtocol] = []
         /// The latest body's inputs for the strip's decision.
-        private var latest: (inputs: StripDecision.Inputs, banner: ShellBanner?, decision: StripDecision)?
+        private(set) var latest: (inputs: StripDecision.Inputs, banner: ShellBanner?, decision: StripDecision)?
 
         func update(reservation: StripReservation, keyboard: @escaping (CGFloat) -> Void) {
             self.keyboard = keyboard

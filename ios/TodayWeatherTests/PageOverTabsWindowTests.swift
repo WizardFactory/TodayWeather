@@ -396,7 +396,7 @@ extension HostedShellTests {
             let pages: Bool
             /// The tab the shell starts on.
             let home: ShellTab
-            private let id = UUID()
+            let id = UUID()
             /// The popup the shell shows now (`Step.popup`).
             private var popup: UUID?
             private(set) var keyboardUp = false
