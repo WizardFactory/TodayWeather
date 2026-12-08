@@ -11,7 +11,7 @@
     "title": "Weather collection and persistence",
     "repository": {
       "url": "https://github.com/WizardFactory/TodayWeather",
-      "revision": "4ba9c3bbdfbb81553c1de9bced620c9500ab8e4f",
+      "revision": "890c2313dd0a06b09651f8fa3ea9fd0d269cb79e",
       "provider": "github",
       "link_mode": "local-only"
     },
