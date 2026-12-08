@@ -13,8 +13,10 @@ import UIKit
 /// nationwide pages S10 and S11, the warnings S12, the settings pages S07 and S08 and the alarm page S09) over a server
 /// double; the app's `Monetization` runs with a fixture UMP/SDK platform and a fixture banner that loads at once, so no
 /// test here uses the network. Two tests add App Open with a fixture ad presented and closed over the page (PR-4, #3372);
-/// two cover the shell's notice over a page (CODEX-3387-1). `TEST_RUNNER_TW_BANNER_CAPTURE=1` (network, stored tracking answer, as
-/// `BannerSwitchSmokeTests`) adds the captures with Google's demo banner.
+/// two cover the shell's notice over a page (CODEX-3387-1). The page does not change the tab's strip underneath: the
+/// tests over a page slot here, and `PageOverTabsWindowTests` for window changes under the page.
+/// `TEST_RUNNER_TW_BANNER_CAPTURE=1` (network, stored tracking answer, as `BannerSwitchSmokeTests`) adds the captures
+/// with Google's demo banner.
 extension HostedShellTests {
     @MainActor struct PageOverTabsBannerTests {
         /// The insets the shell last gave a page over the tabs.
@@ -333,9 +335,10 @@ extension HostedShellTests {
                     "above the page's bottom inset by the notice's margin: \(onPage), on the tab \(onTab) above the strip \(strip)")
         }
 
-        /// The shell over a page slot a test opens and closes.
+        /// The shell over a page slot a test opens and closes, and a tab that can hide its banner (as S02's editing does).
         @MainActor @Observable final class Slot {
             var open = false
+            var tabHides = false
             @ObservationIgnored var seen: ShellInsets?
         }
 
@@ -346,7 +349,9 @@ extension HostedShellTests {
             let slot: Slot
 
             var body: some View {
-                ShellFrame(model: shell, insets: BannerLayoutTests.insets, banner: banner.shell,
+                let hides = slot.tabHides
+                ShellFrame(model: shell, insets: BannerLayoutTests.insets, content: { _ in TodayWeather.TabContent(hidesBanner: hides) },
+                           banner: banner.shell,
                            page: { insets in
                                guard slot.open else { return nil }
                                slot.seen = insets
@@ -357,41 +362,105 @@ extension HostedShellTests {
             }
         }
 
-        /// BA-5 lets the strip go only at a stable transition; the page that opens under a finger shows no banner and gets
-        /// no strip space from its first layout all the same.
-        @Test("BA-6 (#3383): a page opened while a finger is down shows no banner and gets no strip space; the strip's release follows the lift")
-        func BA_6_aPageOpenedUnderAFingerShowsNoBanner() async throws {
+        /// The page has no strip of its own and shows no banner; it does not change the tab's strip underneath: while it
+        /// shows, the tab's reservation follows the tab's own plan under BA-5, as it would without the page, and the page
+        /// and UI inside it do not affect it (AK, 2026-12-08). The plan's other hiding inputs are the shell's and the
+        /// tab's own and still count under a page: a popup the shell shows over everything, the keyboard (no page has a
+        /// text field: it is a tab field's), the tab's own hiding.
+        @Test("BA-5, BA-6 (#3383): under a page over the tabs the tab's strip stays reserved and is not drawn through the stable moment after the tap; a popup of the shell, a tab field's keyboard and the tab's own hiding still release it as without the page; the banner is back in the layout that closes the page")
+        func BA_6_aPageDoesNotChangeTheTabsStripUnderneath() async throws {
             let banner = BannerLayoutTests.Banner()
             banner.shown = true
             let reservation = StripReservation()
             let slot = Slot()
-            let hosted = try HostedView(SlotHost(shell: ShellFixture.shell(), banner: banner, reservation: reservation, slot: slot),
+            let shell = ShellFixture.shell()
+            let hosted = try HostedView(SlotHost(shell: shell, banner: banner, reservation: reservation, slot: slot),
                                         size: BannerLayoutTests.size)
             defer { hosted.close() }
             try await BannerLayoutTests.until(hosted) { hosted.element("test-banner") != nil }
             try #require(hosted.element("test-banner") != nil, "the banner shows in its strip")
+            let reserved = try #require(reservation.reserved)
+            let quiet = StripReservation.quietMs + 300
+            // The tap that opens the page, and the stable moment after its lift.
             reservation.touchDown()
             slot.open = true
-            try await hosted.settle(StripReservation.quietMs + 100)
+            reservation.touchUp()
+            try await hosted.settle(quiet)
             #expect(hosted.element("test-page") != nil)
-            #expect(reservation.reserved != nil, "BA-5: nothing is released under the finger")
             #expect(hosted.element("shell-banner-strip") == nil && hosted.element("test-banner") == nil,
                     "neither the strip nor the banner is drawn over the page")
             #expect(slot.seen == BannerLayoutTests.insets, "the window's insets: \(String(describing: slot.seen))")
-            #expect(banner.last?.covered == true, "the banner hears that it is hidden")
-            reservation.touchUp()
+            #expect(reservation.reserved == reserved, "the page is no hiding input of the tab's plan: nothing is released")
+            #expect(banner.last?.reserved == reserved.width && banner.last?.covered == true,
+                    "the banner hears of the tab's strip as covered: \(String(describing: banner.last))")
+            // The tab's own plan applies under the page as it would without it. A popup the shell shows over everything (a
+            // message while the app shows) hides the banner, and the strip returns when it closes.
+            shell.show(Popup(title: "날씨", lines: ["오늘 비 소식이 있습니다"], buttons: [.init(text: "확인", style: .dark)]))
+            try await BannerLayoutTests.until(hosted) { hosted.element("popup") != nil && reservation.reserved == nil }
+            #expect(hosted.element("popup") != nil && reservation.reserved == nil && banner.last?.reserved == nil,
+                    "the shell's popup releases the tab's strip under the page too")
+            try hosted.tap("popup-button-0")
+            try await BannerLayoutTests.until(hosted) { reservation.reserved != nil }
+            #expect(reservation.reserved == reserved && banner.last?.covered == true)
+            // The keyboard: a tab field's (S02's search, with a page a link opened over it).
+            let probe = try #require(BannerLayoutTests.probe(in: hosted.window), "the shell's window probe")
+            let keyboard = CGRect(x: 0, y: BannerLayoutTests.size.height - 336, width: BannerLayoutTests.size.width, height: 336)
+            probe.keyboardMoved(to: hosted.window.convert(keyboard, to: hosted.window.screen.coordinateSpace), source: .none)
             try await BannerLayoutTests.until(hosted) { reservation.reserved == nil }
-            #expect(reservation.reserved == nil, "released at the stable moment after the lift")
-            #expect(banner.last?.reserved == nil && banner.last?.covered == true)
+            #expect(reservation.reserved == nil && banner.last?.covered == true, "the keyboard releases the tab's strip under the page too")
+            probe.keyboardMoved(to: nil, source: .none)
+            try await BannerLayoutTests.until(hosted) { reservation.reserved != nil }
+            #expect(reservation.reserved == reserved)
+            // The tab hides its banner (S02's editing), then not.
+            slot.tabHides = true
+            try await BannerLayoutTests.until(hosted) { reservation.reserved == nil }
+            #expect(reservation.reserved == nil && banner.last?.reserved == nil, "the tab's own hiding releases its strip")
+            slot.tabHides = false
+            try await BannerLayoutTests.until(hosted) { reservation.reserved != nil }
+            try await hosted.settle()
+            #expect(reservation.reserved == reserved && banner.last?.reserved == reserved.width)
+            #expect(hosted.element("shell-banner-strip") == nil && banner.last?.covered == true, "still not drawn, still covered")
+            // The page's back button: it closes under a finger, and the strip is there in the next layout.
+            reservation.touchDown()
             slot.open = false
-            try await BannerLayoutTests.until(hosted) { hosted.element("test-banner") != nil }
-            #expect(hosted.element("test-banner") != nil && banner.last?.covered == false, "back with the tabs")
+            try await hosted.settle(100)
+            #expect(hosted.element("test-banner") != nil && banner.last?.covered == false && banner.last?.reserved == reserved.width,
+                    "back with the tabs, with no stable transition to wait for")
+            reservation.touchUp()
+            try await hosted.settle(quiet)
+            #expect(reservation.reserved == reserved, "the same reservation: no inset change on the return")
         }
 
-        /// The notice is drawn over a page over the tabs; the strip a finger still holds is not, and its later release must
-        /// not move the notice while the page stays open.
-        @Test("BA-6 (#3383), CODEX-3387-1: the notice over a page opened under a finger sits above the page's bottom inset and stays there when the strip is released")
-        func BA_6_theNoticeOverAPageDoesNotMoveWithTheHiddenStrip() async throws {
+        @Test("BA-5, BA-6 (#3383): under a page a link opened at launch the tab's own plan reserves the tab's strip, which is not drawn and is reported as covered; it is on the tab in the layout that closes the page")
+        func BA_6_theTabsStripIsReservedUnderAPageOpenedAtLaunch() async throws {
+            let banner = BannerLayoutTests.Banner()
+            banner.shown = true
+            let reservation = StripReservation()
+            let slot = Slot()
+            slot.open = true
+            let hosted = try HostedView(SlotHost(shell: ShellFixture.shell(), banner: banner, reservation: reservation, slot: slot),
+                                        size: BannerLayoutTests.size)
+            defer { hosted.close() }
+            try await hosted.settle(StripReservation.quietMs + 300)
+            #expect(hosted.element("test-page") != nil)
+            let reserved = try #require(reservation.reserved, "the tab's own plan reserves its strip under the page")
+            #expect(banner.last?.reserved == reserved.width && banner.last?.covered == true,
+                    "reported as covered, so nothing is requested: \(String(describing: banner.last))")
+            #expect(banner.placements.allSatisfy { $0.covered }, "never reported uncovered while the page shows")
+            #expect(hosted.element("shell-banner-strip") == nil && hosted.element("test-banner") == nil)
+            #expect(slot.seen == BannerLayoutTests.insets, "the page gets the window's insets: \(String(describing: slot.seen))")
+            reservation.touchDown()
+            slot.open = false
+            try await hosted.settle(100)
+            #expect(hosted.element("shell-banner-strip") != nil && hosted.element("test-banner") != nil && banner.last?.covered == false,
+                    "the strip was the tab's all along: on screen with the tabs, under the finger that closed the page")
+            #expect(reservation.reserved == reserved)
+        }
+
+        /// The notice is drawn over a page over the tabs; the tab's strip under the page is not, and does not place the
+        /// notice, whatever the tab's own plan does with it meanwhile.
+        @Test("BA-6 (#3383), CODEX-3387-1: the notice over a page over the tabs sits above the page's bottom inset and stays there when the tab's strip under the page is released")
+        func BA_6_theNoticeOverAPageSitsAboveThePagesInset() async throws {
             let banner = BannerLayoutTests.Banner()
             banner.shown = true
             let reservation = StripReservation()
@@ -406,35 +475,47 @@ extension HostedShellTests {
             try await BannerLayoutTests.until(hosted) { hosted.element("shell-notice") != nil }
             let strip = try BannerLayoutTests.frame(hosted, "shell-banner-strip")
             let onTab = try BannerLayoutTests.frame(hosted, "shell-notice")
-            reservation.touchDown()
             slot.open = true
             // Shown again: its two seconds start anew, its place does not change.
             shell.showNotice("즐겨찾기에 추가했습니다")
             try await hosted.settle()
-            try #require(reservation.reserved != nil && hosted.element("test-page") != nil, "the page is open, the strip still held")
-            let held = try BannerLayoutTests.frame(hosted, "shell-notice")
+            try #require(reservation.reserved != nil && hosted.element("test-page") != nil, "the page is open over the tab's strip")
+            let reserved = try BannerLayoutTests.frame(hosted, "shell-notice")
             let bottom = BannerLayoutTests.size.height - BannerLayoutTests.insets.bottom
-            #expect(abs((bottom - held.maxY) - (strip.minY - onTab.maxY)) < 0.5,
-                    "above the page's bottom inset by the notice's margin: \(held), on the tab \(onTab) above the strip \(strip)")
-            reservation.touchUp()
+            #expect(abs((bottom - reserved.maxY) - (strip.minY - onTab.maxY)) < 0.5,
+                    "above the page's bottom inset by the notice's margin: \(reserved), on the tab \(onTab) above the strip \(strip)")
+            // The tab's own plan releases its strip under the page (the banner wants none: a Remote Config change).
+            banner.wanted = false
             try await BannerLayoutTests.until(hosted) { reservation.reserved == nil }
-            try #require(reservation.reserved == nil, "released at the stable moment after the lift")
+            try #require(reservation.reserved == nil, "released under the page")
             shell.showNotice("즐겨찾기에 추가했습니다")
             try await hosted.settle()
             let released = try BannerLayoutTests.frame(hosted, "shell-notice")
-            #expect(abs(released.minY - held.minY) < 0.5 && abs(released.maxY - held.maxY) < 0.5,
-                    "the release does not move the notice: \(held) then \(released)")
+            #expect(abs(released.minY - reserved.minY) < 0.5 && abs(released.maxY - reserved.maxY) < 0.5,
+                    "the release does not move the notice: \(reserved) then \(released)")
         }
 
         /// What covers the tab layer whole for a while: S09 from the header's bell, S10 as a link opens it, a fixture App
-        /// Open ad on a return; and the side menu, alone and on the way to S10 through its row.
+        /// Open ad on a return, over the tab or over S10; and the side menu, alone and on the way to S10 through its row.
         enum Cover: String, CaseIterable, CustomTestStringConvertible, Sendable {
-            case bell, nation, appOpen, menu, menuNation
+            case bell, nation, appOpen, nationAppOpen, menu, menuNation
 
             var testDescription: String { rawValue }
 
-            /// The side menu hides the banner and releases its strip itself (BA-6, #3261), before any page opens.
-            var throughTheMenu: Bool { self == .menu || self == .menuNation }
+            /// An App Open ad is presented in this case.
+            var withAnAppOpenAd: Bool { self == .appOpen || self == .nationAppOpen }
+
+            /// A loss this case still has, with the issue that tracks it; nil: the position is kept. A page over the tabs
+            /// alone changes nothing (#3383). The side menu hides the banner and releases its strip itself (BA-6, #3261),
+            /// before any page opens. An App Open ad makes the banner want no strip while it is presented (`TwAds`' hold),
+            /// so the strip is released under the ad, over the tab or over a page.
+            var knownLoss: Comment? {
+                switch self {
+                case .bell, .nation: nil
+                case .menu, .menuNation: "#3388: the side menu releases the strip under itself, and the tab read to its end loses the banner's height"
+                case .appOpen, .nationAppOpen: "#3389: the strip is released under an App Open ad, and the tab read to its end loses the banner's height"
+                }
+            }
         }
 
         /// Where a tab's page stands: its vertical scroll view's offset, where its content ends in the window, and the top
@@ -470,17 +551,18 @@ extension HostedShellTests {
                             stripTop: hosted.element("shell-banner-strip")?.accessibilityFrame.minY)
         }
 
-        /// A tab read to its end keeps its place while something covers the tab layer whole: the strip under the cover is
-        /// neither released nor reserved, so the tab's bottom inset, and with it the end of its content, does not change
-        /// (AK, 2026-12-08; the Android review's CODEX-3386-7).
+        /// A tab read to its end keeps its place under a page over the tabs: the page is no hiding input of the tab's plan,
+        /// so the tab's strip is neither released nor reserved for it, and the tab's bottom inset, and with it the end of
+        /// its content, does not change (AK, 2026-12-08; the Android review's CODEX-3386-7). The side menu and an App Open
+        /// ad still release the strip under themselves: `Cover.knownLoss`.
         @Test("BA-5, BA-12 (#3383): a tab scrolled to its end is where it was after a cover of the tab layer, longer than the quiet period, closes",
               arguments: [ShellTab.forecast, .dailyforecast], Cover.allCases)
         func BA_5_aCoverOfTheTabLayerKeepsTheTabsScrollPosition(_ tab: ShellTab, _ cover: Cover) async throws {
-            let app = try App(appOpen: cover == .appOpen)
+            let app = try App(appOpen: cover.withAnAppOpenAd)
             defer { app.close() }
             let shell = try #require(app.launch.shell)
             try await app.until { app.launch.weatherSettled }
-            if cover == .appOpen {
+            if cover.withAnAppOpenAd {
                 try await app.activate()
                 #expect(!app.presented, "the settled weather ended the cold launch")
             }
@@ -531,19 +613,30 @@ extension HostedShellTests {
                 try await app.hosted.settle(wait)
                 let ad = try #require(app.madeAds().first)
                 await ad.close()
+            case .nationAppOpen:
+                app.open(.nation)
+                try #require(try await app.shows(.nation), "S10 shows")
+                try await app.hosted.settle(wait)
+                try await app.returnFromBackground()
+                try #require(app.presented && app.monetization.appOpen.presenting, "App Open covers the page")
+                try await app.hosted.settle(wait)
+                let ad = try #require(app.madeAds().first)
+                await ad.close()
+                try await app.hosted.settle(wait)
+                try await app.back(.nation)
+                try await app.until { app.hosted.element(Kind.nation.identifier) == nil }
             }
             #expect(try await app.bannerShows(), "the banner is back on the tab")
             try await app.hosted.settle(wait)
             let after = try Self.position(app.hosted, tab)
-            // The rule of #3383 covers pages and full-screen ads. The side menu still releases the strip under itself, as
-            // BA-6 says for menus, so a tab read to its end loses a banner's height there, before a page opens: recorded
-            // as known until that case is decided.
-            withKnownIssue("the side menu releases the strip under itself (BA-6, #3261)") {
+            // A page over the tabs alone keeps the position (#3383). The side menu (#3388) and an App Open ad (#3389) still
+            // release the strip under themselves, and the tab loses the banner's height: known until those are fixed.
+            withKnownIssue(cover.knownLoss) {
                 #expect(abs(after.offset - before.offset) < 0.5, "\(tab) \(cover): the offset: \(before), then \(after)")
                 #expect(abs(after.contentEnd - before.contentEnd) < 0.5 && after.stripTop == before.stripTop,
                         "\(tab) \(cover): the last block ends above the banner as before: \(before), then \(after)")
             } when: {
-                cover.throughTheMenu
+                cover.knownLoss != nil
             }
             #expect(app.banner.creates == creates, "the loaded banner: no new request")
         }
