@@ -87,8 +87,8 @@
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AdMobBanner.kt": "197d0df2728a3b5cb9206435f85d6b70ec8c09f157a02b2951d0b351e03025b4",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenAds.kt": "0482f403482c3872c4a918367e7dd60e8d1266c820ffe3e2df98eccb6e48ed1d",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenService.kt": "89d5883fa226ff02676ec55ce694d756b982c57f5feec00216a858abae510478",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt": "616e9008c3a7fc4ffbf8d1cb651120c79b33ec1b2f661395677c599403f8b800",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt": "5dc02df09cb807faedee98bfb0104aa1db8085cac1475d20506066452b5c41dc",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt": "9950e04910d68a11a42abc8e44f780825cb3fae8b544b7fbd49958021a74e91d",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt": "27dab2c8a954da55ef6c8d1cca77e1398b06eac086beeb929b575499f39aa446",
     "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BannerDecision.kt": "f0bf875515b83db739744685bbcf0e8b400cbe157367b5d2d6559192b9ed60e2",
     "android/app/build.gradle.kts": "7ae65d881d0b92c9a93498e427e9bcab10f13b4f9b69e3a947803a7973e406ae"
   },
@@ -353,6 +353,16 @@
         "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt"
       ],
       "scope": "Review round 4 of #3383 (CODEX-3386-8, -9): the page's hold of the tab's strip belongs to the window the strip was laid out in. Under the page the plan is the tab's own, a reservation created with the page shown holds nothing, the close's quiet period protects the window the page was left in only, and the banner hears of a laid-out strip only with the slot planned for the window it was laid out in. The captures show tabs in one window with their menu and App Open over a tab, none a page over the tabs or a window change, so nothing they show changes; the hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "issue-3383-review-5",
+      "issue": 3383,
+      "date": "2026-12-08 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt"
+      ],
+      "scope": "Review round 5 of #3383 (CODEX-3386-10, -11): the page's hold is removed. StripReservation is back to #3375's code; the strip's plan under a page is the tab's own, so the tab's reservation follows it under BA-5 as without the page, and the banner hears of a laid-out strip only with the slot planned for the window it was laid out in. The captures show tabs in one window with their menu and App Open over a tab, none a page over the tabs or a window change, so nothing they show changes; the hashes are renewed, the capture was not rerun."
     }
   ]
 }

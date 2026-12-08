@@ -785,14 +785,14 @@ class ShellTwAdsTest {
 
     /**
      * BA-5, BA-6, #3297 (CODEX-3386-6, -7): a page over the tabs opens as App Open's ad ends, its route changed before the
-     * SDK's end callback and its plan reported in the next frame. The ad's hold of the tab's strip hands over to the page's
-     * with no moment between them: the strip under the page stays through the ad's quiet period and as long as the page
-     * shows (the tab's viewport under it does not change). The page has no banner view and no strip, and the banner hears
+     * SDK's end callback and its plan reported in the next frame. The plan under the page is the tab's own, unchanged, so
+     * the strip under the page stays through the ad's quiet period and as long as the page shows (the tab's viewport
+     * under it does not change). The page has no banner view and no strip, and the banner hears
      * it is covered and requests nothing. When the page closes the tab is as it was: its strip in the first frame, the
      * viewport unchanged, the loaded banner in it by the next frame, with no new request.
      */
     @Test
-    fun BA_5_aPageOpenedAsTheAdEndsHoldsTheTabsStripUntilItCloses() {
+    fun BA_5_aPageOpenedAsTheAdEndsKeepsTheTabsStripUntilItCloses() {
         width = 360.dp
         val adapter = Adapter()
         show(adapter)
@@ -811,7 +811,7 @@ class ShellTwAdsTest {
         assertTrue("the page shows", exists(OVER))
         assertFalse("no banner view on the page", exists(ShellTags.BANNER))
         assertFalse("no strip on the page", exists(ShellTags.BANNER_STRIP))
-        assertEquals("the tab's strip is held within the quiet period after the end", withStrip, tabViewportBottom(), 0.5f)
+        assertEquals("the tab's strip stays within the quiet period after the end", withStrip, tabViewportBottom(), 0.5f)
         advanceExactly(StripReservation.QUIET_MS + 100L)
         rule.waitForIdle()
         assertEquals("and past it, while the page shows", withStrip, tabViewportBottom(), 0.5f)

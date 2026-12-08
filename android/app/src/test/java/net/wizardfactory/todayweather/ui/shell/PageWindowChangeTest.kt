@@ -67,8 +67,9 @@ import java.util.concurrent.TimeUnit
  *
  * At every frame the tab's viewport (so its reservation) is the control's. While the page shows nothing of the banner
  * is drawn (no strip box, no banner view) and nothing is requested; once it has closed the strip is the control's, and
- * after it settles the tab, its strip and the banner's last request are the control's. In both runs the banner hears of
- * a laid-out strip only in the window it was laid out in, and every request is at the strip of the window it is made in.
+ * after it settles the tab, its strip and the banner's last request are the control's. In both runs the banner never
+ * hears a laid-out strip matching its slot unless it is the strip of the window it was laid out in, and every request is
+ * at the strip of the window it is made in.
  */
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @Config(sdk = [24, 34], qualifiers = "ko-rKR-w384dp-h832dp-xhdpi")
@@ -145,8 +146,8 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner) {
         override fun show(activity: Activity, events: AppOpenEvents) = error("the presenter presents")
     }
 
-    /** A strip the banner heard was laid out, and the host's window when it heard it. */
-    private data class Heard(val laidOut: Strip, val window: Window)
+    /** A strip the banner heard was laid out, the slot it heard with it, and the host's window when it heard them. */
+    private data class Heard(val slot: Strip?, val laidOut: Strip, val window: Window)
 
     /** A request: its width, the host's window and whether the page showed when it was made. */
     private data class Request(val width: Int, val window: Window, val pageShown: Boolean)
@@ -221,7 +222,7 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner) {
 
         private val place = { slot: Strip?, reserved: Strip?, covered: Boolean ->
             val report = Triple(slot, reserved, covered)
-            if (lastHeard != report && reserved != null) heard += Heard(reserved, window)
+            if (lastHeard != report && reserved != null) heard += Heard(slot, reserved, window)
             lastHeard = report
             ads.place(slot, reserved, covered)
         }
@@ -448,8 +449,9 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner) {
         assertEquals("the banner's last request", control.requests.lastOrNull()?.width, paged.requests.lastOrNull()?.width)
         assertTrue("nothing requested while the page shows: ${paged.requests}", paged.requests.none { it.pageShown })
         for (r in runs) {
-            assertTrue("the banner hears of no strip laid out but the strip of the window it hears it in: ${r.heard}",
-                r.heard.all { it.laidOut.widthDp == stripWidthOf(it.window) })
+            // A strip kept through a quiet period may be laid out in a new window (BA-5); it never matches a slot then.
+            assertTrue("the banner hears no laid-out strip matching its slot but the strip of the window it hears it in: ${r.heard}",
+                r.heard.all { it.slot != it.laidOut || it.laidOut.widthDp == stripWidthOf(it.window) })
             assertTrue("every request is at the strip of the window it is made in: ${r.requests}",
                 r.requests.all { it.width == stripWidthOf(it.window) })
         }
