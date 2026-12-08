@@ -73,10 +73,12 @@ class ShellBanner(
  * ([BannerStrip]'s hold), so the tab is found as it was left (its padding, so its reading position): a full-screen ad
  * presented over the activity (#3297) and a page over the tabs (BA-6, #3383, CODEX-3386-7). Each cover is held for the
  * window it began over: a plan for another window ends that cover's protection (the viewport changed anyway), and the
- * plans follow the rules as without it until the cover ends. The two covers are independent; the strip changes only when
- * neither holds. Each end, an ad's or a page's (by a tap, Android back or a link), starts a fresh quiet period, so a plan
- * that changed under the cover applies [QUIET_MS] after the tab shows again, never sooner; an unchanged plan changes
- * nothing.
+ * plans follow the rules as without it until the cover ends. A reservation created under a cover (a recreation) is not
+ * protected by it: its saved strip was laid out in the window before. The two covers are independent; the strip changes
+ * only when neither holds. Each end, an ad's or a page's (by a tap, Android back or a link), is followed by a quiet
+ * period, so a plan that changed under the cover applies [QUIET_MS] after the tab shows again, never sooner; an
+ * unchanged plan changes nothing. After a page's close that period protects the window the page was left in only: a
+ * plan for another window applies as without a page (CODEX-3386-8, -9).
  */
 @Stable
 internal class StripReservation(private val scope: CoroutineScope, initial: Strip? = null) : FullScreenPresentation.Listener {
@@ -91,10 +93,15 @@ internal class StripReservation(private val scope: CoroutineScope, initial: Stri
     private var presentedOver: Any? = null
 
     /**
-     * The page over the tabs (#3383): the window it began over, [ELSEWHERE] once the plans are for another window, or
-     * null: none. While it is the window of the plans nothing is reserved or released, as under an ad.
+     * The page over the tabs (#3383): the window it began over, [ELSEWHERE] once the plans are for another window (they
+     * changed under it, or this reservation was created under it, a recreation), or null: none. While it is the window
+     * of the plans nothing is reserved or released, as under an ad. After the page's close it stays, [pageClosed], for
+     * the close's quiet period: the tab is found as it was left in that window, and only in that one.
      */
     private var pageOver: Any? = null
+
+    /** The page has closed and [pageOver] holds the window it was left in until the next quiet moment. */
+    private var pageClosed = false
 
     private val machine = BannerStrip(initial) { covers(presentedOver) || covers(pageOver) }
 
@@ -128,19 +135,27 @@ internal class StripReservation(private val scope: CoroutineScope, initial: Stri
 
     /**
      * The layout's plan: [strip] (null: none) for [window], with a page over the tabs shown or not ([overTabs]). It
-     * follows at a stable transition ([BannerStrip]). The first plan with a page starts the page's cover over [window];
-     * the first without one ends it, with a fresh quiet period. A plan for another window than the one an ad is
-     * presented over, or a page shown over, only ends that cover's protection: it and later ones follow the rules as
-     * without it, pending timers with their deadlines, until the cover ends (CODEX-3348-14, -20).
+     * follows at a stable transition ([BannerStrip]). The first plan with a page starts the page's cover over [window],
+     * unless it is this reservation's first plan: then the page was shown before it (a recreation with the saved route)
+     * and its strip was laid out in the window before, so the page protects nothing, as under an ad
+     * ([presentationOngoing], CODEX-3386-8). The first plan without the page closes it: its cover goes on over the window
+     * it was left in until the next quiet moment, [QUIET_MS] from the close or later (a touch, a scroll). A plan for
+     * another window than the one an ad is presented over, or a page shown or just closed over, ends that cover's
+     * protection: it and later ones follow the rules as without it, pending timers with their deadlines, until the cover
+     * ends (CODEX-3348-14, -20, CODEX-3386-9).
      */
     fun target(strip: Strip?, window: Any, overTabs: Boolean = false) {
         if (presentedOver != null && presentedOver !== ELSEWHERE && presentedOver != window) presentedOver = ELSEWHERE
+        if (pageOver != null && pageOver !== ELSEWHERE && pageOver != window) pageOver = ELSEWHERE
         if (overTabs) {
-            if (pageOver == null) pageOver = window
-            else if (pageOver !== ELSEWHERE && pageOver != window) pageOver = ELSEWHERE
-        } else if (pageOver != null) {
+            pageClosed = false
+            if (pageOver == null) pageOver = if (this.window == null) ELSEWHERE else window
+        } else if (pageOver === ELSEWHERE) {
             pageOver = null
-            scrolled()
+            pageClosed = false
+        } else if (pageOver != null && !pageClosed) {
+            pageClosed = true
+            restartQuiet()
         }
         this.window = window
         reserved = machine.target(strip)
@@ -165,6 +180,10 @@ internal class StripReservation(private val scope: CoroutineScope, initial: Stri
         quietJob?.cancel()
         quietJob = scope.launch {
             delay(QUIET_MS)
+            if (pageClosed) {
+                pageClosed = false
+                pageOver = null
+            }
             reserved = machine.quiet()
         }
     }
@@ -191,7 +210,7 @@ internal class StripReservation(private val scope: CoroutineScope, initial: Stri
         /** How long nothing may move before the strip is reserved or released (a fling's start, a tap's dialog). */
         const val QUIET_MS = 300L
 
-        /** [presentedOver]: an ad is presented, but over another window than the plans'. */
+        /** [presentedOver], [pageOver]: an ad is presented, or a page shown, but over another window than the plans'. */
         private val ELSEWHERE = Any()
     }
 }

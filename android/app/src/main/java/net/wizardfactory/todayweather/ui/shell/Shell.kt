@@ -270,6 +270,10 @@ class TabContent(
  * neither reserved nor released whatever the plan ([StripReservation]), so the tab is found as it was left. The page has
  * no exit animation: in the first frame after the close the tab shows with its strip and its viewport unchanged, and its
  * loaded banner shows in it with no new request; a plan that changed under the page follows BA-5 after the close.
+ * The hold is for the window the strip was laid out in only (CODEX-3386-8, -9): under the page the plan is the tab's own
+ * (what the page does hides nothing of the tab's), so when the window changes under the page, or the activity is
+ * recreated with the page shown, the tab's plan for the new window applies under the page, and a window that changes
+ * with or just after the close applies as without a page.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -352,14 +356,20 @@ fun TodayWeatherShell(
             if (banner != null && stripWidth > 0) banner.heightDp(stripWidth) else 0
         }
         val menuBlock = menuBlockPx.dp()
+        // The tab's strip: under a page over the tabs the tab's own plan, the one the tab returns to; what the page does (its
+        // keyboard, its dialogs) hides only the page's banner, of which it has none (#3383, CODEX-3386-8, -9).
+        val tabHidden = if (overTabs) tab.hidesBanner else hidden
         val plan = if (banner == null) StripPlan(null, null)
-        else BottomArea.plan(window, menuBlock, { bannerHeight }, wanted = banner.wanted, hidden = hidden, density = density.density)
+        else BottomArea.plan(window, menuBlock, { bannerHeight }, wanted = banner.wanted, hidden = tabHidden, density = density.density)
         // Nothing is planned before the window and the menu are measured: a restored strip stays until then.
         val measured = windowPx != IntSize.Zero && menuBlockPx > 0
-        val report = remember(reservation) { StripReport(reservation) }
+        // What the layout had measured when this composition planned: the window and the menu block.
+        val plannedIn = StripReport.Measured(windowPx, menuBlockPx)
+        val report = remember(reservation) { StripReport(reservation) { StripReport.Measured(windowPx, menuBlockPx) } }
         SideEffect {
             report.banner = banner
             report.slot = plan.slot
+            report.plannedIn = plannedIn
             report.hidden = hidden
             if (measured) {
                 // App Open's hold only hides the banner's view (TwAds), so its strip stays planned and reserved, empty; while
@@ -483,15 +493,40 @@ fun TodayWeatherShell(
  * What the shell tells the banner ([ShellBanner.place]): the strip the window can host, whether something hides it,
  * and the reserved strip only once [BannerStripBox] has laid it out with the pages' padding ([laidOut]), so TwAds requests
  * the banner into a strip that is on screen (BA-3, CODEX-3271-2, as iOS reports the strip its body lays out).
+ *
+ * The window is learned in a layout pass ([measuredNow]), so a composition plans with what the layout before it measured
+ * ([plannedIn]), and a box first laid out in a new window would pair the old window's slot with a strip laid out in the
+ * new one. A laid-out strip is paired only with a slot planned in the window it was laid out in (CODEX-3386-9); a box
+ * laid out in a newer window waits for that window's plan, one composition later, and the banner hears nothing new
+ * meanwhile.
  */
-private class StripReport(private val reservation: StripReservation) {
+private class StripReport(private val reservation: StripReservation, private val measuredNow: () -> Measured) {
+    /** What a layout pass measured: the window and the menu block, in pixels. */
+    data class Measured(val window: IntSize, val menuBlock: Int)
+
     var banner: ShellBanner? = null
     var slot: Strip? = null
+    var plannedIn: Measured? = null
     var hidden = false
-    var laidOut: Strip? = null
+    private var laidOut: Strip? = null
+    private var laidOutIn: Measured? = null
 
     fun send() {
-        banner?.place?.invoke(slot, laidOut?.takeIf { it == reservation.reserved }, hidden)
+        banner?.place?.invoke(slot, laidOut?.takeIf { it == reservation.reserved && laidOutIn == plannedIn }, hidden)
+    }
+
+    /** [BannerStripBox] laid out [strip], in the window the layout has measured now. */
+    fun laidOut(strip: Strip) {
+        val now = measuredNow()
+        if (laidOut == strip && laidOutIn == now) return
+        laidOut = strip
+        laidOutIn = now
+        if (now == plannedIn) send()
+    }
+
+    fun detached() {
+        laidOut = null
+        laidOutIn = null
     }
 }
 
@@ -503,14 +538,9 @@ private class StripReport(private val reservation: StripReservation) {
  */
 @Composable
 private fun BannerStripBox(strip: Strip, banner: ShellBanner?, report: StripReport, modifier: Modifier) {
-    DisposableEffect(report) { onDispose { report.laidOut = null } }
+    DisposableEffect(report) { onDispose { report.detached() } }
     Box(modifier.fillMaxWidth().height(BottomArea.guardDp(strip.heightDp).dp).testTag(ShellTags.BANNER_STRIP)
-        .onGloballyPositioned {
-            if (report.laidOut != strip) {
-                report.laidOut = strip
-                report.send()
-            }
-        }, contentAlignment = Alignment.TopCenter) {
+        .onGloballyPositioned { report.laidOut(strip) }, contentAlignment = Alignment.TopCenter) {
         Box(Modifier.menuBox().height(strip.heightDp.dp)) {
             if (banner?.shown == true) Box(Modifier.fillMaxSize().testTag(ShellTags.BANNER)) { banner.content() }
         }
