@@ -87,7 +87,7 @@
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AdMobBanner.kt": "197d0df2728a3b5cb9206435f85d6b70ec8c09f157a02b2951d0b351e03025b4",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenAds.kt": "0482f403482c3872c4a918367e7dd60e8d1266c820ffe3e2df98eccb6e48ed1d",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenService.kt": "89d5883fa226ff02676ec55ce694d756b982c57f5feec00216a858abae510478",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt": "de52671da0f66c054c23509f985b48f0136d6c2cf320477484af1e33e9f5e0b5",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt": "2ac043459db106be47735b80ce3f398647e00580dce548cf7609b4ce9edbda1d",
     "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt": "2cf3188fa6f4318b5fc486f4ba386a861d9c39972c67207b981a3f96d9949dca",
     "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BannerDecision.kt": "f0bf875515b83db739744685bbcf0e8b400cbe157367b5d2d6559192b9ed60e2",
     "android/app/build.gradle.kts": "7ae65d881d0b92c9a93498e427e9bcab10f13b4f9b69e3a947803a7973e406ae"
@@ -401,6 +401,15 @@
         "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt"
       ],
       "scope": "Review round 9 of #3383 (CODEX-3386-19, -20), wording only: the README and the shell's KDoc state what the strip's report guarantees (the covers registered when it reports) and that the page's guarantee starts at its first frame; a decision TwAds makes from outside the shell before that frame (App Open's end, a warm return's resume) can still request, as on the base. No behaviour changed and the capture was not rerun; the hashes are renewed."
+    },
+    {
+      "id": "issue-3383-review-10",
+      "issue": 3383,
+      "date": "2026-12-09 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt"
+      ],
+      "scope": "Review round 10 of #3383 (CODEX-3386-21), comment only: the shell's KDoc names `TwAds` as code, not as a link it cannot resolve. No behaviour changed and the capture was not rerun; the hashes are renewed."
     }
   ]
 }

@@ -265,7 +265,7 @@ class TabContent(
  * (null: none), which the app's page routes decide: the composition that first draws the page, the same one in which a
  * menu row's change closes the menu, has no banner view or strip and tells the banner it is covered before that frame
  * shows it, so from the page's first frame and while it shows no request is made, a page restored at launch included.
- * Before that composition the banner still holds the tab's state: after the route changes, a decision [TwAds] makes
+ * Before that composition the banner still holds the tab's state: after the route changes, a decision `TwAds` makes
  * from outside the shell (App Open's end, `resumeAfter` on a warm return by a link) can start a request with the tab's
  * strip, as on the base and within BA-6 (CODEX-3386-20). The
  * page does not change the tab's strip underneath (CODEX-3386-7 to -16): the strip's plan is the tab's own, which the
