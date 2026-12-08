@@ -281,9 +281,10 @@ class PagesOverTabsBannerTest {
 
     /**
      * CODEX-3386-7: Hourly read to its end with the loaded banner, then the weather header's bell opens the alarm page for
-     * [openMs] (with [inside] done on it) and Android back closes it. While the page covers the tab the tab's strip is
-     * held, so the tab is found as it was left: in the first frame after the close its strip is there and its viewport and
-     * offset are unchanged (still the end), the loaded banner shows in it by the next frame, and no request is made.
+     * [openMs] (with [inside] done on it) and Android back closes it. The page and what is inside it (the time picker)
+     * are no input of the tab's plan, which is unchanged, so the tab's reservation stays as it was and the tab is found
+     * as it was left: in the first frame after the close its strip is there and its viewport and offset are unchanged
+     * (still the end), the loaded banner shows in it by the next frame, and no request is made.
      */
     private fun alarmPageKeepsTheTabAsItWasLeft(openMs: Long, inside: () -> Unit = {}) {
         val requests = loadedBanner()

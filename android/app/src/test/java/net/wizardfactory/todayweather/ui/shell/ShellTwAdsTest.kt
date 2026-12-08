@@ -519,7 +519,7 @@ class ShellTwAdsTest {
         assertTrue(exists(ShellTags.BANNER_STRIP))
         rule.mainClock.autoAdvance = false
         if (adBy != null) close(adBy)
-        // A page hides the banner (its view is held in A, so no request and no no-fill there).
+        // The banner's view is hidden (setShowAds; in A, so no request and no no-fill there).
         shellAds.setShowAds(false)
         val seen = mutableListOf<Boolean>()
         advanceExactly(50)

@@ -363,6 +363,10 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner) {
         }
     }
 
+    /** BA-6 in either run: a cover of the shell shown past a quiet period has released the tab's strip. */
+    private fun released(moment: String) =
+        assertNull("$moment: the shell's cover released the tab's strip: ${run.timeline}", run.timeline.last().stripDp)
+
     private fun presentAppOpen() {
         run.appOpen.entry(run.presenter, opportunity = true, cold = false)
         assertTrue("App Open presents", run.appOpen.presenting)
@@ -445,6 +449,7 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner) {
                 shellCover(true)
                 record(2)
                 recordAfter(1_000)
+                released("the cover a second before the page")
                 page(true)
                 record(6)
                 if (row == Row.SHELL_POPUP_OUTLIVES_THE_PAGE_RESIZED) {
@@ -455,6 +460,7 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner) {
                 page(false)
                 record(6)
                 recordAfter(1_000)
+                released("a second after the close, the cover still up")
                 shellCover(false)
                 record(30)
             }
@@ -466,6 +472,7 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner) {
                 page(false)
                 record(6)
                 recordAfter(1_000)
+                released("a second after the close, the cover still up")
                 shellCover(false)
                 record(30)
             }

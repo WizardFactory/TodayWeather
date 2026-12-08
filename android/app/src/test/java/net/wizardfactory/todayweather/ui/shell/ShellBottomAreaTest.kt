@@ -882,13 +882,14 @@ class ShellBottomAreaTest {
     }
 
     /**
-     * CODEX-3271-34, as BA-6 has it since #3383 (AK, 2026-12-08): a scrollable page over the tabs (as SettingsPage) holds
-     * the accessibility focus on a row near its end; then the banner wants a strip. No strip is reserved while the page
-     * shows: the page over the tabs, its focused row and the hidden tab's page stay where they were. Once it closes the
-     * strip is reserved for the tab.
+     * CODEX-3271-34, as BA-6 has it since #3383 (AK, 2026-12-08): a scrollable page over the tabs (as SettingsPage) has
+     * the accessibility focus on a row near its end; then the banner wants a strip. Nothing of the banner shows on the
+     * page and the banner hears no strip, only that it is covered: the page over the tabs, its focused row and the tab's
+     * scroll offset stay where they were. The tab's own plan is not changed by the page (CODEX-3386-7 to -12), so once
+     * the page closes the tab shows its strip and the banner.
      */
     @Test @Config(sdk = [24, 34])
-    fun BA_6_aLateBannerReservesNothingUnderAPageOverTheTabs() {
+    fun BA_6_aLateBannerShowsNothingOnAPageOverTheTabs() {
         val banner = TestBanner(wanted = false)
         var over by mutableStateOf(false)
         show(banner, longPage = true, over = { over }, overList = true)
@@ -913,7 +914,7 @@ class ShellBottomAreaTest {
         quiet()
         rule.mainClock.advanceTimeBy(1_000)
         rule.waitForIdle()
-        assertFalse("no strip is reserved under the page over the tabs", exists(ShellTags.BANNER_STRIP))
+        assertFalse("no strip shows on the page over the tabs", exists(ShellTags.BANNER_STRIP))
         assertNull("the banner hears no strip", banner.reservedStrip)
         assertTrue("and that it is covered", banner.covered)
         assertEquals("the page over the tabs ends where it did", listBottom, node(OVER_LIST).boundsInRoot.bottom, 0.5f)
@@ -923,7 +924,7 @@ class ShellBottomAreaTest {
         over = false
         rule.waitForIdle()
         quiet()
-        assertTrue("closed: the strip is reserved for the tab", exists(ShellTags.BANNER_STRIP))
+        assertTrue("closed: the tab shows its strip", exists(ShellTags.BANNER_STRIP))
         assertTrue(exists(ShellTags.BANNER))
     }
 
