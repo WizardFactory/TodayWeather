@@ -87,7 +87,7 @@
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AdMobBanner.kt": "197d0df2728a3b5cb9206435f85d6b70ec8c09f157a02b2951d0b351e03025b4",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenAds.kt": "0482f403482c3872c4a918367e7dd60e8d1266c820ffe3e2df98eccb6e48ed1d",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenService.kt": "89d5883fa226ff02676ec55ce694d756b982c57f5feec00216a858abae510478",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt": "179cc49b348967b83b31451d0b7d34c13caf57755ee1212fa8445a07a9239198",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt": "bb23e30c9a4e6c603315722fb1e4864698bd6f739569ddf4bbc60cce0db47b7c",
     "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt": "2cf3188fa6f4318b5fc486f4ba386a861d9c39972c67207b981a3f96d9949dca",
     "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BannerDecision.kt": "f0bf875515b83db739744685bbcf0e8b400cbe157367b5d2d6559192b9ed60e2",
     "android/app/build.gradle.kts": "7ae65d881d0b92c9a93498e427e9bcab10f13b4f9b69e3a947803a7973e406ae"
@@ -383,6 +383,15 @@
         "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt"
       ],
       "scope": "Review round 7 of #3383 (CODEX-3386-15, -16): the tab's plan has the same terms as without a page (the keyboard, the side menu, the exit question, S02's editing and the covers composed outside a page); the banner hears that plan's input or the page; covers composed inside a page are counted apart, for the accessibility focus only. The captures show tabs in one window with their menu and App Open over a tab, none a page over the tabs, so nothing they show changes; the hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "issue-3383-review-8",
+      "issue": 3383,
+      "date": "2026-12-09 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt"
+      ],
+      "scope": "Review round 8 of #3383 (CODEX-3386-17, -18): the strip's report tells the banner the covers as registered when it reports, so a strip laid out in the frame a dialog first shows is told with the dialog (with or without a page over the tabs); the README states that a page or a dialog inside it leaves the tab's strip alone. The captures show tabs in one window with their menu and App Open over a tab, none a dialog arriving as a strip is laid out, so nothing they show changes; the hashes are renewed, the capture was not rerun."
     }
   ]
 }

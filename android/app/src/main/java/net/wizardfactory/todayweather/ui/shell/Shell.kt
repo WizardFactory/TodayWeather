@@ -350,8 +350,9 @@ fun TodayWeatherShell(
         // while a page shows is the tab's, going down once the page has taken the focus, as it would without the page. A
         // page with a field of its own would need the keyboard told apart by the field that has the focus; none needs it.
         val tabHidden = imeVisible || navigation.menuOpen || exitAsked || covers.any || tab.hidesBanner
-        // A page over the tabs covers the menu, where alone the banner shows (#3383).
-        val hidden = tabHidden || overTabs
+        // What the banner hears besides the covers, which it reads as it is told (StripReport): a page over the tabs covers
+        // the menu, where alone the banner shows (#3383).
+        val hiddenBesidesCovers = imeVisible || navigation.menuOpen || exitAsked || tab.hidesBanner || overTabs
         val stripWidth = BottomArea.stripWidthDp(window, density.density)
         // The Ads SDK sizes the anchored adaptive banner from the width and the window's or display's height: a new height
         // at the same width asks again (CODEX-3271-3).
@@ -367,12 +368,12 @@ fun TodayWeatherShell(
         val measured = windowPx != IntSize.Zero && menuBlockPx > 0
         // What the layout had measured when this composition planned: the window and the menu block.
         val plannedIn = StripReport.Measured(windowPx, menuBlockPx)
-        val report = remember(reservation) { StripReport(reservation) { StripReport.Measured(windowPx, menuBlockPx) } }
+        val report = remember(reservation) { StripReport(reservation, covers) { StripReport.Measured(windowPx, menuBlockPx) } }
         SideEffect {
             report.banner = banner
             report.slot = plan.slot
             report.plannedIn = plannedIn
-            report.hidden = hidden
+            report.hiddenBesidesCovers = hiddenBesidesCovers
             if (measured) {
                 // App Open's hold only hides the banner's view (TwAds), so its strip stays planned and reserved, empty; while
                 // the ad is presented over this window nothing is reserved or released (#3297 design F, BA-4, BA-5). A page
@@ -502,19 +503,28 @@ fun TodayWeatherShell(
  * laid out in a newer window waits for that window's plan, one composition later, and the banner hears nothing new
  * meanwhile.
  */
-private class StripReport(private val reservation: StripReservation, private val measuredNow: () -> Measured) {
+private class StripReport(
+    private val reservation: StripReservation,
+    private val covers: BannerCovers,
+    private val measuredNow: () -> Measured,
+) {
     /** What a layout pass measured: the window and the menu block, in pixels. */
     data class Measured(val window: IntSize, val menuBlock: Int)
 
     var banner: ShellBanner? = null
     var slot: Strip? = null
     var plannedIn: Measured? = null
-    var hidden = false
+    /** What hides the banner as the shell composed it, but the covers ([send] reads them as it is called). */
+    var hiddenBesidesCovers = false
     private var laidOut: Strip? = null
     private var laidOutIn: Measured? = null
 
     fun send() {
-        banner?.place?.invoke(slot, laidOut?.takeIf { it == reservation.reserved && laidOutIn == plannedIn }, hidden)
+        // The covers as registered now (CODEX-3386-17): a dialog registers in an effect after the composition that shows it
+        // (CoverBanner), which runs before this composition's SideEffect and before the layout pass that reports its strip,
+        // so a strip laid out in the frame a dialog first shows is told with the dialog, not with the composition's count.
+        val covered = hiddenBesidesCovers || covers.any
+        banner?.place?.invoke(slot, laidOut?.takeIf { it == reservation.reserved && laidOutIn == plannedIn }, covered)
     }
 
     /** [BannerStripBox] laid out [strip], in the window the layout has measured now. */

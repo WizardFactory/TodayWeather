@@ -14,6 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -85,8 +86,10 @@ import java.util.concurrent.TimeUnit
  *
  * The [Edge] rows put one event the shell reacts to in the frame the page opens or in the frame it closes (and a shell
  * popup in the frame the strip is first laid out, without a page): the control has the same event at the same moment
- * without the page. Besides the above, both runs make as many requests, and neither makes one while anything covers the
- * banner (the page, a shell popup, the exit question, the side menu, S02's editing, the keyboard, App Open's ad).
+ * without the page. Besides the above, both runs make as many requests, but for one the page's close owes, and neither
+ * makes one while anything covers the banner (the page or a shell popup once composed, the exit question, the side menu,
+ * S02's editing, the keyboard, App Open's ad). A request an event outside the frames makes (App Open's end) before the
+ * frame that first draws the page is made for the screen as it was, as one a tap would cover a frame later.
  */
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @Config(sdk = [24, 34], qualifiers = "ko-rKR-w384dp-h832dp-xhdpi")
@@ -261,9 +264,11 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner, priv
 
     /**
      * One frame of the tab: whether the page shows, the strip's height (dp; null: none), the banner view, the tab's
-     * viewport bottom and whether the banner last heard that it is covered.
+     * viewport bottom, whether the banner last heard that it is covered and whether something the shell hears covers it
+     * by the test's own account ([coveredNow], App Open's ad aside: it holds the banner, not the shell).
      */
-    private data class Seen(val over: Boolean, val stripDp: Float?, val banner: Boolean, val viewportBottom: Float, val covered: Boolean)
+    private data class Seen(val over: Boolean, val stripDp: Float?, val banner: Boolean, val viewportBottom: Float, val covered: Boolean,
+                            val coveredNow: Boolean)
 
     /**
      * One run of the row: its own activity state, banner ([TwAds]) and App Open owner, with a page over the tabs or not
@@ -284,6 +289,12 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner, priv
         /** The exit question was asked and not answered; the keyboard's height (dp). */
         var exit = false
         var ime = 0
+        /**
+         * The page and the shell popup as composed: from the effects of the composition that shows them to that of the one
+         * that removes them. A request made before the frame that first shows one was made for the screen as it was.
+         */
+        var pageComposed = false
+        var popupComposed = false
         /** Whether the banner last heard that it is covered. */
         var covered = false
         /** The requests made before the row's start (the first, at the start window's strip). */
@@ -327,7 +338,7 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner, priv
         private var loaded: (() -> Unit)? = null
         val adapter = object : BannerAdapter {
             override fun create(widthDp: Int, onLoaded: () -> Unit, onFailed: () -> Unit) {
-                requests += Request(widthDp, window, over, coversNow(), rule.mainClock.currentTime - startedAt)
+                requests += Request(widthDp, window, pageComposed, coversNow(), rule.mainClock.currentTime - startedAt)
                 loaded = onLoaded
             }
             override fun destroy() {}
@@ -339,7 +350,7 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner, priv
         fun load() = loaded!!.invoke()
 
         /** What covers the banner now, by the test's own account of what it did. */
-        fun coversNow() = listOfNotNull("page".takeIf { over }, "shell popup".takeIf { shellPopup }, "exit question".takeIf { exit },
+        fun coversNow() = listOfNotNull("page".takeIf { pageComposed }, "shell popup".takeIf { popupComposed }, "exit question".takeIf { exit },
             "side menu".takeIf { navigation?.menuOpen == true }, "editing".takeIf { editing }, "keyboard".takeIf { ime > 0 },
             "App Open".takeIf { appOpen.presenting })
 
@@ -383,10 +394,18 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner, priv
                         banner = banner, navigation = navigation,
                         overlay = if (!over) null else ({
                             Box(Modifier.fillMaxSize().testTag(OVER)) {
+                                DisposableEffect(Unit) {
+                                    pageComposed = true
+                                    onDispose { pageComposed = false }
+                                }
                                 if (pagePopup) IonicPopup("", listOf("page"), listOf(PopupButton("OK") { pagePopup = false }), onBack = { pagePopup = false })
                             }
                         }),
                         popups = {
+                            if (shellPopup) DisposableEffect(Unit) {
+                                popupComposed = true
+                                onDispose { popupComposed = false }
+                            }
                             if (shellPopup) IonicPopup("", listOf("shell"), listOf(PopupButton("OK") { shellPopup = false }), onBack = { shellPopup = false })
                         }) {
                         TabContent(refreshing = false, hidesBanner = editing, page = {
@@ -418,7 +437,7 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner, priv
         val density = rule.density.density
         val strip = rule.onAllNodesWithTag(ShellTags.BANNER_STRIP).fetchSemanticsNodes().firstOrNull()?.boundsInRoot?.height?.div(density)
         val viewport = rule.onNodeWithTag(ShellTags.PAGE_VIEWPORT, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.bottom
-        return Seen(exists(OVER), strip, exists(ShellTags.BANNER), viewport, run.covered)
+        return Seen(exists(OVER), strip, exists(ShellTags.BANNER), viewport, run.covered, run.coversNow().any { it != "App Open" })
     }
 
     /** One frame, with the main looper run before it (a change's notice) and after it, as on a device. */
@@ -790,11 +809,16 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner, priv
                 assertFalse("no banner view while the page shows, $frames", with.banner)
             } else {
                 assertEquals("the strip once the page has closed, $frames", without.stripDp, with.stripDp)
-                assertEquals("what the banner last heard of a cover once the page has closed, $frames", without.covered, with.covered)
+                // The control's shell may hear a cover's change a frame after it shows (it recomposes for it then); the run
+                // with the page recomposes at the close and hears the covers as registered then. Either is right, a stale
+                // one is not (CODEX-3386-15).
+                assertTrue("what the banner last heard of a cover once the page has closed: as without the page, or as it is, $frames",
+                    with.covered == without.covered || with.covered == with.coveredNow)
             }
         }
         assertFalse("closed", pageFinal.over)
         assertEquals("settled: the tab and its strip", controlFinal.copy(banner = false), pageFinal.copy(banner = false))
+        assertEquals("settled: the banner heard what covers it", pageFinal.coveredNow, pageFinal.covered)
         assertEquals("settled: the banner shows as without the page", controlFinal.banner, pageFinal.banner)
         val final = stripWidthOf(to)
         val newWidth = final != stripWidthOf(from)
