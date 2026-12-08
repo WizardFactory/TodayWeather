@@ -426,6 +426,128 @@ extension HostedShellTests {
                     "the release does not move the notice: \(held) then \(released)")
         }
 
+        /// What covers the tab layer whole for a while: S09 from the header's bell, S10 as a link opens it, a fixture App
+        /// Open ad on a return; and the side menu, alone and on the way to S10 through its row.
+        enum Cover: String, CaseIterable, CustomTestStringConvertible, Sendable {
+            case bell, nation, appOpen, menu, menuNation
+
+            var testDescription: String { rawValue }
+
+            /// The side menu hides the banner and releases its strip itself (BA-6, #3261), before any page opens.
+            var throughTheMenu: Bool { self == .menu || self == .menuNation }
+        }
+
+        /// Where a tab's page stands: its vertical scroll view's offset, where its content ends in the window, and the top
+        /// of the banner strip above the menu.
+        struct Position: CustomStringConvertible {
+            let offset: CGFloat
+            let contentEnd: CGFloat
+            let inset: CGFloat
+            let stripTop: CGFloat?
+
+            var description: String { "offset \(offset) content end \(contentEnd) bottom inset \(inset) strip top \(String(describing: stripTop))" }
+        }
+
+        /// The tab page's own vertical scroll view: the one with the longest content.
+        static func findTabScroll(_ hosted: HostedView, _ tab: ShellTab) -> UIScrollView? {
+            guard let page = hosted.element("shell-page-\(tab.rawValue)")?.accessibilityFrame else { return nil }
+            let scrolls = hosted.elements().compactMap { $0 as? UIScrollView }.filter { scroll in
+                let frame = scroll.convert(scroll.bounds, to: hosted.window)
+                return frame.height > 100 && page.intersects(frame) && scroll.contentSize.height > scroll.bounds.height + 100
+            }
+            return scrolls.max { $0.contentSize.height < $1.contentSize.height }
+        }
+
+        static func tabScroll(_ hosted: HostedView, _ tab: ShellTab) throws -> UIScrollView {
+            try #require(findTabScroll(hosted, tab), "\(tab): the page scrolls")
+        }
+
+        static func position(_ hosted: HostedView, _ tab: ShellTab) throws -> Position {
+            let scroll = try tabScroll(hosted, tab)
+            return Position(offset: scroll.contentOffset.y,
+                            contentEnd: scroll.convert(CGPoint(x: 0, y: scroll.contentSize.height), to: hosted.window).y,
+                            inset: scroll.adjustedContentInset.bottom,
+                            stripTop: hosted.element("shell-banner-strip")?.accessibilityFrame.minY)
+        }
+
+        /// A tab read to its end keeps its place while something covers the tab layer whole: the strip under the cover is
+        /// neither released nor reserved, so the tab's bottom inset, and with it the end of its content, does not change
+        /// (AK, 2026-12-08; the Android review's CODEX-3386-7).
+        @Test("BA-5, BA-12 (#3383): a tab scrolled to its end is where it was after a cover of the tab layer, longer than the quiet period, closes",
+              arguments: [ShellTab.forecast, .dailyforecast], Cover.allCases)
+        func BA_5_aCoverOfTheTabLayerKeepsTheTabsScrollPosition(_ tab: ShellTab, _ cover: Cover) async throws {
+            let app = try App(appOpen: cover == .appOpen)
+            defer { app.close() }
+            let shell = try #require(app.launch.shell)
+            try await app.until { app.launch.weatherSettled }
+            if cover == .appOpen {
+                try await app.activate()
+                #expect(!app.presented, "the settled weather ended the cold launch")
+            }
+            try #require(try await app.bannerShows(), "the banner shows on the tab")
+            if shell.selected != tab { try app.hosted.tap("shell-tab-\(tab.rawValue)") }
+            try await app.until(10) { shell.selected == tab && Self.findTabScroll(app.hosted, tab) != nil }
+            try await app.hosted.settle()
+            let scroll = try Self.tabScroll(app.hosted, tab)
+            scroll.setContentOffset(CGPoint(x: 0, y: scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height),
+                                    animated: false)
+            try await app.hosted.settle(StripReservation.quietMs + 300)
+            let before = try Self.position(app.hosted, tab)
+            let stripTop = try #require(before.stripTop, "the strip is reserved above the menu")
+            try #require(abs(before.contentEnd - stripTop) < 0.5 && before.offset > 100, "\(tab): read to its end, above the banner: \(before)")
+            let creates = app.banner.creates
+            let wait = StripReservation.quietMs + 300
+            switch cover {
+            case .bell:
+                try app.hosted.tap("forecast-bell")
+                try #require(try await app.shows(.alarm), "the bell opened S09")
+                try await app.hosted.settle(wait)
+                try await app.back(.alarm)
+                try await app.until { app.hosted.element(Kind.alarm.identifier) == nil }
+            case .nation:
+                app.open(.nation)
+                try #require(try await app.shows(.nation), "S10 shows")
+                try await app.hosted.settle(wait)
+                try await app.back(.nation)
+                try await app.until { app.hosted.element(Kind.nation.identifier) == nil }
+            case .menu:
+                try app.hosted.tap("shell-menu-button")
+                try await app.until { shell.menuOpen && app.hosted.element("shell-menu-back") != nil }
+                try await app.hosted.settle(wait)
+                try app.hosted.tap("shell-menu-back")
+                try await app.until { !shell.menuOpen }
+            case .menuNation:
+                try app.hosted.tap("shell-menu-button")
+                try await app.until { shell.menuOpen && app.hosted.element("shell-menu-\(MenuRow.nationalWeather.rawValue)") != nil }
+                try await app.hosted.settle(wait)
+                try app.hosted.tap("shell-menu-\(MenuRow.nationalWeather.rawValue)")
+                try #require(try await app.shows(.nation), "the menu's row opened S10")
+                try await app.hosted.settle(wait)
+                try await app.back(.nation)
+                try await app.until { app.hosted.element(Kind.nation.identifier) == nil }
+            case .appOpen:
+                try await app.returnFromBackground()
+                try #require(app.presented && app.monetization.appOpen.presenting, "App Open covers the tab")
+                try await app.hosted.settle(wait)
+                let ad = try #require(app.madeAds().first)
+                await ad.close()
+            }
+            #expect(try await app.bannerShows(), "the banner is back on the tab")
+            try await app.hosted.settle(wait)
+            let after = try Self.position(app.hosted, tab)
+            // The rule of #3383 covers pages and full-screen ads. The side menu still releases the strip under itself, as
+            // BA-6 says for menus, so a tab read to its end loses a banner's height there, before a page opens: recorded
+            // as known until that case is decided.
+            withKnownIssue("the side menu releases the strip under itself (BA-6, #3261)") {
+                #expect(abs(after.offset - before.offset) < 0.5, "\(tab) \(cover): the offset: \(before), then \(after)")
+                #expect(abs(after.contentEnd - before.contentEnd) < 0.5 && after.stripTop == before.stripTop,
+                        "\(tab) \(cover): the last block ends above the banner as before: \(before), then \(after)")
+            } when: {
+                cover.throughTheMenu
+            }
+            #expect(app.banner.creates == creates, "the loaded banner: no new request")
+        }
+
         /// The topmost vertical scroll view at the middle of the window: the page's.
         static func pageScroll(_ hosted: HostedView) -> UIScrollView? {
             var view = hosted.window.hitTest(CGPoint(x: hosted.window.bounds.midX, y: hosted.window.bounds.midY), with: nil)
