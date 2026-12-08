@@ -33,6 +33,24 @@ class BottomAreaTest {
         assertEquals(592f - 24f - stack, BottomArea.viewportDp(phone, menuDefault, banner))
     }
 
+    /**
+     * #3392 (AK, 2026-12-09): the tab bar spans the window's inner width and the banner is requested at that width, on a
+     * phone, a fold and a tablet, the side insets (three-button navigation at the side) not the strip's; the gap above
+     * the bar is the strip's, so without a banner the bar meets the page.
+     */
+    @Test
+    fun issue3392_theStripIsTheWindowsInnerWidthAndTheGapIsTheStrips() {
+        assertEquals(360, BottomArea.stripWidthDp(phone))
+        assertEquals(360, BottomArea.stripWidthDp(phone.copy(widthDp = 360.9f)))
+        assertEquals(640 - 48, BottomArea.stripWidthDp(WindowSize(640f, 360f, 24f, 0f, 48f)))
+        assertEquals(673, BottomArea.stripWidthDp(WindowSize(673f, 841f, 24f, 24f, 0f)))
+        assertEquals(841, BottomArea.stripWidthDp(WindowSize(841f, 673f, 24f, 24f, 0f)))
+        assertEquals(1280, BottomArea.stripWidthDp(WindowSize(1280f, 800f, 24f, 48f, 0f)))
+        assertEquals(1280 - 48, BottomArea.stripWidthDp(WindowSize(1280f, 800f, 24f, 0f, 48f)))
+        assertEquals(BottomArea.GAP_DP + 51f, BottomArea.stripDp(51))
+        assertEquals(menuDefault + BottomArea.GAP_DP + 51f + 48f, BottomArea.heightDp(menuDefault, 51, 48f))
+    }
+
     @Test
     fun BA_2_theStripIsTheMenusWidthCappedAt600() {
         assertEquals(360 - 2 * 16, BottomArea.stripWidthDp(phone))
