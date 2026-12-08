@@ -399,7 +399,7 @@ extension HostedShellTests {
             private let id = UUID()
             /// The popup the shell shows now (`Step.popup`).
             private var popup: UUID?
-            private var keyboardUp = false
+            private(set) var keyboardUp = false
             /// The tab's scroll view, found before any page covers it.
             private var tabScroll: UIScrollView?
 
@@ -446,6 +446,20 @@ extension HostedShellTests {
                                              reservation: reservation, log: log, moment: { [unowned self] in self.moment() }),
                                         size: Window.stage)
                 for step in first { if case .keyboard = step { apply(step) } }
+                startAds(first)
+            }
+
+            /// The ads start as at a launch, with what `first` has in place then. `start` hosts the shell's view first;
+            /// `StripDecisionTests` hosts none and gives the strip's decision the bodies' inputs itself.
+            func startAds(_ first: [Step] = []) {
+                if hosted == nil {
+                    for step in first {
+                        switch step {
+                        case .form, .appOpen: break
+                        default: apply(step)
+                        }
+                    }
+                }
                 monetization.bannerWindowAppeared(id)
                 monetization.uiStarted()
                 // The cold launch's entry: the weather has settled, so it takes no ad and one is loaded for a return.
@@ -524,6 +538,7 @@ extension HostedShellTests {
                 case .keyboard(let up):
                     // The keyboard of a tab's field over the window's bottom, as the shell's probe hears of it.
                     keyboardUp = up
+                    guard let hosted else { break }
                     let bounds = hosted.window.bounds
                     let frame = CGRect(x: 0, y: bounds.maxY - 336, width: bounds.width, height: 336)
                     BannerLayoutTests.probe(in: hosted.window)?
@@ -539,6 +554,18 @@ extension HostedShellTests {
                 case .appOpen(false): presenter.close()
                 case .advance, .settle, .wait: break
                 }
+            }
+
+            /// The banner as the shell's body gets it for this window, every report recorded on its way (as `Host` does).
+            func shellBanner() -> ShellBanner? {
+                var banner = monetization.shellBanner(for: id)
+                if let place = banner?.place {
+                    banner?.place = { [log, unowned self] slot, reserved, covered in
+                        log.events.append(.report(slot: slot, reserved: reserved, covered: covered, at: self.moment()))
+                        place(slot, reserved, covered)
+                    }
+                }
+                return banner
             }
 
             /// The settle period of a return's entry passes: App Open presents its ad, and the SDK reports it on screen.
@@ -1083,27 +1110,217 @@ extension HostedShellTests {
             #expect(tab == tabOneAtATime, "the tab in one update \(tab), one at a time \(tabOneAtATime)")
         }
 
+        /// CODEX-3387-6, under a page that stays open. The tab's 468 pt strip is reserved under the page with its banner
+        /// loaded, at the large text in the wide window, and the 361 pt width got no fill earlier. In one update the
+        /// window returns to the short one and the text to the regular size while the page stays. Four of the strip
+        /// decision's inputs and outputs change in that update: the window, the menu's measurement, the reservation
+        /// (the tab's plan has the 361 pt slot, which the banner, hearing of it, does not want) and the report to the
+        /// banner, with its answer. The shell must end where the same changes one at a time leave it, under the page and
+        /// after the page closes: no strip and no guard for the width that failed, and no request at it.
+        @Test("BA-4, BA-5, CODEX-3387-6: under a page that stays open, a window that returns in one update to a width that got no fill changes four of the strip decision's inputs and outputs and ends where the changes one at a time end, under the page and after it closes")
+        func BA_4_fourChangesInOneUpdateUnderAPageEndAsOneAtATime() async throws {
+            let clock = Clock()
+            let narrow = try #require(Window.short.slot)
+            let wide = try #require(Window.wide.largeTextSlot)
+            let runs = (0..<2).map { _ in Run(clock: clock, loads: true, pages: true, window: .short, noFill: [narrow.width]) }
+            let (fast, slow) = (runs[0], runs[1])
+            defer { runs.forEach { $0.close() } }
+            func pause(_ ms: Int = 200) async throws {
+                try await Task.sleep(for: .milliseconds(ms))
+                runs.forEach { $0.layout() }
+                try await Task.sleep(for: .milliseconds(60))
+                runs.forEach { $0.layout() }
+            }
+            for run in runs { try run.start() }
+            try await pause(400)
+            runs.forEach {
+                $0.apply(.window(.wide))
+                $0.apply(.text(true))
+            }
+            try await pause()
+            clock.advance(TwAds.spacingMs)
+            try await pause()
+            runs.forEach { $0.apply(.open) }
+            try await pause()
+            for run in runs {
+                let loaded = run.banner()
+                try #require(loaded.requests == [narrow.width, wide.width] && run.reservation.reserved == wide && loaded.wanted
+                                 && loaded.slot == wide && loaded.reported == wide && loaded.covered && !loaded.shown,
+                             "under the page the tab's \(wide.width) pt strip is reserved with its banner loaded: \(loaded)")
+            }
+
+            // In one update, the page staying.
+            let before = fast.banner()
+            fast.apply(.window(.short))
+            fast.apply(.text(false))
+            // One at a time.
+            slow.apply(.window(.short))
+            try await pause()
+            slow.apply(.text(false))
+            try await pause()
+            let after = fast.banner()
+            let changed = [("the window", true), ("the menu's measurement", true),
+                           ("the reservation", fast.reservation.reserved != wide),
+                           ("the report", after.slot != before.slot || after.reported != before.reported),
+                           ("the banner's answer", after.wanted != before.wanted)]
+            #expect(changed.filter(\.1).count >= 4, "four of the decision's inputs and outputs change in the update: \(changed), \(before) → \(after)")
+            clock.advance(TwAds.spacingMs)
+            try await pause()
+            for (name, run) in [("in one update, under the page", fast), ("one at a time, under the page", slow)] {
+                let banner = run.banner()
+                #expect(run.reservation.reserved == nil && banner.strip == nil && run.guards() == 0,
+                        "\(name): no strip and no guard: reserved \(String(describing: run.reservation.reserved)), \(banner)")
+                #expect(banner.requests == [narrow.width, wide.width] && !banner.wanted && !banner.shown,
+                        "\(name): no request at the width that got no fill, and the banner wants no strip: \(banner)")
+                #expect(banner.slot == narrow && banner.reported == nil && banner.covered,
+                        "\(name): the banner has heard of the window's slot, of no strip, and of the page: \(banner)")
+            }
+            #expect(fast.banner() == slow.banner(), "under the page: in one update \(fast.banner()), one at a time \(slow.banner())")
+            let (tabUnder, tabUnderOneAtATime) = (try fast.tab(), try slow.tab())
+            #expect(tabUnder == tabUnderOneAtATime, "the tab under the page: in one update \(tabUnder), one at a time \(tabUnderOneAtATime)")
+
+            // The page closes in both.
+            runs.forEach { $0.apply(.close) }
+            try await pause(StripReservation.quietMs + 200)
+            clock.advance(TwAds.spacingMs)
+            try await pause()
+            for (name, run) in [("in one update", fast), ("one at a time", slow)] {
+                let banner = run.banner()
+                #expect(run.reservation.reserved == nil && banner.strip == nil && run.guards() == 0
+                            && banner.requests == [narrow.width, wide.width] && !banner.shown
+                            && banner.slot == narrow && banner.reported == nil && !banner.covered,
+                        "\(name), the page closed: no strip, no guard and no request at the width that got no fill: \(banner)")
+                run.checkLog(name)
+            }
+            #expect(fast.banner() == slow.banner(), "the page closed: in one update \(fast.banner()), one at a time \(slow.banner())")
+            let (tab, tabOneAtATime) = (try fast.tab(), try slow.tab())
+            #expect(tab == tabOneAtATime, "the tab, the page closed: in one update \(tab), one at a time \(tabOneAtATime)")
+        }
+
+        /// The banner's creative as a UIKit view, as the SDK's banner is: each time the strip makes it and removes it.
+        struct Creative: UIViewRepresentable {
+            @MainActor final class Log {
+                var events: [String] = []
+            }
+
+            let log: Log
+
+            func makeCoordinator() -> Log { log }
+
+            func makeUIView(context: Context) -> UIView {
+                log.events.append("made")
+                let view = UIView()
+                view.backgroundColor = .red
+                view.isAccessibilityElement = true
+                view.accessibilityIdentifier = "test-creative"
+                return view
+            }
+
+            func updateUIView(_ view: UIView, context: Context) {}
+
+            static func dismantleUIView(_ view: UIView, coordinator: Log) { coordinator.events.append("removed") }
+        }
+
+        /// CODEX-3387-7. On a tab with a banner showing, the text size changes and the strip's width does not. The body
+        /// made before the new layout's menu is measured does not know its slot: if the screen shows it, its strip has no
+        /// creative, and nothing is told to the banner from it that pairs the strip with a slot. The body with the new
+        /// measurement has the creative again, and the banner hears of the strip. The banner's double keeps `shown` true
+        /// whatever it hears, so whether the creative is drawn is the layout's own gate; the creative is a UIKit view,
+        /// made and removed with the strip's content. In the hosted window (and in `ImageRenderer`) SwiftUI replaces the
+        /// body before the measurement within the same pass, before anything is drawn, so the creative may stay untouched.
+        @Test("BA-7, CODEX-3387-7: through a text size change the creative is drawn only from a body with its own menu measurement and is back with the new one")
+        func BA_7_theCreativeFollowsTheMeasuredMenuThroughATextSizeChange() async throws {
+            struct Sized: View {
+                let stage: Stage
+                let host: BannerLayoutTests.Host
+                var body: some View { host.environment(\.dynamicTypeSize, stage.type) }
+            }
+            let stage = Stage()
+            let banner = BannerLayoutTests.Banner()
+            let creative = Creative.Log()
+            banner.content = AnyView(Creative(log: creative))
+            banner.shown = true
+            let reservation = StripReservation()
+            let hosted = try HostedView(Sized(stage: stage, host: BannerLayoutTests.Host(model: ShellFixture.shell(), banner: banner,
+                                                                                         reservation: reservation)),
+                                        size: BannerLayoutTests.size)
+            defer { hosted.close() }
+            try await hosted.settle(300)
+            try await hosted.settle(100)
+            let slot = Strip(width: 361, height: BannerLayoutTests.bannerHeight)
+            let before = banner.last
+            try #require(reservation.reserved == slot && hosted.element("test-creative") != nil && creative.events.last == "made"
+                             && before?.slot == slot.width && before?.reserved == slot.width && before?.covered == false,
+                         "the strip is on screen with its creative: \(String(describing: before)), creative \(creative.events)")
+            let (events, reports) = (creative.events.count, banner.placements.count)
+            stage.type = PageOverTabsWindowTests.largeText
+            try await hosted.settle(300)
+            try await hosted.settle(100)
+            // The body before the measurement is replaced before the screen shows it, or it is drawn without the
+            // creative.
+            let changes = Array(creative.events.dropFirst(events))
+            #expect(changes.isEmpty || (changes.first == "removed" && changes.last == "made"),
+                    "the creative is removed only with a body before the measurement, and made again with the measured one: \(changes)")
+            #expect(banner.placements.dropFirst(reports).allSatisfy { $0.reserved == nil || $0.slot == slot.width },
+                    "no report pairs the strip with another slot: \(banner.placements.dropFirst(reports).map { "\($0)" })")
+            let after = banner.last
+            #expect(reservation.reserved == slot && hosted.element("test-creative") != nil
+                        && after?.slot == slot.width && after?.reserved == slot.width && after?.covered == false,
+                    "the strip and its creative are back with the menu measured at the new size: \(String(describing: after))")
+        }
+
+        /// The menu surface's own frames (BA-5): the views of the window that span a menu's width and hold its tabs (on
+        /// iOS 26, the Liquid Glass view behind them). The tabs' own frames do not give it: a tab keeps its own height
+        /// inside a taller row.
+        static func surfaces(_ hosted: HostedView) throws -> [CGRect] {
+            let tabs = try BannerLayoutTests.tabFrames(hosted)
+            var found: [CGRect] = []
+            var queue: [UIView] = hosted.window.subviews
+            while let view = queue.popLast() {
+                queue += view.subviews
+                let frame = view.convert(view.bounds, to: hosted.window)
+                let held = tabs.filter { frame.insetBy(dx: -0.5, dy: -0.5).contains($0) }
+                guard !held.isEmpty, frame.width <= ShellMetrics.menuMaxWidth + 0.5 else { continue }
+                let row = held.reduce(CGRect.null) { $0.union($1) }
+                guard abs(frame.width - row.width - 2 * ShellMetrics.menuInset) < 1 else { continue }
+                // The glass effect stacks views of the same frame.
+                guard !found.contains(where: { abs($0.minX - frame.minX) < 0.5 && abs($0.minY - frame.minY) < 0.5
+                                                   && abs($0.width - frame.width) < 0.5 && abs($0.height - frame.height) < 0.5 }) else { continue }
+                found.append(frame)
+            }
+            return found.sorted { $0.minX < $1.minX }
+        }
+
         /// BA-5: the menu never moves. The selected tab's label is semibold, so at a large text size it can wrap onto
-        /// more lines than the same label unselected; the menu block's height, which BA-7 reads, must not follow the
-        /// selection.
+        /// more lines than the same label unselected; the menu's surface, and the menu block's height that BA-7 reads,
+        /// must not follow the selection. Measured on the surface itself and through the page's bottom inset, which is
+        /// the shell's own measurement of the block.
         @Test("BA-5, BA-8: the menu block is as tall whichever tab is selected, at the regular and the accessibility text sizes and in every catalog",
               arguments: ["ko-KR", "en-US", "ja-JP", "de-DE", "zh-CN", "zh-TW"])
         func BA_5_theMenuIsAsTallWhicheverTabIsSelected(_ language: String) async throws {
             let sizes: [DynamicTypeSize] = [.large, .accessibility1, .accessibility3, .accessibility5]
             for type in sizes {
                 let shell = ShellFixture.shell(languages: [language])
-                let hosted = try HostedView(BannerLayoutTests.Host(model: shell, banner: nil), size: BannerLayoutTests.size, dynamicType: type)
+                let hosted = try HostedView(BannerLayoutTests.Host(model: shell, banner: nil, content: { _ in BannerLayoutTests.rows() }),
+                                            size: BannerLayoutTests.size, dynamicType: type)
                 defer { hosted.close() }
-                var heights: [Double] = []
+                var surfaces: [[Double]] = []
+                var blocks: [Double] = []
                 for tab in ShellTab.allCases {
                     shell.select(tab)
                     try await hosted.settle(80)
                     try await hosted.settle(40)
-                    let surface = try BannerLayoutTests.menuSurface(hosted)
-                    heights.append((Double(surface.height) * 10).rounded() / 10)
+                    let found = try Self.surfaces(hosted)
+                    try #require(found.count == 1, "\(language) at \(type), \(tab.rawValue) selected: one menu surface: \(found)")
+                    surfaces.append([found[0].minY, found[0].height].map(Run.tenth))
+                    let inset = try BannerLayoutTests.pageScroll(hosted).adjustedContentInset.bottom
+                    blocks.append(Run.tenth(inset - BannerLayoutTests.insets.bottom))
                 }
-                #expect(Set(heights).count == 1,
-                        "\(language) at \(type): the menu's height with each tab selected (\(ShellTab.allCases.map(\.rawValue))): \(heights)")
+                #expect(Set(surfaces).count == 1,
+                        "\(language) at \(type): the surface's top and height with each tab selected (\(ShellTab.allCases.map(\.rawValue))): \(surfaces)")
+                let surfaceBlock = (surfaces.first?[1] ?? 0) + 2 * BottomArea.menuPadding
+                #expect(Set(blocks).count == 1 && abs((blocks.first ?? 0) - surfaceBlock) < 0.2,
+                        "\(language) at \(type): the menu block the shell measured with each tab selected: \(blocks), surfaces \(surfaces)")
             }
         }
     }
