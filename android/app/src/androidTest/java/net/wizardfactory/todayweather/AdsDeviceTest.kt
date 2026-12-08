@@ -202,16 +202,23 @@ class AdsDeviceTest {
                 capture("${tab.name.lowercase()}-$formats-end")
             }
         }
-        // A settings page over the tabs (S03, units): with a banner it ends above the strip (#3270, CODEX-3271-35).
+        // A settings page over the tabs (S03, units) covers the menu: no banner and no strip on it (BA-6, AK 2026-12-08,
+        // #3383); back on the tab the loaded banner shows again with no input.
         rule.onNodeWithTag(ShellTags.MENU_BUTTON).performClick()
         rule.waitForIdle()
         rule.onNodeWithTag(ShellTags.row(MenuRow.UNITS)).performScrollTo().performClick()
         rule.waitForIdle()
-        if (formats == "banner") rule.waitUntil(120_000) { rule.onAllNodes(hasTestTag(ShellTags.BANNER)).fetchSemanticsNodes().isNotEmpty() }
-        Thread.sleep(1_500)
+        Thread.sleep(3_000)
+        rule.onNodeWithTag(ShellTags.BANNER).assertDoesNotExist()
+        rule.onNodeWithTag(ShellTags.BANNER_STRIP).assertDoesNotExist()
         capture("settings-$formats")
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         rule.waitForIdle()
+        if (formats == "banner") {
+            rule.waitUntil(10_000) { rule.onAllNodes(hasTestTag(ShellTags.BANNER)).fetchSemanticsNodes().isNotEmpty() }
+            Thread.sleep(1_500)
+            capture("after-settings-$formats")
+        }
         if (rule.onAllNodes(hasTestTag(PlacesTags.INPUT)).fetchSemanticsNodes().isEmpty()) {
             rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
             rule.waitForIdle()

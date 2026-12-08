@@ -1,0 +1,318 @@
+package net.wizardfactory.todayweather
+
+import android.view.ViewGroup
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import net.wizardfactory.todayweather.ads.BannerAdapter
+import net.wizardfactory.todayweather.ads.TwAds
+import net.wizardfactory.todayweather.analytics.RemoteBannerConfig
+import net.wizardfactory.todayweather.analytics.RemoteConfigSource
+import net.wizardfactory.todayweather.core.data.AlarmPage
+import net.wizardfactory.todayweather.core.data.HttpGet
+import net.wizardfactory.todayweather.core.data.LinkPage
+import net.wizardfactory.todayweather.core.data.LinkRequest
+import net.wizardfactory.todayweather.core.data.LinkRoute
+import net.wizardfactory.todayweather.core.data.NationSource
+import net.wizardfactory.todayweather.core.data.NotificationAccess
+import net.wizardfactory.todayweather.core.data.SettingsActions
+import net.wizardfactory.todayweather.core.data.StateAccess
+import net.wizardfactory.todayweather.core.data.WeatherRepository
+import net.wizardfactory.todayweather.core.data.WeatherSession
+import net.wizardfactory.todayweather.core.domain.shell.Tab
+import net.wizardfactory.todayweather.core.storage.AppState
+import net.wizardfactory.todayweather.core.storage.Location
+import net.wizardfactory.todayweather.core.storage.Place
+import net.wizardfactory.todayweather.core.storage.Settings
+import net.wizardfactory.todayweather.core.storage.UnitSettings
+import net.wizardfactory.todayweather.ui.alarms.AlarmsHost
+import net.wizardfactory.todayweather.ui.alarms.AlarmsTags
+import net.wizardfactory.todayweather.ui.forecast.PhotoLoader
+import net.wizardfactory.todayweather.ui.forecast.WeatherTabHost
+import net.wizardfactory.todayweather.ui.forecast.WeatherTabTags
+import net.wizardfactory.todayweather.ui.forecast.forecastTexts
+import net.wizardfactory.todayweather.ui.nation.NationLoads
+import net.wizardfactory.todayweather.ui.nation.NationTags
+import net.wizardfactory.todayweather.ui.settings.SettingsTags
+import net.wizardfactory.todayweather.ui.shell.MenuRow
+import net.wizardfactory.todayweather.ui.shell.ShellBanner
+import net.wizardfactory.todayweather.ui.shell.ShellTags
+import net.wizardfactory.todayweather.ui.start.LocationPopupTags
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * BA-6 for the pages without the tab menu (AK, 2026-12-08, #3383): the app's pages over the tabs (the nationwide and
+ * warning pages, the settings pages and the alarm page) and the start choice over the tabs, in the app's own screens
+ * ([AppContent]) with the app's real banner decision ([TwAds]) and a banner adapter whose loads answer when told. With
+ * one of them shown the banner is hidden, its strip released and the page ends at the navigation bar's inset; closing it
+ * brings the loaded banner back without a new request; a page a link opens at launch makes no request until it closes.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "ko-rKR-w384dp-h832dp-xhdpi")
+class PagesOverTabsBannerTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val project = File(System.getProperty("tw.projectDir")!!)
+    private val inputs = File(project, "../core-domain/src/test/resources/corpus/inputs")
+    private val seoul = Place(false, false, "회현동", "대한민국 서울특별시 중구 회현동", "KR", Location(37.56, 126.98))
+
+    @After fun stop() = scope.cancel()
+
+    private class Memory(initial: AppState) : StateAccess {
+        val flow = MutableStateFlow(initial)
+        override fun current() = flow.value
+        override fun change(update: (AppState) -> AppState) { flow.value = update(flow.value) }
+    }
+
+    private class Source : RemoteConfigSource {
+        override fun setDefaults(defaults: Map<String, Any>, done: (Boolean) -> Unit) = done(true)
+        override fun setSettings(fetchTimeoutSeconds: Long, minimumFetchIntervalSeconds: Long, done: (Boolean) -> Unit) = done(true)
+        override fun loadActivated(done: (Boolean) -> Unit) = done(true)
+        override fun fetchAndActivate(done: (Boolean) -> Unit) = done(true)
+        override fun values() = mapOf("tw_banner_enabled" to "true", "tw_banner_delay_seconds" to "0", RemoteBannerConfig.APP_BANNER_ENABLED to "true")
+    }
+
+    /** Every request's width; a load answers only when told ([load]). */
+    private class Adapter : BannerAdapter {
+        val widths = mutableListOf<Int>()
+        private var loaded: (() -> Unit)? = null
+        override fun create(widthDp: Int, onLoaded: () -> Unit, onFailed: () -> Unit) {
+            widths += widthDp
+            loaded = onLoaded
+        }
+        override fun destroy() {}
+        fun load() = loaded!!.invoke()
+    }
+
+    private val adapter = Adapter()
+    private val ads = TwAds(scope, RemoteBannerConfig(Source(), scope), { _, _ -> true }) { rule.mainClock.currentTime }
+    private lateinit var session: WeatherSession
+
+    /** The app's screens on Hourly with Seoul saved; [link] is applied at the first composition, as a launch's link. */
+    private fun show(link: LinkRequest? = null) {
+        ads.attach(adapter)
+        ads.setResumed(true)
+        ads.onSdkReady()
+        val memory = Memory(AppState(places = listOf(Place.currentPositionPlaceholder(), seoul), placeIndex = 1,
+            units = UnitSettings.defaults("KR"), settings = Settings(startupPage = "0", theme = "light")))
+        val repository = WeatherRepository("https://server.test.invalid", null, HttpGet { _, _ -> File(inputs, "kma-seoul.json").readText() },
+            io = Dispatchers.Unconfined, compute = Dispatchers.Unconfined)
+        session = WeatherSession(repository, scope, memory, { listOf("ko-KR") }, { null })
+        val nation = NationLoads(NationSource("https://server.test.invalid", HttpGet { _, _ -> File(inputs, "nation.json").readText() },
+            HttpGet { _, _ -> File(inputs, "special.json").readText() }, Dispatchers.Unconfined),
+            scope, { memory.current().units }, { listOf("ko-KR") }, { "Asia/Seoul" }, Dispatchers.Unconfined)
+        val alarms = AlarmsHost { s, openSettings ->
+            val notifications = object : NotificationAccess {
+                override val available = true
+                override fun enabled() = true
+                override suspend fun request() = true
+            }
+            AlarmPage(memory, notifications, post = {}, openSettings = openSettings, scope = s)
+        }
+        var pending by mutableStateOf(link)
+        rule.setContent {
+            val state by memory.flow.collectAsState()
+            val entries by repository.weather.collectAsState()
+            val loading by repository.loading.collectAsState()
+            val retry by session.retry.collectAsState()
+            val wanted by ads.wanted.collectAsState()
+            val shown by ads.shown.collectAsState()
+            val context = LocalContext.current
+            val host = WeatherTabHost(forecastTexts(context), PhotoLoader(context), { repository.cached(it) }, session::previous, session::next, {})
+            AppContent(state, entries, loading, retry, session, host, "test", onExit = {}, settings = SettingsActions(memory, session) {},
+                nation = nation, alarms = alarms, startTab = Tab.HOURLY, link = pending, onLinkHandled = { pending = null },
+                banner = ShellBanner(wanted, shown, heightDp = { 50 }, place = ads::place) { Box(Modifier.fillMaxSize()) })
+        }
+        session.reload(WeatherSession.Sender.INIT)
+        rule.waitForIdle()
+        insets()
+        settle()
+    }
+
+    /** Status bar 24 dp and a 48 dp navigation bar (three buttons). */
+    private fun insets() {
+        rule.runOnUiThread {
+            val builder = WindowInsetsCompat.Builder()
+                .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, 48, 0, 0)).setInsetsIgnoringVisibility(WindowInsetsCompat.Type.statusBars(), Insets.of(0, 48, 0, 0))
+                .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, NAVIGATION_DP * 2))
+                .setInsetsIgnoringVisibility(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, NAVIGATION_DP * 2))
+            ViewCompat.dispatchApplyWindowInsets(rule.activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0), builder.build())
+        }
+        rule.waitForIdle()
+    }
+
+    private fun settle() {
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(QUIET_MS)
+        rule.waitForIdle()
+    }
+
+    private fun exists(tag: String) = rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+    private fun bannerShown() = exists(ShellTags.BANNER)
+
+    /** A loaded banner on Hourly, from its one request. */
+    private fun loadedBanner(): List<Int> {
+        show()
+        assertEquals("one request on Hourly", 1, adapter.widths.size)
+        adapter.load()
+        settle()
+        assertTrue("the banner shows on Hourly", bannerShown())
+        return adapter.widths.toList()
+    }
+
+    private fun openMenuRow(row: MenuRow) {
+        rule.onNodeWithTag(ShellTags.MENU_BUTTON).performClick()
+        settle()
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithTag(ShellTags.row(row)).performScrollTo().performClick()
+    }
+
+    /**
+     * [open] shows the page [page] with the clock held: 12 frames (192 ms) later, before any quiet period (300 ms), the banner is hidden, its
+     * strip released and the page ends at the navigation bar's inset; it stays so, with no request, for a minute. [back]
+     * (a tap on the page's back arrow) closes it: the loaded banner shows again on the tab with no other input and no
+     * new request.
+     */
+    private fun pageHidesTheBannerUntilItCloses(page: String, back: String, open: () -> Unit) {
+        val requests = loadedBanner()
+        open()
+        // Frame by frame, with the main looper run between frames, as on a device.
+        repeat(12) {
+            rule.mainClock.advanceTimeByFrame()
+            rule.waitForIdle()
+        }
+        assertTrue("the page shows", exists(page))
+        fun noBanner(moment: String) {
+            assertFalse("$moment: no banner view", bannerShown())
+            assertFalse("$moment: no strip", exists(ShellTags.BANNER_STRIP))
+            val bottom = rule.onNodeWithTag(page).fetchSemanticsNode().boundsInRoot.bottom
+            val inset = rule.onRoot().fetchSemanticsNode().boundsInRoot.bottom - NAVIGATION_DP * rule.density.density
+            assertEquals("$moment: the page ends at the navigation bar's inset, no strip space", inset, bottom, 1f)
+        }
+        noBanner("12 frames after the tap")
+        rule.mainClock.autoAdvance = true
+        settle()
+        rule.mainClock.advanceTimeBy(60_000)
+        rule.waitForIdle()
+        noBanner("a minute later")
+        assertEquals("no request while the page shows", requests, adapter.widths)
+        rule.onNodeWithTag(back).performClick()
+        settle()
+        assertFalse("closed", exists(page))
+        assertTrue("the banner shows on the tab again", bannerShown())
+        assertTrue("in its strip", exists(ShellTags.BANNER_STRIP))
+        assertEquals("the loaded banner, no new request", requests, adapter.widths)
+    }
+
+    @Test
+    fun BA_6_theNationalWeatherPageHidesTheBannerUntilItCloses() =
+        pageHidesTheBannerUntilItCloses(NationTags.PAGE, NationTags.BACK) { openMenuRow(MenuRow.NATIONAL_WEATHER) }
+
+    @Test
+    fun BA_6_theWarningsPageHidesTheBannerUntilItCloses() =
+        pageHidesTheBannerUntilItCloses(NationTags.PAGE, NationTags.BACK) { openMenuRow(MenuRow.SPECIAL_WEATHER) }
+
+    @Test
+    fun BA_6_aSettingsPageHidesTheBannerUntilItCloses() =
+        pageHidesTheBannerUntilItCloses(SettingsTags.PAGE, SettingsTags.BACK) { openMenuRow(MenuRow.UNITS) }
+
+    @Test
+    fun BA_6_theAlarmPageHidesTheBannerUntilItCloses() =
+        pageHidesTheBannerUntilItCloses(AlarmsTags.PAGE, AlarmsTags.BACK) {
+            rule.mainClock.autoAdvance = false
+            rule.onNodeWithTag(WeatherTabTags.BELL).performClick()
+        }
+
+    /** A page over a page (units, then one unit's list) keeps it hidden; back to the units page and to the tab brings it back. */
+    @Test
+    fun BA_6_aPageOverAnotherPageKeepsTheBannerHidden() {
+        val requests = loadedBanner()
+        openMenuRow(MenuRow.UNITS)
+        rule.mainClock.autoAdvance = true
+        settle()
+        rule.onNodeWithTag(SettingsTags.row(0)).performClick()
+        settle()
+        assertFalse(bannerShown())
+        assertFalse(exists(ShellTags.BANNER_STRIP))
+        rule.onNodeWithTag(SettingsTags.BACK).performClick()
+        settle()
+        assertTrue("still on the units page", exists(SettingsTags.PAGE))
+        assertFalse("still no banner", bannerShown())
+        rule.onNodeWithTag(SettingsTags.BACK).performClick()
+        settle()
+        assertTrue(bannerShown())
+        assertEquals(requests, adapter.widths)
+    }
+
+    /**
+     * A link opens the warnings page at launch, before any banner request: none is made while it shows, even after a
+     * minute; Android back closes it and the banner is requested for the tab, then shows when it loads.
+     */
+    @Test
+    fun BA_6_aPageALinkOpensAtLaunchMakesNoRequestUntilItCloses() {
+        show(LinkRequest(1, LinkRoute.Page(LinkPage.WARNINGS)))
+        assertTrue("the warnings page shows", exists(NationTags.PAGE))
+        rule.mainClock.advanceTimeBy(60_000)
+        rule.waitForIdle()
+        assertEquals("no request while the page shows", emptyList<Int>(), adapter.widths)
+        assertFalse(exists(ShellTags.BANNER_STRIP))
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        settle()
+        assertFalse(exists(NationTags.PAGE))
+        assertEquals("one request once the tab shows", 1, adapter.widths.size)
+        adapter.load()
+        settle()
+        assertTrue(bannerShown())
+    }
+
+    /** The start choice (O02), a dialog over the tabs, hides the banner as the other dialogs do; its answer brings it back. */
+    @Test
+    fun BA_6_theStartChoiceHidesTheBanner() {
+        val requests = loadedBanner()
+        rule.runOnUiThread { session.openStartPopup() }
+        settle()
+        assertTrue(exists(LocationPopupTags.START_CHOICE))
+        assertFalse("no banner view under the start choice", bannerShown())
+        assertFalse("no strip", exists(ShellTags.BANNER_STRIP))
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        settle()
+        assertFalse(exists(LocationPopupTags.START_CHOICE))
+        assertTrue(bannerShown())
+        assertEquals(requests, adapter.widths)
+    }
+
+    private companion object {
+        const val NAVIGATION_DP = 48
+        const val QUIET_MS = 350L
+    }
+}
