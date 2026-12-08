@@ -153,7 +153,9 @@ object BottomArea {
  * or a hide inside a reserved strip never moves the content padding under a finger or a fling, and a strip comes back
  * only at such a moment. No moment is stable either while [held] answers true, read at the moment of each decision: a
  * full-screen ad presented over the window (#3297, CODEX-3348-4), so a change queued before it waits until after it.
- * A new width or height is a transition like any other. [initial] is the strip an earlier
+ * A new width or height is a transition like any other. A release under a page that covers the whole stack ([target]'s
+ * `covered`, a page over the tabs, #3383) moves nothing on screen, so it applies at once, touch or not; only [held]
+ * defers it. [initial] is the strip an earlier
  * instance had reserved (a recreated activity), kept until the layout asks for another, so a restored reading position is
  * not cut short by a page end without the strip's padding.
  */
@@ -168,9 +170,13 @@ class BannerStrip(initial: Strip? = null, private val held: () -> Boolean = { fa
     /** No touch is down and nothing has moved since the last quiet period. */
     val stable: Boolean get() = !touching && !moving && !held()
 
-    /** The layout asks for [strip] (null: none); returns the reservation. */
-    fun target(strip: Strip?): Strip? {
+    /**
+     * The layout asks for [strip] (null: none); returns the reservation. [covered]: a page covers the whole stack, so
+     * a release (null) applies at once, without a stable transition, unless [held].
+     */
+    fun target(strip: Strip?, covered: Boolean = false): Strip? {
         wanted = strip
+        if (covered && strip == null && !held()) reserved = null
         return settle()
     }
 

@@ -190,6 +190,10 @@ class PagesOverTabsBannerTest {
         return adapter.widths.toList()
     }
 
+    private fun tap(tag: String) = rule.onNodeWithTag(tag).performClick()
+
+    private fun androidBack() = rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+
     private fun openMenuRow(row: MenuRow) {
         rule.onNodeWithTag(ShellTags.MENU_BUTTON).performClick()
         settle()
@@ -198,12 +202,12 @@ class PagesOverTabsBannerTest {
     }
 
     /**
-     * [open] shows the page [page] with the clock held: 12 frames (192 ms) later, before any quiet period (300 ms), the banner is hidden, its
-     * strip released and the page ends at the navigation bar's inset; it stays so, with no request, for a minute. [back]
-     * (a tap on the page's back arrow) closes it: the loaded banner shows again on the tab with no other input and no
-     * new request.
+     * [open] shows the page [page] with the clock held: 12 frames (192 ms) later, before any quiet period (300 ms), the
+     * banner is hidden, its strip released and the page ends at the navigation bar's inset; it stays so, with no
+     * request, for a minute. [close] closes it: the loaded banner shows again on the tab with no other input and no new
+     * request.
      */
-    private fun pageHidesTheBannerUntilItCloses(page: String, back: String, open: () -> Unit) {
+    private fun pageHidesTheBannerUntilItCloses(page: String, close: () -> Unit, open: () -> Unit) {
         val requests = loadedBanner()
         open()
         // Frame by frame, with the main looper run between frames, as on a device.
@@ -226,7 +230,7 @@ class PagesOverTabsBannerTest {
         rule.waitForIdle()
         noBanner("a minute later")
         assertEquals("no request while the page shows", requests, adapter.widths)
-        rule.onNodeWithTag(back).performClick()
+        close()
         settle()
         assertFalse("closed", exists(page))
         assertTrue("the banner shows on the tab again", bannerShown())
@@ -236,19 +240,20 @@ class PagesOverTabsBannerTest {
 
     @Test
     fun BA_6_theNationalWeatherPageHidesTheBannerUntilItCloses() =
-        pageHidesTheBannerUntilItCloses(NationTags.PAGE, NationTags.BACK) { openMenuRow(MenuRow.NATIONAL_WEATHER) }
+        pageHidesTheBannerUntilItCloses(NationTags.PAGE, { tap(NationTags.BACK) }) { openMenuRow(MenuRow.NATIONAL_WEATHER) }
 
     @Test
     fun BA_6_theWarningsPageHidesTheBannerUntilItCloses() =
-        pageHidesTheBannerUntilItCloses(NationTags.PAGE, NationTags.BACK) { openMenuRow(MenuRow.SPECIAL_WEATHER) }
+        pageHidesTheBannerUntilItCloses(NationTags.PAGE, { tap(NationTags.BACK) }) { openMenuRow(MenuRow.SPECIAL_WEATHER) }
 
     @Test
     fun BA_6_aSettingsPageHidesTheBannerUntilItCloses() =
-        pageHidesTheBannerUntilItCloses(SettingsTags.PAGE, SettingsTags.BACK) { openMenuRow(MenuRow.UNITS) }
+        pageHidesTheBannerUntilItCloses(SettingsTags.PAGE, { tap(SettingsTags.BACK) }) { openMenuRow(MenuRow.UNITS) }
 
+    /** The weather header's bell opens it; Android back closes it (its arrow asks first about the new place's alarm). */
     @Test
     fun BA_6_theAlarmPageHidesTheBannerUntilItCloses() =
-        pageHidesTheBannerUntilItCloses(AlarmsTags.PAGE, AlarmsTags.BACK) {
+        pageHidesTheBannerUntilItCloses(AlarmsTags.PAGE, ::androidBack) {
             rule.mainClock.autoAdvance = false
             rule.onNodeWithTag(WeatherTabTags.BELL).performClick()
         }
@@ -286,7 +291,7 @@ class PagesOverTabsBannerTest {
         rule.waitForIdle()
         assertEquals("no request while the page shows", emptyList<Int>(), adapter.widths)
         assertFalse(exists(ShellTags.BANNER_STRIP))
-        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        androidBack()
         settle()
         assertFalse(exists(NationTags.PAGE))
         assertEquals("one request once the tab shows", 1, adapter.widths.size)
@@ -304,7 +309,7 @@ class PagesOverTabsBannerTest {
         assertTrue(exists(LocationPopupTags.START_CHOICE))
         assertFalse("no banner view under the start choice", bannerShown())
         assertFalse("no strip", exists(ShellTags.BANNER_STRIP))
-        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        androidBack()
         settle()
         assertFalse(exists(LocationPopupTags.START_CHOICE))
         assertTrue(bannerShown())

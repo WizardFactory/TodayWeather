@@ -1453,7 +1453,13 @@ class ShellBottomAreaTest {
         assertTrue(exists(ShellTags.BANNER))
         rule.mainClock.autoAdvance = false
         over = true
+        // The change applied, then one frame and the main looper (the layout pass) with the clock held: the page is
+        // composed and laid out, and no second composition has run.
+        rule.waitForIdle()
+        assertFalse("not composed yet", exists(OVER))
         rule.mainClock.advanceTimeByFrame()
+        rule.waitForIdle()
+        assertTrue("composed and laid out", exists(OVER))
         assertTrue("the banner hears it is covered in the page's first frame", banner.covered)
         rule.mainClock.advanceTimeByFrame()
         rule.mainClock.advanceTimeByFrame()

@@ -135,6 +135,26 @@ class BannerStripTest {
         assertNull(machine.quiet())
     }
 
+    /**
+     * BA-6 (#3383): under a page over the tabs the release applies at once, under a finger or a fling, but not while a
+     * full-screen ad holds the window; a reservation still waits for a stable moment.
+     */
+    @Test
+    fun BA_6_aPageOverTheTabsReleasesTheStripAtOnce() {
+        var ad = false
+        val machine = BannerStrip(held = { ad })
+        machine.target(strip)
+        machine.touchDown()
+        assertNull(machine.target(null, covered = true), "released under the finger")
+        machine.touchUp()
+        assertNull(machine.target(strip, covered = true), "a reservation waits for the quiet period")
+        assertEquals(strip, machine.quiet())
+        ad = true
+        assertEquals(strip, machine.target(null, covered = true), "held by the ad")
+        ad = false
+        assertNull(machine.target(null, covered = true))
+    }
+
     @Test
     fun BA_10_noTargetNoReservation() {
         val machine = BannerStrip()
