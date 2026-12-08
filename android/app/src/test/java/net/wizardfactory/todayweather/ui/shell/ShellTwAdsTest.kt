@@ -783,6 +783,40 @@ class ShellTwAdsTest {
         assertEquals("none while the page shows", listOf(268), adapter.widths)
     }
 
+    /**
+     * BA-5, #3297 (CODEX-3386-6): a page over the tabs opens as App Open's ad ends, its route changed before the SDK's end
+     * callback and its plan reported in the next frame. The strip under the page follows the ordinary rules: it stays a
+     * quiet period after the end, then goes (the tab's viewport under the page shows it). The page itself has no banner
+     * view and no strip at any moment, and the banner hears it is covered and requests nothing.
+     */
+    @Test
+    fun BA_5_aPageOpenedAsTheAdEndsKeepsTheStripForTheQuietPeriodAfterTheEnd() {
+        width = 360.dp
+        val adapter = Adapter()
+        show(adapter)
+        assertTrue(exists(ShellTags.BANNER_STRIP))
+        fun tabViewportBottom() = rule.onNodeWithTag(ShellTags.PAGE_VIEWPORT, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.bottom
+        val withStrip = tabViewportBottom()
+        present()
+        settle()
+        rule.mainClock.autoAdvance = false
+        over = true
+        close()
+        advanceExactly(32)
+        rule.waitForIdle()
+        assertTrue("the page shows", exists(OVER))
+        assertFalse("no banner view on the page", exists(ShellTags.BANNER))
+        assertFalse("no strip on the page", exists(ShellTags.BANNER_STRIP))
+        assertEquals("the strip stays within the quiet period after the end", withStrip, tabViewportBottom(), 0.5f)
+        advanceExactly(StripReservation.QUIET_MS - 60L)
+        rule.waitForIdle()
+        assertEquals("still within it", withStrip, tabViewportBottom(), 0.5f)
+        advanceExactly(100)
+        rule.waitForIdle()
+        assertTrue("released after the quiet period", tabViewportBottom() > withStrip + 10f)
+        assertEquals("no request while the page shows", listOf(328), adapter.widths)
+    }
+
     private companion object {
         /** B's strip 100 ms and 1 s after its menu button's click without an ad (BA-6). */
         val SIDE_MENU_CONTROL = listOf(true, false)
