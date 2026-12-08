@@ -252,7 +252,7 @@ struct ShellFrame: View {
 
     /// What the menu block's height follows (BA-8): the text size and weight of its labels, their catalog, and the
     /// width of the menu's surface, or of its two on a divided window. The selected tab is none of them: `TabMenu` keeps
-    /// each label as tall as the taller of its weights.
+    /// its row as tall as its tallest tab in either weight.
     struct MenuBasis: Equatable, Sendable {
         var textSize: DynamicTypeSize
         var bold: Bool

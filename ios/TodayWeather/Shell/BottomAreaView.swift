@@ -331,8 +331,9 @@ struct MenuBlock: View {
 /// for the old theme's colored weather tabs (white text), light otherwise. Each tab is a button of at least 48 × 48 pt
 /// with the selected trait on the current one; a 24 pt glyph over an 11 pt label, which grows with Dynamic Type at
 /// accessibility sizes (the shell's `CordovaChromeTextSize`), wraps onto as many lines as it needs and makes the menu
-/// taller. A label keeps the height of the taller of its regular and semibold forms, so the menu is as tall whichever
-/// tab is selected (BA-5: the menu never moves; its height is what BA-7 measures).
+/// taller. The row keeps the height of its tallest tab in either weight (an invisible sizing copy with both forms of
+/// every label), so the menu is as tall whichever tab is selected (BA-5: the menu never moves; its height is what BA-7
+/// measures); each visible tab keeps its own height, centered in the row, its glyph directly over its label.
 struct TabMenu: View {
     let selected: ShellTab
     let colors: ShellColors
@@ -355,29 +356,58 @@ struct TabMenu: View {
             .fixedSize(horizontal: false, vertical: true)
     }
 
+    /// A tab's glyph over its label, with the tab's padding and its least size.
+    private func tabFace<Label: View>(_ tab: ShellTab, @ViewBuilder label: () -> Label) -> some View {
+        VStack(spacing: 0) {
+            Text(Glyphs.tab(tab))
+                .font(Glyphs.ionicons(ShellMetrics.menuGlyph))
+                .frame(height: ShellMetrics.menuGlyph)
+            label().frame(minHeight: labelLine)
+        }
+        .padding(.horizontal, 4)
+        .padding(.vertical, 4)
+        .frame(maxWidth: .infinity, minHeight: ShellMetrics.menuTarget)
+    }
+
     var body: some View {
         let surface = RoundedRectangle(cornerRadius: ShellMetrics.menuRadius, style: .continuous)
         let pill = RoundedRectangle(cornerRadius: ShellMetrics.menuTabRadius, style: .continuous)
+        ZStack {
+            // Sizing only, never drawn or read by VoiceOver: every tab with both forms of its label. The selected form
+            // can wrap onto more lines than the other at a large text size, so the row takes the height of its tallest
+            // tab in either weight and a tab change does not change the menu's height (BA-5); the visible tabs below
+            // keep their own heights, each glyph directly over its label.
+            HStack(alignment: .center, spacing: ShellMetrics.menuTabSpacing) {
+                ForEach(tabs, id: \.self) { tab in
+                    tabFace(tab) {
+                        ZStack {
+                            label(tab, selected: true)
+                            label(tab, selected: false)
+                        }
+                    }
+                }
+            }
+            .hidden()
+            .accessibilityHidden(true)
+            tabRow(pill: pill)
+        }
+        .padding(ShellMetrics.menuInset)
+        .frame(maxWidth: ShellMetrics.menuMaxWidth)
+        .modifier(TranslucentSurface(shape: surface))
+        .overlay(surface.strokeBorder(Color.primary.opacity(ShellMetrics.menuOutlineOpacity), lineWidth: 1))
+        .environment(\.colorScheme, scheme)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("shell-tab-menu")
+    }
+
+    /// The four tab buttons, each as tall as its own glyph and label, centered in the row.
+    private func tabRow<Pill: InsettableShape>(pill: Pill) -> some View {
         HStack(alignment: .center, spacing: ShellMetrics.menuTabSpacing) {
             ForEach(tabs, id: \.self) { tab in
                 let on = tab == selected
                 Button { onTap(tab) } label: {
-                    VStack(spacing: 0) {
-                        Text(Glyphs.tab(tab))
-                            .font(Glyphs.ionicons(ShellMetrics.menuGlyph))
-                            .frame(height: ShellMetrics.menuGlyph)
-                        // The selected form can wrap onto more lines than the other at a large text size: the label
-                        // reserves the taller of the two, so a tab change does not change the menu's height.
-                        ZStack {
-                            label(tab, selected: !on).hidden().accessibilityHidden(true)
-                            label(tab, selected: on)
-                        }
-                        .frame(minHeight: labelLine)
-                    }
+                    tabFace(tab) { label(tab, selected: on) }
                     .foregroundStyle(colors.tabText.color)
-                    .padding(.horizontal, 4)
-                    .padding(.vertical, 4)
-                    .frame(maxWidth: .infinity, minHeight: ShellMetrics.menuTarget)
                     .background {
                         if on { pill.fill(Color.primary.opacity(ShellMetrics.menuPillOpacity)) }
                     }
@@ -395,13 +425,6 @@ struct TabMenu: View {
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
-        .padding(ShellMetrics.menuInset)
-        .frame(maxWidth: ShellMetrics.menuMaxWidth)
-        .modifier(TranslucentSurface(shape: surface))
-        .overlay(surface.strokeBorder(Color.primary.opacity(ShellMetrics.menuOutlineOpacity), lineWidth: 1))
-        .environment(\.colorScheme, scheme)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("shell-tab-menu")
     }
 }
 
