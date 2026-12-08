@@ -1,6 +1,8 @@
 package net.wizardfactory.todayweather.ui.shell
 
 import android.app.Activity
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -59,24 +61,30 @@ import org.robolectric.shadows.ShadowLooper
 import java.util.concurrent.TimeUnit
 
 /**
- * A page over the tabs does not change the tab's strip underneath (BA-6, #3383, CODEX-3386-7 to -11): while it shows,
- * the tab's reservation follows the tab's own plan under BA-5, as it would without the page. One differential table:
- * each [Row] runs twice with the same window changes, touches, App Open ad and clock, once with a page over the tabs and
- * once without one (the control), with the app's real banner decision ([TwAds]) and App Open's real process owner, and
- * with a loaded banner or one discarded meanwhile ([Banner]).
+ * A page over the tabs does not change the tab's strip underneath (BA-6, #3383, CODEX-3386-7 to -12): while it shows,
+ * the tab's reservation follows the tab's own plan under BA-5, as it would without the page, and that plan keeps what
+ * the shell shows over the tabs (a shell popup, the exit question, S02's editing) while it ignores what the page shows
+ * (a popup inside it). One differential table: each [Row] runs twice with the same window changes, touches, popups,
+ * App Open ad and clock, once with a page over the tabs and once without one (the control), with the app's real banner
+ * decision ([TwAds]) and App Open's real process owner, and with a loaded banner or one discarded meanwhile ([Banner]).
  *
  * At every frame the tab's viewport (so its reservation) is the control's. While the page shows nothing of the banner
  * is drawn (no strip box, no banner view) and nothing is requested; once it has closed the strip is the control's, and
- * after it settles the tab, its strip and the banner's last request are the control's. In both runs the banner never
- * hears a laid-out strip matching its slot unless it is the strip of the window it was laid out in, and every request is
- * at the strip of the window it is made in.
+ * after it settles the tab and its strip are the control's. Where the final window has a strip and the banner needs a
+ * new one (discarded, or a new width) each run's last request is at that window's strip; a loaded banner in a window of
+ * the same width is requested again in neither run. In both runs the banner never hears a laid-out strip matching its
+ * slot unless it is the strip of the window it was laid out in, and every request is at the strip of the window it is
+ * made in.
  */
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @Config(sdk = [24, 34], qualifiers = "ko-rKR-w384dp-h832dp-xhdpi")
 class PageWindowChangeTest(private val row: Row, private val state: Banner) {
     enum class Banner { LOADED, NONE }
 
-    /** A path: the window the shell starts in ([from]) and ends in ([to]), and whether the page shows from the start ([pageFirst]). */
+    /**
+     * A path: the window the shell starts in ([from]) and ends in ([to]), and whether the page shows from the start
+     * ([pageFirst]); the rows with a cover show it in their change.
+     */
     enum class Row(val from: Window, val to: Window, val pageFirst: Boolean = true) {
         /** CODEX-3386-7: the page shows a minute and closes in the same window. */
         SAME_WINDOW(Window.NARROW, Window.NARROW),
@@ -119,6 +127,27 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner) {
 
         /** App Open's ad over the page; the activity is recreated wider under both; the ad ends, then the page closes. */
         AD_OVER_THE_PAGE_RECREATED(Window.NARROW, Window.WIDE),
+
+        /**
+         * CODEX-3386-12: a shell popup (O07's message) shows, a link opens the page over it, another closes the page a
+         * minute later and the popup stays; it is answered later.
+         */
+        SHELL_POPUP_OUTLIVES_THE_PAGE(Window.NARROW, Window.NARROW, pageFirst = false),
+
+        /** As above, with the window widened under the page and the popup. */
+        SHELL_POPUP_OUTLIVES_THE_PAGE_RESIZED(Window.NARROW, Window.WIDE, pageFirst = false),
+
+        /** A shell popup arrives while the page shows and outlives it. */
+        SHELL_POPUP_OVER_THE_PAGE(Window.NARROW, Window.NARROW),
+
+        /** The exit question (Android back on a tab) shows, the page opens over it and closes; the question is answered later. */
+        EXIT_DIALOG_OUTLIVES_THE_PAGE(Window.NARROW, Window.NARROW, pageFirst = false),
+
+        /** S02's editing (its search field) hides the banner, the page opens over it and closes; the editing ends later. */
+        EDITING_OUTLIVES_THE_PAGE(Window.NARROW, Window.NARROW, pageFirst = false),
+
+        /** A popup inside the page (the alarm page's time picker) shows and closes, then the page closes. */
+        POPUP_INSIDE_THE_PAGE(Window.NARROW, Window.NARROW),
     }
 
     /** A window of the test's host: its width and height. */
@@ -164,6 +193,13 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner) {
         /** The activity exists; false between a recreated activity's destruction and its successor's creation. */
         var alive by mutableStateOf(true)
         var over by mutableStateOf(false)
+        /** A popup of the shell's (O07), S02's editing, a popup inside the page and Android back for the exit question. */
+        var shellPopup by mutableStateOf(false)
+        var editing by mutableStateOf(false)
+        var pagePopup by mutableStateOf(false)
+        var back: OnBackPressedDispatcher? = null
+        /** The requests made before the row's start (the first, at the start window's strip). */
+        var before = 0
         val appOpen = AppOpenService(
             request = { loaded, _ -> loaded(Ad()) },
             allowance = DailyAllowance({ null as AllowanceDay? }, { true }),
@@ -238,13 +274,21 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner) {
             // An activity's saved state, restored in the next one (a recreation).
             val saved = rememberSaveableStateHolder()
             val w = window
+            back = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
             if (alive) saved.SaveableStateProvider("activity") {
                 Box(Modifier.width(w.width).height(w.height).testTag(HOST)) {
                     val navigation = rememberShellNavigation(Tab.HOURLY)
                     TodayWeatherShell(ShellState(Theme.LIGHT, "KR", Tab.HOURLY, "2.2.0"), onRefresh = {}, onMenuRow = {}, onExit = {},
                         banner = banner, navigation = navigation,
-                        overlay = if (!over) null else ({ Box(Modifier.fillMaxSize().testTag(OVER)) })) {
-                        TabContent(refreshing = false, page = {
+                        overlay = if (!over) null else ({
+                            Box(Modifier.fillMaxSize().testTag(OVER)) {
+                                if (pagePopup) IonicPopup("", listOf("page"), listOf(PopupButton("OK") { pagePopup = false }), onBack = { pagePopup = false })
+                            }
+                        }),
+                        popups = {
+                            if (shellPopup) IonicPopup("", listOf("shell"), listOf(PopupButton("OK") { shellPopup = false }), onBack = { shellPopup = false })
+                        }) {
+                        TabContent(refreshing = false, hidesBanner = editing, page = {
                             val scroll = rememberScrollState()
                             Column(Modifier.fillMaxSize().scrollOwner(scroll).verticalScroll(scroll)) {
                                 repeat(300) { i -> Text("row $i", Modifier.fillMaxWidth().height(48.dp)) }
@@ -305,6 +349,18 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner) {
         frame()
         run.window = to
         run.alive = true
+    }
+
+    /** Android back in the run's activity. */
+    private fun back() = rule.runOnUiThread { run.back!!.onBackPressed() }
+
+    /** A cover of the shell shows ([shown]) or goes, in both runs alike. */
+    private fun shellCover(shown: Boolean) {
+        when (row) {
+            Row.EXIT_DIALOG_OUTLIVES_THE_PAGE -> back()
+            Row.EDITING_OUTLIVES_THE_PAGE -> run.editing = shown
+            else -> run.shellPopup = shown
+        }
     }
 
     private fun presentAppOpen() {
@@ -384,6 +440,47 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner) {
                 page(false)
                 record(6)
             }
+            Row.SHELL_POPUP_OUTLIVES_THE_PAGE, Row.SHELL_POPUP_OUTLIVES_THE_PAGE_RESIZED, Row.EXIT_DIALOG_OUTLIVES_THE_PAGE,
+            Row.EDITING_OUTLIVES_THE_PAGE -> {
+                shellCover(true)
+                record(2)
+                recordAfter(1_000)
+                page(true)
+                record(6)
+                if (row == Row.SHELL_POPUP_OUTLIVES_THE_PAGE_RESIZED) {
+                    run.window = to
+                    record(6)
+                }
+                recordAfter(60_000)
+                page(false)
+                record(6)
+                recordAfter(1_000)
+                shellCover(false)
+                record(30)
+            }
+            Row.SHELL_POPUP_OVER_THE_PAGE -> {
+                record(2)
+                shellCover(true)
+                record(6)
+                recordAfter(1_000)
+                page(false)
+                record(6)
+                recordAfter(1_000)
+                shellCover(false)
+                record(30)
+            }
+            Row.POPUP_INSIDE_THE_PAGE -> {
+                record(2)
+                // Only the run with the page has it, as only that run has the page.
+                if (run.page) run.pagePopup = true
+                record(6)
+                recordAfter(1_000)
+                run.pagePopup = false
+                record(6)
+                recordAfter(1_000)
+                page(false)
+                record(6)
+            }
         }
     }
 
@@ -398,6 +495,7 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner) {
             settle()
             assertTrue("the banner shows", exists(ShellTags.BANNER))
         }
+        run.before = run.requests.size
         if (row.pageFirst) page(true)
         settle()
         if (state == Banner.NONE) {
@@ -446,7 +544,18 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner) {
         assertFalse("closed", pageFinal.over)
         assertEquals("settled: the tab and its strip", controlFinal.copy(banner = false), pageFinal.copy(banner = false))
         assertEquals("settled: the banner shows as without the page", controlFinal.banner, pageFinal.banner)
-        assertEquals("the banner's last request", control.requests.lastOrNull()?.width, paged.requests.lastOrNull()?.width)
+        val final = stripWidthOf(row.to)
+        val newWidth = final != stripWidthOf(row.from)
+        for (r in runs) {
+            val since = r.requests.drop(r.before)
+            val which = if (r.page) "with the page" else "without the page"
+            if (final != null && (state == Banner.NONE || newWidth)) {
+                // CODEX-3386-13: the request the final window needs is made, at its strip.
+                assertEquals("$which: the last request since the start, at the final window's strip: ${r.requests}", final, since.lastOrNull()?.width)
+            } else if (final != null) {
+                assertTrue("$which: the loaded banner is not requested again in a window of its width: ${r.requests}", since.isEmpty())
+            }
+        }
         assertTrue("nothing requested while the page shows: ${paged.requests}", paged.requests.none { it.pageShown })
         for (r in runs) {
             // A strip kept through a quiet period may be laid out in a new window (BA-5); it never matches a slot then.
