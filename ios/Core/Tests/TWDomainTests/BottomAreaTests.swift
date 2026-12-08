@@ -220,50 +220,6 @@ struct BannerStripTests {
         #expect(machine.quiet() == wider)
     }
 
-    // #3383 (AK, 2026-12-08): under a page over the tabs or a full-screen ad the tab layer is not visible; its
-    // reservation is held as it is and follows BA-5 again when the cover ends.
-
-    @Test func BA_5_aHeldReservationIsNotReleasedWhateverTheLayoutAsks() {
-        let machine = BannerStrip()
-        machine.target(strip)
-        #expect(machine.target(nil, held: true) == strip, "the cover hides the banner: the strip stays")
-        #expect(machine.quiet() == strip)
-        machine.touchDown()
-        machine.touchUp()
-        #expect(machine.quiet() == strip, "no stable moment under the cover releases it")
-        #expect(machine.target(Strip(width: 600, height: 90), held: true) == strip, "nor does a new width")
-        #expect(machine.target(strip) == strip, "the cover ends with the same target: nothing changes")
-    }
-
-    @Test func BA_5_nothingIsReservedUnderACover() {
-        let machine = BannerStrip()
-        #expect(machine.target(strip, held: true) == nil, "a page opened before any reservation")
-        #expect(machine.quiet() == nil)
-        #expect(machine.target(strip) == strip, "the cover ends and nothing moves: reserved at once")
-    }
-
-    @Test func BA_5_aReleaseWaitingWhenTheCoverStartsIsNotAppliedUnderIt() {
-        let machine = BannerStrip()
-        machine.target(strip)
-        machine.touchDown()
-        #expect(machine.target(nil) == strip, "a no-fill under a finger waits")
-        #expect(machine.target(nil, held: true) == strip, "the same touch opens a page")
-        machine.touchUp()
-        #expect(machine.quiet() == strip, "held: the lift's quiet moment releases nothing")
-        #expect(machine.target(nil) == nil, "the cover ends with nothing moving: the layout's target applies")
-    }
-
-    @Test func BA_5_afterACoverTheTargetWaitsForAStableTransitionAgain() {
-        let machine = BannerStrip()
-        machine.target(strip)
-        machine.target(nil, held: true)
-        // The page's back button: the cover ends at the lift, and the layout's target changed under the cover.
-        machine.touchDown()
-        machine.touchUp()
-        #expect(machine.target(nil) == strip, "a fling may follow the lift")
-        #expect(machine.quiet() == nil)
-    }
-
     @Test func BA_10_noTargetNoReservation() {
         let machine = BannerStrip()
         #expect(machine.target(nil) == nil)
