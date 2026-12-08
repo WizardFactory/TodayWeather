@@ -6,7 +6,8 @@ import UIKit
 /// app's `TwAds` reports it: whether it `wanted`s a strip, whether it is `shown` in the reserved one (then `content` is
 /// drawn), whether app UI the shell does not own covers it (a share sheet), the adaptive
 /// banner's height for a strip width (`height`, whole points), and `place`, which hears the layout's strips: the one that
-/// fits (nil: omitted, BA-7), the one reserved and laid out (nil: none) and whether something covers it (BA-6).
+/// fits (nil: omitted, BA-7), the one reserved and laid out (nil: none) and whether something covers it (BA-6). Under a
+/// page over the tabs a reserved strip is reported as covered and is not drawn (#3383), so the two are read together.
 struct ShellBanner {
     var wanted: Bool
     var shown: Bool

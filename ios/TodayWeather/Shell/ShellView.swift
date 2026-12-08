@@ -228,8 +228,9 @@ struct ShellFrame: View {
     @State private var menuBlock: CGFloat = 0
     /// The keyboard's height above the window's bottom edge (0: none).
     @State private var keyboard: CGFloat = 0
-    /// What the layout reports to the banner: the strip it can host, the strip drawn in this update, whether something
-    /// hides the banner, and the owner's generation.
+    /// What the layout reports to the banner: the strip it can host, the strip reserved in this update (drawn, except
+    /// under a page over the tabs, where `hidden` is true), whether something hides the banner, and the owner's
+    /// generation.
     private struct Report: Hashable {
         var slot: Strip?
         var reserved: Strip?
@@ -340,7 +341,9 @@ struct ShellFrame: View {
                 overlay.padding(.top, insets.statusBar).environment(\.shellInsets, insets)
             }
             if let notice = model.notice {
-                // The star's short notice (#3180), above the bottom area.
+                // The star's short notice (#3180), above the bottom area. A page over the tabs shows neither the menu nor a
+                // strip (#3383): the notice sits above the page's own bottom inset there, so a strip still reserved under a
+                // finger does not move it when it is released (CODEX-3387-1).
                 VStack {
                     Spacer()
                     Text(notice)
@@ -350,7 +353,7 @@ struct ShellFrame: View {
                         .padding(.horizontal, 16).padding(.vertical, 10)
                         .background(Capsule().fill(Color.black.opacity(0.8)))
                         .padding(.horizontal, 24)
-                        .padding(.bottom, below + 16)
+                        .padding(.bottom, (over == nil ? below : insets.bottom) + 16)
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.leading, division.x.preferredPane(required: 282).lowerBound)
@@ -374,7 +377,10 @@ struct ShellFrame: View {
         }
         // The banner hears of the strip this body lays out, not of a reservation made in this update's actions: a new
         // strip is reported with the update that draws it, so a request waits for a strip that is on screen (BA-3,
-        // CODEX-3269-4).
+        // CODEX-3269-4). `reserved` alone does not say that a strip is on screen: under a page over the tabs (#3383) a
+        // reservation a finger still holds is reported with `hidden` true while neither the strip nor its guard is drawn.
+        // What hears this reads the two together, as `TwAds` does: nothing is requested or shown under a cover
+        // (CODEX-3387-2).
         .onChange(of: Report(slot: plan.slot, reserved: strip, hidden: hidden, generation: banner?.generation),
                   initial: true) { _, now in
             // A strip drawn by a body that a later action already released is no longer the reservation: none.
