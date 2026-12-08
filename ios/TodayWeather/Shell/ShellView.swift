@@ -185,8 +185,8 @@ struct ShellView: View {
     var content: ((ShellTab) -> TabContent?)? = nil
     /// The anchored banner of this window (#3211, #3261); nil: none, and the page extends to the menu.
     var banner: ShellBanner? = nil
-    /// A page over the tabs and the menu, from the status bar down, in the given insets (IN-12's settings pages); nil
-    /// while none shows.
+    /// A page over the tabs and the menu, from the status bar down, in the given insets, the window's (IN-12's settings
+    /// pages, IN-13's nationwide pages, S09); nil while none shows. While one shows the banner is hidden (#3383).
     var page: ((ShellInsets) -> AnyView?)? = nil
     @State private var scene: UIWindowScene?
 
@@ -211,9 +211,9 @@ struct ShellView: View {
 /// page gets a bottom content and scroll-indicator inset of the stack's height (`contentMargins`), so its end scrolls
 /// above the stack. The menu never moves; the strip is reserved at the adaptive banner's height for its width while the
 /// banner wants it, the window keeps a 360 pt viewport with it (BA-7) and nothing hides it (the keyboard, S02's editing,
-/// the side menu, popups, the loading overlay, and the sheets and full-screen ads the banner reports as `covered`,
-/// BA-6); it is reserved or released, changing that inset, only at a stable transition (`StripReservation`). With the
-/// keyboard up the page ends at its top (BA-11).
+/// the side menu, popups, the loading overlay, a page over the tabs (#3383: the banner shows only with the four-tab
+/// menu), and the sheets and full-screen ads the banner reports as `covered`, BA-6); it is reserved or released, changing
+/// that inset, only at a stable transition (`StripReservation`). With the keyboard up the page ends at its top (BA-11).
 struct ShellFrame: View {
     let model: ShellModel
     let insets: ShellInsets
@@ -257,10 +257,13 @@ struct ShellFrame: View {
         let catalog = Catalog(code: model.locale.catalog)
         let tab = content.flatMap { $0(model.selected) } ?? defaultContent(model.selected)
         let reservation = self.reservation ?? ownReservation
+        // A page over the tabs covers the menu, so it shows no banner (#3383): it gets the window's insets, with no strip
+        // space, from its first layout.
+        let over = page.flatMap { $0(insets) }
         // BA-6: what hides the banner. The user's action (a tap, the keyboard's field) comes first, so the strip goes at
         // its lift.
         let hidden = keyboard > 0 || model.menuOpen || !model.popups.isEmpty || tab.overlay != nil || tab.hidesBanner
-            || banner?.covered == true
+            || over != nil || banner?.covered == true
         let window = WindowSize(width: size.width, height: size.height, topInset: insets.statusBar + insets.top,
                                 bottomInset: insets.bottom, sideInsets: insets.leading + insets.trailing)
         let stripWidth = division.x.bannerWidth()
@@ -271,10 +274,6 @@ struct ShellFrame: View {
         let below = BottomArea.height(menuBlock: menuBlock, banner: strip?.height, bottomInset: insets.bottom)
         // The page's bottom content inset: the stack, or none while the keyboard (over the stack) ends the page (BA-11).
         let contentInset = keyboard > 0 ? 0 : below
-        // A page over the tabs covers the menu; with a strip its content ends above the banner, which floats over it.
-        let overInsets = strip == nil ? insets : ShellInsets(statusBar: insets.statusBar, top: insets.top, bottom: below,
-                                                             leading: insets.leading, trailing: insets.trailing)
-        let over = page.flatMap { $0(overInsets) }
         return ZStack(alignment: .topLeading) {
             VStack(spacing: 0) {
                 colors.statusBar.color.frame(height: insets.statusBar)
@@ -307,8 +306,9 @@ struct ShellFrame: View {
             }
             .accessibilityHidden(over != nil)
             if let over { over }
-            // The banner floats directly above the menu, at the menu's width (over a page over the tabs too).
-            if let strip {
+            // The banner floats directly above the menu, at the menu's width. A page over the tabs has no menu and no
+            // banner: a strip still reserved under a finger (BA-5) is not drawn over it.
+            if let strip, over == nil {
                 VStack(spacing: 0) {
                     Spacer(minLength: 0)
                     ZStack(alignment: .top) {
