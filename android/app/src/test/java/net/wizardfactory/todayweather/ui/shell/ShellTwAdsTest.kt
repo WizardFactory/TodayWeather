@@ -306,7 +306,7 @@ class ShellTwAdsTest {
         width = 360.dp
         settle()
         assertTrue("the strip of the wider window", exists(ShellTags.BANNER_STRIP))
-        assertEquals("the 328 dp banner was requested", 328, adapter.widths.last())
+        assertEquals("the 360 dp banner was requested", 360, adapter.widths.last())
         present()
         settle()
         adapter.fail()
@@ -319,28 +319,28 @@ class ShellTwAdsTest {
     }
 
     /**
-     * CODEX-3348-14: no fill at 268 dp (a 300 dp window), App Open is presented, the window widens to 360 dp (a 328 dp
+     * CODEX-3348-14: no fill at 300 dp (a 300 dp window), App Open is presented, the window widens to 360 dp (a 360 dp
      * strip, no no-fill there) and back: the new window's plan follows the banner's wish for its own width, at each change.
      */
     @Test
     fun aWidthChangeUnderTheAdFollowsTheNewWindowsWish() {
-        val adapter = Adapter(noFill = setOf(268))
+        val adapter = Adapter(noFill = setOf(300))
         show(adapter)
-        assertEquals("the 268 dp banner was requested", listOf(268), adapter.widths)
-        assertFalse("no fill at 268 dp: no strip", ads.wanted.value)
+        assertEquals("the 300 dp banner was requested", listOf(300), adapter.widths)
+        assertFalse("no fill at 300 dp: no strip", ads.wanted.value)
         assertFalse(exists(ShellTags.BANNER_STRIP))
 
         present()
         settle()
         width = 360.dp
         settle()
-        assertTrue("wanted at 328 dp", ads.wanted.value)
+        assertTrue("wanted at 360 dp", ads.wanted.value)
         assertTrue("the strip of the new window", exists(ShellTags.BANNER_STRIP))
         assertFalse("empty: held", exists(ShellTags.BANNER))
 
         width = 300.dp
         settle()
-        assertFalse("not wanted at 268 dp", ads.wanted.value)
+        assertFalse("not wanted at 300 dp", ads.wanted.value)
         assertFalse("no strip in the old window", exists(ShellTags.BANNER_STRIP))
         assertTrue("still presented", appOpen.presenting)
     }
@@ -592,12 +592,12 @@ class ShellTwAdsTest {
     fun CODEX_3375_5_aResumeThatPresentsAppOpenRequestsTheBannerOnlyAfterTheAd() {
         val adapter = resumedWithANewWidth(opportunity = true)
         assertTrue("App Open presents from the resume", appOpen.presenting)
-        assertEquals("no banner request before or during the presentation", listOf(328), adapter.widths)
+        assertEquals("no banner request before or during the presentation", listOf(360), adapter.widths)
         assertFalse(bannerShown())
         close()
         settle()
         assertEquals("one request at the end", 2, adapter.widths.size)
-        assertEquals(listOf(328, WIDER_STRIP_DP), adapter.widths)
+        assertEquals(listOf(360, WIDER_STRIP_DP), adapter.widths)
     }
 
     /** CODEX-3375-5's control: a resume with no ad at its entry requests the new width in that resume. */
@@ -605,17 +605,17 @@ class ShellTwAdsTest {
     fun CODEX_3375_5_aResumeWithoutAnAdRequestsTheBannerAtOnce() {
         val adapter = resumedWithANewWidth(opportunity = false)
         assertFalse(appOpen.presenting)
-        assertEquals("one request in the resume", listOf(328, WIDER_STRIP_DP), adapter.widths)
+        assertEquals("one request in the resume", listOf(360, WIDER_STRIP_DP), adapter.widths)
     }
 
-    /** A's loaded 328 dp banner; A pauses, its window widens and the spacing passes; A resumes as an entry. */
+    /** A's loaded 360 dp banner; A pauses, its window widens and the spacing passes; A resumes as an entry. */
     private fun resumedWithANewWidth(opportunity: Boolean): Adapter {
         val adapter = loadedAndScrolled()
         presenter.pause()
         width = 380.dp
         settle()
         rule.mainClock.advanceTimeBy(TwAds.SPACING_MS)
-        assertEquals("nothing requested while paused", listOf(328), adapter.widths)
+        assertEquals("nothing requested while paused", listOf(360), adapter.widths)
         presenter.resume(entry = opportunity)
         return adapter
     }
@@ -652,7 +652,7 @@ class ShellTwAdsTest {
         settle()
         assertTrue("the new shell keeps the strip planned", exists(ShellTags.BANNER_STRIP))
         assertFalse("held while the ad covers the recreated activity", bannerShown())
-        assertEquals("the old activity's one request", listOf(328), old.widths)
+        assertEquals("the old activity's one request", listOf(360), old.widths)
         rule.mainClock.advanceTimeBy(TwAds.SPACING_MS)
         close()
         settle()
@@ -660,13 +660,13 @@ class ShellTwAdsTest {
         assertFalse(bannerShown())
         recreated.resume()
         settle()
-        assertEquals("exactly one request, by the new adapter, at its resume", listOf(328), adapter.widths)
-        assertEquals(listOf(328), old.widths)
+        assertEquals("exactly one request, by the new adapter, at its resume", listOf(360), adapter.widths)
+        assertEquals(listOf(360), old.widths)
         assertEquals("the recreated activity hears the end", 1, recreated.ends)
         adapter.load()
         settle()
         assertTrue(bannerShown())
-        assertEquals(listOf(328), adapter.widths)
+        assertEquals(listOf(360), adapter.widths)
     }
 
     /**
@@ -751,13 +751,13 @@ class ShellTwAdsTest {
         val adapter = Adapter()
         val start = rule.mainClock.currentTime
         show(adapter)
-        assertEquals("the 268 dp banner was requested", listOf(268), adapter.widths)
+        assertEquals("the 300 dp banner was requested", listOf(300), adapter.widths)
         adapter.load()
         settle()
         width = 360.dp
         settle()
         assertTrue("the wider window's strip", exists(ShellTags.BANNER_STRIP))
-        assertEquals("its request waits for the spacing", listOf(268), adapter.widths)
+        assertEquals("its request waits for the spacing", listOf(300), adapter.widths)
         rule.mainClock.autoAdvance = false
         advanceExactly(start + TwAds.SPACING_MS - 100 - rule.mainClock.currentTime)
         rule.onNodeWithTag(ShellTags.MENU_BUTTON).performClick()
@@ -775,12 +775,12 @@ class ShellTwAdsTest {
         rule.onNodeWithTag(ShellTags.row(MenuRow.UNITS)).performScrollTo().performClick()
         frames(6)
         assertTrue("the page shows", exists(OVER))
-        assertEquals("no request on the way from the menu to the page", listOf(268), adapter.widths)
+        assertEquals("no request on the way from the menu to the page", listOf(300), adapter.widths)
         rule.mainClock.autoAdvance = true
         settle()
         rule.mainClock.advanceTimeBy(60_000)
         rule.waitForIdle()
-        assertEquals("none while the page shows", listOf(268), adapter.widths)
+        assertEquals("none while the page shows", listOf(300), adapter.widths)
     }
 
     /**
@@ -833,7 +833,7 @@ class ShellTwAdsTest {
         rule.mainClock.autoAdvance = true
         settle()
         assertEquals(withStrip, tabViewportBottom(), 0.5f)
-        assertEquals("no request but the first", listOf(328), adapter.widths)
+        assertEquals("no request but the first", listOf(360), adapter.widths)
     }
 
     /**
@@ -847,7 +847,7 @@ class ShellTwAdsTest {
         width = 360.dp
         val adapter = Adapter()
         show(adapter)
-        assertEquals(listOf(328), adapter.widths)
+        assertEquals(listOf(360), adapter.widths)
         shellAds.setPermitted(false)
         settle()
         assertFalse("released while requests are not permitted", exists(ShellTags.BANNER_STRIP))
@@ -867,7 +867,7 @@ class ShellTwAdsTest {
         repeat(6) { frame() }
         rule.mainClock.autoAdvance = true
         settle()
-        assertEquals("only the wider window's banner", listOf(328, WIDER_STRIP_DP), adapter.widths)
+        assertEquals("only the wider window's banner", listOf(360, WIDER_STRIP_DP), adapter.widths)
     }
 
     private companion object {
@@ -878,6 +878,6 @@ class ShellTwAdsTest {
         const val OVER = "over-page"
 
         /** The strip of a 380 dp window (16 dp margins). */
-        const val WIDER_STRIP_DP = 348
+        const val WIDER_STRIP_DP = 380
     }
 }

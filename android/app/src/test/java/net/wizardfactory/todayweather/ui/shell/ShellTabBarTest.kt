@@ -95,12 +95,14 @@ class ShellTabBarTest {
      */
     private fun insets(navigation: Int = 48, tappable: Boolean = true, side: Int = 0) {
         rule.runOnUiThread {
-            val nav = Insets.of(0, 0, side * 2, navigation * 2)
+            fun px(dp: Int) = Math.round(dp * rule.density.density)
+            val status = Insets.of(0, px(24), 0, 0)
+            val nav = Insets.of(0, 0, px(side), px(navigation))
+            val tap = if (tappable) Insets.of(0, px(24), px(side), px(navigation)) else status
             val builder = WindowInsetsCompat.Builder()
-                .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, 48, 0, 0)).setInsetsIgnoringVisibility(WindowInsetsCompat.Type.statusBars(), Insets.of(0, 48, 0, 0))
+                .setInsets(WindowInsetsCompat.Type.statusBars(), status).setInsetsIgnoringVisibility(WindowInsetsCompat.Type.statusBars(), status)
                 .setInsets(WindowInsetsCompat.Type.navigationBars(), nav).setInsetsIgnoringVisibility(WindowInsetsCompat.Type.navigationBars(), nav)
-                .setInsets(WindowInsetsCompat.Type.tappableElement(), if (tappable) nav else Insets.of(0, 48, 0, 0))
-                .setInsetsIgnoringVisibility(WindowInsetsCompat.Type.tappableElement(), if (tappable) nav else Insets.of(0, 48, 0, 0))
+                .setInsets(WindowInsetsCompat.Type.tappableElement(), tap).setInsetsIgnoringVisibility(WindowInsetsCompat.Type.tappableElement(), tap)
             ViewCompat.dispatchApplyWindowInsets(rule.activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0), builder.build())
         }
         rule.waitForIdle()

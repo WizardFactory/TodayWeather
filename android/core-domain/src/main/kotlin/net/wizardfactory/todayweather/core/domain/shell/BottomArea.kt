@@ -1,10 +1,7 @@
 package net.wizardfactory.todayweather.core.domain.shell
 
-import kotlin.math.ceil
 import kotlin.math.floor
-import kotlin.math.roundToInt
 import kotlin.math.max
-import kotlin.math.min
 
 /** The window the shell lays out, in dp: its size, the status bar's height, the navigation bar's and the side insets together. */
 data class WindowSize(val widthDp: Float, val heightDp: Float, val topInsetDp: Float, val bottomInsetDp: Float, val sideInsetsDp: Float)
@@ -19,96 +16,44 @@ data class Strip(val widthDp: Int, val heightDp: Int)
 data class StripPlan(val slot: Strip?, val target: Strip?)
 
 /**
- * The floating bottom stack of the shell (specs/issue-3246.md BA-1, BA-2, BA-7, BA-10, BA-11; #3270, AK 2026-12-02,
- * design E: the banner in a fixed space and an opaque menu, as AdMob's banner guidance asks). From the window's bottom:
- * the navigation bar's inset (counted once), the menu block (the opaque rounded menu with [MENU_PADDING_DP] above and
- * below it) and, while a banner strip is reserved, the banner directly above the menu, the menu block's top padding being
- * the [GAP_DP] between them. Menu and banner keep [MARGIN_DP] from the sides of the window without its side insets and
- * are at most [MENU_MAX_WIDTH_DP] wide. Every page's viewport ends at the stack's top, padded at its bottom by the
- * stack's height less the keyboard ([contentPaddingDp]); nothing of the page lies under the stack.
+ * The bottom stack of the shell (specs/issue-3246.md BA-1, BA-2, BA-7, BA-10, BA-11; #3270, design E: the banner in a fixed
+ * space, as AdMob's banner guidance asks; #3392, AK 2026-12-09: a full-width tab bar, as YouTube Android). From the
+ * window's bottom: the navigation bar's inset (counted once), the menu block (the opaque tab bar across the window's
+ * inner width) and, while a banner strip is reserved, the [GAP_DP] above the bar and the banner above it, at the same
+ * width. Every page's viewport ends at the stack's top, padded at its bottom by the stack's height less the keyboard
+ * ([contentPaddingDp]); nothing of the page lies under the stack.
  */
 object BottomArea {
     /** The shortest page viewport (status bar excluded, header included) that keeps a banner (BA-7); tunable on device. */
     const val MIN_VIEWPORT_DP = 360f
 
-    /** The shell's horizontal margins around the menu and the strip (BA-2 starting value). */
-    const val MARGIN_DP = 16f
-
-    /** The rounded menu's widest surface (BA-8), which the banner matches: on a wider window both stay centered at this width. */
-    const val MENU_MAX_WIDTH_DP = 600f
-
-    /** Space above and below the menu's surface in the stack. */
-    const val MENU_PADDING_DP = 8f
-
     /**
-     * Non-interactive space between the banner and the menu's surface (BA-2; AK, 2026-12-01: about 8 as in the
-     * reference): the menu block's top padding.
+     * Non-interactive space between the banner and the tab bar (BA-2; AK, 2026-12-01: about 8 as in the reference),
+     * part of the strip: without a banner the bar meets the page.
      */
     const val GAP_DP = 8f
 
-    /** A tab's least width (BA-8), the space between tabs and the menu surface's inset at each side, as the menu lays them out. */
+    /** A tab's least width and height (BA-8). */
     const val TAB_TARGET_DP = 48f
-    const val TAB_SPACING_DP = 2f
-    const val MENU_INSET_DP = 4f
-
-    /** The narrowest menu: four 48 dp targets, 2 dp between them and the surface's 4 dp inset at each side (BA-8). */
-    const val MENU_LEAST_DP = 4 * TAB_TARGET_DP + 3 * TAB_SPACING_DP + 2 * MENU_INSET_DP
 
     /**
-     * [MENU_LEAST_DP] in whole pixels at [density], from the parts the menu's row lays out (CODEX-3271-5, round 3): the two
-     * insets and the three spaces rounded as Compose rounds a dp to pixels, and four tabs of 48 dp rounded up, so the row's
-     * weights give each tab at least 48 dp.
-     */
-    fun menuLeastPx(density: Float): Int =
-        2 * (MENU_INSET_DP * density).roundToInt() + 3 * (TAB_SPACING_DP * density).roundToInt() + 4 * ceil(TAB_TARGET_DP * density - EPSILON).toInt()
-
-    /**
-     * The margin at each side of the menu and the banner: [MARGIN_DP], less in a window too narrow for [MENU_LEAST_DP]
-     * with it (CODEX-3271-5), never below 0. In dp, for the model; the layout uses [menuPixels].
-     */
-    fun menuMarginDp(window: WindowSize): Float =
-        ((window.widthDp - window.sideInsetsDp - MENU_LEAST_DP) / 2).coerceIn(0f, MARGIN_DP)
-
-    /** The menu's width: the window without its side insets and both margins, up to [MENU_MAX_WIDTH_DP]. */
-    fun menuWidthDp(window: WindowSize): Float =
-        max(0f, min(MENU_MAX_WIDTH_DP, window.widthDp - window.sideInsetsDp - 2 * menuMarginDp(window)))
-
-    /** The menu's and the banner's box in the pixels of the space beside the side insets: left edge and width. */
-    data class MenuPixels(val leftPx: Int, val widthPx: Int)
-
-    /**
-     * The one pixel computation of the menu's and the banner's box (CODEX-3271-5, round 2), in [availablePx] (the window
-     * without its side insets) at [density]: the [MARGIN_DP] margins rounded to whole pixels while the menu keeps at least
-     * [MENU_LEAST_DP] rounded up (so each of the four tabs keeps 48 dp), at most [MENU_MAX_WIDTH_DP]; in a narrower window
-     * the menu takes [MENU_LEAST_DP] and the margins share the rest, the odd pixel going to the right one. The menu and the
-     * banner are laid out in this box, so their edges are the same pixels.
-     */
-    fun menuPixels(availablePx: Int, density: Float): MenuPixels {
-        val least = menuLeastPx(density)
-        val margin = (MARGIN_DP * density).roundToInt()
-        val cap = (MENU_MAX_WIDTH_DP * density).roundToInt()
-        val width = if (availablePx - 2 * margin >= least) min(cap, availablePx - 2 * margin) else min(availablePx, least)
-        val box = max(0, width)
-        return MenuPixels((availablePx - box) / 2, box)
-    }
-
-    /**
-     * The strip's inner width, which the banner is requested at and its adaptive height and BA-7 use: the menu's width
-     * ([menuPixels], the one computation for both) at [density], whole dp rounded down.
+     * The strip's inner width, which the banner is requested at and its adaptive height and BA-7 use (#3392): the window
+     * without its side insets, the tab bar's width, in whole pixels at [density] as the layout gives it, whole dp
+     * rounded down, so the banner never overflows the bar's edges.
      */
     fun stripWidthDp(window: WindowSize, density: Float = 1f): Int {
         val available = floor((window.widthDp - window.sideInsetsDp) * density + EPSILON).toInt()
-        return floor(menuPixels(available, density).widthPx / density + EPSILON).toInt()
+        return max(0, floor(available / density + EPSILON).toInt())
     }
 
     /** Float error tolerated when pixels are turned back into dp. */
     private const val EPSILON = 0.001f
 
-    /** What a reserved strip adds to the stack above the menu block: the rest of the gap (none) and the banner. */
-    fun stripDp(bannerHeightDp: Int): Float = GAP_DP - MENU_PADDING_DP + bannerHeightDp
+    /** What a reserved strip adds to the stack above the menu block: the gap and the banner. */
+    fun stripDp(bannerHeightDp: Int): Float = GAP_DP + bannerHeightDp
 
     /**
-     * The strip's area (BA-2): from the banner's top down to the menu's surface, the window's width. A fixed space on
+     * The strip's area (BA-2): from the banner's top down to the tab bar, the window's inner width. A fixed space on
      * Android (design E): no page lies under it, so a touch beside or below the ad reaches nothing; the ad keeps its own.
      */
     fun guardDp(bannerHeightDp: Int): Float = bannerHeightDp + GAP_DP
