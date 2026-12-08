@@ -11,7 +11,7 @@
     "title": "Weather collection and persistence",
     "repository": {
       "url": "https://github.com/WizardFactory/TodayWeather",
-      "revision": "890c2313dd0a06b09651f8fa3ea9fd0d269cb79e",
+      "revision": "4433c40ae0bdaf602e025c99b51db1dc7a7075d8",
       "provider": "github",
       "link_mode": "local-only"
     },
@@ -93,6 +93,31 @@
       "size": [
         185,
         70
+      ]
+    },
+    {
+      "id": "airkorea_img",
+      "type": "backend",
+      "label": "AirKorea image decoder",
+      "sublabel": "608×772 LCC & legend",
+      "pos": [
+        895,
+        285
+      ],
+      "size": [
+        190,
+        70
+      ],
+      "sources": [
+        {
+          "path": "server/lib/airkoreaImageLayout.js"
+        },
+        {
+          "path": "server/lib/airkorea.finedust.image.parser.js"
+        },
+        {
+          "path": "server/controllers/airkorea.dust.image.controller.js"
+        }
       ]
     },
     {
@@ -205,6 +230,18 @@
       "labelDy": 80
     },
     {
+      "id": "fetch-airkorea-img",
+      "from": "fetch",
+      "to": "airkorea_img",
+      "label": "GIF frames"
+    },
+    {
+      "id": "airkorea-img-storage",
+      "from": "airkorea_img",
+      "to": "storage",
+      "label": "Hourly rows"
+    },
+    {
       "id": "scrape-station",
       "from": "scrape",
       "to": "station",
@@ -258,7 +295,7 @@
         "Skip keys the provider rejects as credentials; a key at its daily quota is skipped until KST midnight (#2745).",
         "Await station and province aggregate storage; emit sanitized UTC outcomes.",
         "Nation: retain fresh province averages; absent data uses shared global air at representative points.",
-        "Local #2756/#3384 candidate: defaults to 608x772 (NIER LCC, horizontal 4-segment gradient legend, overlay/halo-safe ring sampling, consecutive INVALID_IMAGE alert) while retaining explicit 820x820 config; variable per-pollutant frame counts, 05/11/17/23 cycles start +1h KST, stored as UTC instants. No production claim."
+        "Local #2756/#3384 candidate: defaults to 608x772 (NIER LCC, horizontal 4-segment gradient curve + flat-run legend checks, overlay/halo-safe ring sampling, worker-scoped per-stream consecutive INVALID_IMAGE alert + dual path diagnosis) while retaining explicit 820x820 config; variable per-pollutant frame counts, 05/11/17/23 cycles start +1h KST, stored as UTC instants. No production claim."
       ]
     },
     {
