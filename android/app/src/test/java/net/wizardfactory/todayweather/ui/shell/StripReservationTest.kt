@@ -313,4 +313,63 @@ class StripReservationTest {
         reservation.target(wide, "w2", overTabs = true)
         assertEquals(wide, reservation.reserved)
     }
+
+    /**
+     * CODEX-3386-8: a reservation created with a page already shown (a recreation with the saved route) holds nothing: its
+     * saved strip was laid out in the window before, so its plans follow the rules as without the page, as a reservation
+     * created under an ad does ([aReservationCreatedUnderTheAdFollowsTheNormalRules]).
+     */
+    @Test
+    fun aReservationCreatedUnderAPageHoldsNothing() = runTest {
+        val reservation = StripReservation(backgroundScope, wide)
+        reservation.target(null, "w2", overTabs = true)
+        assertNull(reservation.reserved, "the new window has no slot: released under the page")
+        reservation.target(strip, "w2", overTabs = true)
+        assertEquals(strip, reservation.reserved)
+        reservation.target(strip, "w2")
+        assertEquals(strip, reservation.reserved, "closed")
+    }
+
+    /**
+     * CODEX-3386-9's order: the close is planned for the window the page held, and the next plan is for another window.
+     * The close's quiet period kept the tab as it was left in its window; in another window it keeps nothing, so the new
+     * plan applies at once, as without a page.
+     */
+    @Test
+    fun aNewWindowJustAfterTheCloseAppliesAtOnce() = runTest {
+        val reservation = StripReservation(backgroundScope, strip)
+        reservation.target(strip, "w1")
+        reservation.target(strip, "w1", overTabs = true)
+        advanceTimeBy(10_000)
+        reservation.target(strip, "w1")
+        advanceTimeBy(16)
+        reservation.target(wide, "w2")
+        assertEquals(wide, reservation.reserved)
+    }
+
+    /** The close's own plan is for another window: nothing of the window the page held is kept after it. */
+    @Test
+    fun aCloseInAnotherWindowAppliesAtOnce() = runTest {
+        val reservation = StripReservation(backgroundScope, strip)
+        reservation.target(strip, "w1")
+        reservation.target(strip, "w1", overTabs = true)
+        advanceTimeBy(10_000)
+        reservation.target(wide, "w2")
+        assertEquals(wide, reservation.reserved)
+    }
+
+    /** BA-5 still applies after the close: a lift's quiet period holds a new window's plan as it does without a page. */
+    @Test
+    fun aLiftsQuietPeriodAfterTheCloseHoldsANewWindowAsWithoutAPage() = runTest {
+        val reservation = StripReservation(backgroundScope, strip)
+        reservation.target(strip, "w1")
+        reservation.target(strip, "w1", overTabs = true)
+        reservation.target(strip, "w1")
+        reservation.touchDown()
+        reservation.touchUp()
+        reservation.target(wide, "w2")
+        assertEquals(strip, reservation.reserved, "within the lift's quiet period")
+        advanceTimeBy(quiet + 1)
+        assertEquals(wide, reservation.reserved)
+    }
 }
