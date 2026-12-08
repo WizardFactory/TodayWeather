@@ -50,8 +50,8 @@ The bottom tabs switch between pages. You can set the automatic refresh interval
 under 업데이트 주기 in the menu.
 
 The four tabs sit in an opaque bar across the full width of the bottom of the
-screen (#3392); each page ends above it at a thin line, so scrolled to the end the
-last row stops above the bar. The selected tab shows a filled icon and a semibold
+screen (#3392), with a thin line at its top edge; each page ends above it, so
+scrolled to the end the last row stops above the bar. The selected tab shows a filled icon and a semibold
 label, the others outline icons; with high-contrast text on, a short line at the
 bar's top edge also marks the selected tab. The bar shows on the pages with tabs (the
 start, alarm, settings and nationwide pages have none). When the app shows a banner

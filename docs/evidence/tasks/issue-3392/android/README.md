@@ -3,7 +3,7 @@
 These captures were taken on 2026-12-09, after AK's decision of the same day that the Android tab menu becomes a full-width bar, as in YouTube Android ([spec](../../../../../specs/issue-3246.md#bottom-area) BA-1, BA-2 and BA-8). They come from two builds on branch `feat/3392-android-full-width-tab-bar`:
 
 - **Before:** built from `04561f4ad`, the base: the floating rounded menu of #3270.
-- **After:** built from `18a678056`. Its app code is that of `f02cd3fae`, the change; the later commit changes documentation and code comments only.
+- **After:** built from `05f2de71a`: the change (`f02cd3fae`) with the fixes of Codex round 1 on PR #3393, the banner requested at the strip's pixels and one hairline, the bar's own (CODEX-3393-1 to -3). The after captures were taken again with it on 2026-12-09; the first after captures, from `18a678056`, showed a second hairline at the page's end above the banner.
 
 Both are debug builds with the Firebase configuration. Each serves Google's adaptive banner test unit (`ca-app-pub-3940256099942544/9214589741`) through the Google Mobile Ads SDK and the app's real UMP flow.
 
@@ -23,7 +23,7 @@ Both settings were reset afterwards. Every capture shows the loaded test banner.
 | File | Build | What it shows |
 | --- | --- | --- |
 | `before-phone-light.png` | before | Hourly in the light theme: the rounded menu 16 dp from the sides with the soft pill on Hourly, and the banner at the menu's width above it. |
-| `after-phone-light.png` | after | The same: the opaque bar across the whole width with a hairline at its top, the filled clock glyph and a semibold label on Hourly with no pill, and the banner at the window's width above it, 8 dp apart. The bar's white runs under the gesture handle. |
+| `after-phone-light.png` | after | The same: the opaque bar across the whole width with its hairline at its top, the filled clock glyph and a semibold label on Hourly with no pill, and the banner at the window's width above it, 8 dp apart. The bar's white runs under the gesture handle. |
 | `before-phone-dark.png` | before | Hourly in the dark theme with the rounded menu. |
 | `after-phone-dark.png` | after | The same with the full-width bar on its dark surface. |
 | `before-phone-font-2.0.png` | before | Hourly at font scale 2.0: the rounded menu grows and Locations wraps. |
@@ -31,6 +31,6 @@ Both settings were reset afterwards. Every capture shows the loaded test banner.
 | `before-tablet-landscape.png` | before | The 1280×800 dp window: the menu and the banner capped at 600 dp in the middle. |
 | `after-tablet-landscape.png` | after | The same window: the bar and the banner span the whole width. |
 | `before-bottom.png` | before | The bottom area enlarged: the banner, the gap, the rounded menu with its outline and pill, and the page's background around them. |
-| `after-bottom.png` | after | The bottom area enlarged: the banner and the bar at the same edges, the 8 dp gap showing the page's background, the bar's hairline, and the bar's surface under the gesture inset. |
+| `after-bottom.png` | after | The bottom area enlarged: the banner and the bar at the same edges, the 8 dp gap showing the page's background, the bar's hairline as the one line (the thin frame around the ad is the test creative's own), and the bar's surface under the gesture inset. At 1,080 px and 420 dpi the request is 411 dp, an ad of 1,078 px centered in the strip, 1 px at each side. |
 
 Not captured: three-button navigation (the bar then ends at the navigation bar; `ShellTabBarTest` covers it), high-contrast text (the 2 dp line over the selected tab; `ShellTabBarTest`), and a physical device.
