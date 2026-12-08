@@ -164,42 +164,53 @@ The older `controllerCollector` supports WU and DSF collection (its DSF requests
 - Current, short, station and air products can have different publication times. Read-time merges may produce partial or differently-aged responses.
 - The historical provider URLs, external geocoder and release environment need separate integration verification before operating this code.
 
-## AirKorea image-derived hourly recovery (#2756)
+## AirKorea image-derived hourly recovery (#2756, #3384)
 
-The local recovery candidate supports the characterized 820×820 NIER 09km
-PM10/PM2P5 animation with a positive integer frame count taken independently from
-each decoded pollutant. The initial #2756 replay covered one 48-frame 23-cycle
-pair; subsequent actual inputs contain 42, 36 and 54 frames for the 05, 11 and
-17 cycles. Those counts are dated observations, not parser constants.
-[Variable-frame evidence](../evidence/tasks/issue-2756/variable-frames.md).
+On 2026-12-01/05 KST (`#3384`), AirKorea transitioned the NIER 09km PM10/PM2P5
+`2days.ani.gif` canvas from `820×820` to `608×772` (`2026-11-30 23시` remained
+`820×820`; `2026-12-01 17시` onwards are `608×772`). The local candidate defaults
+to the `608×772` profile while retaining full explicit `820×820` config support;
+positive integer frame counts are taken independently from each decoded
+pollutant GIF (`42/36/54/48` frames observed for cycles `05/11/17/23`). Those
+counts remain dated observations, not parser constants.
+[#3384 `608×772` characterization](../evidence/tasks/issue-3384/characterization.md)
+and [variable-frame #2756 evidence](../evidence/tasks/issue-2756/variable-frames.md).
 
-The gather worker's 820×830 private setting caused repeated `INVALID_IMAGE`
-failures on 2026-10-15; the image hourly store had zero rows while original
-forecasts and observations were current. The follow-up issue comment reports a
-17-cycle rejection after the initial fix and a separate original-acquisition
-timeout. Those later production observations were not independently rechecked.
-[Initial runtime evidence and replay](../evidence/tasks/issue-2756/verification.md).
+During `#2756`, the gather worker's private `820×830` setting caused repeated
+`INVALID_IMAGE` failures on 2026-10-15; a follow-up issue comment noted a
+17-cycle rejection and an original-acquisition timeout that were not separately
+rechecked in production. [Initial runtime evidence and replay](../evidence/tasks/issue-2756/verification.md).
 
-After original forecast collection, the image controller validates both source
-paths and every decoded frame's shape, calibration and 36-band legend before
-station upserts. The characterized 05/11/17/23 cycle schedule supplies the first
-hour as image date plus cycle hour plus one hour in KST; frame count determines
-the final hour. Directory and model dates must agree. Calendar rollover uses UTC
-fields as KST wall-clock fields, independently of original-publication reuse or
-the host clock. BSON dates encode those KST hours as UTC instants; the shared KAQ
-writer is unchanged.
+After original forecast collection, [`AirkoreaDustImageController`](../../server/controllers/airkorea.dust.image.controller.js)
+and [`AirkoreaImageParser`](../../server/lib/airkorea.finedust.image.parser.js)
+validate both source paths and every decoded frame's dimensions, config geometry,
+and legend before station upserts (`[lib/airkoreaImageLayout.js](../../server/lib/airkoreaImageLayout.js)`):
 
-Each frame's legend colours must match the nominal band sequence within unique,
-non-overlapping neighbourhoods derived from palette spacing, replacing
-the fixed four-level rounding allowance. Station colours use the validated
-palette of that frame and yield quantized lower-threshold concentrations.
-Ambiguous or unmatched station colours omit values; unsupported geometry,
-malformed legends and uncharacterized cycle times reject the image pair.
+- Under the default `608×772` profile, every frame validates white margins
+  (`y=711, 729`) and 5-row vertical averages (`y=718..722`) across the Blue →
+  Green → Yellow → Red horizontal bar (`x=354..567`, absorbing GIF dithering and
+  coarse quantization of unused segments), decodes concentrations along the
+  6-piece continuous curve aligned with `AqiConverter.value2grade('airkorea', ...)`,
+  projects default coordinates via fitted NIER 09km Lambert Conformal Conic
+  (`slat1=30°, slat2=60°, olon=126°`, RMSE `1.16 px` across 15 landmarks),
+  excludes the legend box (`338..589 × 679..752`) and dark wind-arrow/coastline
+  halos (`max(RGB) < 155 && L∞ > 20`, keeping light municipal borders), and takes
+  the closest clean Chebyshev ring (`r=0..6`) lower-median.
+- Under explicit `820×820` configuration, every frame validates the vertical
+  36-band legend at `x=680` with spacing-derived non-overlapping neighborhoods
+  and yields lower-threshold estimates within `r <= 3`.
 
-The inherited geographic box remains an approximate rectangular projection;
-current raster map bounds are defaults and explicit environment overrides remain
-validated. The repository change does not override a private host config that
-still hardcodes height 830. [Calibration, rollout and rollback](../operations/airkorea-image-forecast.md).
+The characterized `05/11/17/23` cycle schedule supplies the first hour as image
+date plus cycle hour plus one hour in KST; frame count determines the final
+hour. Calendar rollover uses UTC fields as KST wall-clock fields independently of
+original-publication reuse or the host clock. BSON dates encode those KST hours
+as UTC instants; the shared KAQ writer is unchanged. Unsupported layouts,
+malformed legends, missing pairs, or size mismatches reject before station writes
+and increment a parser failure counter that emits
+`ImgParser> ALERT repeated AirKorea image layout failure` at two or more
+consecutive `INVALID_IMAGE` errors (resetting on valid decode). Repository
+changes do not overwrite a private host config file until deployment
+reconciliation; see [calibration, rollout and rollback](../operations/airkorea-image-forecast.md).
 The shared app's `airForecastSource=kaq` selection is unchanged.
 
 ## AWS KAQ producer versus repository consumer

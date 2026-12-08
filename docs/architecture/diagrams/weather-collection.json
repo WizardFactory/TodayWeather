@@ -252,13 +252,13 @@
     },
     {
       "dot": "cyan",
-      "title": "AirKorea recovery (#2636, #2756 candidate)",
+      "title": "AirKorea recovery (#2636, #2756, #3384 candidate)",
       "items": [
         "All AirKorea calls (observations, station list, forecast, nearby) use supported HTTPS services; validate every page before writes.",
         "Skip keys the provider rejects as credentials; a key at its daily quota is skipped until KST midnight (#2745).",
         "Await station and province aggregate storage; emit sanitized UTC outcomes.",
         "Nation: retain fresh province averages; absent data uses shared global air at representative points.",
-        "Local #2756 candidate: 820x820; each GIF supplies its own frame count. Characterized 05/11/17/23 cycles start one hour later in KST; validate each frame palette and store UTC instants. No production recovery claim."
+        "Local #2756/#3384 candidate: defaults to 608x772 (NIER LCC, horizontal 4-segment gradient legend, overlay/halo-safe ring sampling, consecutive INVALID_IMAGE alert) while retaining explicit 820x820 config; variable per-pollutant frame counts, 05/11/17/23 cycles start +1h KST, stored as UTC instants. No production claim."
       ]
     },
     {

@@ -1,0 +1,88 @@
+{
+  "scenarios": [
+    {
+      "id": "US1",
+      "user": "Gather operator",
+      "goal": "Decode and store all four 608x772 AirKorea forecast cycles (05, 11, 17, 23) for both PM10 and PM2.5 with accurate KST labels and UTC storage instants",
+      "prerequisites": "Default 608x772 configuration in server/config/config.js and valid paired PM10/PM2P5 GIFs for each cycle",
+      "steps": [
+        "Invoke AirkoreaDustImageController.getDustImage with valid 05/11/17/23 PM10 and PM2P5 URLs",
+        "Validate all decoded frames (42/36/54/48 respectively) and horizontal 4-segment gradient legends",
+        "Extract hourly station forecasts and persist to isolated storage across UTC and non-UTC host timezones",
+        "Read stored forecasts back through AirkoreaHourlyForecastController.getForecast"
+      ],
+      "expected": "Both pollutants keep their exact frame counts, first KST hour equals cycle + 1, final hour reaches 23:00 KST, BSON date matches UTC instant, and all values are finite, nonnegative, and grade-consistent",
+      "failure": "Missing pollutant path, non-6h cycle, calendar mismatch, or invalid frame count rejects the pair with 0 station rows written",
+      "criteria": [
+        "AC1"
+      ]
+    },
+    {
+      "id": "US2",
+      "user": "API consumer (coastal, urban, and Jeju stations)",
+      "goal": "Receive accurate PM10/PM2.5 forecasts under NIER LCC mapping without wind-arrow, coastline, halo, or legend-box corruption",
+      "prerequisites": "Decoded 608x772 forecast frames containing dark-gray wind arrows, coastlines, faint municipal lines, and the bottom-right white legend box",
+      "steps": [
+        "Query getDustInfo for urban, coastal, Jeju, and remote island coordinates",
+        "Project coordinates via NIER LCC (RMSE <= 2.5 px, max <= 4.0 px across >=10 landmarks)",
+        "Reject pixels overlapping dark overlays/halos or the legend box and resolve clean values via closest Chebyshev ring lower-median within r <= 6"
+      ],
+      "expected": "Mainland, coastal, and Jeju stations decode cleanly to surrounding concentration bands without arrow spikes; fully obscured or legend-box locations omit row.val cleanly",
+      "failure": "Coordinates outside the characterized map area throw INVALID_STATION_COORDINATE without storing invalid rows",
+      "criteria": [
+        "AC2",
+        "AC3"
+      ]
+    },
+    {
+      "id": "US3",
+      "user": "Release / deployment operator",
+      "goal": "Override calibration via AIRKOREA_KOREA_IMAGE_* env vars or preserve explicit 820x820 profile while failing closed on uncalibrated mismatches",
+      "prerequisites": "Process environment with custom MAP_*/COORDI_* overrides or explicit 820x820 SIZE/MAP/COORDI overrides",
+      "steps": [
+        "Set custom AIRKOREA_KOREA_IMAGE_COORDI_* and MAP_* overrides and decode a 608x772 GIF",
+        "Set explicit 820x820 config and decode an 820x820 GIF",
+        "Decode an 820x820 GIF or mismatched-size 608x773 GIF under default 608x772 config"
+      ],
+      "expected": "Explicit rectangular coordinate overrides and explicit 820x820 profile decode accurately; uncalibrated sizes or mismatched configs reject with INVALID_IMAGE and 0 writes",
+      "failure": "Any out-of-bounds map rect or degenerate geographic box throws INVALID_IMAGE before writes",
+      "criteria": [
+        "AC2",
+        "AC4"
+      ]
+    },
+    {
+      "id": "US4",
+      "user": "On-call / gather operator",
+      "goal": "Detect malformed legends immediately without writing corrupt rows and receive consecutive INVALID_IMAGE failure alerts in parser logs",
+      "prerequisites": "Valid 608x772 frame sequence mutated on a frame legend (blank, swapped, missing white margin, or corrupted final frame) or repeated invalid frames",
+      "steps": [
+        "Submit a 608x772 GIF with corrupted legend on frame 0 or final frame (while retaining coarse-quantized unused-red acceptance as on 2026/12/01/17)",
+        "Submit two consecutive invalid images followed by a valid image through AirkoreaImageParser.getPixelMap",
+        "Inspect written station rows and parser error logs"
+      ],
+      "expected": "Malformed legends reject before any station write; parser logs observed vs configured size and reason, emits an explicit consecutive-failure alert at count >= 2, and resets counter after valid decode",
+      "failure": "Zero rows stored on any validation failure; alert never suppressed on repeated failures",
+      "criteria": [
+        "AC4"
+      ]
+    },
+    {
+      "id": "US5",
+      "user": "Maintainer / reviewer",
+      "goal": "Verify documentation, characterization evidence, private-inputs backup record, Archify diagram, CI, and independent pre-merge reviews",
+      "prerequisites": "Tested branch candidate committed and pushed to PR targeting master without merge authority",
+      "steps": [
+        "Verify docs/operations/airkorea-image-forecast.md, private-inputs.md, weather-collection.md, evidence characterization.md, and Archify weather-collection diagram",
+        "Run scripts/check-artifact-policy.py --staged and --range origin/master..HEAD",
+        "Complete PR CI checks and both required independent PR reviews (codex/gpt-6.2-sol high and claude/claude-opus-5-5 high) and record merge-ready receipt with merge_authorized=false"
+      ],
+      "expected": "All maintained docs/links/diagram pass checks without secrets; PR CI green and both independent reviewers return PASS with PR left unmerged",
+      "failure": "Any policy error, missing evidence, CI failure, or unresolved Required review finding blocks pre-merge readiness",
+      "criteria": [
+        "AC5",
+        "AC6"
+      ]
+    }
+  ]
+}

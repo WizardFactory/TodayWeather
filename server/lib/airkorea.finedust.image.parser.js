@@ -7,6 +7,7 @@ var getPixels = require('get-pixels');
 var layout = require('./airkoreaImageLayout');
 //var fs = require('fs');
 var airkoreaDustImage = require('../config/config').image.airkorea_korea_image;
+var consecutiveInvalidCount = 0;
 
 
 
@@ -59,10 +60,31 @@ AirkoreaImageParser.prototype.getPixelMap = function(path, type, coordnate, cb){
         }
 
         var legends;
-        try {legends = layout.validate(pixels,airkoreaDustImage);}
+        try {
+            legends = layout.validate(pixels, airkoreaDustImage);
+            consecutiveInvalidCount = 0;
+        }
         catch (error) {
-            log.error('ImgParser> Unsupported AirKorea image layout');
-            return cb(error);
+            consecutiveInvalidCount += 1;
+            var reason = (error && error.reason) ? error.reason : 'invalid-layout';
+            var observed = (pixels && Array.isArray(pixels.shape) && pixels.shape.length >= 3)
+                ? (pixels.shape[1] + 'x' + pixels.shape[2])
+                : 'unknown';
+            var configured = (airkoreaDustImage && airkoreaDustImage.size)
+                ? (airkoreaDustImage.size.width + 'x' + airkoreaDustImage.size.height)
+                : 'unknown';
+            log.error('ImgParser> Unsupported AirKorea image layout (reason=' + reason +
+                ', observed=' + observed + ', configured=' + configured +
+                ', consecutive=' + consecutiveInvalidCount + ')');
+            if (consecutiveInvalidCount >= 2) {
+                log.error('ImgParser> ALERT repeated AirKorea image layout failure: ' +
+                    consecutiveInvalidCount + ' consecutive INVALID_IMAGE (observed=' +
+                    observed + ', configured=' + configured + ')');
+            }
+            if (cb) {
+                cb(error);
+            }
+            return;
         }
 
         var map_area = self.getImagePos();
@@ -70,6 +92,7 @@ AirkoreaImageParser.prototype.getPixelMap = function(path, type, coordnate, cb){
             image_count: pixels.shape[0],
             image_width: pixels.shape[1],
             image_height: pixels.shape[2],
+            layout: legends.profile,
             map_width: 0,
             map_height: 0,
             map_pixel_distance_width: 0.0,

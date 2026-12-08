@@ -1,13 +1,16 @@
 # Isolated weather checks
 
-## AirKorea image hourly forecasts (#2756)
+## AirKorea image hourly forecasts (#2756, #3384)
 
-`airkorea-image.test.js` covers the current 820×820 variable-frame layout, per-frame
-cycle-derived first hours, independent pollutant lengths, spacing-derived palette
-neighborhoods, explicit calibration, invalid geometry/legend/path rejection,
+`airkorea-image.test.js` covers the default `608×772` horizontal-legend /
+NIER-LCC layout and retains explicit `820×820` variable-frame coverage, per-frame
+cycle-derived first hours, independent pollutant lengths, 4-segment continuous
+colormap and halo/overlay-safe ring sampling, explicit calibration overrides,
+invalid geometry/legend/path rejection, consecutive `INVALID_IMAGE` alerting,
 missing pixels, original-record lookup through the hourly job, KST frame dates
 and UTC storage instants. It uses synthetic pixel arrays and memory models;
-it never starts the app or calls a provider/database. Included in `test:offline`.
+it never starts the app or calls a provider/database. Included in `test:offline`
+and `gateway-node16`.
 
 ```sh
 NODE_PATH=<isolated-dependencies>/node_modules TZ=UTC node server/test/offline/airkorea-image.test.js
@@ -15,9 +18,12 @@ NODE_PATH=<isolated-dependencies>/node_modules TZ=America/Los_Angeles node serve
 ```
 
 The separate `airkorea-image-smoke.js` uses real `get-pixels` decoding of local
-GIFs, actual image/station/hourly controllers and AQI grading, and an isolated
-memory store/readback. It requires `async` and `get-pixels` (existing server
-dependencies), and permits no network URL to reach the decoder. Pass a JSON
+GIFs (read into `Buffer` once with SHA-256 verification), actual image/station/hourly
+controllers and `AqiConverter` grading, and an isolated memory store/readback.
+It forwards `AIRKOREA_KOREA_IMAGE_*` environment variables and supports `--explicit-820`
+for legacy `820×820` manifests while checking core and in-bounds coastal/island
+stations. It requires `async` and `get-pixels` (existing server dependencies),
+and permits no network URL or filesystem path to reach `get-pixels`. Pass a JSON
 array of two manifest entries with `code` (`PM10`, `PM25`), local `file`, public
 original `url`, `publication`, `sha256`, `expectedFrames`, `expectedStart` and
 `expectedEnd` (`YYYY-MM-DD HH:mm`, KST). Count the GIF frames independently and
@@ -32,27 +38,29 @@ Downloaded provider GIFs and execution output belong in ignored reports.
 
 ```sh
 NODE_PATH=<isolated-dependencies>/node_modules TZ=UTC node server/test/offline/airkorea-image-smoke.js <manifest.json>
+NODE_PATH=<isolated-dependencies>/node_modules TZ=UTC node server/test/offline/airkorea-image-smoke.js --explicit-820 <legacy-820-manifest.json>
 ```
 
-See [calibration and rollout](../../../docs/operations/airkorea-image-forecast.md)
-and [original dated verification](../../../docs/evidence/tasks/issue-2756/verification.md)
-plus [multi-cycle evidence and hashes](../../../docs/evidence/tasks/issue-2756/variable-frames.md).
+See [calibration and rollout](../../../docs/operations/airkorea-image-forecast.md),
+[`608×772` #3384 characterization](../../../docs/evidence/tasks/issue-3384/characterization.md),
+[original dated #2756 verification](../../../docs/evidence/tasks/issue-2756/verification.md)
+plus [multi-cycle #2756 evidence and hashes](../../../docs/evidence/tasks/issue-2756/variable-frames.md).
 
-Replay each of the characterized 05/11/17/23 cycle pairs separately; current
-observations are 42/36/54/48 frames respectively, with first KST hours
-06:00/12:00/18:00/next-day 00:00. These are evidence, not a runtime count table.
-Example manifest entry (include the matching PM25 entry in the same array):
+Replay each of the characterized `05/11/17/23` cycle pairs separately; current
+`608×772` observations are `42/36/54/48` frames respectively, with first KST hours
+`06:00/12:00/18:00/next-day 00:00`. These are evidence, not a runtime count table.
+Example manifest entry (include the matching `PM25` entry in the same array):
 
 ```json
 {
   "code": "PM10",
-  "file": "17-pm10.gif",
-  "url": "https://www.airkorea.or.kr/dustImage/2026/10/15/17/09km/AQF.20261015.NIER_09_01.PM10.2days.ani.gif",
-  "publication": "2026-10-15 17시 발표",
-  "sha256": "638105c136da0df823c6cc675c2ecdb7254cfc4af8d1e0cd1b2c017bf4ee7a46",
+  "file": "gifs/17-pm10.gif",
+  "url": "https://www.airkorea.or.kr/dustImage/2026/12/08/17/09km/AQF.20261208.NIER_09_01.PM10.2days.ani.gif",
+  "publication": "2026-12-08 17시 발표",
+  "sha256": "d53c6a6b0c9c5a7800290ea3b4f413ac78e5b3a637ed55dfc8a6ccf70151a138",
   "expectedFrames": 54,
-  "expectedStart": "2026-10-15 18:00",
-  "expectedEnd": "2026-10-17 23:00"
+  "expectedStart": "2026-12-08 18:00",
+  "expectedEnd": "2026-12-10 23:00"
 }
 ```
 

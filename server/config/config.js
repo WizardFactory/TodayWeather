@@ -87,20 +87,20 @@ module.exports = {
     image:{
         airkorea_korea_image:{
             coordi: {
-                top_lat: (process.env.AIRKOREA_KOREA_IMAGE_COORDI_TOP_LAT || '39.3769'),
-                bottom_lat: (process.env.AIRKOREA_KOREA_IMAGE_COORDI_BOTTOM_LAT || '32.6942'),
-                left_lon: (process.env.AIRKOREA_KOREA_IMAGE_COORDI_LEFT_LON || '123.9523'),
-                right_lon: (process.env.AIRKOREA_KOREA_IMAGE_COORDI_RIGHT_LON || '130.6741')
+                top_lat: (process.env.AIRKOREA_KOREA_IMAGE_COORDI_TOP_LAT || '39.4289'),
+                bottom_lat: (process.env.AIRKOREA_KOREA_IMAGE_COORDI_BOTTOM_LAT || '32.6479'),
+                left_lon: (process.env.AIRKOREA_KOREA_IMAGE_COORDI_LEFT_LON || '124.0217'),
+                right_lon: (process.env.AIRKOREA_KOREA_IMAGE_COORDI_RIGHT_LON || '131.1222')
             },
             size: {
-                width: (process.env.AIRKOREA_KOREA_IMAGE_SIZE_WIDTH || '820'),
-                height: (process.env.AIRKOREA_KOREA_IMAGE_SIZE_HEIGHT || '820')
+                width: (process.env.AIRKOREA_KOREA_IMAGE_SIZE_WIDTH || '608'),
+                height: (process.env.AIRKOREA_KOREA_IMAGE_SIZE_HEIGHT || '772')
             },
             pixel_pos: {
-                left: (process.env.AIRKOREA_KOREA_IMAGE_MAP_LEFT || '77'),
-                right: (process.env.AIRKOREA_KOREA_IMAGE_MAP_RIGHT || '663'),
-                top: (process.env.AIRKOREA_KOREA_IMAGE_MAP_TOP || '75'),
-                bottom: (process.env.AIRKOREA_KOREA_IMAGE_MAP_BOTTOM || '794')
+                left: (process.env.AIRKOREA_KOREA_IMAGE_MAP_LEFT || '11'),
+                right: (process.env.AIRKOREA_KOREA_IMAGE_MAP_RIGHT || '597'),
+                top: (process.env.AIRKOREA_KOREA_IMAGE_MAP_TOP || '42'),
+                bottom: (process.env.AIRKOREA_KOREA_IMAGE_MAP_BOTTOM || '761')
             }
         },
         kaq_korea_image:{

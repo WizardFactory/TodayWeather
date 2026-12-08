@@ -1,138 +1,147 @@
-# AirKorea image hourly forecasts (#2756)
+# AirKorea image hourly forecasts (#2756, #3384)
 
 ## Status and supported input
 
-On 2026-10-15, read-only gather inspection found an active worker repeatedly
-rejecting 820×820 images against its private 820×830 setting. Original forecasts
-were current but `arpltnhourlyforecasts` contained zero rows. The original investigation did not change production configuration or code.
-The follow-up issue comment reports deployment of PR #2757 and continued
-17-cycle rejection; this later production state was not independently rechecked.
-The variable-frame candidate has local verification only. See [initial evidence](../evidence/tasks/issue-2756/verification.md)
-and [follow-up characterization](../evidence/tasks/issue-2756/variable-frames.md).
+On 2026-10-15 (`#2756`), read-only gather inspection found an active worker
+repeatedly rejecting `820×820` images against its private `820×830` setting.
+On 2026-12-01/05 KST (`#3384`), AirKorea transitioned the NIER 09km PM10/PM2P5
+`2days.ani.gif` canvas from `820×820` to `608×772` with a horizontal 4-segment
+continuous gradient legend and NIER Lambert Conformal Conic map projection
+(`2026-11-30 23시 발표` remained `820×820`; `2026-12-01 17시 발표` onwards are
+`608×772`). See [initial #2756 evidence](../evidence/tasks/issue-2756/verification.md),
+[variable-frame #2756 characterization](../evidence/tasks/issue-2756/variable-frames.md)
+and [#3384 `608×772` characterization](../evidence/tasks/issue-3384/characterization.md).
+The `#3384` `608×772` update has isolated unit and 6-manifest local GIF replay
+verification only; live production deployment and gather-host verification are
+not claimed yet.
 
-The decoder supports the characterized NIER 09km PM10/PM2P5
-`2days.ani.gif`: an 820×820 RGBA canvas and the checked 36-band legend.
-Frame count comes from each decoded pollutant image. It must be a positive
-integer, but is not fixed at 48, inferred from the cycle or shared between
-pollutants. Every decoded frame is validated and processed without truncation.
+The decoder defaults to the characterized `608×772` layout and retains full
+explicit support for legacy `820×820` images when configured via `820×820`
+size/map/coordi settings or `AIRKOREA_KOREA_IMAGE_*` overrides. Both profiles
+take the frame count dynamically from each decoded pollutant GIF as a positive
+integer, without fixing 48 or sharing counts between pollutants, and validate
+every decoded frame before station writes.
 
-Image paths must use the characterized six-hour cycle schedule (05, 11, 17, 23),
-with matching directory and AQF model dates and the expected pollutant. The first
-frame starts one hour after the path's cycle in KST; each later frame advances
-one hour. UTC calendar arithmetic carries the KST wall-clock fields across day,
-month and year boundaries, independently of the host timezone. Original
-publication time does not replace this image-derived start.
+Image paths must use the characterized six-hour cycle schedule (`05`, `11`, `17`,
+`23`), with matching directory and AQF model dates and the expected pollutant
+(`PM10` vs `PM2P5`). The first frame starts one hour after the path's cycle in
+KST; each later frame advances one hour. UTC calendar arithmetic carries KST
+wall-clock fields across day, month and year boundaries, independently of the
+host timezone. Original publication time does not replace this image-derived
+start.
 
-Actual PM10 and PM2.5 inputs characterized on 2026-10-15 have the following
-ranges. These counts describe those files, not a fixed cycle-to-count table.
+Actual `608×772` inputs characterized on 2026-12-08 UTC have the following
+observed ranges (descriptive observations, not a fixed cycle-to-count table):
 
-| Image date / cycle | Frames per pollutant | First → last label (KST) |
-| --- | --- | --- |
-| 2026-10-14 / 23 | 48 | Oct 15 00:00 → Oct 16 23:00 |
-| 2026-10-15 / 05 | 42 | Oct 15 06:00 → Oct 16 23:00 |
-| 2026-10-15 / 11 | 36 | Oct 15 12:00 → Oct 16 23:00 |
-| 2026-10-15 / 17 | 54 | Oct 15 18:00 → Oct 17 23:00 |
+| Image date / cycle | Canvas | Frames per pollutant | First → last label (KST) |
+| --- | --- | --- | --- |
+| `2026-12-01 / 17` | `608×772` | 54 | `12-01 18:00` → `12-03 23:00` |
+| `2026-12-08 / 05` | `608×772` | 42 | `12-08 06:00` → `12-09 23:00` |
+| `2026-12-08 / 11` | `608×772` | 36 | `12-08 12:00` → `12-09 23:00` |
+| `2026-12-08 / 17` | `608×772` | 54 | `12-08 18:00` → `12-10 23:00` |
+| `2026-12-08 / 23` | `608×772` | 48 | `12-09 00:00` → `12-10 23:00` |
 
-Every frame's legend must retain the characterized band order. RGB rounding is
-accepted only when a colour is uniquely inside a band's non-overlapping
-neighbourhood: its largest per-channel difference must be strictly less than
-half the distance to that band's nearest neighbour. This derives the boundary
-from palette spacing rather than a fixed four-level allowance. Station pixels
-are matched against that frame's validated palette, searching the center before
-nearby pixels up to three pixels away. Ambiguous or unmatched pixels omit the
-value; a malformed legend rejects the image pair before station writes.
+### Decoding rules by layout profile
 
-The boundary varies by band; it is not a uniform ±4 or ±7.5 RGB allowance.
-The nominal legend's largest neighbourhood radius is 24.5, with a strict
-less-than comparison. Station matching recomputes the radius from each actual
-frame's palette; the sampled files reach a strict radius of 25. Its bound can
-vary with GIF rounding. Wider neighbourhoods
-can accept antialiased pixels or coloured overlays as a concentration band.
-They establish a unique colour match, not independent numeric model accuracy.
-The [sampled palette comparison](../evidence/tasks/issue-2756/variable-frames.md#sampled-palette-comparison)
-records the observed effect and its limits.
-
-Values are quantized **lower thresholds** of the displayed 36-band legend; the
-top band is capped at its lowest labelled threshold and the bottom band is zero.
-These estimates can understate a concentration within a band and are not exact
-model values. See the [variable-frame characterization](../evidence/tasks/issue-2756/variable-frames.md)
-for input hashes, the prior fixed-frame failure and verification limits.
+- **`608×772` default profile:**
+  - Every frame's horizontal legend (`x=354..567`, 5-row vertical average across
+    interior rows `y=718..722` to absorb GIF Floyd-Steinberg dithering) and white
+    margins (`y=711, 729`) are checked for valid 0–255 channels, opacity and the
+    Blue → Green → Yellow → Red gradient endpoints while tolerating coarse GIF
+    quantization of unused high-concentration segments.
+  - Pixel colors map via perpendicular distance (`center L∞ <= 10`) onto the
+    6-piece continuous curve matching `AqiConverter.value2grade('airkorea', ...)`
+    grade bands (`PM10`: `[0..30], [31..80], [81..150], [151..320]`; `PM2.5`:
+    `[0..15], [16..35], [36..75], [76..200]`).
+  - With default `608×772` geographic bounds, station lookup projects `(lat, lon)`
+    using the fitted NIER 09km Lambert Conformal Conic (`slat1=30°N`,
+    `slat2=60°N`, `olon=126°E`, RMSE `1.16 px` across 15 landmarks). Explicit
+    `AIRKOREA_KOREA_IMAGE_COORDI_*` overrides fall back to rectangular
+    interpolation within the explicit box.
+  - Sampling excludes the bottom-right white legend box (`338..589 × 679..752`),
+    rejects non-opaque pixels and dark wind-arrow/coastline overlays or 1-px AA
+    halos (`max(RGB) < 155 && L∞ > 20`, preserving light-gray municipal borders
+    `max(RGB) >= 155`), and selects the closest clean Chebyshev ring (`r=0..6`)
+    lower-median value. Fully obscured or out-of-bounds station pixels omit
+    `row.val` cleanly (`INVALID_STATION_COORDINATE` outside map bounds).
+- **`820×820` explicit profile (`#2756`):**
+  - Retained when configured explicitly; validates the vertical 36-band legend
+    at `x=680` per frame using spacing-derived non-overlapping neighborhoods,
+    samples `r <= 3`, and stores quantized lower thresholds.
 
 Both PM10 and PM2.5 paths are required for each collection attempt. A missing or
-invalid path rejects the pair before station writes, so even the available
-pollutant has a coverage gap until a later scheduled attempt has both supported
-images. This deliberately replaces the old missing-path partial collection.
-Existing stored rows are retained; this does not make separate Mongo upserts
-transactional or guarantee rollback after a storage failure.
+invalid path, mismatched image size, or malformed frame legend rejects the pair
+with `INVALID_IMAGE` before station writes. [`AirkoreaImageParser`](../../server/lib/airkorea.finedust.image.parser.js)
+logs the failure reason plus `observed` vs `configured` dimensions and emits
+`ImgParser> ALERT repeated AirKorea image layout failure` once two or more
+consecutive `INVALID_IMAGE` rejections occur, resetting the counter on the next
+valid decode. Existing stored rows are retained; separate Mongo upserts remain
+non-transactional after partial storage failure.
 
 ## Calibration
 
-Map and geographic `AIRKOREA_KOREA_IMAGE_*` overrides are honored and validated.
-Size overrides must equal the characterized 820×820 canvas; another size fails
-closed even if the image matches the override. A new canvas needs decoder and
-legend recharacterization, not just a size setting.
-The repository defaults are:
+`AIRKOREA_KOREA_IMAGE_*` environment overrides are honored and strictly
+validated: `SIZE_WIDTH`/`SIZE_HEIGHT` must match one of the characterized
+profiles (`608×772` or `820×820`) AND match the decoded image dimensions; any
+other size or out-of-bounds/degenerate `MAP_*`/`COORDI_*` setting fails closed
+with `INVALID_IMAGE` (`0` writes).
 
-| Suffix | Default |
-| --- | --- |
-| `SIZE_WIDTH` / `SIZE_HEIGHT` | `820` / `820` |
-| `MAP_LEFT` / `MAP_RIGHT` | `77` / `663` (right exclusive) |
-| `MAP_TOP` / `MAP_BOTTOM` | `75` / `794` (bottom exclusive) |
-| `COORDI_TOP_LAT` / `COORDI_BOTTOM_LAT` | `39.3769` / `32.6942` |
-| `COORDI_LEFT_LON` / `COORDI_RIGHT_LON` | `123.9523` / `130.6741` |
-
-The geographic box is inherited from the observed deployed decoder; it remains
-an approximate rectangular projection. Four city reference points produced
-recognized colours in every frame of all eight characterized GIFs (1,440
-stored/read rows). This does not certify the provider's
-coordinate system or exact station/model alignment. Map bounds are characterized
-from the current raster. A label-only legend change cannot be discovered through
-colour checks alone; recharacterize any provider format/scale change.
+| Suffix | `608×772` Default (`#3384`) | Explicit `820×820` (`#2756`) |
+| --- | --- | --- |
+| `SIZE_WIDTH` / `SIZE_HEIGHT` | `608` / `772` | `820` / `820` |
+| `MAP_LEFT` / `MAP_RIGHT` | `11` / `597` (right exclusive) | `77` / `663` (right exclusive) |
+| `MAP_TOP` / `MAP_BOTTOM` | `42` / `761` (bottom exclusive) | `75` / `794` (bottom exclusive) |
+| `COORDI_TOP_LAT` / `COORDI_BOTTOM_LAT` | `39.4289` / `32.6479` | `39.3769` / `32.6942` |
+| `COORDI_LEFT_LON` / `COORDI_RIGHT_LON` | `124.0217` / `131.1222` | `123.9523` / `130.6741` |
 
 AirKorea `dataTime`/`pubDate` keep their existing KST display strings. New BSON
-`date` values represent those KST hours as UTC instants; the KAQ writer is unchanged.
-No migration or deletion of existing production rows is part of this fix.
+`date` values represent those KST hours as UTC instants; the KAQ writer is
+unchanged. No migration or deletion of existing production rows is part of this
+fix. A label-only scale or domain change by the provider cannot be detected by
+pixel RGB validation alone and requires recharacterization.
 
 ## Local verification
 
 Use the isolated regression and local-GIF smoke documented in the
-[test guide](../../server/test/offline/README.md#airkorea-image-hourly-forecasts-2756).
+[test guide](../../server/test/offline/README.md#airkorea-image-hourly-forecasts-2756-3384).
 Capture SHA-256 and public URL for each local GIF and inspect first/last frame
-labels. Replay all four characterized cycles with both pollutants and verify
-that each pollutant keeps its own decoded length and expected final hour. A PASS
-proves local decoding/storage/readback, not scheduled production
-collection, public API delivery or a device display.
+labels. Replay all four characterized cycles with both pollutants (`608×772`
+default) plus `--explicit-820` compatibility and verify default rejection of
+unconfigured legacy `820×820` images. A PASS proves local decoding, storage, and
+readback against isolated memory models, not live Mongo writes, scheduled
+collection, public API delivery, or device UI.
 
 Current characterization manifests supply `expectedFrames`, `expectedStart`
 and `expectedEnd` independently from the inspected image. A legacy manifest
 without `expectedFrames` falls back to the decoded count; without `expectedEnd`
-it omits the final-label assertion. That fallback checks decode/readback
-coherence and the start hour, not an independent count or final hour. Do not use
-it as equivalent evidence for a new cycle.
+it omits the final-label assertion. Treat legacy fallback as coherence/start
+evidence only, not independent count/final-hour proof for new cycles.
 
 ## Authorized rollout and readback
 
-After a separately authorized deployment, reconcile the operator's private
-`config/config.js` as well as the checked-in code. In particular its hardcoded
-height `830` must be replaced or explicitly overridden with
-`AIRKOREA_KOREA_IMAGE_SIZE_HEIGHT=820`. Reconcile all map defaults in the table;
-copying only the parser/controller preserves the wrong private calibration.
-Deploy `lib/airkoreaImageLayout.js`, the image parser/controllers and config
-together. Preserve existing credentials and unrelated private settings.
+After a separately authorized deployment, reconcile any private host
+`config/config.js` overrides alongside checked-in code: replace older `820×820`
+or `820×830` hardcoded dimensions and map/geographic settings with the `608×772`
+defaults above (or set explicit `AIRKOREA_KOREA_IMAGE_*` env vars to override an
+unmodified private config file). Deploying only parser/layout code without
+reconciling private `config/config.js` will trigger repeated `INVALID_IMAGE`
+rejections (`size-config-mismatch`). Deploy [`server/lib/airkoreaImageLayout.js`](../../server/lib/airkoreaImageLayout.js),
+[`server/lib/airkorea.finedust.image.parser.js`](../../server/lib/airkorea.finedust.image.parser.js),
+the image controllers, and `config/config.js` together while preserving
+credentials and unrelated private settings.
 
-Observe the next scheduled `kecoForecast` job; never trigger `/gather/*` as a health
-probe. Read image-specific errors and inspect new `arpltnhourlyforecasts` rows:
-both pollutant codes, expected publication, each image's complete time range,
-finite nonnegative values, correct KST text and corresponding UTC dates, and
-representative station coverage. Compare the first and final hours against the
-actual image labels rather than assuming 48 rows. Check image decoding separately
-from original-forecast acquisition: a provider timeout before images are obtained
-is a separate failure and is not repaired by variable frame handling.
-Read a coordinate request with `airForecastSource=airkorea` and check the actual
-hourly response. The shared app sends `airForecastSource=kaq`, so AirKorea recovery
-alone does not change its default; KAQ recovery/source selection is outside #2756.
+Observe the next scheduled `kecoForecast` job; never trigger `/gather/*` as a
+health probe. Check gather logs for `ImgParser> Unsupported AirKorea image layout`
+or `ALERT repeated AirKorea image layout failure`, and inspect new
+`arpltnhourlyforecasts` rows: both pollutant codes, expected publication, each
+image's complete time range, finite nonnegative values matching expected AQI
+grades, correct KST text and corresponding UTC dates, and representative
+coastal/island/mainland station coverage. Read a coordinate request with
+`airForecastSource=airkorea` and inspect the actual hourly response. The shared
+app sends `airForecastSource=kaq`; KAQ collection is outside `#3384`.
 
-Rollback the exact prior code and private calibration through the existing
-release procedure. Preserve Mongo rows and credentials; do not automatically
-delete or rewrite production forecasts. Invalid new images must not yield new
-forecast upserts. Record unsupported cycles and missing station colours as gaps.
+Rollback by restoring the exact prior code and private calibration through the
+existing release procedure (or pin `AIRKOREA_KOREA_IMAGE_*` to `820×820` only if
+provider reverts to `820×820`). Preserve Mongo rows and credentials; never
+automatically delete or rewrite production forecasts. Record unsupported cycles
+and missing occluded frames as gaps.
