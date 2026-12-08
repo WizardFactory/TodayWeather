@@ -52,6 +52,9 @@ final class Monetization {
     private(set) var bannerWanted = false
     /// Sheets over the app that the shell does not draw (the share sheet): the banner hides under them (#3261, BA-6).
     private(set) var bannerCovers = 0
+    /// An App Open presentation covers the app, from its reservation to its end (#3372): the owning window's shell keeps
+    /// the strip's reservation as it is meanwhile (#3383).
+    private(set) var appOpenCovers = false
     /// Counts the banner's owners (BA-9): the owning window's shell reports its strip again to each new owner.
     private(set) var bannerOwnerGeneration = 0
     @ObservationIgnored private(set) var banner: AdMobBanner?
@@ -137,6 +140,17 @@ final class Monetization {
         // PR-4 (#3372): the banner hides with the reservation and its hold ends with the presentation, at the SDK's close
         // report or a presentation error; no interaction is needed.
         service.holdBanner { [weak self] in self?.twAds }
+        // #3383: the shell hears of the same presentation, in the same update as the banner's hold and its release, and
+        // keeps the strip reserved under the ad; the banner wants no strip meanwhile.
+        let (hold, release) = (service.onPresenting, service.onEnded)
+        service.onPresenting = { [weak self] in
+            self?.appOpenCovers = true
+            hold()
+        }
+        service.onEnded = { [weak self] failed in
+            release(failed)
+            self?.appOpenCovers = false
+        }
         return service
     }
 
@@ -266,7 +280,8 @@ final class Monetization {
         guard showsBanner(in: window), let twAds else { return nil }
         let content: AnyView = banner.map { AnyView(BannerSlot(banner: $0)) } ?? AnyView(EmptyView())
         let generation = bannerOwnerGeneration
-        return ShellBanner(wanted: bannerWanted, shown: bannerShown, covered: bannerCovers > 0, generation: generation,
+        return ShellBanner(wanted: bannerWanted, shown: bannerShown, covered: bannerCovers > 0, fullScreen: appOpenCovers,
+                           generation: generation,
                            height: bannerHeight,
                            place: { [weak self, weak twAds] slot, reserved, covered in
                                // CODEX-3269-3: a window that no longer owns the banner (or an earlier owner's report)

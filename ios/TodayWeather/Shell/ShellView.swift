@@ -213,7 +213,10 @@ struct ShellView: View {
 /// banner wants it, the window keeps a 360 pt viewport with it (BA-7) and nothing hides it (the keyboard, S02's editing,
 /// the side menu, popups, the loading overlay, a page over the tabs (#3383: the banner shows only with the four-tab
 /// menu), and the sheets and full-screen ads the banner reports as `covered`, BA-6); it is reserved or released, changing
-/// that inset, only at a stable transition (`StripReservation`). With the keyboard up the page ends at its top (BA-11).
+/// that inset, only at a stable transition (`StripReservation`). While a page over the tabs or a full-screen ad covers
+/// the tab layer whole, the tab's reservation is kept as it is, with nothing reserved and nothing released, so the tab
+/// returns as it was; it follows the layout again when the cover ends (#3383). With the keyboard up the page ends at its
+/// top (BA-11).
 struct ShellFrame: View {
     let model: ShellModel
     let insets: ShellInsets
@@ -228,6 +231,13 @@ struct ShellFrame: View {
     @State private var menuBlock: CGFloat = 0
     /// The keyboard's height above the window's bottom edge (0: none).
     @State private var keyboard: CGFloat = 0
+    /// What the layout asks of the reservation: the strip to reserve (nil: none), and whether something covers the tab
+    /// layer whole, which keeps the reservation as it is.
+    private struct Target: Hashable {
+        var strip: Strip?
+        var held: Bool
+    }
+
     /// What the layout reports to the banner: the strip it can host, the strip reserved in this update (drawn, except
     /// under a page over the tabs, where `hidden` is true), whether something hides the banner, and the owner's
     /// generation.
@@ -265,6 +275,12 @@ struct ShellFrame: View {
         // its lift.
         let hidden = keyboard > 0 || model.menuOpen || !model.popups.isEmpty || tab.overlay != nil || tab.hidesBanner
             || over != nil || banner?.covered == true
+        // What covers the tab layer whole, a page over the tabs or a full-screen ad, keeps the tab's reservation as it is
+        // (#3383; AK, 2026-12-08): nothing reserved and nothing released under it, whatever the plan says (the page, a
+        // keyboard or popup in it, a Remote Config change, the banner's hold for the ad), so the tab's bottom inset and a
+        // tab read to its end do not move. One hold for both: it lasts while either covers, and when the last one ends
+        // the reservation follows the plan at a stable transition again (BA-5).
+        let held = over != nil || banner?.fullScreen == true
         let window = WindowSize(width: size.width, height: size.height, topInset: insets.statusBar + insets.top,
                                 bottomInset: insets.bottom, sideInsets: insets.leading + insets.trailing)
         let stripWidth = division.x.bannerWidth()
@@ -307,8 +323,8 @@ struct ShellFrame: View {
             }
             .accessibilityHidden(over != nil)
             if let over { over }
-            // The banner floats directly above the menu, at the menu's width. A page over the tabs has no menu and no
-            // banner: a strip still reserved under a finger (BA-5) is not drawn over it.
+            // The banner floats directly above the menu, at the menu's width. A page over the tabs has no menu, no banner
+            // and no strip of its own: the tab's strip, kept reserved under it, is not drawn over it.
             if let strip, over == nil {
                 VStack(spacing: 0) {
                     Spacer(minLength: 0)
@@ -342,8 +358,8 @@ struct ShellFrame: View {
             }
             if let notice = model.notice {
                 // The star's short notice (#3180), above the bottom area. A page over the tabs shows neither the menu nor a
-                // strip (#3383): the notice sits above the page's own bottom inset there, so a strip still reserved under a
-                // finger does not move it when it is released (CODEX-3387-1).
+                // strip (#3383): the notice sits above the page's own bottom inset there, whatever the tab's reservation,
+                // kept under the page, holds (CODEX-3387-1).
                 VStack {
                     Spacer()
                     Text(notice)
@@ -370,15 +386,15 @@ struct ShellFrame: View {
         .background(ShellWindowProbe(reservation: reservation) { height in
             if abs(height - keyboard) >= 0.5 { keyboard = height }
         })
-        .onChange(of: plan.target, initial: true) { _, now in
-            reservation.target(now)
+        .onChange(of: Target(strip: plan.target, held: held), initial: true) { _, now in
+            reservation.target(now.strip, held: now.held)
             // A release needs no layout to wait for: the banner hears of it at once and requests nothing more.
             if reservation.reserved == nil, strip != nil { banner?.place(plan.slot, nil, hidden) }
         }
         // The banner hears of the strip this body lays out, not of a reservation made in this update's actions: a new
         // strip is reported with the update that draws it, so a request waits for a strip that is on screen (BA-3,
-        // CODEX-3269-4). `reserved` alone does not say that a strip is on screen: under a page over the tabs (#3383) a
-        // reservation a finger still holds is reported with `hidden` true while neither the strip nor its guard is drawn.
+        // CODEX-3269-4). `reserved` alone does not say that a strip is on screen: under a page over the tabs (#3383) the
+        // tab's reservation is kept and reported with `hidden` true while neither the strip nor its guard is drawn.
         // What hears this reads the two together, as `TwAds` does: nothing is requested or shown under a cover
         // (CODEX-3387-2).
         .onChange(of: Report(slot: plan.slot, reserved: strip, hidden: hidden, generation: banner?.generation),

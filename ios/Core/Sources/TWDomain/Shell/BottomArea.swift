@@ -123,22 +123,31 @@ public enum BottomArea {
 /// period (`quiet`, which the caller reports a fixed time after the last `touchUp` or `scrolled`). So a fill, a failure
 /// or a hide inside a reserved strip never moves the menu under a finger or a fling, and a strip comes back only at such
 /// a moment. A new width or height is a transition like any other. Port of the Android `BannerStrip`.
+///
+/// While something covers the tab layer whole (`held`: a page over the tabs, a full-screen ad; #3383, AK 2026-12-08)
+/// the reservation is kept as it is, whatever the layout asks for: nothing is reserved and nothing is released under
+/// the cover, so the covered tab's bottom inset, and a tab read to its end, do not move. The target given when the
+/// cover ends is followed at a stable transition again.
 public final class BannerStrip {
     /// The strip the layout has now; nil: none, the viewport extends to the menu.
     public private(set) var reserved: Strip?
     private var wanted: Strip?
     private var touching = false
     private var moving = false
+    private var held = false
 
     public init() {}
 
     /// No touch is down and nothing has moved since the last quiet period.
     public var stable: Bool { !touching && !moving }
 
-    /// The layout asks for `strip` (nil: none); returns the reservation.
+    /// The layout asks for `strip` (nil: none); `held`: something covers the tab layer whole, and the reservation stays
+    /// what it is. Returns the reservation.
     @discardableResult
-    public func target(_ strip: Strip?) -> Strip? {
-        wanted = strip
+    public func target(_ strip: Strip?, held: Bool = false) -> Strip? {
+        self.held = held
+        // A target under the cover is not followed later either: the layout gives its target again when the cover ends.
+        if !held { wanted = strip }
         return settle()
     }
 
@@ -165,7 +174,7 @@ public final class BannerStrip {
     }
 
     private func settle() -> Strip? {
-        if stable && wanted != reserved { reserved = wanted }
+        if !held && stable && wanted != reserved { reserved = wanted }
         return reserved
     }
 }

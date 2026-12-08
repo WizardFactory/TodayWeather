@@ -7,11 +7,15 @@ import UIKit
 /// drawn), whether app UI the shell does not own covers it (a share sheet), the adaptive
 /// banner's height for a strip width (`height`, whole points), and `place`, which hears the layout's strips: the one that
 /// fits (nil: omitted, BA-7), the one reserved and laid out (nil: none) and whether something covers it (BA-6). Under a
-/// page over the tabs a reserved strip is reported as covered and is not drawn (#3383), so the two are read together.
+/// page over the tabs the tab's strip stays reserved, is reported as covered and is not drawn (#3383), so the two are
+/// read together.
 struct ShellBanner {
     var wanted: Bool
     var shown: Bool
     var covered: Bool = false
+    /// A full-screen ad covers the app (App Open, #3372): the tab layer is not visible, so the shell keeps the strip's
+    /// reservation as it is until the ad's presentation ends (#3383), although the banner wants no strip meanwhile.
+    var fullScreen: Bool = false
     /// The owner's generation: a new owner (`TwAds.ownerChanged`) hears the strip again even when the layout is the same.
     var generation = 0
     var height: @MainActor (Int) -> Int
@@ -23,7 +27,8 @@ struct ShellBanner {
 /// no finger down and no scroll for `quietMs` (the lift of a tap that opened a sheet, the end of a fling or of a
 /// trackpad or mouse-wheel scroll), through `BannerStrip`. Touches and scroll events come from `ShellWindowProbe`; a
 /// scroll view still dragging or decelerating when the target changes or the quiet period ends counts as a scroll too
-/// (CODEX-3269-1: a pointer scroll has no touch).
+/// (CODEX-3269-1: a pointer scroll has no touch). While a page over the tabs or a full-screen ad covers the tab layer
+/// the reservation is held: nothing reserved, nothing released (#3383).
 @MainActor
 @Observable
 final class StripReservation {
@@ -40,9 +45,11 @@ final class StripReservation {
 
     var stable: Bool { machine.stable }
 
-    func target(_ strip: Strip?) {
-        if strip != reserved && scrolling() { scrolled() }
-        let next = machine.target(strip)
+    /// The layout's target; `held`: a page over the tabs or a full-screen ad covers the tab layer whole, and the
+    /// reservation stays what it is (#3383).
+    func target(_ strip: Strip?, held: Bool = false) {
+        if !held && strip != reserved && scrolling() { scrolled() }
+        let next = machine.target(strip, held: held)
         if next != reserved { reserved = next }
     }
 
