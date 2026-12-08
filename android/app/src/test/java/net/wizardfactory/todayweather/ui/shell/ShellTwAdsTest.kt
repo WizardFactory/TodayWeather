@@ -836,6 +836,40 @@ class ShellTwAdsTest {
         assertEquals("no request but the first", listOf(328), adapter.widths)
     }
 
+    /**
+     * CODEX-3386-9, without a page (a base defect the page's close made reachable): the banner's ad is discarded and its
+     * strip released (consent withdrawn), the spacing passes, and the strip comes back as the window widens, its box first
+     * laid out in the wider window while the composition still planned the old one. The banner hears of the laid-out strip
+     * only with the slot of the window it was laid out in, so only the new width is requested.
+     */
+    @Test
+    fun CODEX_3386_9_aStripBoxFirstLaidOutInAWiderWindowRequestsOnlyItsWidth() {
+        width = 360.dp
+        val adapter = Adapter()
+        show(adapter)
+        assertEquals(listOf(328), adapter.widths)
+        shellAds.setPermitted(false)
+        settle()
+        assertFalse("released while requests are not permitted", exists(ShellTags.BANNER_STRIP))
+        rule.mainClock.advanceTimeBy(TwAds.SPACING_MS)
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        shellAds.setPermitted(true)
+        fun frame() {
+            rule.waitForIdle()
+            rule.mainClock.advanceTimeByFrame()
+            rule.waitForIdle()
+        }
+        // The banner's wish reaches a composition, whose plan reserves the strip; its box is composed in the next.
+        frame()
+        assertFalse("the strip's box is not laid out yet", exists(ShellTags.BANNER_STRIP))
+        width = 380.dp
+        repeat(6) { frame() }
+        rule.mainClock.autoAdvance = true
+        settle()
+        assertEquals("only the wider window's banner", listOf(328, WIDER_STRIP_DP), adapter.widths)
+    }
+
     private companion object {
         /** B's strip 100 ms and 1 s after its menu button's click without an ad (BA-6). */
         val SIDE_MENU_CONTROL = listOf(true, false)

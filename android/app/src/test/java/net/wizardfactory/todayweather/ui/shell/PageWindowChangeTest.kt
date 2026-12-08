@@ -10,8 +10,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -20,6 +22,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
@@ -38,7 +41,6 @@ import net.wizardfactory.todayweather.analytics.RemoteBannerConfig
 import net.wizardfactory.todayweather.analytics.RemoteConfigSource
 import net.wizardfactory.todayweather.core.domain.ads.AllowanceDay
 import net.wizardfactory.todayweather.core.domain.ads.DailyAllowance
-import net.wizardfactory.todayweather.core.domain.shell.BottomArea
 import net.wizardfactory.todayweather.core.domain.shell.Strip
 import net.wizardfactory.todayweather.core.domain.shell.Tab
 import net.wizardfactory.todayweather.core.domain.shell.Theme
@@ -46,6 +48,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -56,75 +59,72 @@ import org.robolectric.shadows.ShadowLooper
 import java.util.concurrent.TimeUnit
 
 /**
- * The window changes while a page over the tabs holds the tab's strip (BA-6, #3383, CODEX-3386-8, -9): every path the
- * shell can take, in one table, with the app's real banner decision ([TwAds]) and App Open's real process owner.
+ * A page over the tabs does not change the tab's strip underneath (BA-6, #3383, CODEX-3386-7 to -11): while it shows,
+ * the tab's reservation follows the tab's own plan under BA-5, as it would without the page. One differential table:
+ * each [Row] runs twice with the same window changes, touches, App Open ad and clock, once with a page over the tabs and
+ * once without one (the control), with the app's real banner decision ([TwAds]) and App Open's real process owner, and
+ * with a loaded banner or one discarded meanwhile ([Banner]).
  *
- * The page's hold keeps the tab's strip for the window it was laid out in, and only for that one. For each [Row] and each
- * banner state ([Banner]: loaded, or discarded under the page so the return must request one), after the return:
- * - no strip of another window is on the tab once the layout has had the frames any resize without a page takes
- *   ([Row.lag]: the window is learned in a layout pass, its plan composed in the next frame and laid out in the one after;
- *   0 when the window changed before the close: the tab's plan for it applied under the page);
- * - the offset rule that applies: from that frame on, the tab's viewport is the one it settles at, with no further
- *   change, so a new window's plan applies under the page or as without a page, never a quiet period after the close;
- *   in the same window the tab is as it was left (the hold);
- * - the banner hears of no laid-out strip but the strip of the window it hears it in, and no banner is requested at a
- *   width other than the final window's strip.
- * The two last rows are the controls without a page: a resize, and the strip's box re-attaching as the width changes.
+ * At every frame the tab's viewport (so its reservation) is the control's. While the page shows nothing of the banner
+ * is drawn (no strip box, no banner view) and nothing is requested; once it has closed the strip is the control's, and
+ * after it settles the tab, its strip and the banner's last request are the control's. In both runs the banner hears of
+ * a laid-out strip only in the window it was laid out in, and every request is at the strip of the window it is made in.
  */
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @Config(sdk = [24, 34], qualifiers = "ko-rKR-w384dp-h832dp-xhdpi")
 class PageWindowChangeTest(private val row: Row, private val state: Banner) {
     enum class Banner { LOADED, NONE }
 
-    /**
-     * A path: the window the shell starts in ([from]), the one it ends in ([to]), whether a page shows over the tabs
-     * ([page]) and the frames of the old window's strip that any resize has ([lag]).
-     */
-    enum class Row(val from: Window, val to: Window, val page: Boolean, val lag: Int) {
-        /** The page shows a minute and closes in the same window: the tab as it was left. */
-        SAME_WINDOW(Window.NARROW, Window.NARROW, true, 0),
+    /** A path: the window the shell starts in ([from]) and ends in ([to]), and whether the page shows from the start ([pageFirst]). */
+    enum class Row(val from: Window, val to: Window, val pageFirst: Boolean = true) {
+        /** CODEX-3386-7: the page shows a minute and closes in the same window. */
+        SAME_WINDOW(Window.NARROW, Window.NARROW),
 
-        /** The window widens while the page shows; the page closes later. */
-        RESIZE_UNDER_THE_PAGE(Window.NARROW, Window.WIDE, true, 0),
+        /** The window widens while the page shows; the page closes a second later. */
+        RESIZE_UNDER_THE_PAGE(Window.NARROW, Window.WIDE),
 
-        /** CODEX-3386-9: the window widens and the page closes in one change; the close is planned for the old window. */
-        RESIZE_WITH_THE_CLOSE(Window.NARROW, Window.WIDE, true, 2),
+        /** CODEX-3386-9: the window widens and the page closes in one change. */
+        RESIZE_WITH_THE_CLOSE(Window.NARROW, Window.WIDE),
 
-        /** The window widens a frame before the close; the close is planned for the new window. */
-        CLOSE_PLANNED_FOR_THE_NEW_WINDOW(Window.NARROW, Window.WIDE, true, 1),
+        /** The window widens a frame before the close. */
+        RESIZE_A_FRAME_BEFORE_THE_CLOSE(Window.NARROW, Window.WIDE),
 
-        /** The page closes; the window widens in the next frame, within the close's quiet period. */
-        RESIZE_JUST_AFTER_THE_CLOSE(Window.NARROW, Window.WIDE, true, 2),
+        /** The window widens a frame after the close. */
+        RESIZE_A_FRAME_AFTER_THE_CLOSE(Window.NARROW, Window.WIDE),
+
+        /** CODEX-3386-10: the window widens and the page opens a frame later, shows 30 frames and closes. */
+        RESIZE_A_FRAME_BEFORE_THE_PAGE_OPENS(Window.NARROW, Window.WIDE, pageFirst = false),
+
+        /** CODEX-3386-10: the window becomes too low for a strip (BA-7) and the page opens a frame later. */
+        LOWERED_A_FRAME_BEFORE_THE_PAGE_OPENS(Window.TALL, Window.LOW, pageFirst = false),
+
+        /** CODEX-3386-11: a lift, the page's close 200 ms later and the window widened 20 ms after that. */
+        LIFT_CLOSE_AND_RESIZE(Window.NARROW, Window.WIDE),
 
         /** The activity is recreated under the page into the same window (a dark mode or locale change). */
-        RECREATED_SAME_WINDOW(Window.NARROW, Window.NARROW, true, 0),
+        RECREATED_SAME_WINDOW(Window.NARROW, Window.NARROW),
 
         /** Recreated under the page into a wider window. */
-        RECREATED_WIDER(Window.NARROW, Window.WIDE, true, 0),
+        RECREATED_WIDER(Window.NARROW, Window.WIDE),
 
         /** Recreated under the page into a narrower window. */
-        RECREATED_NARROWER(Window.WIDE, Window.NARROW, true, 0),
+        RECREATED_NARROWER(Window.WIDE, Window.NARROW),
 
-        /** CODEX-3386-8: recreated under the page into a window too low for a strip (BA-7). */
-        RECREATED_WITHOUT_A_SLOT(Window.NARROW, Window.LOW, true, 0),
+        /** CODEX-3386-8: recreated under the page into a window too low for a strip. */
+        RECREATED_WITHOUT_A_SLOT(Window.TALL, Window.LOW),
 
         /** App Open's ad over the page; the window widens under both; the ad ends, then the page closes. */
-        AD_OVER_THE_PAGE_RESIZED(Window.NARROW, Window.WIDE, true, 0),
+        AD_OVER_THE_PAGE_RESIZED(Window.NARROW, Window.WIDE),
 
         /** App Open's ad over the page; the activity is recreated wider under both; the ad ends, then the page closes. */
-        AD_OVER_THE_PAGE_RECREATED(Window.NARROW, Window.WIDE, true, 0),
-
-        /** Control: no page; the window widens. */
-        NO_PAGE_RESIZE(Window.NARROW, Window.WIDE, false, 2),
-
-        /** Control: no page; the strip comes back (the banner allowed again) and its box is laid out as the window widens. */
-        NO_PAGE_STRIP_BACK_AS_IT_RESIZES(Window.NARROW, Window.WIDE, false, 2),
+        AD_OVER_THE_PAGE_RECREATED(Window.NARROW, Window.WIDE),
     }
 
     /** A window of the test's host: its width and height. */
     enum class Window(val width: Dp, val height: Dp) {
         NARROW(360.dp, 720.dp),
         WIDE(380.dp, 720.dp),
+        TALL(360.dp, 720.dp),
         LOW(360.dp, 390.dp),
     }
 
@@ -141,94 +141,104 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner) {
         override fun values() = mapOf("tw_banner_enabled" to "true", "tw_banner_delay_seconds" to "0", RemoteBannerConfig.APP_BANNER_ENABLED to "true")
     }
 
-    /** Requests stay loading until [load] answers the last of them; each is kept with the host's window at the time. */
-    private inner class Adapter : BannerAdapter {
-        val widths = mutableListOf<Int>()
-        val windows = mutableListOf<Window>()
-        private var loaded: (() -> Unit)? = null
-        override fun create(widthDp: Int, onLoaded: () -> Unit, onFailed: () -> Unit) {
-            widths += widthDp
-            windows += window
-            loaded = onLoaded
-        }
-        override fun destroy() {}
-        fun load() = loaded!!.invoke()
-    }
-
     private class Ad : ReadyAppOpenAd {
         override fun show(activity: Activity, events: AppOpenEvents) = error("the presenter presents")
     }
 
-    private inner class Presenter(val ads: TwAds, override val token: Any = Any()) : AppOpenPresenter {
-        var events: AppOpenEvents? = null
-        init {
-            ads.follow(appOpen.presentation(token))
-        }
-        override fun present(ad: ReadyAppOpenAd, events: AppOpenEvents) {
-            this.events = events
-        }
-        override fun weatherSettled() = true
-        override fun presenting() {}
-        override fun ended(failed: Boolean) {}
-    }
-
-    private val appOpen = AppOpenService(
-        request = { loaded, _ -> loaded(Ad()) },
-        allowance = DailyAllowance({ null as AllowanceDay? }, { true }),
-        entries = AppEntries({ 0L }),
-        config = AppOpenRemoteConfig(null).apply {
-            activated(mapOf("tw_banner_enabled" to "true", "tw_banner_delay_seconds" to "0", "tw_app_open_enabled" to "true",
-                "tw_app_open_chance" to "100", "tw_app_open_daily_cap" to "99"))
-        },
-        canRequestAds = { true },
-        unitUsable = true,
-        today = { 1L },
-        clock = { 0L },
-        draw = { 0 },
-        track = { _, _ -> true },
-        setupDone = { true },
-    )
-
-    private var window by mutableStateOf(row.from)
-    /** The activity exists; false between a recreated activity's destruction and its successor's creation. */
-    private var alive by mutableStateOf(true)
-    private var over by mutableStateOf(false)
-    private val ads = TwAds(scope, RemoteBannerConfig(Source(), scope), { _, _ -> true }) { rule.mainClock.currentTime }
-    private val presenter = Presenter(ads)
-    private val adapter = Adapter()
-
     /** A strip the banner heard was laid out, and the host's window when it heard it. */
     private data class Heard(val laidOut: Strip, val window: Window)
 
-    /** The laid-out strips the banner heard from the shell, each report once (TwAds ignores a repeat). */
-    private val heard = mutableListOf<Heard>()
-    private var lastHeard: Triple<Strip?, Strip?, Boolean>? = null
+    /** A request: its width, the host's window and whether the page showed when it was made. */
+    private data class Request(val width: Int, val window: Window, val pageShown: Boolean)
 
-    private fun compose() {
-        ads.attach(adapter)
-        ads.setResumed(true)
-        ads.onSdkReady()
-        appOpen.sdkReady()
-        appOpen.attach(presenter)
-        appOpen.entry(presenter, opportunity = true, cold = true)
-        appOpen.weatherSettled()
-        val presentation = appOpen.presentation(presenter.token)
-        val place = { slot: Strip?, reserved: Strip?, covered: Boolean ->
+    /** One frame of the tab: whether the page shows, the strip's height (dp; null: none), the banner view, the tab's viewport bottom. */
+    private data class Seen(val over: Boolean, val stripDp: Float?, val banner: Boolean, val viewportBottom: Float)
+
+    /**
+     * One run of the row: its own activity state, banner ([TwAds]) and App Open owner, with a page over the tabs or not
+     * ([page]). What it saw frame by frame is its [timeline].
+     */
+    private inner class Run(val page: Boolean) {
+        var window by mutableStateOf(row.from)
+        /** The activity exists; false between a recreated activity's destruction and its successor's creation. */
+        var alive by mutableStateOf(true)
+        var over by mutableStateOf(false)
+        val appOpen = AppOpenService(
+            request = { loaded, _ -> loaded(Ad()) },
+            allowance = DailyAllowance({ null as AllowanceDay? }, { true }),
+            entries = AppEntries({ 0L }),
+            config = AppOpenRemoteConfig(null).apply {
+                activated(mapOf("tw_banner_enabled" to "true", "tw_banner_delay_seconds" to "0", "tw_app_open_enabled" to "true",
+                    "tw_app_open_chance" to "100", "tw_app_open_daily_cap" to "99"))
+            },
+            canRequestAds = { true },
+            unitUsable = true,
+            today = { 1L },
+            clock = { 0L },
+            draw = { 0 },
+            track = { _, _ -> true },
+            setupDone = { true },
+        )
+        val ads = TwAds(scope, RemoteBannerConfig(Source(), scope), { _, _ -> true }) { rule.mainClock.currentTime }
+        val token = Any()
+        /** As the view model holds it: the presentation of its own token, created once. */
+        val presentation = appOpen.presentation(token)
+        var events: AppOpenEvents? = null
+        val presenter = object : AppOpenPresenter {
+            override val token: Any = this@Run.token
+            override fun present(ad: ReadyAppOpenAd, events: AppOpenEvents) {
+                this@Run.events = events
+            }
+            override fun weatherSettled() = true
+            override fun presenting() {}
+            override fun ended(failed: Boolean) {}
+        }
+        val requests = mutableListOf<Request>()
+        private var loaded: (() -> Unit)? = null
+        val adapter = object : BannerAdapter {
+            override fun create(widthDp: Int, onLoaded: () -> Unit, onFailed: () -> Unit) {
+                requests += Request(widthDp, window, over)
+                loaded = onLoaded
+            }
+            override fun destroy() {}
+        }
+        val heard = mutableListOf<Heard>()
+        private var lastHeard: Triple<Strip?, Strip?, Boolean>? = null
+        val timeline = mutableListOf<Seen>()
+
+        fun load() = loaded!!.invoke()
+
+        init {
+            ads.follow(presentation)
+            ads.attach(adapter)
+            ads.setResumed(true)
+            ads.onSdkReady()
+            appOpen.sdkReady()
+            appOpen.attach(presenter)
+            appOpen.entry(presenter, opportunity = true, cold = true)
+            appOpen.weatherSettled()
+        }
+
+        private val place = { slot: Strip?, reserved: Strip?, covered: Boolean ->
             val report = Triple(slot, reserved, covered)
             if (lastHeard != report && reserved != null) heard += Heard(reserved, window)
             lastHeard = report
             ads.place(slot, reserved, covered)
         }
-        rule.setContent {
+
+        @Composable
+        fun Content() {
             val wanted by ads.wanted.collectAsState()
             val shown by ads.shown.collectAsState()
             // Adaptive banners differ in height by width, so the strip of each window is told apart by its height.
-            val banner = ShellBanner(wanted, shown, heightDp = { it / 6 }, place = place, presentation = presentation) { Box(Modifier.fillMaxSize()) }
+            val banner = ShellBanner(wanted, shown, heightDp = { it / 6 }, place = place, presentation = presentation) {
+                Box(Modifier.fillMaxSize())
+            }
             // An activity's saved state, restored in the next one (a recreation).
             val saved = rememberSaveableStateHolder()
             val w = window
             if (alive) saved.SaveableStateProvider("activity") {
-                Box(Modifier.width(w.width).height(w.height)) {
+                Box(Modifier.width(w.width).height(w.height).testTag(HOST)) {
                     val navigation = rememberShellNavigation(Tab.HOURLY)
                     TodayWeatherShell(ShellState(Theme.LIGHT, "KR", Tab.HOURLY, "2.2.0"), onRefresh = {}, onMenuRow = {}, onExit = {},
                         banner = banner, navigation = navigation,
@@ -243,8 +253,11 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner) {
                 }
             }
         }
-        settle()
     }
+
+    private val runs = listOf(Run(page = false), Run(page = true))
+    private var current by mutableStateOf(0)
+    private val run get() = runs[current]
 
     private fun exists(tag: String) = rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
 
@@ -254,14 +267,11 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner) {
         rule.waitForIdle()
     }
 
-    /** One frame of the tab: whether the page shows, the strip's height (dp; null: none) and the tab's viewport bottom. */
-    private data class Seen(val over: Boolean, val stripDp: Float?, val viewportBottom: Float)
-
     private fun seen(): Seen {
         val density = rule.density.density
         val strip = rule.onAllNodesWithTag(ShellTags.BANNER_STRIP).fetchSemanticsNodes().firstOrNull()?.boundsInRoot?.height?.div(density)
         val viewport = rule.onNodeWithTag(ShellTags.PAGE_VIEWPORT, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.bottom
-        return Seen(exists(OVER), strip, viewport)
+        return Seen(exists(OVER), strip, exists(ShellTags.BANNER), viewport)
     }
 
     /** One frame, with the main looper run before it (a change's notice) and after it, as on a device. */
@@ -271,160 +281,190 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner) {
         rule.waitForIdle()
     }
 
-    private fun frames(n: Int) = List(n) { frame(); seen() }
+    /** [n] frames, each recorded in the run's timeline. */
+    private fun record(n: Int) = repeat(n) {
+        frame()
+        run.timeline += seen()
+    }
+
+    /** Time passes by exactly [ms], then the frame is recorded. */
+    private fun recordAfter(ms: Long) {
+        rule.mainClock.advanceTimeBy(ms, ignoreFrameDuration = true)
+        rule.waitForIdle()
+        run.timeline += seen()
+    }
+
+    /** The page opens or closes in the run with a page; the control does nothing at the same moment. */
+    private fun page(shown: Boolean) {
+        if (run.page) run.over = shown
+    }
 
     private fun recreateInto(to: Window) {
-        alive = false
-        rule.waitForIdle()
-        window = to
-        alive = true
-        rule.waitForIdle()
-        rule.mainClock.advanceTimeBy(60_000)
-        rule.waitForIdle()
+        run.alive = false
+        frame()
+        run.window = to
+        run.alive = true
     }
 
-    /** The strip's guard height in a window (dp), null where the window has none; its banner's width. */
-    private fun stripOf(window: Window): Pair<Float, Int>? = when (window) {
-        Window.LOW -> null
-        Window.NARROW -> BottomArea.guardDp(NARROW_STRIP_DP / 6) to NARROW_STRIP_DP
-        Window.WIDE -> BottomArea.guardDp(WIDE_STRIP_DP / 6) to WIDE_STRIP_DP
+    private fun presentAppOpen() {
+        run.appOpen.entry(run.presenter, opportunity = true, cold = false)
+        assertTrue("App Open presents", run.appOpen.presenting)
     }
 
-    /** The row's path from the start of the change to the return; the frames recorded from the return. */
-    private fun change(): List<Seen> {
+    /** The row's window changes, touches, ad and page, frame by frame with the clock held. */
+    private fun change() {
+        val to = row.to
         when (row) {
             Row.SAME_WINDOW -> {
-                rule.mainClock.advanceTimeBy(60_000)
-                rule.waitForIdle()
-                rule.mainClock.autoAdvance = false
-                over = false
+                record(2)
+                recordAfter(60_000)
+                page(false)
+                record(6)
             }
             Row.RESIZE_UNDER_THE_PAGE -> {
-                window = row.to
-                settle()
-                rule.mainClock.autoAdvance = false
-                over = false
+                record(1)
+                run.window = to
+                record(6)
+                recordAfter(1_000)
+                page(false)
+                record(6)
             }
             Row.RESIZE_WITH_THE_CLOSE -> {
-                rule.mainClock.autoAdvance = false
-                window = row.to
-                over = false
+                run.window = to
+                page(false)
+                record(6)
             }
-            Row.CLOSE_PLANNED_FOR_THE_NEW_WINDOW -> {
-                rule.mainClock.autoAdvance = false
-                window = row.to
-                frame()
-                assertTrue("the page still shows in the resize's frame", exists(OVER))
-                over = false
+            Row.RESIZE_A_FRAME_BEFORE_THE_CLOSE -> {
+                run.window = to
+                record(1)
+                page(false)
+                record(6)
             }
-            Row.RESIZE_JUST_AFTER_THE_CLOSE -> {
-                rule.mainClock.autoAdvance = false
-                over = false
-                frame()
-                assertFalse("closed", exists(OVER))
-                window = row.to
+            Row.RESIZE_A_FRAME_AFTER_THE_CLOSE -> {
+                page(false)
+                record(1)
+                run.window = to
+                record(6)
+            }
+            Row.RESIZE_A_FRAME_BEFORE_THE_PAGE_OPENS, Row.LOWERED_A_FRAME_BEFORE_THE_PAGE_OPENS -> {
+                run.window = to
+                record(1)
+                page(true)
+                record(30)
+                page(false)
+                record(24)
+            }
+            Row.LIFT_CLOSE_AND_RESIZE -> {
+                rule.onNodeWithTag(HOST).performTouchInput {
+                    down(center)
+                    up()
+                }
+                recordAfter(200)
+                page(false)
+                recordAfter(20)
+                run.window = to
+                record(30)
             }
             Row.RECREATED_SAME_WINDOW, Row.RECREATED_WIDER, Row.RECREATED_NARROWER, Row.RECREATED_WITHOUT_A_SLOT -> {
-                recreateInto(row.to)
-                assertTrue("the saved route shows the page again", exists(OVER))
-                rule.mainClock.autoAdvance = false
-                over = false
+                recreateInto(to)
+                record(8)
+                recordAfter(60_000)
+                page(false)
+                record(6)
             }
             Row.AD_OVER_THE_PAGE_RESIZED, Row.AD_OVER_THE_PAGE_RECREATED -> {
-                appOpen.entry(presenter, opportunity = true, cold = false)
-                assertTrue("App Open presents over the page", appOpen.presenting)
-                settle()
-                if (row == Row.AD_OVER_THE_PAGE_RESIZED) {
-                    window = row.to
-                    settle()
-                } else {
-                    recreateInto(row.to)
-                }
-                presenter.events!!.dismissed()
-                settle()
-                rule.mainClock.autoAdvance = false
-                over = false
-            }
-            Row.NO_PAGE_RESIZE -> {
-                rule.mainClock.autoAdvance = false
-                window = row.to
-            }
-            Row.NO_PAGE_STRIP_BACK_AS_IT_RESIZES -> {
-                ads.setShowAds(false)
-                settle()
-                assertFalse("released while the banner is not allowed", exists(ShellTags.BANNER_STRIP))
-                rule.mainClock.advanceTimeBy(TwAds.SPACING_MS)
-                rule.waitForIdle()
-                rule.mainClock.autoAdvance = false
-                ads.setShowAds(true)
-                // The banner's wish reaches a composition, whose plan reserves the strip; its box is composed in the next.
-                frame()
-                assertFalse("the strip's box is not laid out yet", exists(ShellTags.BANNER_STRIP))
-                window = row.to
+                presentAppOpen()
+                record(2)
+                if (row == Row.AD_OVER_THE_PAGE_RESIZED) run.window = to else recreateInto(to)
+                record(8)
+                run.events!!.dismissed()
+                record(2)
+                recordAfter(1_000)
+                page(false)
+                record(6)
             }
         }
-        return frames(6)
     }
 
-    @Test
-    fun theReturnShowsNoStripOfAnotherWindowAndRequestsOnlyTheNewWindowsBanner() {
-        compose()
+    /** The row in [run]: the same start, change and settling in either run; returns the run's final frame. */
+    private fun scenario(index: Int): Seen {
+        current = index
+        rule.mainClock.autoAdvance = true
+        settle()
         assertNotNull("the start window has a strip", seen().stripDp)
         if (state == Banner.LOADED) {
-            adapter.load()
+            run.load()
             settle()
             assertTrue("the banner shows", exists(ShellTags.BANNER))
         }
-        if (row.page) {
-            over = true
-            settle()
-            assertTrue(exists(OVER))
-        }
+        if (row.pageFirst) page(true)
+        settle()
         if (state == Banner.NONE) {
-            // Requests are not permitted, then permitted again (consent): its ad is discarded, so the return must request one.
-            ads.setPermitted(false)
+            // Requests are not permitted, then permitted again (consent): the ad is discarded, so one must be requested.
+            run.ads.setPermitted(false)
             settle()
-            ads.setPermitted(true)
+            run.ads.setPermitted(true)
             settle()
         }
         rule.mainClock.advanceTimeBy(TwAds.SPACING_MS)
         rule.waitForIdle()
-        val requested = adapter.widths.size
-        val loadedWidth = if (state == Banner.LOADED) adapter.widths.last() else null
-        heard.clear()
-
-        val recorded = change()
+        rule.mainClock.autoAdvance = false
+        change()
         rule.mainClock.autoAdvance = true
         settle()
         rule.mainClock.advanceTimeBy(1_000)
         rule.waitForIdle()
-        val final = seen()
-
-        val expected = stripOf(row.to)
-        assertTrue("every recorded frame is the tab's: $recorded", recorded.none { it.over })
-        assertEquals("the final strip is the final window's", expected?.first, final.stripDp)
-        recorded.drop(row.lag).forEachIndexed { i, frame ->
-            assertEquals("frame ${i + row.lag + 1} after the return: $recorded, final $final", final, frame)
-        }
-        assertTrue("the banner hears of no strip laid out but the strip of the window it hears it in: $heard",
-            heard.all { it.laidOut.widthDp == stripOf(it.window)?.second })
         // Past the spacing of requests, so a request the change's first frames made does not hide a later one: TwAds's
         // clock is the test's, its wait timer runs on the main looper's.
         rule.mainClock.advanceTimeBy(TwAds.SPACING_MS)
         ShadowLooper.idleMainLooper(TwAds.SPACING_MS, TimeUnit.MILLISECONDS)
         rule.waitForIdle()
-        val requests = adapter.widths.zip(adapter.windows).drop(requested)
-        assertTrue("every request is at the strip of the window it is made in: $requests, heard: $heard",
-            requests.all { (width, window) -> width == stripOf(window)?.second })
-        when {
-            expected == null -> assertEquals("no request in a window without a strip", emptyList<Int>(), requests.map { it.first })
-            expected.second == loadedWidth -> assertEquals("the loaded banner fits: no request", emptyList<Int>(), requests.map { it.first })
-            else -> assertEquals("the last request is the final window's banner: $requests", expected.second, requests.lastOrNull()?.first)
+        return seen()
+    }
+
+    @Test
+    fun theTabUnderAPageFollowsItsOwnPlanAsWithoutThePage() {
+        rule.setContent { key(current) { runs[current].Content() } }
+        val controlFinal = scenario(0)
+        val pageFinal = scenario(1)
+        val control = runs[0]
+        val paged = runs[1]
+
+        assertFalse("the control shows no page", control.timeline.any { it.over })
+        assertEquals(control.timeline.size, paged.timeline.size)
+        control.timeline.zip(paged.timeline).forEachIndexed { i, (without, with) ->
+            val frames = "frame ${i + 1}: with the page ${paged.timeline}, without ${control.timeline}"
+            assertEquals("the tab's viewport, $frames", without.viewportBottom, with.viewportBottom, 0.5f)
+            if (with.over) {
+                assertNull("no strip box while the page shows, $frames", with.stripDp)
+                assertFalse("no banner view while the page shows, $frames", with.banner)
+            } else {
+                assertEquals("the strip once the page has closed, $frames", without.stripDp, with.stripDp)
+            }
         }
+        assertFalse("closed", pageFinal.over)
+        assertEquals("settled: the tab and its strip", controlFinal.copy(banner = false), pageFinal.copy(banner = false))
+        assertEquals("settled: the banner shows as without the page", controlFinal.banner, pageFinal.banner)
+        assertEquals("the banner's last request", control.requests.lastOrNull()?.width, paged.requests.lastOrNull()?.width)
+        assertTrue("nothing requested while the page shows: ${paged.requests}", paged.requests.none { it.pageShown })
+        for (r in runs) {
+            assertTrue("the banner hears of no strip laid out but the strip of the window it hears it in: ${r.heard}",
+                r.heard.all { it.laidOut.widthDp == stripWidthOf(it.window) })
+            assertTrue("every request is at the strip of the window it is made in: ${r.requests}",
+                r.requests.all { it.width == stripWidthOf(it.window) })
+        }
+    }
+
+    /** The strip's width in a window, null where the window has none (BA-7). */
+    private fun stripWidthOf(window: Window): Int? = when (window) {
+        Window.LOW -> null
+        Window.NARROW, Window.TALL -> NARROW_STRIP_DP
+        Window.WIDE -> WIDE_STRIP_DP
     }
 
     companion object {
         const val OVER = "over-page"
+        const val HOST = "host"
         const val NARROW_STRIP_DP = 328
         const val WIDE_STRIP_DP = 348
 
@@ -433,4 +473,3 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner) {
         fun rows(): List<Array<Any>> = Row.entries.flatMap { row -> Banner.entries.map { arrayOf<Any>(row, it) } }
     }
 }
-
