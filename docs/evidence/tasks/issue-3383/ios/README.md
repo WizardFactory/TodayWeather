@@ -17,3 +17,5 @@ Simulator: iPhone 17 (iOS 26.5), `twios_3383_iphone17_ios265`. Every image is a 
 | `after-settings.png` | after | Units page (S07) over the tabs | none |
 
 The "after" run passed its expectations: the banner not shown, no banner view and no strip over either page, the SDK's banner view in no window while the warnings page showed, and the same banner view back after the close. The "before" run failed those expectations on both pages, as the old rule showed the banner there.
+
+The tab menu's height at accessibility text sizes, changed on the same branch, has its own captures in [menu-height](menu-height/README.md).
