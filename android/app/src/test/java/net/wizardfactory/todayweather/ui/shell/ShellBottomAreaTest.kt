@@ -1461,6 +1461,10 @@ class ShellBottomAreaTest {
         rule.waitForIdle()
         assertTrue("composed and laid out", exists(OVER))
         assertTrue("the banner hears it is covered in the page's first frame", banner.covered)
+        // CODEX-3386-1: the composition that first draws the page has no banner view and no strip in the tree.
+        assertFalse("no banner view in the page's first frame", exists(ShellTags.BANNER))
+        assertFalse("no strip in the page's first frame", exists(ShellTags.BANNER_STRIP))
+        assertNull("released in the page's first frame", banner.reservedStrip)
         rule.mainClock.advanceTimeByFrame()
         rule.mainClock.advanceTimeByFrame()
         val page = bounds(OVER)

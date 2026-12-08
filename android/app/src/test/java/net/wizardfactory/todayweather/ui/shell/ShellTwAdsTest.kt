@@ -23,6 +23,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Dp
@@ -156,6 +157,8 @@ class ShellTwAdsTest {
     /** A new activity's composition of the same view model's shell (a recreation, CODEX-3375-3). */
     private var activity by mutableStateOf(0)
     private var height by mutableStateOf<Dp?>(null)
+    /** A page over the tabs shows (a menu row opens it). */
+    private var over by mutableStateOf(false)
     /** Activity A's banner and presenter; the shell's by default. */
     private val ads = TwAds(scope, RemoteBannerConfig(Source(), scope), { _, _ -> true }) { rule.mainClock.currentTime }
     private val presenter = Presenter(ads)
@@ -194,7 +197,15 @@ class ShellTwAdsTest {
             val banner = ShellBanner(wanted, shown, heightDp = { 50 }, place = ads::place, presentation = presentation) { Box(Modifier.fillMaxSize()) }
             val h = height
             key(activity) { Box(Modifier.width(width).then(if (h != null) Modifier.height(h) else Modifier)) {
-                TodayWeatherShell(ShellState(Theme.LIGHT, "KR", Tab.HOURLY, "2.2.0"), onRefresh = {}, onMenuRow = {}, onExit = {}, banner = banner) {
+                // A menu row closes the menu and opens a page over the tabs, as the app's settings rows do.
+                val navigation = rememberShellNavigation(Tab.HOURLY)
+                TodayWeatherShell(ShellState(Theme.LIGHT, "KR", Tab.HOURLY, "2.2.0"), onRefresh = {},
+                    onMenuRow = {
+                        navigation.menuOpen = false
+                        over = true
+                    },
+                    onExit = {}, banner = banner, navigation = navigation,
+                    overlay = { if (over) Box(Modifier.fillMaxSize().testTag(OVER)) }) {
                     TabContent(refreshing = false, page = {
                         val scroll = rememberScrollState()
                         Column(Modifier.fillMaxSize().scrollOwner(scroll).verticalScroll(scroll).testTag(PAGE)) {
@@ -729,11 +740,55 @@ class ShellTwAdsTest {
         assertTrue(bannerShown())
     }
 
+    /**
+     * BA-6 (CODEX-3386-2): a menu row that opens a page over the tabs hands the menu's cover to the page's, so the banner
+     * never hears of an uncovered strip in between. The wider window's strip waits for the 5 s spacing of requests; the
+     * menu opens just before the spacing passes and its row is tapped just after, within the menu's 300 ms release wait,
+     * while the strip is still laid out: no request is made, then or while the page shows.
+     */
+    @Test
+    fun BA_6_aMenuRowThatOpensAPageRequestsNoBannerOnTheWay() {
+        val adapter = Adapter()
+        val start = rule.mainClock.currentTime
+        show(adapter)
+        assertEquals("the 268 dp banner was requested", listOf(268), adapter.widths)
+        adapter.load()
+        settle()
+        width = 360.dp
+        settle()
+        assertTrue("the wider window's strip", exists(ShellTags.BANNER_STRIP))
+        assertEquals("its request waits for the spacing", listOf(268), adapter.widths)
+        rule.mainClock.autoAdvance = false
+        advanceExactly(start + TwAds.SPACING_MS - 100 - rule.mainClock.currentTime)
+        rule.onNodeWithTag(ShellTags.MENU_BUTTON).performClick()
+        // Frame by frame, with the main looper run between frames, as on a device.
+        fun frames(n: Int) = repeat(n) {
+            rule.mainClock.advanceTimeByFrame()
+            rule.waitForIdle()
+        }
+        frames(6)
+        assertTrue("the side menu is open", exists(ShellTags.MENU))
+        assertTrue("its strip waits for the quiet period", exists(ShellTags.BANNER_STRIP))
+        // The spacing has passed; 200 ms after the menu button's click.
+        advanceExactly(start + TwAds.SPACING_MS + 100 - rule.mainClock.currentTime)
+        rule.waitForIdle()
+        rule.onNodeWithTag(ShellTags.row(MenuRow.UNITS)).performScrollTo().performClick()
+        frames(6)
+        assertTrue("the page shows", exists(OVER))
+        assertEquals("no request on the way from the menu to the page", listOf(268), adapter.widths)
+        rule.mainClock.autoAdvance = true
+        settle()
+        rule.mainClock.advanceTimeBy(60_000)
+        rule.waitForIdle()
+        assertEquals("none while the page shows", listOf(268), adapter.widths)
+    }
+
     private companion object {
         /** B's strip 100 ms and 1 s after its menu button's click without an ad (BA-6). */
         val SIDE_MENU_CONTROL = listOf(true, false)
 
         const val PAGE = "page"
+        const val OVER = "over-page"
 
         /** The strip of a 380 dp window (16 dp margins). */
         const val WIDER_STRIP_DP = 348

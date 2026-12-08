@@ -136,23 +136,41 @@ class BannerStripTest {
     }
 
     /**
-     * BA-6 (#3383): under a page over the tabs the release applies at once, under a finger or a fling, but not while a
-     * full-screen ad holds the window; a reservation still waits for a stable moment.
+     * BA-6 (#3383): the action that opens a page over the tabs releases the strip at once, under a finger or a fling
+     * (BA-5's release with the user action that hides the banner); a reservation still waits for a stable moment.
      */
     @Test
     fun BA_6_aPageOverTheTabsReleasesTheStripAtOnce() {
-        var ad = false
-        val machine = BannerStrip(held = { ad })
+        val machine = BannerStrip()
         machine.target(strip)
         machine.touchDown()
         assertNull(machine.target(null, covered = true), "released under the finger")
         machine.touchUp()
         assertNull(machine.target(strip, covered = true), "a reservation waits for the quiet period")
         assertEquals(strip, machine.quiet())
+    }
+
+    /**
+     * BA-5, BA-6 (CODEX-3386-3): only the action that covers the stack releases at once. A page opened while a full-screen
+     * ad holds the window keeps the strip; after the ad its release is a stable transition like any other, a quiet period
+     * after the end (#3297), however often the covered plan repeats. The next page's opening is a new action.
+     */
+    @Test
+    fun BA_6_aPageOpenedUnderTheAdReleasesTheStripAQuietPeriodAfterIt() {
+        var ad = false
+        val machine = BannerStrip(held = { ad })
+        machine.target(strip)
         ad = true
         assertEquals(strip, machine.target(null, covered = true), "held by the ad")
         ad = false
-        assertNull(machine.target(null, covered = true))
+        // The end of the presentation starts a fresh quiet period (StripReservation.presentationEnded).
+        machine.scrolled()
+        assertEquals(strip, machine.target(null, covered = true), "the same covered plan again, within the quiet period")
+        assertNull(machine.quiet(), "released a quiet period after the end")
+        // The page closes: the strip returns at a stable moment; the next page's opening releases it at once.
+        assertEquals(strip, machine.target(strip))
+        machine.touchDown()
+        assertNull(machine.target(null, covered = true), "a new page, released under the finger")
     }
 
     @Test
