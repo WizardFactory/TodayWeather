@@ -452,7 +452,7 @@ class ShellBottomAreaTest {
         val banner = TestBanner()
         show(banner)
         assertTrue(exists(ShellTags.BANNER))
-        assertTrue(BottomArea.fits(window(), menuBlock(), 50))
+        assertTrue(BottomArea.fits(window(), menuBlock(), 50, rule.density.density))
     }
 
     @Test
@@ -460,7 +460,7 @@ class ShellBottomAreaTest {
     fun BA_7_largeFontOmitsTheBanner() {
         val banner = TestBanner()
         show(banner, longPage = true)
-        assertFalse("the measured menu at the largest text leaves less than 360 dp with a banner", BottomArea.fits(window(), menuBlock(), 50))
+        assertFalse("the measured menu at the largest text leaves less than 360 dp with a banner", BottomArea.fits(window(), menuBlock(), 50, rule.density.density))
         assertFalse(exists(ShellTags.BANNER_STRIP))
         assertNull("no slot: nothing is requested", banner.slot)
         near("BA-10: the padding covers the menu alone", menuBlock().dp, stackPadding())

@@ -1,7 +1,7 @@
 package net.wizardfactory.todayweather.core.domain.shell
 
-import kotlin.math.floor
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 /** The window the shell lays out, in dp: its size, the status bar's height, the navigation bar's and the side insets together. */
 data class WindowSize(val widthDp: Float, val heightDp: Float, val topInsetDp: Float, val bottomInsetDp: Float, val sideInsetsDp: Float)
@@ -22,6 +22,12 @@ data class StripPlan(val slot: Strip?, val target: Strip?)
  * inner width) and, while a banner strip is reserved, the [GAP_DP] above the bar and the banner above it, at the same
  * width. Every page's viewport ends at the stack's top, padded at its bottom by the stack's height less the keyboard
  * ([contentPaddingDp]); nothing of the page lies under the stack.
+ *
+ * Lengths are counted once in the pixels the layout gives them at the window's density (CODEX-3393-1, -3): the window,
+ * its bars and the measured menu block are whole pixels, which their dp carry; the strip is [stripPx] high, the gap and
+ * the banner rounded together as the layout rounds a dp length; the request's width is the widest whole dp whose ad the
+ * Ads SDK lays out within the strip's pixels ([stripWidthDp]). BA-7, the stack's height and the layout use these pixels,
+ * so the viewport BA-7 keeps is the one on screen.
  */
 object BottomArea {
     /** The shortest page viewport (status bar excluded, header included) that keeps a banner (BA-7); tunable on device. */
@@ -36,39 +42,67 @@ object BottomArea {
     /** A tab's least width and height (BA-8). */
     const val TAB_TARGET_DP = 48f
 
+    /** The whole pixels the layout gives a [dp] length at [density] (Compose's `Dp.roundToPx`: the product, rounded). */
+    fun px(dp: Float, density: Float): Int = (dp * density).roundToInt()
+
     /**
-     * The strip's inner width, which the banner is requested at and its adaptive height and BA-7 use (#3392): the window
-     * without its side insets, the tab bar's width, in whole pixels at [density] as the layout gives it, whole dp
-     * rounded down, so the banner never overflows the bar's edges.
+     * The pixels the Ads SDK lays an ad of [dp] out at (AdMob 25.3.0, `AdSize.getWidthInPixels`/`getHeightInPixels`:
+     * `(int) TypedValue.applyDimension(COMPLEX_UNIT_DIP, dp, metrics)`, the float product with the density, truncated).
+     */
+    fun adPx(dp: Int, density: Float): Int = (dp.toFloat() * density).toInt()
+
+    /**
+     * The width the banner is requested at, which its adaptive height and BA-7 use (#3392, CODEX-3393-1): the widest whole
+     * dp whose ad the Ads SDK lays out ([adPx]) no wider than the strip's pixels, the window without its side insets, the
+     * tab bar's width. One dp more would be wider than the strip. The SDK centers the ad in its view, which fills the
+     * strip (BaseAdView.onLayout), so the pixels left over, fewer than one dp's, lie at its sides, the odd one on the right.
      */
     fun stripWidthDp(window: WindowSize, density: Float = 1f): Int {
-        val available = floor((window.widthDp - window.sideInsetsDp) * density + EPSILON).toInt()
-        return max(0, floor(available / density + EPSILON).toInt())
+        val pixels = px(window.widthDp - window.sideInsetsDp, density)
+        if (pixels <= 0) return 0
+        var dp = ((pixels + 1) / density).toInt() + 1
+        while (dp > 0 && adPx(dp, density) > pixels) dp--
+        return dp
     }
 
-    /** Float error tolerated when pixels are turned back into dp. */
-    private const val EPSILON = 0.001f
+    /**
+     * The strip's height in the layout's pixels (CODEX-3393-3): the gap and a banner [bannerHeightDp] high, rounded together
+     * as the layout rounds the strip's dp. The strip is laid out at these pixels and BA-7 counts them.
+     */
+    fun stripPx(bannerHeightDp: Int, density: Float = 1f): Int = px(GAP_DP + bannerHeightDp, density)
 
-    /** What a reserved strip adds to the stack above the menu block: the gap and the banner. */
-    fun stripDp(bannerHeightDp: Int): Float = GAP_DP + bannerHeightDp
+    /** What a reserved strip adds to the stack above the menu block, the gap and the banner: [stripPx] in dp. */
+    fun stripDp(bannerHeightDp: Int, density: Float = 1f): Float = stripPx(bannerHeightDp, density) / density
 
     /**
-     * The strip's area (BA-2): from the banner's top down to the tab bar, the window's inner width. A fixed space on
-     * Android (design E): no page lies under it, so a touch beside or below the ad reaches nothing; the ad keeps its own.
+     * The strip's area (BA-2): from the banner's top down to the tab bar, the window's inner width, [stripPx] high. A fixed
+     * space on Android (design E): no page lies under it, so a touch beside or below the ad reaches nothing; the ad keeps
+     * its own.
      */
-    fun guardDp(bannerHeightDp: Int): Float = bannerHeightDp + GAP_DP
+    fun guardDp(bannerHeightDp: Int, density: Float = 1f): Float = stripDp(bannerHeightDp, density)
 
-    /** The stack's height: the menu block, the strip of a banner [bannerHeightDp] high (null: none, BA-10) and the inset. */
-    fun heightDp(menuBlockDp: Float, bannerHeightDp: Int?, bottomInsetDp: Float): Float =
-        menuBlockDp + (bannerHeightDp?.let(::stripDp) ?: 0f) + bottomInsetDp
+    /** The stack's height in pixels: the menu block, the strip of a banner [bannerHeightDp] high (null: none, BA-10) and the inset. */
+    fun heightPx(menuBlockDp: Float, bannerHeightDp: Int?, bottomInsetDp: Float, density: Float = 1f): Int =
+        px(menuBlockDp, density) + (bannerHeightDp?.let { stripPx(it, density) } ?: 0) + px(bottomInsetDp, density)
 
-    /** The visible page viewport (BA-7): the window under the status bar and above the stack. */
-    fun viewportDp(window: WindowSize, menuBlockDp: Float, bannerHeightDp: Int?): Float =
-        window.heightDp - window.topInsetDp - heightDp(menuBlockDp, bannerHeightDp, window.bottomInsetDp)
+    /** [heightPx] in dp, which the layout turns back into the same pixels. */
+    fun heightDp(menuBlockDp: Float, bannerHeightDp: Int?, bottomInsetDp: Float, density: Float = 1f): Float =
+        heightPx(menuBlockDp, bannerHeightDp, bottomInsetDp, density) / density
 
-    /** BA-7: the banner stays only while the viewport keeps at least [MIN_VIEWPORT_DP] with it. */
-    fun fits(window: WindowSize, menuBlockDp: Float, bannerHeightDp: Int): Boolean =
-        viewportDp(window, menuBlockDp, bannerHeightDp) >= MIN_VIEWPORT_DP
+    /** The visible page viewport (BA-7) in pixels: the window under the status bar and above the stack. */
+    fun viewportPx(window: WindowSize, menuBlockDp: Float, bannerHeightDp: Int?, density: Float = 1f): Int =
+        px(window.heightDp, density) - px(window.topInsetDp, density) - heightPx(menuBlockDp, bannerHeightDp, window.bottomInsetDp, density)
+
+    /** [viewportPx] in dp. */
+    fun viewportDp(window: WindowSize, menuBlockDp: Float, bannerHeightDp: Int?, density: Float = 1f): Float =
+        viewportPx(window, menuBlockDp, bannerHeightDp, density) / density
+
+    /** BA-7: the banner stays only while the viewport keeps at least [MIN_VIEWPORT_DP] with it, in the layout's pixels. */
+    fun fits(window: WindowSize, menuBlockDp: Float, bannerHeightDp: Int, density: Float = 1f): Boolean =
+        viewportPx(window, menuBlockDp, bannerHeightDp, density) + EPSILON >= MIN_VIEWPORT_DP * density
+
+    /** Float error tolerated when pixels are compared with a length in dp. */
+    private const val EPSILON = 0.001f
 
     /**
      * The strips of a [window] whose menu block measured [menuBlockDp] (0: not measured yet), with the adaptive banner's
@@ -78,7 +112,7 @@ object BottomArea {
         val width = stripWidthDp(window, density)
         if (width <= 0 || menuBlockDp <= 0f) return StripPlan(null, null)
         val height = bannerHeightDp(width)
-        val slot = Strip(width, height).takeIf { height > 0 && fits(window, menuBlockDp, height) }
+        val slot = Strip(width, height).takeIf { height > 0 && fits(window, menuBlockDp, height, density) }
         return StripPlan(slot, slot.takeIf { wanted && !hidden })
     }
 

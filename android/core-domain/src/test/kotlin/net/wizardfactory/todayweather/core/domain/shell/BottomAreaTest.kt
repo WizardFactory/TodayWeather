@@ -42,7 +42,7 @@ class BottomAreaTest {
     @Test
     fun issue3392_theStripIsTheWindowsInnerWidthAndTheGapIsTheStrips() {
         assertEquals(360, BottomArea.stripWidthDp(phone))
-        assertEquals(360, BottomArea.stripWidthDp(phone.copy(widthDp = 360.9f)))
+        assertEquals(360, BottomArea.stripWidthDp(phone.copy(widthDp = 360.4f)))
         assertEquals(640 - 48, BottomArea.stripWidthDp(WindowSize(640f, 360f, 24f, 0f, 48f)))
         assertEquals(673, BottomArea.stripWidthDp(WindowSize(673f, 841f, 24f, 24f, 0f)))
         assertEquals(841, BottomArea.stripWidthDp(WindowSize(841f, 673f, 24f, 24f, 0f)))
@@ -69,7 +69,7 @@ class BottomAreaTest {
     fun BA_2_theRequestIsTheWidestWholeDpWhoseAdFitsTheStripsPixels() {
         assertEquals(410, BottomArea.stripWidthDp(WindowSize(1076 / 2.625f, 800f, 24f, 48f, 0f), 2.625f))
         assertEquals(411, BottomArea.stripWidthDp(WindowSize(1080 / 2.625f, 800f, 24f, 48f, 0f), 2.625f))
-        assertEquals(410, BottomArea.stripWidthDp(WindowSize(1128 / 2.625f, 800f, 24f, 48f, 48 / 2.625f), 2.625f))
+        assertEquals(410, BottomArea.stripWidthDp(WindowSize(1124 / 2.625f, 800f, 24f, 48f, 48 / 2.625f), 2.625f))
         val problems = mutableListOf<String>()
         for (density in listOf(1f, 1.5f, 2f, 2.4375f, 2.625f, 2.75f, 3f, 3.5f)) for (pixels in 200..3000) {
             val dp = BottomArea.stripWidthDp(WindowSize(pixels / density, 800f, 24f, 48f, 0f), density)
@@ -157,7 +157,7 @@ class BottomAreaTest {
         val banner = 51
         val exact = BottomArea.heightDp(menuDefault, banner, 0f) + 360f
         assertTrue(BottomArea.fits(WindowSize(360f, exact, 0f, 0f, 0f), menuDefault, banner))
-        assertFalse(BottomArea.fits(WindowSize(360f, exact - 0.5f, 0f, 0f, 0f), menuDefault, banner))
+        assertFalse(BottomArea.fits(WindowSize(360f, exact - 1f, 0f, 0f, 0f), menuDefault, banner))
         // Three-button navigation takes 48 dp where gestures take 24: the same phone can fit with one and not the other.
         val gesture = WindowSize(360f, exact + 24f, 0f, 24f, 0f)
         assertTrue(BottomArea.fits(gesture, menuDefault, banner))

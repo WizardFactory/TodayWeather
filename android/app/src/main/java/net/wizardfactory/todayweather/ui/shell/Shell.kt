@@ -253,7 +253,9 @@ class TabContent(
  * under it), the opaque tab bar across the window's inner width and, while one is reserved, the [banner] at that width
  * above the bar with an 8 dp non-interactive gap. Each page's viewport ends at the stack's top (its box padded by the
  * stack's height, [ShellTags.PAGE_VIEWPORT]): nothing of the page lies under the banner or the bar, and the gap shows the
- * page's background. The bar never moves.
+ * page's background. The bar's hairline on its top edge is the one line while it shows (CODEX-3393-2). The bar never
+ * moves. The stack's lengths are the layout's whole pixels, the strip's included ([BottomArea.stripPx]), so BA-7 counts
+ * the viewport on screen (CODEX-3393-3).
  * The strip is reserved at the adaptive banner's height for its width while the banner wants it, the window keeps a
  * 360 dp viewport with it (BA-7) and nothing hides it (the keyboard, S02's editing, the side menu, the exit question,
  * every [CoverBanner] dialog, BA-6; a page over the tabs does not, below); it is reserved or released, changing that
@@ -327,7 +329,8 @@ fun TodayWeatherShell(
     // Compose's keyboard insets, or the window's where Compose does not report them (API 24 to 29).
     val windowKeyboard = rememberWindowKeyboardPx()
     val imeVisible = rememberKeyboardOpen()
-    val imeDp = maxOf(WindowInsets.ime.getBottom(density), windowKeyboard).dp()
+    val imePx = maxOf(WindowInsets.ime.getBottom(density), windowKeyboard)
+    val imeDp = imePx.dp()
     val strip = reservation.reserved
     val latestBanner by rememberUpdatedState(banner)
     DisposableEffect(reservation) { onDispose { latestBanner?.place?.invoke(null, null, false) } }
@@ -391,7 +394,7 @@ fun TodayWeatherShell(
         }
         // The stack over the page (BA-10): the menu block, the reserved strip (not the fill) and the inset. The page's
         // viewport ends above it, less what the keyboard covers (BA-11).
-        val stack = BottomArea.heightDp(menuBlock, strip?.heightDp, window.bottomInsetDp)
+        val stack = BottomArea.heightDp(menuBlock, strip?.heightDp, window.bottomInsetDp, density.density)
         val contentPadding = BottomArea.contentPaddingDp(stack, imeDp)
         // A reserved strip shrinks the viewport: the node with the accessibility focus, shown whole until now, stays shown
         // (keepAccessibilityFocus); Compose keeps the input-focused child in view itself.
@@ -453,13 +456,13 @@ fun TodayWeatherShell(
                                 scrolled = if (state.theme == Theme.PHOTO) tab.scrolled else ({ 0f })) { tab.actions(this, colors) }
                         }
                     }
-                    // The tab bar above the navigation bar; it never moves (BA-5). Its top edge has a hairline of its own
-                    // under the banner's gap; without a strip the page's hairline lies right above it. With gesture
-                    // navigation its color runs under the navigation bar's inset, whose handle takes no touches; three-button
-                    // navigation keeps its own bar (#3392).
+                    // The tab bar above the navigation bar; it never moves (BA-5). Its top edge has the one hairline while
+                    // it shows, with the banner's strip above it or the page (CODEX-3393-2). With gesture navigation its
+                    // color runs under the navigation bar's inset, whose handle takes no touches; three-button navigation
+                    // keeps its own bar (#3392).
                     // While a page over the tabs covers it, the menu is out of the accessibility tree (CODEX-3271-38);
                     // the enclosing tab-layer focusGroup blocks keyboard focus when covered (#3276).
-                    MenuBlock(selected, colors, overTabs, shellFocus.selectedTab, line = strip != null,
+                    MenuBlock(selected, colors, overTabs, shellFocus.selectedTab,
                         under = if (bars.gestures) window.bottomInsetDp.dp else 0.dp, modifier = Modifier.align(Alignment.BottomCenter)
                         .padding(bottom = window.bottomInsetDp.dp).onSizeChanged { menuBlockPx = it.height }) { tab ->
                         if (!onTabTap(tab) && tab != selected) {
@@ -476,8 +479,10 @@ fun TodayWeatherShell(
                         .blockCoveredFocus { overTabsNow.value || navigation.menuOpen || modalFocus.hasAny })
                 }
                 // A page over the tabs covers the menu and the banner's place down to the navigation inset (BA-6, #3383).
-                // It also draws the hairline where the visible page ends, the tab's or the page over the tabs.
-                OverlayHost(overBottom.dp, (imeDp + contentPadding).dp, colors.page, colors.tabLine, overTabs, shellFocus.overlay,
+                // It also draws the hairline where the visible page ends: the page over the tabs', or the tab's while the
+                // keyboard covers the bar's own hairline (CODEX-3393-2).
+                val barCovered = imePx > 0 && imePx >= bars.bottom + menuBlockPx
+                OverlayHost(overBottom.dp, (imeDp + contentPadding).dp, barCovered, colors.page, colors.tabLine, overTabs, shellFocus.overlay,
                     blocked = { navigation.menuOpen || modalFocus.hasShellModal }) {
                     if (overlay != null) {
                         CompositionLocalProvider(
@@ -563,7 +568,9 @@ private class StripReport(
 @Composable
 private fun BannerStripBox(strip: Strip, banner: ShellBanner?, report: StripReport, modifier: Modifier) {
     DisposableEffect(report) { onDispose { report.detached() } }
-    Box(modifier.fillMaxWidth().height(BottomArea.guardDp(strip.heightDp).dp).testTag(ShellTags.BANNER_STRIP)
+    // The strip's pixels are those BA-7 counted (BottomArea.stripPx, CODEX-3393-3).
+    val density = LocalDensity.current.density
+    Box(modifier.fillMaxWidth().height(BottomArea.guardDp(strip.heightDp, density).dp).testTag(ShellTags.BANNER_STRIP)
         .onGloballyPositioned { report.laidOut(strip) }, contentAlignment = Alignment.TopCenter) {
         Box(Modifier.fillMaxWidth().height(strip.heightDp.dp)) {
             if (banner?.shown == true) Box(Modifier.fillMaxSize().testTag(ShellTags.BANNER)) { banner.content() }
@@ -576,14 +583,16 @@ private fun BannerStripBox(strip: Strip, banner: ShellBanner?, report: StripRepo
  * banner's place down to [bottom] above the window's bottom, on a block of the [backdrop] color that covers the whole
  * window under it and takes every touch the page leaves, so none reaches the tab or the menu under it (with no strip the
  * page itself lies over the menu, #3383); nothing of it is laid out while none is [shown]. On top of both it draws the hairline
- * where the visible page ends (AK, 2026-12-02; CODEX-3271-35): the page over the tabs' bottom, or without one the tab's
- * viewport end, [tabBottom] above the window's bottom. The hairline is 1 px of [line] across the width, the visible
- * page's last pixel row, drawn without semantics or touches.
+ * where the visible page ends (AK, 2026-12-02; CODEX-3271-35): the page over the tabs' bottom, or without one, while the
+ * keyboard covers the tab bar's own hairline ([tabLine]), the tab's viewport end, [tabBottom] above the window's bottom;
+ * otherwise the bar's hairline is the one line (CODEX-3393-2). The hairline is 1 px of [line] across the width, the
+ * visible page's last pixel row, drawn without semantics or touches.
  */
 @Composable
 private fun BoxScope.OverlayHost(
     bottom: Dp,
     tabBottom: Dp,
+    tabLine: Boolean,
     backdrop: Color,
     line: Color,
     shown: Boolean,
@@ -611,7 +620,7 @@ private fun BoxScope.OverlayHost(
         layout(constraints.maxWidth, constraints.maxHeight) {
             cover?.place(0, 0)
             pages.forEach { it.place(0, 0) }
-            hairline.place(0, end - 1)
+            if (shown || tabLine) hairline.place(0, end - 1)
         }
     }
 }
@@ -735,8 +744,8 @@ private fun BarTitle(title: String, colors: ShellColors, modifier: Modifier = Mo
 
 /**
  * The menu block of the bottom stack (BA-1): the [TabMenu] across the window's inner width, with nothing around it, so
- * the bar meets the navigation bar's inset below and the strip or the page above (#3392). [line]: the bar draws the
- * hairline at its top edge itself (under the banner's gap); without a strip the page's hairline lies right above it.
+ * the bar meets the navigation bar's inset below and the strip or the page above (#3392). The bar draws the hairline at
+ * its top edge itself, the one line whether the banner's strip or the page lies above it (CODEX-3393-2).
  * [under]: the height below the block the bar's color fills (the gesture navigation's inset), drawn without a node of
  * its own, so nothing there takes a touch or reaches a service.
  */
@@ -746,7 +755,6 @@ private fun MenuBlock(
     colors: ShellColors,
     covered: Boolean,
     selectedTabFocus: FocusRequester,
-    line: Boolean,
     under: Dp,
     modifier: Modifier = Modifier,
     onTab: (Tab) -> Unit,
@@ -758,7 +766,7 @@ private fun MenuBlock(
     Box(modifier.fillMaxWidth().then(hidden).testTag(ShellTags.BOTTOM_MENU).drawBehind {
         if (under > 0.dp) drawRect(surface, topLeft = Offset(0f, size.height), size = Size(size.width, under.toPx()))
     }) {
-        TabMenu(selected, colors, onTab, selectedTabFocus = selectedTabFocus, line = line)
+        TabMenu(selected, colors, onTab, selectedTabFocus = selectedTabFocus)
     }
 }
 
@@ -771,7 +779,8 @@ private val SelectedLine = 2.dp
  * The tab bar (#3392, spec BA-8; AK, 2026-12-09: as YouTube Android): Locations, Hourly, Daily and Air in the Cordova
  * order, sharing the window's inner width equally, each a glyph over its label, on an opaque surface with square ends and
  * no outline. The surface is dark where the bar's text is white (the dark theme, the old theme's colored weather tabs)
- * and light otherwise ([ShellColors.menuSurface]); [line] draws a hairline in the theme's divider color at its top edge.
+ * and light otherwise ([ShellColors.menuSurface]), with a hairline in the theme's divider color on its first row, the one
+ * line between the bar and what lies above it, the banner's strip or the page (CODEX-3393-2).
  * The selected tab shows its filled glyph and a semibold label, the others their outlined glyphs; no pill. With
  * high-contrast text on, a [SelectedLine] in the text color at the bar's top edge across the selected tab marks it
  * without color (in place of #3270's pill outline, CODEX-3269-21). Each tab is a selectable `Tab` of one group for
@@ -779,11 +788,11 @@ private val SelectedLine = 2.dp
  * hyphenated) and makes the bar taller at large text sizes.
  */
 @Composable
-fun TabMenu(selected: Tab, colors: ShellColors, onTab: (Tab) -> Unit, selectedTabFocus: FocusRequester? = null, line: Boolean = false) {
+fun TabMenu(selected: Tab, colors: ShellColors, onTab: (Tab) -> Unit, selectedTabFocus: FocusRequester? = null) {
     val highContrast = rememberHighContrastText()
     Row(
         Modifier.fillMaxWidth().height(IntrinsicSize.Min).testTag(ShellTags.TAB_MENU).background(colors.menuSurface)
-            .drawBehind { if (line) drawRect(colors.tabLine, size = Size(size.width, 1f)) }.selectableGroup(),
+            .drawBehind { drawRect(colors.tabLine, size = Size(size.width, 1f)) }.selectableGroup(),
     ) {
         for (tab in Tab.entries) {
             key(tab) {
