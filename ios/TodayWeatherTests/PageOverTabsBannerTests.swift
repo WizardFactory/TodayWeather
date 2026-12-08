@@ -92,7 +92,8 @@ extension HostedShellTests {
         }
 
         /// The app as it runs on a tab with the selected place's weather: its launch over a server double, `Monetization`
-        /// connected to it with the banner on and no delay. `link`: an entry link delivered before the shell exists.
+        /// connected to it with the banner on and no delay. `link`: a Universal Link the scene connects with, delivered
+        /// before the shell exists as `SceneDelegate` delivers it (`deliver`).
         /// `googleAds`: real UMP, the Ads SDK and Google's demo banner in place of the fixtures, in a window of the device's
         /// size and safe area (captures). `appOpen`: App Open on at 100 % with a fixture ad loaded, as `AppOpenWiringTests`.
         @MainActor final class App {
@@ -144,7 +145,7 @@ extension HostedShellTests {
                     return BannerSwitchSmokeTests.FixedConfig(values)
                 }
                 monetization.connect(launch)
-                if let link { launch.entries.submit(.link(try #require(URL(string: link)))) }
+                if let link { try Self.deliver(link, to: launch, monetization) }
                 launch.migrationFinished(ShellFixture.state())
                 let shell = try #require(launch.shell)
                 let window = UUID()
@@ -161,6 +162,32 @@ extension HostedShellTests {
             func close() {
                 hosted.close()
                 try? FileManager.default.removeItem(at: folder)
+            }
+
+            /// A Universal Link through both calls `SceneDelegate` makes for one, at the scene's connection
+            /// (`scene(_:willConnectTo:options:)`) and in the running app (`scene(_:continue:)`): the entry is a route
+            /// entry for App Open (E-8: the user activity, then the link's own route), and the link goes to the launch,
+            /// which closes what covers the tabs and opens the link's page (`AppLaunch.openLink`). CODEX-3387-4.
+            static func deliver(_ link: String, to launch: AppLaunch, _ monetization: Monetization) throws {
+                let url = try #require(URL(string: link))
+                monetization.appOpenRouted(.deepLink)
+                monetization.appOpenRouted(SceneDelegate.route(url))
+                launch.entries.submit(.link(url))
+            }
+
+            /// A Universal Link to the running app.
+            func deliver(_ link: String) throws {
+                try Self.deliver(link, to: launch, monetization)
+            }
+
+            /// Every scene goes to the background and this one returns by a Universal Link, delivered inside the
+            /// entry's settle period: a route entry, which App Open does not take.
+            func returnByLink(_ link: String) async throws {
+                monetization.sceneResigned(presenter)
+                monetization.appOpen.appEnteredBackground()
+                monetization.sceneActivated(presenter)
+                try deliver(link)
+                try await hosted.settle(Int(AppOpenService.routeSettleMs) + 400)
             }
 
             /// The scene becomes active and App Open's route settle period passes.
@@ -295,6 +322,14 @@ extension HostedShellTests {
             try await app.activate()
             #expect(!app.presented, "a link is a route entry: no ad")
             #expect(app.banner.creates == 0 && !app.monetization.bannerShown)
+            // A return by the same link, with an ad loaded: the link's route alone keeps App Open from this entry (the
+            // ordinary return after it shows the ad), and the link reopens the page it closed (CODEX-3387-4).
+            try await app.until { !app.madeAds().isEmpty }
+            try #require(!app.madeAds().isEmpty, "an App Open ad is loaded for the next entry")
+            try await app.returnByLink("https://link.todayweather.ai/warnings")
+            #expect(!app.presented && !app.monetization.appOpen.presenting, "a return by a link is a route entry: no ad")
+            try #require(try await app.shows(.warnings), "the link's page shows again")
+            #expect(app.banner.creates == 0 && !app.monetization.bannerShown, "no request under the page the link reopened")
             try await app.returnFromBackground()
             try #require(app.presented && app.monetization.appOpen.presenting, "App Open covers the page on an ordinary return")
             let ad = try #require(app.madeAds().first)
@@ -587,8 +622,9 @@ extension HostedShellTests {
                 try await app.back(.alarm)
                 try await app.until { app.hosted.element(Kind.alarm.identifier) == nil }
             case .nation:
-                app.open(.nation)
-                try #require(try await app.shows(.nation), "S10 shows")
+                // A Universal Link to the running app, through the launch's own link path (`closeForLink`, then the page).
+                try app.deliver("https://link.todayweather.ai/nation/weather")
+                try #require(try await app.shows(.nation), "the link opened S10")
                 try await app.hosted.settle(wait)
                 try await app.back(.nation)
                 try await app.until { app.hosted.element(Kind.nation.identifier) == nil }
