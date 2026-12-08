@@ -283,6 +283,11 @@ final class Monetization {
                                // window that no longer owns it.
                                guard let self, self.showsBanner(in: window), self.bannerOwnerGeneration == generation else { return false }
                                return twAds?.wanted ?? false
+                           },
+                           withdraw: { [weak self, weak twAds] in
+                               // An earlier owner's report was dropped with its owner (`TwAds.ownerChanged`).
+                               guard let self, self.showsBanner(in: window), self.bannerOwnerGeneration == generation else { return }
+                               twAds?.withdrawReport()
                            }, content: content)
     }
 

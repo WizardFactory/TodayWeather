@@ -21,6 +21,9 @@ struct ShellBanner {
     var place: @MainActor (_ slot: Strip?, _ reserved: Strip?, _ covered: Bool) -> Void
     /// Whether the banner wants a strip now.
     var wants: @MainActor () -> Bool
+    /// The last `place` no longer stands: nothing is requested or shown on it until the next (CODEX-3387-8). It decides
+    /// nothing in the call and changes nothing a view observes, so SwiftUI's update can make it.
+    var withdraw: @MainActor () -> Void
     var content: AnyView
 }
 
@@ -130,8 +133,14 @@ struct ShellWindowProbe: UIViewRepresentable {
             reservation.scrolling = { [weak self] in self?.window.map(Self.scrolling) ?? false }
         }
 
-        /// A body's inputs: kept, and settled at the layout that follows the update.
+        /// A body's inputs: kept, and settled at the layout that follows the update. What the last settle told the
+        /// banner stands only for the inputs it settled: inputs that change the layout or the cover, or another owner,
+        /// take it back now, before the layout, which can wait (CODEX-3387-8); only an attached layout gives it back.
         func deliver(_ inputs: StripDecision.Inputs, banner: ShellBanner?, to decision: StripDecision) {
+            if let latest, latest.decision !== decision || latest.banner?.generation != banner?.generation
+                || !latest.inputs.reportStands(for: inputs) {
+                latest.decision.withdraw(latest.banner)
+            }
             latest = (inputs, banner, decision)
             setNeedsLayout()
         }
@@ -146,6 +155,8 @@ struct ShellWindowProbe: UIViewRepresentable {
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
+            // Out of the window there is no layout to stand behind the last report (CODEX-3387-8).
+            if window == nil, let latest { latest.decision.withdraw(latest.banner) }
             setNeedsLayout()
             watcher.view?.removeGestureRecognizer(watcher)
             scrollWatcher.view?.removeGestureRecognizer(scrollWatcher)

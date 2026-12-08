@@ -66,6 +66,7 @@ struct BannerLayoutTests {
                                    self?.onPlace(reserved)
                                },
                                wants: { [weak self] in self?.wanted ?? false },
+                               withdraw: {},
                                content: content ?? AnyView(Color.red.accessibilityElement().accessibilityIdentifier("test-banner")))
         }
 
