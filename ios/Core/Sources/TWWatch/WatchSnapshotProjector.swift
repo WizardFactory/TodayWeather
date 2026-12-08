@@ -96,8 +96,10 @@ public enum WatchSnapshotProjector {
             observationStationID: provenance.stationID,
             yesterdayComparison: yesterdayComparison,
             dailyRange: dailyRange,
-            skyIcon: currentObj?["skyIcon"]?.stringValue,
-            weatherSummary: currentObj?["summaryWeather"]?.stringValue ?? currentObj?["weather"]?.stringValue
+            skyIcon: WatchSkyCondition.normalizedNonEmpty(currentObj?["skyIcon"]?.stringValue),
+            weatherSummary: currentObj?["summaryWeather"]?.stringValue ?? currentObj?["weather"]?.stringValue,
+            weatherDescription: WatchSkyCondition.normalizedNonEmpty(currentObj?["weather"]?.stringValue)
+                ?? WatchSkyCondition.normalizedNonEmpty(currentObj?["desc"]?.stringValue)
         )
 
         // Rain and air read raw rows and metadata that `WeatherConverter` drops or reshapes.

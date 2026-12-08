@@ -61,9 +61,30 @@ struct TodayWatchView: View {
                         .foregroundStyle(.secondary)
                 } else {
                     if let temp = presentation.detailTemperatureText {
-                        Text(temp)
-                            .font(.system(.largeTitle, design: .rounded).weight(.semibold))
-                            .minimumScaleFactor(0.75)
+                        if let skySymbol = presentation.detailSkySymbolName {
+                            ViewThatFits(in: .horizontal) {
+                                HStack(alignment: .center, spacing: 0) {
+                                    Text(temp)
+                                        .font(.system(.largeTitle, design: .rounded).weight(.semibold))
+                                        .lineLimit(1)
+                                        .fixedSize(horizontal: true, vertical: false)
+                                    Spacer(minLength: 8)
+                                    skyIconImage(skySymbol)
+                                }
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(temp)
+                                        .font(.system(.largeTitle, design: .rounded).weight(.semibold))
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.75)
+                                    skyIconImage(skySymbol)
+                                }
+                            }
+                        } else {
+                            Text(temp)
+                                .font(.system(.largeTitle, design: .rounded).weight(.semibold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.75)
+                        }
                     } else {
                         Text("자료 없음")
                             .font(.title3.weight(.semibold))
@@ -148,6 +169,14 @@ struct TodayWatchView: View {
             }
             .disabled(session.isRefreshing)
         }
+    }
+
+    private func skyIconImage(_ symbolName: String) -> some View {
+        Image(systemName: symbolName)
+            .symbolRenderingMode(.multicolor)
+            .font(.title)
+            .imageScale(.large)
+            .accessibilityHidden(true)
     }
 
     @ViewBuilder
