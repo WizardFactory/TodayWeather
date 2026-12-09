@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -94,6 +95,7 @@ class ShellBottomAreaTest {
         const val NESTED_LOW = "nested-row-low"
         const val OVER_LIST = "over-list"
         fun overRow(i: Int) = "over-row-$i"
+        const val OVER_DIALOG = "over-dialog-button"
         fun row(i: Int) = "row-$i"
     }
 
@@ -106,20 +108,25 @@ class ShellBottomAreaTest {
     private var refreshes = 0
 
     private fun show(banner: TestBanner?, theme: Theme = Theme.LIGHT, width: () -> Dp? = { null }, longPage: Boolean = false, height: () -> Dp? = { null },
-                     over: () -> Boolean = { false }, overList: Boolean = false) {
+                     over: () -> Boolean = { false }, overList: Boolean = false, overDialog: () -> Boolean = { false }) {
         render = {
             val w = width()
             val h = height()
             Box((if (w != null) Modifier.width(w) else Modifier).then(if (h != null) Modifier.height(h) else Modifier)) {
                 TodayWeatherShell(ShellState(theme, "KR", Tab.HOURLY, "2.1.0"), onRefresh = { refreshes++ }, onMenuRow = {}, onExit = {}, banner = banner?.host(),
-                    overlay = {
-                        if (over() && overList) {
+                    overlay = if (!over()) null else ({
+                        if (overList) {
                             val list = rememberScrollState()
                             Column(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.White).scrollOwner(list).verticalScroll(list).testTag(OVER_LIST)) {
                                 repeat(40) { i -> Text("setting $i", Modifier.fillMaxWidth().height(48.dp).clickable {}.testTag(overRow(i))) }
                             }
-                        } else if (over()) Box(Modifier.fillMaxSize().testTag(OVER))
-                    }) {
+                        } else Box(Modifier.fillMaxSize().testTag(OVER))
+                        // A dialog of the page's own, its button at the page's end.
+                        if (overDialog()) Box(Modifier.fillMaxSize()) {
+                            CoverBanner()
+                            Text("ok", Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(48.dp).clickable {}.testTag(OVER_DIALOG))
+                        }
+                    })) {
                     if (!longPage) TabContent() else TabContent(refreshing = false, page = {
                         val scroll = rememberScrollState()
                         Column(Modifier.fillMaxSize().scrollOwner(scroll).verticalScroll(scroll).testTag(LONG_PAGE)) {
@@ -687,7 +694,8 @@ class ShellBottomAreaTest {
 
     /**
      * CODEX-3271-35: with a page over the tabs (a scrollable list on the page's color, as SettingsPage) the hairline lies
-     * on that page's last pixel row, with a banner (above the strip) and without one, light and dark; no semantics node.
+     * on that page's last pixel row, light and dark, whether the banner wants a strip or not (BA-6, #3383: the page has
+     * none and ends at the navigation bar's inset either way); no semantics node.
      */
     @Test
     fun aHairlineEndsThePageOverTheTabsInLight() = overSeparator(Theme.LIGHT)
@@ -714,10 +722,10 @@ class ShellBottomAreaTest {
                 .filter { it.boundsInRoot.height in 0.5f..1.5f && kotlin.math.abs(it.boundsInRoot.bottom - bottom) <= 1f }
             assertEquals("$theme, $state: no semantics node for the hairline", emptyList<String>(), lines.map { "${it.id} ${it.config}" })
         }
-        assertTrue(exists(ShellTags.BANNER_STRIP))
-        assertEquals("with the strip the page over the tabs ends at its top", bounds(ShellTags.BANNER_STRIP).top.value * rule.density.density,
+        assertFalse("BA-6: no strip under a page over the tabs", exists(ShellTags.BANNER_STRIP))
+        assertEquals("the page over the tabs ends at the navigation bar's inset", (root().bottom - 48.dp).value * rule.density.density,
             node(OVER_LIST).boundsInRoot.bottom, 1f)
-        check("banner")
+        check("banner wanted")
         banner.wanted = false
         rule.waitForIdle()
         quiet()
@@ -881,12 +889,14 @@ class ShellBottomAreaTest {
     }
 
     /**
-     * CODEX-3271-34: a scrollable page over the tabs (as SettingsPage) holds the accessibility focus on a row near its end;
-     * then the banner is reserved. The page over the tabs scrolls by the overlap, the row ends whole above the stack, and
-     * the hidden tab's page does not move.
+     * CODEX-3271-34, as BA-6 has it since #3383 (AK, 2026-12-08): a scrollable page over the tabs (as SettingsPage) has
+     * the accessibility focus on a row near its end; then the banner wants a strip. Nothing of the banner shows on the
+     * page and the banner hears no strip, only that it is covered: the page over the tabs, its focused row and the tab's
+     * scroll offset stay where they were. The tab's own plan is not changed by the page (CODEX-3386-7 to -12), so once
+     * the page closes the tab shows its strip and the banner.
      */
     @Test @Config(sdk = [24, 34])
-    fun aLateBannerScrollsThePageOverTheTabsThatHoldsTheFocus() {
+    fun BA_6_aLateBannerShowsNothingOnAPageOverTheTabs() {
         val banner = TestBanner(wanted = false)
         var over by mutableStateOf(false)
         show(banner, longPage = true, over = { over }, overList = true)
@@ -911,12 +921,18 @@ class ShellBottomAreaTest {
         quiet()
         rule.mainClock.advanceTimeBy(1_000)
         rule.waitForIdle()
-        assertTrue("the strip is reserved", exists(ShellTags.BANNER_STRIP))
-        val top = stackTopPx()
-        assertTrue("setting $r ended at $before px, past the new stack's top $top px", before > top + 1f)
-        assertTrue("setting $r ends at ${node(overRow(r)).fullBottom()} px, the stack's top is $top px", node(overRow(r)).fullBottom() <= top + 1f)
-        assertTrue("the page over the tabs scrolled (${listOffset()} from $listBefore)", listOffset() > listBefore)
+        assertFalse("no strip shows on the page over the tabs", exists(ShellTags.BANNER_STRIP))
+        assertNull("the banner hears no strip", banner.reservedStrip)
+        assertTrue("and that it is covered", banner.covered)
+        assertEquals("the page over the tabs ends where it did", listBottom, node(OVER_LIST).boundsInRoot.bottom, 0.5f)
+        assertEquals("setting $r did not move", before, node(overRow(r)).fullBottom(), 0.5f)
+        assertEquals("the page over the tabs did not scroll", listBefore, listOffset(), 0.5f)
         assertEquals("the hidden tab's page did not move", tabOffset, pageOffset(), 0.5f)
+        over = false
+        rule.waitForIdle()
+        quiet()
+        assertTrue("closed: the tab shows its strip", exists(ShellTags.BANNER_STRIP))
+        assertTrue(exists(ShellTags.BANNER))
     }
 
     /** One frame's state: whether the strip is reserved, where the viewport ends and the page's scroll offset. */
@@ -1060,6 +1076,39 @@ class ShellBottomAreaTest {
         assertEquals("the page over the tabs now ends 48 px higher", overEnd - growth, node(OVER_LIST).boundsInRoot.bottom, 1f)
         assertEquals("the page over the tabs did not move", before, listOffset(), 0.5f)
         assertEquals("setting $r stays where it was", top, node(overRow(r)).positionInRoot.y, 0.5f)
+    }
+
+    /**
+     * As above with a dialog of the page's own over it (the alarm page's time picker) whose button at the page's end has
+     * the accessibility focus: the node is the dialog's, not the page's, so the growing inset moves nothing (#3383: the
+     * page's dialogs no longer hide the banner, which the page does, but still cover the page's layer).
+     */
+    @Test @Config(qualifiers = "+h320dp")
+    fun aGrowingInsetMovesNoPageUnderItsOwnFocusedDialog() {
+        var over by mutableStateOf(false)
+        var dialog by mutableStateOf(false)
+        show(TestBanner(wanted = false), longPage = true, over = { over }, overList = true, overDialog = { dialog })
+        insets(navigation = 0)
+        quiet()
+        exploration(true)
+        over = true
+        rule.waitForIdle()
+        quiet()
+        rule.onNodeWithTag(OVER_LIST).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100f) }
+        rule.waitForIdle()
+        dialog = true
+        rule.waitForIdle()
+        quiet()
+        val overEnd = node(OVER_LIST).boundsInRoot.bottom
+        val button = node(OVER_DIALOG)
+        assertTrue("the dialog's button lies across the page's new end", button.fullBottom() > overEnd - 48f + 1f)
+        assertTrue(accessibilityAction(button.id, accessibilityFocus))
+        fun listOffset() = node(OVER_LIST).config[SemanticsProperties.VerticalScrollAxisRange].value()
+        val before = listOffset()
+        insets(navigation = 24)
+        quiet()
+        assertEquals("the page over the tabs now ends 48 px higher", overEnd - 48f, node(OVER_LIST).boundsInRoot.bottom, 1f)
+        assertEquals("the page under its dialog did not move", before, listOffset(), 0.5f)
     }
 
     /**
@@ -1429,27 +1478,53 @@ class ShellBottomAreaTest {
         assertEquals(menu, bounds(ShellTags.TAB_MENU))
     }
 
-    /** A page over the tabs (settings) covers the menu; the banner floats over it and the page ends above the banner. */
+    /**
+     * BA-6 (AK, 2026-12-08, #3383): a page over the tabs (settings) covers the menu and shows no banner. In the frame it
+     * appears there is no banner view and no strip, the banner hears that it is covered and of no laid-out strip, and
+     * the page ends at the navigation bar's inset, with no strip space; the reservation under it follows BA-5. Once it
+     * closes the strip and the banner return with no input, the menu never having moved.
+     */
     @Test
-    fun aPageOverTheTabsCoversTheMenuAndEndsAboveTheBanner() {
+    fun BA_6_aPageOverTheTabsCoversTheMenuAndShowsNoBanner() {
         val banner = TestBanner()
         var over by mutableStateOf(false)
         show(banner, over = { over })
         insets()
         val menu = bounds(ShellTags.TAB_MENU)
+        assertTrue(exists(ShellTags.BANNER))
+        rule.mainClock.autoAdvance = false
         over = true
+        // The change applied, then one frame and the main looper (the layout pass) with the clock held: the page is
+        // composed and laid out, and no second composition has run.
         rule.waitForIdle()
+        assertFalse("not composed yet", exists(OVER))
+        rule.mainClock.advanceTimeByFrame()
+        rule.waitForIdle()
+        assertTrue("composed and laid out", exists(OVER))
+        assertTrue("the banner hears it is covered in the page's first frame", banner.covered)
+        // CODEX-3386-1: the composition that first draws the page has no banner view and no strip in the tree.
+        assertFalse("no banner view in the page's first frame", exists(ShellTags.BANNER))
+        assertFalse("no strip in the page's first frame", exists(ShellTags.BANNER_STRIP))
+        assertNull("the banner hears of no laid-out strip in the page's first frame", banner.reservedStrip)
+        rule.mainClock.advanceTimeByFrame()
+        rule.mainClock.advanceTimeByFrame()
         val page = bounds(OVER)
-        val strip = bounds(ShellTags.BANNER_STRIP)
-        near("the page over the tabs ends at the banner's top", strip.top, page.bottom)
-        assertTrue("the banner still shows over it", exists(ShellTags.BANNER))
+        near("the page over the tabs ends at the navigation bar's inset", root().bottom - 48.dp, page.bottom)
+        assertFalse("no banner over the page", exists(ShellTags.BANNER))
+        assertFalse("no strip on the page", exists(ShellTags.BANNER_STRIP))
+        rule.mainClock.autoAdvance = true
+        quiet()
+        assertNull(banner.reservedStrip)
         // The menu under the cover takes no tap.
         tapAt((menu.left + menu.right) / 2 + 60.dp, (menu.top + menu.bottom) / 2)
         // Covered, the menu is out of the accessibility tree (CODEX-3271-38); the selection lies in the unmerged tree.
         rule.onNodeWithTag(ShellTags.tab(Tab.HOURLY), useUnmergedTree = true).assertIsSelected()
         over = false
         rule.waitForIdle()
+        quiet()
         assertFalse(exists(OVER))
+        assertTrue("the banner returns with no input", exists(ShellTags.BANNER))
+        assertEquals("the menu never moved", menu, bounds(ShellTags.TAB_MENU))
         rule.onNodeWithTag(ShellTags.tab(Tab.DAILY)).performClick()
         rule.onNodeWithTag(ShellTags.tab(Tab.DAILY)).assertIsSelected()
     }

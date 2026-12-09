@@ -6689,8 +6689,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <ul>
           <li>tw_banner_enabled off stops every format. tw_app_banner_enabled (default off) switches the banner; tw_banner_delay_seconds delays only the banner.</li>
           <li>One decision reads every input: a request needs a reserved strip the window still has, no no-fill at that width and 5 s since the last request.</li>
-          <li>The banner sits 8 dp above the opaque menu at its width (600 dp at most), in a fixed space with no page under it; each page&#39;s viewport ends above the stack at a hairline (design E, AK 2026-12-02).</li>
-          <li>Keyboard, menus, dialogs, the privacy form and App Open hide it. Off, unfilled or omitted, the viewport ends at the menu block.</li>
+          <li>The banner sits 8 dp above the opaque menu at its width (600 dp at most), in a fixed space with no page under it; each tab page&#39;s viewport ends above the stack at a hairline (design E, AK 2026-12-02).</li>
+          <li>Keyboard, menus, dialogs, pages over the tabs, the privacy form and App Open hide it. A page over the tabs covers the menu and ends at the navigation bar&#39;s inset with no strip; it does not change the tab&#39;s strip under it, which follows the tab&#39;s own plan as without the page (the shell&#39;s dialogs count, the page&#39;s own do not), so the tab returns as left (#3383, BA-10). Off, unfilled or omitted, a tab page&#39;s viewport ends at the menu block.</li>
         </ul>
       </div>
 

@@ -76,19 +76,19 @@
     }
   },
   "sources": {
-    "android/app/src/androidTest/java/net/wizardfactory/todayweather/AdsDeviceTest.kt": "dcb34411c205c37813b8fabdf92a54e05216beb3949e8010e691ba6089d623b5",
+    "android/app/src/androidTest/java/net/wizardfactory/todayweather/AdsDeviceTest.kt": "fd40835364b4e67c468ec6d0934a75c149a0d17957af919d7c633f43b03c7d9e",
     "android/app/src/androidTest/java/net/wizardfactory/todayweather/AppOpenOnlineDeviceTest.kt": "72dd01d404fa7d831f72132df964ebd9a962228b1b8a930009890b9652b86532",
     "android/app/src/androidTest/java/net/wizardfactory/todayweather/AppOpenDeviceTest.kt": "0bcc310d1d2055275f367eddba007af084f55eee7479e22647cebc39a3bb2e80",
     "android/app/src/androidTest/java/net/wizardfactory/todayweather/TestRunner.kt": "43e81574d960a0fccd96e97d23506a508b668909e70db58675c93873416e38cf",
     "android/app/src/androidTest/java/net/wizardfactory/todayweather/ScreenFitWalk.kt": "d042197900e5c2b77305a550682625d8e7b250ddc8cf8784d5426dfa1d7fa2f1",
     "android/tools/emulator/run-ads-check.sh": "2406dd81228562b325ddfb9ab883421e1928a3745d5bf087b08f7a4ce49e8dde",
-    "android/app/src/main/java/net/wizardfactory/todayweather/MainActivity.kt": "e8d1713d71eaacd2b569e600ccc95f3ad1df2a7053c27336b8553be6c9933bcd",
+    "android/app/src/main/java/net/wizardfactory/todayweather/MainActivity.kt": "4eab7b411c4a44f7af8f61d20ec0240ddf8685881da755ac1ba492812736bcad",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/TwAds.kt": "208b1d3c385fa9bd403819c0490a6cc167aedbc96676ba3a45d9206b9630e04c",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AdMobBanner.kt": "197d0df2728a3b5cb9206435f85d6b70ec8c09f157a02b2951d0b351e03025b4",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenAds.kt": "0482f403482c3872c4a918367e7dd60e8d1266c820ffe3e2df98eccb6e48ed1d",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenService.kt": "89d5883fa226ff02676ec55ce694d756b982c57f5feec00216a858abae510478",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt": "6474391d6f4f10596915424cdea5c5413731efd1a40842fba0e562763a23a59d",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt": "27dab2c8a954da55ef6c8d1cca77e1398b06eac086beeb929b575499f39aa446",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt": "2ac043459db106be47735b80ce3f398647e00580dce548cf7609b4ce9edbda1d",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt": "2cf3188fa6f4318b5fc486f4ba386a861d9c39972c67207b981a3f96d9949dca",
     "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BannerDecision.kt": "f0bf875515b83db739744685bbcf0e8b400cbe157367b5d2d6559192b9ed60e2",
     "android/app/build.gradle.kts": "7ae65d881d0b92c9a93498e427e9bcab10f13b4f9b69e3a947803a7973e406ae"
   },
@@ -300,6 +300,116 @@
         "android/app/src/main/java/net/wizardfactory/todayweather/ads/TwAds.kt"
       ],
       "scope": "After the capture, PR #3375's review round 2 marked the banner's activity resumed after App Open's entry in MainActivity.onResume (TwAds.resumeAfter), so an ad presented from a resume holds the banner before a request held back while paused runs. In the captured flow nothing was held back (the strip did not change while paused), so none of this changes what the captures show; the hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "issue-3383",
+      "issue": 3383,
+      "date": "2026-12-08 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/androidTest/java/net/wizardfactory/todayweather/AdsDeviceTest.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt"
+      ],
+      "scope": "After the capture, #3383 (AK, 2026-12-08) made a page over the tabs hide the banner and release its strip (BA-6): the shell counts the page as a hiding input, the page ends at the navigation bar's inset, and the start choice covers the banner like the other dialogs; AdsDeviceTest's banner walk now expects no banner on the units page. Every capture of this manual shows a tab with its menu (Hourly, Daily, App Open over a tab and the tab after it), none a page over the tabs or the start choice, so none of this changes what the captures show; the hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "issue-3383-review-1",
+      "issue": 3383,
+      "date": "2026-12-08 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/androidTest/java/net/wizardfactory/todayweather/AdsDeviceTest.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/MainActivity.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt"
+      ],
+      "scope": "Review round 1 of #3383 (CODEX-3386-1 to -4): the shell knows a page over the tabs from the routes that compose it, so the page's first frame has no banner view or strip and no uncovered report reaches the banner between the menu and the page; the page's opening releases the strip with it, and one opened under App Open's ad waits for the stable transition after the ad; AdsDeviceTest checks the units page shows before checking the banner is absent. The captures show tabs with their menu and App Open over a tab, none a page over the tabs, so nothing they show changes; the hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "issue-3383-review-2",
+      "issue": 3383,
+      "date": "2026-12-08 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt"
+      ],
+      "scope": "Review round 2 of #3383 (CODEX-3386-6): the at-once release of the strip under a page over the tabs is removed; the reservation follows BA-5 and the #3297 rules as for any hiding input, and the strip reservation is again as on #3375. The page shows no banner view and no strip either way. The captures show tabs with their menu and App Open over a tab, none a page over the tabs, so nothing they show changes; the hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "issue-3383-review-3",
+      "issue": 3383,
+      "date": "2026-12-08 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt"
+      ],
+      "scope": "Review round 3 of #3383 (CODEX-3386-7): a page over the tabs covers the tab layer as App Open's ad does, so StripReservation holds the tab's strip while it shows and the tab is found as it was left (viewport and reading position); each cover's end starts a fresh quiet period. The captures show tabs with their menu and App Open over a tab, none a page over the tabs, so nothing they show changes; the hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "issue-3383-review-4",
+      "issue": 3383,
+      "date": "2026-12-08 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt"
+      ],
+      "scope": "Review round 4 of #3383 (CODEX-3386-8, -9): the page's hold of the tab's strip belongs to the window the strip was laid out in. Under the page the plan is the tab's own, a reservation created with the page shown holds nothing, the close's quiet period protects the window the page was left in only, and the banner hears of a laid-out strip only with the slot planned for the window it was laid out in. The captures show tabs in one window with their menu and App Open over a tab, none a page over the tabs or a window change, so nothing they show changes; the hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "issue-3383-review-5",
+      "issue": 3383,
+      "date": "2026-12-08 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt"
+      ],
+      "scope": "Review round 5 of #3383 (CODEX-3386-10, -11): the page's hold is removed. StripReservation is back to #3375's code; the strip's plan under a page is the tab's own, so the tab's reservation follows it under BA-5 as without the page, and the banner hears of a laid-out strip only with the slot planned for the window it was laid out in. The captures show tabs in one window with their menu and App Open over a tab, none a page over the tabs or a window change, so nothing they show changes; the hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "issue-3383-review-6",
+      "issue": 3383,
+      "date": "2026-12-09 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt"
+      ],
+      "scope": "Review round 6 of #3383 (CODEX-3386-12): the tab's plan under a page over the tabs takes each hiding input by whose it is. The covers composed outside the page (the app's and the tab's popups), the side menu, the exit question and S02's editing stay inputs of it under the page; the page, the covers composed inside it and the keyboard while it shows do not. The captures show tabs in one window with their menu and App Open over a tab, none a page over the tabs, so nothing they show changes; the hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "issue-3383-review-7",
+      "issue": 3383,
+      "date": "2026-12-09 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt"
+      ],
+      "scope": "Review round 7 of #3383 (CODEX-3386-15, -16): the tab's plan has the same terms as without a page (the keyboard, the side menu, the exit question, S02's editing and the covers composed outside a page); the banner hears that plan's input or the page; covers composed inside a page are counted apart, for the accessibility focus only. The captures show tabs in one window with their menu and App Open over a tab, none a page over the tabs, so nothing they show changes; the hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "issue-3383-review-8",
+      "issue": 3383,
+      "date": "2026-12-09 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt"
+      ],
+      "scope": "Review round 8 of #3383 (CODEX-3386-17, -18): the strip's report tells the banner the covers as registered when it reports, so a strip laid out in the frame a dialog first shows is told with the dialog (with or without a page over the tabs); the README states that a page or a dialog inside it leaves the tab's strip alone. The captures show tabs in one window with their menu and App Open over a tab, none a dialog arriving as a strip is laid out, so nothing they show changes; the hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "issue-3383-review-9",
+      "issue": 3383,
+      "date": "2026-12-09 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt"
+      ],
+      "scope": "Review round 9 of #3383 (CODEX-3386-19, -20), wording only: the README and the shell's KDoc state what the strip's report guarantees (the covers registered when it reports) and that the page's guarantee starts at its first frame; a decision TwAds makes from outside the shell before that frame (App Open's end, a warm return's resume) can still request, as on the base. No behaviour changed and the capture was not rerun; the hashes are renewed."
+    },
+    {
+      "id": "issue-3383-review-10",
+      "issue": 3383,
+      "date": "2026-12-09 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt"
+      ],
+      "scope": "Review round 10 of #3383 (CODEX-3386-21), comment only: the shell's KDoc names `TwAds` as code, not as a link it cannot resolve. No behaviour changed and the capture was not rerun; the hashes are renewed."
     }
   ]
 }

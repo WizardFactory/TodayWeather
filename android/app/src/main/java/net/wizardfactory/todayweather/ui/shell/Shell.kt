@@ -243,8 +243,9 @@ class TabContent(
  * floating stack with the rounded four-tab menu and the banner (#3270), the full-screen side menu and the exit
  * confirmation. Android back closes the menu, then a dialog, and on a main tab asks before leaving ([onExit]).
  * [content] gives the selected tab's page and bar; it is composed while its tab is selected, so a page starts afresh
- * each time. [overlay] shows a page over the tab page and the menu (the settings pages, #2891): the tab stays as it
- * was under it, as the Cordova tabs stayed cached under a page outside them. [popups] shows the app's own popups.
+ * each time. [overlay], while not null, shows a page over the tab page and the menu (the settings pages, #2891): the
+ * tab stays as it was under it, as the Cordova tabs stayed cached under a page outside them. [popups] shows the app's
+ * own popups.
  *
  * The shell owns the floating bottom stack (specs/issue-3246.md BA-1 to BA-12, [BottomArea]; #3270, AK 2026-12-02, design
  * E: a fixed space for the banner, as AdMob's banner guidance asks, and an opaque menu). From the bottom lie the
@@ -253,10 +254,27 @@ class TabContent(
  * height, [ShellTags.PAGE_VIEWPORT]): nothing of the page lies under the banner or the menu, and the strip's margins, the
  * gap and the area around the menu show the page's background. The menu never moves.
  * The strip is reserved at the adaptive banner's height for its width while the banner wants it, the window keeps a
- * 360 dp viewport with it (BA-7) and nothing hides it (the keyboard, S02's editing, the side menu, the exit question and
- * every [CoverBanner] dialog, BA-6); it is reserved or released, changing that padding, only at a stable transition
- * ([StripReservation]), so a fill or a failure never moves anything (BA-5). With the keyboard up the page ends at its
- * top (BA-11).
+ * 360 dp viewport with it (BA-7) and nothing hides it (the keyboard, S02's editing, the side menu, the exit question,
+ * every [CoverBanner] dialog, BA-6; a page over the tabs does not, below); it is reserved or released, changing that
+ * padding, only at a stable transition ([StripReservation]), so a fill or a failure never moves anything (BA-5). With the
+ * keyboard up the page ends at its top (BA-11).
+ *
+ * The banner shows only where the menu shows (AK, 2026-12-08, #3383): a page over the tabs ([overlay]) covers the menu,
+ * so it hides the banner whatever page it is and however it opened (a menu row, a bell, a link, a restored state). It
+ * ends at the navigation bar's inset and never has a strip under it. The shell knows the page from [overlay] itself
+ * (null: none), which the app's page routes decide: the composition that first draws the page, the same one in which a
+ * menu row's change closes the menu, has no banner view or strip and tells the banner it is covered before that frame
+ * shows it, so from the page's first frame and while it shows no request is made, a page restored at launch included.
+ * Before that composition the banner still holds the tab's state: after the route changes, a decision `TwAds` makes
+ * from outside the shell (App Open's end, `resumeAfter` on a warm return by a link) can start a request with the tab's
+ * strip, as on the base and within BA-6 (CODEX-3386-20). The
+ * page does not change the tab's strip underneath (CODEX-3386-7 to -16): the strip's plan is the tab's own, which the
+ * page and the dialogs in it do not affect while what hides the banner on the tabs (the keyboard, the app's and the
+ * tab's dialogs, the side menu, the exit question, S02's editing) keeps hiding it as without the page, so while the page
+ * shows the tab's reservation follows that plan under BA-5 exactly as without the page. An unchanged plan changes nothing, so the tab is found as it was
+ * left; a new window's plan applies at its stable transition, under the page or after it, as without one. The page has
+ * no exit animation: in the first frame after the close the tab shows with its reserved strip and its viewport, and its
+ * loaded banner shows in it with no new request.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -272,7 +290,8 @@ fun TodayWeatherShell(
     onSelect: (Tab) -> Unit = {},
     /** A tap on a tab before the shell handles it: true when the app took it (the start choice O02). */
     onTabTap: (Tab) -> Boolean = { false },
-    overlay: @Composable BoxScope.() -> Unit = {},
+    /** The page over the tabs; null: none. Its presence, known as it is composed, covers the menu and the banner. */
+    overlay: (@Composable BoxScope.() -> Unit)? = null,
     popups: @Composable BoxScope.() -> Unit = {},
     content: @Composable (Tab) -> TabContent = { TabContent() },
 ) {
@@ -309,7 +328,6 @@ fun TodayWeatherShell(
     val imeVisible = rememberKeyboardOpen()
     val imeDp = maxOf(WindowInsets.ime.getBottom(density), windowKeyboard).dp()
     val strip = reservation.reserved
-    val report = remember(reservation) { StripReport(reservation) }
     val latestBanner by rememberUpdatedState(banner)
     DisposableEffect(reservation) { onDispose { latestBanner?.place?.invoke(null, null, false) } }
 
@@ -324,8 +342,20 @@ fun TodayWeatherShell(
         .onSizeChanged { windowPx = it }
         .observeTouches(reservation)) {
         val tab = content(selected)
-        // BA-6: what hides the banner; the user's action (a tap, the keyboard's field) comes first, so the strip goes at its lift.
-        val hidden = imeVisible || navigation.menuOpen || exitAsked || covers.any || tab.hidesBanner
+        // A page over the tabs shows: known from the state that composes it, in the composition that first draws it and
+        // with the same change that closes the menu for it (CODEX-3386-1, -2). The state is for readers outside composition.
+        val overTabs = overlay != null
+        val overTabsNow = rememberUpdatedState(overTabs)
+        // BA-6: what hides the banner on the tabs; the user's action (a tap, the keyboard's field) comes first, so the strip
+        // goes at its lift. It is the tab's own plan's input, the same under a page over the tabs as without one (#3383,
+        // CODEX-3386-7 to -16): a page and the covers composed inside it are no input of it (BannerCovers). The keyboard is:
+        // no page over the tabs has a text field (the app's fields are S02's search and the start page's), so a keyboard up
+        // while a page shows is the tab's, going down once the page has taken the focus, as it would without the page. A
+        // page with a field of its own would need the keyboard told apart by the field that has the focus; none needs it.
+        val tabHidden = imeVisible || navigation.menuOpen || exitAsked || covers.any || tab.hidesBanner
+        // What the banner hears besides the covers, which it reads as it is told (StripReport): a page over the tabs covers
+        // the menu, where alone the banner shows (#3383).
+        val hiddenBesidesCovers = imeVisible || navigation.menuOpen || exitAsked || tab.hidesBanner || overTabs
         val stripWidth = BottomArea.stripWidthDp(window, density.density)
         // The Ads SDK sizes the anchored adaptive banner from the width and the window's or display's height: a new height
         // at the same width asks again (CODEX-3271-3).
@@ -334,17 +364,24 @@ fun TodayWeatherShell(
             if (banner != null && stripWidth > 0) banner.heightDp(stripWidth) else 0
         }
         val menuBlock = menuBlockPx.dp()
+        // The tab's strip follows the tab's own plan, as without a page over the tabs.
         val plan = if (banner == null) StripPlan(null, null)
-        else BottomArea.plan(window, menuBlock, { bannerHeight }, wanted = banner.wanted, hidden = hidden, density = density.density)
+        else BottomArea.plan(window, menuBlock, { bannerHeight }, wanted = banner.wanted, hidden = tabHidden, density = density.density)
         // Nothing is planned before the window and the menu are measured: a restored strip stays until then.
         val measured = windowPx != IntSize.Zero && menuBlockPx > 0
+        // What the layout had measured when this composition planned: the window and the menu block.
+        val plannedIn = StripReport.Measured(windowPx, menuBlockPx)
+        val report = remember(reservation) { StripReport(reservation, covers) { StripReport.Measured(windowPx, menuBlockPx) } }
         SideEffect {
             report.banner = banner
             report.slot = plan.slot
-            report.hidden = hidden
+            report.plannedIn = plannedIn
+            report.hiddenBesidesCovers = hiddenBesidesCovers
             if (measured) {
                 // App Open's hold only hides the banner's view (TwAds), so its strip stays planned and reserved, empty; while
-                // the ad is presented over this window nothing is reserved or released (#3297 design F, BA-4, BA-5).
+                // the ad is presented over this window nothing is reserved or released (#3297 design F, BA-4, BA-5). A page
+                // over the tabs changes nothing here: the plan is the tab's (tabHidden), and the page itself shows no strip
+                // (BannerStripBox, OverlayHost; #3383).
                 reservation.target(plan.target, Triple(window, menuBlockPx, bannerHeight))
                 // The banner hears of a strip once it is laid out with the pages' padding (BannerStripBox), so a request
                 // waits for a strip on screen (BA-3, CODEX-3271-2); a release needs no layout and is heard at once.
@@ -358,10 +395,9 @@ fun TodayWeatherShell(
         // A reserved strip shrinks the viewport: the node with the accessibility focus, shown whole until now, stays shown
         // (keepAccessibilityFocus); Compose keeps the input-focused child in view itself.
         val viewport = remember { PageViewport() }
-        val overlayState = remember { OverlayState() }
         val view = LocalView.current
-        // A page over the tabs ends at the strip's top, or without one at the navigation inset's (OverlayHost).
-        val overBottom = if (strip != null) stack else window.bottomInsetDp
+        // A page over the tabs ends at the navigation inset's top: it never has a strip under it (BA-6, #3383; OverlayHost).
+        val overBottom = window.bottomInsetDp
         val shellFocus = remember(viewport) { ShellFocus(viewport) }
         val focusManager = LocalFocusManager.current
         val inputMode = LocalInputModeManager.current
@@ -369,10 +405,10 @@ fun TodayWeatherShell(
         val currentInputMode by rememberUpdatedState(inputMode)
         SideEffect {
             viewport.padding(view, contentPadding * density.density, overBottom * density.density, imeDp * density.density,
-                overTabs = overlayState.shown, dialog = covers.any || exitAsked)
+                overTabs = overTabs, dialog = covers.any || covers.inPage || exitAsked)
         }
-        LaunchedEffect(shellFocus, navigation, overlayState, modalFocus) {
-            snapshotFlow { Triple(navigation.menuOpen, overlayState.shown, modalFocus.top) }
+        LaunchedEffect(shellFocus, navigation, overTabsNow, modalFocus) {
+            snapshotFlow { Triple(navigation.menuOpen, overTabsNow.value, modalFocus.top) }
                 .collect { (menu, over, modal) ->
                     when {
                         modal != null && !modal.inOverlay ->
@@ -381,7 +417,7 @@ fun TodayWeatherShell(
                         modal != null ->
                             shellFocus.enterModal(modal, modalFocus, currentFocusManager, currentInputMode.inputMode, menuOpen = false, overlayShown = over)
                         over -> shellFocus.enterOrResumeOverlay(currentFocusManager, currentInputMode.inputMode)
-                        else -> if (!navigation.menuOpen && !overlayState.shown && !modalFocus.hasAny) {
+                        else -> if (!navigation.menuOpen && !overTabsNow.value && !modalFocus.hasAny) {
                             shellFocus.exitCover(currentFocusManager, currentInputMode.inputMode)
                         }
                     }
@@ -398,7 +434,7 @@ fun TodayWeatherShell(
                     Modifier
                         .fillMaxSize()
                         .focusRequester(shellFocus.tabs)
-                        .blockCoveredFocus { overlayState.shown || navigation.menuOpen || modalFocus.hasAny },
+                        .blockCoveredFocus { overTabsNow.value || navigation.menuOpen || modalFocus.hasAny },
                 ) {
                     // The page's box runs down to the window's bottom, or with the keyboard up to the keyboard's top (BA-11);
                     // the stack stays where it is, under the keyboard. Below the viewport it shows the page's background.
@@ -419,7 +455,7 @@ fun TodayWeatherShell(
                     // The floating menu above the navigation bar; it never moves (BA-5).
                     // While a page over the tabs covers it, the menu is out of the accessibility tree (CODEX-3271-38);
                     // the enclosing tab-layer focusGroup blocks keyboard focus when covered (#3276).
-                    MenuBlock(selected, colors, overlayState.shown, shellFocus.selectedTab, Modifier.align(Alignment.BottomCenter)
+                    MenuBlock(selected, colors, overTabs, shellFocus.selectedTab, Modifier.align(Alignment.BottomCenter)
                         .padding(bottom = window.bottomInsetDp.dp).onSizeChanged { menuBlockPx = it.height }) { tab ->
                         if (!onTabTap(tab) && tab != selected) {
                             navigation.selected = tab
@@ -427,22 +463,25 @@ fun TodayWeatherShell(
                         }
                     }
                 }
-                // A page over the tabs covers the menu; with a strip its content ends above the banner, which floats over it.
-                // It also draws the hairline where the visible page ends, the tab's or the page over the tabs.
-                OverlayHost(overBottom.dp, (imeDp + contentPadding).dp, colors.page, colors.tabLine, overlayState, shellFocus.overlay,
-                    blocked = { navigation.menuOpen || modalFocus.hasShellModal }) {
-                    CompositionLocalProvider(
-                        LocalInOverlay provides true,
-                        LocalOverlayFocus provides { if (!navigation.menuOpen && overlayState.shown && !modalFocus.hasAny) shellFocus.enterOverlay(focusManager) },
-                    ) {
-                        ScrollLayer(viewport, PageViewport.OVER_LAYER) { overlay() }
-                    }
-                }
-                // The banner floats directly above the menu, at the menu's width.
-                if (strip != null) {
+                // The banner floats directly above the menu, at the menu's width. A page over the tabs covers the menu, so
+                // from the composition that first draws the page the banner and its strip are not in the tree (BA-6, #3383).
+                if (strip != null && !overTabs) {
                     BannerStripBox(strip, banner, report, Modifier.align(Alignment.BottomCenter)
                         .padding(bottom = (window.bottomInsetDp + menuBlock - BottomArea.MENU_PADDING_DP).coerceAtLeast(0f).dp)
-                        .blockCoveredFocus { navigation.menuOpen || modalFocus.hasAny })
+                        .blockCoveredFocus { overTabsNow.value || navigation.menuOpen || modalFocus.hasAny })
+                }
+                // A page over the tabs covers the menu and the banner's place down to the navigation inset (BA-6, #3383).
+                // It also draws the hairline where the visible page ends, the tab's or the page over the tabs.
+                OverlayHost(overBottom.dp, (imeDp + contentPadding).dp, colors.page, colors.tabLine, overTabs, shellFocus.overlay,
+                    blocked = { navigation.menuOpen || modalFocus.hasShellModal }) {
+                    if (overlay != null) {
+                        CompositionLocalProvider(
+                            LocalInOverlay provides true,
+                            LocalOverlayFocus provides { if (!navigation.menuOpen && overTabsNow.value && !modalFocus.hasAny) shellFocus.enterOverlay(focusManager) },
+                        ) {
+                            ScrollLayer(viewport, PageViewport.OVER_LAYER) { overlay() }
+                        }
+                    }
                 }
             }
         }
@@ -460,15 +499,53 @@ fun TodayWeatherShell(
  * What the shell tells the banner ([ShellBanner.place]): the strip the window can host, whether something hides it,
  * and the reserved strip only once [BannerStripBox] has laid it out with the pages' padding ([laidOut]), so TwAds requests
  * the banner into a strip that is on screen (BA-3, CODEX-3271-2, as iOS reports the strip its body lays out).
+ *
+ * The window is learned in a layout pass ([measuredNow]), so a composition plans with what the layout before it measured
+ * ([plannedIn]), and a box first laid out in a new window would pair the old window's slot with a strip laid out in the
+ * new one. A laid-out strip is paired only with a slot planned in the window it was laid out in (CODEX-3386-9); a box
+ * laid out in a newer window waits for that window's plan, one composition later, and the banner hears nothing new
+ * meanwhile.
+ *
+ * It reports at the shell's compositions and its strip's layouts, with the covers registered at that moment
+ * (CODEX-3386-17). A dialog whose first frame neither recomposes the shell nor lays out the strip is heard in the next
+ * frame; until then the banner keeps its last value (CODEX-3386-19).
  */
-private class StripReport(private val reservation: StripReservation) {
+private class StripReport(
+    private val reservation: StripReservation,
+    private val covers: BannerCovers,
+    private val measuredNow: () -> Measured,
+) {
+    /** What a layout pass measured: the window and the menu block, in pixels. */
+    data class Measured(val window: IntSize, val menuBlock: Int)
+
     var banner: ShellBanner? = null
     var slot: Strip? = null
-    var hidden = false
-    var laidOut: Strip? = null
+    var plannedIn: Measured? = null
+    /** What hides the banner as the shell composed it, but the covers ([send] reads them as it is called). */
+    var hiddenBesidesCovers = false
+    private var laidOut: Strip? = null
+    private var laidOutIn: Measured? = null
 
     fun send() {
-        banner?.place?.invoke(slot, laidOut?.takeIf { it == reservation.reserved }, hidden)
+        // The covers as registered now (CODEX-3386-17): a dialog registers in an effect after the composition that shows it
+        // (CoverBanner), which runs before this composition's SideEffect and before the layout pass that reports its strip,
+        // so a strip laid out in the frame a dialog first shows is told with the dialog, not with the composition's count.
+        val covered = hiddenBesidesCovers || covers.any
+        banner?.place?.invoke(slot, laidOut?.takeIf { it == reservation.reserved && laidOutIn == plannedIn }, covered)
+    }
+
+    /** [BannerStripBox] laid out [strip], in the window the layout has measured now. */
+    fun laidOut(strip: Strip) {
+        val now = measuredNow()
+        if (laidOut == strip && laidOutIn == now) return
+        laidOut = strip
+        laidOutIn = now
+        if (now == plannedIn) send()
+    }
+
+    fun detached() {
+        laidOut = null
+        laidOutIn = null
     }
 }
 
@@ -480,14 +557,9 @@ private class StripReport(private val reservation: StripReservation) {
  */
 @Composable
 private fun BannerStripBox(strip: Strip, banner: ShellBanner?, report: StripReport, modifier: Modifier) {
-    DisposableEffect(report) { onDispose { report.laidOut = null } }
+    DisposableEffect(report) { onDispose { report.detached() } }
     Box(modifier.fillMaxWidth().height(BottomArea.guardDp(strip.heightDp).dp).testTag(ShellTags.BANNER_STRIP)
-        .onGloballyPositioned {
-            if (report.laidOut != strip) {
-                report.laidOut = strip
-                report.send()
-            }
-        }, contentAlignment = Alignment.TopCenter) {
+        .onGloballyPositioned { report.laidOut(strip) }, contentAlignment = Alignment.TopCenter) {
         Box(Modifier.menuBox().height(strip.heightDp.dp)) {
             if (banner?.shown == true) Box(Modifier.fillMaxSize().testTag(ShellTags.BANNER)) { banner.content() }
         }
@@ -495,12 +567,13 @@ private fun BannerStripBox(strip: Strip, banner: ShellBanner?, report: StripRepo
 }
 
 /**
- * A page over the tabs ([overlay]: the settings pages, alarms, nationwide pages), over the page and the menu down to
- * [bottom] above the window's bottom, and below it a block of the [backdrop] color that covers the menu and takes its
- * touches; nothing of it is laid out while the overlay shows nothing. On top of both it draws the hairline where the
- * visible page ends (AK, 2026-12-02; CODEX-3271-35): the page over the tabs' bottom, or without one the tab's viewport
- * end, [tabBottom] above the window's bottom. The hairline is 1 px of [line] across the width, the visible page's last
- * pixel row, drawn without semantics or touches.
+ * A page over the tabs ([overlay]: the settings pages, alarms, nationwide pages), over the page, the menu and the
+ * banner's place down to [bottom] above the window's bottom, on a block of the [backdrop] color that covers the whole
+ * window under it and takes every touch the page leaves, so none reaches the tab or the menu under it (with no strip the
+ * page itself lies over the menu, #3383); nothing of it is laid out while none is [shown]. On top of both it draws the hairline
+ * where the visible page ends (AK, 2026-12-02; CODEX-3271-35): the page over the tabs' bottom, or without one the tab's
+ * viewport end, [tabBottom] above the window's bottom. The hairline is 1 px of [line] across the width, the visible
+ * page's last pixel row, drawn without semantics or touches.
  */
 @Composable
 private fun BoxScope.OverlayHost(
@@ -508,7 +581,7 @@ private fun BoxScope.OverlayHost(
     tabBottom: Dp,
     backdrop: Color,
     line: Color,
-    state: OverlayState,
+    shown: Boolean,
     focusRequester: FocusRequester,
     blocked: () -> Boolean,
     overlay: @Composable BoxScope.() -> Unit,
@@ -525,16 +598,13 @@ private fun BoxScope.OverlayHost(
             .blockCoveredFocus(blocked),
     ) { measurables, constraints ->
         val hairline = measurables.last().measure(Constraints.fixed(constraints.maxWidth, 1))
-        val shown = measurables.size > 2
-        // Heard by the menu (its semantics), which the page over the tabs covers.
-        if (state.shown != shown) state.shown = shown
         val bottomPx = bottom.roundToPx().coerceIn(0, constraints.maxHeight)
         val above = constraints.maxHeight - bottomPx
-        val cover = if (shown) measurables[0].measure(Constraints.fixed(constraints.maxWidth, bottomPx)) else null
+        val cover = if (shown) measurables[0].measure(Constraints.fixed(constraints.maxWidth, constraints.maxHeight)) else null
         val pages = measurables.subList(1, measurables.size - 1).map { it.measure(Constraints(maxWidth = constraints.maxWidth, maxHeight = above)) }
         val end = if (shown) above else constraints.maxHeight - tabBottom.roundToPx().coerceIn(0, constraints.maxHeight)
         layout(constraints.maxWidth, constraints.maxHeight) {
-            cover?.place(0, above)
+            cover?.place(0, 0)
             pages.forEach { it.place(0, 0) }
             hairline.place(0, end - 1)
         }
@@ -995,12 +1065,6 @@ internal fun ExitDialog(onCancel: () -> Unit, onConfirm: () -> Unit) {
         listOf(PopupButton(stringResource(R.string.LOC_CANCEL), onTap = onCancel),
             PopupButton(stringResource(R.string.LOC_OK), onTap = onConfirm)),
         onBack = onCancel, modifier = Modifier.testTag(ShellTags.EXIT_DIALOG))
-}
-
-/** Whether a page over the tabs shows ([OverlayHost] lays it out). */
-@Stable
-private class OverlayState {
-    var shown by mutableStateOf(false)
 }
 
 /** Moves keyboard focus into the currently shown page over the tabs when its route changes (#3276). */

@@ -237,31 +237,49 @@ internal fun Modifier.observeTouches(reservation: StripReservation) = pointerInp
     }
 }
 
-/** The dialogs, sheets and loading overlays drawn over the shell now; while any shows the banner is hidden (BA-6). */
+/**
+ * The dialogs, sheets and loading overlays drawn over the shell now, by where they are composed (#3383). Those of the
+ * tabs ([any]: the app's popups, the tab's, the exit question) hide the banner and release the tab's strip (BA-6), also
+ * while a page shows over the tabs. Those inside a page over the tabs ([inPage]: the alarm page's time picker, the
+ * nationwide pages' loading) are the page's: the page already hides the banner and is no input of the tab's strip, so
+ * neither reads them (CODEX-3386-12, -15); only the accessibility focus does, for what covers the page's layer.
+ */
 @Stable
 class BannerCovers {
-    private var count by mutableIntStateOf(0)
-    val any: Boolean get() = count > 0
+    private var tabs by mutableIntStateOf(0)
+    private var page by mutableIntStateOf(0)
 
-    internal fun add() {
-        count++
+    /** A cover composed outside every page over the tabs shows: the banner is hidden. */
+    val any: Boolean get() = tabs > 0
+
+    /** A cover composed inside a page over the tabs shows. */
+    val inPage: Boolean get() = page > 0
+
+    internal fun add(inPage: Boolean) {
+        if (inPage) page++ else tabs++
     }
 
-    internal fun remove() {
-        count--
+    internal fun remove(inPage: Boolean) {
+        if (inPage) page-- else tabs--
     }
 }
 
 /** The shell's [BannerCovers]; null outside the shell (the start page has no banner). */
 val LocalBannerCovers = compositionLocalOf<BannerCovers?> { null }
 
-/** A dialog, sheet or loading overlay calls this while it shows: the banner is hidden under it and its strip released (BA-6). */
+/**
+ * A dialog, sheet or loading overlay calls this while it shows: the banner is hidden under it and its strip released
+ * (BA-6). Composed inside a page over the tabs ([LocalInOverlay], fixed where the shell composes the page) it is the
+ * page's and hides nothing more than the page does ([BannerCovers]); which it is follows its place in the composition,
+ * which does not change while it shows.
+ */
 @Composable
 fun CoverBanner() {
     val covers = LocalBannerCovers.current ?: return
-    DisposableEffect(covers) {
-        covers.add()
-        onDispose { covers.remove() }
+    val inPage = LocalInOverlay.current
+    DisposableEffect(covers, inPage) {
+        covers.add(inPage)
+        onDispose { covers.remove(inPage) }
     }
 }
 
