@@ -169,8 +169,25 @@
               "posStart": { "type": "integer", "minimum": 0 },
               "posEnd": { "type": "integer", "minimum": 0 },
               "maxFlatRun": { "type": "integer", "minimum": 1 },
-              "distinctLevels": { "type": "integer", "minimum": 1 }
+              "maxFlatRunLimit": { "type": "integer", "minimum": 1 },
+              "distinctLevels": { "type": "integer", "minimum": 1 },
+              "curveTolerance": { "type": "number", "minimum": 1 }
             }
+          }
+        },
+        "bandSampling": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["axis", "start", "span", "halfWindow"],
+          "properties": {
+            "axis": { "type": "string", "enum": ["vertical", "horizontal"] },
+            "start": { "type": "integer", "minimum": 0 },
+            "span": { "type": "integer", "minimum": 1 },
+            "xStart": { "type": "integer", "minimum": 0 },
+            "xEnd": { "type": "integer", "minimum": 0 },
+            "yStart": { "type": "integer", "minimum": 0 },
+            "yEnd": { "type": "integer", "minimum": 0 },
+            "halfWindow": { "type": "integer", "minimum": 0 }
           }
         },
         "ticks": {
@@ -241,7 +258,11 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["rgb", "val"],
+            "required": ["rgb"],
+            "anyOf": [
+              { "required": ["val"] },
+              { "required": ["values"] }
+            ],
             "properties": {
               "rgb": {
                 "type": "array",
@@ -249,10 +270,31 @@
                 "maxItems": 3,
                 "items": { "type": "integer", "minimum": 0, "maximum": 255 }
               },
-              "val": { "type": "number", "minimum": 0 }
+              "val": { "type": "number", "minimum": 0 },
+              "values": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "PM10": { "type": "number", "minimum": 0 },
+                  "PM25": { "type": "number", "minimum": 0 }
+                }
+              }
             }
           }
         }
+      }
+    },
+    "validation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "verifyCoastline": { "type": "boolean" },
+        "verifyMapBorder": { "type": "boolean" },
+        "requireWhiteMargins": { "type": "boolean" },
+        "minWhiteMarginFraction": { "type": "number", "minimum": 0, "maximum": 1 },
+        "checkInterFrameDrift": { "type": "boolean" },
+        "minMapLegendCoverage": { "type": "number", "minimum": 0, "maximum": 1 },
+        "enforceStrictEndpoints": { "type": "boolean" }
       }
     },
     "overlayFilter": {

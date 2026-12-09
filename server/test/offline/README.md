@@ -2,21 +2,27 @@
 
 ## AirKorea image hourly forecasts (#2756, #3384)
 
-`airkorea-image.test.js` covers the three built-in canvas profiles (`608×772`,
-`820×820`, `820×830`) under default auto-match and explicit `SIZE_*` lock,
-variable-frame per-cycle first hours, independent pollutant lengths, 4-segment
-continuous colormap and halo/overlay-safe ring sampling, explicit calibration
-overrides, invalid geometry/legend/path rejection, consecutive `INVALID_IMAGE`
+`airkorea-image.test.js` (`60` assertions) covers the three canonical seed JSON
+profiles (`608×772`, `820×820`, `820×830`) under unified JSON decoding
+(`validateAndExtractDynamicProfile` + `stationFromProfile`), default
+auto-match and explicit `SIZE_*` lock, unseen discrete-band JSON decoding
+without code edits, variable-frame per-cycle first hours, independent pollutant
+lengths, 4-segment continuous colormap and halo/overlay-safe ring sampling,
+explicit calibration overrides, tampered non-seed `profile.validation`
+rejection, invalid geometry/legend/path rejection, consecutive `INVALID_IMAGE`
 alerting, missing pixels, original-record lookup through the hourly job, KST
 frame dates and UTC storage instants.
 
-`airkorea-llm-calibrator.test.js` covers the pure-JS PNG encoder, peninsula+Jeju
-coastline chamfer calibrator, deterministic layout/legend/tick/timestamp refiner,
-`stationDynamic()` precedence, atomic disk cache, single-flight deduplication,
-cooldowns, secret redaction, fail-closed rejections on corrupted known/unseen
-inputs, and mocked HTTPS fallback order (`gemini` with `thinkingBudget=512` ->
-`openai` -> `anthropic` without `temperature`). Both test suites use synthetic
-pixel arrays and memory models without `get-pixels`, never start the app or hit
+`airkorea-llm-calibrator.test.js` (`9` suites) covers the pure-JS PNG encoder,
+peninsula+Jeju coastline chamfer calibrator, deterministic layout/legend/tick/timestamp
+refiner, unified `validate()` / `station()` dynamic JSON precedence, durable
+`airkoreaLayoutStore.js` lifecycle (memory TTL + atomic disk cache + mock S3 GET/PUT
+`AES256`, transient GET fallback, same-size non-builtin S3/cache redesign
+override with `0` LLM calls), single-flight deduplication, cooldowns, secret
+redaction, fail-closed rejections on corrupted known/unseen inputs, and mocked
+HTTPS fallback order (`gemini` with `thinkingBudget=512` -> `openai` ->
+`anthropic` without `temperature`). Both test suites use synthetic pixel arrays
+and memory models without `get-pixels` or `aws-sdk`, never start the app or hit
 real providers/DBs, and run in both `test:offline` (Node 22) and
 `gateway-node16` (Node 16).
 
@@ -26,10 +32,17 @@ NODE_PATH=<isolated-dependencies>/node_modules TZ=America/Los_Angeles node serve
 NODE_PATH=<isolated-dependencies>/node_modules TZ=UTC node server/test/offline/airkorea-llm-calibrator.test.js
 ```
 
-For manual opt-in end-to-end validation against real Vision LLM APIs (`gemini-4-neon`, `gpt-6.2-astra`, `claude-fable-5-2`) using local GIFs under ignored `reports/airkorea-3384/` and `~/.config/todayweather/llm/llm.env` (never run in CI), run `airkorea-llm-harness.js`:
+For manual opt-in end-to-end validation against real Vision LLM APIs (`gemini-4-neon`, `gpt-6.2-astra`, `claude-fable-5-2`) using local GIFs under ignored `reports/airkorea-3384/` and `~/.config/todayweather/llm/llm.env` (never run in CI), run `airkorea-llm-harness.js` (add `--upload-s3 --s3-bucket=<bucket>` to persist validated JSON profiles to S3):
 
 ```sh
 NODE_PATH=<isolated-dependencies>/node_modules node server/test/offline/airkorea-llm-harness.js
+```
+
+To upload canonical seed JSONs (`server/data/airkorea-layouts/*.json`), verify S3 SHA-256 readback parity, or calibrate and upload a single unseen/redesigned GIF via CLI, run `server/scripts/airkorea-layout-sync.js`:
+
+```sh
+AIRKOREA_LAYOUT_S3_BUCKET=<bucket> node server/scripts/airkorea-layout-sync.js --upload-seeds --verify-s3
+AIRKOREA_LAYOUT_S3_BUCKET=<bucket> node server/scripts/airkorea-layout-sync.js --calibrate-gif <path.gif> --stream PM10 --upload-s3
 ```
 
 The separate `airkorea-image-smoke.js` uses real `get-pixels` decoding of local

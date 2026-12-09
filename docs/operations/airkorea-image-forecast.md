@@ -12,17 +12,26 @@ continuous gradient legend and NIER Lambert Conformal Conic map projection
 [variable-frame #2756 characterization](../evidence/tasks/issue-2756/variable-frames.md)
 and [#3384 characterization](../evidence/tasks/issue-3384/characterization.md).
 The `#3384` update has isolated unit/integration tests, 7 local-GIF manifests
-replayed across all three canvas sizes (`608×772`, `820×820`, `820×830`), and
-a 24-run live 3-provider Vision LLM calibration harness across all four test
-layouts; live production deployment and gather-host verification are not
-claimed yet.
+replayed across all three canvas sizes (`608×772`, `820×820`, `820×830`),
+unified JSON-driven validation/extraction across all three tracked seed JSON
+profiles and dynamic S3/local profiles, a 24-run live 3-provider Vision LLM
+calibration harness across all four test layouts, and verified live S3 seed
+upload + readback decode parity on `tw-server2-141248341265-apne2`; live
+production deployment and gather-host verification are not claimed yet.
 
 The decoder defaults to the characterized `608×772` geometry in
-`server/config/config.js`, automatically matches all three characterized layouts
-(`608×772`, `820×820`, and historical 2017 `820×830`) unless explicitly locked via
-`AIRKOREA_KOREA_IMAGE_SIZE_*` (or non-default hardcoded `size`), and adds a
-fail-closed Vision LLM + deterministic pixel/coastline auto-calibrator for unseen
-future dimensions (`AirKoreaLayoutProfile` schema v1 in
+`server/config/config.js`, loads canonical v1 JSON seed profiles under
+`server/data/airkorea-layouts/` (`608x772-ANY.json`, `820x820-ANY.json`,
+`820x830-ANY.json`) through one unified deterministic validator/extractor
+([`airkoreaImageLayout.js`](../../server/lib/airkoreaImageLayout.js) +
+[`airkoreaLayoutRefiner.js`](../../server/lib/airkoreaLayoutRefiner.js))
+supporting both `continuous` LUTs and `discrete` bands, automatically matches
+all three characterized layouts unless explicitly locked via
+`AIRKOREA_KOREA_IMAGE_SIZE_*` (or non-default hardcoded `size`), checks durable
+JSON storage via [`airkoreaLayoutStore.js`](../../server/lib/airkoreaLayoutStore.js)
+(memory TTL + optional S3 + atomic local disk cache), and adds a fail-closed
+Vision LLM + deterministic pixel/coastline auto-calibrator for unseen future
+dimensions (`AirKoreaLayoutProfile` schema v1 in
 [the profile schema](../reference/airkorea-layout-profile.schema.json)).
 All paths take the frame count dynamically from each decoded pollutant GIF as a
 positive integer, without fixing 48 or sharing counts between pollutants, and
@@ -49,61 +58,16 @@ observed ranges (descriptive observations, not a fixed cycle-to-count table):
 
 ### Decoding rules by layout profile
 
-- **`608×772` default profile:**
-  - Every frame's horizontal legend (`x=354..567`, 5-row vertical average across
-    interior rows `y=718..722` to absorb GIF Floyd-Steinberg dithering) and white
-    margins (`y=711, 729`) are checked for valid 0–255 channels, opacity and the
-    Blue → Green → Yellow → Red gradient endpoints while tolerating coarse GIF
-    quantization of unused high-concentration segments.
-  - Pixel colors map via perpendicular distance (`center L∞ <= 10`) onto the
-    6-piece continuous curve matching `AqiConverter.value2grade('airkorea', ...)`
-    grade bands (`PM10`: `[0..30], [31..80], [81..150], [151..320]`; `PM2.5`:
-    `[0..15], [16..35], [36..75], [76..200]`).
-  - With default `608×772` geographic bounds, station lookup projects `(lat, lon)`
-    using the fitted NIER 09km Lambert Conformal Conic (`slat1=30°N`,
-    `slat2=60°N`, `olon=126°E`, RMSE `1.16 px` across 15 landmarks). `MAP_*`-only
-    overrides keep NIER LCC projection scaled linearly to the configured box,
-    whereas explicit `AIRKOREA_KOREA_IMAGE_COORDI_*` overrides fall back to
-    rectangular interpolation (emitting a one-time parser warning).
-  - Sampling excludes the bottom-right white legend box (`338..589 × 679..752`),
-    rejects non-opaque pixels and dark wind-arrow/coastline overlays or 1-px AA
-    halos (`max(RGB) < 155 && L∞ > 20`, preserving light-gray municipal borders
-    `max(RGB) >= 155`), and selects the closest clean Chebyshev ring (`r=0..6`)
-    lower-median value. Fully obscured or out-of-bounds station pixels omit
-    `row.val` cleanly (`INVALID_STATION_COORDINATE` outside map bounds).
-- **`820×820` built-in/explicit profile (`#2756`):**
-  - Auto-matched under default config (or enforced when configured explicitly via
-    `AIRKOREA_KOREA_IMAGE_SIZE_*=820`); validates the vertical 36-band legend at
-    `x=680` per frame using spacing-derived non-overlapping neighborhoods,
-    samples `r <= 3`, and stores quantized lower thresholds.
-- **`820×830` built-in/explicit historical profile (2017):**
-  - Auto-matched under default config (or enforced via explicit `820×830`
-    settings); validates the 37-band vertical legend (`x=678..695`, `dy=-3..3`,
-    pre-2018 PM2.5 `[0, 15, 50, 100, 200]` thresholds), samples `r <= 3`, and
-    decodes quantized lower thresholds within `map: 77..663 x 80..798`.
-- **Dynamic Vision LLM profile (`unsupported-canvas`, unlocked only):**
-  - When an unlocked runtime encounters an unknown canvas size and has no valid
-    cached entry in `AIRKOREA_LAYOUT_CACHE_PATH`, [`airkoreaLlmCalibrator.js`](../../server/lib/airkoreaLlmCalibrator.js)
-    queries the configured Vision LLM chain (`gemini -> openai -> anthropic` by
-    default) with pure-JS PNG first/last frames (`airkoreaPngEncoder.js`).
-  - [`airkoreaLayoutRefiner.js`](../../server/lib/airkoreaLayoutRefiner.js) and
-    [`airkoreaCoastlineCalibrator.js`](../../server/lib/airkoreaCoastlineCalibrator.js)
-    deterministically snap bounding boxes, verify canonical pollutant/tick bounds
-    (`<= 320` PM10, `<= 200` modern and pre-2018 discrete PM2.5), verify header
-    ink change (`hasChangingHeaderInk`) plus KST header timestamps, 4-hue order
-    and per-frame `maxFlatRun`/drift across all frames, `>= 0.15` map legend
-    coverage (aligned across initial admission and cache revalidation), and
-    peninsula+Jeju chamfer coastline fit (`0.002 <= darkDensity < 0.25`).
-    Revalidation of cached profiles also verifies incoming frame 0 legend colors
-    against the cached `legend.lut`, `snapMapArea` edge stability (`<= 4 px`),
-    and `verifyCoastlineTransform` (`<= 4 px` landmark drift / `<= 0.015` scale
-    drift) before decoding via `stationDynamic`. Initial `calibrateAsync()` checks
-    config compatibility (`assertConfigCompatibleWithCanvas`) and runs
-    `layout.validate(..., { dynamicProfile })` BEFORE atomic cache persistence
-    (`server/data/airkorea-layout-cache.json`). Known or cached canvases with
-    corrupted legends, shifted maps, or LUT drift fail closed immediately without
-    triggering Vision LLMs. Explicit `options.dynamicProfile` takes precedence in
-    both `validate()` and `station()` (`stationDynamic`).
+- **Unified JSON decoder (`608×772`, `820×820`, `820×830` canonical seeds):**
+  All three characterized sizes are defined declaratively in canonical `schemaVersion: 1` seed JSON files (`server/data/airkorea-layouts/608x772-ANY.json`, `820x820-ANY.json`, `820x830-ANY.json`) and executed by ONE shared validator/extractor (`validate()` -> `refiner.validateAndExtractDynamicProfile()`, `station()` -> `stationFromProfile()`):
+  - **`608×772-ANY.json` (`continuous` LUT + `bandSampling: horizontal_5row`):** Every frame's horizontal legend (`x=354..567`, 5-row vertical average `y=718..722` absorbing Floyd-Steinberg dithering) and white margins (`y=711, 729`) are checked for valid 0–255 channels, opacity, per-segment flat-run limits, and the Blue → Green → Yellow → Red gradient curve (`L∞ <= 10`, consecutive same-grade LUT segment projection via `matchLutColor`). Default geometry projects via NIER 09km Lambert Conformal Conic (`slat1=30°N`, `slat2=60°N`, `olon=126°E`, RMSE `1.16 px` across 15 landmarks); `MAP_*`-only overrides rescale LCC linearly, while explicit `COORDI_*` overrides fall back to rectangular interpolation (one-time parser warning). Excludes legend box (`338..589 × 679..752`), isolates dark overlays/1-px halos (`max(RGB) < 155 && L∞ > 20`), and samples closest clean Chebyshev ring (`r=0..6`) lower-median (`INVALID_STATION_COORDINATE` outside map bounds).
+  - **`820×820-ANY.json` (`discrete` 36 bands, `#2756`):** Validates 36 vertical discrete bands (`x=680`, spacing-derived non-overlapping neighborhoods, `values` per pollutant), samples `r <= 3`, and stores quantized lower thresholds.
+  - **`820×830-ANY.json` (`discrete` 37 bands, 2017 historical):** Validates 37 vertical discrete bands (`x=678..695`, `dy=-3..3`, pre-2018 PM2.5 `[0, 15, 50, 100, 200]` thresholds), samples `r <= 3`, and decodes within `map: 77..663 x 80..798`.
+- **Dynamic S3 / local / Vision LLM JSON profile (`unsupported-canvas` & same-size redesign, unlocked only):**
+  - On unlocked collection, [`airkoreaLayoutStore.js`](../../server/lib/airkoreaLayoutStore.js) resolves profiles in order: process memory TTL cache (`AIRKOREA_LAYOUT_S3_CACHE_TTL_MS`, default `300000` ms) -> optional AWS S3 (`<W>x<H>-<STREAM>.json`, then `<W>x<H>-ANY.json`) -> atomic local disk cache (`AIRKOREA_LAYOUT_CACHE_PATH`). When an unlocked known canvas (`608×772`, `820×820`, `820×830`) has a non-builtin JSON profile (`source !== 'builtin'`) in S3 or local cache, that profile overrides the built-in seed with `0` LLM calls and `0` code edits—so even same-size legend/map redesigns roll out via JSON alone. Transient S3 GET failures fall back to local cache without poisoning negative TTL entries.
+  - When an unlocked unknown canvas size (`unsupported-canvas`) has no stored JSON profile and `AIRKOREA_LLM_AUTO_CALIBRATE` is enabled, [`airkoreaLlmCalibrator.js`](../../server/lib/airkoreaLlmCalibrator.js) queries the configured Vision LLM chain (`gemini -> openai -> anthropic` by default) with pure-JS PNG first/last frames (`airkoreaPngEncoder.js`).
+  - [`airkoreaLayoutRefiner.js`](../../server/lib/airkoreaLayoutRefiner.js) and [`airkoreaCoastlineCalibrator.js`](../../server/lib/airkoreaCoastlineCalibrator.js) deterministically validate schema structure (`validateProfileStructure`), snap bounding boxes, verify canonical pollutant/tick bounds (`<= 320` PM10, `<= 200` modern and pre-2018 discrete PM2.5), verify changing header ink (`hasChangingHeaderInk`) plus KST header timestamps, 4-hue order and per-frame `maxFlatRun`/drift across all frames, `>= 0.15` map legend coverage, and peninsula+Jeju chamfer coastline fit (`0.002 <= darkDensity < 0.25`). Non-seed profiles cannot use `profile.validation` to weaken `verifyMapBorder`, `verifyCoastline`, `checkInterFrameDrift`, or `minMapLegendCoverage < 0.15`.
+  - Stored profile revalidation also verifies incoming frame 0 legend colors against the cached `legend.lut` / `legend.bands`, `snapMapArea` edge stability (`<= 4 px`), and `verifyCoastlineTransform` (`<= 4 px` landmark drift / `<= 0.015` scale drift) before decoding via unified `station()` -> `stationFromProfile()`. Initial `calibrateAsync()` checks config compatibility (`assertConfigCompatibleWithCanvas`) and runs `layout.validate(..., { dynamicProfile })` BEFORE atomic local/S3 persistence. Known or cached canvases with corrupted legends, shifted maps, or LUT drift fail closed immediately (`0` LLM calls, `0` writes).
 
 Both PM10 and PM2.5 paths are required for each collection attempt. `getDustImage` checks both paths before returning the first path error so a dual failure records diagnostics for every failing stream. A missing or invalid path, mismatched image size, or malformed/flat frame legend rejects the pair with `INVALID_IMAGE` before station writes. [`AirkoreaImageParser`](../../server/lib/airkorea.finedust.image.parser.js) tracks consecutive rejections and the one-time rectangular-fallback warning at worker-process module scope (surviving per-cycle `new AirkoreaHourlyForecastCtrl().do()` runs), invokes success callbacks outside `try/catch` blocks so consumer exceptions do not trigger double callbacks or false alerts, logs the failure stream (`PM10`, `PM25`, or `default`) and reason plus `observed` vs `configured` dimensions, and emits `ImgParser> ALERT repeated AirKorea image layout failure` once two or more consecutive `INVALID_IMAGE` rejections occur for that stream, resetting that stream's counter on its next valid decode. Existing stored rows are retained; separate Mongo upserts remain non-transactional after partial storage failure.
 
@@ -145,15 +109,41 @@ Secrets (`GEMINI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`) stay outside G
 | `AIRKOREA_LLM_COOLDOWN_MS` | `1800000` | Per-key cooldown after all providers fail (ms) |
 | `AIRKOREA_LAYOUT_CACHE_PATH` | `server/data/airkorea-layout-cache.json` | Ignored atomic JSON cache for verified dynamic `schemaVersion: 1` profiles |
 
-### Stale-cache recovery (`AIRKOREA_LAYOUT_CACHE_PATH`)
+### S3 profile store (`AIRKOREA_LAYOUT_S3_*`) & CLI sync workflow
 
-Because cached dynamic profiles fail closed without automatically re-invoking Vision LLMs when `validateDynamicProfile` rejects a shifted coastline (`coastline-transform-drift` / `coastline-transform-mismatch`), shifted map box (`dynamic-map-area-mismatch`), or changed legend palette (`legend-lut-mismatch`), recover intentionally after a provider format shift at an already-cached canvas dimension by verifying the incoming GIF and removing only the affected cache file (default `server/data/airkorea-layout-cache.json`, or `$AIRKOREA_LAYOUT_CACHE_PATH`):
+[`airkoreaLayoutStore.js`](../../server/lib/airkoreaLayoutStore.js) persists validated `schemaVersion: 1` JSON profiles alongside the local disk cache so new canvas sizes or same-size redesigns calibrated once (or uploaded manually) roll out across gather instances without code edits:
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `AIRKOREA_LAYOUT_S3_BUCKET` | `''` (disabled) | Target S3 bucket; when empty, S3 reads/writes are skipped cleanly (`aws-sdk` is never loaded) |
+| `AIRKOREA_LAYOUT_S3_PREFIX` | `airkorea-layouts/v1` | Key prefix containing `<W>x<H>-<STREAM>.json`, `<W>x<H>-ANY.json`, and `index.json` |
+| `AIRKOREA_LAYOUT_S3_REGION` | `ap-northeast-2` | AWS region (`AWS_REGION` fallback if `AIRKOREA_LAYOUT_S3_REGION` is unset) |
+| `AIRKOREA_LAYOUT_S3_CACHE_TTL_MS` | `300000` | Process memory TTL (ms) for S3/local lookups (`0` disables caching) |
+| `AIRKOREA_LAYOUT_S3_TIMEOUT_MS` | `5000` | AWS S3 SDK socket/connect timeout (ms) |
+
+- **S3 object & IAM security:** Every S3 `putObject` enforces `ServerSideEncryption: 'AES256'` and `ContentType: 'application/json'` with no ACL parameter (compatible with BucketOwnerEnforced / BPA). Least-privilege gather runtime credentials only need `s3:GetObject` and `s3:PutObject` (or read-only `s3:GetObject` if calibrating offline via CI/operator CLI) on `arn:aws:s3:::<bucket>/<prefix>/*`.
+- **CLI sync & calibration tool ([`server/scripts/airkorea-layout-sync.js`](../../server/scripts/airkorea-layout-sync.js)):**
+  - Upload all three canonical seed JSONs + `index.json` and verify SHA-256 readback parity (works with `aws-sdk` or AWS CLI subprocess fallback):
+    ```sh
+    AIRKOREA_LAYOUT_S3_BUCKET=<bucket> AIRKOREA_LAYOUT_S3_PREFIX=airkorea-layouts/v1 \
+      node server/scripts/airkorea-layout-sync.js --upload-seeds --verify-s3
+    ```
+  - Calibrate an unseen or redesigned GIF via Vision LLM + deterministic refiner/coastline gates and upload to S3 (or run `airkorea-llm-harness.js --upload-s3 --s3-bucket=<bucket>`):
+    ```sh
+    AIRKOREA_LAYOUT_S3_BUCKET=<bucket> node server/scripts/airkorea-layout-sync.js \
+      --calibrate-gif <path.gif> --stream PM10 --upload-s3
+    ```
+- **Zero-code-edit rollout for new or redesigned formats:** For a new format (or a same-size format redesign with `source: 'llm'` / `'custom'`, i.e., `source !== 'builtin'`), push the verified JSON profile to `<prefix>/<W>x<H>-ANY.json` (or `<STREAM>.json`). Unlocked workers pick it up via S3/local cache (after at most `cacheTtlMs`) with `0` code edits and `0` LLM calls while still verifying every frame fail-closed.
+
+### Stale-cache & S3 override recovery
+
+Because stored dynamic profiles fail closed without automatically re-invoking Vision LLMs when `validateAndExtractDynamicProfile` rejects a shifted coastline (`coastline-transform-drift` / `coastline-transform-mismatch`), shifted map box (`dynamic-map-area-mismatch`), or changed legend palette (`legend-lut-mismatch`), recover intentionally after a provider format shift at an already-cached canvas dimension by verifying the incoming GIF and updating S3 (`airkorea-layout-sync.js --calibrate-gif ... --upload-s3`) or removing the stale local cache file (default `server/data/airkorea-layout-cache.json`, or `$AIRKOREA_LAYOUT_CACHE_PATH`):
 
 ```sh
 rm -f "${AIRKOREA_LAYOUT_CACHE_PATH:-server/data/airkorea-layout-cache.json}"
 ```
 
-On the next unlocked collection cycle (or manual offline `airkorea-llm-harness.js` smoke), the worker re-calibrates via the Vision LLM chain and writes a fresh atomic cache file only after deterministic verification succeeds.
+On the next unlocked collection cycle (or manual offline `airkorea-layout-sync.js` / `airkorea-llm-harness.js` run), the worker calibrates or fetches the verified JSON profile and persists it only after deterministic verification succeeds.
 
 AirKorea `dataTime`/`pubDate` keep their existing KST display strings. New BSON
 `date` values represent those KST hours as UTC instants; the KAQ writer is
@@ -196,9 +186,11 @@ parser/layout code without reconciling private `config/config.js` will trigger
 repeated `INVALID_IMAGE` rejections (`size-config-mismatch`). Deploy
 [`server/lib/airkoreaImageLayout.js`](../../server/lib/airkoreaImageLayout.js),
 [`server/lib/airkorea.finedust.image.parser.js`](../../server/lib/airkorea.finedust.image.parser.js),
+canonical seed JSONs (`server/data/airkorea-layouts/{608x772-ANY,820x820-ANY,820x830-ANY}.json`),
 the supporting `airkoreaPngEncoder.js` / `airkoreaCoastlineData.js` /
 `airkoreaCoastlineCalibrator.js` / `airkoreaLayoutRefiner.js` /
-`airkoreaLlmCalibrator.js` modules,
+`airkoreaLayoutStore.js` / `airkoreaLlmCalibrator.js` modules,
+`server/scripts/airkorea-layout-sync.js`,
 the image controllers, and `config/config.js` together while preserving
 credentials and unrelated private settings.
 

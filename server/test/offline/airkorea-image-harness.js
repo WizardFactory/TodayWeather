@@ -278,7 +278,8 @@ function harness(options = {}) {
 
     const defaultEnv = {
         AIRKOREA_LLM_AUTO_CALIBRATE: 'false',
-        AIRKOREA_LAYOUT_CACHE_PATH: path.join(os.tmpdir(), 'tw-nonexistent-cache-' + process.pid + '.json')
+        AIRKOREA_LAYOUT_CACHE_PATH: path.join(os.tmpdir(), 'tw-nonexistent-cache-' + process.pid + '.json'),
+        AIRKOREA_LAYOUT_S3_BUCKET: ''
     };
     const env = Object.assign(defaultEnv, options.env || {});
 
@@ -291,6 +292,9 @@ function harness(options = {}) {
     };
     if (options.https) {
         overrides.https = options.https;
+    }
+    if (options.s3Client) {
+        overrides['aws-sdk'] = { S3: function () { return options.s3Client; } };
     }
 
     const loader = createLoader({
@@ -305,7 +309,8 @@ function harness(options = {}) {
     const Dust = loader.load('controllers/airkorea.dust.image.controller.js');
     const Hourly = loader.load('controllers/airkorea.hourly.forecast.controller.js');
     const Calibrator = loader.load('lib/airkoreaLlmCalibrator.js');
-    return {loader, config, Parser, Dust, Hourly, Calibrator, parser: new Parser(), dust: new Dust(), hourly: new Hourly(), rows, logs};
+    const Store = loader.load('lib/airkoreaLayoutStore.js');
+    return {loader, config, Parser, Dust, Hourly, Calibrator, Store, parser: new Parser(), dust: new Dust(), hourly: new Hourly(), rows, logs};
 }
 
 function invoke(obj, method, ...args) {

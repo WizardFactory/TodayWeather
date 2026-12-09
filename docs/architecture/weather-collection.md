@@ -169,12 +169,17 @@ The older `controllerCollector` supports WU and DSF collection (its DSF requests
 On 2026-12-01/05 KST (`#3384`), AirKorea transitioned the NIER 09km PM10/PM2P5
 `2days.ani.gif` canvas from `820×820` (preceded historically in 2017 by `820×830`)
 to `608×772` (`2026-11-30 23시` remained `820×820`; `2026-12-01 17시` onwards are
-`608×772`). The local candidate defaults to `608×772` configuration while
-auto-matching all three characterized sizes (`608×772`, `820×820`, `820×830`)
-unless explicitly locked via `AIRKOREA_KOREA_IMAGE_SIZE_*` (or non-default
-hardcoded `size`), and adds a fail-closed Vision LLM auto-calibrator + atomic
-disk cache for unseen future dimensions ([portable v1 schema](../reference/airkorea-layout-profile.schema.json));
-positive integer frame counts are taken independently from each decoded
+`608×772`). All three characterized layouts live as canonical `schemaVersion: 1`
+JSON seeds under `server/data/airkorea-layouts/` (`608x772-ANY.json`,
+`820x820-ANY.json`, `820x830-ANY.json`) executed by ONE unified deterministic
+JSON decoder ([portable v1 schema](../reference/airkorea-layout-profile.schema.json)).
+The local candidate defaults to `608×772` configuration while auto-matching all
+three seed sizes unless explicitly locked via `AIRKOREA_KOREA_IMAGE_SIZE_*` (or
+non-default hardcoded `size`), persists/reads JSON profiles via
+[`airkoreaLayoutStore.js`](../../server/lib/airkoreaLayoutStore.js) (memory TTL
++ optional S3 + atomic local disk cache), and adds a fail-closed Vision LLM
+auto-calibrator for unseen future dimensions or same-size format redesigns.
+Positive integer frame counts are taken independently from each decoded
 pollutant GIF (`42/36/54/48` frames observed for cycles `05/11/17/23`). Those
 counts remain dated observations, not parser constants.
 [#3384 characterization](../evidence/tasks/issue-3384/characterization.md)
@@ -187,35 +192,40 @@ rechecked in production. [Initial runtime evidence and replay](../evidence/tasks
 
 After original forecast collection, [`AirkoreaDustImageController`](../../server/controllers/airkorea.dust.image.controller.js)
 and [`AirkoreaImageParser`](../../server/lib/airkorea.finedust.image.parser.js)
-validate both source paths and every decoded frame's dimensions, config geometry,
-and legend before station upserts ([`lib/airkoreaImageLayout.js`](../../server/lib/airkoreaImageLayout.js)):
+validate both source paths and execute every decoded frame through the unified
+JSON engine ([`lib/airkoreaImageLayout.js`](../../server/lib/airkoreaImageLayout.js)
+-> [`airkoreaLayoutRefiner.js`](../../server/lib/airkoreaLayoutRefiner.js)
+`validateAndExtractDynamicProfile` & `stationFromProfile`):
 
-- Under the `608×772` built-in profile, every frame validates white margins
-  (`y=711, 729`) and 5-row vertical averages (`y=718..722`) across the Blue →
-  Green → Yellow → Red horizontal bar (`x=354..567`, absorbing GIF dithering and
-  coarse quantization of unused segments), decodes concentrations along the
-  6-piece continuous curve aligned with `AqiConverter.value2grade('airkorea', ...)`,
-  projects default coordinates via fitted NIER 09km Lambert Conformal Conic
-  (`slat1=30°, slat2=60°, olon=126°`, RMSE `1.16 px` across 15 landmarks),
-  excludes the legend box (`338..589 × 679..752`) and dark wind-arrow/coastline
-  halos (`max(RGB) < 155 && L∞ > 20`, keeping light municipal borders), and takes
-  the closest clean Chebyshev ring (`r=0..6`) lower-median.
-- Under `820×820` (`#2756`) or historical `820×830` (`2017`) auto-match/explicit
-  configuration, every frame validates the 36-band (`x=680`) or 37-band
-  (`x=678..695`, pre-2018 PM2.5 `[0, 15, 50, 100, 200]` thresholds) vertical
-  legend with spacing-derived non-overlapping neighborhoods and yields
-  lower-threshold estimates within `r <= 3`.
-- On an unlocked `unsupported-canvas` failure, [`airkoreaLlmCalibrator.js`](../../server/lib/airkoreaLlmCalibrator.js)
-  checks the ignored atomic profile cache (`server/data/airkorea-layout-cache.json`)
-  and, when enabled (`AIRKOREA_LLM_AUTO_CALIBRATE`), invokes the configured Vision
-  LLM chain (`gemini -> openai -> anthropic`, using [`airkoreaPngEncoder.js`](../../server/lib/airkoreaPngEncoder.js))
-  gated by [`airkoreaLayoutRefiner.js`](../../server/lib/airkoreaLayoutRefiner.js)
-  and [`airkoreaCoastlineCalibrator.js`](../../server/lib/airkoreaCoastlineCalibrator.js)
-  across header ink/KST timestamps, canonical tick ceilings, `>= 0.15` map coverage,
-  all-frame legends, and Korean peninsula/Jeju coastlines (`stationDynamic` priority);
-  cached profiles deterministically re-verify LUT adherence, map box stability, and
-  coastline transform drift (`<= 4 px`) before decoding, and corrupted known/cached
-  canvases never call any LLM and fail closed immediately.
+- Under `608x772-ANY.json` (`continuous` LUT + `bandSampling: horizontal_5row`),
+  every frame validates white margins (`y=711, 729`), 5-row vertical averages
+  (`y=718..722`) across the Blue → Green → Yellow → Red horizontal bar (`x=354..567`),
+  and per-segment flat-run limits, projects pixel colors onto consecutive
+  same-grade LUT segments aligned with `AqiConverter.value2grade('airkorea', ...)`,
+  projects default coordinates via NIER 09km Lambert Conformal Conic
+  (`slat1=30°, slat2=60°, olon=126°`, RMSE `1.16 px` across 15 landmarks), excludes
+  the legend box (`338..589 × 679..752`) and dark wind-arrow/coastline halos
+  (`max(RGB) < 155 && L∞ > 20`), and takes the closest clean Chebyshev ring (`r=0..6`)
+  lower-median.
+- Under `820x820-ANY.json` (`discrete` 36 bands, `x=680`) or `820x830-ANY.json`
+  (`discrete` 37 bands, `x=678..695`, pre-2018 PM2.5 `[0, 15, 50, 100, 200]`),
+  every frame validates the vertical band neighborhoods and yields
+  lower-threshold estimates within `r <= 3` through the same JSON engine.
+- On an unlocked run, [`airkoreaLayoutStore.js`](../../server/lib/airkoreaLayoutStore.js)
+  checks memory TTL cache (`AIRKOREA_LAYOUT_S3_CACHE_TTL_MS`), optional S3
+  (`AIRKOREA_LAYOUT_S3_BUCKET`, `SSE: AES256`, `<W>x<H>-<STREAM>.json` -> `-ANY.json`),
+  and local cache (`AIRKOREA_LAYOUT_CACHE_PATH`), allowing stored `source !== 'builtin'`
+  profiles (synced via [`airkorea-layout-sync.js`](../../server/scripts/airkorea-layout-sync.js))
+  to override even existing canvas sizes with `0` LLM calls and `0` code edits.
+  On an unlocked `unsupported-canvas` miss, [`airkoreaLlmCalibrator.js`](../../server/lib/airkoreaLlmCalibrator.js)
+  invokes the Vision LLM chain (`gemini -> openai -> anthropic`, using [`airkoreaPngEncoder.js`](../../server/lib/airkoreaPngEncoder.js))
+  gated deterministically across header ink/KST timestamps, canonical tick ceilings,
+  `>= 0.15` map coverage, all-frame legends, and Korean peninsula/Jeju coastlines
+  ([`airkoreaCoastlineCalibrator.js`](../../server/lib/airkoreaCoastlineCalibrator.js)),
+  while blocking non-seed profiles from relaxing core `profile.validation` gates.
+  Cached/S3 profiles deterministically re-verify LUT/band adherence, map box stability,
+  and coastline transform drift (`<= 4 px`) before decoding; corrupted known or cached
+  canvases fail closed immediately with `0` LLM calls and `0` writes.
 
 The characterized `05/11/17/23` cycle schedule supplies the first hour as image
 date plus cycle hour plus one hour in KST; frame count determines the final

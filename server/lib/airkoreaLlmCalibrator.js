@@ -12,6 +12,7 @@ var https = require('https');
 var pngEncoder = require('./airkoreaPngEncoder');
 var refiner = require('./airkoreaLayoutRefiner');
 var layout = require('./airkoreaImageLayout');
+var layoutStore = require('./airkoreaLayoutStore');
 
 var DEFAULT_PROVIDERS = ['gemini', 'openai', 'anthropic'];
 var DEFAULT_MODELS = {
@@ -19,14 +20,12 @@ var DEFAULT_MODELS = {
     openai: 'gpt-6.2-astra',
     anthropic: 'claude-fable-5-2'
 };
-var DEFAULT_CACHE_PATH = path.join(__dirname, '../data/airkorea-layout-cache.json');
 var DEFAULT_TIMEOUT_MS = 60000;
 var DEFAULT_COOLDOWN_MS = 1800000;
 
 // Worker-process runtime state (shared across parser instances in the same gather worker)
 var inFlightByKey = {};
 var cooldownUntilByKey = {};
-var tmpWriteSeq = 0;
 
 function redactSecrets(text, extraSecrets) {
     var s = String(text || '');
@@ -100,25 +99,7 @@ function isAutoCalibrateEnabled(config) {
 }
 
 function resolveCachePath(config) {
-    var p = config && config.llm && config.llm.cachePath
-        ? String(config.llm.cachePath).trim()
-        : getEnv('AIRKOREA_LAYOUT_CACHE_PATH');
-    return p ? path.resolve(p) : DEFAULT_CACHE_PATH;
-}
-
-function readCacheFile(cachePath) {
-    try {
-        if (!cachePath || !fs.existsSync(cachePath)) {
-            return { schemaVersion: 1, profiles: {} };
-        }
-        var parsed = JSON.parse(fs.readFileSync(cachePath, 'utf8'));
-        if (!parsed || typeof parsed !== 'object' || !parsed.profiles || typeof parsed.profiles !== 'object') {
-            return { schemaVersion: 1, profiles: {} };
-        }
-        return parsed;
-    } catch (e) {
-        return { schemaVersion: 1, profiles: {} };
-    }
+    return layoutStore.resolveCachePath(config);
 }
 
 function cacheKey(width, height, streamType) {
@@ -126,33 +107,11 @@ function cacheKey(width, height, streamType) {
 }
 
 function getCachedProfile(width, height, streamType, config) {
-    var cachePath = resolveCachePath(config);
-    var data = readCacheFile(cachePath);
-    var key = cacheKey(width, height, streamType);
-    var entry = data.profiles[key] || data.profiles[cacheKey(width, height, 'ANY')];
-    if (!entry || entry.schemaVersion !== 1 || !entry.canvas ||
-        entry.canvas.width !== width || entry.canvas.height !== height) {
-        return null;
-    }
-    return entry;
+    return layoutStore.getLocalCachedProfile(width, height, streamType, config);
 }
 
 function saveCachedProfile(profile, streamType, config) {
-    if (!profile || profile.schemaVersion !== 1 || !profile.canvas) return false;
-    var cachePath = resolveCachePath(config);
-    var dir = path.dirname(cachePath);
-    fs.mkdirSync(dir, { recursive: true });
-    var data = readCacheFile(cachePath);
-    var key = cacheKey(profile.canvas.width, profile.canvas.height, streamType || profile.pollutant || 'ANY');
-    data.schemaVersion = 1;
-    data.updatedAt = new Date().toISOString();
-    data.profiles[key] = profile;
-    tmpWriteSeq += 1;
-    var pidPart = (typeof process !== 'undefined' && process && process.pid) ? process.pid : 0;
-    var tmpPath = cachePath + '.' + pidPart + '.' + tmpWriteSeq + '.tmp';
-    fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), 'utf8');
-    fs.renameSync(tmpPath, cachePath);
-    return true;
+    return layoutStore.saveLocalCachedProfile(profile, streamType, config);
 }
 
 function buildCalibrationPrompt(width, height, frameCount) {
@@ -568,19 +527,28 @@ function calibrateAsync(pixels, options, callback) {
             });
             if (res.ok) {
                 delete cooldownUntilByKey[cooldownKey];
-                try {
-                    if (opts.saveCache !== false) {
-                        saveCachedProfile(res.profile, opts.streamType, config);
-                    }
-                } catch (cacheErr) {
-                    // Cache persistence error is non-fatal when verification passed; log safely if available
+                if (opts.saveCache !== false) {
+                    layoutStore.saveProfileAsync(res.profile, opts.streamType, config, { s3Client: opts.s3Client }, function (_saveErr, saveInfo) {
+                        settle({
+                            ok: true,
+                            provider: res.provider,
+                            model: res.model,
+                            profile: res.profile,
+                            attempts: attempts,
+                            s3Uploaded: Boolean(saveInfo && saveInfo.s3Uploaded),
+                            s3Key: (saveInfo && saveInfo.key) ? saveInfo.key : null
+                        });
+                    });
+                    return;
                 }
                 return settle({
                     ok: true,
                     provider: res.provider,
                     model: res.model,
                     profile: res.profile,
-                    attempts: attempts
+                    attempts: attempts,
+                    s3Uploaded: false,
+                    s3Key: null
                 });
             }
             next(idx + 1);
@@ -593,6 +561,7 @@ function calibrateAsync(pixels, options, callback) {
 function resetRuntimeState() {
     inFlightByKey = {};
     cooldownUntilByKey = {};
+    layoutStore.resetRuntimeState();
 }
 
 module.exports = {

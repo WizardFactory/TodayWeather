@@ -9,10 +9,125 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const pngEncoder = require('../../lib/airkoreaPngEncoder');
+const coastlineData = require('../../lib/airkoreaCoastlineData');
 const coastlineCalibrator = require('../../lib/airkoreaCoastlineCalibrator');
 const refiner = require('../../lib/airkoreaLayoutRefiner');
 const layout = require('../../lib/airkoreaImageLayout');
 const {pixels, pixelsUnseen740, imagePath, harness, invoke} = require('./airkorea-image-harness');
+
+function makeCoastMask(width, height, mapArea) {
+    const mw = mapArea.right - mapArea.left;
+    const mh = mapArea.bottom - mapArea.top;
+    const set = new Set();
+    for (const [nx, ny] of coastlineData.MAINLAND_POINTS.concat(coastlineData.JEJU_POINTS)) {
+        const cx = mapArea.left + Math.round(nx * mw);
+        const cy = mapArea.top + Math.round(ny * mh);
+        for (let dx = -1; dx <= 1; dx++) {
+            for (let dy = -1; dy <= 1; dy++) {
+                const px = cx + dx, py = cy + dy;
+                if (px >= mapArea.left && px < mapArea.right && py >= mapArea.top && py < mapArea.bottom) {
+                    set.add(py * width + px);
+                }
+            }
+        }
+    }
+    return set;
+}
+
+function verticalBarColor608(tVal) {
+    // Interpolate along inverse 354..567 coordinate using 608x772 seed colors
+    const x = Math.round(tVal);
+    if (x <= 383) {
+        const u = (x - 354) / 29;
+        return [Math.round(152 + (53 - 152) * u), Math.round(201 + (150 - 201) * u), Math.round(228 + (249 - 228) * u)];
+    }
+    if (x <= 398) {
+        const u = (x - 384) / 14;
+        return [Math.round(150 + (0 - 150) * u), Math.round(255 + (254 - 255) * u), Math.round(150 + (0 - 150) * u)];
+    }
+    if (x <= 444) {
+        const u = (x - 398) / 46;
+        return [0, Math.round(254 + (118 - 254) * u), 0];
+    }
+    if (x <= 505) {
+        const u = (x - 445) / 60;
+        return [Math.round(240 + (100 - 240) * u), Math.round(240 + (100 - 240) * u), 0];
+    }
+    if (x <= 534) {
+        const u = (x - 506) / 28;
+        return [255, Math.round(150 + (0 - 150) * u), Math.round(150 + (0 - 150) * u)];
+    }
+    const u = (x - 534) / 33;
+    return [Math.round(255 + (80 - 255) * u), 0, 0];
+}
+
+function makeVerticalRedesignPixels(width, height, mapArea, barRect) {
+    const coastSet = makeCoastMask(width, height, mapArea);
+    const bg = [0, 212, 0]; // green ~52
+    return {
+        shape: [4, width, height, 4],
+        get(f, x, y, c) {
+            if (c === 3) return 255;
+            if (x >= barRect.x1 && x <= barRect.x2 && y >= barRect.y1 && y <= barRect.y2) {
+                const lx = 567 - (y - barRect.y1); // top=red(567), bottom=blue(354) -> high_to_low
+                return verticalBarColor608(lx)[c];
+            }
+            if (x < mapArea.left || x >= mapArea.right || y < mapArea.top || y >= mapArea.bottom) {
+                if (x >= mapArea.left - 1 && x <= mapArea.right && y >= mapArea.top - 1 && y <= mapArea.bottom) {
+                    return [48, 48, 48][c];
+                }
+                if (y >= 14 && y <= 23 && ((x >= 60 && x <= 79) || (x >= 130 && x < 202 && (((f >> Math.floor((x - 130) / 6)) & 1) === 1)))) {
+                    return 25;
+                }
+                return 255;
+            }
+            if (coastSet.has(y * width + x)) return [42, 42, 42][c];
+            return bg[c];
+        }
+    };
+}
+
+function makeMockS3Client(initialObjects) {
+    const objects = Object.assign({}, initialObjects || {});
+    const ops = [];
+    let getError = null;
+    let putError = null;
+    return {
+        objects,
+        ops,
+        setGetError(err) { getError = err; },
+        setPutError(err) { putError = err; },
+        getObject(params, cb) {
+            ops.push({op: 'getObject', Bucket: params.Bucket, Key: params.Key});
+            process.nextTick(() => {
+                if (getError) return cb(getError);
+                if (!Object.prototype.hasOwnProperty.call(objects, params.Key)) {
+                    const err = new Error('NoSuchKey');
+                    err.code = 'NoSuchKey';
+                    err.statusCode = 404;
+                    return cb(err);
+                }
+                cb(null, {Body: Buffer.from(objects[params.Key], 'utf8')});
+            });
+        },
+        putObject(params, cb) {
+            ops.push({
+                op: 'putObject',
+                Bucket: params.Bucket,
+                Key: params.Key,
+                ContentType: params.ContentType,
+                ServerSideEncryption: params.ServerSideEncryption,
+                ACL: params.ACL,
+                Body: params.Body
+            });
+            process.nextTick(() => {
+                if (putError) return cb(putError);
+                objects[params.Key] = params.Body;
+                cb(null, {ETag: '"mock-etag"'});
+            });
+        }
+    };
+}
 
 function makeTempCachePath(tag) {
     return path.join(os.tmpdir(), 'tw-llm-test-' + process.pid + '-' + Date.now() + '-' + tag + '.json');
@@ -686,5 +801,261 @@ test('R5-CODEX-02/03/04/05/06 & R5-CLAUDE-2: header ink, single-flight expectedS
         }
     } finally {
         removeFileIfExists(cachePath);
+    }
+});
+
+test('vertical-legend unseen 780x860 layout, full mock-S3 lifecycle, same-size 608x772 redesign override, and tamper resistance', async () => {
+    const cachePath = makeTempCachePath('s3-lifecycle');
+    const extraCachePaths = [1, 2, 3, 4].map(i => makeTempCachePath('s3-empty-' + i));
+    try {
+        // 1. Unseen 780x860 vertical high_to_low layout calibrated by Vision LLM and decoded purely via JSON
+        const vMap = {left: 44, right: 650, top: 68, bottom: 820};
+        const vBar = {x1: 675, y1: 150, x2: 689, y2: 363};
+        const pVert780 = makeVerticalRedesignPixels(780, 860, vMap, vBar);
+        const proposalVert = {
+            canvas_width: 780,
+            canvas_height: 860,
+            pollutant: 'PM10',
+            first_frame_timestamp_kst: '2026. 12. 09. 00:00 KST',
+            last_frame_timestamp_kst: '2026. 12. 09. 03:00 KST',
+            legend_orientation: 'vertical',
+            legend_direction: 'high_to_low',
+            legend_style: 'continuous',
+            legend_tick_numbers: [0, 31, 81, 151, 320],
+            legend_bar_bbox_px: [vBar.x1, vBar.y1, vBar.x2, vBar.y2],
+            legend_box_bbox_px: null,
+            map_bbox_px: [vMap.left, vMap.top, vMap.right, vMap.bottom],
+            has_overlays: true
+        };
+
+        const mockS3 = makeMockS3Client({});
+        const mockHttpsVert = makeMockHttps(provider => wrapProviderResponse(provider, proposalVert));
+        const h1 = harness({
+            env: {
+                AIRKOREA_LLM_AUTO_CALIBRATE: 'true',
+                GEMINI_API_KEY: 'AQ.SecretS3TestKey',
+                AIRKOREA_LAYOUT_CACHE_PATH: cachePath,
+                AIRKOREA_LAYOUT_S3_BUCKET: 'mock-airkorea-bucket',
+                AIRKOREA_LAYOUT_S3_PREFIX: 'airkorea-layouts/v1',
+                AIRKOREA_LAYOUT_S3_CACHE_TTL_MS: '60000'
+            },
+            https: mockHttpsVert,
+            s3Client: mockS3,
+            pixels: pVert780
+        });
+
+        const map1 = await invoke(h1.parser, 'getPixelMap', imagePath('pm10', '2026/12/08', '23'), 'image/gif', h1.dust.coordinate);
+        assert.equal(map1.legends.dynamicProfile.legend.orientation, 'vertical');
+        assert.equal(map1.legends.dynamicProfile.legend.direction, 'high_to_low');
+        const rows1 = layout.station(map1, map1.coordinate, 37.5665, 126.978, 'PM10');
+        assert.equal(rows1.length, 4);
+        assert.ok(rows1[0].val >= 40 && rows1[0].val <= 70, 'expected green PM10 ~54, got ' + rows1[0].val);
+        assert.equal(mockHttpsVert.calls.length, 1);
+
+        const putOps = mockS3.ops.filter(o => o.op === 'putObject');
+        assert.equal(putOps.length, 1);
+        assert.equal(putOps[0].Bucket, 'mock-airkorea-bucket');
+        assert.equal(putOps[0].Key, 'airkorea-layouts/v1/780x860-PM10.json');
+        assert.equal(putOps[0].ContentType, 'application/json');
+        assert.equal(putOps[0].ServerSideEncryption, 'AES256');
+        assert.equal(putOps[0].ACL, undefined);
+
+        // 2. Fresh worker with empty local cache fetches from S3 with 0 LLM calls and hits memory TTL on 2nd call
+        removeFileIfExists(cachePath);
+        const mockHttpsZero = makeMockHttps(() => { throw new Error('LLM should not be called'); });
+        const h2 = harness({
+            env: {
+                AIRKOREA_LLM_AUTO_CALIBRATE: 'true',
+                GEMINI_API_KEY: 'AQ.SecretS3TestKey',
+                AIRKOREA_LAYOUT_CACHE_PATH: cachePath,
+                AIRKOREA_LAYOUT_S3_BUCKET: 'mock-airkorea-bucket',
+                AIRKOREA_LAYOUT_S3_PREFIX: 'airkorea-layouts/v1',
+                AIRKOREA_LAYOUT_S3_CACHE_TTL_MS: '60000'
+            },
+            https: mockHttpsZero,
+            s3Client: mockS3,
+            pixels: pVert780
+        });
+        const map2 = await invoke(h2.parser, 'getPixelMap', imagePath('pm10', '2026/12/08', '23'), 'image/gif', h2.dust.coordinate);
+        assert.equal(map2.layout, '780x860-pm10');
+        const getsBeforeTtl = mockS3.ops.filter(o => o.op === 'getObject').length;
+        await invoke(h2.parser, 'getPixelMap', imagePath('pm10', '2026/12/08', '23'), 'image/gif', h2.dust.coordinate);
+        assert.equal(mockS3.ops.filter(o => o.op === 'getObject').length, getsBeforeTtl, 'TTL memcache must avoid repeated S3 GETs');
+        assert.equal(mockHttpsZero.calls.length, 0);
+
+        // 3. Transient S3 GET error falls back to mirrored local disk cache without LLM calls
+        mockS3.setGetError(new Error('ECONNRESET AWS_SECRET_ACCESS_KEY=secret123456'));
+        const hFallback = harness({
+            env: {
+                AIRKOREA_LLM_AUTO_CALIBRATE: 'true',
+                GEMINI_API_KEY: 'AQ.SecretS3TestKey',
+                AIRKOREA_LAYOUT_CACHE_PATH: cachePath,
+                AIRKOREA_LAYOUT_S3_BUCKET: 'mock-airkorea-bucket',
+                AIRKOREA_LAYOUT_S3_PREFIX: 'airkorea-layouts/v1',
+                AIRKOREA_LAYOUT_S3_CACHE_TTL_MS: '60000'
+            },
+            https: mockHttpsZero,
+            s3Client: mockS3,
+            pixels: pVert780
+        });
+        const mapFb = await invoke(hFallback.parser, 'getPixelMap', imagePath('pm10', '2026/12/08', '23'), 'image/gif', hFallback.dust.coordinate);
+        assert.equal(mapFb.layout, '780x860-pm10');
+        assert.equal(mockHttpsZero.calls.length, 0);
+        mockS3.setGetError(null);
+
+        // 4. Redacted non-fatal S3 PUT failure + downstream callback throw stays strictly outside try/catch
+        removeFileIfExists(cachePath);
+        const failPutS3 = makeMockS3Client({});
+        failPutS3.setPutError(new Error('PutFailed AWS_SECRET_ACCESS_KEY=SuperSecretValue99'));
+        const hPutErr = harness({
+            env: {
+                AIRKOREA_LLM_AUTO_CALIBRATE: 'true',
+                GEMINI_API_KEY: 'AQ.SecretS3TestKey',
+                AWS_SECRET_ACCESS_KEY: 'SuperSecretValue99',
+                AIRKOREA_LAYOUT_CACHE_PATH: cachePath,
+                AIRKOREA_LAYOUT_S3_BUCKET: 'mock-airkorea-bucket',
+                AIRKOREA_LAYOUT_S3_PREFIX: 'airkorea-layouts/v1'
+            },
+            https: makeMockHttps(provider => wrapProviderResponse(provider, proposalVert)),
+            s3Client: failPutS3,
+            pixels: pVert780
+        });
+        const mapPutErr = await invoke(hPutErr.parser, 'getPixelMap', imagePath('pm10', '2026/12/08', '23'), 'image/gif', hPutErr.dust.coordinate);
+        assert.equal(mapPutErr.layout, '780x860-pm10');
+        assert.ok(!hPutErr.logs.some(l => l.text.includes('SuperSecretValue99')), 'S3 error warning must redact secrets');
+
+        const s3SyncThrowCalls = [];
+        let escapedS3 = null;
+        const hS3Cb = harness({
+            env: {
+                AIRKOREA_LAYOUT_CACHE_PATH: cachePath,
+                AIRKOREA_LAYOUT_S3_BUCKET: 'mock-airkorea-bucket',
+                AIRKOREA_LAYOUT_S3_PREFIX: 'airkorea-layouts/v1'
+            },
+            s3Client: {
+                getObject(_p, cb) { cb(null, {Body: Buffer.from(mockS3.objects['airkorea-layouts/v1/780x860-PM10.json'], 'utf8')}); }
+            },
+            pixels: pVert780
+        });
+        try {
+            hS3Cb.parser.getPixelMap(imagePath('pm10', '2026/12/08', '23'), 'image/gif', hS3Cb.dust.coordinate, function (err, map) {
+                s3SyncThrowCalls.push(err ? err.message : map.layout);
+                if (!err) throw new Error('s3 sync consumer threw');
+            });
+        } catch (e) {
+            escapedS3 = e;
+        }
+        assert.equal(s3SyncThrowCalls.length, 1);
+        assert.ok(escapedS3 && escapedS3.message === 's3 sync consumer threw');
+
+        // 5. Same-size 608x772 vertical redesign served via non-builtin S3 override with 0 LLM calls; corrupted 608x772 still fails closed
+        const red608Map = {left: 11, right: 500, top: 42, bottom: 761};
+        const red608Bar = {x1: 530, y1: 150, x2: 544, y2: 363};
+        const pRedesign608 = makeVerticalRedesignPixels(608, 772, red608Map, red608Bar);
+        const calRedesign608 = refiner.refineAndVerify(pRedesign608, {
+            canvas_width: 608, canvas_height: 772, pollutant: 'PM10',
+            first_frame_timestamp_kst: '2026. 12. 09. 00:00 KST',
+            last_frame_timestamp_kst: '2026. 12. 09. 03:00 KST',
+            legend_orientation: 'vertical', legend_direction: 'high_to_low', legend_style: 'continuous',
+            legend_tick_numbers: [0, 31, 81, 151, 320],
+            legend_bar_bbox_px: [red608Bar.x1, red608Bar.y1, red608Bar.x2, red608Bar.y2],
+            legend_box_bbox_px: null,
+            map_bbox_px: [red608Map.left, red608Map.top, red608Map.right, red608Map.bottom],
+            has_overlays: true
+        }, {streamType: 'PM10'});
+
+        const s3Override = makeMockS3Client({
+            'airkorea-layouts/v1/608x772-PM10.json': JSON.stringify(calRedesign608.profile)
+        });
+        const hSameSizeOverride = harness({
+            env: {
+                AIRKOREA_LLM_AUTO_CALIBRATE: 'true',
+                GEMINI_API_KEY: 'AQ.SecretS3TestKey',
+                AIRKOREA_LAYOUT_CACHE_PATH: extraCachePaths[0],
+                AIRKOREA_LAYOUT_S3_BUCKET: 'mock-airkorea-bucket',
+                AIRKOREA_LAYOUT_S3_PREFIX: 'airkorea-layouts/v1'
+            },
+            https: mockHttpsZero,
+            s3Client: s3Override,
+            pixels: pRedesign608
+        });
+        const mapSameSize = await invoke(hSameSizeOverride.parser, 'getPixelMap', imagePath('pm10', '2026/12/08', '23'), 'image/gif', hSameSizeOverride.dust.coordinate);
+        const rowsSameSize = layout.station(mapSameSize, mapSameSize.coordinate, 37.5665, 126.978, 'PM10');
+        assert.ok(rowsSameSize.length === 4 && rowsSameSize[0].val >= 40 && rowsSameSize[0].val <= 70);
+        assert.equal(mockHttpsZero.calls.length, 0);
+
+        const hCorrupt608WithOverride = harness({
+            env: {
+                AIRKOREA_LLM_AUTO_CALIBRATE: 'true',
+                GEMINI_API_KEY: 'AQ.SecretS3TestKey',
+                AIRKOREA_LAYOUT_CACHE_PATH: extraCachePaths[1],
+                AIRKOREA_LAYOUT_S3_BUCKET: 'mock-airkorea-bucket',
+                AIRKOREA_LAYOUT_S3_PREFIX: 'airkorea-layouts/v1'
+            },
+            https: mockHttpsZero,
+            s3Client: s3Override,
+            pixels: pixels({shape: [4, 608, 772, 4], badLegend: true})
+        });
+        await assert.rejects(invoke(hCorrupt608WithOverride.parser, 'getPixelMap', imagePath('pm10', '2026/12/08', '23'), 'image/gif', hCorrupt608WithOverride.dust.coordinate), /INVALID_IMAGE/);
+        assert.equal(mockHttpsZero.calls.length, 0);
+
+        // 6. Tampered S3 profile validation flags cannot disable coastline/border checks, and explicit size lock triggers 0 S3/LLM calls
+        const tampered = JSON.parse(mockS3.objects['airkorea-layouts/v1/780x860-PM10.json']);
+        tampered.validation = {verifyCoastline: false, verifyMapBorder: false, checkInterFrameDrift: false, minMapLegendCoverage: 0};
+        const hTamper = harness({
+            env: {
+                AIRKOREA_LAYOUT_CACHE_PATH: extraCachePaths[2],
+                AIRKOREA_LAYOUT_S3_BUCKET: 'mock-airkorea-bucket',
+                AIRKOREA_LAYOUT_S3_PREFIX: 'airkorea-layouts/v1'
+            },
+            s3Client: makeMockS3Client({'airkorea-layouts/v1/780x860-PM10.json': JSON.stringify(tampered)}),
+            pixels: makeVerticalRedesignPixels(780, 860, {left: 44, right: 650, top: 68, bottom: 820}, vBar)
+        });
+        // Normal vertical map passes, blank-coastline 780x860 MUST fail despite tampered validation flags!
+        await invoke(hTamper.parser, 'getPixelMap', imagePath('pm10', '2026/12/08', '23'), 'image/gif', hTamper.dust.coordinate);
+        const hTamperBlank = harness({
+            env: {
+                AIRKOREA_LAYOUT_CACHE_PATH: extraCachePaths[3],
+                AIRKOREA_LAYOUT_S3_BUCKET: 'mock-airkorea-bucket',
+                AIRKOREA_LAYOUT_S3_PREFIX: 'airkorea-layouts/v1'
+            },
+            s3Client: makeMockS3Client({'airkorea-layouts/v1/780x860-PM10.json': JSON.stringify(tampered)}),
+            pixels: {
+                shape: pVert780.shape,
+                get(f, x, y, c) {
+                    if (c === 3) return 255;
+                    if (x >= vBar.x1 && x <= vBar.x2 && y >= vBar.y1 && y <= vBar.y2) return pVert780.get(f, x, y, c);
+                    if (x >= vMap.left - 1 && x <= vMap.right && y >= vMap.top - 1 && y <= vMap.bottom &&
+                        (x < vMap.left || x >= vMap.right || y < vMap.top || y >= vMap.bottom)) return 48;
+                    return [0, 212, 0][c];
+                }
+            }
+        });
+        await assert.rejects(invoke(hTamperBlank.parser, 'getPixelMap', imagePath('pm10', '2026/12/08', '23'), 'image/gif', hTamperBlank.dust.coordinate),
+            err => err && (err.reason === 'coastline-missing' || err.reason === 'coastline-transform-mismatch' || err.reason === 'coastline-transform-drift'));
+
+        const lockS3 = makeMockS3Client({});
+        const hSizeLock = harness({
+            env: {
+                AIRKOREA_KOREA_IMAGE_SIZE_WIDTH: '608',
+                AIRKOREA_KOREA_IMAGE_SIZE_HEIGHT: '772',
+                AIRKOREA_LLM_AUTO_CALIBRATE: 'true',
+                GEMINI_API_KEY: 'AQ.SecretS3TestKey',
+                AIRKOREA_LAYOUT_CACHE_PATH: cachePath,
+                AIRKOREA_LAYOUT_S3_BUCKET: 'mock-airkorea-bucket',
+                AIRKOREA_LAYOUT_S3_PREFIX: 'airkorea-layouts/v1'
+            },
+            https: mockHttpsZero,
+            s3Client: lockS3,
+            pixels: pVert780
+        });
+        const lockErr = await invoke(hSizeLock.parser, 'getPixelMap', imagePath('pm10', '2026/12/08', '23'), 'image/gif', hSizeLock.dust.coordinate)
+            .then(() => null, e => e);
+        assert.ok(lockErr && lockErr.reason === 'size-config-mismatch');
+        assert.equal(lockS3.ops.length, 0);
+        assert.equal(mockHttpsZero.calls.length, 0);
+    } finally {
+        removeFileIfExists(cachePath);
+        extraCachePaths.forEach(removeFileIfExists);
     }
 });

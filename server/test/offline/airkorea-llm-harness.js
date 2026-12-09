@@ -15,6 +15,7 @@ var execFileSync = require('child_process').execFileSync;
 
 var layout = require('../../lib/airkoreaImageLayout');
 var refiner = require('../../lib/airkoreaLayoutRefiner');
+var layoutStore = require('../../lib/airkoreaLayoutStore');
 var llmCalibrator = require('../../lib/airkoreaLlmCalibrator');
 var AqiConverter = require('../../lib/aqi.converter');
 
@@ -221,7 +222,11 @@ function parseCliArgs(argv) {
     var opts = {
         providers: ['gemini', 'openai', 'anthropic'],
         formats: ['820x830', '820x820', '608x772', '740x890'],
-        reportPath: DEFAULT_REPORT_PATH
+        reportPath: DEFAULT_REPORT_PATH,
+        uploadS3: false,
+        s3Bucket: process.env.AIRKOREA_LAYOUT_S3_BUCKET || '',
+        s3Prefix: process.env.AIRKOREA_LAYOUT_S3_PREFIX || layoutStore.DEFAULT_S3_PREFIX,
+        s3Region: process.env.AIRKOREA_LAYOUT_S3_REGION || process.env.AWS_REGION || layoutStore.DEFAULT_S3_REGION
     };
     for (var i = 0; i < argv.length; i++) {
         var a = argv[i];
@@ -231,6 +236,14 @@ function parseCliArgs(argv) {
             opts.formats = a.slice(10).split(',').map(function (s) { return s.trim(); }).filter(Boolean);
         } else if (a.indexOf('--out=') === 0) {
             opts.reportPath = path.resolve(a.slice(6));
+        } else if (a === '--upload-s3') {
+            opts.uploadS3 = true;
+        } else if (a.indexOf('--s3-bucket=') === 0) {
+            opts.s3Bucket = a.slice(12).trim();
+        } else if (a.indexOf('--s3-prefix=') === 0) {
+            opts.s3Prefix = a.slice(12).trim();
+        } else if (a.indexOf('--s3-region=') === 0) {
+            opts.s3Region = a.slice(12).trim();
         }
     }
     return opts;
@@ -425,6 +438,25 @@ async function run(argv) {
                 entry.ok = Boolean(entry.calibrationOk && entry.parityOk);
                 if (!entry.parityOk) {
                     entry.reason = 'decode-parity-gate-failed';
+                } else if (cli.uploadS3 && cli.s3Bucket) {
+                    var syncHelper = require('../../scripts/airkorea-layout-sync');
+                    var s3Client = syncHelper.createTransportClient({ region: cli.s3Region });
+                    var s3SaveCfg = {
+                        s3: {
+                            bucket: cli.s3Bucket,
+                            prefix: cli.s3Prefix,
+                            region: cli.s3Region,
+                            cacheTtlMs: 0,
+                            timeoutMs: 10000
+                        }
+                    };
+                    var uploadRes = await new Promise(function (resolve) {
+                        layoutStore.saveProfileAsync(res.profile, item.streamType, s3SaveCfg, { s3Client: s3Client }, function (sErr, sInfo) {
+                            resolve(sErr ? { s3Uploaded: false, s3Error: sErr.message } : sInfo);
+                        });
+                    });
+                    entry.s3Uploaded = Boolean(uploadRes && uploadRes.s3Uploaded);
+                    entry.s3Key = uploadRes && uploadRes.key ? uploadRes.key : null;
                 }
             } else if (res.proposal) {
                 entry.proposalSummary = {

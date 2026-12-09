@@ -534,7 +534,8 @@ function snapExclusionBox(bar, rawBox, mapArea, width, height) {
     return ex;
 }
 
-function sampleLegendLine(pixels, frame, bar, orientation) {
+function sampleLegendLine(pixels, frame, bar, orientation, blankThreshold) {
+    var blankMin = Number.isFinite(blankThreshold) ? blankThreshold : 225;
     var cols = [];
     if (orientation === 'horizontal') {
         var ySpan = bar.yEnd - bar.yStart + 1;
@@ -547,7 +548,7 @@ function sampleLegendLine(pixels, frame, bar, orientation) {
                 sr += r; sg += g; sb += b;
             }
             var avg = [sr / ySpan, sg / ySpan, sb / ySpan];
-            if (Math.min(avg[0], avg[1], avg[2]) >= 225) throw invalid('legend-bar-blank');
+            if (Math.min(avg[0], avg[1], avg[2]) >= blankMin) throw invalid('legend-bar-blank');
             cols.push(avg);
         }
     } else {
@@ -561,7 +562,7 @@ function sampleLegendLine(pixels, frame, bar, orientation) {
                 vr += r2; vg += g2; vb += b2;
             }
             var avg2 = [vr / xSpan, vg / xSpan, vb / xSpan];
-            if (Math.min(avg2[0], avg2[1], avg2[2]) >= 225) throw invalid('legend-bar-blank');
+            if (Math.min(avg2[0], avg2[1], avg2[2]) >= blankMin) throw invalid('legend-bar-blank');
             cols.push(avg2);
         }
     }
@@ -638,9 +639,12 @@ function validateLegendFrame(cols, expectedSegs, orientation, bar, style) {
         var segLen = relEnd - relStart + 1;
         var runTol = 8;
         var flatRun = maxFlatRun(cols, relStart, relEnd, runTol);
-        var cap = style === 'discrete'
+        var defaultCap = style === 'discrete'
             ? Math.max(18, Math.ceil(segLen * 0.45))
             : Math.max(14, Math.ceil(segLen * 0.42));
+        var cap = Number.isInteger(seg.maxFlatRunLimit) && seg.maxFlatRunLimit >= 1
+            ? seg.maxFlatRunLimit
+            : defaultCap;
         if (flatRun > cap) {
             throw invalid('legend-flat-segment');
         }
@@ -746,23 +750,51 @@ function extractLegendBarProfile(pixels, bar, orientation, direction) {
 function matchLutColor(rgb, lut) {
     var bestL2 = Infinity;
     var bestLinf = Infinity;
-    var bestEntry = null;
+    var bestSeg = -1;
+    var bestU = 0;
     for (var i = 0; i < lut.length; i++) {
-        var entry = lut[i];
-        var dr = Math.abs(rgb[0] - entry.rgb[0]);
-        var dg = Math.abs(rgb[1] - entry.rgb[1]);
-        var db = Math.abs(rgb[2] - entry.rgb[2]);
-        var l2 = dr * dr + dg * dg + db * db;
-        if (l2 < bestL2) {
-            bestL2 = l2;
-            bestLinf = Math.max(dr, dg, db);
-            bestEntry = entry;
+        var cur = lut[i];
+        var p = cur.rgb;
+        var dr0 = Math.abs(rgb[0] - p[0]);
+        var dg0 = Math.abs(rgb[1] - p[1]);
+        var db0 = Math.abs(rgb[2] - p[2]);
+        var l2p = dr0 * dr0 + dg0 * dg0 + db0 * db0;
+        if (l2p < bestL2) {
+            bestL2 = l2p;
+            bestLinf = Math.max(dr0, dg0, db0);
+            bestSeg = cur.gradeIndex;
+            bestU = cur.u;
+        }
+        if (i + 1 < lut.length && lut[i + 1].gradeIndex === cur.gradeIndex) {
+            var next = lut[i + 1];
+            var q = next.rgb;
+            var dx = q[0] - p[0], dy = q[1] - p[1], dz = q[2] - p[2];
+            var denom = dx * dx + dy * dy + dz * dz;
+            if (denom > 0) {
+                var t = ((rgb[0] - p[0]) * dx + (rgb[1] - p[1]) * dy + (rgb[2] - p[2]) * dz) / denom;
+                if (t < 0) t = 0;
+                else if (t > 1) t = 1;
+                var pr = p[0] + t * dx, pg = p[1] + t * dy, pb = p[2] + t * dz;
+                var dr = Math.abs(rgb[0] - pr), dg = Math.abs(rgb[1] - pg), db = Math.abs(rgb[2] - pb);
+                var l2 = dr * dr + dg * dg + db * db;
+                if (l2 < bestL2) {
+                    bestL2 = l2;
+                    bestLinf = Math.max(dr, dg, db);
+                    bestSeg = cur.gradeIndex;
+                    bestU = cur.u + t * (next.u - cur.u);
+                }
+            }
         }
     }
-    return bestEntry ? { gradeIndex: bestEntry.gradeIndex, u: bestEntry.u, linf: bestLinf } : null;
+    return bestSeg !== -1 ? { gradeIndex: bestSeg, u: bestU, linf: bestLinf } : null;
 }
 
-function measureMapLegendCoverage(pixels, mapArea, exclusionBox, lut) {
+function measureMapLegendCoverage(pixels, mapArea, exclusionBox, lutOrLegend) {
+    var isLegendObj = lutOrLegend && !Array.isArray(lutOrLegend);
+    var bands = (isLegendObj && lutOrLegend.style === 'discrete' && Array.isArray(lutOrLegend.bands))
+        ? lutOrLegend.bands
+        : null;
+    var lut = isLegendObj ? lutOrLegend.lut : lutOrLegend;
     var mw = mapArea.right - mapArea.left;
     var mh = mapArea.bottom - mapArea.top;
     var stepX = Math.max(1, Math.floor(mw / 20));
@@ -778,8 +810,17 @@ function measureMapLegendCoverage(pixels, mapArea, exclusionBox, lut) {
             total += 1;
             if (getPx(pixels, 0, x, y, 3) !== 255) continue;
             var rgb = [getPx(pixels, 0, x, y, 0), getPx(pixels, 0, x, y, 1), getPx(pixels, 0, x, y, 2)];
-            var m = matchLutColor(rgb, lut);
-            if (m && m.linf <= 18) matched += 1;
+            if (bands) {
+                for (var bi = 0; bi < bands.length; bi++) {
+                    if (distance(rgb, bands[bi].rgb) <= 18) {
+                        matched += 1;
+                        break;
+                    }
+                }
+            } else if (lut) {
+                var m = matchLutColor(rgb, lut);
+                if (m && m.linf <= 18) matched += 1;
+            }
         }
     }
     return total > 0 ? matched / total : 0;
@@ -1048,97 +1089,519 @@ function refineAndVerify(pixels, proposal, options) {
     return { ok: true, profile: profile };
 }
 
+function isRgbTriple(rgb) {
+    return Array.isArray(rgb) && rgb.length === 3 && rgb.every(isByte);
+}
+
+function bandLimits(table) {
+    return table.map(function (colour, i) {
+        var nearest = Infinity;
+        for (var j = 0; j < table.length; j++) {
+            if (i !== j) {
+                var d = distance(colour, table[j]);
+                if (d < nearest) nearest = d;
+            }
+        }
+        return nearest / 2;
+    });
+}
+
+function colourIndexFromTable(rgb, table) {
+    if (!isRgbTriple(rgb) || !Array.isArray(table) || table.length === 0) return -1;
+    var best = -1;
+    var nearest = Infinity;
+    for (var i = 0; i < table.length; i++) {
+        var delta = distance(rgb, table[i]);
+        if (delta === 0) return i;
+        if (delta < nearest) {
+            nearest = delta;
+            best = i;
+        }
+    }
+    var lim = table.limits ? table.limits[best] : Infinity;
+    return best !== -1 && nearest < lim ? best : -1;
+}
+
+function interpolateLutAt(segLut, u) {
+    if (!Array.isArray(segLut) || segLut.length === 0) return null;
+    var sorted = segLut.slice().sort(function (a, b) { return a.u - b.u; });
+    if (u <= sorted[0].u) return sorted[0].rgb.slice();
+    var last = sorted[sorted.length - 1];
+    if (u >= last.u) return last.rgb.slice();
+    for (var i = 0; i < sorted.length - 1; i++) {
+        var cur = sorted[i];
+        var next = sorted[i + 1];
+        if (u >= cur.u && u <= next.u) {
+            var span = next.u - cur.u;
+            if (span <= 0) return cur.rgb.slice();
+            var t = (u - cur.u) / span;
+            return [
+                cur.rgb[0] + (next.rgb[0] - cur.rgb[0]) * t,
+                cur.rgb[1] + (next.rgb[1] - cur.rgb[1]) * t,
+                cur.rgb[2] + (next.rgb[2] - cur.rgb[2]) * t
+            ];
+        }
+    }
+    return last.rgb.slice();
+}
+
+function bandHasStreamValue(band, streamType) {
+    if (Number.isFinite(band.val) && band.val >= 0) return true;
+    if (band.values && typeof band.values === 'object') {
+        if (streamType === 'PM10' || streamType === 'PM25') {
+            return Number.isFinite(band.values[streamType]) && band.values[streamType] >= 0;
+        }
+        return (Number.isFinite(band.values.PM10) && band.values.PM10 >= 0) ||
+            (Number.isFinite(band.values.PM25) && band.values.PM25 >= 0);
+    }
+    return false;
+}
+
+function validateProfileStructure(profile) {
+    if (!profile || typeof profile !== 'object' || profile.schemaVersion !== 1) {
+        throw invalid('invalid-dynamic-profile');
+    }
+    var canvas = profile.canvas;
+    if (!canvas || !Number.isInteger(canvas.width) || canvas.width < 150 ||
+        !Number.isInteger(canvas.height) || canvas.height < 150) {
+        throw invalid('invalid-dynamic-profile');
+    }
+    var w = canvas.width, h = canvas.height;
+    if (['ANY', 'PM10', 'PM25'].indexOf(profile.pollutant) === -1) {
+        throw invalid('invalid-dynamic-profile');
+    }
+    var m = profile.mapArea;
+    if (!m || !Number.isInteger(m.left) || !Number.isInteger(m.right) ||
+        !Number.isInteger(m.top) || !Number.isInteger(m.bottom) ||
+        m.left < 0 || m.top < 0 || m.right > w || m.bottom > h ||
+        m.left >= m.right || m.top >= m.bottom) {
+        throw invalid('invalid-dynamic-profile');
+    }
+    var proj = profile.projection;
+    if (!proj || (proj.kind !== 'lcc_nier_09km' && proj.kind !== 'rect') || !proj.coordi) {
+        throw invalid('invalid-dynamic-profile');
+    }
+    var c = proj.coordi;
+    if (!Number.isFinite(c.top_lat) || !Number.isFinite(c.bottom_lat) ||
+        !Number.isFinite(c.left_lon) || !Number.isFinite(c.right_lon) ||
+        c.top_lat > 90 || c.bottom_lat < -90 || c.left_lon < -180 || c.right_lon > 180 ||
+        c.top_lat <= c.bottom_lat || c.left_lon >= c.right_lon) {
+        throw invalid('invalid-dynamic-profile');
+    }
+    if (proj.lcc !== null && proj.lcc !== undefined) {
+        var lcc = proj.lcc;
+        if (typeof lcc !== 'object' ||
+            !Number.isFinite(lcc.lon0) || !Number.isFinite(lcc.lat1) || !Number.isFinite(lcc.lat2) ||
+            !Number.isFinite(lcc.s) || lcc.s <= 0 ||
+            !Number.isFinite(lcc.sx) || lcc.sx <= 0 ||
+            !Number.isFinite(lcc.sy) || lcc.sy <= 0 ||
+            !Number.isFinite(lcc.ox) || !Number.isFinite(lcc.oy) ||
+            !Number.isFinite(lcc.dxNorm) || !Number.isFinite(lcc.dyNorm)) {
+            throw invalid('invalid-dynamic-profile');
+        }
+    }
+
+    var leg = profile.legend;
+    if (!leg || typeof leg !== 'object' ||
+        (leg.orientation !== 'horizontal' && leg.orientation !== 'vertical') ||
+        (leg.direction !== 'low_to_high' && leg.direction !== 'high_to_low') ||
+        (leg.style !== 'continuous' && leg.style !== 'discrete') ||
+        !leg.bar || !Array.isArray(leg.segments) || leg.segments.length !== 4) {
+        throw invalid('invalid-dynamic-legend');
+    }
+    var b = leg.bar;
+    if (!Number.isInteger(b.xStart) || !Number.isInteger(b.xEnd) ||
+        !Number.isInteger(b.yStart) || !Number.isInteger(b.yEnd) ||
+        b.xStart < 0 || b.xEnd >= w || b.xStart > b.xEnd ||
+        b.yStart < 0 || b.yEnd >= h || b.yStart > b.yEnd) {
+        throw invalid('invalid-dynamic-legend');
+    }
+    for (var si = 0; si < leg.segments.length; si++) {
+        var seg = leg.segments[si];
+        if (!seg || ['blue', 'green', 'yellow', 'red'].indexOf(seg.hue) === -1 ||
+            !Number.isInteger(seg.gradeIndex) || seg.gradeIndex < 0 || seg.gradeIndex > 3 ||
+            !Number.isInteger(seg.posStart) || !Number.isInteger(seg.posEnd) ||
+            seg.posStart < 0 || seg.posEnd < seg.posStart) {
+            throw invalid('invalid-dynamic-legend');
+        }
+    }
+    if (leg.bounds && typeof leg.bounds === 'object') {
+        ['PM10', 'PM25'].forEach(function (pk) {
+            if (leg.bounds[pk] !== undefined) {
+                var bp = leg.bounds[pk];
+                if (!Array.isArray(bp) || bp.length !== 4) throw invalid('invalid-dynamic-legend');
+                for (var bi = 0; bi < 4; bi++) {
+                    if (!Array.isArray(bp[bi]) || bp[bi].length !== 2 ||
+                        !Number.isFinite(bp[bi][0]) || !Number.isFinite(bp[bi][1]) ||
+                        bp[bi][0] < 0 || bp[bi][1] < bp[bi][0]) {
+                        throw invalid('invalid-dynamic-legend');
+                    }
+                }
+            }
+        });
+    }
+
+    if (leg.style === 'discrete' && Array.isArray(leg.bands) && leg.bands.length >= 2) {
+        var bs = leg.bandSampling;
+        if (!bs || typeof bs !== 'object' ||
+            (bs.axis !== 'vertical' && bs.axis !== 'horizontal') ||
+            !Number.isInteger(bs.start) || bs.start < 0 ||
+            !Number.isInteger(bs.span) || bs.span < 1 ||
+            !Number.isInteger(bs.halfWindow) || bs.halfWindow < 0) {
+            throw invalid('invalid-dynamic-legend');
+        }
+        if (bs.axis === 'vertical') {
+            if (!Number.isInteger(bs.xStart) || !Number.isInteger(bs.xEnd) ||
+                bs.xStart < 0 || bs.xEnd >= w || bs.xStart > bs.xEnd ||
+                bs.start + bs.span - 1 >= h) {
+                throw invalid('invalid-dynamic-legend');
+            }
+        } else if (!Number.isInteger(bs.yStart) || !Number.isInteger(bs.yEnd) ||
+            bs.yStart < 0 || bs.yEnd >= h || bs.yStart > bs.yEnd ||
+            bs.start + bs.span - 1 >= w) {
+            throw invalid('invalid-dynamic-legend');
+        }
+        for (var i = 0; i < leg.bands.length; i++) {
+            var band = leg.bands[i];
+            if (!band || !isRgbTriple(band.rgb) || !bandHasStreamValue(band)) {
+                throw invalid('invalid-dynamic-legend');
+            }
+        }
+    } else {
+        if (!Array.isArray(leg.lut) || leg.lut.length < 4) {
+            throw invalid('invalid-dynamic-legend');
+        }
+        for (var li = 0; li < leg.lut.length; li++) {
+            var le = leg.lut[li];
+            if (!le || !Number.isInteger(le.gradeIndex) || le.gradeIndex < 0 || le.gradeIndex > 3 ||
+                !Number.isFinite(le.u) || le.u < 0 || le.u > 1 || !isRgbTriple(le.rgb)) {
+                throw invalid('invalid-dynamic-legend');
+            }
+        }
+    }
+
+    return true;
+}
+
+function validateWhiteMarginsForLegend(pixels, frameCount, bar, orientation, minFraction) {
+    if (orientation !== 'horizontal' || !Number.isInteger(bar.marginOuter1) || !Number.isInteger(bar.marginOuter2)) {
+        return;
+    }
+    var widthSpan = bar.xEnd - bar.xStart + 1;
+    var needed = 2 * widthSpan * minFraction;
+    var ys = [bar.marginOuter1, bar.marginOuter2];
+    for (var f = 0; f < frameCount; f++) {
+        var whiteOk = 0;
+        for (var x = bar.xStart; x <= bar.xEnd; x++) {
+            for (var m = 0; m < 2; m++) {
+                var wy = ys[m];
+                if (getPx(pixels, f, x, wy, 3) !== 255) throw invalid('legend-margin-alpha');
+                var r = getPx(pixels, f, x, wy, 0);
+                var g = getPx(pixels, f, x, wy, 1);
+                var b = getPx(pixels, f, x, wy, 2);
+                if (!isByte(r) || !isByte(g) || !isByte(b)) throw invalid('legend-margin-rgb');
+                if (Math.min(r, g, b) >= 230) whiteOk += 1;
+            }
+        }
+        if (whiteOk < needed) throw invalid('legend-missing-white-margin');
+    }
+}
+
+function validateDiscreteBandsAllFrames(pixels, frameCount, legend) {
+    var bands = legend.bands;
+    var nominal = bands.map(function (b) { return b.rgb; });
+    var nominalLimits = bandLimits(nominal);
+    var bs = legend.bandSampling;
+    var frameTables = [];
+
+    for (var f = 0; f < frameCount; f++) {
+        var table = [];
+        for (var i = 0; i < bands.length; i++) {
+            var center = Math.floor(bs.start + (i + 0.5) * bs.span / bands.length);
+            var sr = 0, sg = 0, sb = 0, cnt = 0;
+            for (var dOff = -bs.halfWindow; dOff <= bs.halfWindow; dOff++) {
+                if (bs.axis === 'vertical') {
+                    var py = center + dOff;
+                    for (var px = bs.xStart; px <= bs.xEnd; px++) {
+                        if (getPx(pixels, f, px, py, 3) !== 255) throw invalid('legend-band-alpha');
+                        var r = getPx(pixels, f, px, py, 0);
+                        var g = getPx(pixels, f, px, py, 1);
+                        var b = getPx(pixels, f, px, py, 2);
+                        if (!isByte(r) || !isByte(g) || !isByte(b)) throw invalid('legend-band-rgb');
+                        sr += r; sg += g; sb += b; cnt += 1;
+                    }
+                } else {
+                    var hx = center + dOff;
+                    for (var hy = bs.yStart; hy <= bs.yEnd; hy++) {
+                        if (getPx(pixels, f, hx, hy, 3) !== 255) throw invalid('legend-band-alpha');
+                        var hr = getPx(pixels, f, hx, hy, 0);
+                        var hg = getPx(pixels, f, hx, hy, 1);
+                        var hb = getPx(pixels, f, hx, hy, 2);
+                        if (!isByte(hr) || !isByte(hg) || !isByte(hb)) throw invalid('legend-band-rgb');
+                        sr += hr; sg += hg; sb += hb; cnt += 1;
+                    }
+                }
+            }
+            var avgRgb = cnt === 1 ? [sr, sg, sb] : [Math.round(sr / cnt), Math.round(sg / cnt), Math.round(sb / cnt)];
+            if (distance(avgRgb, nominal[i]) >= nominalLimits[i]) {
+                throw invalid('legend-band-mismatch');
+            }
+            table.push(avgRgb);
+        }
+        table.limits = bandLimits(table);
+        frameTables.push(table);
+    }
+    return frameTables;
+}
+
+function validateStrictContinuousFrame(cols, legend) {
+    var bar = legend.bar;
+    var orientation = legend.orientation;
+    var direction = legend.direction;
+    var offsetBase = orientation === 'horizontal' ? bar.xStart : bar.yStart;
+    var lutByGrade = { 0: [], 1: [], 2: [], 3: [] };
+    for (var li = 0; li < legend.lut.length; li++) {
+        var entry = legend.lut[li];
+        if (lutByGrade[entry.gradeIndex]) lutByGrade[entry.gradeIndex].push(entry);
+    }
+
+    for (var si = 0; si < legend.segments.length; si++) {
+        var seg = legend.segments[si];
+        var relStart = seg.posStart - offsetBase;
+        var relEnd = seg.posEnd - offsetBase;
+        var len = relEnd - relStart + 1;
+        var denom = Math.max(1, len - 1);
+        var segLut = lutByGrade[seg.gradeIndex] || [];
+        var curveTol = Number.isFinite(seg.curveTolerance) ? seg.curveTolerance : null;
+
+        if (seg.hue === 'blue') {
+            var bStartRMax = -1, bEndRMin = 256;
+            for (var bx = relStart; bx <= relEnd; bx++) {
+                var bCol = cols[bx];
+                if (!(bCol[2] > bCol[1] && bCol[1] > bCol[0] && bCol[2] >= 200)) throw invalid('legend-blue-order');
+                if (curveTol !== null && segLut.length > 0) {
+                    var bu = direction === 'low_to_high' ? (bx - relStart) / denom : 1 - (bx - relStart) / denom;
+                    if (distance(bCol, interpolateLutAt(segLut, bu)) > curveTol) throw invalid('legend-curve-mismatch');
+                }
+                if (bx - relStart < 4 && bCol[0] > bStartRMax) bStartRMax = bCol[0];
+                if (relEnd - bx < 4 && bCol[0] < bEndRMin) bEndRMin = bCol[0];
+            }
+            if (bStartRMax < 120 || bEndRMin > 75) throw invalid('legend-blue-endpoints');
+        } else if (seg.hue === 'green') {
+            var gStartRMax = -1, gPeakRMin = 256, gPeakGMax = -1, gEndGMax = -1;
+            var greenSorted = segLut.slice().sort(function (a, b) { return a.u - b.u; });
+            var peakU = greenSorted.length >= 3 ? greenSorted[1].u : (14 / 60);
+            var peakRel = direction === 'low_to_high'
+                ? relStart + Math.round(peakU * denom)
+                : relEnd - Math.round(peakU * denom);
+            for (var gx = relStart; gx <= relEnd; gx++) {
+                var gCol = cols[gx];
+                if (gCol[1] - Math.max(gCol[0], gCol[2]) < 40) throw invalid('legend-green-dominance');
+                if (curveTol !== null && segLut.length > 0) {
+                    var gu = direction === 'low_to_high' ? (gx - relStart) / denom : 1 - (gx - relStart) / denom;
+                    if (distance(gCol, interpolateLutAt(segLut, gu)) > curveTol) throw invalid('legend-curve-mismatch');
+                }
+                if (gx - relStart < 3 && gCol[0] > gStartRMax) gStartRMax = gCol[0];
+                if (gx >= peakRel - 2 && gx <= peakRel + 6) {
+                    if (gCol[0] < gPeakRMin) gPeakRMin = gCol[0];
+                    if (gCol[1] > gPeakGMax) gPeakGMax = gCol[1];
+                }
+                if (relEnd - gx < 4 && gCol[1] > gEndGMax) gEndGMax = gCol[1];
+            }
+            if (gStartRMax < 110 || gPeakRMin > 30 || gPeakGMax < 225 || gEndGMax > 155) {
+                throw invalid('legend-green-endpoints');
+            }
+        } else if (seg.hue === 'yellow') {
+            var yStartRMax = -1, yEndRMin = 256;
+            for (var yx = relStart; yx <= relEnd; yx++) {
+                var yCol = cols[yx];
+                if (Math.abs(yCol[0] - yCol[1]) > 25 || yCol[2] > 35) throw invalid('legend-yellow-hue');
+                if (curveTol !== null && segLut.length > 0) {
+                    var yu = direction === 'low_to_high' ? (yx - relStart) / denom : 1 - (yx - relStart) / denom;
+                    if (distance(yCol, interpolateLutAt(segLut, yu)) > curveTol) throw invalid('legend-curve-mismatch');
+                }
+                if (yx - relStart < 4 && yCol[0] > yStartRMax) yStartRMax = yCol[0];
+                if (relEnd - yx < 4 && yCol[0] < yEndRMin) yEndRMin = yCol[0];
+            }
+            if (yStartRMax < 210 || yEndRMin > 135) throw invalid('legend-yellow-endpoints');
+        } else if (seg.hue === 'red') {
+            var rStartRMax = -1, rStartGMax = -1, rStartBMax = -1;
+            var rMidRMax = -1, rMidGMin = 256, rEndRMin = 256, rEndGbMin = 256;
+            var redSorted = segLut.slice().sort(function (a, b) { return a.u - b.u; });
+            var midU = redSorted.length >= 3 ? redSorted[1].u : (28 / 61);
+            var midRel = direction === 'low_to_high'
+                ? relStart + Math.round(midU * denom)
+                : relEnd - Math.round(midU * denom);
+            for (var rx = relStart; rx <= relEnd; rx++) {
+                var rCol = cols[rx];
+                if (rCol[0] - Math.max(rCol[1], rCol[2]) < 40) throw invalid('legend-red-dominance');
+                if (curveTol !== null && segLut.length > 0) {
+                    var ru = direction === 'low_to_high' ? (rx - relStart) / denom : 1 - (rx - relStart) / denom;
+                    if (distance(rCol, interpolateLutAt(segLut, ru)) > curveTol) throw invalid('legend-curve-mismatch');
+                }
+                if (rx - relStart < 4) {
+                    if (rCol[0] > rStartRMax) rStartRMax = rCol[0];
+                    if (rCol[1] > rStartGMax) rStartGMax = rCol[1];
+                    if (rCol[2] > rStartBMax) rStartBMax = rCol[2];
+                }
+                if (rx >= midRel - 4 && rx <= midRel + 5) {
+                    if (rCol[0] > rMidRMax) rMidRMax = rCol[0];
+                    if (rCol[1] < rMidGMin) rMidGMin = rCol[1];
+                }
+                if (relEnd - rx < 4) {
+                    if (rCol[0] < rEndRMin) rEndRMin = rCol[0];
+                    var gb = Math.max(rCol[1], rCol[2]);
+                    if (gb < rEndGbMin) rEndGbMin = gb;
+                }
+            }
+            if (rStartRMax < 225 || rStartGMax < 115 || rStartBMax < 115 ||
+                rMidRMax < 210 || rMidGMin > 35 ||
+                rEndRMin > 135 || rEndGbMin > 45) {
+                throw invalid('legend-red-endpoints');
+            }
+        }
+
+        var cap = Number.isInteger(seg.maxFlatRunLimit) && seg.maxFlatRunLimit >= 1 ? seg.maxFlatRunLimit : 22;
+        if (maxFlatRun(cols, relStart, relEnd, 8) > cap) {
+            throw invalid('legend-flat-segment');
+        }
+    }
+}
+
 /**
- * Deterministically re-validate a cached or serialized AirKoreaLayoutProfile against incoming GIF pixels.
- * Fails closed on any schema, canvas, legend, or coastline deviation.
+ * Deterministically validate any static or dynamic AirKoreaLayoutProfile against incoming GIF pixels,
+ * returning sampled discrete band tables when applicable. Fails closed on any deviation.
  */
-function validateDynamicProfile(pixels, profile, options) {
+function validateAndExtractDynamicProfile(pixels, profile, options) {
     var opts = options || {};
     var shape = pixels && pixels.shape;
     if (!shape || shape.length !== 4 || !Number.isInteger(shape[0]) || shape[0] <= 0 || shape[3] !== 4) {
         throw invalid('invalid-shape');
     }
-    if (!profile || typeof profile !== 'object' || profile.schemaVersion !== 1) {
-        throw invalid('invalid-dynamic-profile');
-    }
+    validateProfileStructure(profile);
+
     var frameCount = shape[0];
     var width = shape[1];
     var height = shape[2];
-    if (!profile.canvas || profile.canvas.width !== width || profile.canvas.height !== height) {
+    if (profile.canvas.width !== width || profile.canvas.height !== height) {
         throw invalid('dynamic-canvas-mismatch');
     }
     if (opts.streamType && profile.pollutant !== 'ANY' && profile.pollutant !== opts.streamType) {
         throw invalid('dynamic-pollutant-mismatch');
     }
-    if (!profile.legend || !profile.legend.bar || !Array.isArray(profile.legend.segments) ||
-        profile.legend.segments.length !== 4 || !Array.isArray(profile.legend.lut) || profile.legend.lut.length < 4) {
-        throw invalid('invalid-dynamic-legend');
+
+    var isTrustedSeed = Boolean(opts.isSeed && profile.source === 'builtin');
+    var rawVal = profile.validation || {};
+    var vcfg = isTrustedSeed ? rawVal : {};
+    var verifyMapBorder = isTrustedSeed ? Boolean(vcfg.verifyMapBorder) : !opts.skipCoastline;
+    var verifyCoastline = isTrustedSeed ? Boolean(vcfg.verifyCoastline) : !opts.skipCoastline;
+    var checkInterFrameDrift = isTrustedSeed ? Boolean(vcfg.checkInterFrameDrift) : true;
+    var minCoverage = isTrustedSeed
+        ? (Number.isFinite(vcfg.minMapLegendCoverage) ? vcfg.minMapLegendCoverage : 0)
+        : MIN_MAP_LEGEND_COVERAGE;
+    var requireWhiteMargins = Boolean(rawVal.requireWhiteMargins);
+    var minWhiteFrac = Number.isFinite(rawVal.minWhiteMarginFraction)
+        ? Math.max(isTrustedSeed ? 0 : 0.95, rawVal.minWhiteMarginFraction)
+        : 0.95;
+    var enforceStrictEndpoints = Boolean(rawVal.enforceStrictEndpoints);
+
+    var isDiscreteBands = profile.legend.style === 'discrete' &&
+        Array.isArray(profile.legend.bands) && profile.legend.bands.length >= 2;
+    if (opts.streamType && isDiscreteBands) {
+        if (!profile.legend.bands.every(function (b) { return bandHasStreamValue(b, opts.streamType); })) {
+            throw invalid('dynamic-pollutant-mismatch');
+        }
     }
 
-    var bar = profile.legend.bar;
-    var orientation = profile.legend.orientation;
-    var style = profile.legend.style;
-    var segs = profile.legend.segments;
-    var f0Cols = sampleLegendLine(pixels, 0, bar, orientation);
-    for (var f = 0; f < frameCount; f++) {
-        var cols = f === 0 ? f0Cols : sampleLegendLine(pixels, f, bar, orientation);
-        validateLegendFrame(cols, segs, orientation, bar, style);
-        if (f > 0) {
-            var sumDrift = 0;
-            for (var p = 0; p < cols.length; p++) {
-                var d = distance(cols[p], f0Cols[p]);
-                if (d > 75) throw invalid('legend-frame-drift');
-                sumDrift += d;
+    var frameTables = null;
+    if (isDiscreteBands) {
+        frameTables = validateDiscreteBandsAllFrames(pixels, frameCount, profile.legend);
+    } else {
+        var bar = profile.legend.bar;
+        var orientation = profile.legend.orientation;
+        var style = profile.legend.style;
+        var segs = profile.legend.segments;
+        if (requireWhiteMargins) {
+            validateWhiteMarginsForLegend(pixels, frameCount, bar, orientation, minWhiteFrac);
+        }
+        var blankThresh = enforceStrictEndpoints ? 220 : 225;
+        var f0Cols = sampleLegendLine(pixels, 0, bar, orientation, blankThresh);
+        for (var f = 0; f < frameCount; f++) {
+            var cols = f === 0 ? f0Cols : sampleLegendLine(pixels, f, bar, orientation, blankThresh);
+            if (enforceStrictEndpoints) {
+                validateStrictContinuousFrame(cols, profile.legend);
+            } else {
+                validateLegendFrame(cols, segs, orientation, bar, style);
             }
-            if (sumDrift / cols.length > 25) throw invalid('legend-frame-drift');
+            if (checkInterFrameDrift && f > 0) {
+                var sumDrift = 0;
+                for (var p = 0; p < cols.length; p++) {
+                    var d = distance(cols[p], f0Cols[p]);
+                    if (d > 75) throw invalid('legend-frame-drift');
+                    sumDrift += d;
+                }
+                if (sumDrift / cols.length > 25) throw invalid('legend-frame-drift');
+            }
+        }
+        if (!enforceStrictEndpoints) {
+            validateLegendAgainstLut(f0Cols, profile.legend);
         }
     }
 
-    validateLegendAgainstLut(f0Cols, profile.legend);
-
-    if (!opts.skipCoastline && profile.mapArea) {
-        var snappedArea = snapMapArea(pixels, [
-            profile.mapArea.left,
-            profile.mapArea.top,
-            profile.mapArea.right,
-            profile.mapArea.bottom
-        ], width, height);
-        if (!snappedArea ||
-            Math.abs(snappedArea.left - profile.mapArea.left) > 4 ||
-            Math.abs(snappedArea.right - profile.mapArea.right) > 4 ||
-            Math.abs(snappedArea.top - profile.mapArea.top) > 4 ||
-            Math.abs(snappedArea.bottom - profile.mapArea.bottom) > 4) {
-            throw invalid('dynamic-map-area-mismatch');
+    if ((verifyMapBorder || verifyCoastline) && !opts.skipCoastline && profile.mapArea) {
+        if (verifyMapBorder) {
+            var snappedArea = snapMapArea(pixels, [
+                profile.mapArea.left,
+                profile.mapArea.top,
+                profile.mapArea.right,
+                profile.mapArea.bottom
+            ], width, height);
+            if (!snappedArea ||
+                Math.abs(snappedArea.left - profile.mapArea.left) > 4 ||
+                Math.abs(snappedArea.right - profile.mapArea.right) > 4 ||
+                Math.abs(snappedArea.top - profile.mapArea.top) > 4 ||
+                Math.abs(snappedArea.bottom - profile.mapArea.bottom) > 4) {
+                throw invalid('dynamic-map-area-mismatch');
+            }
         }
-        if (profile.projection && profile.projection.kind === 'lcc_nier_09km' && profile.projection.lcc) {
-            var verifyCal = coastlineCalibrator.verifyCoastlineTransform(
-                pixels,
-                profile.mapArea,
-                profile.legend.exclusionBox,
-                profile.projection.lcc
-            );
-            if (!verifyCal.ok) throw invalid(verifyCal.reason || 'coastline-transform-mismatch');
-        } else {
-            var cal = coastlineCalibrator.calibrateCoastline(pixels, profile.mapArea, profile.legend.exclusionBox);
-            if (!cal.ok) throw invalid(cal.reason || 'coastline-calibration-failed');
-            if (profile.projection && profile.projection.coordi && cal.projection && cal.projection.coordi) {
-                var c1 = profile.projection.coordi;
-                var c2 = cal.projection.coordi;
-                if (Math.abs(c1.top_lat - c2.top_lat) > 0.15 ||
-                    Math.abs(c1.bottom_lat - c2.bottom_lat) > 0.15 ||
-                    Math.abs(c1.left_lon - c2.left_lon) > 0.15 ||
-                    Math.abs(c1.right_lon - c2.right_lon) > 0.15) {
-                    throw invalid('coastline-transform-drift');
+        if (verifyCoastline) {
+            if (profile.projection && profile.projection.kind === 'lcc_nier_09km' && profile.projection.lcc) {
+                var verifyCal = coastlineCalibrator.verifyCoastlineTransform(
+                    pixels,
+                    profile.mapArea,
+                    profile.legend.exclusionBox,
+                    profile.projection.lcc
+                );
+                if (!verifyCal.ok) throw invalid(verifyCal.reason || 'coastline-transform-mismatch');
+            } else {
+                var cal = coastlineCalibrator.calibrateCoastline(pixels, profile.mapArea, profile.legend.exclusionBox);
+                if (!cal.ok) throw invalid(cal.reason || 'coastline-calibration-failed');
+                if (profile.projection && profile.projection.coordi && cal.projection && cal.projection.coordi) {
+                    var c1 = profile.projection.coordi;
+                    var c2 = cal.projection.coordi;
+                    if (Math.abs(c1.top_lat - c2.top_lat) > 0.35 ||
+                        Math.abs(c1.bottom_lat - c2.bottom_lat) > 0.35 ||
+                        Math.abs(c1.left_lon - c2.left_lon) > 0.35 ||
+                        Math.abs(c1.right_lon - c2.right_lon) > 0.35) {
+                        throw invalid('coastline-transform-drift');
+                    }
                 }
             }
         }
     }
 
-    var coverage = measureMapLegendCoverage(pixels, profile.mapArea, profile.legend.exclusionBox, profile.legend.lut);
-    if (coverage < MIN_MAP_LEGEND_COVERAGE) {
-        throw invalid('map-legend-coverage-low');
+    if (minCoverage > 0) {
+        var coverage = measureMapLegendCoverage(pixels, profile.mapArea, profile.legend.exclusionBox, profile.legend);
+        if (coverage < minCoverage) {
+            throw invalid('map-legend-coverage-low');
+        }
     }
 
+    return { ok: true, frameTables: frameTables };
+}
+
+function validateDynamicProfile(pixels, profile, options) {
+    validateAndExtractDynamicProfile(pixels, profile, options);
     return true;
 }
 
@@ -1147,7 +1610,12 @@ module.exports = {
     classifyAirKoreaHue: classifyAirKoreaHue,
     extractLegendBarProfile: extractLegendBarProfile,
     refineAndVerify: refineAndVerify,
+    validateProfileStructure: validateProfileStructure,
+    validateAndExtractDynamicProfile: validateAndExtractDynamicProfile,
     validateDynamicProfile: validateDynamicProfile,
+    interpolateLutAt: interpolateLutAt,
+    bandLimits: bandLimits,
+    colourIndexFromTable: colourIndexFromTable,
     matchLutColor: matchLutColor,
     snapMapArea: snapMapArea,
     snapLegendBar: snapLegendBar,

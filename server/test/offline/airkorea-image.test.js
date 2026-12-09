@@ -5,6 +5,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const AqiConverter = require('../../lib/aqi.converter');
 const layout = require('../../lib/airkoreaImageLayout');
+const refiner = require('../../lib/airkoreaLayoutRefiner');
+const coastlineData = require('../../lib/airkoreaCoastlineData');
 const {LEGACY_820_ENV, LEGACY_830_ENV, pixels, pixels820, pixels830, imagePath, harness, invoke, pipeline} = require('./airkorea-image-harness');
 
 const DEFAULT_608_AREA = {left: 11, right: 597, top: 42, bottom: 761};
@@ -650,4 +652,127 @@ test('downstream synchronous throw inside getPixelMap callback does not double-i
     assert.equal(calls.length, 1, 'callback must fire exactly once, got ' + JSON.stringify(calls));
     assert.ok(escaped && escaped.message === 'downstream consumer threw');
     assert.equal(h.logs.filter(l => l.text.includes('Unsupported AirKorea image layout') || l.text.includes('ALERT')).length, 0);
+});
+
+test('canonical JSON seed profiles (608x772, 820x820, 820x830) validate structure and keep PROFILES / projectLcc608 parity', () => {
+    for (const id of ['608x772', '820x820', '820x830']) {
+        const seed = layout.SEED_PROFILES[id];
+        assert.ok(seed, 'Missing seed profile for ' + id);
+        assert.equal(refiner.validateProfileStructure(seed), true);
+        assert.equal(seed.schemaVersion, 1);
+        assert.equal(seed.source, 'builtin');
+        assert.equal(layout.PROFILES[id].width, seed.canvas.width);
+        assert.equal(layout.PROFILES[id].height, seed.canvas.height);
+        assert.deepEqual(layout.PROFILES[id].defaultMap, seed.mapArea);
+    }
+    const seoulViaLcc608 = layout.projectLcc608(37.5665, 126.978, DEFAULT_608_AREA);
+    const seoulViaNier = coastlineData.projectNierLcc(37.5665, 126.978, DEFAULT_608_AREA, layout.SEED_PROFILES['608x772'].projection.lcc);
+    assert.deepEqual(seoulViaLcc608, seoulViaNier);
+});
+
+test('unified JSON engine validates and decodes unseen 760x840 discrete-band layout from JSON without code changes', () => {
+    const base820 = layout.SEED_PROFILES['820x820'];
+    const width = 760, height = 840;
+    const mapArea = {left: 44, right: 630, top: 68, bottom: 787};
+    const mw = mapArea.right - mapArea.left, mh = mapArea.bottom - mapArea.top;
+    const coastSet = new Set();
+    for (const [nx, ny] of coastlineData.MAINLAND_POINTS.concat(coastlineData.JEJU_POINTS)) {
+        const cx = mapArea.left + Math.round(nx * mw);
+        const cy = mapArea.top + Math.round(ny * mh);
+        for (let dx = -1; dx <= 1; dx++) {
+            for (let dy = -1; dy <= 1; dy++) {
+                coastSet.add((cy + dy) * width + (cx + dx));
+            }
+        }
+    }
+
+    const start = 90, span = 648;
+    const bandCount = base820.legend.bands.length;
+    function makeDiscrete760(corruptLastBand) {
+        return {
+            shape: [2, width, height, 4],
+            get(f, x, y, c) {
+                if (c === 3) return 255;
+                if (x >= 672 && x <= 690 && y >= start && y < start + span) {
+                    const bi = Math.min(bandCount - 1, Math.floor((y - start) * bandCount / span));
+                    if (corruptLastBand && f === 1 && bi === 10) return 255;
+                    return base820.legend.bands[bi].rgb[c];
+                }
+                if (x < mapArea.left || x >= mapArea.right || y < mapArea.top || y >= mapArea.bottom) {
+                    if (x >= mapArea.left - 1 && x <= mapArea.right && y >= mapArea.top - 1 && y <= mapArea.bottom) {
+                        return [45, 45, 45][c];
+                    }
+                    return 255;
+                }
+                if (coastSet.has(y * width + x)) return [42, 42, 42][c];
+                // Shade Seoul region with band 21 ([0,118,0] -> PM10 75, PM25 33)
+                return base820.legend.bands[21].rgb[c];
+            }
+        };
+    }
+
+    const coordi760 = coastlineData.invertNierLccApproxCoordi({sx: 1, sy: 1, dxNorm: 0, dyNorm: 0});
+    const discreteProfile = {
+        schemaVersion: 1,
+        profileId: '760x840-discrete',
+        source: 'llm-calibrated',
+        provider: {name: 'mock', model: 'mock-1', calibratedAt: '2026-12-09T00:00:00.000Z'},
+        canvas: {width, height},
+        pollutant: 'ANY',
+        mapArea,
+        projection: {kind: 'rect', lcc: null, coordi: coordi760},
+        legend: {
+            orientation: 'vertical',
+            direction: 'high_to_low',
+            style: 'discrete',
+            bar: {xStart: 676, xEnd: 686, yStart: start, yEnd: start + span - 1},
+            bandSampling: {axis: 'vertical', start, span, xStart: 676, xEnd: 686, halfWindow: 2},
+            exclusionBox: null,
+            segments: [
+                {hue: 'red', gradeIndex: 3, posStart: 99, posEnd: 279, maxFlatRun: 18, distinctLevels: 11},
+                {hue: 'yellow', gradeIndex: 2, posStart: 297, posEnd: 459, maxFlatRun: 18, distinctLevels: 10},
+                {hue: 'green', gradeIndex: 1, posStart: 477, posEnd: 639, maxFlatRun: 18, distinctLevels: 10},
+                {hue: 'blue', gradeIndex: 0, posStart: 657, posEnd: 729, maxFlatRun: 18, distinctLevels: 5}
+            ],
+            ticks: base820.legend.ticks,
+            bounds: base820.legend.bounds,
+            bands: base820.legend.bands
+        },
+        overlayFilter: {enabled: false, maxSearchRadius: 3, haloNeighborDarkMax: 155, curveTolerance: 16},
+        verification: {frameCount: 2, firstFrameKst: null, lastFrameKst: null, coastlineScore: 0.95, jejuScore: 1, mapLegendCoverage: 0.85, legendFramesVerified: 2}
+    };
+
+    const h = harness();
+    const cfg = h.config.image.airkorea_korea_image;
+    const pxGood = makeDiscrete760(false);
+    const legends = layout.validate(pxGood, cfg, {dynamicProfile: discreteProfile, streamType: 'PM10'});
+    assert.equal(legends.profile, '760x840-discrete');
+    const g = legends.geometry.geo;
+    const coord = {
+        top_left: {lat: g.top_lat, lon: g.left_lon},
+        top_right: {lat: g.top_lat, lon: g.right_lon},
+        bottom_left: {lat: g.bottom_lat, lon: g.left_lon},
+        bottom_right: {lat: g.bottom_lat, lon: g.right_lon}
+    };
+    const fakeMap = {
+        image_count: 2,
+        image_width: width,
+        image_height: height,
+        map_width: mapArea.right - mapArea.left,
+        map_height: mapArea.bottom - mapArea.top,
+        map_pixel_distance_width: (g.right_lon - g.left_lon) / (mapArea.right - mapArea.left),
+        map_pixel_distance_height: (g.top_lat - g.bottom_lat) / (mapArea.bottom - mapArea.top),
+        map_area: mapArea,
+        coordinate: coord,
+        pixels: pxGood,
+        legends,
+        sourcePath: imagePath('pm10')
+    };
+    const rows = layout.station(fakeMap, coord, 37.5665, 126.978, 'PM10');
+    assert.equal(rows.length, 2);
+    assert.equal(rows[0].val, 75);
+
+    const pxBad = makeDiscrete760(true);
+    assert.throws(() => layout.validate(pxBad, cfg, {dynamicProfile: discreteProfile, streamType: 'PM10'}),
+        err => err && err.message === 'INVALID_IMAGE' && err.reason === 'legend-band-mismatch');
 });

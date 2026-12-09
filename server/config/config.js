@@ -130,6 +130,13 @@ module.exports = {
                     process.env.AIRKOREA_LLM_GEMINI_THINKING_BUDGET !== '')
                     ? Number(process.env.AIRKOREA_LLM_GEMINI_THINKING_BUDGET)
                     : 512
+            },
+            s3: {
+                bucket: (process.env.AIRKOREA_LAYOUT_S3_BUCKET || ''),
+                prefix: (process.env.AIRKOREA_LAYOUT_S3_PREFIX || 'airkorea-layouts/v1'),
+                region: (process.env.AIRKOREA_LAYOUT_S3_REGION || process.env.AWS_REGION || 'ap-northeast-2'),
+                cacheTtlMs: Number(process.env.AIRKOREA_LAYOUT_S3_CACHE_TTL_MS || 300000),
+                timeoutMs: Number(process.env.AIRKOREA_LAYOUT_S3_TIMEOUT_MS || 5000)
             }
         },
         kaq_korea_image:{

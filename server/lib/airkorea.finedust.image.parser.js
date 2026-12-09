@@ -5,9 +5,18 @@
 
 var getPixels = require('get-pixels');
 var layout = require('./airkoreaImageLayout');
+var layoutStore = require('./airkoreaLayoutStore');
 var llmCalibrator = require('./airkoreaLlmCalibrator');
 //var fs = require('fs');
 var airkoreaDustImage = require('../config/config').image.airkorea_korea_image;
+
+var CONFIG_OR_SHAPE_REASONS = {
+    'size-config-mismatch': true,
+    'geometry-override-size-mismatch': true,
+    'invalid-geometry': true,
+    'missing-geometry': true,
+    'invalid-shape': true
+};
 
 // Worker-process diagnostic state shared across scheduled AirkoreaHourlyForecastCtrl().do() runs.
 var consecutiveInvalidByKey = {};
@@ -147,6 +156,30 @@ AirkoreaImageParser.prototype._buildResult = function(path, pixels, coordnate, l
 AirkoreaImageParser.prototype.getPixelMap = function(path, type, coordnate, cb){
     var self = this;
     var streamKey = self.layoutCounterKey(path);
+    var streamArg = (streamKey === 'PM10' || streamKey === 'PM25') ? streamKey : undefined;
+
+    function tryValidatedProfile(pixels, profile, logLabel) {
+        var result = null;
+        var valErr = null;
+        try {
+            var dynLegends = layout.validate(pixels, airkoreaDustImage, {
+                dynamicProfile: profile,
+                streamType: streamArg
+            });
+            if (logLabel) {
+                log.info(logLabel);
+            }
+            result = self._buildResult(path, pixels, coordnate, dynLegends, streamKey);
+        } catch (err) {
+            valErr = err;
+        }
+        return { result: result, error: valErr };
+    }
+
+    function finishInvalid(reason, observed, errObj) {
+        self.recordInvalidLayout(streamKey, reason, observed);
+        if (cb) cb(errObj);
+    }
 
     getPixels(path, type, function(err, pixels){
         if(err){
@@ -160,40 +193,45 @@ AirkoreaImageParser.prototype.getPixelMap = function(path, type, coordnate, cb){
         var legends;
         var okResult = null;
         try {
-            legends = layout.validate(pixels, airkoreaDustImage);
+            legends = layout.validate(pixels, airkoreaDustImage, { streamType: streamArg });
             okResult = self._buildResult(path, pixels, coordnate, legends, streamKey);
         }
         catch (error) {
             var reason = (error && error.reason) ? error.reason : 'invalid-layout';
-            var observed = (pixels && Array.isArray(pixels.shape) && pixels.shape.length >= 3)
-                ? (pixels.shape[1] + 'x' + pixels.shape[2])
-                : 'unknown';
+            var hasShape = pixels && Array.isArray(pixels.shape) && pixels.shape.length >= 3;
+            var observed = hasShape ? (pixels.shape[1] + 'x' + pixels.shape[2]) : 'unknown';
+            if (!hasShape || CONFIG_OR_SHAPE_REASONS[reason]) {
+                finishInvalid(reason, observed, error);
+                return;
+            }
+
             var explicitSizeLock = layout.isExplicitSizeLocked(airkoreaDustImage);
+            var w = pixels.shape[1], h = pixels.shape[2];
 
             if (reason === 'unsupported-canvas' && !explicitSizeLock) {
-                var w = pixels.shape[1], h = pixels.shape[2];
-                var streamArg = (streamKey === 'PM10' || streamKey === 'PM25') ? streamKey : undefined;
-                var cached = llmCalibrator.getCachedProfile(w, h, streamArg || 'ANY', airkoreaDustImage);
-                if (cached) {
-                    var cachedResult = null;
-                    try {
-                        legends = layout.validate(pixels, airkoreaDustImage, {
-                            dynamicProfile: cached,
-                            streamType: streamArg
-                        });
-                        log.info('ImgParser> Matched cached dynamic layout for ' + observed + ' (stream=' + streamKey + ')');
-                        cachedResult = self._buildResult(path, pixels, coordnate, legends, streamKey);
-                    } catch (cacheErr) {
-                        var cacheReason = (cacheErr && cacheErr.reason) ? cacheErr.reason : reason;
-                        self.recordInvalidLayout(streamKey, cacheReason, observed);
-                        if (cb) cb(cacheErr);
+                layoutStore.getProfileAsync(w, h, streamArg || 'ANY', airkoreaDustImage, {}, function (storeErr, stored) {
+                    if (storeErr) {
+                        var storeReason = (storeErr && storeErr.reason) ? storeErr.reason : 'invalid-dynamic-profile';
+                        finishInvalid(storeReason, observed, storeErr);
                         return;
                     }
-                    if (cb) cb(null, cachedResult);
-                    return;
-                }
+                    if (stored) {
+                        var storedAttempt = tryValidatedProfile(pixels, stored,
+                            'ImgParser> Matched stored dynamic layout for ' + observed + ' (stream=' + streamKey + ')');
+                        if (storedAttempt.error) {
+                            var cacheReason = (storedAttempt.error && storedAttempt.error.reason) ? storedAttempt.error.reason : reason;
+                            finishInvalid(cacheReason, observed, storedAttempt.error);
+                            return;
+                        }
+                        if (cb) cb(null, storedAttempt.result);
+                        return;
+                    }
 
-                if (llmCalibrator.isAutoCalibrateEnabled(airkoreaDustImage)) {
+                    if (!llmCalibrator.isAutoCalibrateEnabled(airkoreaDustImage)) {
+                        finishInvalid(reason, observed, error);
+                        return;
+                    }
+
                     var expectedStartMs = NaN;
                     try {
                         if (streamArg && typeof path === 'string') {
@@ -209,45 +247,54 @@ AirkoreaImageParser.prototype.getPixelMap = function(path, type, coordnate, cb){
                         config: airkoreaDustImage,
                         saveCache: false
                     }, function (_calErr, calRes) {
-                        var calResult = null;
                         if (calRes && calRes.ok && calRes.profile) {
-                            try {
-                                var dynLegends = layout.validate(pixels, airkoreaDustImage, {
-                                    dynamicProfile: calRes.profile,
-                                    streamType: streamArg
+                            var calAttempt = tryValidatedProfile(pixels, calRes.profile, null);
+                            if (calAttempt.result) {
+                                layoutStore.saveProfileAsync(calRes.profile, streamArg || 'ANY', airkoreaDustImage, {}, function (saveErr, saveInfo) {
+                                    if (saveErr || (saveInfo && saveInfo.s3Error)) {
+                                        var warnMsg = saveErr ? (saveErr.message || saveErr) : saveInfo.s3Error;
+                                        log.warn('ImgParser> Failed to persist calibrated layout cache: ' +
+                                            llmCalibrator.redactSecrets(warnMsg));
+                                    }
+                                    log.info('ImgParser> Calibrated new AirKorea layout via ' + calRes.provider +
+                                        ' (' + calRes.model + ') for ' + observed + ' (stream=' + streamKey +
+                                        (saveInfo && saveInfo.s3Uploaded && saveInfo.key ? (', s3=' + saveInfo.key) : '') + ')');
+                                    if (cb) cb(null, calAttempt.result);
                                 });
-                                try {
-                                    llmCalibrator.saveCachedProfile(calRes.profile, streamArg || 'ANY', airkoreaDustImage);
-                                } catch (cacheSaveErr) {
-                                    log.warn('ImgParser> Failed to persist calibrated layout cache: ' +
-                                        llmCalibrator.redactSecrets(cacheSaveErr && cacheSaveErr.message ? cacheSaveErr.message : cacheSaveErr));
-                                }
-                                log.info('ImgParser> Calibrated new AirKorea layout via ' + calRes.provider +
-                                    ' (' + calRes.model + ') for ' + observed + ' (stream=' + streamKey + ')');
-                                calResult = self._buildResult(path, pixels, coordnate, dynLegends, streamKey);
-                            } catch (revalErr) {
-                                reason = (revalErr && revalErr.reason) ? revalErr.reason : 'llm-revalidation-failed';
+                                return;
+                            }
+                            if (calAttempt.error && calAttempt.error.reason) {
+                                reason = calAttempt.error.reason;
                             }
                         } else if (calRes && calRes.reason) {
                             reason = calRes.reason;
                         }
-                        if (calResult) {
-                            if (cb) cb(null, calResult);
-                            return;
-                        }
-                        self.recordInvalidLayout(streamKey, reason, observed);
                         var failErr = new Error('INVALID_IMAGE');
                         failErr.reason = reason;
-                        if (cb) cb(failErr);
+                        finishInvalid(reason, observed, failErr);
                     });
-                    return;
-                }
+                });
+                return;
             }
 
-            self.recordInvalidLayout(streamKey, reason, observed);
-            if (cb) {
-                cb(error);
+            if (!explicitSizeLock && Number.isInteger(w) && Number.isInteger(h) &&
+                (layoutStore.isS3Configured(airkoreaDustImage) ||
+                    layoutStore.getLocalCachedProfile(w, h, streamArg || 'ANY', airkoreaDustImage))) {
+                layoutStore.getProfileAsync(w, h, streamArg || 'ANY', airkoreaDustImage, {}, function (ovErr, overrideProfile) {
+                    if (!ovErr && overrideProfile && overrideProfile.source !== 'builtin') {
+                        var ovAttempt = tryValidatedProfile(pixels, overrideProfile,
+                            'ImgParser> Matched S3/cached layout override for ' + observed + ' (stream=' + streamKey + ')');
+                        if (ovAttempt.result) {
+                            if (cb) cb(null, ovAttempt.result);
+                            return;
+                        }
+                    }
+                    finishInvalid(reason, observed, error);
+                });
+                return;
             }
+
+            finishInvalid(reason, observed, error);
             return;
         }
         if (cb) cb(null, okResult);
