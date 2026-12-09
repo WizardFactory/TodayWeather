@@ -1281,6 +1281,55 @@ class ShellBottomAreaTest {
     }
 
     /**
+     * CODEX-3396-8: the window's height and the bar's change in one frame (150 dp, icons only, to 384 dp with labels, the
+     * bar about 5 dp taller). An accessibility-focused row ending 2 px above the viewport's end: when the window grows
+     * 20 dp more than the bar, the viewport grows and the page stays where it was; when it shrinks 20 dp, the viewport
+     * shrinks by both and the row is moved whole above the new end, keeping the focus.
+     */
+    @Test
+    fun aWindowThatGrowsMoreThanTheBarLeavesAFocusedRowAlone() = windowAndBarTogether(grow = true)
+
+    @Test
+    fun aWindowThatShrinksWithTheBarGrowingKeepsAFocusedRowWhole() = windowAndBarTogether(grow = false)
+
+    private fun windowAndBarTogether(grow: Boolean) {
+        var width by mutableStateOf<Dp?>(150.dp)
+        var height by mutableStateOf<Dp?>(700.dp)
+        show(TestBanner(wanted = false), width = { width }, height = { height }, longPage = true)
+        insets()
+        quiet()
+        exploration(true)
+        quiet()
+        val i = (0 until ROWS).first { node(row(it)).fullBottom() > viewportBottomPx() - 2f }
+        val by = node(row(i)).fullBottom() - (viewportBottomPx() - 2f)
+        rule.onNodeWithTag(LONG_PAGE).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, by) }
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        assertEquals("row $i ends 2 px above the viewport's end", viewportBottomPx() - 2f, node(row(i)).fullBottom(), 0.5f)
+        val id = node(row(i)).id
+        assertTrue(accessibilityAction(id, accessibilityFocus))
+        val offset = pageOffset()
+        val barBefore = bounds(ShellTags.TAB_MENU).let { it.bottom - it.top }
+        width = 384.dp
+        height = if (grow) 720.dp else 680.dp
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        val barAfter = bounds(ShellTags.TAB_MENU).let { it.bottom - it.top }
+        assertTrue("the bar grew: $barBefore to $barAfter", barAfter > barBefore + 2.dp && barAfter < barBefore + 20.dp)
+        if (grow) {
+            assertEquals("the viewport grew: the page stays", offset, pageOffset(), 0.5f)
+        } else {
+            assertTrue("row $i ends at ${node(row(i)).fullBottom()} px, the viewport at ${viewportBottomPx()} px", node(row(i)).fullBottom() <= viewportBottomPx() + 1f)
+            assertTrue("row $i's top is on the page", node(row(i)).positionInRoot.y >= pageTopPx() - 0.5f)
+        }
+        var focused: Boolean? = null
+        rule.runOnUiThread { focused = composeView().accessibilityNodeProvider?.createAccessibilityNodeInfo(id)?.isAccessibilityFocused }
+        assertEquals("row $i keeps the accessibility focus", true, focused)
+    }
+
+    /**
      * Design E: an accessibility-focused row the reader scrolled away from (the service scrolled the page on) is left
      * alone when the banner is reserved: the page stays where it was.
      */
