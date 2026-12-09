@@ -32,6 +32,8 @@ Both builds have the legacy server URL from the private `private.properties` (co
 
 The `uiautomator` dumps after the tap give each tab's content description as its full label in every form, for example お気に入り, 時間ごとの天気, 日ごとの天気 and 空気質指数 with icons only, and Favoriten, Stündlich, Täglich and AQI with the German short labels.
 
+**Review round 1 of PR #3396.** Each tab became one accessibility node and the bar's form and height are now decided in the composition that plans the bottom stack (CODEX-3396-1 to -3). The eight after captures were taken again the same way from a debug build of `60d2c482f` (installed fresh and seeded as above) and compared with the images here: the bar and everything below its top edge are the same pixels in all eight, apart from the gesture handle below the bar in two of them, which takes its color from what is behind it. The images here therefore stand for both builds. In the new dumps each tab is a single node, its content description the full label, with no text and no child nodes; the before build and `0ee33a0fa` had the glyph and the visible label (for example "Std.") as child text nodes beside it.
+
 The forms on the emulator match `TabLabelsFitTest` (JVM, Robolectric) at the same window: full labels at 1.0 in every catalog but Japanese, German's short labels and Japanese's and Korean's icons only at 2.0.
 
 Not captured: a physical device, the dark and old themes, three-button navigation, Bold Text (the font weight adjustment), and the page's own texts at font scale 2.0, which this issue does not change (the hourly chart's hour row is cut at the window's edge in both builds).
