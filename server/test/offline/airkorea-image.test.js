@@ -591,3 +591,63 @@ test('airkorea-image-smoke requires expectedFrames and expectedEnd by default wi
     assert.throws(() => smoke.validateManifestEntries(missingEnd, {legacyManifest: false}), /expectedEnd/);
     assert.doesNotThrow(() => smoke.validateManifestEntries(missingEnd, {legacyManifest: true}));
 });
+
+test('malformed coordi override (top_lat="bad") rejects with invalid-geometry and writes 0 rows', async () => {
+    const h = harness({
+        pixels: pixels({shape: [2, 608, 772, 4]}),
+        config: {
+            coordi: {top_lat: 'bad', bottom_lat: '32.6479', left_lon: '124.0217', right_lon: '131.1222'}
+        }
+    });
+    const err = await invoke(h.parser, 'getPixelMap', imagePath(), 'image/gif', h.dust.coordinate).then(() => null, e => e);
+    assert.ok(err && err.message === 'INVALID_IMAGE' && err.reason === 'invalid-geometry', 'got ' + (err && err.reason));
+    await assert.rejects(pipeline(h), /INVALID_IMAGE/);
+    assert.equal(h.rows.length, 0);
+});
+
+test('unlocked MAP_LEFT or COORDI override rejects auto-matched 820 canvases but allows matching 608x772', async () => {
+    const hMap820 = harness({
+        env: {AIRKOREA_KOREA_IMAGE_MAP_LEFT: '11'},
+        pixels: pixels820()
+    });
+    const errMap = await invoke(hMap820.parser, 'getPixelMap', imagePath(), 'image/gif', hMap820.dust.coordinate).then(() => null, e => e);
+    assert.ok(errMap && errMap.reason === 'geometry-override-size-mismatch', 'expected geometry-override-size-mismatch, got ' + (errMap && errMap.reason));
+    await assert.rejects(pipeline(hMap820), /INVALID_IMAGE/);
+    assert.equal(hMap820.rows.length, 0);
+
+    const hCoordi830 = harness({
+        env: {AIRKOREA_KOREA_IMAGE_COORDI_TOP_LAT: '39.5'},
+        pixels: pixels830()
+    });
+    const errCoordi = await invoke(hCoordi830.parser, 'getPixelMap', imagePath(), 'image/gif', hCoordi830.dust.coordinate).then(() => null, e => e);
+    assert.ok(errCoordi && errCoordi.reason === 'geometry-override-size-mismatch', 'expected geometry-override-size-mismatch, got ' + (errCoordi && errCoordi.reason));
+    await assert.rejects(pipeline(hCoordi830), /INVALID_IMAGE/);
+    assert.equal(hCoordi830.rows.length, 0);
+
+    const hMatch608 = harness({
+        env: {AIRKOREA_KOREA_IMAGE_MAP_LEFT: '15'},
+        pixels: pixels({shape: [2, 608, 772, 4]})
+    });
+    const map608 = await invoke(hMatch608.parser, 'getPixelMap', imagePath(), 'image/gif', hMatch608.dust.coordinate);
+    assert.equal(map608.map_area.left, 15);
+});
+
+test('downstream synchronous throw inside getPixelMap callback does not double-invoke callback or log false invalid-layout', async () => {
+    const h = harness({pixels: pixels({shape: [2, 608, 772, 4]})});
+    const calls = [];
+    let escaped = null;
+    await new Promise((resolve) => {
+        try {
+            h.parser.getPixelMap(imagePath(), 'image/gif', h.dust.coordinate, function (err, map) {
+                calls.push(err ? ('err:' + (err.reason || err.message)) : ('ok:' + map.layout));
+                if (!err) throw new Error('downstream consumer threw');
+            });
+        } catch (e) {
+            escaped = e;
+        }
+        setTimeout(resolve, 20);
+    });
+    assert.equal(calls.length, 1, 'callback must fire exactly once, got ' + JSON.stringify(calls));
+    assert.ok(escaped && escaped.message === 'downstream consumer threw');
+    assert.equal(h.logs.filter(l => l.text.includes('Unsupported AirKorea image layout') || l.text.includes('ALERT')).length, 0);
+});

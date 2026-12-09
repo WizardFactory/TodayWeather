@@ -163,44 +163,7 @@ function evaluateCandidate(dt, mw, mh, tol, sx, sy, dxNorm, dyNorm) {
     };
 }
 
-/**
- * Calibrate Korean coastline transform for any mapArea and verify geodetic coverage.
- */
-function calibrateCoastline(pixels, mapArea, exclusionBox, options) {
-    var opts = options || {};
-    if (!mapArea || mapArea.right - mapArea.left < 120 || mapArea.bottom - mapArea.top < 120) {
-        return { ok: false, reason: 'coastline-invalid-map-area', mainlandScore: 0, jejuScore: 0, overallScore: 0, darkDensity: 0 };
-    }
-    var frameCount = pixels && pixels.shape && pixels.shape.length === 4 ? pixels.shape[0] : 1;
-    var frameIndices = sampleFrameIndices(frameCount, opts.maxFrames || 5);
-    var extracted = buildStaticDarkMask(pixels, mapArea, exclusionBox, frameIndices);
-
-    if (extracted.darkDensity >= 0.25) {
-        return {
-            ok: false,
-            reason: 'coastline-dense-noise',
-            mainlandScore: 0,
-            jejuScore: 0,
-            overallScore: 0,
-            darkDensity: Number(extracted.darkDensity.toFixed(4))
-        };
-    }
-    if (extracted.darkDensity < 0.002) {
-        return {
-            ok: false,
-            reason: 'coastline-missing',
-            mainlandScore: 0,
-            jejuScore: 0,
-            overallScore: 0,
-            darkDensity: Number(extracted.darkDensity.toFixed(4))
-        };
-    }
-
-    var mw = extracted.mw;
-    var mh = extracted.mh;
-    var dt = manhattanDistanceTransform(extracted.mask, mw, mh, 20);
-    var tol = Math.max(2, Math.round(Math.max(mw, mh) / 280));
-
+function searchBestTransform(dt, mw, mh, tol) {
     // Coarse search (includes exact 1.00 identity scale)
     var coarseScales = [0.85, 0.88, 0.91, 0.94, 0.97, 1.0, 1.03, 1.06, 1.09, 1.12, 1.15];
     var aspectSteps = [-0.04, 0.0, 0.04];
@@ -273,6 +236,59 @@ function calibrateCoastline(pixels, mapArea, exclusionBox, options) {
             }
         }
     }
+    return best;
+}
+
+function landmarksInsideMap(mapArea, exclusionBox, transform) {
+    for (var li = 0; li < data.CORE_LANDMARKS.length; li++) {
+        var lm = data.CORE_LANDMARKS[li];
+        var pt = data.projectNierLcc(lm.lat, lm.lon, mapArea, transform);
+        if (pt.x < mapArea.left || pt.x >= mapArea.right || pt.y < mapArea.top || pt.y >= mapArea.bottom ||
+            insideBox(pt.x, pt.y, exclusionBox)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * Calibrate Korean coastline transform for any mapArea and verify geodetic coverage.
+ */
+function calibrateCoastline(pixels, mapArea, exclusionBox, options) {
+    var opts = options || {};
+    if (!mapArea || mapArea.right - mapArea.left < 120 || mapArea.bottom - mapArea.top < 120) {
+        return { ok: false, reason: 'coastline-invalid-map-area', mainlandScore: 0, jejuScore: 0, overallScore: 0, darkDensity: 0 };
+    }
+    var frameCount = pixels && pixels.shape && pixels.shape.length === 4 ? pixels.shape[0] : 1;
+    var frameIndices = sampleFrameIndices(frameCount, opts.maxFrames || 5);
+    var extracted = buildStaticDarkMask(pixels, mapArea, exclusionBox, frameIndices);
+
+    if (extracted.darkDensity >= 0.25) {
+        return {
+            ok: false,
+            reason: 'coastline-dense-noise',
+            mainlandScore: 0,
+            jejuScore: 0,
+            overallScore: 0,
+            darkDensity: Number(extracted.darkDensity.toFixed(4))
+        };
+    }
+    if (extracted.darkDensity < 0.002) {
+        return {
+            ok: false,
+            reason: 'coastline-missing',
+            mainlandScore: 0,
+            jejuScore: 0,
+            overallScore: 0,
+            darkDensity: Number(extracted.darkDensity.toFixed(4))
+        };
+    }
+
+    var mw = extracted.mw;
+    var mh = extracted.mh;
+    var dt = manhattanDistanceTransform(extracted.mask, mw, mh, 20);
+    var tol = Math.max(2, Math.round(Math.max(mw, mh) / 280));
+    var best = searchBestTransform(dt, mw, mh, tol);
 
     if (best.mainlandScore < 0.55 || best.jejuScore < 0.45 || best.overallScore < 0.55) {
         return {
@@ -293,20 +309,15 @@ function calibrateCoastline(pixels, mapArea, exclusionBox, options) {
     };
 
     // Verify all 4 core South Korean landmarks stay strictly inside mapArea and outside exclusionBox
-    for (var li = 0; li < data.CORE_LANDMARKS.length; li++) {
-        var lm = data.CORE_LANDMARKS[li];
-        var pt = data.projectNierLcc(lm.lat, lm.lon, mapArea, transform);
-        if (pt.x < mapArea.left || pt.x >= mapArea.right || pt.y < mapArea.top || pt.y >= mapArea.bottom ||
-            insideBox(pt.x, pt.y, exclusionBox)) {
-            return {
-                ok: false,
-                reason: 'coastline-landmark-out-of-bounds',
-                mainlandScore: best.mainlandScore,
-                jejuScore: best.jejuScore,
-                overallScore: best.overallScore,
-                darkDensity: Number(extracted.darkDensity.toFixed(4))
-            };
-        }
+    if (!landmarksInsideMap(mapArea, exclusionBox, transform)) {
+        return {
+            ok: false,
+            reason: 'coastline-landmark-out-of-bounds',
+            mainlandScore: best.mainlandScore,
+            jejuScore: best.jejuScore,
+            overallScore: best.overallScore,
+            darkDensity: Number(extracted.darkDensity.toFixed(4))
+        };
     }
 
     var base = data.LCC_NIER_BASE;
@@ -340,8 +351,123 @@ function calibrateCoastline(pixels, mapArea, exclusionBox, options) {
     };
 }
 
+/**
+ * Verify that an already-calibrated LCC transform still fits the incoming image's
+ * static coastline pixels and has not drifted relative to an unrestricted fit.
+ */
+function verifyCoastlineTransform(pixels, mapArea, exclusionBox, expectedLcc, options) {
+    var opts = options || {};
+    if (!mapArea || mapArea.right - mapArea.left < 120 || mapArea.bottom - mapArea.top < 120) {
+        return { ok: false, reason: 'coastline-invalid-map-area', mainlandScore: 0, jejuScore: 0, overallScore: 0, darkDensity: 0 };
+    }
+    if (!expectedLcc || typeof expectedLcc !== 'object' ||
+        !Number.isFinite(expectedLcc.sx) || expectedLcc.sx <= 0 ||
+        !Number.isFinite(expectedLcc.sy) || expectedLcc.sy <= 0 ||
+        !Number.isFinite(expectedLcc.dxNorm) || !Number.isFinite(expectedLcc.dyNorm)) {
+        return { ok: false, reason: 'coastline-invalid-transform', mainlandScore: 0, jejuScore: 0, overallScore: 0, darkDensity: 0 };
+    }
+
+    var frameCount = pixels && pixels.shape && pixels.shape.length === 4 ? pixels.shape[0] : 1;
+    var frameIndices = sampleFrameIndices(frameCount, opts.maxFrames || 5);
+    var extracted = buildStaticDarkMask(pixels, mapArea, exclusionBox, frameIndices);
+
+    if (extracted.darkDensity >= 0.25) {
+        return {
+            ok: false,
+            reason: 'coastline-dense-noise',
+            mainlandScore: 0,
+            jejuScore: 0,
+            overallScore: 0,
+            darkDensity: Number(extracted.darkDensity.toFixed(4))
+        };
+    }
+    if (extracted.darkDensity < 0.002) {
+        return {
+            ok: false,
+            reason: 'coastline-missing',
+            mainlandScore: 0,
+            jejuScore: 0,
+            overallScore: 0,
+            darkDensity: Number(extracted.darkDensity.toFixed(4))
+        };
+    }
+
+    var mw = extracted.mw;
+    var mh = extracted.mh;
+    var dt = manhattanDistanceTransform(extracted.mask, mw, mh, 20);
+    var tol = Math.max(2, Math.round(Math.max(mw, mh) / 280));
+    var cachedEval = evaluateCandidate(dt, mw, mh, tol, expectedLcc.sx, expectedLcc.sy, expectedLcc.dxNorm, expectedLcc.dyNorm);
+
+    if (cachedEval.mainlandScore < 0.55 || cachedEval.jejuScore < 0.45 || cachedEval.overallScore < 0.55) {
+        return {
+            ok: false,
+            reason: 'coastline-transform-mismatch',
+            mainlandScore: cachedEval.mainlandScore,
+            jejuScore: cachedEval.jejuScore,
+            overallScore: cachedEval.overallScore,
+            darkDensity: Number(extracted.darkDensity.toFixed(4))
+        };
+    }
+
+    if (!landmarksInsideMap(mapArea, exclusionBox, expectedLcc)) {
+        return {
+            ok: false,
+            reason: 'coastline-landmark-out-of-bounds',
+            mainlandScore: cachedEval.mainlandScore,
+            jejuScore: cachedEval.jejuScore,
+            overallScore: cachedEval.overallScore,
+            darkDensity: Number(extracted.darkDensity.toFixed(4))
+        };
+    }
+
+    var best = searchBestTransform(dt, mw, mh, tol);
+    if (best.mainlandScore < 0.55 || best.jejuScore < 0.45 || best.overallScore < 0.55) {
+        return {
+            ok: false,
+            reason: best.jejuScore < 0.45 ? 'coastline-jeju-mismatch' : 'coastline-low-score',
+            mainlandScore: best.mainlandScore,
+            jejuScore: best.jejuScore,
+            overallScore: best.overallScore,
+            darkDensity: Number(extracted.darkDensity.toFixed(4))
+        };
+    }
+
+    var maxLandmarkDriftPx = 0;
+    for (var li = 0; li < data.CORE_LANDMARKS.length; li++) {
+        var lm = data.CORE_LANDMARKS[li];
+        var pCached = data.projectNierLcc(lm.lat, lm.lon, mapArea, expectedLcc);
+        var pBest = data.projectNierLcc(lm.lat, lm.lon, mapArea, best);
+        var dist = Math.hypot(pBest.x - pCached.x, pBest.y - pCached.y);
+        if (dist > maxLandmarkDriftPx) maxLandmarkDriftPx = dist;
+    }
+
+    if (maxLandmarkDriftPx > 4.0 ||
+        Math.abs(best.sx - expectedLcc.sx) > 0.015 ||
+        Math.abs(best.sy - expectedLcc.sy) > 0.015) {
+        return {
+            ok: false,
+            reason: 'coastline-transform-drift',
+            mainlandScore: cachedEval.mainlandScore,
+            jejuScore: cachedEval.jejuScore,
+            overallScore: cachedEval.overallScore,
+            maxLandmarkDriftPx: Number(maxLandmarkDriftPx.toFixed(2)),
+            darkDensity: Number(extracted.darkDensity.toFixed(4))
+        };
+    }
+
+    return {
+        ok: true,
+        mainlandScore: cachedEval.mainlandScore,
+        jejuScore: cachedEval.jejuScore,
+        overallScore: cachedEval.overallScore,
+        maxLandmarkDriftPx: Number(maxLandmarkDriftPx.toFixed(2)),
+        darkDensity: Number(extracted.darkDensity.toFixed(4))
+    };
+}
+
 module.exports = {
     calibrateCoastline: calibrateCoastline,
+    verifyCoastlineTransform: verifyCoastlineTransform,
     projectNierLcc: data.projectNierLcc,
     buildStaticDarkMask: buildStaticDarkMask
 };

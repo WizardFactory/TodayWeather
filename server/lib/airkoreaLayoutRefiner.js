@@ -8,6 +8,8 @@
 var coastlineCalibrator = require('./airkoreaCoastlineCalibrator');
 var coastlineData = require('./airkoreaCoastlineData');
 
+var MIN_MAP_LEGEND_COVERAGE = 0.15;
+
 var MONTHS = {
     jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5,
     jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11
@@ -164,18 +166,18 @@ function validateAndDeriveTicks(rawTicks, pollutant) {
 
     var maxTick = ticks[ticks.length - 1];
     if (pollutant === 'PM10') {
-        if (maxTick < 150 || maxTick > 1000) return null;
+        if (maxTick < 150 || maxTick > 325) return null;
         if (!hasNearTick(ticks, [30, 31]) || !hasNearTick(ticks, [80, 81]) || !hasNearTick(ticks, [150, 151])) {
             return null;
         }
         return {
             ticks: ticks,
-            bounds: [[0, 30], [31, 80], [81, 150], [151, Math.round(maxTick)]]
+            bounds: [[0, 30], [31, 80], [81, 150], [151, 320]]
         };
     }
 
     if (pollutant === 'PM25') {
-        if (maxTick < 75 || maxTick > 1000) return null;
+        if (maxTick < 75 || maxTick > 205) return null;
         var hasModern = hasNearTick(ticks, [15, 16]) && hasNearTick(ticks, [35, 36]) && hasNearTick(ticks, [75, 76]);
         var hasPre2018 = hasNearTick(ticks, [15]) && hasNearTick(ticks, [50]) && hasNearTick(ticks, [100]);
         if (!hasModern && !hasPre2018) return null;
@@ -188,16 +190,17 @@ function validateAndDeriveTicks(rawTicks, pollutant) {
                 ticks.indexOf(95) !== -1 && ticks.indexOf(100) !== -1 && ticks.indexOf(110) !== -1;
         }
         if ((ticks.length < 25 && hasPre2018 && !hasNearTick(ticks, [35, 36])) || isPre2018Discrete) {
+            if (maxTick < 100 || maxTick > 205) return null;
             // 2017 scale printed 0 / 15 / 50 / 100 / 200
             return {
                 ticks: ticks,
-                bounds: [[0, 15], [16, 50], [51, 100], [101, Math.round(maxTick)]]
+                bounds: [[0, 15], [16, 50], [51, 100], [101, 200]]
             };
         }
         if (!hasModern) return null;
         return {
             ticks: ticks,
-            bounds: [[0, 15], [16, 35], [36, 75], [76, Math.round(maxTick)]]
+            bounds: [[0, 15], [16, 35], [36, 75], [76, 200]]
         };
     }
 
@@ -222,22 +225,46 @@ function snapMapArea(pixels, bbox, width, height) {
     var ySpan = Math.max(1, yMidEnd - yMidStart + 1);
     var xSpan = Math.max(1, xMidEnd - xMidStart + 1);
 
+    var colDarkMemo = {};
     function colDarkFrac(x) {
+        if (x < 0 || x >= width) return 0;
+        if (colDarkMemo[x] !== undefined) return colDarkMemo[x];
         var cnt = 0;
         for (var y = yMidStart; y <= yMidEnd; y++) {
             var r = getPx(pixels, 0, x, y, 0), g = getPx(pixels, 0, x, y, 1), b = getPx(pixels, 0, x, y, 2);
             if (Math.max(r, g, b) < 120 && Math.max(r, g, b) - Math.min(r, g, b) < 35) cnt += 1;
         }
-        return cnt / ySpan;
+        colDarkMemo[x] = cnt / ySpan;
+        return colDarkMemo[x];
     }
 
+    var rowDarkMemo = {};
     function rowDarkFrac(y) {
+        if (y < 0 || y >= height) return 0;
+        if (rowDarkMemo[y] !== undefined) return rowDarkMemo[y];
         var cnt = 0;
         for (var x = xMidStart; x <= xMidEnd; x++) {
             var r = getPx(pixels, 0, x, y, 0), g = getPx(pixels, 0, x, y, 1), b = getPx(pixels, 0, x, y, 2);
             if (Math.max(r, g, b) < 120 && Math.max(r, g, b) - Math.min(r, g, b) < 35) cnt += 1;
         }
-        return cnt / xSpan;
+        rowDarkMemo[y] = cnt / xSpan;
+        return rowDarkMemo[y];
+    }
+
+    function isThinDarkCol(x) {
+        if (colDarkFrac(x) < 0.45) return false;
+        var run = 1;
+        for (var lx = x - 1; lx >= Math.max(0, x - 5) && colDarkFrac(lx) >= 0.45; lx--) run += 1;
+        for (var rx = x + 1; rx <= Math.min(width - 1, x + 5) && colDarkFrac(rx) >= 0.45; rx++) run += 1;
+        return run <= 4;
+    }
+
+    function isThinDarkRow(y) {
+        if (rowDarkFrac(y) < 0.45) return false;
+        var run = 1;
+        for (var ty = y - 1; ty >= Math.max(0, y - 5) && rowDarkFrac(ty) >= 0.45; ty--) run += 1;
+        for (var by = y + 1; by <= Math.min(height - 1, y + 5) && rowDarkFrac(by) >= 0.45; by++) run += 1;
+        return run <= 4;
     }
 
     function colNonWhiteFrac(x) {
@@ -262,14 +289,14 @@ function snapMapArea(pixels, bbox, width, height) {
     var bestLeftDark = 0;
     for (var x = leftMin; x <= leftMax; x++) {
         var df = colDarkFrac(x);
-        if (df >= 0.45 && df > bestLeftDark) {
+        if (isThinDarkCol(x) && df >= bestLeftDark) {
             bestLeftDark = df;
             left = x + 1;
         }
     }
     if (bestLeftDark === 0) {
         for (var x2 = leftMin; x2 <= leftMax; x2++) {
-            if (x2 > 0 && colNonWhiteFrac(x2 - 1) < 0.25 && colNonWhiteFrac(x2) >= 0.6) {
+            if (x2 > 0 && colNonWhiteFrac(x2 - 1) < 0.25 && colNonWhiteFrac(x2) >= 0.6 && colDarkFrac(x2) < 0.45) {
                 left = x2;
                 break;
             }
@@ -280,14 +307,15 @@ function snapMapArea(pixels, bbox, width, height) {
     var bestRightDark = 0;
     for (var rx = rightMin; rx <= Math.min(width - 1, rightMax); rx++) {
         var rdf = colDarkFrac(rx);
-        if (rdf >= 0.45 && rdf > bestRightDark) {
+        if (isThinDarkCol(rx) && rdf > bestRightDark) {
             bestRightDark = rdf;
             right = rx;
         }
     }
     if (bestRightDark === 0) {
         for (var rx2 = Math.min(width - 1, rightMax); rx2 >= rightMin; rx2--) {
-            if (rx2 < width && colNonWhiteFrac(rx2 - 1) >= 0.6 && (rx2 >= width - 1 || colNonWhiteFrac(rx2) < 0.25)) {
+            if (rx2 > 0 && rx2 < width && colNonWhiteFrac(rx2 - 1) >= 0.6 && colDarkFrac(rx2 - 1) < 0.45 &&
+                (rx2 >= width - 1 || colNonWhiteFrac(rx2) < 0.25)) {
                 right = rx2;
                 break;
             }
@@ -298,14 +326,14 @@ function snapMapArea(pixels, bbox, width, height) {
     var bestTopDark = 0;
     for (var y = topMin; y <= topMax; y++) {
         var tdf = rowDarkFrac(y);
-        if (tdf >= 0.45 && tdf > bestTopDark) {
+        if (isThinDarkRow(y) && tdf >= bestTopDark) {
             bestTopDark = tdf;
             top = y + 1;
         }
     }
     if (bestTopDark === 0) {
         for (var y2 = topMin; y2 <= topMax; y2++) {
-            if (y2 > 0 && rowNonWhiteFrac(y2 - 1) < 0.25 && rowNonWhiteFrac(y2) >= 0.6) {
+            if (y2 > 0 && rowNonWhiteFrac(y2 - 1) < 0.25 && rowNonWhiteFrac(y2) >= 0.6 && rowDarkFrac(y2) < 0.45) {
                 top = y2;
                 break;
             }
@@ -316,14 +344,15 @@ function snapMapArea(pixels, bbox, width, height) {
     var bestBotDark = 0;
     for (var by = botMin; by <= Math.min(height - 1, botMax); by++) {
         var bdf = rowDarkFrac(by);
-        if (bdf >= 0.45 && bdf > bestBotDark) {
+        if (isThinDarkRow(by) && bdf > bestBotDark) {
             bestBotDark = bdf;
             bottom = by;
         }
     }
     if (bestBotDark === 0) {
         for (var by2 = Math.min(height - 1, botMax); by2 >= botMin; by2--) {
-            if (by2 < height && rowNonWhiteFrac(by2 - 1) >= 0.6 && (by2 >= height - 1 || rowNonWhiteFrac(by2) < 0.25)) {
+            if (by2 > 0 && by2 < height && rowNonWhiteFrac(by2 - 1) >= 0.6 && rowDarkFrac(by2 - 1) < 0.45 &&
+                (by2 >= height - 1 || rowNonWhiteFrac(by2) < 0.25)) {
                 bottom = by2;
                 break;
             }
@@ -756,6 +785,110 @@ function measureMapLegendCoverage(pixels, mapArea, exclusionBox, lut) {
     return total > 0 ? matched / total : 0;
 }
 
+function hasChangingHeaderInk(pixels, mapArea, bar, width, height) {
+    var frameCount = pixels.shape.length === 4 ? pixels.shape[0] : 1;
+    if (frameCount <= 1) return true;
+    var lastFrame = frameCount - 1;
+    var barLeft = bar.xStart - 4;
+    var barRight = bar.xEnd + 4;
+    var barTop = bar.yStart - 4;
+    var barBot = bar.yEnd + 4;
+    var mapLeft = mapArea.left - 2;
+    var mapRight = mapArea.right + 1;
+    var mapTop = mapArea.top - 2;
+    var mapBot = mapArea.bottom + 1;
+
+    var darkInkCount = 0;
+    var changedCount = 0;
+
+    for (var y = 0; y < height; y++) {
+        var inMapY = y >= mapTop && y <= mapBot;
+        var inBarY = y >= barTop && y <= barBot;
+        for (var x = 0; x < width; x++) {
+            if (inMapY && x >= mapLeft && x <= mapRight) continue;
+            if (inBarY && x >= barLeft && x <= barRight) continue;
+            if (getPx(pixels, 0, x, y, 3) !== 255 || getPx(pixels, lastFrame, x, y, 3) !== 255) continue;
+            var r0 = getPx(pixels, 0, x, y, 0);
+            var g0 = getPx(pixels, 0, x, y, 1);
+            var b0 = getPx(pixels, 0, x, y, 2);
+            var rl = getPx(pixels, lastFrame, x, y, 0);
+            var gl = getPx(pixels, lastFrame, x, y, 1);
+            var bl = getPx(pixels, lastFrame, x, y, 2);
+            var dark0 = Math.max(r0, g0, b0) < 180;
+            var darkL = Math.max(rl, gl, bl) < 180;
+            if (dark0) darkInkCount += 1;
+            if ((dark0 || darkL) && distance([r0, g0, b0], [rl, gl, bl]) > 40) {
+                changedCount += 1;
+            }
+            if (darkInkCount >= 20 && changedCount >= 10) return true;
+        }
+    }
+    return darkInkCount >= 20 && changedCount >= 10;
+}
+
+function validateLegendAgainstLut(f0Cols, legend) {
+    var bar = legend.bar;
+    var offsetBase = legend.orientation === 'horizontal' ? bar.xStart : bar.yStart;
+    var direction = legend.direction;
+    var segByGrade = {};
+    var lutByGrade = { 0: [], 1: [], 2: [], 3: [] };
+
+    for (var si = 0; si < legend.segments.length; si++) {
+        var seg = legend.segments[si];
+        var relStart = seg.posStart - offsetBase;
+        var relEnd = seg.posEnd - offsetBase;
+        if (relStart < 0 || relEnd >= f0Cols.length || relEnd < relStart) {
+            throw invalid('legend-lut-mismatch');
+        }
+        segByGrade[seg.gradeIndex] = { relStart: relStart, relEnd: relEnd, sum: 0, count: 0 };
+    }
+
+    var totalSum = 0;
+    var totalCount = 0;
+    for (var li = 0; li < legend.lut.length; li++) {
+        var entry = legend.lut[li];
+        var sg = segByGrade[entry.gradeIndex];
+        if (!sg || !Array.isArray(entry.rgb) || entry.rgb.length !== 3) {
+            throw invalid('legend-lut-mismatch');
+        }
+        var segLen = sg.relEnd - sg.relStart + 1;
+        var frac = direction === 'low_to_high' ? entry.u : (1 - entry.u);
+        var idx = Math.min(sg.relEnd, Math.max(sg.relStart, Math.round(sg.relStart + frac * (segLen - 1))));
+        var d = distance(f0Cols[idx], entry.rgb);
+        if (d > 45) throw invalid('legend-lut-mismatch');
+        sg.sum += d;
+        sg.count += 1;
+        totalSum += d;
+        totalCount += 1;
+        lutByGrade[entry.gradeIndex].push(entry);
+    }
+
+    if (totalCount === 0 || (totalSum / totalCount) > 12) {
+        throw invalid('legend-lut-mismatch');
+    }
+    for (var gi = 0; gi < 4; gi++) {
+        var info = segByGrade[gi];
+        var segLut = lutByGrade[gi];
+        if (!info || info.count === 0 || !segLut || segLut.length === 0) {
+            throw invalid('legend-lut-mismatch');
+        }
+        if ((info.sum / info.count) > 15) {
+            throw invalid('legend-lut-mismatch');
+        }
+        var colSum = 0;
+        var colCnt = 0;
+        for (var p = info.relStart; p <= info.relEnd; p++) {
+            var m = matchLutColor(f0Cols[p], segLut);
+            if (!m || m.linf > 45) throw invalid('legend-lut-mismatch');
+            colSum += m.linf;
+            colCnt += 1;
+        }
+        if (colCnt > 0 && (colSum / colCnt) > 15) {
+            throw invalid('legend-lut-mismatch');
+        }
+    }
+}
+
 /**
  * Validate LLM proposal and deterministically refine & verify against GIF pixels.
  * Fail-closed: throws Error('INVALID_IMAGE') with .reason on any mismatch.
@@ -839,6 +972,11 @@ function refineAndVerify(pixels, proposal, options) {
         throw invalid('snap-legend-bar-failed');
     }
 
+    if (frameCount > 1 && opts.requireTimestamps !== false &&
+        !hasChangingHeaderInk(pixels, mapArea, bar, width, height)) {
+        throw invalid('header-timestamp-pixels-missing');
+    }
+
     var exclusionBox = snapExclusionBox(bar, proposal.legend_box_bbox_px, mapArea, width, height);
     var extractedLegend = extractLegendBarProfile(pixels, bar, orientation, direction);
 
@@ -861,7 +999,7 @@ function refineAndVerify(pixels, proposal, options) {
     }
 
     var coverage = measureMapLegendCoverage(pixels, mapArea, exclusionBox, extractedLegend.lut);
-    if (coverage < 0.2) {
+    if (coverage < MIN_MAP_LEGEND_COVERAGE) {
         throw invalid('map-legend-coverage-low');
     }
 
@@ -956,13 +1094,48 @@ function validateDynamicProfile(pixels, profile, options) {
         }
     }
 
+    validateLegendAgainstLut(f0Cols, profile.legend);
+
     if (!opts.skipCoastline && profile.mapArea) {
-        var cal = coastlineCalibrator.calibrateCoastline(pixels, profile.mapArea, profile.legend.exclusionBox);
-        if (!cal.ok) throw invalid(cal.reason || 'coastline-calibration-failed');
+        var snappedArea = snapMapArea(pixels, [
+            profile.mapArea.left,
+            profile.mapArea.top,
+            profile.mapArea.right,
+            profile.mapArea.bottom
+        ], width, height);
+        if (!snappedArea ||
+            Math.abs(snappedArea.left - profile.mapArea.left) > 4 ||
+            Math.abs(snappedArea.right - profile.mapArea.right) > 4 ||
+            Math.abs(snappedArea.top - profile.mapArea.top) > 4 ||
+            Math.abs(snappedArea.bottom - profile.mapArea.bottom) > 4) {
+            throw invalid('dynamic-map-area-mismatch');
+        }
+        if (profile.projection && profile.projection.kind === 'lcc_nier_09km' && profile.projection.lcc) {
+            var verifyCal = coastlineCalibrator.verifyCoastlineTransform(
+                pixels,
+                profile.mapArea,
+                profile.legend.exclusionBox,
+                profile.projection.lcc
+            );
+            if (!verifyCal.ok) throw invalid(verifyCal.reason || 'coastline-transform-mismatch');
+        } else {
+            var cal = coastlineCalibrator.calibrateCoastline(pixels, profile.mapArea, profile.legend.exclusionBox);
+            if (!cal.ok) throw invalid(cal.reason || 'coastline-calibration-failed');
+            if (profile.projection && profile.projection.coordi && cal.projection && cal.projection.coordi) {
+                var c1 = profile.projection.coordi;
+                var c2 = cal.projection.coordi;
+                if (Math.abs(c1.top_lat - c2.top_lat) > 0.15 ||
+                    Math.abs(c1.bottom_lat - c2.bottom_lat) > 0.15 ||
+                    Math.abs(c1.left_lon - c2.left_lon) > 0.15 ||
+                    Math.abs(c1.right_lon - c2.right_lon) > 0.15) {
+                    throw invalid('coastline-transform-drift');
+                }
+            }
+        }
     }
 
     var coverage = measureMapLegendCoverage(pixels, profile.mapArea, profile.legend.exclusionBox, profile.legend.lut);
-    if (coverage < 0.15) {
+    if (coverage < MIN_MAP_LEGEND_COVERAGE) {
         throw invalid('map-legend-coverage-low');
     }
 

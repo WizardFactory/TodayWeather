@@ -62,6 +62,16 @@ function legend608Color(x) {
     return lerpRgb([255, 0, 0], [80, 0, 0], (x - 534) / 33);
 }
 
+function headerInkValue(frame, x, y) {
+    if (y < 14 || y > 23) return null;
+    if (x >= 60 && x <= 79) return 25;
+    if (x >= 130 && x < 202) {
+        const bit = Math.floor((x - 130) / 6);
+        if (((frame >> bit) & 1) === 1) return 25;
+    }
+    return null;
+}
+
 function pixels(options = {}) {
     const shape = options.shape || [48, 608, 772, 4];
     const frames = shape[0];
@@ -105,6 +115,10 @@ function pixels(options = {}) {
             // Outer map border on 608x772
             if (x < 11 || x >= 597 || y < 42 || y >= 761) {
                 if (x >= 10 && x <= 597 && y >= 40 && y <= 761) return [51, 52, 52][channel];
+                if (options.headerTimestamp && !options.unknown) {
+                    const ink = headerInkValue(frame, x, y);
+                    if (ink !== null) return ink;
+                }
                 return 255;
             }
             if (options.unknown) return 0;
@@ -216,6 +230,10 @@ function pixelsUnseen740(options = {}) {
             if (x < mapArea.left || x >= mapArea.right || y < mapArea.top || y >= mapArea.bottom) {
                 if (x >= mapArea.left - 1 && x <= mapArea.right && y >= mapArea.top - 1 && y <= mapArea.bottom) {
                     return [48, 48, 48][channel];
+                }
+                if (!options.omitHeader) {
+                    const ink = headerInkValue(frame, x, y);
+                    if (ink !== null) return ink;
                 }
                 return 255;
             }

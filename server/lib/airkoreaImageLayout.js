@@ -117,10 +117,22 @@ function isModifiedPos(pos) {
 function isModifiedCoordi(geo) {
     if (!geo) return false;
     var def = PROFILES['608x772'].defaultCoordi;
-    return Math.abs(strictDecimal(geo.top_lat) - def.top_lat) > 1e-6 ||
-        Math.abs(strictDecimal(geo.bottom_lat) - def.bottom_lat) > 1e-6 ||
-        Math.abs(strictDecimal(geo.left_lon) - def.left_lon) > 1e-6 ||
-        Math.abs(strictDecimal(geo.right_lon) - def.right_lon) > 1e-6;
+    var top = strictDecimal(geo.top_lat);
+    var bottom = strictDecimal(geo.bottom_lat);
+    var left = strictDecimal(geo.left_lon);
+    var right = strictDecimal(geo.right_lon);
+    return !Number.isFinite(top) || Math.abs(top - def.top_lat) > 1e-6 ||
+        !Number.isFinite(bottom) || Math.abs(bottom - def.bottom_lat) > 1e-6 ||
+        !Number.isFinite(left) || Math.abs(left - def.left_lon) > 1e-6 ||
+        !Number.isFinite(right) || Math.abs(right - def.right_lon) > 1e-6;
+}
+
+function isExplicitSizeLocked(config) {
+    var cfgW = config && config.size ? strictInt(config.size.width) : NaN;
+    var cfgH = config && config.size ? strictInt(config.size.height) : NaN;
+    return Boolean(config && config.explicitOverrides && config.explicitOverrides.size) ||
+        !Number.isInteger(cfgW) || !Number.isInteger(cfgH) ||
+        cfgW !== 608 || cfgH !== 772;
 }
 
 function geometry(pos, geo, canvas) {
@@ -376,28 +388,16 @@ function validate608(pixels, frameCount) {
     return legends;
 }
 
-function validate(pixels, config, options) {
-    var opts = options || {};
-    var s = pixels && pixels.shape;
-    if (!s || s.length !== 4 || !Number.isInteger(s[0]) || s[0] <= 0 || s[3] !== 4) {
-        throw invalid('invalid-shape');
-    }
+function assertConfigCompatibleWithCanvas(width, height, config) {
     var cfgW = config && config.size ? strictInt(config.size.width) : NaN;
     var cfgH = config && config.size ? strictInt(config.size.height) : NaN;
     if (!config || !config.size || !Number.isInteger(cfgW) || !Number.isInteger(cfgH)) {
         throw invalid('size-config-mismatch');
     }
 
-    var explicitSizeLock = Boolean(config.explicitOverrides && config.explicitOverrides.size) ||
-        cfgW !== 608 || cfgH !== 772;
-    if (explicitSizeLock && (s[1] !== cfgW || s[2] !== cfgH)) {
+    var explicitSizeLock = isExplicitSizeLocked(config);
+    if (explicitSizeLock && (width !== cfgW || height !== cfgH)) {
         throw invalid('size-config-mismatch');
-    }
-
-    var profile = PROFILES[s[1] + 'x' + s[2]];
-    var dynamicProfile = opts.dynamicProfile || null;
-    if (!profile && !dynamicProfile) {
-        throw invalid('unsupported-canvas');
     }
 
     if (!config.pixel_pos || !config.coordi) {
@@ -408,6 +408,58 @@ function validate(pixels, config, options) {
         isModifiedPos(config.pixel_pos);
     var hasCoordiOverride = Boolean(config.explicitOverrides && config.explicitOverrides.coordi) ||
         isModifiedCoordi(config.coordi);
+
+    if (hasPosOverride) {
+        var ovLeft = strictInt(config.pixel_pos.left);
+        var ovRight = strictInt(config.pixel_pos.right);
+        var ovTop = strictInt(config.pixel_pos.top);
+        var ovBottom = strictInt(config.pixel_pos.bottom);
+        if (!Number.isInteger(ovLeft) || !Number.isInteger(ovRight) ||
+            !Number.isInteger(ovTop) || !Number.isInteger(ovBottom) ||
+            ovLeft < 0 || ovTop < 0 || ovLeft >= ovRight || ovTop >= ovBottom) {
+            throw invalid('invalid-geometry');
+        }
+    }
+    if (hasCoordiOverride) {
+        var ovTopLat = strictDecimal(config.coordi.top_lat);
+        var ovBotLat = strictDecimal(config.coordi.bottom_lat);
+        var ovLeftLon = strictDecimal(config.coordi.left_lon);
+        var ovRightLon = strictDecimal(config.coordi.right_lon);
+        if (!Number.isFinite(ovTopLat) || !Number.isFinite(ovBotLat) ||
+            !Number.isFinite(ovLeftLon) || !Number.isFinite(ovRightLon) ||
+            ovTopLat > 90 || ovBotLat < -90 || ovLeftLon < -180 || ovRightLon > 180 ||
+            ovTopLat <= ovBotLat || ovLeftLon >= ovRightLon) {
+            throw invalid('invalid-geometry');
+        }
+    }
+    if ((hasPosOverride || hasCoordiOverride) && !explicitSizeLock && (width !== cfgW || height !== cfgH)) {
+        throw invalid('geometry-override-size-mismatch');
+    }
+
+    return {
+        cfgW: cfgW,
+        cfgH: cfgH,
+        explicitSizeLock: explicitSizeLock,
+        hasPosOverride: hasPosOverride,
+        hasCoordiOverride: hasCoordiOverride
+    };
+}
+
+function validate(pixels, config, options) {
+    var opts = options || {};
+    var s = pixels && pixels.shape;
+    if (!s || s.length !== 4 || !Number.isInteger(s[0]) || s[0] <= 0 || s[3] !== 4) {
+        throw invalid('invalid-shape');
+    }
+    var compat = assertConfigCompatibleWithCanvas(s[1], s[2], config);
+    var hasPosOverride = compat.hasPosOverride;
+    var hasCoordiOverride = compat.hasCoordiOverride;
+
+    var profile = PROFILES[s[1] + 'x' + s[2]];
+    var dynamicProfile = opts.dynamicProfile || null;
+    if (!profile && !dynamicProfile) {
+        throw invalid('unsupported-canvas');
+    }
 
     var targetPos = hasPosOverride
         ? config.pixel_pos
@@ -787,6 +839,8 @@ function station(map, coordinate, lat, lon, type) {
 
 module.exports = {
     PROFILES: PROFILES,
+    isExplicitSizeLocked: isExplicitSizeLocked,
+    assertConfigCompatibleWithCanvas: assertConfigCompatibleWithCanvas,
     projectLcc608: projectLcc608,
     validate: validate,
     frameStart: frameStart,

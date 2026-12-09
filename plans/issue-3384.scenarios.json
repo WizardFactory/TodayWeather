@@ -91,10 +91,10 @@
       "prerequisites": "Unlocked config (!explicitSizeLock), unsupported canvas dimensions (such as 740x890), and Vision LLM provider keys or offline test transport",
       "steps": [
         "Query configured Vision LLM chain (gemini -> openai -> anthropic) with PNG-encoded first/last frames",
-        "Refine bboxes and deterministically verify 4 hue segments, per-frame maxFlatRun/drift, ticks, KST timestamps, >= 0.15 map coverage, and peninsula+Jeju chamfer coastline fit",
-        "Re-validate via layout.validate(..., { dynamicProfile }) before atomic cache persistence and decode via stationDynamic()"
+        "Refine bboxes and deterministically verify 4 hue segments, per-frame maxFlatRun/drift, canonical ticks (<=320 PM10 / <=200 PM2.5), changing header ink + KST timestamps, >= 0.15 map coverage, and peninsula+Jeju chamfer coastline fit",
+        "Check config compatibility before calibration, re-validate cached/calibrated profiles against legend LUT + coastline transform drift (<=4 px landmark drift) + mapArea stability (<=4 px) + single-flight expectedStartMs isolation before atomic cache persistence, and decode via stationDynamic()"
       ],
-      "expected": "Valid unseen canvases calibrate once, cache atomically, decode accurately, and redact secrets in logs/errors; known/cached canvas corruptions never call LLMs and provider/verification failures trigger cooldown + worker ALERT with 0 writes",
+      "expected": "Valid unseen canvases calibrate once, cache atomically, decode accurately within harness parity gates, and redact secrets in logs/errors; known/cached canvas corruptions or shifted coastlines/LUTs never call LLMs, unlocked MAP_*/COORDI_* overrides mismatch safely, downstream callback throws fire cb once without false alerts, and provider/verification failures trigger cooldown + worker ALERT with 0 writes",
       "failure": "Any hallucinated bbox/pollutant/timestamp, corrupt frame legend, missing coastline, or all-provider failure rejects fail-closed with 0 station writes",
       "criteria": [
         "AC2",

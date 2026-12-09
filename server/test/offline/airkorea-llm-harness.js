@@ -156,9 +156,19 @@ function buildMapResult(pixels, sourcePath, legends) {
     };
 }
 
+var PARITY_GATES = {
+    '608x772': { minCoverageRate: 0.95, minGradeAgreementRate: 0.98 },
+    '740x890': { minCoverageRate: 0.95, minGradeAgreementRate: 0.98 },
+    '820x820': { minCoverageRate: 0.95, minGradeAgreementRate: 0.84 },
+    '820x830': { minCoverageRate: 0.95, minGradeAgreementRate: 0.84 }
+};
+
 function compareDecodeParity(refMap, dynMap, streamType) {
     var gradeMatches = 0;
+    var expectedFrames = 0;
     var totalPairs = 0;
+    var missingRef = 0;
+    var missingDyn = 0;
     var absDiffSum = 0;
     var maxDiff = 0;
     var perStation = {};
@@ -168,11 +178,13 @@ function compareDecodeParity(refMap, dynMap, streamType) {
         var dynRows = layout.station(dynMap, dynMap.coordinate, st.lat, st.lon, streamType);
         var stMatch = 0;
         var stTotal = 0;
-        var len = Math.min(refRows.length, dynRows.length);
+        var len = Math.max(refRows.length, dynRows.length);
+        expectedFrames += len;
         for (var i = 0; i < len; i++) {
-            var rv = refRows[i].val;
-            var dv = dynRows[i].val;
-            if (!Number.isFinite(rv) || !Number.isFinite(dv)) continue;
+            var rv = refRows[i] ? refRows[i].val : undefined;
+            var dv = dynRows[i] ? dynRows[i].val : undefined;
+            if (!Number.isFinite(rv)) { missingRef += 1; continue; }
+            if (!Number.isFinite(dv)) { missingDyn += 1; continue; }
             stTotal += 1;
             totalPairs += 1;
             var rg = AqiConverter.value2grade('airkorea', streamType.toLowerCase(), rv);
@@ -186,13 +198,18 @@ function compareDecodeParity(refMap, dynMap, streamType) {
             if (diff > maxDiff) maxDiff = diff;
         }
         perStation[st.name] = {
+            expectedFrames: len,
             comparedFrames: stTotal,
             gradeMatchRate: stTotal > 0 ? Number((stMatch / stTotal).toFixed(4)) : 0
         };
     });
 
     return {
+        expectedFrames: expectedFrames,
         comparedFrames: totalPairs,
+        missingRef: missingRef,
+        missingDyn: missingDyn,
+        coverageRate: expectedFrames > 0 ? Number((totalPairs / expectedFrames).toFixed(4)) : 0,
         gradeAgreementRate: totalPairs > 0 ? Number((gradeMatches / totalPairs).toFixed(4)) : 0,
         meanAbsDiff: totalPairs > 0 ? Number((absDiffSum / totalPairs).toFixed(2)) : null,
         maxAbsDiff: totalPairs > 0 ? maxDiff : null,
@@ -368,18 +385,21 @@ async function run(argv) {
                 timeoutMs: 90000
             });
 
+            var calOk = !!res.ok;
             var entry = {
                 format: item.format,
                 label: item.label,
                 streamType: item.streamType,
                 provider: providerName,
                 model: res.model || llmCalibrator.DEFAULT_MODELS[providerName],
-                ok: !!res.ok,
-                reason: res.ok ? 'verified' : res.reason,
+                calibrationOk: calOk,
+                parityOk: false,
+                ok: false,
+                reason: calOk ? 'verified' : res.reason,
                 latencyMs: res.latencyMs || 0
             };
 
-            if (res.ok && res.profile) {
+            if (calOk && res.profile) {
                 var dynLegends = layout.validate(item.pixels, dummyConfig, {
                     dynamicProfile: res.profile,
                     streamType: item.streamType
@@ -393,7 +413,19 @@ async function run(argv) {
                 entry.orientation = res.profile.legend.orientation;
                 entry.direction = res.profile.legend.direction;
                 entry.style = res.profile.legend.style;
-                entry.decodeParity = compareDecodeParity(refMap, dynMap, item.streamType);
+                entry.ticks = res.profile.legend.ticks ? res.profile.legend.ticks[item.streamType] : null;
+                entry.bounds = res.profile.legend.bounds ? res.profile.legend.bounds[item.streamType] : null;
+                var parity = compareDecodeParity(refMap, dynMap, item.streamType);
+                entry.decodeParity = parity;
+                var gate = PARITY_GATES[item.format] || { minCoverageRate: 0.95, minGradeAgreementRate: 0.84 };
+                entry.parityGate = gate;
+                entry.parityOk = parity.expectedFrames > 0 &&
+                    parity.coverageRate >= gate.minCoverageRate &&
+                    parity.gradeAgreementRate >= gate.minGradeAgreementRate;
+                entry.ok = Boolean(entry.calibrationOk && entry.parityOk);
+                if (!entry.parityOk) {
+                    entry.reason = 'decode-parity-gate-failed';
+                }
             } else if (res.proposal) {
                 entry.proposalSummary = {
                     canvas: [res.proposal.canvas_width, res.proposal.canvas_height],
@@ -461,12 +493,16 @@ async function run(argv) {
     assert.notEqual(neg2Reason, 'not-rejected');
     negativeChecks.push({ name: 'blank-white-608x772', rejected: true, reason: neg2Reason });
 
+    var calibrationPassedRuns = results.filter(function (r) { return r.calibrationOk; }).length;
+    var parityPassedRuns = results.filter(function (r) { return r.parityOk; }).length;
     var passed = results.filter(function (r) { return r.ok; }).length;
     var summary = {
         generatedAt: new Date().toISOString(),
         providers: cli.providers,
         formats: cli.formats,
         totalRuns: results.length,
+        calibrationPassedRuns: calibrationPassedRuns,
+        parityPassedRuns: parityPassedRuns,
         passedRuns: passed,
         builtinChecks: builtinChecks,
         negativeChecks: negativeChecks,
@@ -477,7 +513,15 @@ async function run(argv) {
     fs.mkdirSync(outDir, { recursive: true });
     var sanitized = llmCalibrator.redactSecrets(JSON.stringify(summary, null, 2));
     fs.writeFileSync(cli.reportPath, sanitized, 'utf8');
-    console.log('SUMMARY:', JSON.stringify({ total: results.length, passed: passed, report: cli.reportPath, builtinOk: builtinChecks.length, negativeOk: negativeChecks.length }));
+    console.log('SUMMARY:', JSON.stringify({
+        total: results.length,
+        calibrationPassed: calibrationPassedRuns,
+        parityPassed: parityPassedRuns,
+        passed: passed,
+        report: cli.reportPath,
+        builtinOk: builtinChecks.length,
+        negativeOk: negativeChecks.length
+    }));
     if (passed !== results.length) {
         process.exitCode = 1;
     }

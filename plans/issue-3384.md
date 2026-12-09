@@ -3,8 +3,8 @@
 | Field | Recorded value |
 | --- | --- |
 | Task / stage / owner | `issue-3384` / `plan` / main coordinator (`antigravity`) |
-| Date / revision | 2026-12-09 / rev 2 (`6419269b6be72983082c7167e2b26c81dc285304` + R5 3-size & LLM harness extension) |
-| Source / authority | `intent/issue-3384.md` (rev 2), `specs/issue-3384.md` (rev 2) |
+| Date / revision | 2026-12-09 / rev 3 (Round-6 hardening across LUT, coastline transform drift, header ink, size/geometry locks, single-flight, callbacks & parity gates) |
+| Source / authority | `intent/issue-3384.md` (rev 2), `specs/issue-3384.md` (rev 3) |
 | Consumed inputs | `intent/issue-3384.md`, `specs/issue-3384.md`, `reports/sdlc/issue-3384/investigation.md` |
 | Acceptance criteria | `AC1`, `AC2`, `AC3`, `AC4`, `AC5`, `AC6` |
 | Candidate / base | `e5bd3486d27bcd5f29fc4757375eae8e03bb892f` |

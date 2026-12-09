@@ -52,28 +52,20 @@ Source image URLs follow `https://www.airkorea.or.kr/dustImage/<YYYY/MM/DD/HH>/0
 
 ## Live Vision LLM harness verification (`24/24 PASS`)
 
-Evaluated blindly with [`server/test/offline/airkorea-llm-harness.js`](../../../../server/test/offline/airkorea-llm-harness.js) across all three Vision LLM providers (`gemini-4-neon` with `thinkingBudget=512` on free tier, `gpt-6.2-astra`, and `claude-fable-5-2`) and all four target geometries (`820×830`, `820×820`, `608×772`, and an unseen `740×890` canvas reconstructed by cropping/repositioning real `608×772` map/legend pixels). Every run passed deterministic refiner + Korean coastline checks and decoded through [`stationDynamic`](../../../../server/lib/airkoreaImageLayout.js) (`builtinOk: 6`, `negativeOk: 2` rejecting `corrupted-last-frame-1201-17-pm25` with `legend-flat-segment` and `blank-white-608x772` with `snap-legend-bar-failed`):
+Evaluated blindly with [`server/test/offline/airkorea-llm-harness.js`](../../../../server/test/offline/airkorea-llm-harness.js) across all three Vision LLM providers (`gemini-4-neon` with `thinkingBudget=512` on free tier, `gpt-6.2-astra`, and `claude-fable-5-2`) and all four target geometries (`820×830`, `820×820`, `608×772`, and an unseen `740×890` canvas reconstructed by cropping/repositioning real `608×772` map/legend pixels). Every run passed BOTH deterministic refiner + Korean coastline checks (`calibrationPassedRuns: 24/24`) and the explicit parity gates (`parityPassedRuns: 24/24`, `coverageRate >= 0.95`, `gradeAgreementRate >= 0.98` for `608×772`/`740×890` and `>= 0.84` for `820×820`/`820×830`), decoded through [`stationDynamic`](../../../../server/lib/airkoreaImageLayout.js) (`builtinOk: 6`, `negativeOk: 2` rejecting `corrupted-last-frame-1201-17-pm25` with `legend-flat-segment` and `blank-white-608x772` with `snap-legend-bar-failed`):
 
 | Format / pair | Provider (Model) | Latency | Coastline / Jeju score | Dynamic vs built-in grade parity | Mean / Max diff |
 | --- | --- | --- | --- | --- | --- |
-| `820×830` PM10 (`2017/11/07/23`) | Gemini (`gemini-4-neon`) | 11.86 s | `0.8802` / `1.0000` | `85.94%` (192 frames) | `7.41` / `40` |
-| `820×830` PM10 (`2017/11/07/23`) | OpenAI (`gpt-6.2-astra`) | 8.13 s | `0.8713` / `0.9730` | `86.46%` (192 frames) | `7.51` / `40` |
-| `820×830` PM10 (`2017/11/07/23`) | Anthropic (`claude-fable-5-2`) | 3.08 s | `0.8713` / `0.9730` | `86.46%` (192 frames) | `7.51` / `40` |
-| `820×830` PM2.5 (`2017/11/19/23`) | Gemini (`gemini-4-neon`) | 10.92 s | `0.8522` / `0.9459` | `88.54%` (192 frames) | `4.38` / `17` |
-| `820×830` PM2.5 (`2017/11/19/23`) | OpenAI (`gpt-6.2-astra`) | 7.10 s | `0.8439` / `0.9459` | `88.02%` (192 frames) | `4.51` / `17` |
-| `820×830` PM2.5 (`2017/11/19/23`) | Anthropic (`claude-fable-5-2`) | 2.80 s | `0.8439` / `0.9459` | `88.02%` (192 frames) | `4.51` / `17` |
-| `820×820` PM10 (`2026/11/30/23`) | Gemini (`gemini-4-neon`) | 12.84 s | `1.0000` / `1.0000` | `89.06%` (192 frames) | `7.37` / `43` |
-| `820×820` PM10 (`2026/11/30/23`) | OpenAI (`gpt-6.2-astra`) | 5.88 s | `1.0000` / `1.0000` | `88.54%` (192 frames) | `7.44` / `43` |
-| `820×820` PM10 (`2026/11/30/23`) | Anthropic (`claude-fable-5-2`) | 3.02 s | `1.0000` / `1.0000` | `88.54%` (192 frames) | `7.44` / `43` |
-| `820×820` PM2.5 (`2026/11/30/23`) | Gemini (`gemini-4-neon`) | 14.40 s | `1.0000` / `1.0000` | `86.98%` (192 frames) | `5.09` / `55` |
-| `820×820` PM2.5 (`2026/11/30/23`) | OpenAI (`gpt-6.2-astra`) | 6.62 s | `1.0000` / `1.0000` | `86.98%` (192 frames) | `5.09` / `55` |
-| `820×820` PM2.5 (`2026/11/30/23`) | Anthropic (`claude-fable-5-2`) | 3.03 s | `1.0000` / `1.0000` | `86.98%` (192 frames) | `5.09` / `55` |
-| `608×772` PM10 (`2026/12/08/17`) | Gemini / OpenAI / Anthropic | 12.11 / 5.82 / 2.46 s | `1.0000` / `1.0000` | `100.0%` (216 frames) | `2.24` / `9` |
-| `608×772` PM2.5 (`2026/12/08/17`) | Gemini / OpenAI / Anthropic | 10.54 / 9.41 / 2.56 s | `1.0000` / `1.0000` | `100.0%` (216 frames) | `1.17` / `4` |
-| Unseen `740×890` PM10 (repositioned) | Gemini / OpenAI / Anthropic | 8.43 / 18.13 / 2.46 s | `1.0000` / `1.0000` | `100.0%` (216 frames) | `2.01` / `7` |
-| Unseen `740×890` PM2.5 (repositioned) | Gemini / OpenAI / Anthropic | 10.47 / 11.28 / 2.50 s | `1.0000` / `1.0000` | `100.0%` (216 frames) | `0.75` / `3` |
+| `820×830` PM10 (`2017/11/07/23`) | Gemini / OpenAI / Anthropic | 12.29 / 7.00 / 3.31 s | `0.8864` / `1.0000` | `86.46%` (`192/192` frames, `coverage=1`) | `7.87` / `40` |
+| `820×830` PM2.5 (`2017/11/19/23`) | Gemini / OpenAI / Anthropic | 12.82 / 6.72 / 2.65 s | `0.8537` / `0.9189` | `88.54%` (`192/192` frames, `coverage=1`) | `4.40` / `17` |
+| `820×820` PM10 (`2026/11/30/23`) | Gemini / OpenAI / Anthropic | 10.50 / 7.18 / 2.79 s | `1.0000` / `1.0000` | `89.06%` (`192/192` frames, `coverage=1`) | `7.09` / `43` |
+| `820×820` PM2.5 (`2026/11/30/23`) | Gemini / OpenAI / Anthropic | 13.10 / 6.58 / 2.84 s | `1.0000` / `1.0000` | `86.98%` (`192/192` frames, `coverage=1`) | `5.03` / `55` |
+| `608×772` PM10 (`2026/12/08/17`) | Gemini / OpenAI / Anthropic | 12.89 / 5.25 / 2.32 s | `1.0000` / `1.0000` | `100.0%` (`216/216` frames, `coverage=1`) | `2.24` / `9` |
+| `608×772` PM2.5 (`2026/12/08/17`) | Gemini / OpenAI / Anthropic | 59.10 / 7.41 / 2.47 s | `1.0000` / `1.0000` | `100.0%` (`216/216` frames, `coverage=1`) | `1.17` / `4` |
+| Unseen `740×890` PM10 (repositioned) | Gemini / OpenAI / Anthropic | 8.77 / 7.37 / 2.71 s | `1.0000` / `1.0000` | `100.0%` (`216/216` frames, `coverage=1`) | `2.01` / `7` |
+| Unseen `740×890` PM2.5 (repositioned) | Gemini / OpenAI / Anthropic | 18.19 / 5.38 / 2.40 s | `1.0000` / `1.0000` | `100.0%` (`216/216` frames, `coverage=1`) | `0.75` / `3` |
 
-On `820×820` and `820×830`, the dynamic calibrator fits the actual plotted map border (`mapArea.left = 57..58`) and NIER 09km LCC coastline projection (`coastlineScore` up to `1.0`), whereas the historical built-in profiles preserve the legacy rectangular `map_area.left = 77` calibration (`85.94%–89.06%` grade agreement against legacy rectangular lookup, `100.0%` agreement on both `608×772` LCC and unseen `740×890`). Portable verified profiles follow [`airkorea-layout-profile.schema.json`](../../../reference/airkorea-layout-profile.schema.json).
+On `820×820` and `820×830`, thin-border `snapMapArea` skips the outer solid-black background margin (`x=0..65`, `y>=805`/`810`) and white gutter (`x=66..75`) to converge on the true inner plot border (`left = 77`, `right = 663`, `top = 73..78`, `bottom = 795..800`) and fits the NIER 09km LCC coastline projection (`coastlineScore` up to `1.0`) across all three providers, whereas the historical built-in profiles use legacy rectangular interpolation (`86.46%–89.06%` grade agreement against legacy rectangular lookup, `100.0%` agreement on both `608×772` LCC and unseen `740×890`). Portable verified profiles follow [`airkorea-layout-profile.schema.json`](../../../reference/airkorea-layout-profile.schema.json).
 
 ## Local smoke verification across all manifests (`820×830`, `820×820`, `608×772`)
 

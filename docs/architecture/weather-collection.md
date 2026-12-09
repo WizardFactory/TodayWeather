@@ -211,8 +211,11 @@ and legend before station upserts ([`lib/airkoreaImageLayout.js`](../../server/l
   LLM chain (`gemini -> openai -> anthropic`, using [`airkoreaPngEncoder.js`](../../server/lib/airkoreaPngEncoder.js))
   gated by [`airkoreaLayoutRefiner.js`](../../server/lib/airkoreaLayoutRefiner.js)
   and [`airkoreaCoastlineCalibrator.js`](../../server/lib/airkoreaCoastlineCalibrator.js)
-  across all frames + Korean peninsula/Jeju coastlines (`stationDynamic` priority);
-  corrupted known/cached canvases never call any LLM and fail closed immediately.
+  across header ink/KST timestamps, canonical tick ceilings, `>= 0.15` map coverage,
+  all-frame legends, and Korean peninsula/Jeju coastlines (`stationDynamic` priority);
+  cached profiles deterministically re-verify LUT adherence, map box stability, and
+  coastline transform drift (`<= 4 px`) before decoding, and corrupted known/cached
+  canvases never call any LLM and fail closed immediately.
 
 The characterized `05/11/17/23` cycle schedule supplies the first hour as image
 date plus cycle hour plus one hour in KST; frame count determines the final

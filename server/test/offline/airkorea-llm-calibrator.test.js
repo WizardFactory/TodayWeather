@@ -333,7 +333,7 @@ test('hallucinated gemini + timed-out openai fall back to anthropic; known 608x7
         }
 
         // Explicit dynamicProfile must take precedence over built-in 608x772 validate() and station() paths
-        const p608 = pixels({shape: [4, 608, 772, 4]});
+        const p608 = pixels({shape: [4, 608, 772, 4], headerTimestamp: true});
         const dyn608 = refiner.refineAndVerify(p608, {
             canvas_width: 608,
             canvas_height: 772,
@@ -443,6 +443,247 @@ test('all-provider failure rejects fail-closed, enforces cooldown, emits ALERT o
         // Corrupt cache file recovery
         fs.writeFileSync(cachePath, '{not valid json', 'utf8');
         assert.equal(h.Calibrator.getCachedProfile(740, 890, 'PM10', h.config.image.airkorea_korea_image), null);
+    } finally {
+        removeFileIfExists(cachePath);
+    }
+});
+
+test('R5-CODEX-01 & R5-CLAUDE-1: cached profile rejects G-30 shifted LUT and shifted coastline transform', async () => {
+    const cachePath = makeTempCachePath('r6-cache-guards');
+    try {
+        const mockHttps = makeMockHttps((provider, _opts, body) => {
+            const code = JSON.stringify(body).includes('index 3') ? 'PM10' : 'PM25';
+            return wrapProviderResponse(provider, makeProposal740(code));
+        });
+        const env = {
+            AIRKOREA_LLM_AUTO_CALIBRATE: 'true',
+            GEMINI_API_KEY: 'AQ.MockKey123456',
+            AIRKOREA_LAYOUT_CACHE_PATH: cachePath
+        };
+        const pBase = pixelsUnseen740({shape: [4, 740, 890, 4]});
+        const hInit = harness({env, https: mockHttps, pixels: pBase});
+        await invoke(hInit.parser, 'getPixelMap', imagePath('pm10', '2026/12/08', '23'), 'image/gif', hInit.dust.coordinate);
+        const callsAfterInit = mockHttps.calls.length;
+        assert.equal(callsAfterInit, 1);
+
+        // R5-CODEX-01: Shift green G-channel by -30 in BOTH legend bar and map pixels across all frames
+        const pGreenShifted = {
+            shape: pBase.shape,
+            get(f, x, y, c) {
+                const v = pBase.get(f, x, y, c);
+                if (c === 1) {
+                    const r = pBase.get(f, x, y, 0);
+                    const b = pBase.get(f, x, y, 2);
+                    if (v - Math.max(r, b) >= 35) return Math.max(0, v - 30);
+                }
+                return v;
+            }
+        };
+        const hLut = harness({env, https: mockHttps, pixels: pGreenShifted});
+        const lutErr = await invoke(hLut.parser, 'getPixelMap', imagePath('pm10', '2026/12/08', '23'), 'image/gif', hLut.dust.coordinate)
+            .then(() => null, e => e);
+        assert.ok(lutErr && lutErr.reason === 'legend-lut-mismatch', 'expected legend-lut-mismatch, got ' + (lutErr && lutErr.reason));
+        assert.equal(mockHttps.calls.length, callsAfterInit);
+        await assert.rejects(invoke(hLut.dust, 'getDustImage', {
+            pubDate: '2026-12-09 05:00',
+            pm10: imagePath('pm10', '2026/12/08', '23'),
+            pm25: imagePath('pm25', '2026/12/08', '23')
+        }), /INVALID_IMAGE/);
+        assert.equal(hLut.rows.length, 0);
+        const callsBeforeShift = mockHttps.calls.length;
+
+        // R5-CLAUDE-1: Keep legend box fixed while shifting map interior by (12, 0), (30, 0), and (-30, -24)
+        for (const [dx, dy] of [[12, 0], [30, 0], [-30, -24]]) {
+            const pMapShift = {
+                shape: pBase.shape,
+                get(f, x, y, c) {
+                    const inBox = x >= pBase.box.left && x <= pBase.box.right && y >= pBase.box.top && y <= pBase.box.bottom;
+                    const inMap = x >= pBase.mapArea.left && x < pBase.mapArea.right && y >= pBase.mapArea.top && y < pBase.mapArea.bottom;
+                    if (inMap && !inBox) {
+                        const sx = x - dx;
+                        const sy = y - dy;
+                        if (sx >= pBase.mapArea.left && sx < pBase.mapArea.right && sy >= pBase.mapArea.top && sy < pBase.mapArea.bottom &&
+                            !(sx >= pBase.box.left && sx <= pBase.box.right && sy >= pBase.box.top && sy <= pBase.box.bottom)) {
+                            return pBase.get(f, sx, sy, c);
+                        }
+                        return pBase.get(f, pBase.mapArea.left + 2, pBase.mapArea.top + 2, c);
+                    }
+                    return pBase.get(f, x, y, c);
+                }
+            };
+            const hShift = harness({env, https: mockHttps, pixels: pMapShift});
+            const shiftErr = await invoke(hShift.parser, 'getPixelMap', imagePath('pm10', '2026/12/08', '23'), 'image/gif', hShift.dust.coordinate)
+                .then(() => null, e => e);
+            assert.ok(shiftErr && (shiftErr.reason === 'coastline-transform-mismatch' || shiftErr.reason === 'coastline-transform-drift'),
+                'shift(' + dx + ',' + dy + ') expected coastline transform rejection, got ' + (shiftErr && shiftErr.reason));
+            assert.equal(mockHttps.calls.length, callsBeforeShift);
+        }
+    } finally {
+        removeFileIfExists(cachePath);
+    }
+});
+
+test('R5-CODEX-02/03/04/05/06 & R5-CLAUDE-2: header ink, single-flight expectedStartMs, ticks, explicit size lock, coverage 0.15, single callback', async () => {
+    const cachePath = makeTempCachePath('r6-core-checks');
+    try {
+        // R5-CODEX-02a: Headerless multi-frame image is rejected even when LLM echoes matching timestamps
+        const pHeaderless = pixelsUnseen740({shape: [4, 740, 890, 4], omitHeader: true});
+        assert.throws(() => refiner.refineAndVerify(pHeaderless, makeProposal740('PM10'), {
+            streamType: 'PM10',
+            expectedStartMs: Date.UTC(2026, 11, 9, 0, 0, 0, 0)
+        }), err => err.reason === 'header-timestamp-pixels-missing');
+
+        // R5-CODEX-02b: Concurrent calls with different expectedStartMs do not cross-admit
+        const hSf = harness({env: {AIRKOREA_LAYOUT_CACHE_PATH: cachePath}});
+        hSf.Calibrator.resetRuntimeState();
+        let calls = 0;
+        const pGood = pixelsUnseen740({shape: [4, 740, 890, 4]});
+        const transport = (_req, _body, _t, _k, cb) => {
+            calls += 1;
+            setTimeout(() => cb(null, {data: wrapProviderResponse('gemini', makeProposal740('PM10')).body}), 15);
+        };
+        const baseCalOpts = {
+            streamType: 'PM10',
+            config: hSf.config.image.airkorea_korea_image,
+            providers: ['gemini'],
+            apiKey: 'AQ.MockKey123456',
+            saveCache: false,
+            transport
+        };
+        const [rMatch, rShifted] = await Promise.all([
+            new Promise(res => hSf.Calibrator.calibrateAsync(pGood, Object.assign({expectedStartMs: Date.UTC(2026, 11, 9, 0, 0, 0, 0)}, baseCalOpts), (_e, v) => res(v))),
+            new Promise(res => hSf.Calibrator.calibrateAsync(pGood, Object.assign({expectedStartMs: Date.UTC(2026, 11, 9, 6, 0, 0, 0)}, baseCalOpts), (_e, v) => res(v)))
+        ]);
+        assert.equal(rMatch.ok, true);
+        assert.equal(rShifted.ok, false);
+        assert.equal(rShifted.reason, 'timestamp-start-mismatch');
+        assert.equal(calls, 2, 'distinct expectedStartMs must use distinct single-flight keys');
+
+        // R5-CODEX-03: Reject inflated max ticks (>325 PM10, >205 PM2.5) and canonicalize open-ended upper bounds
+        for (const badTicks of [[0, 31, 81, 151, 999], [0, 31, 81, 151, 350]]) {
+            assert.throws(() => refiner.refineAndVerify(pGood, makeProposal740('PM10', {ticks: badTicks}), {streamType: 'PM10'}),
+                err => err.reason === 'llm-invalid-ticks');
+        }
+        for (const badTicks25 of [[0, 16, 36, 76, 999], [0, 16, 36, 76, 250]]) {
+            assert.throws(() => refiner.refineAndVerify(pGood, makeProposal740('PM25', {ticks: badTicks25}), {streamType: 'PM25'}),
+                err => err.reason === 'llm-invalid-ticks');
+        }
+        const calOpenPm10 = refiner.refineAndVerify(pGood, makeProposal740('PM10', {ticks: [0, 31, 81, 151]}), {streamType: 'PM10'});
+        assert.deepEqual(Array.from(calOpenPm10.profile.legend.bounds.PM10[3]), [151, 320]);
+        const calOpenPm25 = refiner.refineAndVerify(pGood, makeProposal740('PM25', {ticks: [0, 16, 36, 76]}), {streamType: 'PM25'});
+        assert.deepEqual(Array.from(calOpenPm25.profile.legend.bounds.PM25[3]), [76, 200]);
+
+        // R5-CODEX-04b: Non-default hardcoded config.size={width:'740',height:'890'} enforces lock without env vars (0 LLM calls)
+        const mockHttps = makeMockHttps((provider) => wrapProviderResponse(provider, makeProposal740('PM10')));
+        const hHard740 = harness({
+            env: {AIRKOREA_LLM_AUTO_CALIBRATE: 'true', GEMINI_API_KEY: 'AQ.MockKey123456', AIRKOREA_LAYOUT_CACHE_PATH: cachePath},
+            https: mockHttps,
+            pixels: pGood,
+            config: {size: {width: '740', height: '890'}}
+        });
+        const hardErr = await invoke(hHard740.parser, 'getPixelMap', imagePath('pm10'), 'image/gif', hHard740.dust.coordinate)
+            .then(() => null, e => e);
+        assert.ok(hardErr && hardErr.reason === 'unsupported-canvas');
+        assert.equal(mockHttps.calls.length, 0);
+
+        // R5-CODEX-05: Direct calibrateAsync rejects locked config size mismatch BEFORE calling LLM or saving cache
+        const hLocked = harness({
+            env: {
+                AIRKOREA_KOREA_IMAGE_SIZE_WIDTH: '608',
+                AIRKOREA_KOREA_IMAGE_SIZE_HEIGHT: '772',
+                AIRKOREA_LLM_AUTO_CALIBRATE: 'true',
+                GEMINI_API_KEY: 'AQ.MockKey123456',
+                AIRKOREA_LAYOUT_CACHE_PATH: cachePath
+            },
+            https: mockHttps
+        });
+        const directRes = await new Promise(res => hLocked.Calibrator.calibrateAsync(pGood, {
+            streamType: 'PM10',
+            expectedStartMs: Date.UTC(2026, 11, 9, 0, 0, 0, 0),
+            config: hLocked.config.image.airkorea_korea_image
+        }, (_e, v) => res(v)));
+        assert.equal(directRes.ok, false);
+        assert.equal(directRes.reason, 'size-config-mismatch');
+        assert.equal(mockHttps.calls.length, 0);
+        assert.equal(fs.existsSync(cachePath), false);
+
+        // R5-CODEX-06: Partial coverage ~0.155 passes BOTH refineAndVerify and validateDynamicProfile; < 0.15 fails both
+        const pMidCov = pixelsUnseen740({
+            shape: [4, 740, 890, 4],
+            pixelFn: (_f, _x, y, c, bg) => (y < 180 ? bg[c] : 255)
+        });
+        const midCal = refiner.refineAndVerify(pMidCov, makeProposal740('PM10'), {streamType: 'PM10'});
+        assert.ok(midCal.profile.verification.mapLegendCoverage >= 0.15 && midCal.profile.verification.mapLegendCoverage < 0.20,
+            'expected coverage in [0.15, 0.20), got ' + midCal.profile.verification.mapLegendCoverage);
+        assert.equal(refiner.validateDynamicProfile(pMidCov, midCal.profile, {streamType: 'PM10'}), true);
+
+        const pLowCov = pixelsUnseen740({
+            shape: [4, 740, 890, 4],
+            pixelFn: (_f, _x, y, c, bg) => (y < 140 ? bg[c] : 255)
+        });
+        assert.throws(() => refiner.refineAndVerify(pLowCov, makeProposal740('PM10'), {streamType: 'PM10'}),
+            err => err.reason === 'map-legend-coverage-low');
+        assert.throws(() => refiner.validateDynamicProfile(pLowCov, midCal.profile, {streamType: 'PM10'}),
+            err => err.reason === 'map-legend-coverage-low');
+
+        // snapMapArea idempotence on thick solid-black outer margins (820x820 / 820x830 border shape)
+        const pBlackMargin = {
+            shape: pGood.shape,
+            get(f, x, y, c) {
+                if (c === 3) return 255;
+                if ((x < 30 || y >= 868) && !(y >= 14 && y <= 23)) return 0;
+                return pGood.get(f, x, y, c);
+            }
+        };
+        const snap1 = refiner.snapMapArea(pBlackMargin, [34, 60, 704, 862], 740, 890);
+        assert.deepEqual(snap1, {left: 44, right: 696, top: 68, bottom: 856});
+        const snap2 = refiner.snapMapArea(pBlackMargin, [snap1.left, snap1.top, snap1.right, snap1.bottom], 740, 890);
+        assert.deepEqual(snap2, snap1);
+        const calBlackMargin = refiner.refineAndVerify(pBlackMargin, makeProposal740('PM10', {noisePx: 8}), {streamType: 'PM10'});
+        assert.deepEqual(calBlackMargin.profile.mapArea, {left: 44, right: 696, top: 68, bottom: 856});
+        assert.equal(refiner.validateDynamicProfile(pBlackMargin, calBlackMargin.profile, {streamType: 'PM10'}), true);
+
+        // R5-CLAUDE-2: Downstream throw on both LLM-calibrated path and cached dynamic path invokes cb once with 0 false ALERT/logs
+        const makeSyncMockHttps = () => ({
+            request(opts, cb) {
+                const req = new EventEmitter();
+                req.setTimeout = () => {};
+                req.write = () => {};
+                req.destroy = () => {};
+                req.end = () => {
+                    const provider = opts.hostname.includes('googleapis')
+                        ? 'gemini'
+                        : (opts.hostname.includes('openai') ? 'openai' : 'anthropic');
+                    const res = new EventEmitter();
+                    res.statusCode = 200;
+                    cb(res);
+                    const wrapped = wrapProviderResponse(provider, makeProposal740('PM10'));
+                    res.emit('data', Buffer.from(JSON.stringify(wrapped.body), 'utf8'));
+                    res.emit('end');
+                };
+                return req;
+            }
+        });
+        for (const tag of ['llm', 'cached']) {
+            const hCb = harness({
+                env: {AIRKOREA_LLM_AUTO_CALIBRATE: 'true', GEMINI_API_KEY: 'AQ.MockKey123456', AIRKOREA_LAYOUT_CACHE_PATH: cachePath},
+                https: makeSyncMockHttps(),
+                pixels: pGood
+            });
+            const cbCalls = [];
+            let escaped = null;
+            try {
+                hCb.parser.getPixelMap(imagePath('pm10', '2026/12/08', '23'), 'image/gif', hCb.dust.coordinate, function (err, map) {
+                    cbCalls.push(err ? ('err:' + (err.reason || err.message)) : ('ok:' + map.layout));
+                    if (!err) throw new Error('downstream ' + tag + ' throw');
+                });
+            } catch (e) {
+                escaped = e;
+            }
+            assert.equal(cbCalls.length, 1, tag + ' path callback must fire once: ' + JSON.stringify(cbCalls));
+            assert.ok(escaped && escaped.message === 'downstream ' + tag + ' throw');
+            assert.equal(hCb.logs.filter(l => l.text.includes('Unsupported AirKorea image layout') || l.text.includes('ALERT')).length, 0);
+        }
     } finally {
         removeFileIfExists(cachePath);
     }

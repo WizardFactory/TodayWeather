@@ -88,17 +88,24 @@ observed ranges (descriptive observations, not a fixed cycle-to-count table):
     default) with pure-JS PNG first/last frames (`airkoreaPngEncoder.js`).
   - [`airkoreaLayoutRefiner.js`](../../server/lib/airkoreaLayoutRefiner.js) and
     [`airkoreaCoastlineCalibrator.js`](../../server/lib/airkoreaCoastlineCalibrator.js)
-    deterministically snap bounding boxes, verify pollutant/tick semantics
-    (modern and pre-2018 discrete scales), KST header timestamps, 4-hue order
+    deterministically snap bounding boxes, verify canonical pollutant/tick bounds
+    (`<= 320` PM10, `<= 200` modern and pre-2018 discrete PM2.5), verify header
+    ink change (`hasChangingHeaderInk`) plus KST header timestamps, 4-hue order
     and per-frame `maxFlatRun`/drift across all frames, `>= 0.15` map legend
-    coverage, and peninsula+Jeju chamfer coastline fit (`0.002 <= darkDensity < 0.25`)
-    followed by `layout.validate(..., { dynamicProfile })` re-validation before
-    atomic cache persistence (`server/data/airkorea-layout-cache.json`). Known
-    or cached canvases with corrupted legends never trigger LLM calls and fail
-    closed immediately. Explicit `options.dynamicProfile` takes precedence in
+    coverage (aligned across initial admission and cache revalidation), and
+    peninsula+Jeju chamfer coastline fit (`0.002 <= darkDensity < 0.25`).
+    Revalidation of cached profiles also verifies incoming frame 0 legend colors
+    against the cached `legend.lut`, `snapMapArea` edge stability (`<= 4 px`),
+    and `verifyCoastlineTransform` (`<= 4 px` landmark drift / `<= 0.015` scale
+    drift) before decoding via `stationDynamic`. Initial `calibrateAsync()` checks
+    config compatibility (`assertConfigCompatibleWithCanvas`) and runs
+    `layout.validate(..., { dynamicProfile })` BEFORE atomic cache persistence
+    (`server/data/airkorea-layout-cache.json`). Known or cached canvases with
+    corrupted legends, shifted maps, or LUT drift fail closed immediately without
+    triggering Vision LLMs. Explicit `options.dynamicProfile` takes precedence in
     both `validate()` and `station()` (`stationDynamic`).
 
-Both PM10 and PM2.5 paths are required for each collection attempt. `getDustImage` checks both paths before returning the first path error so a dual failure records diagnostics for every failing stream. A missing or invalid path, mismatched image size, or malformed/flat frame legend rejects the pair with `INVALID_IMAGE` before station writes. [`AirkoreaImageParser`](../../server/lib/airkorea.finedust.image.parser.js) tracks consecutive rejections and the one-time rectangular-fallback warning at worker-process module scope (surviving per-cycle `new AirkoreaHourlyForecastCtrl().do()` runs), logs the failure stream (`PM10`, `PM25`, or `default`) and reason plus `observed` vs `configured` dimensions, and emits `ImgParser> ALERT repeated AirKorea image layout failure` once two or more consecutive `INVALID_IMAGE` rejections occur for that stream, resetting that stream's counter on its next valid decode. Existing stored rows are retained; separate Mongo upserts remain non-transactional after partial storage failure.
+Both PM10 and PM2.5 paths are required for each collection attempt. `getDustImage` checks both paths before returning the first path error so a dual failure records diagnostics for every failing stream. A missing or invalid path, mismatched image size, or malformed/flat frame legend rejects the pair with `INVALID_IMAGE` before station writes. [`AirkoreaImageParser`](../../server/lib/airkorea.finedust.image.parser.js) tracks consecutive rejections and the one-time rectangular-fallback warning at worker-process module scope (surviving per-cycle `new AirkoreaHourlyForecastCtrl().do()` runs), invokes success callbacks outside `try/catch` blocks so consumer exceptions do not trigger double callbacks or false alerts, logs the failure stream (`PM10`, `PM25`, or `default`) and reason plus `observed` vs `configured` dimensions, and emits `ImgParser> ALERT repeated AirKorea image layout failure` once two or more consecutive `INVALID_IMAGE` rejections occur for that stream, resetting that stream's counter on its next valid decode. Existing stored rows are retained; separate Mongo upserts remain non-transactional after partial storage failure.
 
 ## Calibration
 
@@ -108,8 +115,11 @@ all three built-in profiles (`608×772`, `820×820`, `820×830`) auto-match clea
 and unknown sizes fall through to cache/Vision LLM calibration (when enabled);
 explicit `AIRKOREA_KOREA_IMAGE_SIZE_WIDTH`/`SIZE_HEIGHT` (or non-default
 hardcoded `size`) locks the expected canvas size and rejects mismatches with
-`size-config-mismatch` without calling any LLM. Out-of-bounds or degenerate
-`MAP_*`/`COORDI_*` overrides always fail closed with `INVALID_IMAGE` (`0` writes).
+`size-config-mismatch` without calling any LLM. Custom `MAP_*` or `COORDI_*`
+overrides must pair with an explicit `SIZE_*` lock (or match the configured
+`608×772` dimensions); unlocked geometry overrides on any mismatched canvas size
+fail closed with `geometry-override-size-mismatch` (`0` LLM calls, `0` writes),
+and malformed geometry overrides always fail closed with `invalid-geometry`.
 
 | Suffix | `608×772` Default (`#3384`) | `820×820` (`#2756`) | `820×830` (2017) |
 | --- | --- | --- | --- |
@@ -134,6 +144,16 @@ Secrets (`GEMINI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`) stay outside G
 | `AIRKOREA_LLM_TIMEOUT_MS` | `60000` | Per-provider HTTPS request timeout (ms) |
 | `AIRKOREA_LLM_COOLDOWN_MS` | `1800000` | Per-key cooldown after all providers fail (ms) |
 | `AIRKOREA_LAYOUT_CACHE_PATH` | `server/data/airkorea-layout-cache.json` | Ignored atomic JSON cache for verified dynamic `schemaVersion: 1` profiles |
+
+### Stale-cache recovery (`AIRKOREA_LAYOUT_CACHE_PATH`)
+
+Because cached dynamic profiles fail closed without automatically re-invoking Vision LLMs when `validateDynamicProfile` rejects a shifted coastline (`coastline-transform-drift` / `coastline-transform-mismatch`), shifted map box (`dynamic-map-area-mismatch`), or changed legend palette (`legend-lut-mismatch`), recover intentionally after a provider format shift at an already-cached canvas dimension by verifying the incoming GIF and removing only the affected cache file (default `server/data/airkorea-layout-cache.json`, or `$AIRKOREA_LAYOUT_CACHE_PATH`):
+
+```sh
+rm -f "${AIRKOREA_LAYOUT_CACHE_PATH:-server/data/airkorea-layout-cache.json}"
+```
+
+On the next unlocked collection cycle (or manual offline `airkorea-llm-harness.js` smoke), the worker re-calibrates via the Vision LLM chain and writes a fresh atomic cache file only after deterministic verification succeeds.
 
 AirKorea `dataTime`/`pubDate` keep their existing KST display strings. New BSON
 `date` values represent those KST hours as UTC instants; the KAQ writer is

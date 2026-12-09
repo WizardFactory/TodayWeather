@@ -11,6 +11,7 @@ var path = require('path');
 var https = require('https');
 var pngEncoder = require('./airkoreaPngEncoder');
 var refiner = require('./airkoreaLayoutRefiner');
+var layout = require('./airkoreaImageLayout');
 
 var DEFAULT_PROVIDERS = ['gemini', 'openai', 'anthropic'];
 var DEFAULT_MODELS = {
@@ -208,11 +209,14 @@ function defaultHttpJson(opts, bodyStr, timeoutMs, apiKey, cb) {
         res.on('end', function () {
             var raw = Buffer.concat(chunks).toString('utf8');
             if (res.statusCode >= 200 && res.statusCode < 300) {
+                var parsedData;
                 try {
-                    finish(null, { statusCode: res.statusCode, data: JSON.parse(raw) });
+                    parsedData = JSON.parse(raw);
                 } catch (parseErr) {
                     finish(new Error('Invalid JSON response (' + parseErr.message + ')'));
+                    return;
                 }
+                finish(null, { statusCode: res.statusCode, data: parsedData });
                 return;
             }
             var err = new Error('HTTP_' + res.statusCode + ': ' + redactSecrets(raw.slice(0, 240), [apiKey]));
@@ -400,8 +404,9 @@ function calibrateWithProvider(pixels, providerName, options, callback) {
             });
         }
 
+        var verified;
         try {
-            var verified = refiner.refineAndVerify(pixels, proposal, {
+            verified = refiner.refineAndVerify(pixels, proposal, {
                 streamType: opts.streamType,
                 expectedStartMs: opts.expectedStartMs,
                 requireTimestamps: opts.requireTimestamps,
@@ -411,15 +416,6 @@ function calibrateWithProvider(pixels, providerName, options, callback) {
                     model: model,
                     calibratedAt: new Date().toISOString()
                 }
-            });
-            return callback(null, {
-                ok: true,
-                provider: providerName,
-                model: model,
-                latencyMs: latencyMs,
-                proposal: proposal,
-                profile: verified.profile,
-                usage: resp && resp.data ? (resp.data.usageMetadata || resp.data.usage || null) : null
             });
         } catch (verifyErr) {
             return callback(null, {
@@ -432,6 +428,15 @@ function calibrateWithProvider(pixels, providerName, options, callback) {
                 usage: resp && resp.data ? (resp.data.usageMetadata || resp.data.usage || null) : null
             });
         }
+        return callback(null, {
+            ok: true,
+            provider: providerName,
+            model: model,
+            latencyMs: latencyMs,
+            proposal: proposal,
+            profile: verified.profile,
+            usage: resp && resp.data ? (resp.data.usageMetadata || resp.data.usage || null) : null
+        });
     });
 }
 
@@ -448,39 +453,79 @@ function calibrateAsync(pixels, options, callback) {
     }
     var width = shape[1];
     var height = shape[2];
-    var key = cacheKey(width, height, opts.streamType || 'ANY');
-
-    var now = Date.now();
-    var cooldownMs = Number(opts.cooldownMs !== undefined
-        ? opts.cooldownMs
-        : ((config.llm && config.llm.cooldownMs !== undefined) ? config.llm.cooldownMs : DEFAULT_COOLDOWN_MS));
-    if (cooldownUntilByKey[key] && now < cooldownUntilByKey[key]) {
-        return callback(null, { ok: false, reason: 'llm-cooldown-active', attempts: [] });
-    }
-
-    if (inFlightByKey[key]) {
-        inFlightByKey[key].push(callback);
-        return;
-    }
-    inFlightByKey[key] = [callback];
-
-    function settle(result) {
-        var waiters = inFlightByKey[key] || [];
-        delete inFlightByKey[key];
-        for (var i = 0; i < waiters.length; i++) {
-            waiters[i](null, result);
+    if (config && config.size) {
+        try {
+            layout.assertConfigCompatibleWithCanvas(width, height, config);
+        } catch (cfgErr) {
+            return callback(null, {
+                ok: false,
+                reason: (cfgErr && cfgErr.reason) ? cfgErr.reason : 'size-config-mismatch',
+                attempts: []
+            });
         }
     }
 
     var providers = Array.isArray(opts.providers) && opts.providers.length > 0
         ? opts.providers.slice()
         : parseProviderList(config);
+    var cooldownKey = cacheKey(width, height, opts.streamType || 'ANY');
+    var startKey = Number.isFinite(opts.expectedStartMs) ? String(opts.expectedStartMs) : 'nostart';
+    var flightKey = cooldownKey + ':' + startKey + ':' + providers.join(',');
+
+    var now = Date.now();
+    var cooldownMs = Number(opts.cooldownMs !== undefined
+        ? opts.cooldownMs
+        : ((config.llm && config.llm.cooldownMs !== undefined) ? config.llm.cooldownMs : DEFAULT_COOLDOWN_MS));
+    if (cooldownUntilByKey[cooldownKey] && now < cooldownUntilByKey[cooldownKey]) {
+        return callback(null, { ok: false, reason: 'llm-cooldown-active', attempts: [] });
+    }
+
+    if (inFlightByKey[flightKey]) {
+        inFlightByKey[flightKey].push({ pixels: pixels, opts: opts, callback: callback });
+        return;
+    }
+    inFlightByKey[flightKey] = [{ pixels: pixels, opts: opts, callback: callback }];
+
+    function settle(result) {
+        var waiters = inFlightByKey[flightKey] || [];
+        delete inFlightByKey[flightKey];
+        for (var i = 0; i < waiters.length; i++) {
+            var w = waiters[i];
+            if (i > 0 && result && result.ok && result.profile &&
+                (w.pixels !== pixels || (w.opts && w.opts.config !== config))) {
+                try {
+                    var wCfg = w.opts && w.opts.config;
+                    if (wCfg && wCfg.size) {
+                        layout.validate(w.pixels, wCfg, {
+                            dynamicProfile: result.profile,
+                            streamType: w.opts.streamType,
+                            skipCoastline: w.opts.skipCoastline
+                        });
+                    } else {
+                        refiner.validateDynamicProfile(w.pixels, result.profile, {
+                            streamType: w.opts && w.opts.streamType,
+                            skipCoastline: w.opts && w.opts.skipCoastline
+                        });
+                    }
+                } catch (waiterErr) {
+                    w.callback(null, {
+                        ok: false,
+                        reason: (waiterErr && waiterErr.reason) ? waiterErr.reason : 'llm-revalidation-failed',
+                        attempts: result.attempts
+                    });
+                    continue;
+                }
+            }
+            w.callback(null, result);
+        }
+    }
+
     var attempts = [];
 
     function next(idx) {
         if (idx >= providers.length) {
             if (cooldownMs > 0) {
-                cooldownUntilByKey[key] = Date.now() + cooldownMs;
+                cooldownUntilByKey[cooldownKey] = Date.now() + cooldownMs;
             }
             var finalReason = attempts.length > 0 ? attempts[attempts.length - 1].reason : 'llm-all-providers-failed';
             return settle({ ok: false, reason: finalReason, attempts: attempts });
@@ -488,6 +533,32 @@ function calibrateAsync(pixels, options, callback) {
 
         var providerName = providers[idx];
         calibrateWithProvider(pixels, providerName, opts, function (_err, res) {
+            if (res.ok && res.profile && config && config.size) {
+                try {
+                    layout.validate(pixels, config, {
+                        dynamicProfile: res.profile,
+                        streamType: opts.streamType,
+                        skipCoastline: opts.skipCoastline
+                    });
+                } catch (cfgValErr) {
+                    var cfgReason = (cfgValErr && cfgValErr.reason) ? cfgValErr.reason : 'llm-revalidation-failed';
+                    attempts.push({
+                        provider: res.provider,
+                        model: res.model || getModelName(providerName, config),
+                        ok: false,
+                        reason: cfgReason,
+                        latencyMs: res.latencyMs || 0
+                    });
+                    if (cfgReason === 'size-config-mismatch' ||
+                        cfgReason === 'geometry-override-size-mismatch' ||
+                        cfgReason === 'invalid-geometry' ||
+                        cfgReason === 'missing-geometry') {
+                        return settle({ ok: false, reason: cfgReason, attempts: attempts });
+                    }
+                    return next(idx + 1);
+                }
+            }
+
             attempts.push({
                 provider: res.provider,
                 model: res.model || getModelName(providerName, config),
@@ -496,7 +567,7 @@ function calibrateAsync(pixels, options, callback) {
                 latencyMs: res.latencyMs || 0
             });
             if (res.ok) {
-                delete cooldownUntilByKey[key];
+                delete cooldownUntilByKey[cooldownKey];
                 try {
                     if (opts.saveCache !== false) {
                         saveCachedProfile(res.profile, opts.streamType, config);
