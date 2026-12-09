@@ -2735,3 +2735,120 @@ test('R11-01..R11-04: memCache S3-key/epoch guards, late 404 vs newer hit, stric
         removeFileIfExists(cache3);
     }
 });
+
+test('R12-01: parseKstTimestamp enforces exact month tokens and consistent numeric separators in refiner and CLI', async () => {
+    const cacheCli = makeTempCachePath('r12-01-cli');
+    const {pixels830} = require('./airkorea-image-harness');
+    const syncMod = require('../../scripts/airkorea-layout-sync');
+
+    try {
+        // 1. Direct parseKstTimestamp rejects prefix-only month names, constructor lookup, trailing dot on full/May, mixed separators, missing boundary
+        for (const badTs of [
+            'Decoy 09 2026 00:00 KST',
+            'Mayday 09 2026 00:00 KST',
+            'Januaryx 09 2026 00:00 KST',
+            'constructor 09 2026 00:00 KST',
+            'December. 09 2026 00:00 KST',
+            'May. 09 2026 00:00 KST',
+            '2026.12-09 00:00 KST',
+            '2026-12-09. 00:00 KST',
+            '2026-12-0900:00 KST',
+            '2026년 12-09 00:00 KST'
+        ]) {
+            assert.equal(Number.isNaN(refiner.parseKstTimestamp(badTs)), true, 'expected NaN for ' + badTs);
+        }
+
+        // Accepts valid exact month tokens (abbr/dot/full, Sept.) and consistent numeric formats
+        const expectedDec = Date.UTC(2026, 11, 9, 0, 0, 0);
+        for (const okDec of [
+            'Dec 09 2026 00:00 KST',
+            'Dec. 09, 2026 00:00 KST',
+            'December 09, 2026 00:00 KST',
+            '2026. 12. 09. 00:00 KST',
+            '2026.12.09 00:00 KST',
+            '2026-12-09 00:00 KST',
+            '2026/12/09 00:00 KST',
+            '2026년 12월 09일 00:00 KST'
+        ]) {
+            assert.equal(refiner.parseKstTimestamp(okDec), expectedDec, 'expected Dec 9 UTC for ' + okDec);
+        }
+        const expectedSep = Date.UTC(2026, 8, 9, 0, 0, 0);
+        for (const okSep of ['Sept. 09 2026 00:00 KST', 'September 09 2026 00:00 KST']) {
+            assert.equal(refiner.parseKstTimestamp(okSep), expectedSep, 'expected Sep 9 UTC for ' + okSep);
+        }
+
+        // 2. refineAndVerify on 1-frame 820x830 PM2.5 fixture under BOTH default & requireTimestamps: false
+        const map830Area = {left: 77, right: 663, top: 80, bottom: 798};
+        const coast830 = makeCoastMask(820, 830, map830Area);
+        const base830One = pixels830({shape: [1, 820, 830, 4]});
+        const p830OneFrame = {
+            shape: [1, 820, 830, 4],
+            get(f, x, y, c) {
+                if (x < map830Area.left || x >= map830Area.right || y < map830Area.top || y >= map830Area.bottom) {
+                    if (x >= map830Area.left - 1 && x <= map830Area.right && y >= map830Area.top - 1 && y <= map830Area.bottom) {
+                        return c === 3 ? 255 : 48;
+                    }
+                    if (x >= 675 && x <= 698 && y >= 79 && y <= 798) return base830One.get(f, x, y, c);
+                    return 255;
+                }
+                if (c < 3 && coast830.has(y * 820 + x)) return 42;
+                return base830One.get(f, x, y, c);
+            }
+        };
+        const pre2018Ticks = [0, 3, 6, 9, 12, 15, 19, 22, 26, 29, 32, 36, 39, 43, 46, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100, 110, 120, 130, 140, 150, 160, 170, 180, 190, 200];
+        const makeProp830One = (firstKst, lastKst) => ({
+            canvas_width: 820,
+            canvas_height: 830,
+            pollutant: 'PM2.5',
+            first_frame_timestamp_kst: firstKst,
+            last_frame_timestamp_kst: lastKst,
+            legend_orientation: 'vertical',
+            legend_direction: 'high_to_low',
+            legend_style: 'discrete',
+            legend_tick_numbers: pre2018Ticks,
+            legend_bar_bbox_px: [675, 79, 698, 798],
+            legend_box_bbox_px: null,
+            map_bbox_px: [77, 80, 663, 798],
+            has_overlays: true
+        });
+
+        assert.throws(
+            () => refiner.refineAndVerify(p830OneFrame, makeProp830One('Decoy 09 2017 00:00 KST', 'Decoy 09 2017 00:00 KST'), {streamType: 'PM25'}),
+            err => err && err.reason === 'llm-invalid-timestamp'
+        );
+        assert.throws(
+            () => refiner.refineAndVerify(p830OneFrame, makeProp830One('Decoy 09 2017 00:00 KST', 'Decoy 09 2017 00:00 KST'), {streamType: 'PM25', requireTimestamps: false}),
+            err => err && err.reason === 'llm-invalid-timestamp'
+        );
+        assert.throws(
+            () => refiner.refineAndVerify(p830OneFrame, makeProp830One('2017.11-20 00:00 KST', null), {streamType: 'PM25'}),
+            err => err && err.reason === 'llm-invalid-timestamp'
+        );
+        assert.ok(refiner.refineAndVerify(p830OneFrame, makeProp830One('Nov 20 2017 00:00 KST', null), {streamType: 'PM25'}).profile);
+        assert.ok(refiner.refineAndVerify(p830OneFrame, makeProp830One('November 20, 2017 00:00 KST', null), {streamType: 'PM25', requireTimestamps: false}).profile);
+
+        // 3. CLI calibrateSingleGif with BOTH default flags and --allow-missing-timestamps
+        const runCli = async (firstKst, lastKst, extraFlags = []) => {
+            const hCli = harness({
+                env: {
+                    AIRKOREA_LAYOUT_CACHE_PATH: cacheCli,
+                    AIRKOREA_LLM_AUTO_CALIBRATE: 'true',
+                    AIRKOREA_LLM_PROVIDERS: 'gemini',
+                    GEMINI_API_KEY: 'AQ.SecretCliR1201'
+                },
+                https: makeMockHttps(() => wrapProviderResponse('gemini', makeProp830One(firstKst, lastKst)))
+            });
+            hCli.Calibrator.resetRuntimeState();
+            const args = syncMod.parseCliArgs(['--calibrate-gif', 'single-830.gif', '--stream', 'PM25'].concat(extraFlags));
+            return syncMod.calibrateSingleGif(args, {
+                getPixels: (_p, _t, cb) => cb(null, p830OneFrame),
+                calibrator: hCli.Calibrator
+            });
+        };
+        await assert.rejects(() => runCli('Decoy 09 2017 00:00 KST', 'Decoy 09 2017 00:00 KST'), /llm-invalid-timestamp/);
+        await assert.rejects(() => runCli('Decoy 09 2017 00:00 KST', 'Decoy 09 2017 00:00 KST', ['--allow-missing-timestamps']), /llm-invalid-timestamp/);
+        await assert.rejects(() => runCli('Nov 20 2017 00:00 KST', 'Decoy 20 2017 00:00 KST', ['--allow-missing-timestamps']), /llm-invalid-timestamp/);
+    } finally {
+        removeFileIfExists(cacheCli);
+    }
+});

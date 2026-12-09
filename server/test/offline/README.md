@@ -14,9 +14,9 @@ rejection, consecutive `INVALID_IMAGE`
 alerting, missing pixels, original-record lookup through the hourly job, KST
 frame dates and UTC storage instants.
 
-`airkorea-llm-calibrator.test.js` (`16` tests) covers the pure-JS PNG encoder,
+`airkorea-llm-calibrator.test.js` (`17` tests) covers the pure-JS PNG encoder,
 peninsula+Jeju coastline chamfer calibrator (using deep-frozen coastline reference exports), deterministic layout/legend/tick/timestamp
-refiner (including single-frame `first_frame_timestamp_kst` enforcement, strict type/format/span validation even when optional timestamps are disabled, semantic hue/grade/bounds/LUT/overlay-filter integer invariants, strict `source` enum, and continuous/post-`2018-03-27 00:00 KST` PM2.5 era bounds),
+refiner (including single-frame `first_frame_timestamp_kst` enforcement, exact English month-token and consistent numeric-separator parsing in `parseKstTimestamp`, strict type/format/span validation even when optional timestamps are disabled, semantic hue/grade/bounds/LUT/overlay-filter integer invariants, strict `source` enum, and continuous/post-`2018-03-27 00:00 KST` PM2.5 era bounds),
 unified `validate()` / `station()` dynamic JSON precedence, `< 150px` shape-before-geometry check and pre-S3 bounds validation, durable
 `airkoreaLayoutStore.js` lifecycle (source-keyed memory TTL with epoch guards + immediate `profiles` local refresh on negative hits + strict corrupt/`null` local cache rejection + mock S3 GET/PUT
 `AES256`, custom prefix keys, single-dispatch `callS3Op`, `403` `ANY` fallthrough, transient fallback per key, GET-vs-`404`/newer-hit/PUT epoch guards, `ANY` fallback memory-cache precedence & non-clobbering `404` invalidation, per-key FIFO PUT serialization & callback exception safety,

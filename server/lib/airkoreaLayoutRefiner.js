@@ -56,10 +56,24 @@ function isCanonicalBoundsForStream(bp, stream, leg) {
     return false;
 }
 
-var MONTHS = {
-    jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5,
-    jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11
-};
+var MONTH_TOKENS = Object.freeze({
+    jan: 0, january: 0,
+    feb: 1, february: 1,
+    mar: 2, march: 2,
+    apr: 3, april: 3,
+    may: 4,
+    jun: 5, june: 5,
+    jul: 6, july: 6,
+    aug: 7, august: 7,
+    sep: 8, sept: 8, september: 8,
+    oct: 9, october: 9,
+    nov: 10, november: 10,
+    dec: 11, december: 11
+});
+var MONTH_DOT_ABBR = Object.freeze({
+    jan: true, feb: true, mar: true, apr: true, jun: true, jul: true,
+    aug: true, sep: true, sept: true, oct: true, nov: true, dec: true
+});
 
 function invalid(reason) {
     var err = new Error('INVALID_IMAGE');
@@ -122,18 +136,31 @@ function parseKstTimestamp(raw) {
     var s = raw.trim().replace(/\s+/g, ' ');
     var m;
 
-    // 1. Numeric YYYY[.-/]MM[.-/]DD HH:MM [KST]
-    m = /^(\d{4})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})\s*(?:일|\.)?\s*(\d{1,2})\s*:\s*(\d{2})(?:\s*(?:KST|UTC\+9))?$/i.exec(s);
+    // 1a. Korean numeric YYYY년 MM월 DD일 HH:MM [KST]
+    m = /^(\d{4})\s*년\s*(\d{1,2})\s*월\s*(\d{1,2})\s*일\s+(\d{1,2})\s*:\s*(\d{2})(?:\s*(?:KST|UTC\+9))?$/i.exec(s);
     if (m) {
         return validateUtcDateParts(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]));
     }
 
-    // 2. English Month-Name DD YYYY HH:MM [KST], e.g. "DEC 08 2026 18:00 KST" or "Nov 08 2017 00:00 KST"
-    m = /^([A-Za-z]{3,9})\s+(\d{1,2}),?\s+(\d{4})\s+(\d{1,2})\s*:\s*(\d{2})(?:\s*(?:KST|UTC\+9))?$/i.exec(s);
+    // 1b. Dot numeric YYYY.MM.DD[.] HH:MM [KST]
+    m = /^(\d{4})\s*\.\s*(\d{1,2})\s*\.\s*(\d{1,2})\.?\s+(\d{1,2})\s*:\s*(\d{2})(?:\s*(?:KST|UTC\+9))?$/i.exec(s);
     if (m) {
-        var mon = MONTHS[m[1].slice(0, 3).toLowerCase()];
-        if (mon === undefined) return NaN;
-        return validateUtcDateParts(Number(m[3]), mon, Number(m[2]), Number(m[4]), Number(m[5]));
+        return validateUtcDateParts(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]));
+    }
+
+    // 1c. Dash or slash numeric YYYY-MM-DD HH:MM / YYYY/MM/DD HH:MM (consistent separator, whitespace before HH:MM)
+    m = /^(\d{4})\s*([-/])\s*(\d{1,2})\s*\2\s*(\d{1,2})\s+(\d{1,2})\s*:\s*(\d{2})(?:\s*(?:KST|UTC\+9))?$/i.exec(s);
+    if (m) {
+        return validateUtcDateParts(Number(m[1]), Number(m[3]) - 1, Number(m[4]), Number(m[5]), Number(m[6]));
+    }
+
+    // 2. English Month-Name DD YYYY HH:MM [KST], e.g. "DEC 08 2026 18:00 KST" or "Nov. 08, 2017 00:00 KST"
+    m = /^([A-Za-z]+)(\.?)\s+(\d{1,2}),?\s+(\d{4})\s+(\d{1,2})\s*:\s*(\d{2})(?:\s*(?:KST|UTC\+9))?$/i.exec(s);
+    if (m) {
+        var token = m[1].toLowerCase();
+        if (!Object.prototype.hasOwnProperty.call(MONTH_TOKENS, token)) return NaN;
+        if (m[2] === '.' && !Object.prototype.hasOwnProperty.call(MONTH_DOT_ABBR, token)) return NaN;
+        return validateUtcDateParts(Number(m[4]), MONTH_TOKENS[token], Number(m[3]), Number(m[5]), Number(m[6]));
     }
 
     return NaN;
