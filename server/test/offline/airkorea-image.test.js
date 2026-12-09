@@ -6,8 +6,9 @@ const assert = require('node:assert/strict');
 const AqiConverter = require('../../lib/aqi.converter');
 const layout = require('../../lib/airkoreaImageLayout');
 const refiner = require('../../lib/airkoreaLayoutRefiner');
+const layoutStore = require('../../lib/airkoreaLayoutStore');
 const coastlineData = require('../../lib/airkoreaCoastlineData');
-const {LEGACY_820_ENV, LEGACY_830_ENV, pixels, pixels820, pixels830, imagePath, harness, invoke, pipeline} = require('./airkorea-image-harness');
+const {LEGACY_820_ENV, LEGACY_830_ENV, pixels, pixels820, pixels830, pixelsUnseen740, imagePath, harness, invoke, pipeline} = require('./airkorea-image-harness');
 
 const DEFAULT_608_AREA = {left: 11, right: 597, top: 42, bottom: 761};
 function lccPoint(lat, lon) {
@@ -775,4 +776,57 @@ test('unified JSON engine validates and decodes unseen 760x840 discrete-band lay
     const pxBad = makeDiscrete760(true);
     assert.throws(() => layout.validate(pxBad, cfg, {dynamicProfile: discreteProfile, streamType: 'PM10'}),
         err => err && err.message === 'INVALID_IMAGE' && err.reason === 'legend-band-mismatch');
+});
+
+test('R7-03: last-frame blank map with intact legend rejects fail-closed with 0 station rows in both refineAndVerify and getDustImage', async () => {
+    const os = require('os');
+    const cachePath = path.join(os.tmpdir(), 'tw-r703-cache-' + process.pid + '-' + Date.now() + '.json');
+    try {
+        const pxGood = pixelsUnseen740({shape: [4, 740, 890, 4]});
+        const pxBlankLastMap = pixelsUnseen740({
+            shape: [4, 740, 890, 4],
+            pixelFn(f) {
+                return f === 3 ? 255 : undefined;
+            }
+        });
+        const proposal = {
+            canvas_width: 740,
+            canvas_height: 890,
+            pollutant: 'PM10',
+            first_frame_timestamp_kst: '2026. 12. 09. 00:00 KST',
+            last_frame_timestamp_kst: '2026. 12. 09. 03:00 KST',
+            legend_orientation: 'horizontal',
+            legend_direction: 'low_to_high',
+            legend_style: 'continuous',
+            legend_tick_numbers: [0, 31, 81, 151, 320],
+            legend_bar_bbox_px: [430, 806, 643, 820],
+            legend_box_bbox_px: [414, 774, 665, 846],
+            map_bbox_px: [44, 68, 696, 856],
+            has_overlays: true
+        };
+        assert.throws(
+            () => refiner.refineAndVerify(pxBlankLastMap, proposal, {streamType: 'PM10'}),
+            err => err && err.message === 'INVALID_IMAGE' && err.reason === 'map-legend-coverage-low'
+        );
+
+        const validCal10 = refiner.refineAndVerify(pxGood, proposal, {streamType: 'PM10'});
+        const validCal25 = refiner.refineAndVerify(pxGood, Object.assign({}, proposal, {
+            pollutant: 'PM2.5',
+            legend_tick_numbers: [0, 16, 36, 76, 200]
+        }), {streamType: 'PM25'});
+        layoutStore.saveLocalCachedProfile(validCal10.profile, 'PM10', {llm: {cachePath}});
+        layoutStore.saveLocalCachedProfile(validCal25.profile, 'PM25', {llm: {cachePath}});
+
+        const h = harness({
+            env: {AIRKOREA_LAYOUT_CACHE_PATH: cachePath},
+            pixels: pxBlankLastMap
+        });
+        await assert.rejects(
+            pipeline(h),
+            err => err && err.message === 'INVALID_IMAGE' && err.reason === 'map-legend-coverage-low'
+        );
+        assert.equal(h.rows.length, 0, 'corrupted final frame map must store 0 rows');
+    } finally {
+        try { if (fs.existsSync(cachePath)) fs.unlinkSync(cachePath); } catch (_e) {}
+    }
 });

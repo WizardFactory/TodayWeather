@@ -108,18 +108,25 @@ function createTransportClient(args) {
     return {
         getObject: function (params, cb) {
             var tmpOut = path.join(os.tmpdir(), 'tw-s3-get-' + process.pid + '-' + Date.now() + '-' + Math.random().toString(16).slice(2) + '.json');
+            var body = null;
+            var runErr = null;
             try {
                 runAws(['s3api', 'get-object', '--bucket', params.Bucket, '--key', params.Key, tmpOut]);
-                var body = fs.readFileSync(tmpOut);
-                cb(null, { Body: body });
+                body = fs.readFileSync(tmpOut);
             } catch (err) {
-                cb(err);
+                runErr = err;
             } finally {
                 try { fs.unlinkSync(tmpOut); } catch (_e) {}
             }
+            if (runErr) {
+                if (cb) cb(runErr);
+                return;
+            }
+            if (cb) cb(null, { Body: body });
         },
         putObject: function (params, cb) {
             var tmpIn = path.join(os.tmpdir(), 'tw-s3-put-' + process.pid + '-' + Date.now() + '-' + Math.random().toString(16).slice(2) + '.json');
+            var runErr = null;
             try {
                 fs.writeFileSync(tmpIn, params.Body, 'utf8');
                 var putArgs = [
@@ -131,12 +138,16 @@ function createTransportClient(args) {
                     '--server-side-encryption', params.ServerSideEncryption || 'AES256'
                 ];
                 runAws(putArgs);
-                cb(null, {});
             } catch (err) {
-                cb(err);
+                runErr = err;
             } finally {
                 try { fs.unlinkSync(tmpIn); } catch (_e) {}
             }
+            if (runErr) {
+                if (cb) cb(runErr);
+                return;
+            }
+            if (cb) cb(null, {});
         }
     };
 }

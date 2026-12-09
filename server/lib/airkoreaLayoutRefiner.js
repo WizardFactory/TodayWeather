@@ -9,6 +9,31 @@ var coastlineCalibrator = require('./airkoreaCoastlineCalibrator');
 var coastlineData = require('./airkoreaCoastlineData');
 
 var MIN_MAP_LEGEND_COVERAGE = 0.15;
+var HUE_TO_GRADE = { blue: 0, green: 1, yellow: 2, red: 3 };
+var GRADE_TO_HUE = ['blue', 'green', 'yellow', 'red'];
+var CANONICAL_PM10_BOUNDS = [[0, 30], [31, 80], [81, 150], [151, 320]];
+var CANONICAL_PM25_MODERN_BOUNDS = [[0, 15], [16, 35], [36, 75], [76, 200]];
+var CANONICAL_PM25_PRE2018_BOUNDS = [[0, 15], [16, 50], [51, 100], [101, 200]];
+
+function sameBoundsTable(actual, expected) {
+    if (!Array.isArray(actual) || actual.length !== expected.length) return false;
+    for (var i = 0; i < expected.length; i++) {
+        if (!Array.isArray(actual[i]) || actual[i].length !== 2 ||
+            actual[i][0] !== expected[i][0] || actual[i][1] !== expected[i][1]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+function isCanonicalBoundsForStream(bp, stream) {
+    if (stream === 'PM10') return sameBoundsTable(bp, CANONICAL_PM10_BOUNDS);
+    if (stream === 'PM25') {
+        return sameBoundsTable(bp, CANONICAL_PM25_MODERN_BOUNDS) ||
+            sameBoundsTable(bp, CANONICAL_PM25_PRE2018_BOUNDS);
+    }
+    return false;
+}
 
 var MONTHS = {
     jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5,
@@ -789,7 +814,8 @@ function matchLutColor(rgb, lut) {
     return bestSeg !== -1 ? { gradeIndex: bestSeg, u: bestU, linf: bestLinf } : null;
 }
 
-function measureMapLegendCoverage(pixels, mapArea, exclusionBox, lutOrLegend) {
+function measureMapLegendCoverage(pixels, mapArea, exclusionBox, lutOrLegend, frameIndex) {
+    var fIdx = Number.isInteger(frameIndex) ? frameIndex : 0;
     var isLegendObj = lutOrLegend && !Array.isArray(lutOrLegend);
     var bands = (isLegendObj && lutOrLegend.style === 'discrete' && Array.isArray(lutOrLegend.bands))
         ? lutOrLegend.bands
@@ -808,8 +834,8 @@ function measureMapLegendCoverage(pixels, mapArea, exclusionBox, lutOrLegend) {
                 continue;
             }
             total += 1;
-            if (getPx(pixels, 0, x, y, 3) !== 255) continue;
-            var rgb = [getPx(pixels, 0, x, y, 0), getPx(pixels, 0, x, y, 1), getPx(pixels, 0, x, y, 2)];
+            if (getPx(pixels, fIdx, x, y, 3) !== 255) continue;
+            var rgb = [getPx(pixels, fIdx, x, y, 0), getPx(pixels, fIdx, x, y, 1), getPx(pixels, fIdx, x, y, 2)];
             if (bands) {
                 for (var bi = 0; bi < bands.length; bi++) {
                     if (distance(rgb, bands[bi].rgb) <= 18) {
@@ -1039,10 +1065,15 @@ function refineAndVerify(pixels, proposal, options) {
         throw invalid(calResult.reason || 'coastline-calibration-failed');
     }
 
-    var coverage = measureMapLegendCoverage(pixels, mapArea, exclusionBox, extractedLegend.lut);
-    if (coverage < MIN_MAP_LEGEND_COVERAGE) {
-        throw invalid('map-legend-coverage-low');
+    var minFrameCoverage = 1;
+    for (var cf = 0; cf < frameCount; cf++) {
+        var frameCov = measureMapLegendCoverage(pixels, mapArea, exclusionBox, extractedLegend.lut, cf);
+        if (frameCov < minFrameCoverage) minFrameCoverage = frameCov;
+        if (frameCov < MIN_MAP_LEGEND_COVERAGE) {
+            throw invalid('map-legend-coverage-low');
+        }
     }
+    var coverage = minFrameCoverage;
 
     var ticksObj = {};
     ticksObj[pollutant] = tickInfo.ticks;
@@ -1216,29 +1247,60 @@ function validateProfileStructure(profile) {
         b.yStart < 0 || b.yEnd >= h || b.yStart > b.yEnd) {
         throw invalid('invalid-dynamic-legend');
     }
+    var axisStart = leg.orientation === 'horizontal' ? b.xStart : b.yStart;
+    var axisEnd = leg.orientation === 'horizontal' ? b.xEnd : b.yEnd;
+    var seenHues = {};
     for (var si = 0; si < leg.segments.length; si++) {
         var seg = leg.segments[si];
-        if (!seg || ['blue', 'green', 'yellow', 'red'].indexOf(seg.hue) === -1 ||
-            !Number.isInteger(seg.gradeIndex) || seg.gradeIndex < 0 || seg.gradeIndex > 3 ||
+        if (!seg || HUE_TO_GRADE[seg.hue] === undefined || seenHues[seg.hue] ||
+            seg.gradeIndex !== HUE_TO_GRADE[seg.hue] ||
             !Number.isInteger(seg.posStart) || !Number.isInteger(seg.posEnd) ||
-            seg.posStart < 0 || seg.posEnd < seg.posStart) {
+            seg.posStart < axisStart || seg.posEnd > axisEnd || seg.posEnd < seg.posStart) {
+            throw invalid('invalid-dynamic-legend');
+        }
+        seenHues[seg.hue] = true;
+    }
+    var sortedSegs = leg.segments.slice().sort(function (a, bSeg) { return a.posStart - bSeg.posStart; });
+    var expectedGrades = leg.direction === 'low_to_high' ? [0, 1, 2, 3] : [3, 2, 1, 0];
+    for (var sgi = 0; sgi < 4; sgi++) {
+        if (sortedSegs[sgi].gradeIndex !== expectedGrades[sgi]) {
+            throw invalid('invalid-dynamic-legend');
+        }
+        if (sgi > 0 && sortedSegs[sgi - 1].posEnd >= sortedSegs[sgi].posStart) {
             throw invalid('invalid-dynamic-legend');
         }
     }
-    if (leg.bounds && typeof leg.bounds === 'object') {
-        ['PM10', 'PM25'].forEach(function (pk) {
-            if (leg.bounds[pk] !== undefined) {
-                var bp = leg.bounds[pk];
-                if (!Array.isArray(bp) || bp.length !== 4) throw invalid('invalid-dynamic-legend');
-                for (var bi = 0; bi < 4; bi++) {
-                    if (!Array.isArray(bp[bi]) || bp[bi].length !== 2 ||
-                        !Number.isFinite(bp[bi][0]) || !Number.isFinite(bp[bi][1]) ||
-                        bp[bi][0] < 0 || bp[bi][1] < bp[bi][0]) {
-                        throw invalid('invalid-dynamic-legend');
-                    }
-                }
-            }
-        });
+
+    var requiredStreams = profile.pollutant === 'ANY' ? ['PM10', 'PM25'] : [profile.pollutant];
+    if (!leg.bounds || typeof leg.bounds !== 'object') {
+        throw invalid('invalid-dynamic-legend');
+    }
+    for (var rdi = 0; rdi < requiredStreams.length; rdi++) {
+        if (leg.bounds[requiredStreams[rdi]] === undefined) {
+            throw invalid('invalid-dynamic-legend');
+        }
+    }
+    ['PM10', 'PM25'].forEach(function (pk) {
+        if (leg.bounds[pk] !== undefined && !isCanonicalBoundsForStream(leg.bounds[pk], pk)) {
+            throw invalid('invalid-dynamic-legend');
+        }
+    });
+
+    if (profile.overlayFilter !== undefined && profile.overlayFilter !== null) {
+        var ov = profile.overlayFilter;
+        if (typeof ov !== 'object') throw invalid('invalid-dynamic-legend');
+        if (ov.curveTolerance !== undefined &&
+            (!Number.isFinite(ov.curveTolerance) || ov.curveTolerance < 1 || ov.curveTolerance > 25)) {
+            throw invalid('invalid-dynamic-legend');
+        }
+        if (ov.maxSearchRadius !== undefined &&
+            (!Number.isInteger(ov.maxSearchRadius) || ov.maxSearchRadius < 0 || ov.maxSearchRadius > 8)) {
+            throw invalid('invalid-dynamic-legend');
+        }
+        if (ov.haloNeighborDarkMax !== undefined &&
+            (!Number.isFinite(ov.haloNeighborDarkMax) || ov.haloNeighborDarkMax < 0 || ov.haloNeighborDarkMax > 220)) {
+            throw invalid('invalid-dynamic-legend');
+        }
     }
 
     if (leg.style === 'discrete' && Array.isArray(leg.bands) && leg.bands.length >= 2) {
@@ -1261,20 +1323,85 @@ function validateProfileStructure(profile) {
             bs.start + bs.span - 1 >= w) {
             throw invalid('invalid-dynamic-legend');
         }
+        var bandGradesSeen = [false, false, false, false];
+        var bandGrades = [];
         for (var i = 0; i < leg.bands.length; i++) {
             var band = leg.bands[i];
             if (!band || !isRgbTriple(band.rgb) || !bandHasStreamValue(band)) {
                 throw invalid('invalid-dynamic-legend');
             }
+            var bh = classifyAirKoreaHue(band.rgb);
+            var bg = HUE_TO_GRADE[bh];
+            if (bg === undefined) throw invalid('invalid-dynamic-legend');
+            bandGradesSeen[bg] = true;
+            bandGrades.push(bg);
+            if (i > 0) {
+                if (leg.direction === 'high_to_low' && bandGrades[i] > bandGrades[i - 1]) {
+                    throw invalid('invalid-dynamic-legend');
+                }
+                if (leg.direction === 'low_to_high' && bandGrades[i] < bandGrades[i - 1]) {
+                    throw invalid('invalid-dynamic-legend');
+                }
+            }
         }
-    } else {
-        if (!Array.isArray(leg.lut) || leg.lut.length < 4) {
+        if (!bandGradesSeen[0] || !bandGradesSeen[1] || !bandGradesSeen[2] || !bandGradesSeen[3]) {
             throw invalid('invalid-dynamic-legend');
         }
+        requiredStreams.forEach(function (st) {
+            if (!leg.bands.every(function (bnd) { return bandHasStreamValue(bnd, st); })) {
+                throw invalid('invalid-dynamic-legend');
+            }
+        });
+        ['PM10', 'PM25'].forEach(function (st) {
+            if (!leg.bands.every(function (bnd) { return bandHasStreamValue(bnd, st); })) return;
+            if (!leg.bounds[st]) throw invalid('invalid-dynamic-legend');
+            var prevVal = null;
+            for (var bi = 0; bi < leg.bands.length; bi++) {
+                var bnd = leg.bands[bi];
+                var v = Number.isFinite(bnd.val) ? bnd.val : bnd.values[st];
+                var gRange = leg.bounds[st][bandGrades[bi]];
+                if (!gRange || v < gRange[0] || v > gRange[1]) {
+                    throw invalid('invalid-dynamic-legend');
+                }
+                if (prevVal !== null) {
+                    if (leg.direction === 'high_to_low' && v > prevVal) throw invalid('invalid-dynamic-legend');
+                    if (leg.direction === 'low_to_high' && v < prevVal) throw invalid('invalid-dynamic-legend');
+                }
+                prevVal = v;
+            }
+            var firstV = Number.isFinite(leg.bands[0].val) ? leg.bands[0].val : leg.bands[0].values[st];
+            var lastV = Number.isFinite(leg.bands[leg.bands.length - 1].val)
+                ? leg.bands[leg.bands.length - 1].val
+                : leg.bands[leg.bands.length - 1].values[st];
+            if (leg.direction === 'high_to_low' && !(firstV > lastV)) throw invalid('invalid-dynamic-legend');
+            if (leg.direction === 'low_to_high' && !(lastV > firstV)) throw invalid('invalid-dynamic-legend');
+        });
+    } else {
+        if (!Array.isArray(leg.lut) || leg.lut.length < 8) {
+            throw invalid('invalid-dynamic-legend');
+        }
+        var lutStats = [
+            { count: 0, minU: 1, maxU: 0 },
+            { count: 0, minU: 1, maxU: 0 },
+            { count: 0, minU: 1, maxU: 0 },
+            { count: 0, minU: 1, maxU: 0 }
+        ];
         for (var li = 0; li < leg.lut.length; li++) {
             var le = leg.lut[li];
             if (!le || !Number.isInteger(le.gradeIndex) || le.gradeIndex < 0 || le.gradeIndex > 3 ||
                 !Number.isFinite(le.u) || le.u < 0 || le.u > 1 || !isRgbTriple(le.rgb)) {
+                throw invalid('invalid-dynamic-legend');
+            }
+            if (classifyAirKoreaHue(le.rgb) !== GRADE_TO_HUE[le.gradeIndex]) {
+                throw invalid('invalid-dynamic-legend');
+            }
+            var ls = lutStats[le.gradeIndex];
+            ls.count += 1;
+            if (le.u < ls.minU) ls.minU = le.u;
+            if (le.u > ls.maxU) ls.maxU = le.u;
+        }
+        for (var gi = 0; gi < 4; gi++) {
+            if (lutStats[gi].count < 2 || lutStats[gi].minU > 0.1 || lutStats[gi].maxU < 0.9) {
                 throw invalid('invalid-dynamic-legend');
             }
         }
@@ -1503,7 +1630,7 @@ function validateAndExtractDynamicProfile(pixels, profile, options) {
     var minWhiteFrac = Number.isFinite(rawVal.minWhiteMarginFraction)
         ? Math.max(isTrustedSeed ? 0 : 0.95, rawVal.minWhiteMarginFraction)
         : 0.95;
-    var enforceStrictEndpoints = Boolean(rawVal.enforceStrictEndpoints);
+    var enforceStrictEndpoints = isTrustedSeed && Boolean(rawVal.enforceStrictEndpoints);
 
     var isDiscreteBands = profile.legend.style === 'discrete' &&
         Array.isArray(profile.legend.bands) && profile.legend.bands.length >= 2;
@@ -1591,9 +1718,11 @@ function validateAndExtractDynamicProfile(pixels, profile, options) {
     }
 
     if (minCoverage > 0) {
-        var coverage = measureMapLegendCoverage(pixels, profile.mapArea, profile.legend.exclusionBox, profile.legend);
-        if (coverage < minCoverage) {
-            throw invalid('map-legend-coverage-low');
+        for (var cf = 0; cf < frameCount; cf++) {
+            var coverage = measureMapLegendCoverage(pixels, profile.mapArea, profile.legend.exclusionBox, profile.legend, cf);
+            if (coverage < minCoverage) {
+                throw invalid('map-legend-coverage-low');
+            }
         }
     }
 

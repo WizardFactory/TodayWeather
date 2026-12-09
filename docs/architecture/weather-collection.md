@@ -220,9 +220,11 @@ JSON engine ([`lib/airkoreaImageLayout.js`](../../server/lib/airkoreaImageLayout
   On an unlocked `unsupported-canvas` miss, [`airkoreaLlmCalibrator.js`](../../server/lib/airkoreaLlmCalibrator.js)
   invokes the Vision LLM chain (`gemini -> openai -> anthropic`, using [`airkoreaPngEncoder.js`](../../server/lib/airkoreaPngEncoder.js))
   gated deterministically across header ink/KST timestamps, canonical tick ceilings,
-  `>= 0.15` map coverage, all-frame legends, and Korean peninsula/Jeju coastlines
+  all-frame `>= 0.15` map coverage, all-frame legends, semantic hue/grade/bounds/LUT/overlay-filter
+  invariants, and Korean peninsula/Jeju coastlines
   ([`airkoreaCoastlineCalibrator.js`](../../server/lib/airkoreaCoastlineCalibrator.js)),
-  while blocking non-seed profiles from relaxing core `profile.validation` gates.
+  while blocking non-seed profiles from relaxing core `profile.validation` gates or
+  enabling `enforceStrictEndpoints` skips.
   Cached/S3 profiles deterministically re-verify LUT/band adherence, map box stability,
   and coastline transform drift (`<= 4 px`) before decoding; corrupted known or cached
   canvases fail closed immediately with `0` LLM calls and `0` writes.

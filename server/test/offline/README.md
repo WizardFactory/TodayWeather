@@ -2,23 +2,28 @@
 
 ## AirKorea image hourly forecasts (#2756, #3384)
 
-`airkorea-image.test.js` (`60` assertions) covers the three canonical seed JSON
+`airkorea-image.test.js` (`61` assertions) covers the three canonical seed JSON
 profiles (`608×772`, `820×820`, `820×830`) under unified JSON decoding
 (`validateAndExtractDynamicProfile` + `stationFromProfile`), default
 auto-match and explicit `SIZE_*` lock, unseen discrete-band JSON decoding
 without code edits, variable-frame per-cycle first hours, independent pollutant
 lengths, 4-segment continuous colormap and halo/overlay-safe ring sampling,
 explicit calibration overrides, tampered non-seed `profile.validation`
-rejection, invalid geometry/legend/path rejection, consecutive `INVALID_IMAGE`
+and all-frame map legend coverage rejection, invalid geometry/legend/path
+rejection, consecutive `INVALID_IMAGE`
 alerting, missing pixels, original-record lookup through the hourly job, KST
 frame dates and UTC storage instants.
 
-`airkorea-llm-calibrator.test.js` (`9` suites) covers the pure-JS PNG encoder,
+`airkorea-llm-calibrator.test.js` (`12` suites) covers the pure-JS PNG encoder,
 peninsula+Jeju coastline chamfer calibrator, deterministic layout/legend/tick/timestamp
-refiner, unified `validate()` / `station()` dynamic JSON precedence, durable
+refiner (including semantic hue/grade/bounds/LUT/overlay-filter invariants),
+unified `validate()` / `station()` dynamic JSON precedence, durable
 `airkoreaLayoutStore.js` lifecycle (memory TTL + atomic disk cache + mock S3 GET/PUT
-`AES256`, transient GET fallback, same-size non-builtin S3/cache redesign
-override with `0` LLM calls), single-flight deduplication, cooldowns, secret
+`AES256`, custom prefix keys, single-dispatch `callS3Op`, transient and
+`NoSuchKey` local fallback, same-size non-builtin S3/cache redesign
+override with `0` LLM calls), single-flight deduplication (across
+`expectedStartMs`, `requireTimestamps`, `skipCoastline`, and consumer callback
+throws), cooldowns, CLI callback safety, secret
 redaction, fail-closed rejections on corrupted known/unseen inputs, and mocked
 HTTPS fallback order (`gemini` with `thinkingBudget=512` -> `openai` ->
 `anthropic` without `temperature`). Both test suites use synthetic pixel arrays

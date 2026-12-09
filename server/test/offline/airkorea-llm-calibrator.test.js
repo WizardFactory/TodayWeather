@@ -13,6 +13,7 @@ const coastlineData = require('../../lib/airkoreaCoastlineData');
 const coastlineCalibrator = require('../../lib/airkoreaCoastlineCalibrator');
 const refiner = require('../../lib/airkoreaLayoutRefiner');
 const layout = require('../../lib/airkoreaImageLayout');
+const layoutStore = require('../../lib/airkoreaLayoutStore');
 const {pixels, pixelsUnseen740, imagePath, harness, invoke} = require('./airkorea-image-harness');
 
 function makeCoastMask(width, height, mapArea) {
@@ -465,13 +466,15 @@ test('hallucinated gemini + timed-out openai fall back to anthropic; known 608x7
             has_overlays: true
         }, {streamType: 'PM10', skipCoastline: true});
         dyn608.profile.profileId = '608x772';
-        dyn608.profile.legend.bounds.PM10 = [[99, 99], [99, 99], [99, 99], [99, 99]];
+        dyn608.profile.projection.kind = 'rect';
+        dyn608.profile.projection.lcc = null;
         const dynLegends = layout.validate(p608, h740.config.image.airkorea_korea_image, {
             dynamicProfile: dyn608.profile,
             streamType: 'PM10',
             skipCoastline: true
         });
         assert.equal(dynLegends.dynamicProfile, dyn608.profile);
+        assert.equal(dynLegends.projection, 'rect');
         const geo = dynLegends.geometry.geo;
         const pos = dynLegends.geometry.pos;
         const dynMap = {
@@ -493,7 +496,8 @@ test('hallucinated gemini + timed-out openai fall back to anthropic; known 608x7
         };
         const dynRows = layout.station(dynMap, dynMap.coordinate, 37.5665, 126.978, 'PM10');
         assert.equal(dynRows.length, 4);
-        assert.ok(dynRows.every(r => r.val === 99), 'station() must route through stationDynamic when dynamicProfile is attached');
+        assert.ok(dynRows.every(r => Number.isFinite(r.val) && r.val >= 0 && r.val <= 30),
+            'station() must route through unified JSON stationFromProfile when dynamicProfile is attached');
     } finally {
         removeFileIfExists(cachePath);
     }
@@ -1057,5 +1061,281 @@ test('vertical-legend unseen 780x860 layout, full mock-S3 lifecycle, same-size 6
     } finally {
         removeFileIfExists(cachePath);
         extraCachePaths.forEach(removeFileIfExists);
+    }
+});
+
+test('R7-01/R7-CLAUDE-1/R7-07: non-seed strict-bypass, semantic tampering, uncapped overlayFilter, and missing legend.bounds are all rejected fail-closed', async () => {
+    const cachePath = makeTempCachePath('r7-invariants');
+    try {
+        const clone = obj => JSON.parse(JSON.stringify(obj));
+        const p608 = pixels({shape: [4, 608, 772, 4], headerTimestamp: true});
+        const h = harness({env: {AIRKOREA_LAYOUT_CACHE_PATH: cachePath}});
+        const cfg = h.config.image.airkorea_korea_image;
+
+        // 1. Non-seed profile trying validation.enforceStrictEndpoints=true + corrupted red LUT MUST NOT skip validateLegendAgainstLut
+        const nonSeed608 = clone(layout.SEED_PROFILES['608x772']);
+        nonSeed608.source = 'llm-calibrated';
+        nonSeed608.validation = {enforceStrictEndpoints: true, requireWhiteMargins: true};
+        const badLutProfile = clone(nonSeed608);
+        badLutProfile.legend.lut[badLutProfile.legend.lut.length - 1].rgb = [255, 0, 0];
+        badLutProfile.legend.segments[3].curveTolerance = 400;
+        assert.throws(
+            () => layout.validate(p608, cfg, {dynamicProfile: badLutProfile, streamType: 'PM10', skipCoastline: true}),
+            err => err && err.reason === 'legend-lut-mismatch'
+        );
+
+        // 2. Semantic tampering on continuous non-seed profiles: swapped gradeIndex, bad bounds, flipped direction+LUT u, uncapped overlayFilter
+        const swapGrades = clone(nonSeed608);
+        swapGrades.legend.segments[0].gradeIndex = 1;
+        swapGrades.legend.segments[1].gradeIndex = 0;
+        swapGrades.legend.lut.forEach(e => {
+            if (e.gradeIndex === 0) e.gradeIndex = 1;
+            else if (e.gradeIndex === 1) e.gradeIndex = 0;
+        });
+        assert.throws(() => layout.validate(p608, cfg, {dynamicProfile: swapGrades, streamType: 'PM10', skipCoastline: true}),
+            err => err && err.reason === 'invalid-dynamic-legend');
+
+        const badBounds = clone(nonSeed608);
+        badBounds.legend.bounds.PM10 = [[0, 200], [201, 300], [301, 400], [401, 500]];
+        assert.throws(() => layout.validate(p608, cfg, {dynamicProfile: badBounds, streamType: 'PM10', skipCoastline: true}),
+            err => err && err.reason === 'invalid-dynamic-legend');
+
+        const flipDir = clone(nonSeed608);
+        flipDir.legend.direction = 'high_to_low';
+        flipDir.legend.lut.forEach(e => { e.u = 1 - e.u; });
+        assert.throws(() => layout.validate(p608, cfg, {dynamicProfile: flipDir, streamType: 'PM10', skipCoastline: true}),
+            err => err && err.reason === 'invalid-dynamic-legend');
+
+        const bigTol = clone(nonSeed608);
+        bigTol.overlayFilter.curveTolerance = 200;
+        assert.throws(() => layout.validate(p608, cfg, {dynamicProfile: bigTol, streamType: 'PM10', skipCoastline: true}),
+            err => err && err.reason === 'invalid-dynamic-legend');
+
+        const bigRadius = clone(nonSeed608);
+        bigRadius.overlayFilter.maxSearchRadius = 100;
+        assert.throws(() => layout.validate(p608, cfg, {dynamicProfile: bigRadius, streamType: 'PM10', skipCoastline: true}),
+            err => err && err.reason === 'invalid-dynamic-legend');
+
+        // 3. Semantic tampering on discrete non-seed profile: shifted values (+300), reversed monotonicity
+        const p820 = pixels({shape: [2, 820, 820, 4], preset: '820', band: 30});
+        const nonSeed820 = clone(layout.SEED_PROFILES['820x820']);
+        nonSeed820.source = 'llm-calibrated';
+        nonSeed820.legend.bands.forEach(b => { b.values.PM10 += 300; });
+        assert.throws(() => layout.validate(p820, cfg, {dynamicProfile: nonSeed820, streamType: 'PM10', skipCoastline: true}),
+            err => err && err.reason === 'invalid-dynamic-legend');
+
+        // 4. R7-07: Missing legend.bounds rejected upfront in structure check & store (never cached!)
+        const missingBounds = clone(nonSeed608);
+        delete missingBounds.legend.bounds;
+        assert.throws(() => refiner.validateProfileStructure(missingBounds), err => err && err.reason === 'invalid-dynamic-legend');
+        assert.throws(() => layout.validate(p608, cfg, {dynamicProfile: missingBounds, streamType: 'PM10', skipCoastline: true}),
+            err => err && err.reason === 'invalid-dynamic-legend');
+        const storeSaveErr = await new Promise(res => layoutStore.saveProfileAsync(missingBounds, 'PM10', {llm: {cachePath}}, {s3Client: makeMockS3Client({})}, e => res(e)));
+        assert.ok(storeSaveErr && storeSaveErr.reason === 'invalid-dynamic-legend');
+        assert.equal(fs.existsSync(cachePath), false);
+    } finally {
+        removeFileIfExists(cachePath);
+    }
+});
+
+test('R7-02/R6-CLAUDE-1: single-flight isolates requireTimestamps and delivers all waiters even when an earlier waiter throws', async () => {
+    const cachePath = makeTempCachePath('r7-singleflight');
+    try {
+        const hSf = harness({env: {AIRKOREA_LAYOUT_CACHE_PATH: cachePath}});
+        hSf.Calibrator.resetRuntimeState();
+        const pHeaderless = pixelsUnseen740({shape: [4, 740, 890, 4], omitHeader: true});
+        let calls = 0;
+        const transport = (_req, _body, _t, _k, cb) => {
+            calls += 1;
+            setTimeout(() => cb(null, {data: wrapProviderResponse('gemini', makeProposal740('PM10')).body}), 15);
+        };
+        const baseOpts = {
+            streamType: 'PM10',
+            config: hSf.config.image.airkorea_korea_image,
+            providers: ['gemini'],
+            apiKey: 'AQ.MockKey123456',
+            saveCache: false,
+            transport
+        };
+        const [rRelaxed, rStrict] = await Promise.all([
+            new Promise(res => hSf.Calibrator.calibrateAsync(pHeaderless, Object.assign({requireTimestamps: false}, baseOpts), (_e, v) => res(v))),
+            new Promise(res => hSf.Calibrator.calibrateAsync(pHeaderless, baseOpts, (_e, v) => res(v)))
+        ]);
+        assert.equal(rRelaxed.ok, true);
+        assert.equal(rStrict.ok, false);
+        assert.equal(rStrict.reason, 'header-timestamp-pixels-missing');
+        assert.equal(calls, 2);
+
+        // R6-CLAUDE-1: waiter 1 throw does not block waiter 2 delivery
+        hSf.Calibrator.resetRuntimeState();
+        const pGood = pixelsUnseen740({shape: [4, 740, 890, 4]});
+        let capturedThrow = null;
+        let waiter2Delivered = false;
+        const doneWaiter2 = new Promise(resolveWaiter => {
+            const safeTransport = (_req, _body, _t, _k, cb) => {
+                setTimeout(() => {
+                    try {
+                        cb(null, {data: wrapProviderResponse('gemini', makeProposal740('PM10')).body});
+                    } catch (err) {
+                        capturedThrow = err;
+                    }
+                    resolveWaiter();
+                }, 15);
+            };
+            const wOpts = Object.assign({}, baseOpts, {transport: safeTransport});
+            hSf.Calibrator.calibrateAsync(pGood, wOpts, () => { throw new Error('waiter-1 sync boom'); });
+            hSf.Calibrator.calibrateAsync(pGood, wOpts, (_e, v) => { waiter2Delivered = Boolean(v && v.ok); });
+        });
+        await doneWaiter2;
+        assert.equal(waiter2Delivered, true, 'second single-flight waiter must still be invoked when first waiter throws');
+        assert.ok(capturedThrow && capturedThrow.message === 'waiter-1 sync boom');
+    } finally {
+        removeFileIfExists(cachePath);
+    }
+});
+
+test('R7-04/R7-05/R7-06/R7-08/R7-CLAUDE-2: same-size override precedence, custom S3 prefix, local fallback on NoSuchKey, single-dispatch aws-sdk v2, and CLI callback isolation', async () => {
+    const cachePath = makeTempCachePath('r7-store');
+    const fakeBinDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tw-r708-bin-'));
+    try {
+        // 1. R7-04: Valid 608x772 GIF ALSO passing seed uses non-builtin S3 override first (with 0 LLM calls)
+        const map608Area = {left: 11, right: 597, top: 42, bottom: 761};
+        const coast608 = makeCoastMask(608, 772, map608Area);
+        const p608 = pixels({
+            shape: [4, 608, 772, 4],
+            headerTimestamp: true,
+            pixelFn(_f, x, y, c) {
+                if (x >= 339 && x <= 588 && y >= 680 && y <= 751) return undefined;
+                if (x >= map608Area.left && x < map608Area.right && y >= map608Area.top && y < map608Area.bottom &&
+                    coast608.has(y * 608 + x)) {
+                    return [42, 42, 42][c];
+                }
+                return undefined;
+            }
+        });
+        const override608 = JSON.parse(JSON.stringify(layout.SEED_PROFILES['608x772']));
+        override608.source = 'llm-calibrated';
+        override608.profileId = '608x772-s3-override';
+        override608.projection.kind = 'rect';
+        override608.projection.lcc = null;
+        override608.projection.coordi = coastlineData.invertNierLccApproxCoordi({sx: 1, sy: 1, dxNorm: 0, dyNorm: 0});
+        const s3R704 = makeMockS3Client({
+            'airkorea-layouts/v1/608x772-PM10.json': JSON.stringify(override608)
+        });
+        const zeroLlm = makeMockHttps(() => { throw new Error('LLM should not run for valid S3 override'); });
+        const hR704 = harness({
+            env: {
+                AIRKOREA_LLM_AUTO_CALIBRATE: 'true',
+                GEMINI_API_KEY: 'AQ.SecretR704',
+                AIRKOREA_LAYOUT_CACHE_PATH: cachePath,
+                AIRKOREA_LAYOUT_S3_BUCKET: 'mock-airkorea-bucket',
+                AIRKOREA_LAYOUT_S3_PREFIX: 'airkorea-layouts/v1'
+            },
+            https: zeroLlm,
+            s3Client: s3R704,
+            pixels: p608
+        });
+        const map608Ov = await invoke(hR704.parser, 'getPixelMap', imagePath('pm10', '2026/12/08', '23'), 'image/gif', hR704.dust.coordinate);
+        assert.equal(map608Ov.layout, '608x772-s3-override');
+        assert.equal(map608Ov.legends.dynamicProfile.profileId, '608x772-s3-override');
+        assert.equal(map608Ov.legends.projection, 'rect');
+        assert.ok(s3R704.ops.filter(o => o.op === 'getObject').length >= 1);
+        assert.equal(zeroLlm.calls.length, 0);
+
+        // 2. R7-05: Custom S3 prefix ('operator/staging') honored by both getProfileAsync & saveProfileAsync
+        layoutStore.resetRuntimeState();
+        removeFileIfExists(cachePath);
+        const s3Prefix = makeMockS3Client({});
+        const p740 = pixelsUnseen740({shape: [4, 740, 890, 4]});
+        const cal740 = refiner.refineAndVerify(p740, makeProposal740('PM10'), {streamType: 'PM10'});
+        const cfgPrefix = {
+            llm: {cachePath},
+            s3: {bucket: 'mock-bucket', prefix: 'operator/staging', region: 'ap-northeast-2', cacheTtlMs: 60000, timeoutMs: 2000}
+        };
+        const saveRes = await new Promise((resolve, reject) => layoutStore.saveProfileAsync(cal740.profile, 'PM10', cfgPrefix, {s3Client: s3Prefix}, (e, v) => e ? reject(e) : resolve(v)));
+        assert.equal(saveRes.key, 'operator/staging/740x890-PM10.json');
+        assert.equal(s3Prefix.ops[0].Key, 'operator/staging/740x890-PM10.json');
+        layoutStore.resetRuntimeState();
+        removeFileIfExists(cachePath);
+        const gotPrefix = await new Promise((resolve, reject) => layoutStore.getProfileAsync(740, 890, 'PM10', cfgPrefix, {s3Client: s3Prefix}, (e, v) => e ? reject(e) : resolve(v)));
+        assert.ok(gotPrefix && gotPrefix.profileId === cal740.profile.profileId);
+        assert.equal(s3Prefix.ops[1].Key, 'operator/staging/740x890-PM10.json');
+
+        // 3. R7-06: S3 NoSuchKey exhaustion falls back to valid local cache without negative TTL poisoning
+        layoutStore.resetRuntimeState();
+        const emptyS3 = makeMockS3Client({});
+        const gotLocalFallback = await new Promise((resolve, reject) => layoutStore.getProfileAsync(740, 890, 'PM10', cfgPrefix, {s3Client: emptyS3}, (e, v) => e ? reject(e) : resolve(v)));
+        assert.ok(gotLocalFallback && gotLocalFallback.profileId === cal740.profile.profileId, 'NoSuchKey on S3 must still return valid local cached profile');
+        const getsBeforeMem = emptyS3.ops.length;
+        const gotAgain = await new Promise((resolve, reject) => layoutStore.getProfileAsync(740, 890, 'PM10', cfgPrefix, {s3Client: emptyS3}, (e, v) => e ? reject(e) : resolve(v)));
+        assert.ok(gotAgain && gotAgain.profileId === cal740.profile.profileId);
+        assert.equal(emptyS3.ops.length, getsBeforeMem, 'local fallback profile should satisfy subsequent reads cleanly');
+
+        // 4. R7-CLAUDE-2: aws-sdk v2 style client returning {promise()} when callback passed MUST NOT invoke .promise()
+        layoutStore.resetRuntimeState();
+        let promiseInvocations = 0;
+        const awsV2Client = {
+            getObject(params, cb) {
+                process.nextTick(() => cb(null, {Body: Buffer.from(JSON.stringify(cal740.profile), 'utf8')}));
+                return {promise: () => { promiseInvocations += 1; return Promise.reject(new Error('duplicate .promise() call')); }};
+            },
+            putObject(params, cb) {
+                process.nextTick(() => cb(null, {ETag: '"v2"'}));
+                return {promise: () => { promiseInvocations += 1; return Promise.reject(new Error('duplicate .promise() call')); }};
+            }
+        };
+        await new Promise((resolve, reject) => layoutStore.saveProfileAsync(cal740.profile, 'PM10', cfgPrefix, {s3Client: awsV2Client}, (e, v) => e ? reject(e) : resolve(v)));
+        layoutStore.resetRuntimeState();
+        const v2Loaded = await new Promise((resolve, reject) => layoutStore.getProfileAsync(740, 890, 'PM10', cfgPrefix, {s3Client: awsV2Client}, (e, v) => e ? reject(e) : resolve(v)));
+        assert.ok(v2Loaded && v2Loaded.profileId === cal740.profile.profileId);
+        assert.equal(promiseInvocations, 0, 'callback-based aws-sdk v2 method must never dispatch a second request via .promise()');
+
+        // 5. R7-08: airkorea-layout-sync AWS CLI fallback must invoke cb strictly outside try/catch
+        const fakeAws = path.join(fakeBinDir, 'aws');
+        fs.writeFileSync(fakeAws, [
+            '#!/bin/sh',
+            'if [ "$1" = "--version" ]; then echo "aws-cli/2.0.0"; exit 0; fi',
+            'if [ "$1" = "s3api" ] && [ "$2" = "get-object" ]; then',
+            '  out=""; for a in "$@"; do out="$a"; done; echo \'{"ok":true}\' > "$out"; exit 0; fi',
+            'if [ "$1" = "s3api" ] && [ "$2" = "put-object" ]; then exit 0; fi',
+            'exit 1'
+        ].join('\n'), {mode: 0o755});
+        const Module = require('module');
+        const syncMod = require('../../scripts/airkorea-layout-sync');
+        const origLoad = Module._load;
+        const origPath = process.env.PATH;
+        let cliClient;
+        try {
+            process.env.PATH = fakeBinDir + path.delimiter + origPath;
+            Module._load = function (req, parent, isMain) {
+                if (req === 'aws-sdk') {
+                    const e = new Error("Cannot find module 'aws-sdk'");
+                    e.code = 'MODULE_NOT_FOUND';
+                    throw e;
+                }
+                return origLoad.apply(this, arguments);
+            };
+            cliClient = syncMod.createTransportClient({region: 'ap-northeast-2'});
+        } finally {
+            Module._load = origLoad;
+            process.env.PATH = origPath;
+        }
+        for (const [m, p] of [
+            ['getObject', {Bucket: 'b', Key: 'k'}],
+            ['putObject', {Bucket: 'b', Key: 'k', Body: '{}', ContentType: 'application/json', ServerSideEncryption: 'AES256'}]
+        ]) {
+            let cliCbCount = 0;
+            assert.throws(() => {
+                cliClient[m](p, function (err) {
+                    cliCbCount += 1;
+                    assert.equal(err, null);
+                    throw new Error('consumer throw inside ' + m);
+                });
+            }, /consumer throw/);
+            assert.equal(cliCbCount, 1, 'AWS CLI ' + m + ' must invoke callback exactly once when consumer throws');
+        }
+    } finally {
+        removeFileIfExists(cachePath);
+        fs.rmSync(fakeBinDir, {recursive: true, force: true});
     }
 });

@@ -429,7 +429,9 @@ function calibrateAsync(pixels, options, callback) {
         : parseProviderList(config);
     var cooldownKey = cacheKey(width, height, opts.streamType || 'ANY');
     var startKey = Number.isFinite(opts.expectedStartMs) ? String(opts.expectedStartMs) : 'nostart';
-    var flightKey = cooldownKey + ':' + startKey + ':' + providers.join(',');
+    var reqTsKey = opts.requireTimestamps === false ? 'nots' : 'reqts';
+    var skipCoastKey = opts.skipCoastline ? 'nocoast' : 'coast';
+    var flightKey = cooldownKey + ':' + startKey + ':' + reqTsKey + ':' + skipCoastKey + ':' + providers.join(',');
 
     var now = Date.now();
     var cooldownMs = Number(opts.cooldownMs !== undefined
@@ -448,6 +450,7 @@ function calibrateAsync(pixels, options, callback) {
     function settle(result) {
         var waiters = inFlightByKey[flightKey] || [];
         delete inFlightByKey[flightKey];
+        var firstCallbackErr = null;
         for (var i = 0; i < waiters.length; i++) {
             var w = waiters[i];
             if (i > 0 && result && result.ok && result.profile &&
@@ -467,15 +470,26 @@ function calibrateAsync(pixels, options, callback) {
                         });
                     }
                 } catch (waiterErr) {
-                    w.callback(null, {
-                        ok: false,
-                        reason: (waiterErr && waiterErr.reason) ? waiterErr.reason : 'llm-revalidation-failed',
-                        attempts: result.attempts
-                    });
+                    try {
+                        w.callback(null, {
+                            ok: false,
+                            reason: (waiterErr && waiterErr.reason) ? waiterErr.reason : 'llm-revalidation-failed',
+                            attempts: result.attempts
+                        });
+                    } catch (cbErr1) {
+                        if (!firstCallbackErr) firstCallbackErr = cbErr1;
+                    }
                     continue;
                 }
             }
-            w.callback(null, result);
+            try {
+                w.callback(null, result);
+            } catch (cbErr2) {
+                if (!firstCallbackErr) firstCallbackErr = cbErr2;
+            }
+        }
+        if (firstCallbackErr) {
+            throw firstCallbackErr;
         }
     }
 

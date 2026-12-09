@@ -91,9 +91,15 @@ function objectKey(width, height, streamType, configOrPrefix) {
     if (!Number.isInteger(width) || width < 150 || !Number.isInteger(height) || height < 150) {
         throw new Error('Invalid canvas dimensions for layout S3 key');
     }
-    var prefix = typeof configOrPrefix === 'string'
-        ? normalizePrefix(configOrPrefix)
-        : resolveS3Config(configOrPrefix).prefix;
+    var prefix;
+    if (typeof configOrPrefix === 'string') {
+        prefix = normalizePrefix(configOrPrefix);
+    } else if (configOrPrefix && typeof configOrPrefix === 'object' &&
+        !configOrPrefix.s3 && configOrPrefix.prefix !== undefined) {
+        prefix = normalizePrefix(configOrPrefix.prefix);
+    } else {
+        prefix = resolveS3Config(configOrPrefix).prefix;
+    }
     var name = width + 'x' + height + '-' + normalizeStreamTag(streamType) + '.json';
     var full = prefix ? (prefix + '/' + name) : name;
     if (full.indexOf('..') !== -1 || full.charAt(0) === '/') {
@@ -194,8 +200,10 @@ function callS3Op(client, method, params, cb) {
 
     var ret;
     var callErr = null;
+    var usedCallback = false;
     try {
         if (client[method].length >= 2) {
+            usedCallback = true;
             ret = client[method](params, finish);
         } else {
             ret = client[method](params);
@@ -212,6 +220,9 @@ function callS3Op(client, method, params, cb) {
     }
     if (callErr) {
         finish(callErr);
+        return;
+    }
+    if (usedCallback) {
         return;
     }
     if (ret && typeof ret.promise === 'function') {
@@ -323,13 +334,29 @@ function getProfileAsync(width, height, streamType, config, opts, cb) {
         return;
     }
 
-    var keysToTry = [objectKey(width, height, streamTag, s3cfg)];
+    var keysToTry = [objectKey(width, height, streamTag, s3cfg.prefix)];
     if (streamTag !== 'ANY') {
-        keysToTry.push(objectKey(width, height, 'ANY', s3cfg));
+        keysToTry.push(objectKey(width, height, 'ANY', s3cfg.prefix));
     }
 
     function tryKey(idx) {
         if (idx >= keysToTry.length) {
+            var localMissFb = null;
+            var localMissErr = null;
+            try {
+                localMissFb = getLocalCachedProfile(width, height, streamTag, config);
+            } catch (leMiss) {
+                localMissErr = leMiss;
+            }
+            if (localMissErr) {
+                if (cb) cb(localMissErr);
+                return;
+            }
+            if (localMissFb) {
+                setMemCached(mKey, localMissFb, s3cfg.cacheTtlMs);
+                if (cb) cb(null, localMissFb);
+                return;
+            }
             setMemCached(mKey, null, s3cfg.cacheTtlMs);
             if (cb) cb(null, null);
             return;
@@ -407,7 +434,7 @@ function saveProfileAsync(profile, streamType, config, opts, cb) {
         localSaved = saveLocalCachedProfile(profile, streamTag, config);
         s3cfg = resolveS3Config(config);
         if (s3cfg.bucket) {
-            key = objectKey(profile.canvas.width, profile.canvas.height, streamTag, s3cfg);
+            key = objectKey(profile.canvas.width, profile.canvas.height, streamTag, s3cfg.prefix);
         }
     } catch (err) {
         prepErr = err;
@@ -422,6 +449,21 @@ function saveProfileAsync(profile, streamType, config, opts, cb) {
         return;
     }
 
+    function clearNegativeMemEntries() {
+        var skPrimary = memKey(s3cfg, profile.canvas.width, profile.canvas.height, streamTag);
+        if (memCache[skPrimary] && memCache[skPrimary].value === null) {
+            delete memCache[skPrimary];
+        }
+        if (streamTag === 'ANY') {
+            ['PM10', 'PM25'].forEach(function (st) {
+                var sk = memKey(s3cfg, profile.canvas.width, profile.canvas.height, st);
+                if (memCache[sk] && memCache[sk].value === null) {
+                    delete memCache[sk];
+                }
+            });
+        }
+    }
+
     var client;
     try {
         client = getS3Client(s3cfg, opts);
@@ -431,6 +473,7 @@ function saveProfileAsync(profile, streamType, config, opts, cb) {
             if (cb) cb(clientErr);
             return;
         }
+        if (localSaved) clearNegativeMemEntries();
         safeLogWarn('LayoutStore> S3 client init failed during save: ' + msg);
         if (cb) {
             cb(null, {
@@ -458,6 +501,7 @@ function saveProfileAsync(profile, streamType, config, opts, cb) {
                 if (cb) cb(err);
                 return;
             }
+            if (localSaved) clearNegativeMemEntries();
             safeLogWarn('LayoutStore> S3 putObject failed for s3://' + s3cfg.bucket + '/' + key + ': ' + redacted);
             if (cb) {
                 cb(null, {
@@ -471,14 +515,7 @@ function saveProfileAsync(profile, streamType, config, opts, cb) {
             return;
         }
         setMemCached(memKey(s3cfg, profile.canvas.width, profile.canvas.height, streamTag), profile, s3cfg.cacheTtlMs);
-        if (streamTag === 'ANY') {
-            ['PM10', 'PM25'].forEach(function (st) {
-                var sk = memKey(s3cfg, profile.canvas.width, profile.canvas.height, st);
-                if (memCache[sk] && memCache[sk].value === null) {
-                    delete memCache[sk];
-                }
-            });
-        }
+        clearNegativeMemEntries();
         if (cb) {
             cb(null, {
                 localSaved: localSaved,

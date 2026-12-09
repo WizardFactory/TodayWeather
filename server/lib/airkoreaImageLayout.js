@@ -265,13 +265,15 @@ function cleanValueContinuous(pixels, f, px, py, mapArea, profile, boundsPairLis
     if (!isByte(r) || !isByte(g) || !isByte(b)) return null;
 
     var ov = profile.overlayFilter || {};
-    var curveTol = Number.isFinite(ov.curveTolerance) ? ov.curveTolerance : 16;
+    var rawTol = Number.isFinite(ov.curveTolerance) ? ov.curveTolerance : 16;
+    var curveTol = Math.max(1, Math.min(25, rawTol));
     var lut = profile.legend.lut;
     var center = matchDynamicCurve(r, g, b, lut);
     if (center.linf > curveTol || center.seg < 0 || !boundsPairList[center.seg]) return null;
 
     if (ov.enabled !== false) {
-        var darkMax = Number.isFinite(ov.haloNeighborDarkMax) ? ov.haloNeighborDarkMax : 155;
+        var rawDarkMax = Number.isFinite(ov.haloNeighborDarkMax) ? ov.haloNeighborDarkMax : 155;
+        var darkMax = Math.max(0, Math.min(220, rawDarkMax));
         for (var dy = -1; dy <= 1; dy++) {
             for (var dx = -1; dx <= 1; dx++) {
                 if (dx === 0 && dy === 0) continue;
@@ -351,7 +353,8 @@ function discreteBandValueAt(pixels, f, px, py, mapArea, excl, table, bandValues
     if (match === -1) return null;
 
     if (ov && ov.enabled === true) {
-        var darkMax = Number.isFinite(ov.haloNeighborDarkMax) ? ov.haloNeighborDarkMax : 155;
+        var rawDarkMax = Number.isFinite(ov.haloNeighborDarkMax) ? ov.haloNeighborDarkMax : 155;
+        var darkMax = Math.max(0, Math.min(220, rawDarkMax));
         for (var dy = -1; dy <= 1; dy++) {
             for (var dx = -1; dx <= 1; dx++) {
                 if (dx === 0 && dy === 0) continue;
@@ -404,7 +407,8 @@ function stationFromProfile(map, coordinate, lat, lon, type, start, count, profi
     var pt = resolveStationPixel(map, coordinate, lat, lon, profile);
     var ov = profile.overlayFilter || {};
     var defaultRadius = isDiscrete ? 3 : 6;
-    var maxRadius = Number.isInteger(ov.maxSearchRadius) ? ov.maxSearchRadius : defaultRadius;
+    var rawRadius = Number.isInteger(ov.maxSearchRadius) ? ov.maxSearchRadius : defaultRadius;
+    var maxRadius = Math.max(0, Math.min(8, rawRadius));
     var rings = maxRadius > 0 ? getRings(maxRadius) : [];
     var excl = profile.legend && profile.legend.exclusionBox;
 
