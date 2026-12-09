@@ -172,7 +172,7 @@ AK, 2026-12-09 (#3395), after captures on the smallest supported windows: a tab 
 
 - **One form for the whole menu.** **Full:** every tab's full label fits on one line in its own tab's width as the layout gives it (equal shares can differ by a pixel), in both the regular and the selected weight, at the current text size. **Short:** the full labels do not all fit, but every short label does. **None:** neither form fits; the four tabs show icons only. The form is decided again when the width, the text size, Bold Text (Android: the font weight adjustment) or the language changes.
 - **Accessible name.** Each tab's accessible name (VoiceOver, TalkBack) is its full label in every form, and the only one read for the tab: the visible label and the icon are not read beside it (CODEX-3396-1).
-- **Height.** The menu's height follows the form (icons only is shorter); BA-7, the viewport's padding and the strip move with it in the frame the form changes (CODEX-3396-2).
+- **Height.** The menu's height follows the form (icons only is shorter); the form and the height follow the width the menu is laid out in, and BA-7, the viewport's padding and the strip move with it in the frame the form changes, the first frame of a launch or a recreation included (CODEX-3396-2, -5).
 - **German Locations label.** "Favoriten" replaces "Niederlassungen" (a company's branch offices) in the Android and iOS catalogs; the legacy server's and Cordova's catalogs are not changed.
 - **Short labels.** Where the short label is the full label, it is repeated.
 
