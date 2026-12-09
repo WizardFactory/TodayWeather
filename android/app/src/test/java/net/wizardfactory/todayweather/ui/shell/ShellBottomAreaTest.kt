@@ -518,7 +518,8 @@ class ShellBottomAreaTest {
     /**
      * CODEX-3396-2 (#3395): the bar's label form changes its height (full labels at 384 dp, icons only at 150 dp, and back).
      * In every frame of the change the stack the shell plans is the bar it draws: the page's viewport ends at the strip's top
-     * or the bar's, and a reserved strip ends at the bar's top, also in the first frame after the width changes.
+     * or the bar's, and a reserved strip ends at the bar's top, also in the first frame after the width changes; the labels
+     * drawn in each frame lie whole on one line in their tabs (CODEX-3396-5).
      */
     @Test
     fun BA_8_aLabelFormChangeMovesTheStackWithTheBarWithAStrip() = formChangeFrames(TestBanner())
@@ -550,6 +551,11 @@ class ShellBottomAreaTest {
                 } else if (kotlin.math.abs((viewport.bottom - menu.top).value) > 0.6f) {
                     problems += "$where: the viewport ends at ${viewport.bottom}"
                 }
+                // The labels drawn in this frame lie whole on one line in their tabs, one form for the bar (CODEX-3396-5).
+                val labels = Tab.entries.map { tabLabel(rule, it) }
+                if (labels.any { it == null } && labels.any { it != null }) problems += "$where: labels on some tabs only"
+                for ((tab, layout) in Tab.entries.zip(labels)) if (layout != null &&
+                    (layout.lineCount != 1 || layout.isLineEllipsized(0) || layout.hasVisualOverflow)) problems += "$where: $tab \"${layout.layoutInput.text}\" is not whole on one line"
                 heights[next] = menu.bottom - menu.top
             }
             rule.mainClock.autoAdvance = true
