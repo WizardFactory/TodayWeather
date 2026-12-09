@@ -192,7 +192,8 @@ struct AppOpenRemoteConfigTests {
 
     // MARK: PR-4
 
-    @Test("PR-4: the banner hides while App Open shows and stays hidden until the next interaction") func pr4() {
+    @Test("PR-4: the banner hides while App Open shows and stays hidden until the hold is released, at the presentation's end (#3372)")
+    func pr4() {
         let run = BannerPolicyTests.Ads()
         run.reserve()
         run.ads.onAdapterReady()

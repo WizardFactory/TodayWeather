@@ -107,7 +107,8 @@ final class ScenePresenter: AppOpenPresenter {
 }
 
 /// The input the scenes' windows deliver (`InteractionWindow.delivery`): each deliberate interaction reaches App Open
-/// (`onInteraction`: the banner held for it returns, a cold launch's window ends).
+/// (`onInteraction`: an entry waiting for its evaluation and a cold launch's window end). The banner does not wait for
+/// one: its hold ends with the presentation (PR-4, #3372).
 @MainActor
 final class WindowInput {
     static let shared = WindowInput(onInteraction: { Monetization.shared.userInteracted() })
@@ -142,8 +143,8 @@ enum HandOff {
 }
 
 /// The window of a scene: each touch that begins, each key press and each pointer scroll is a deliberate interaction
-/// for App Open (PR-4: the banner held for it returns; a cold launch's window ends), delivered through `delivery`
-/// (`WindowInput`). VoiceOver activations reach the shell as tab changes (`Monetization.observeSelection`).
+/// for App Open (PR-1, PR-2: an entry waiting for its evaluation and a cold launch's window end), delivered through
+/// `delivery` (`WindowInput`). VoiceOver activations reach the shell as tab changes (`Monetization.observeSelection`).
 final class InteractionWindow: UIWindow {
     /// Where the input goes: the app's `WindowInput`; hosted tests give their own.
     var delivery: @MainActor (UIEvent.EventType, Bool) -> Void = { type, began in
