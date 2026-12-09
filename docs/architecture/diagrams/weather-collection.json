@@ -11,7 +11,7 @@
     "title": "Weather collection and persistence",
     "repository": {
       "url": "https://github.com/WizardFactory/TodayWeather",
-      "revision": "ac0548d689fb907dbf8a918bd5f39ae6dad0d3b8",
+      "revision": "59ae3b3931213afc915cbbbb6da237f810820aae",
       "provider": "github",
       "link_mode": "local-only"
     },
@@ -295,7 +295,7 @@
         "Skip keys the provider rejects as credentials; a key at its daily quota is skipped until KST midnight (#2745).",
         "Await station and province aggregate storage; emit sanitized UTC outcomes.",
         "Nation: retain fresh province averages; absent data uses shared global air at representative points.",
-        "Local #2756/#3384 candidate: unified JSON decoder (validateAndExtractDynamicProfile + stationFromProfile) loads canonical 608x772/820x820/820x830 seed JSONs (server/data/airkorea-layouts/*.json) under default config unless locked by SIZE_*; airkoreaLayoutStore.js checks memory TTL, optional AES256 S3 (AIRKOREA_LAYOUT_S3_BUCKET), and local cache, allowing zero-LLM same-size non-builtin overrides; unseen unlocked sizes run fail-closed Vision LLM + coastline calibration (enforcing LUT parity, changing header ink, coastline drift <=4 px, non-seed gate invariants) with worker-scoped per-stream INVALID_IMAGE alerts. No production claim."
+        "Local #2756/#3384 candidate: unified JSON decoder (validateAndExtractDynamicProfile + stationFromProfile) enforces upfront config compatibility and prioritizes stored non-builtin S3/cache overrides (airkoreaLayoutStore.js: memory TTL, AES256 S3 custom prefix, NoSuchKey local fallback, single-dispatch SDK) before canonical 608x772/820x820/820x830 seeds unless SIZE_* locked; unseen unlocked sizes run Vision LLM + coastline calibration with strict all-frame >=0.15 coverage, semantic hue/bounds/LUT invariants, coastline drift <=4 px, header ink checks, and per-stream INVALID_IMAGE alerts. No production claim."
       ]
     },
     {
