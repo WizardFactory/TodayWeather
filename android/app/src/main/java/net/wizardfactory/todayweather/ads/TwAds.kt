@@ -31,8 +31,8 @@ interface BannerAdapter {
  * - eligible: the Ads SDK has started and consent permits requests ([setPermitted]; [onSdkReady] is the first permit),
  *   the Remote Config policy is final, and both `tw_banner_enabled` (every format) and `tw_app_banner_enabled` (this
  *   format) are on;
- * - wanted: [BannerGate] allows it (after `tw_banner_delay_seconds`), no page hides it ([setShowAds]) and no full-screen
- *   ad covers the app (App Open's hold, [holdForFullScreen]; the build has no other full-screen format since #3262);
+ * - wanted: [BannerGate] allows it (after `tw_banner_delay_seconds`) and no page hides it ([setShowAds]); App Open's hold
+ *   ([holdForFullScreen], the build's only full-screen format since #3262) hides the view and keeps the strip's plan;
  * - the shell's strip ([place]): the reserved width, whether the window has a slot of that width now, and whether
  *   something covers it (BA-6);
  * - the no-fill widths of this activity, the load (none, loading or loaded at a width) and the 5 s spacing.
@@ -68,8 +68,6 @@ class TwAds(
     private var lastRequestAt: Long? = null
     private var waitTimer: Job? = null
     private var delayTimer: Job? = null
-    /** Hidden for a full-screen App Open ad until the next interaction ([holdForFullScreen]). */
-    private var held = false
     /** The strip width the layout can host (BA-7; null: omitted), the reserved strip's width and whether something covers it. */
     private var slot: Strip? = null
     private var reserved: Strip? = null
@@ -82,6 +80,9 @@ class TwAds(
 
     /** The banner wants a strip: the shell reserves one at the next stable transition when the layout fits it (BA-3, BA-7). */
     val wanted: StateFlow<Boolean> = wantedFlow.asStateFlow()
+
+    /** Hidden for a full-screen App Open ad until the next interaction ([holdForFullScreen]). */
+    private var held = false
 
     init {
         config.load()
@@ -149,7 +150,8 @@ class TwAds(
 
     /**
      * A full-screen App Open ad is presented (#3258, spec PR-4): the banner is hidden, and stays loaded, until
-     * [releaseFullScreenHold].
+     * [releaseFullScreenHold]; its strip stays planned (#3297). The presentation itself is owned by App Open's owner
+     * (`AppOpenService`), which tells the presenting activity's shell only.
      */
     fun holdForFullScreen() {
         if (held) return
@@ -187,7 +189,8 @@ class TwAds(
             exposed = true
             track("ad_policy_exposure", mapOf("delay_seconds" to config.policy.value.policy.delaySeconds))
         }
-        val wanted = gate(loaded = true)?.show == true && !held
+        // The hold is no input of the strip's plan: it only hides the view (Held), so the strip stays reserved (#3297).
+        val wanted = gate(loaded = true)?.show == true
         wantedFlow.value = BannerDecision.wantsStrip(eligible() && wanted, slot, noFillWidths)
         val action = BannerDecision.decide(BannerDecision.Inputs(
             reserved = reserved,
@@ -199,6 +202,7 @@ class TwAds(
             load = load,
             requestNotBefore = lastRequestAt?.let { it + SPACING_MS },
             now = now,
+            held = held,
         ))
         if (action !is BannerDecision.Action.Wait) {
             waitTimer?.cancel()
@@ -207,6 +211,7 @@ class TwAds(
         when (action) {
             is BannerDecision.Action.Show -> setShown(true)
             BannerDecision.Action.Hide -> if (gate != null) setShown(false)
+            BannerDecision.Action.Held -> if (gate != null) setShown(false)
             is BannerDecision.Action.Wait -> {
                 if (gate != null) setShown(false)
                 waitTimer?.cancel()

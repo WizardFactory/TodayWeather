@@ -4,9 +4,13 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
+import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
@@ -23,6 +27,8 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Velocity
 import androidx.core.view.ViewCompat
@@ -33,6 +39,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import net.wizardfactory.todayweather.core.domain.shell.BannerStrip
+import net.wizardfactory.todayweather.core.domain.shell.FullScreenPresentation
 import net.wizardfactory.todayweather.core.domain.shell.Strip
 
 /**
@@ -40,13 +47,20 @@ import net.wizardfactory.todayweather.core.domain.shell.Strip
  * app's [net.wizardfactory.todayweather.ads.TwAds] reports it: whether it [wanted]s a strip, whether it is [shown] in
  * the reserved one (then [content] is drawn), the adaptive banner's height for a strip width ([heightDp], both dp), and
  * [place], which hears the layout's strip: the width that fits (null: omitted, BA-7), the reserved width (null: none)
- * and whether something covers it (BA-6).
+ * and whether something covers it (BA-6). [presentation]: a full-screen ad's, during which the shell reserves or releases
+ * no strip over the window it covers (#3297).
  */
 class ShellBanner(
     val wanted: Boolean,
     val shown: Boolean,
     val heightDp: (Int) -> Int,
     val place: (slot: Strip?, reserved: Strip?, covered: Boolean) -> Unit,
+    /**
+     * The presentation of a full-screen ad that covers this shell's activity (#3297, CODEX-3348-21), from its owner (App
+     * Open's `AppOpenService`, for the activity's view model token): the shell's strip reservation listens to its start
+     * and end, delivered at once, and reads whether one is under way when it is created; null: none.
+     */
+    val presentation: FullScreenPresentation? = null,
     val content: @Composable () -> Unit,
 )
 
@@ -56,15 +70,52 @@ class ShellBanner(
  * [BannerStrip]. Touches come from [observeTouches] on the shell's root, scrolls from [scrolls] around the pages.
  */
 @Stable
-internal class StripReservation(private val scope: CoroutineScope, initial: Strip? = null) {
-    private val machine = BannerStrip(initial)
+internal class StripReservation(private val scope: CoroutineScope, initial: Strip? = null) : FullScreenPresentation.Listener {
+    /** The window of the last plan (its size, insets and menu). */
+    private var window: Any? = null
+
+    /**
+     * The one state of a full-screen ad's presentation (#3297): the window it is presented over, [ELSEWHERE] while one is
+     * presented but the plans are for another window (they changed during it, or this reservation was created under it),
+     * or null: none. While it is the window of the plans nothing is reserved or released (BA-6).
+     */
+    private var presentedOver: Any? = null
+
+    private val machine = BannerStrip(initial) { presentedOver != null && presentedOver == window }
     private var quietJob: Job? = null
 
     /** The reserved strip; null: none, the page's content padding covers the menu only (BA-10). */
     var reserved: Strip? by mutableStateOf(initial)
         private set
 
-    fun target(strip: Strip?) {
+    /**
+     * A presentation started, delivered at once by its owner (CODEX-3348-4, -17, -18, -19, -21): it covers the window
+     * of the last plan, so nothing is reserved or released there until its end ([BannerStrip]'s hold). Timers keep their
+     * deadlines (CODEX-3348-20).
+     */
+    override fun presentationStarted() {
+        presentedOver = window ?: ELSEWHERE
+    }
+
+    /** It ended, dismissed or failed: a fresh quiet period starts, so the pending plan applies 300 ms after the end, never sooner. */
+    override fun presentationEnded() {
+        presentedOver = null
+        scrolled()
+    }
+
+    /** A presentation began before this reservation's plans (a recreation under the ad): the viewport has changed anyway. */
+    fun presentationOngoing() {
+        presentedOver = ELSEWHERE
+    }
+
+    /**
+     * The layout's plan: [strip] (null: none) for [window]. It follows at a stable transition ([BannerStrip]). A plan for
+     * another window than the one an ad is presented over only ends the protection: it and later ones follow the rules
+     * as without an ad, pending timers with their deadlines, until the presentation ends (CODEX-3348-14, -20).
+     */
+    fun target(strip: Strip?, window: Any) {
+        if (presentedOver != null && presentedOver !== ELSEWHERE && presentedOver != window) presentedOver = ELSEWHERE
+        this.window = window
         reserved = machine.target(strip)
     }
 
@@ -112,6 +163,9 @@ internal class StripReservation(private val scope: CoroutineScope, initial: Stri
     companion object {
         /** How long nothing may move before the strip is reserved or released (a fling's start, a tap's dialog). */
         const val QUIET_MS = 300L
+
+        /** [presentedOver]: an ad is presented, but over another window than the plans'. */
+        private val ELSEWHERE = Any()
     }
 }
 
@@ -126,6 +180,46 @@ internal fun rememberStripReservation(): StripReservation {
     val reservation = remember(scope) { StripReservation(scope, saved.value?.let { Strip(it[0], it[1]) }) }
     SideEffect { saved.value = reservation.reserved?.let { intArrayOf(it.widthDp, it.heightDp) } }
     return reservation
+}
+
+/** The system bars' insets the shell lays out with, in pixels: the status bar's top, the navigation bar's bottom and the sides. */
+@Immutable
+internal data class ShellBars(val top: Int, val bottom: Int, val left: Int, val right: Int)
+
+/**
+ * The [ShellBars] (#3297): the system bars' insets ignoring their visibility, so a window whose bars are hidden (a
+ * full-screen ad over the app hides them) lays out as with them shown, while a real change (rotation, navigation mode,
+ * a resize) applies at once. Compose reports a new activity's insets only after its first composition: after a
+ * recreation that one composition takes the bars saved before it, as the menu's height and the reserved strip are, so the
+ * restored page ends where it ended and its reading position at the end is not cut short.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun rememberShellBars(): ShellBars {
+    val density = LocalDensity.current
+    val direction = LocalLayoutDirection.current
+    val sides = WindowInsets.sides
+    val now = ShellBars(WindowInsets.statusBarsIgnoringVisibility.getTop(density), WindowInsets.navigationBarsIgnoringVisibility.getBottom(density),
+        sides.getLeft(density, direction), sides.getRight(density, direction))
+    val kept = rememberSaveable(saver = KeptBars.Saver) { KeptBars(restored = null) }
+    val bars = kept.restored ?: now
+    SideEffect {
+        kept.restored = null
+        kept.used = bars
+    }
+    return bars
+}
+
+/** What [rememberShellBars] keeps: the bars saved before a recreation, for its first composition, and the last used. */
+private class KeptBars(var restored: ShellBars?) {
+    var used: ShellBars? = null
+
+    companion object {
+        val Saver: Saver<KeptBars, IntArray> = Saver(
+            save = { kept -> kept.used?.let { intArrayOf(it.top, it.bottom, it.left, it.right) } },
+            restore = { KeptBars(ShellBars(it[0], it[1], it[2], it[3])) },
+        )
+    }
 }
 
 /** Every finger on the shell, seen before any child handles it and never consumed: a touch in progress holds the strip. */

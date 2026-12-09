@@ -13,6 +13,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.viewinterop.AndroidView
+import net.wizardfactory.todayweather.core.domain.shell.FullScreenPresentation
 import net.wizardfactory.todayweather.core.domain.shell.Strip
 
 /**
@@ -24,10 +25,30 @@ import net.wizardfactory.todayweather.core.domain.shell.Strip
  * strip laid out and whether something covers it (BA-6); [onReserved] runs, synchronously, each time the shell reports a
  * laid-out strip, where TwAds would request the banner.
  */
-class TestBanner(wanted: Boolean = true, loaded: Boolean = true, heightDp: Int = 50, private val view: Boolean = false) {
+class TestBanner(wanted: Boolean = true, loaded: Boolean = true, heightDp: Int = 50, private val view: Boolean = false) : FullScreenPresentation {
     var wanted by mutableStateOf(wanted)
     var loaded by mutableStateOf(loaded)
     var heightDp by mutableIntStateOf(heightDp)
+    /** TwAds's hold for a full-screen App Open ad (PR-4), from its presentation to the next interaction: the view hides. */
+    var held by mutableStateOf(false)
+    /**
+     * A full-screen ad is presented over the app (between its show and dismiss callbacks); a change is delivered to the
+     * shell's listener at once, as TwAds delivers it.
+     */
+    var presented: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            listener?.let { if (value) it.presentationStarted() else it.presentationEnded() }
+        }
+    private var listener: FullScreenPresentation.Listener? = null
+    override val presenting: Boolean get() = presented
+    override fun addListener(listener: FullScreenPresentation.Listener) {
+        this.listener = listener
+    }
+    override fun removeListener(listener: FullScreenPresentation.Listener) {
+        if (this.listener === listener) this.listener = null
+    }
     var slotStrip by mutableStateOf<Strip?>(null)
         private set
     var reservedStrip by mutableStateOf<Strip?>(null)
@@ -44,8 +65,8 @@ class TestBanner(wanted: Boolean = true, loaded: Boolean = true, heightDp: Int =
     /** The laid-out strip's width (null: none). */
     val reserved: Int? get() = reservedStrip?.widthDp
 
-    /** TwAds's `shown`: loaded, wanted, in a laid-out strip the window still has a slot for, uncovered. */
-    val shown: Boolean get() = wanted && loaded && reservedStrip != null && reservedStrip == slotStrip && !covered
+    /** TwAds's `shown`: loaded, wanted, in a laid-out strip the window still has a slot for, uncovered and not held. */
+    val shown: Boolean get() = wanted && loaded && reservedStrip != null && reservedStrip == slotStrip && !covered && !held
 
     /** The host to pass to the shell; call it in composition so the shell follows these states. */
     fun host(content: @Composable () -> Unit = { defaultContent() }) =
@@ -55,7 +76,7 @@ class TestBanner(wanted: Boolean = true, loaded: Boolean = true, heightDp: Int =
             reservedStrip = r
             covered = c
             if (r != null && r != before) onReserved(r)
-        }, content = content)
+        }, presentation = this, content = content)
 
     @Composable
     private fun defaultContent() {

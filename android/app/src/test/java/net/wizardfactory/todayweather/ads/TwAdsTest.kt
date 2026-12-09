@@ -452,10 +452,13 @@ class TwAdsTest {
         assertTrue(ads.shown.value)
         ads.holdForFullScreen()
         assertFalse(ads.shown.value)
+        // #3297 design F: the hold hides the view only; the banner still wants its strip, so the shell keeps it reserved.
+        assertTrue(ads.wanted.value, "the strip's plan is kept while held")
         // The ad's dismissal alone does not bring it back; the policy and loads go on underneath.
         ads.setPermitted(true)
         runCurrent()
         assertFalse(ads.shown.value)
+        assertTrue(ads.wanted.value)
         assertEquals(1, banner.created.size, "the loaded banner is kept, not destroyed")
         assertEquals(0, banner.destroyed)
         ads.releaseFullScreenHold()

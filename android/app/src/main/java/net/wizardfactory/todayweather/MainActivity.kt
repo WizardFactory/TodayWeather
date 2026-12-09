@@ -78,6 +78,8 @@ import net.wizardfactory.todayweather.ads.AdMobBanner
 import net.wizardfactory.todayweather.ads.BannerSlot
 import net.wizardfactory.todayweather.ads.TwAds
 import android.content.IntentSender
+import android.view.KeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import android.view.MotionEvent
 import java.util.Calendar
 import java.util.GregorianCalendar
@@ -291,8 +293,12 @@ class MainActivity : ComponentActivity() {
                 }
                 val bannerWanted by opened.ads.wanted.collectAsState()
                 val bannerShown by opened.ads.shown.collectAsState()
-                // #3259, #3270: the shell reserves the banner's strip directly above the menu and tells TwAds what it reserved.
-                val shellBanner = ShellBanner(bannerWanted, bannerShown, heightDp = banner::heightDp, place = opened.ads::place) { BannerSlot(banner) }
+                // #3259, #3270: the shell reserves the banner's strip directly above the menu and tells TwAds what it reserved;
+                // App Open's presentation by this activity reaches the shell's strip from its owner as it starts and ends, at
+                // once: while that ad covers the window no strip is reserved or released; another activity's ad changes
+                // nothing here (#3297, CODEX-3348-21).
+                val shellBanner = ShellBanner(bannerWanted, bannerShown, heightDp = banner::heightDp, place = opened.ads::place,
+                    presentation = opened.appOpenPresentation) { BannerSlot(banner) }
                 AppContent(s, entries, loading, retry, session, host, BuildConfig.VERSION_NAME, onExit = ::finish, settings = opened.settings,
                     handoffs = handoffs, nation = opened.nation, privacy = privacy, banner = shellBanner,
                     onScreen = app.analytics::screen, startTab = if (afterStart) Tab.HOURLY else null,
@@ -307,6 +313,8 @@ class MainActivity : ComponentActivity() {
                     share = weatherShare::share, onInteraction = ::interacted)
             }
         }
+        // An accessibility service's action makes no touch and no key event here (PR-4, CODEX-3348-5).
+        observeAccessibilityActions(findViewById(android.R.id.content), ::interacted)
     }
 
     /** The banner (its own switch and delay in TwAds) and App Open read the consent and privacy-form gate again. */
@@ -353,7 +361,14 @@ class MainActivity : ComponentActivity() {
         return super.dispatchTouchEvent(ev)
     }
 
-    /** A deliberate interaction: a cold launch's App Open window ends and a banner held for App Open returns (PR-4). */
+    /**
+     * A deliberate interaction, the one point every user action reaches (PR-4, CODEX-3348-5): a touch or mouse button,
+     * an accessibility service's click ([observeAccessibilityActions]), and a content key, a tab selected and a scroll by
+     * any input ([AppContent]'s `onInteraction`, [DeliberateInteractions]). Every action of the shell (share, menu, place
+     * switch, the pages and popups the user opens) comes by one of these. A cover the app opens itself (a retry prompt, a
+     * message, S02's own focus) is none, nor is a long click on a text field (text selection).
+     * A cold launch's App Open window ends and a banner held for App Open returns.
+     */
     private fun interacted() {
         app.appOpen.endColdWindow()
         opened.ads.releaseFullScreenHold()
@@ -950,6 +965,12 @@ class OpenedModel(app: Application) : AndroidViewModel(app) {
     /** This app open's identity for App Open's owner: the end of a presentation reaches its next activity (PR-3, PR-4). */
     val appOpenToken = Any()
 
+    /**
+     * App Open's presentation as this app open's shell sees it (#3297, CODEX-3348-21): only an ad its own activity
+     * presented covers it. Created once, so the shell's registration is stable across recompositions and recreations.
+     */
+    val appOpenPresentation = twApp.appOpen.presentation(appOpenToken)
+
     /** The activity's resume reload around App Open: the weather resumes once per entry (PR-3). */
     val appOpenResume = AppOpenResume()
 
@@ -1049,5 +1070,52 @@ fun DeliberateInteractions(onInteraction: () -> Unit, content: @Composable () ->
             }
         }
     }
-    Box(Modifier.nestedScroll(connection), propagateMinConstraints = true) { content() }
+    // A key the user presses on a keyboard or a remote, seen before any element handles it (CODEX-3348-5, -10).
+    Box(Modifier.nestedScroll(connection).onPreviewKeyEvent { event ->
+        val key = event.nativeKeyEvent
+        if (key.action == KeyEvent.ACTION_DOWN && isContentKey(key.keyCode)) report()
+        false
+    }, propagateMinConstraints = true) { content() }
+}
+
+/**
+ * Whether [keyCode] is a key of the app's content (CODEX-3348-10): every key but those that act outside it, by an
+ * explicit list that does not rely on `KeyEvent.isSystem` (false for some media keys): media and headset keys, volume,
+ * mute, the device's and a set-top box's or receiver's power, sleep and wake, brightness, camera and focus, calls,
+ * assistants, notifications, home, recent apps and app switch.
+ */
+internal fun isContentKey(keyCode: Int): Boolean = keyCode !in NON_CONTENT_KEYS
+
+private val NON_CONTENT_KEYS = setOf(
+    KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_STOP,
+    KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_REWIND,
+    KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_MEDIA_RECORD, KeyEvent.KEYCODE_MEDIA_EJECT,
+    KeyEvent.KEYCODE_MEDIA_CLOSE, KeyEvent.KEYCODE_MEDIA_AUDIO_TRACK, KeyEvent.KEYCODE_MEDIA_TOP_MENU,
+    KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD, KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD, KeyEvent.KEYCODE_MEDIA_STEP_FORWARD,
+    KeyEvent.KEYCODE_MEDIA_STEP_BACKWARD, KeyEvent.KEYCODE_HEADSETHOOK, KeyEvent.KEYCODE_MUTE, KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN,
+    KeyEvent.KEYCODE_VOLUME_MUTE, KeyEvent.KEYCODE_POWER, KeyEvent.KEYCODE_SLEEP, KeyEvent.KEYCODE_WAKEUP,
+    KeyEvent.KEYCODE_SOFT_SLEEP, KeyEvent.KEYCODE_BRIGHTNESS_UP, KeyEvent.KEYCODE_BRIGHTNESS_DOWN, KeyEvent.KEYCODE_CAMERA,
+    KeyEvent.KEYCODE_FOCUS, KeyEvent.KEYCODE_CALL, KeyEvent.KEYCODE_ENDCALL, KeyEvent.KEYCODE_ASSIST,
+    KeyEvent.KEYCODE_VOICE_ASSIST, KeyEvent.KEYCODE_NOTIFICATION, KeyEvent.KEYCODE_HOME, KeyEvent.KEYCODE_APP_SWITCH,
+    KeyEvent.KEYCODE_MUSIC, KeyEvent.KEYCODE_TV_POWER, KeyEvent.KEYCODE_STB_POWER, KeyEvent.KEYCODE_AVR_POWER,
+    KeyEvent.KEYCODE_RECENT_APPS, KeyEvent.KEYCODE_ALL_APPS, KeyEvent.KEYCODE_SYSRQ,
+    KeyEvent.KEYCODE_SYSTEM_NAVIGATION_UP, KeyEvent.KEYCODE_SYSTEM_NAVIGATION_DOWN,
+    KeyEvent.KEYCODE_SYSTEM_NAVIGATION_LEFT, KeyEvent.KEYCODE_SYSTEM_NAVIGATION_RIGHT,
+)
+
+/**
+ * Reports every click an accessibility service performs in the views under [root] to [onAction] (PR-4, CODEX-3348-5):
+ * the view (Compose's node provider for its nodes) reports the click it performed as a clicked event, which passes
+ * [root] on its way to the window. Such an action makes no touch and no key event in the activity.
+ */
+fun observeAccessibilityActions(root: android.view.ViewGroup, onAction: () -> Unit) {
+    root.accessibilityDelegate = object : android.view.View.AccessibilityDelegate() {
+        override fun onRequestSendAccessibilityEvent(host: android.view.ViewGroup, child: android.view.View,
+            event: android.view.accessibility.AccessibilityEvent): Boolean {
+            when (event.eventType) {
+                android.view.accessibility.AccessibilityEvent.TYPE_VIEW_CLICKED -> onAction()
+            }
+            return super.onRequestSendAccessibilityEvent(host, child, event)
+        }
+    }
 }
