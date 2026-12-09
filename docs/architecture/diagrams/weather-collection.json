@@ -11,7 +11,7 @@
     "title": "Weather collection and persistence",
     "repository": {
       "url": "https://github.com/WizardFactory/TodayWeather",
-      "revision": "f544b0a358d7b0fc8819113bcbe367eab17dcb3a",
+      "revision": "7e8fe1e8d5d34d6c27de4f4b4ba6844a67c79f3d",
       "provider": "github",
       "link_mode": "local-only"
     },
@@ -295,7 +295,7 @@
         "Skip keys the provider rejects as credentials; a key at its daily quota is skipped until KST midnight (#2745).",
         "Await station and province aggregate storage; emit sanitized UTC outcomes.",
         "Nation: retain fresh province averages; absent data uses shared global air at representative points.",
-        "Local #2756/#3384 candidate: unified JSON decoder (validateAndExtractDynamicProfile + stationFromProfile) validates <150px canvas & upfront bounds before store lookups, rejects null/corrupt local caches fail-closed, separates profiles local overrides from per-key S3 mirrors (airkoreaLayoutStore.js: instant profiles refresh on negative hits, AES256 S3, 403 ANY probe, immediate per-key 404 mirror eviction & race-safe PUT promotion), prioritizes non-builtin overrides before canonical 608x772/820x820/820x830 seeds unless SIZE_* locked, and enforces all-frame >=0.15 coverage across seeds+dynamic, KST-aligned PM2.5 era bounds, integer haloNeighborDarkMax, coastline drift <=4 px, header ink, and per-stream INVALID_IMAGE alerts. No production claim."
+        "Local #2756/#3384 candidate: unified JSON decoder (validateAndExtractDynamicProfile + stationFromProfile) validates <150px canvas before bounds checks & store lookups, rejects null/corrupt local caches fail-closed, separates profiles local overrides from per-key S3 mirrors (airkoreaLayoutStore.js: instant profiles refresh on negative hits, AES256 S3, 403 ANY probe, immediate per-key 404 mirror eviction, GET-vs-404/PUT epochs, per-key FIFO PUT queue & race-safe PUT promotion), prioritizes non-builtin overrides before canonical 608x772/820x820/820x830 seeds unless SIZE_* locked, and enforces all-frame >=0.15 coverage + KST PM2.5 era cutoff across seeds+dynamic, single-frame KST timestamps, integer haloNeighborDarkMax, coastline drift <=4 px, header ink, and per-stream INVALID_IMAGE alerts. No production claim."
       ]
     },
     {
