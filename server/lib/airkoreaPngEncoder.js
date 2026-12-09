@@ -122,7 +122,7 @@ function encodeFramePng(pixels, frameIndex, cropRect) {
     ]);
 }
 
-module.exports = {
+module.exports = Object.freeze({
     crc32: crc32,
     encodeFramePng: encodeFramePng
-};
+});

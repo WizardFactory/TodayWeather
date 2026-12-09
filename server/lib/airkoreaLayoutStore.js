@@ -453,9 +453,14 @@ function getMemCached(key) {
     return { hit: false };
 }
 
-function setMemCached(key, value, ttlMs) {
+function setMemCached(key, value, ttlMs, sourceS3ObjId, epoch) {
     if (ttlMs > 0) {
-        memCache[key] = { expiresAt: Date.now() + ttlMs, value: value };
+        memCache[key] = {
+            expiresAt: Date.now() + ttlMs,
+            value: value,
+            sourceS3ObjId: sourceS3ObjId || null,
+            epoch: Number.isFinite(epoch) ? epoch : 0
+        };
     }
 }
 
@@ -463,11 +468,21 @@ function s3ObjectId(bucket, key) {
     return bucket + '|' + key;
 }
 
-function invalidateMemCacheForS3Key(s3cfg, width, height, keyStreamTag) {
-    delete memCache[memKey(s3cfg, width, height, keyStreamTag)];
+function invalidateMemCacheForS3Key(s3cfg, width, height, keyStreamTag, s3ObjId, reqEpoch) {
+    var primaryKey = memKey(s3cfg, width, height, keyStreamTag);
+    var primaryEntry = memCache[primaryKey];
+    if (primaryEntry &&
+        (primaryEntry.sourceS3ObjId === s3ObjId || primaryEntry.sourceS3ObjId === null) &&
+        (primaryEntry.epoch || 0) <= reqEpoch) {
+        delete memCache[primaryKey];
+    }
     if (keyStreamTag === 'ANY') {
         ['PM10', 'PM25'].forEach(function (st) {
-            delete memCache[memKey(s3cfg, width, height, st)];
+            var sk = memKey(s3cfg, width, height, st);
+            var entry = memCache[sk];
+            if (entry && entry.sourceS3ObjId === s3ObjId && (entry.epoch || 0) <= reqEpoch) {
+                delete memCache[sk];
+            }
         });
     }
 }
@@ -544,7 +559,7 @@ function getProfileAsync(width, height, streamType, config, opts, cb) {
             }
             if (negLocalRes && negLocalRes.profile) {
                 delete memCache[mKey];
-                setMemCached(mKey, negLocalRes.profile, s3cfg.cacheTtlMs);
+                setMemCached(mKey, negLocalRes.profile, s3cfg.cacheTtlMs, null, s3OpEpoch);
                 if (cb) cb(null, negLocalRes.profile);
                 return;
             }
@@ -585,6 +600,7 @@ function getProfileAsync(width, height, streamType, config, opts, cb) {
     var accessDeniedErr = null;
     var notFoundCacheKeys = {};
     var getStartEpoch = s3OpEpoch;
+    var keyReqEpochs = [];
     var sawSupersededNotFound = false;
 
     function fallbackLocalWithMirrors(warnPrefix, errObj) {
@@ -623,23 +639,27 @@ function getProfileAsync(width, height, streamType, config, opts, cb) {
                 if (cb) cb(localMissErr);
                 return;
             }
-            var newerRemoteEvent = keysToTry.some(function (k) {
+            var newerRemoteEvent = keysToTry.some(function (k, ki) {
                 var id = s3ObjectId(s3cfg.bucket, k);
-                return (s3KeyPutEpoch[id] || 0) > getStartEpoch || (s3KeyHitEpoch[id] || 0) > getStartEpoch;
+                var cmpEpoch = Number.isFinite(keyReqEpochs[ki]) ? keyReqEpochs[ki] : getStartEpoch;
+                return (s3KeyPutEpoch[id] || 0) > cmpEpoch || (s3KeyHitEpoch[id] || 0) > cmpEpoch;
             });
+            var lastReqEpoch = keyReqEpochs.length > 0 ? keyReqEpochs[keyReqEpochs.length - 1] : getStartEpoch;
+            var curMem = memCache[mKey];
+            var memIsNewer = Boolean(curMem && Date.now() < curMem.expiresAt && (curMem.epoch || 0) > lastReqEpoch);
             if (!sawSupersededNotFound && !newerRemoteEvent &&
                 localMissRes && localMissRes.skippedMirrorKeys.length > 0) {
                 evictLocalMirrorKeys(localMissRes.skippedMirrorKeys, config);
             }
             if (localMissRes && localMissRes.profile) {
-                if (!sawSupersededNotFound && !newerRemoteEvent) {
-                    setMemCached(mKey, localMissRes.profile, s3cfg.cacheTtlMs);
+                if (!sawSupersededNotFound && !newerRemoteEvent && !memIsNewer) {
+                    setMemCached(mKey, localMissRes.profile, s3cfg.cacheTtlMs, null, lastReqEpoch);
                 }
                 if (cb) cb(null, localMissRes.profile);
                 return;
             }
-            if (!sawSupersededNotFound && !newerRemoteEvent) {
-                setMemCached(mKey, null, s3cfg.cacheTtlMs);
+            if (!sawSupersededNotFound && !newerRemoteEvent && !memIsNewer) {
+                setMemCached(mKey, null, s3cfg.cacheTtlMs, null, lastReqEpoch);
             }
             if (cb) cb(null, null);
             return;
@@ -649,17 +669,18 @@ function getProfileAsync(width, height, streamType, config, opts, cb) {
         var keyCacheId = cacheKey(width, height, keyStreamTag);
         var s3ObjId = s3ObjectId(s3cfg.bucket, key);
         var reqEpoch = ++s3OpEpoch;
+        keyReqEpochs[idx] = reqEpoch;
         callS3Op(client, 'getObject', { Bucket: s3cfg.bucket, Key: key }, function (err, data) {
             if (err) {
                 if (isNotFoundS3Error(err)) {
-                    if ((s3KeyPutEpoch[s3ObjId] || 0) > reqEpoch) {
+                    if ((s3KeyPutEpoch[s3ObjId] || 0) > reqEpoch || (s3KeyHitEpoch[s3ObjId] || 0) > reqEpoch) {
                         sawSupersededNotFound = true;
                         tryKey(idx + 1);
                         return;
                     }
-                    s3KeyNotFoundEpoch[s3ObjId] = ++s3OpEpoch;
+                    s3KeyNotFoundEpoch[s3ObjId] = Math.max(s3KeyNotFoundEpoch[s3ObjId] || 0, reqEpoch);
                     notFoundCacheKeys[keyCacheId] = true;
-                    invalidateMemCacheForS3Key(s3cfg, width, height, keyStreamTag);
+                    invalidateMemCacheForS3Key(s3cfg, width, height, keyStreamTag, s3ObjId, reqEpoch);
                     evictLocalMirrorKeys([keyCacheId], config);
                     tryKey(idx + 1);
                     return;
@@ -676,7 +697,8 @@ function getProfileAsync(width, height, streamType, config, opts, cb) {
 
             var latestNotFound = s3KeyNotFoundEpoch[s3ObjId] || 0;
             var latestPut = s3KeyPutEpoch[s3ObjId] || 0;
-            if (latestNotFound > reqEpoch && latestNotFound >= latestPut) {
+            var latestHit = s3KeyHitEpoch[s3ObjId] || 0;
+            if (latestNotFound > reqEpoch && latestNotFound >= latestPut && latestNotFound >= latestHit) {
                 notFoundCacheKeys[keyCacheId] = true;
                 tryKey(idx + 1);
                 return;
@@ -693,13 +715,32 @@ function getProfileAsync(width, height, streamType, config, opts, cb) {
                     throw cErr;
                 }
                 parsedProfile = parsed;
-                if (latestPut <= reqEpoch) {
-                    s3KeyHitEpoch[s3ObjId] = ++s3OpEpoch;
-                    setMemCached(mKey, parsedProfile, s3cfg.cacheTtlMs);
+                var sameKeySuperseded = (latestPut > reqEpoch || latestHit > reqEpoch);
+                var higherKeyUpdated = sawSupersededNotFound;
+                if (!higherKeyUpdated) {
+                    for (var hj = 0; hj < idx; hj++) {
+                        var hId = s3ObjectId(s3cfg.bucket, keysToTry[hj]);
+                        var hEpoch = Number.isFinite(keyReqEpochs[hj]) ? keyReqEpochs[hj] : getStartEpoch;
+                        if ((s3KeyPutEpoch[hId] || 0) > hEpoch || (s3KeyHitEpoch[hId] || 0) > hEpoch) {
+                            higherKeyUpdated = true;
+                            break;
+                        }
+                    }
+                }
+                if (!sameKeySuperseded) {
+                    s3KeyHitEpoch[s3ObjId] = reqEpoch;
                     try {
                         saveLocalCachedProfile(parsedProfile, keyStreamTag, config, { origin: 's3-mirror' });
                     } catch (_mirrorErr) {
                         // Best-effort local disk mirror
+                    }
+                    var existingMem = memCache[mKey];
+                    var existingFromHigherKey = Boolean(idx > 0 && existingMem && Date.now() < existingMem.expiresAt &&
+                        existingMem.sourceS3ObjId && existingMem.sourceS3ObjId !== s3ObjId);
+                    var existingSameKeyNewer = Boolean(existingMem && Date.now() < existingMem.expiresAt &&
+                        existingMem.sourceS3ObjId === s3ObjId && (existingMem.epoch || 0) > reqEpoch);
+                    if (!higherKeyUpdated && !existingFromHigherKey && !existingSameKeyNewer) {
+                        setMemCached(mKey, parsedProfile, s3cfg.cacheTtlMs, s3ObjId, reqEpoch);
                     }
                 }
             } catch (parseOrSchemaErr) {
@@ -726,6 +767,20 @@ function clearNegativeMemEntriesForSave(s3cfg, width, height, streamTag) {
         ['PM10', 'PM25'].forEach(function (st) {
             var sk = memKey(s3cfg, width, height, st);
             if (memCache[sk] && memCache[sk].value === null) {
+                delete memCache[sk];
+            }
+        });
+    }
+}
+
+function invalidateStaleMemEntriesForPut(s3cfg, width, height, streamTag, s3ObjId, putEpoch) {
+    if (streamTag === 'ANY') {
+        ['PM10', 'PM25'].forEach(function (st) {
+            var sk = memKey(s3cfg, width, height, st);
+            var entry = memCache[sk];
+            if (entry &&
+                (entry.value === null || entry.sourceS3ObjId === null || entry.sourceS3ObjId === s3ObjId) &&
+                (entry.epoch || 0) < putEpoch) {
                 delete memCache[sk];
             }
         });
@@ -762,7 +817,8 @@ function drainS3PutQueue(s3ObjId) {
                 };
             }
         } else {
-            s3KeyPutEpoch[task.s3ObjId] = ++s3OpEpoch;
+            var putEpoch = ++s3OpEpoch;
+            s3KeyPutEpoch[task.s3ObjId] = putEpoch;
             var promo = null;
             try {
                 promo = promoteLocalToMirrorIfCurrent(task.profile, task.streamTag, task.config, task.savedEntry.writeToken, task.bodyStr);
@@ -772,9 +828,16 @@ function drainS3PutQueue(s3ObjId) {
             if (promo && promo.superseded) {
                 delete memCache[task.mKeyPut];
             } else {
-                setMemCached(task.mKeyPut, task.profile, task.s3cfg.cacheTtlMs);
+                setMemCached(task.mKeyPut, task.profile, task.s3cfg.cacheTtlMs, task.s3ObjId, putEpoch);
             }
-            clearNegativeMemEntriesForSave(task.s3cfg, task.profile.canvas.width, task.profile.canvas.height, task.streamTag);
+            invalidateStaleMemEntriesForPut(
+                task.s3cfg,
+                task.profile.canvas.width,
+                task.profile.canvas.height,
+                task.streamTag,
+                task.s3ObjId,
+                putEpoch
+            );
             cbRes = {
                 localSaved: task.localSaved,
                 s3Uploaded: true,

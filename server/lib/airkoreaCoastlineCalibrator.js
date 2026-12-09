@@ -465,9 +465,9 @@ function verifyCoastlineTransform(pixels, mapArea, exclusionBox, expectedLcc, op
     };
 }
 
-module.exports = {
+module.exports = Object.freeze({
     calibrateCoastline: calibrateCoastline,
     verifyCoastlineTransform: verifyCoastlineTransform,
     projectNierLcc: data.projectNierLcc,
     buildStaticDarkMask: buildStaticDarkMask
-};
+});

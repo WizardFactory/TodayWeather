@@ -2255,3 +2255,483 @@ test('R10-02/R10-03/R10-04 & Codex-Rec: S3 GET-vs-404 epoch, per-key PUT FIFO se
         removeFileIfExists(cacheRec);
     }
 });
+
+test('R11-01..R11-04: memCache S3-key/epoch guards, late 404 vs newer hit, strict optional timestamps, and frozen coastline state', async () => {
+    const cache1a = makeTempCachePath('r11-01a');
+    const cache1b = makeTempCachePath('r11-01b');
+    const cache1c = makeTempCachePath('r11-01c');
+    const cache1d = makeTempCachePath('r11-01d');
+    const cache2a = makeTempCachePath('r11-02a');
+    const cache2aDisk = makeTempCachePath('r11-02a-disk');
+    const cache2b = makeTempCachePath('r11-02b');
+    const cache2c = makeTempCachePath('r11-02c');
+    const cache3 = makeTempCachePath('r11-03');
+    const {pixels830} = require('./airkorea-image-harness');
+    const syncMod = require('../../scripts/airkorea-layout-sync');
+    const clone = obj => JSON.parse(JSON.stringify(obj));
+
+    try {
+        const baseOverride = clone(layout.SEED_PROFILES['608x772']);
+        baseOverride.source = 'llm-calibrated';
+        baseOverride.projection.kind = 'rect';
+        baseOverride.projection.lcc = null;
+        baseOverride.projection.coordi = coastlineData.invertNierLccApproxCoordi({sx: 1, sy: 1, dxNorm: 0, dyNorm: 0});
+
+        const getAsync = (w, h, st, cfg, client) => new Promise((resolve, reject) => {
+            layoutStore.getProfileAsync(w, h, st, cfg, {s3Client: client}, (e, p) => e ? reject(e) : resolve(p));
+        });
+        const saveAsync = (prof, st, cfg, client) => new Promise((resolve, reject) => {
+            layoutStore.saveProfileAsync(prof, st, cfg, {s3Client: client}, (e, r) => e ? reject(e) : resolve(r));
+        });
+
+        // 1a. R11-01(a): Held GET(PM10)->404, PUT(PM10, newP10) completes, then GET(ANY)->200(oldAny) must NOT overwrite memCache[PM10]
+        {
+            layoutStore.resetRuntimeState();
+            const oldAny = clone(baseOverride);
+            oldAny.pollutant = 'ANY';
+            oldAny.profileId = '608x772-r1101a-old-any';
+            const newP10 = clone(baseOverride);
+            newP10.pollutant = 'PM10';
+            newP10.profileId = '608x772-r1101a-new-p10';
+            const objects = {'airkorea-layouts/v1/608x772-ANY.json': JSON.stringify(oldAny)};
+            const ops = [];
+            let releaseHeldPm10Get = null;
+            const s3 = {
+                getObject(params, cb) {
+                    ops.push({op: 'getObject', Key: params.Key});
+                    if (params.Key.endsWith('-PM10.json') && !Object.prototype.hasOwnProperty.call(objects, params.Key)) {
+                        releaseHeldPm10Get = () => {
+                            const err404 = new Error('NoSuchKey');
+                            err404.code = 'NoSuchKey';
+                            err404.statusCode = 404;
+                            cb(err404);
+                        };
+                        return;
+                    }
+                    process.nextTick(() => cb(null, {Body: Buffer.from(objects[params.Key], 'utf8')}));
+                },
+                putObject(params, cb) {
+                    ops.push({op: 'putObject', Key: params.Key});
+                    process.nextTick(() => {
+                        objects[params.Key] = params.Body;
+                        cb(null, {ETag: '"etag-1a"'});
+                    });
+                }
+            };
+            const cfg = {llm: {cachePath: cache1a}, s3: {bucket: 'mock-r1101a', prefix: 'airkorea-layouts/v1'}};
+            const firstGetP = getAsync(608, 772, 'PM10', cfg, s3);
+            assert.ok(releaseHeldPm10Get, 'expected held GET(PM10)');
+            const putRes = await saveAsync(newP10, 'PM10', cfg, s3);
+            assert.equal(putRes.s3Uploaded, true);
+            releaseHeldPm10Get();
+            await firstGetP;
+
+            const diskRaw = JSON.parse(fs.readFileSync(cache1a, 'utf8'));
+            assert.equal(diskRaw.mirrors['608x772:PM10'].profileId, '608x772-r1101a-new-p10');
+            const callsBeforeFollowup = ops.filter(o => o.op === 'getObject').length;
+            const nextPm10 = await getAsync(608, 772, 'PM10', cfg, s3);
+            assert.equal(nextPm10 && nextPm10.profileId, '608x772-r1101a-new-p10');
+            assert.equal(ops.filter(o => o.op === 'getObject').length, callsBeforeFollowup, 'memCache should serve newP10 with 0 extra S3 GETs');
+        }
+
+        // 1b. R11-01(b): Held GET(PM10)->404, PUT(PM10, newP10) completes, then GET(ANY)->404 must NOT delete PM10-sourced memCache
+        {
+            layoutStore.resetRuntimeState();
+            const newP10 = clone(baseOverride);
+            newP10.pollutant = 'PM10';
+            newP10.profileId = '608x772-r1101b-new-p10';
+            const objects = {};
+            const ops = [];
+            let releaseHeldPm10Get = null;
+            const s3 = {
+                getObject(params, cb) {
+                    ops.push({op: 'getObject', Key: params.Key});
+                    if (params.Key.endsWith('-PM10.json') && !Object.prototype.hasOwnProperty.call(objects, params.Key)) {
+                        releaseHeldPm10Get = () => {
+                            const err404 = new Error('NoSuchKey');
+                            err404.code = 'NoSuchKey';
+                            err404.statusCode = 404;
+                            cb(err404);
+                        };
+                        return;
+                    }
+                    process.nextTick(() => {
+                        if (!Object.prototype.hasOwnProperty.call(objects, params.Key)) {
+                            const err404 = new Error('NoSuchKey');
+                            err404.code = 'NoSuchKey';
+                            err404.statusCode = 404;
+                            return cb(err404);
+                        }
+                        cb(null, {Body: Buffer.from(objects[params.Key], 'utf8')});
+                    });
+                },
+                putObject(params, cb) {
+                    ops.push({op: 'putObject', Key: params.Key});
+                    process.nextTick(() => {
+                        objects[params.Key] = params.Body;
+                        cb(null, {ETag: '"etag-1b"'});
+                    });
+                }
+            };
+            const cfg = {llm: {cachePath: cache1b}, s3: {bucket: 'mock-r1101b', prefix: 'airkorea-layouts/v1'}};
+            const firstGetP = getAsync(608, 772, 'PM10', cfg, s3);
+            assert.ok(releaseHeldPm10Get);
+            await saveAsync(newP10, 'PM10', cfg, s3);
+            releaseHeldPm10Get();
+            await firstGetP;
+
+            const callsBeforeFollowup = ops.filter(o => o.op === 'getObject').length;
+            const nextPm10 = await getAsync(608, 772, 'PM10', cfg, s3);
+            assert.equal(nextPm10 && nextPm10.profileId, '608x772-r1101b-new-p10');
+            assert.equal(ops.filter(o => o.op === 'getObject').length, callsBeforeFollowup, 'ANY 404 must not delete PM10-sourced memCache');
+        }
+
+        // 1c. R11-01(c): GET(PM10)->404 finishes BEFORE PUT(PM10), while follow-up GET(ANY)->200(oldAny) is still in flight during PUT(PM10)
+        {
+            layoutStore.resetRuntimeState();
+            const oldAny = clone(baseOverride);
+            oldAny.pollutant = 'ANY';
+            oldAny.profileId = '608x772-r1101c-old-any';
+            const newP10 = clone(baseOverride);
+            newP10.pollutant = 'PM10';
+            newP10.profileId = '608x772-r1101c-new-p10';
+            const objects = {'airkorea-layouts/v1/608x772-ANY.json': JSON.stringify(oldAny)};
+            const ops = [];
+            let releaseHeldAnyGet = null;
+            const s3 = {
+                getObject(params, cb) {
+                    ops.push({op: 'getObject', Key: params.Key});
+                    if (params.Key.endsWith('-ANY.json') && !releaseHeldAnyGet) {
+                        releaseHeldAnyGet = () => cb(null, {Body: Buffer.from(objects[params.Key], 'utf8')});
+                        return;
+                    }
+                    process.nextTick(() => {
+                        if (!Object.prototype.hasOwnProperty.call(objects, params.Key)) {
+                            const err404 = new Error('NoSuchKey');
+                            err404.code = 'NoSuchKey';
+                            err404.statusCode = 404;
+                            return cb(err404);
+                        }
+                        cb(null, {Body: Buffer.from(objects[params.Key], 'utf8')});
+                    });
+                },
+                putObject(params, cb) {
+                    ops.push({op: 'putObject', Key: params.Key});
+                    process.nextTick(() => {
+                        objects[params.Key] = params.Body;
+                        cb(null, {ETag: '"etag-1c"'});
+                    });
+                }
+            };
+            const cfg = {llm: {cachePath: cache1c}, s3: {bucket: 'mock-r1101c', prefix: 'airkorea-layouts/v1'}};
+            const firstGetP = getAsync(608, 772, 'PM10', cfg, s3);
+            while (!releaseHeldAnyGet) {
+                await new Promise(r => setImmediate(r));
+            }
+            await saveAsync(newP10, 'PM10', cfg, s3);
+            releaseHeldAnyGet();
+            await firstGetP;
+
+            const callsBeforeFollowup = ops.filter(o => o.op === 'getObject').length;
+            const nextPm10 = await getAsync(608, 772, 'PM10', cfg, s3);
+            assert.equal(nextPm10 && nextPm10.profileId, '608x772-r1101c-new-p10');
+            assert.equal(ops.filter(o => o.op === 'getObject').length, callsBeforeFollowup);
+        }
+
+        // 1d. R11-01(d) negative control: PM10 memCache populated by ANY DOES get invalidated when ANY subsequently 404s
+        {
+            layoutStore.resetRuntimeState();
+            const oldAny = clone(baseOverride);
+            oldAny.pollutant = 'ANY';
+            oldAny.profileId = '608x772-r1101d-old-any';
+            const objects = {'airkorea-layouts/v1/608x772-ANY.json': JSON.stringify(oldAny)};
+            const ops = [];
+            const s3 = {
+                getObject(params, cb) {
+                    ops.push({op: 'getObject', Key: params.Key});
+                    process.nextTick(() => {
+                        if (!Object.prototype.hasOwnProperty.call(objects, params.Key)) {
+                            const err404 = new Error('NoSuchKey');
+                            err404.code = 'NoSuchKey';
+                            err404.statusCode = 404;
+                            return cb(err404);
+                        }
+                        cb(null, {Body: Buffer.from(objects[params.Key], 'utf8')});
+                    });
+                }
+            };
+            const cfg = {llm: {cachePath: cache1d}, s3: {bucket: 'mock-r1101d', prefix: 'airkorea-layouts/v1'}};
+            const p10FromAny = await getAsync(608, 772, 'PM10', cfg, s3);
+            assert.equal(p10FromAny && p10FromAny.profileId, '608x772-r1101d-old-any');
+            delete objects['airkorea-layouts/v1/608x772-ANY.json'];
+            const anyMiss = await getAsync(608, 772, 'ANY', cfg, s3);
+            assert.equal(anyMiss, null);
+            const callsBeforeRetry = ops.length;
+            const p10AfterDelete = await getAsync(608, 772, 'PM10', cfg, s3);
+            assert.equal(p10AfterDelete, null);
+            assert.ok(ops.length > callsBeforeRetry, 'ANY-sourced PM10 memCache entry must be invalidated on ANY 404');
+        }
+
+        // 2a. R11-02(a): Earlier GET#1(ANY)->404 resolving AFTER later GET#2(ANY)->200 must NOT evict fresh mirror or memCache
+        {
+            layoutStore.resetRuntimeState();
+            const freshAny = clone(baseOverride);
+            freshAny.pollutant = 'ANY';
+            freshAny.profileId = '608x772-r1102-fresh';
+            let releaseGet1 = null;
+            let reqNum = 0;
+            let forceErr = null;
+            const s3 = {
+                getObject(_params, cb) {
+                    reqNum += 1;
+                    if (reqNum === 1) {
+                        releaseGet1 = () => {
+                            const err404 = new Error('NoSuchKey');
+                            err404.code = 'NoSuchKey';
+                            err404.statusCode = 404;
+                            cb(err404);
+                        };
+                        return;
+                    }
+                    process.nextTick(() => {
+                        if (forceErr) return cb(forceErr);
+                        cb(null, {Body: Buffer.from(JSON.stringify(freshAny), 'utf8')});
+                    });
+                }
+            };
+            const cfg = {llm: {cachePath: cache2a}, s3: {bucket: 'mock-r1102a', prefix: 'airkorea-layouts/v1'}};
+            const g1 = getAsync(608, 772, 'ANY', cfg, s3);
+            assert.ok(releaseGet1);
+            const g2 = await getAsync(608, 772, 'ANY', cfg, s3);
+            assert.equal(g2 && g2.profileId, '608x772-r1102-fresh');
+            releaseGet1();
+            await g1;
+
+            const diskAfter = JSON.parse(fs.readFileSync(cache2a, 'utf8'));
+            assert.equal(diskAfter.mirrors['608x772:ANY'].profileId, '608x772-r1102-fresh', 'disk mirror must survive older delayed 404');
+            const callsBeforeMemRead = reqNum;
+            const memRead = await getAsync(608, 772, 'ANY', cfg, s3);
+            assert.equal(memRead && memRead.profileId, '608x772-r1102-fresh');
+            assert.equal(reqNum, callsBeforeMemRead, 'memCache must survive older delayed 404');
+
+            // Also verify disk mirror fallback survives when memCache is bypassed (cacheTtlMs: 0) and S3 suffers ETIMEDOUT
+            layoutStore.resetRuntimeState();
+            let releaseDiskGet1 = null;
+            let diskReqNum = 0;
+            let diskForceErr = null;
+            const s3Disk = {
+                getObject(_params, cb) {
+                    diskReqNum += 1;
+                    if (diskReqNum === 1) {
+                        releaseDiskGet1 = () => {
+                            const err404 = new Error('NoSuchKey');
+                            err404.code = 'NoSuchKey';
+                            err404.statusCode = 404;
+                            cb(err404);
+                        };
+                        return;
+                    }
+                    process.nextTick(() => {
+                        if (diskForceErr) return cb(diskForceErr);
+                        cb(null, {Body: Buffer.from(JSON.stringify(freshAny), 'utf8')});
+                    });
+                }
+            };
+            const cfgDisk = {llm: {cachePath: cache2aDisk}, s3: {bucket: 'mock-r1102a-disk', prefix: 'airkorea-layouts/v1', cacheTtlMs: 0}};
+            const dg1 = getAsync(608, 772, 'ANY', cfgDisk, s3Disk);
+            assert.ok(releaseDiskGet1);
+            await getAsync(608, 772, 'ANY', cfgDisk, s3Disk);
+            releaseDiskGet1();
+            await dg1;
+            const etErr = new Error('ETIMEDOUT');
+            etErr.code = 'ETIMEDOUT';
+            diskForceErr = etErr;
+            const dg3 = await getAsync(608, 772, 'ANY', cfgDisk, s3Disk);
+            assert.equal(dg3 && dg3.profileId, '608x772-r1102-fresh', 'disk mirror fallback on ETIMEDOUT must return surviving fresh mirror');
+        }
+
+        // 2b/2c. R11-02 controls: Newer GET#2->404 (overlapping or sequential) MUST evict mirror & memCache
+        {
+            layoutStore.resetRuntimeState();
+            const v1 = clone(baseOverride);
+            v1.pollutant = 'ANY';
+            v1.profileId = '608x772-r1102-v1';
+            let release1 = null;
+            let release2 = null;
+            let reqNum = 0;
+            let etErr = null;
+            const s3 = {
+                getObject(_params, cb) {
+                    reqNum += 1;
+                    if (reqNum === 1) {
+                        release1 = () => cb(null, {Body: Buffer.from(JSON.stringify(v1), 'utf8')});
+                        return;
+                    }
+                    if (reqNum === 2) {
+                        release2 = () => {
+                            const err404 = new Error('NoSuchKey');
+                            err404.code = 'NoSuchKey';
+                            err404.statusCode = 404;
+                            cb(err404);
+                        };
+                        return;
+                    }
+                    process.nextTick(() => cb(etErr));
+                }
+            };
+            const cfg = {llm: {cachePath: cache2b}, s3: {bucket: 'mock-r1102b', prefix: 'airkorea-layouts/v1'}};
+            const p1 = getAsync(608, 772, 'ANY', cfg, s3);
+            const p2 = getAsync(608, 772, 'ANY', cfg, s3);
+            assert.ok(release1 && release2);
+            release1();
+            await p1;
+            release2();
+            await p2;
+            const disk2b = JSON.parse(fs.readFileSync(cache2b, 'utf8'));
+            assert.equal(disk2b.mirrors['608x772:ANY'], undefined, 'newer overlapping 404 must evict mirror');
+            etErr = Object.assign(new Error('ETIMEDOUT'), {code: 'ETIMEDOUT'});
+            const after2b = await getAsync(608, 772, 'ANY', cfg, s3);
+            assert.equal(after2b, null);
+
+            // Sequential control (2c)
+            layoutStore.resetRuntimeState();
+            let seqMode = '200';
+            const s3Seq = {
+                getObject(_params, cb) {
+                    process.nextTick(() => {
+                        if (seqMode === '200') return cb(null, {Body: Buffer.from(JSON.stringify(v1), 'utf8')});
+                        const err404 = new Error('NoSuchKey');
+                        err404.code = 'NoSuchKey';
+                        err404.statusCode = 404;
+                        cb(err404);
+                    });
+                }
+            };
+            const cfgSeq = {llm: {cachePath: cache2c}, s3: {bucket: 'mock-r1102c', prefix: 'airkorea-layouts/v1', cacheTtlMs: 0}};
+            assert.equal((await getAsync(608, 772, 'ANY', cfgSeq, s3Seq)).profileId, '608x772-r1102-v1');
+            seqMode = '404';
+            assert.equal(await getAsync(608, 772, 'ANY', cfgSeq, s3Seq), null);
+            const disk2c = JSON.parse(fs.readFileSync(cache2c, 'utf8'));
+            assert.equal(disk2c.mirrors['608x772:ANY'], undefined, 'sequential 404 after 200 must evict mirror');
+        }
+
+        // 3. R11-03: Strict optional timestamp validation (numeric/empty/bad type/span) regardless of requireTimestamps
+        const map830Area = {left: 77, right: 663, top: 80, bottom: 798};
+        const coast830 = makeCoastMask(820, 830, map830Area);
+        const base830One = pixels830({shape: [1, 820, 830, 4]});
+        const p830OneFrame = {
+            shape: [1, 820, 830, 4],
+            get(f, x, y, c) {
+                if (x < map830Area.left || x >= map830Area.right || y < map830Area.top || y >= map830Area.bottom) {
+                    if (x >= map830Area.left - 1 && x <= map830Area.right && y >= map830Area.top - 1 && y <= map830Area.bottom) {
+                        return c === 3 ? 255 : 48;
+                    }
+                    if (x >= 675 && x <= 698 && y >= 79 && y <= 798) return base830One.get(f, x, y, c);
+                    return 255;
+                }
+                if (c < 3 && coast830.has(y * 820 + x)) return 42;
+                return base830One.get(f, x, y, c);
+            }
+        };
+        const pre2018Ticks = [0, 3, 6, 9, 12, 15, 19, 22, 26, 29, 32, 36, 39, 43, 46, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100, 110, 120, 130, 140, 150, 160, 170, 180, 190, 200];
+        const makeProp830One = (firstKst, lastKst) => ({
+            canvas_width: 820,
+            canvas_height: 830,
+            pollutant: 'PM2.5',
+            first_frame_timestamp_kst: firstKst,
+            last_frame_timestamp_kst: lastKst,
+            legend_orientation: 'vertical',
+            legend_direction: 'high_to_low',
+            legend_style: 'discrete',
+            legend_tick_numbers: pre2018Ticks,
+            legend_bar_bbox_px: [675, 79, 698, 798],
+            legend_box_bbox_px: null,
+            map_bbox_px: [77, 80, 663, 798],
+            has_overlays: true
+        });
+        for (const badLast of [42, '', 'not-a-date', {}]) {
+            assert.throws(
+                () => refiner.refineAndVerify(p830OneFrame, makeProp830One('2017. 11. 20. 00:00 KST', badLast), {streamType: 'PM25'}),
+                err => err && err.reason === 'llm-invalid-timestamp',
+                'expected llm-invalid-timestamp for bad last=' + JSON.stringify(badLast)
+            );
+        }
+        assert.throws(
+            () => refiner.refineAndVerify(p830OneFrame, makeProp830One(42, null), {streamType: 'PM25', requireTimestamps: false}),
+            err => err && err.reason === 'llm-invalid-timestamp'
+        );
+        assert.throws(
+            () => refiner.refineAndVerify(p830OneFrame, makeProp830One('2017. 11. 20. 00:00 KST', '2017. 11. 20. 01:00 KST'), {streamType: 'PM25', requireTimestamps: false}),
+            err => err && err.reason === 'timestamp-span-mismatch'
+        );
+        const p740Multi = pixelsUnseen740({shape: [4, 740, 890, 4]});
+        assert.throws(
+            () => refiner.refineAndVerify(p740Multi, makeProposal740('PM10', {
+                firstKst: '2026. 12. 09. 00:00 KST',
+                lastKst: '2026. 12. 09. 01:00 KST'
+            }), {streamType: 'PM10', requireTimestamps: false}),
+            err => err && err.reason === 'timestamp-span-mismatch'
+        );
+        assert.ok(refiner.refineAndVerify(p830OneFrame, makeProp830One('2017. 11. 20. 00:00 KST', null), {streamType: 'PM25'}).profile);
+        assert.ok(refiner.refineAndVerify(p830OneFrame, makeProp830One('2017. 11. 20. 00:00 KST', '2017. 11. 20. 00:00 KST'), {streamType: 'PM25', requireTimestamps: false}).profile);
+        assert.ok(refiner.refineAndVerify(p830OneFrame, makeProp830One(null, null), {streamType: 'PM25', requireTimestamps: false}).profile);
+
+        // CLI parity checks for R11-03
+        const runCli830 = async (firstKst, lastKst, extraFlags = []) => {
+            const hCli = harness({
+                env: {
+                    AIRKOREA_LAYOUT_CACHE_PATH: cache3,
+                    AIRKOREA_LLM_AUTO_CALIBRATE: 'true',
+                    AIRKOREA_LLM_PROVIDERS: 'gemini',
+                    GEMINI_API_KEY: 'AQ.SecretCliR1103'
+                },
+                https: makeMockHttps(() => wrapProviderResponse('gemini', makeProp830One(firstKst, lastKst)))
+            });
+            hCli.Calibrator.resetRuntimeState();
+            const args = syncMod.parseCliArgs(['--calibrate-gif', 'single-830.gif', '--stream', 'PM25'].concat(extraFlags));
+            return syncMod.calibrateSingleGif(args, {
+                getPixels: (_p, _t, cb) => cb(null, p830OneFrame),
+                calibrator: hCli.Calibrator
+            });
+        };
+        await assert.rejects(() => runCli830('2017. 11. 20. 00:00 KST', 42), /llm-invalid-timestamp/);
+        await assert.rejects(() => runCli830('2017. 11. 20. 00:00 KST', '2017. 11. 20. 01:00 KST', ['--allow-missing-timestamps']), /timestamp-span-mismatch/);
+
+        // 4. R11-04: Deep-frozen coastline constants + frozen exports + cross-VM isolation
+        assert.equal(Object.isFrozen(coastlineData), true);
+        assert.equal(Object.isFrozen(coastlineData.LCC_NIER_BASE), true);
+        assert.equal(Object.isFrozen(coastlineData.LCC_NIER_BASE.refMap), true);
+        assert.equal(Object.isFrozen(coastlineData.CORE_LANDMARKS), true);
+        assert.equal(Object.isFrozen(coastlineData.CORE_LANDMARKS[0]), true);
+        assert.equal(Object.isFrozen(coastlineData.MAINLAND_POINTS), true);
+        assert.equal(Object.isFrozen(coastlineData.MAINLAND_POINTS[0]), true);
+        assert.equal(Object.isFrozen(coastlineData.JEJU_POINTS), true);
+        assert.equal(Object.isFrozen(coastlineData.JEJU_POINTS[0]), true);
+        assert.equal(Object.isFrozen(pngEncoder), true);
+        assert.equal(Object.isFrozen(coastlineCalibrator), true);
+        assert.throws(() => { coastlineData.LCC_NIER_BASE.ox += 80; }, TypeError);
+        assert.throws(() => { coastlineData.MAINLAND_POINTS[0][0] = 9; }, TypeError);
+        assert.throws(() => { coastlineData.projectNierLcc = null; }, TypeError);
+        assert.equal(coastlineData.LCC_NIER_BASE.ox, 174.1305);
+
+        const hVmA = harness();
+        const hVmB = harness();
+        const vmCoastA = hVmA.loader.load('lib/airkoreaCoastlineData.js');
+        const vmCoastB = hVmB.loader.load('lib/airkoreaCoastlineData.js');
+        assert.throws(() => { vmCoastA.LCC_NIER_BASE.ox += 80; }, TypeError);
+        const mapBox608 = {left: 11, right: 597, top: 42, bottom: 761};
+        assert.equal(vmCoastA.projectNierLcc(37.5665, 126.978, mapBox608, {}).x, 257);
+        assert.equal(vmCoastB.projectNierLcc(37.5665, 126.978, mapBox608, {}).x, 257);
+    } finally {
+        layoutStore.resetRuntimeState();
+        removeFileIfExists(cache1a);
+        removeFileIfExists(cache1b);
+        removeFileIfExists(cache1c);
+        removeFileIfExists(cache1d);
+        removeFileIfExists(cache2a);
+        removeFileIfExists(cache2aDisk);
+        removeFileIfExists(cache2b);
+        removeFileIfExists(cache2c);
+        removeFileIfExists(cache3);
+    }
+});

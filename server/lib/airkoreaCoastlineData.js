@@ -164,11 +164,27 @@ function invertNierLccApproxCoordi(transform) {
     };
 }
 
-module.exports = {
+function deepFreeze(obj) {
+    if (!obj || typeof obj !== 'object') {
+        return obj;
+    }
+    var keys = Object.keys(obj);
+    for (var i = 0; i < keys.length; i++) {
+        deepFreeze(obj[keys[i]]);
+    }
+    return Object.freeze(obj);
+}
+
+deepFreeze(LCC_NIER_BASE);
+deepFreeze(CORE_LANDMARKS);
+deepFreeze(MAINLAND_POINTS);
+deepFreeze(JEJU_POINTS);
+
+module.exports = Object.freeze({
     LCC_NIER_BASE: LCC_NIER_BASE,
     CORE_LANDMARKS: CORE_LANDMARKS,
     MAINLAND_POINTS: MAINLAND_POINTS,
     JEJU_POINTS: JEJU_POINTS,
     projectNierLcc: projectNierLcc,
     invertNierLccApproxCoordi: invertNierLccApproxCoordi
-};
+});

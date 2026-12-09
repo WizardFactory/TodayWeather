@@ -977,6 +977,26 @@ function validateLegendAgainstLut(f0Cols, legend) {
     }
 }
 
+function parseOptionalProposalTimestamp(raw) {
+    if (raw === undefined || raw === null) {
+        return { provided: false, valid: false, text: null, ms: NaN };
+    }
+    if (typeof raw !== 'string') {
+        return { provided: true, valid: false, text: null, ms: NaN };
+    }
+    var trimmed = raw.trim();
+    if (!trimmed) {
+        return { provided: true, valid: false, text: null, ms: NaN };
+    }
+    var ms = parseKstTimestamp(trimmed);
+    return {
+        provided: true,
+        valid: Number.isFinite(ms),
+        text: trimmed,
+        ms: ms
+    };
+}
+
 /**
  * Validate LLM proposal and deterministically refine & verify against GIF pixels.
  * Fail-closed: throws Error('INVALID_IMAGE') with .reason on any mismatch.
@@ -1021,40 +1041,32 @@ function refineAndVerify(pixels, proposal, options) {
     }
 
     // Timestamp cross-check (frame 0..F-1 span and optional URL cycle start check)
-    var firstKst = typeof proposal.first_frame_timestamp_kst === 'string' ? proposal.first_frame_timestamp_kst.trim() : null;
-    var lastKst = typeof proposal.last_frame_timestamp_kst === 'string' ? proposal.last_frame_timestamp_kst.trim() : null;
-    var firstMs = firstKst ? parseKstTimestamp(firstKst) : NaN;
-    var lastMs = lastKst ? parseKstTimestamp(lastKst) : NaN;
+    var firstTs = parseOptionalProposalTimestamp(proposal.first_frame_timestamp_kst);
+    var lastTs = parseOptionalProposalTimestamp(proposal.last_frame_timestamp_kst);
+    var firstKst = firstTs.text;
+    var lastKst = lastTs.text;
+    var firstMs = firstTs.ms;
+    var lastMs = lastTs.ms;
 
+    if (firstTs.provided && !firstTs.valid) {
+        throw invalid('llm-invalid-timestamp');
+    }
+    if (lastTs.provided && !lastTs.valid) {
+        throw invalid('llm-invalid-timestamp');
+    }
     if (opts.requireTimestamps !== false) {
-        if (!Number.isFinite(firstMs)) {
+        if (!firstTs.provided) {
             throw invalid('llm-missing-timestamps');
         }
-        if (frameCount > 1) {
-            if (!Number.isFinite(lastMs)) {
-                throw invalid('llm-missing-timestamps');
-            }
-            if ((lastMs - firstMs) !== (frameCount - 1) * 3600000) {
-                throw invalid('timestamp-span-mismatch');
-            }
-        } else if (lastKst) {
-            if (!Number.isFinite(lastMs)) {
-                throw invalid('llm-invalid-timestamp');
-            }
-            if (lastMs !== firstMs) {
-                throw invalid('timestamp-span-mismatch');
-            }
-        }
-    } else {
-        if (firstKst && !Number.isFinite(firstMs)) {
-            throw invalid('llm-invalid-timestamp');
-        }
-        if (lastKst && !Number.isFinite(lastMs)) {
-            throw invalid('llm-invalid-timestamp');
+        if (frameCount > 1 && !lastTs.provided) {
+            throw invalid('llm-missing-timestamps');
         }
     }
+    if (firstTs.provided && lastTs.provided && (lastMs - firstMs) !== (frameCount - 1) * 3600000) {
+        throw invalid('timestamp-span-mismatch');
+    }
     if (Number.isFinite(opts.expectedStartMs)) {
-        if (!Number.isFinite(firstMs) || firstMs !== opts.expectedStartMs) {
+        if (!firstTs.valid || firstMs !== opts.expectedStartMs) {
             throw invalid('timestamp-start-mismatch');
         }
     }
@@ -1084,7 +1096,11 @@ function refineAndVerify(pixels, proposal, options) {
 
     var exclusionBox = snapExclusionBox(bar, proposal.legend_box_bbox_px, mapArea, width, height);
     var extractedLegend = extractLegendBarProfile(pixels, bar, orientation, direction);
-    var effectiveStartMs = Number.isFinite(opts.expectedStartMs) ? opts.expectedStartMs : firstMs;
+    var effectiveStartMs = Number.isFinite(opts.expectedStartMs)
+        ? opts.expectedStartMs
+        : (Number.isFinite(firstMs)
+            ? firstMs
+            : (Number.isFinite(lastMs) ? (lastMs - (frameCount - 1) * 3600000) : NaN));
     if (pollutant === 'PM25' && sameBoundsTable(tickInfo.bounds, CANONICAL_PM25_PRE2018_BOUNDS)) {
         if (extractedLegend.style === 'continuous' ||
             (Number.isFinite(effectiveStartMs) && effectiveStartMs >= PM25_MODERN_CUTOFF_MS)) {
