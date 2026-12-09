@@ -203,6 +203,12 @@ AirkoreaImageParser.prototype.getPixelMap = function(path, type, coordnate, cb){
             finishInvalid(cfgReason, observed, cfgErr);
             return;
         }
+        if (!Number.isInteger(w) || w < 150 || !Number.isInteger(h) || h < 150) {
+            var smallErr = new Error('INVALID_IMAGE');
+            smallErr.reason = 'invalid-shape';
+            finishInvalid('invalid-shape', observed, smallErr);
+            return;
+        }
 
         var explicitSizeLock = compat.explicitSizeLock;
         var expectedStartMs = NaN;

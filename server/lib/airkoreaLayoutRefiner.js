@@ -14,7 +14,7 @@ var GRADE_TO_HUE = ['blue', 'green', 'yellow', 'red'];
 var CANONICAL_PM10_BOUNDS = [[0, 30], [31, 80], [81, 150], [151, 320]];
 var CANONICAL_PM25_MODERN_BOUNDS = [[0, 15], [16, 35], [36, 75], [76, 200]];
 var CANONICAL_PM25_PRE2018_BOUNDS = [[0, 15], [16, 50], [51, 100], [101, 200]];
-var PM25_MODERN_CUTOFF_MS = Date.UTC(2018, 2, 26, 15, 0, 0); // 2018-03-27 00:00 KST
+var PM25_MODERN_CUTOFF_MS = Date.UTC(2018, 2, 27, 0, 0, 0); // 2018-03-27 00:00 KST (UTC fields as KST wall-clock, matching frameStart & parseKstTimestamp)
 
 function sameBoundsTable(actual, expected) {
     if (!Array.isArray(actual) || actual.length !== expected.length) return false;
@@ -1067,9 +1067,10 @@ function refineAndVerify(pixels, proposal, options) {
 
     var exclusionBox = snapExclusionBox(bar, proposal.legend_box_bbox_px, mapArea, width, height);
     var extractedLegend = extractLegendBarProfile(pixels, bar, orientation, direction);
+    var effectiveStartMs = Number.isFinite(opts.expectedStartMs) ? opts.expectedStartMs : firstMs;
     if (pollutant === 'PM25' && sameBoundsTable(tickInfo.bounds, CANONICAL_PM25_PRE2018_BOUNDS)) {
         if (extractedLegend.style === 'continuous' ||
-            (Number.isFinite(opts.expectedStartMs) && opts.expectedStartMs >= PM25_MODERN_CUTOFF_MS)) {
+            (Number.isFinite(effectiveStartMs) && effectiveStartMs >= PM25_MODERN_CUTOFF_MS)) {
             throw invalid('llm-invalid-ticks');
         }
     }
@@ -1144,7 +1145,7 @@ function refineAndVerify(pixels, proposal, options) {
         }
     };
 
-    return { ok: true, profile: profile };
+    return { ok: true, profile: profile, firstFrameMs: Number.isFinite(firstMs) ? firstMs : null };
 }
 
 function isRgbTriple(rgb) {
@@ -1326,7 +1327,7 @@ function validateProfileStructure(profile) {
             throw invalid('invalid-dynamic-legend');
         }
         if (ov.haloNeighborDarkMax !== undefined &&
-            (!Number.isFinite(ov.haloNeighborDarkMax) || ov.haloNeighborDarkMax < 0 || ov.haloNeighborDarkMax > 220)) {
+            (!Number.isInteger(ov.haloNeighborDarkMax) || ov.haloNeighborDarkMax < 0 || ov.haloNeighborDarkMax > 220)) {
             throw invalid('invalid-dynamic-legend');
         }
     }
@@ -1770,6 +1771,7 @@ function validateDynamicProfile(pixels, profile, options) {
 }
 
 module.exports = {
+    PM25_MODERN_CUTOFF_MS: PM25_MODERN_CUTOFF_MS,
     parseKstTimestamp: parseKstTimestamp,
     classifyAirKoreaHue: classifyAirKoreaHue,
     extractLegendBarProfile: extractLegendBarProfile,

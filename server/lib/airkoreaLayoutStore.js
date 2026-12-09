@@ -18,6 +18,12 @@ var DEFAULT_TIMEOUT_MS = 5000;
 var memCache = {};
 var s3ClientCache = {};
 var tmpWriteSeq = 0;
+var localWriteSeq = 0;
+
+function nextWriteSeq() {
+    localWriteSeq += 1;
+    return localWriteSeq;
+}
 
 function getEnv(name) {
     return (typeof process !== 'undefined' && process && process.env && process.env[name])
@@ -124,7 +130,7 @@ function makeStoreError(reason, cause) {
 
 function readCacheFileStrict(cachePath) {
     if (!cachePath || !fs.existsSync(cachePath)) {
-        return { exists: false, data: { schemaVersion: 1, profiles: {}, meta: {} } };
+        return { exists: false, data: { schemaVersion: 1, profiles: {}, mirrors: {}, meta: {}, mirrorMeta: {} } };
     }
     var parsed;
     try {
@@ -136,8 +142,16 @@ function readCacheFileStrict(cachePath) {
         Array.isArray(parsed.profiles)) {
         throw makeStoreError('invalid-local-cache');
     }
+    if (parsed.mirrors !== undefined &&
+        (!parsed.mirrors || typeof parsed.mirrors !== 'object' || Array.isArray(parsed.mirrors))) {
+        throw makeStoreError('invalid-local-cache');
+    }
+    if (!parsed.mirrors) parsed.mirrors = {};
     if (!parsed.meta || typeof parsed.meta !== 'object' || Array.isArray(parsed.meta)) {
         parsed.meta = {};
+    }
+    if (!parsed.mirrorMeta || typeof parsed.mirrorMeta !== 'object' || Array.isArray(parsed.mirrorMeta)) {
+        parsed.mirrorMeta = {};
     }
     return { exists: true, data: parsed };
 }
@@ -145,18 +159,25 @@ function readCacheFileStrict(cachePath) {
 function readCacheFileWritable(cachePath) {
     try {
         if (!cachePath || !fs.existsSync(cachePath)) {
-            return { schemaVersion: 1, profiles: {}, meta: {} };
+            return { schemaVersion: 1, profiles: {}, mirrors: {}, meta: {}, mirrorMeta: {} };
         }
         var parsed = JSON.parse(fs.readFileSync(cachePath, 'utf8'));
-        if (!parsed || typeof parsed !== 'object' || !parsed.profiles || typeof parsed.profiles !== 'object') {
-            return { schemaVersion: 1, profiles: {}, meta: {} };
+        if (!parsed || typeof parsed !== 'object' || !parsed.profiles || typeof parsed.profiles !== 'object' ||
+            Array.isArray(parsed.profiles)) {
+            return { schemaVersion: 1, profiles: {}, mirrors: {}, meta: {}, mirrorMeta: {} };
+        }
+        if (!parsed.mirrors || typeof parsed.mirrors !== 'object' || Array.isArray(parsed.mirrors)) {
+            parsed.mirrors = {};
         }
         if (!parsed.meta || typeof parsed.meta !== 'object' || Array.isArray(parsed.meta)) {
             parsed.meta = {};
         }
+        if (!parsed.mirrorMeta || typeof parsed.mirrorMeta !== 'object' || Array.isArray(parsed.mirrorMeta)) {
+            parsed.mirrorMeta = {};
+        }
         return parsed;
     } catch (_e) {
-        return { schemaVersion: 1, profiles: {}, meta: {} };
+        return { schemaVersion: 1, profiles: {}, mirrors: {}, meta: {}, mirrorMeta: {} };
     }
 }
 
@@ -170,9 +191,23 @@ function writeCacheDataAtomic(cachePath, data) {
     fs.renameSync(tmpPath, cachePath);
 }
 
+function validateCacheEntry(entry, width, height) {
+    try {
+        refiner.validateProfileStructure(entry);
+        if (entry.canvas.width !== width || entry.canvas.height !== height) {
+            throw makeStoreError('dynamic-canvas-mismatch');
+        }
+    } catch (entryErr) {
+        if (!entryErr.reason) entryErr.reason = 'invalid-dynamic-profile';
+        throw entryErr;
+    }
+}
+
 function lookupLocalCachedProfile(width, height, streamType, config, opts) {
     var o = opts || {};
     var allowS3Mirror = o.allowS3Mirror !== false;
+    var preferMirror = Boolean(o.preferMirror);
+    var excludeMirrorKeys = o.excludeMirrorKeys || {};
     var cachePath = resolveCachePath(config);
     var res = readCacheFileStrict(cachePath);
     if (!res.exists) {
@@ -186,26 +221,41 @@ function lookupLocalCachedProfile(width, height, streamType, config, opts) {
     var skippedMirrorKeys = [];
     for (var i = 0; i < keys.length; i++) {
         var key = keys[i];
-        if (!Object.prototype.hasOwnProperty.call(data.profiles, key) ||
-            data.profiles[key] === undefined || data.profiles[key] === null) {
-            continue;
-        }
-        var entry = data.profiles[key];
-        try {
-            refiner.validateProfileStructure(entry);
-            if (entry.canvas.width !== width || entry.canvas.height !== height) {
-                throw makeStoreError('dynamic-canvas-mismatch');
+        var localCandidate = null;
+        var mirrorCandidate = null;
+
+        if (Object.prototype.hasOwnProperty.call(data.profiles, key) && data.profiles[key] !== undefined) {
+            validateCacheEntry(data.profiles[key], width, height);
+            var legacyOrigin = (data.meta[key] && data.meta[key].origin) ? data.meta[key].origin : 'local';
+            if (legacyOrigin === 's3-mirror') {
+                if (!allowS3Mirror) {
+                    skippedMirrorKeys.push(key);
+                } else if (!excludeMirrorKeys[key]) {
+                    mirrorCandidate = data.profiles[key];
+                }
+            } else {
+                localCandidate = data.profiles[key];
             }
-        } catch (entryErr) {
-            if (!entryErr.reason) entryErr.reason = 'invalid-dynamic-profile';
-            throw entryErr;
         }
-        var origin = (data.meta[key] && data.meta[key].origin) ? data.meta[key].origin : 'local';
-        if (!allowS3Mirror && origin === 's3-mirror') {
-            skippedMirrorKeys.push(key);
-            continue;
+
+        if (Object.prototype.hasOwnProperty.call(data.mirrors, key) && data.mirrors[key] !== undefined) {
+            validateCacheEntry(data.mirrors[key], width, height);
+            if (!allowS3Mirror) {
+                skippedMirrorKeys.push(key);
+            } else if (!excludeMirrorKeys[key]) {
+                mirrorCandidate = data.mirrors[key];
+            }
         }
-        return { profile: entry, key: key, origin: origin, skippedMirrorKeys: skippedMirrorKeys };
+
+        if (preferMirror && mirrorCandidate) {
+            return { profile: mirrorCandidate, key: key, origin: 's3-mirror', skippedMirrorKeys: skippedMirrorKeys };
+        }
+        if (localCandidate) {
+            return { profile: localCandidate, key: key, origin: 'local', skippedMirrorKeys: skippedMirrorKeys };
+        }
+        if (mirrorCandidate) {
+            return { profile: mirrorCandidate, key: key, origin: 's3-mirror', skippedMirrorKeys: skippedMirrorKeys };
+        }
     }
     return { profile: null, key: null, origin: null, skippedMirrorKeys: skippedMirrorKeys };
 }
@@ -218,6 +268,16 @@ function evictLocalMirrorKeys(keys, config) {
         if (!state.exists) return false;
         var changed = false;
         keys.forEach(function (key) {
+            if (Object.prototype.hasOwnProperty.call(state.data.mirrors, key) &&
+                state.data.mirrors[key] !== null && typeof state.data.mirrors[key] === 'object') {
+                delete state.data.mirrors[key];
+                changed = true;
+            }
+            if (Object.prototype.hasOwnProperty.call(state.data.mirrorMeta, key) &&
+                !Object.prototype.hasOwnProperty.call(state.data.mirrors, key)) {
+                delete state.data.mirrorMeta[key];
+                changed = true;
+            }
             var origin = (state.data.meta[key] && state.data.meta[key].origin) ? state.data.meta[key].origin : 'local';
             if (origin === 's3-mirror' && Object.prototype.hasOwnProperty.call(state.data.profiles, key)) {
                 delete state.data.profiles[key];
@@ -236,21 +296,59 @@ function evictLocalMirrorKeys(keys, config) {
 }
 
 function getLocalCachedProfile(width, height, streamType, config) {
-    return lookupLocalCachedProfile(width, height, streamType, config, { allowS3Mirror: true }).profile;
+    return lookupLocalCachedProfile(width, height, streamType, config, { allowS3Mirror: true, preferMirror: false }).profile;
 }
 
-function saveLocalCachedProfile(profile, streamType, config, opts) {
+function saveLocalEntry(profile, streamType, config, opts) {
     refiner.validateProfileStructure(profile);
     var origin = (opts && opts.origin === 's3-mirror') ? 's3-mirror' : 'local';
     var cachePath = resolveCachePath(config);
     var data = readCacheFileWritable(cachePath);
     var key = cacheKey(profile.canvas.width, profile.canvas.height, streamType || profile.pollutant || 'ANY');
+    var writeSeq = nextWriteSeq();
+    var nowIso = new Date().toISOString();
+    var writeToken = nowIso + ':' + process.pid + ':' + writeSeq;
     data.schemaVersion = 1;
-    data.updatedAt = new Date().toISOString();
-    data.profiles[key] = profile;
-    data.meta[key] = { origin: origin, updatedAt: data.updatedAt };
+    data.updatedAt = nowIso;
+    if (origin === 's3-mirror') {
+        data.mirrors[key] = profile;
+        data.mirrorMeta[key] = { writeSeq: writeSeq, writeToken: writeToken, updatedAt: nowIso };
+    } else {
+        data.profiles[key] = profile;
+        data.meta[key] = { origin: 'local', writeSeq: writeSeq, writeToken: writeToken, updatedAt: nowIso };
+    }
     writeCacheDataAtomic(cachePath, data);
+    return { key: key, writeSeq: writeSeq, writeToken: writeToken };
+}
+
+function saveLocalCachedProfile(profile, streamType, config, opts) {
+    saveLocalEntry(profile, streamType, config, opts);
     return true;
+}
+
+function promoteLocalToMirrorIfCurrent(profile, streamTag, config, writeToken, bodyStr) {
+    var cachePath = resolveCachePath(config);
+    var data = readCacheFileWritable(cachePath);
+    var key = cacheKey(profile.canvas.width, profile.canvas.height, streamTag || profile.pollutant || 'ANY');
+    var currentMeta = data.meta[key];
+    var currentMatches = Boolean(
+        currentMeta &&
+        currentMeta.writeToken === writeToken &&
+        Object.prototype.hasOwnProperty.call(data.profiles, key) &&
+        JSON.stringify(data.profiles[key], null, 2) === bodyStr
+    );
+    if (!currentMatches) {
+        return { promoted: false, superseded: true };
+    }
+    var nowIso = new Date().toISOString();
+    data.schemaVersion = 1;
+    data.updatedAt = nowIso;
+    data.mirrors[key] = profile;
+    data.mirrorMeta[key] = { writeSeq: currentMeta.writeSeq || 0, writeToken: writeToken, updatedAt: nowIso };
+    delete data.profiles[key];
+    delete data.meta[key];
+    writeCacheDataAtomic(cachePath, data);
+    return { promoted: true, superseded: false };
 }
 
 function getS3Client(s3cfg, opts) {
@@ -385,8 +483,19 @@ function getProfileAsync(width, height, streamType, config, opts, cb) {
     }
     opts = opts || {};
 
+    if (!Number.isInteger(width) || width < 150 || !Number.isInteger(height) || height < 150) {
+        if (cb) cb(makeStoreError('invalid-shape'));
+        return;
+    }
+
     var streamTag = normalizeStreamTag(streamType);
-    var s3cfg = resolveS3Config(config);
+    var s3cfg;
+    try {
+        s3cfg = resolveS3Config(config);
+    } catch (cfgErr) {
+        if (cb) cb(makeStoreError('invalid-s3-config', cfgErr));
+        return;
+    }
     if (!s3cfg.bucket) {
         var localOnly = null;
         var localErr = null;
@@ -436,7 +545,7 @@ function getProfileAsync(width, height, streamType, config, opts, cb) {
         var fbClientErr = null;
         var fbProfile = null;
         try {
-            fbProfile = lookupLocalCachedProfile(width, height, streamTag, config, { allowS3Mirror: true }).profile;
+            fbProfile = lookupLocalCachedProfile(width, height, streamTag, config, { allowS3Mirror: true, preferMirror: true }).profile;
         } catch (le) {
             fbClientErr = le;
         }
@@ -444,11 +553,18 @@ function getProfileAsync(width, height, streamType, config, opts, cb) {
         return;
     }
 
-    var keysToTry = [objectKey(width, height, streamTag, s3cfg.prefix)];
-    if (streamTag !== 'ANY') {
-        keysToTry.push(objectKey(width, height, 'ANY', s3cfg.prefix));
+    var keysToTry = [];
+    try {
+        keysToTry.push(objectKey(width, height, streamTag, s3cfg.prefix));
+        if (streamTag !== 'ANY') {
+            keysToTry.push(objectKey(width, height, 'ANY', s3cfg.prefix));
+        }
+    } catch (keyErr) {
+        if (cb) cb(makeStoreError('invalid-shape', keyErr));
+        return;
     }
     var accessDeniedErr = null;
+    var notFoundCacheKeys = {};
 
     function fallbackLocalWithMirrors(warnPrefix, errObj) {
         if (warnPrefix && errObj) {
@@ -457,7 +573,11 @@ function getProfileAsync(width, height, streamType, config, opts, cb) {
         var localFb = null;
         var localFbErr = null;
         try {
-            localFb = lookupLocalCachedProfile(width, height, streamTag, config, { allowS3Mirror: true }).profile;
+            localFb = lookupLocalCachedProfile(width, height, streamTag, config, {
+                allowS3Mirror: true,
+                preferMirror: true,
+                excludeMirrorKeys: notFoundCacheKeys
+            }).profile;
         } catch (le2) {
             localFbErr = le2;
         }
@@ -495,9 +615,13 @@ function getProfileAsync(width, height, streamType, config, opts, cb) {
             return;
         }
         var key = keysToTry[idx];
+        var keyStreamTag = (idx === 0) ? streamTag : 'ANY';
+        var keyCacheId = cacheKey(width, height, keyStreamTag);
         callS3Op(client, 'getObject', { Bucket: s3cfg.bucket, Key: key }, function (err, data) {
             if (err) {
                 if (isNotFoundS3Error(err)) {
+                    notFoundCacheKeys[keyCacheId] = true;
+                    evictLocalMirrorKeys([keyCacheId], config);
                     tryKey(idx + 1);
                     return;
                 }
@@ -524,10 +648,7 @@ function getProfileAsync(width, height, streamType, config, opts, cb) {
                 parsedProfile = parsed;
                 setMemCached(mKey, parsedProfile, s3cfg.cacheTtlMs);
                 try {
-                    if (idx > 0 && !accessDeniedErr) {
-                        evictLocalMirrorKeys([cacheKey(width, height, streamTag)], config);
-                    }
-                    saveLocalCachedProfile(parsedProfile, parsedProfile.pollutant || streamTag, config, { origin: 's3-mirror' });
+                    saveLocalCachedProfile(parsedProfile, keyStreamTag, config, { origin: 's3-mirror' });
                 } catch (_mirrorErr) {
                     // Best-effort local disk mirror
                 }
@@ -559,12 +680,14 @@ function saveProfileAsync(profile, streamType, config, opts, cb) {
 
     var streamTag = normalizeStreamTag(streamType || (profile && profile.pollutant));
     var localSaved = false;
+    var savedEntry = null;
     var prepErr = null;
     var s3cfg = null;
     var key = null;
     try {
         refiner.validateProfileStructure(profile);
-        localSaved = saveLocalCachedProfile(profile, streamTag, config);
+        savedEntry = saveLocalEntry(profile, streamTag, config, { origin: 'local' });
+        localSaved = Boolean(savedEntry);
         s3cfg = resolveS3Config(config);
         if (s3cfg.bucket) {
             key = objectKey(profile.canvas.width, profile.canvas.height, streamTag, s3cfg.prefix);
@@ -647,13 +770,19 @@ function saveProfileAsync(profile, streamType, config, opts, cb) {
             }
             return;
         }
-        setMemCached(memKey(s3cfg, profile.canvas.width, profile.canvas.height, streamTag), profile, s3cfg.cacheTtlMs);
-        clearNegativeMemEntries();
+        var promo = null;
         try {
-            saveLocalCachedProfile(profile, streamTag, config, { origin: 's3-mirror' });
+            promo = promoteLocalToMirrorIfCurrent(profile, streamTag, config, savedEntry.writeToken, bodyStr);
         } catch (_mirrorMarkErr) {
-            // Best-effort update of origin metadata after S3 PUT
+            promo = null;
         }
+        var mKeyPut = memKey(s3cfg, profile.canvas.width, profile.canvas.height, streamTag);
+        if (promo && promo.superseded) {
+            delete memCache[mKeyPut];
+        } else {
+            setMemCached(mKeyPut, profile, s3cfg.cacheTtlMs);
+        }
+        clearNegativeMemEntries();
         if (cb) {
             cb(null, {
                 localSaved: localSaved,

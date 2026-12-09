@@ -394,6 +394,7 @@ function calibrateWithProvider(pixels, providerName, options, callback) {
             latencyMs: latencyMs,
             proposal: proposal,
             profile: verified.profile,
+            firstFrameMs: Number.isFinite(verified.firstFrameMs) ? verified.firstFrameMs : null,
             usage: resp && resp.data ? (resp.data.usageMetadata || resp.data.usage || null) : null
         });
     });
@@ -412,6 +413,9 @@ function calibrateAsync(pixels, options, callback) {
     }
     var width = shape[1];
     var height = shape[2];
+    if (!Number.isInteger(width) || width < 150 || !Number.isInteger(height) || height < 150) {
+        return callback(null, { ok: false, reason: 'invalid-shape', attempts: [] });
+    }
     if (config && config.size) {
         try {
             layout.assertConfigCompatibleWithCanvas(width, height, config);
@@ -509,12 +513,15 @@ function calibrateAsync(pixels, options, callback) {
         var providerName = providers[idx];
         calibrateWithProvider(pixels, providerName, opts, function (_err, res) {
             if (res.ok && res.profile && config && config.size) {
+                var effectiveStartMs = Number.isFinite(opts.expectedStartMs)
+                    ? opts.expectedStartMs
+                    : (Number.isFinite(res.firstFrameMs) ? res.firstFrameMs : undefined);
                 try {
                     layout.validate(pixels, config, {
                         dynamicProfile: res.profile,
                         streamType: opts.streamType,
                         skipCoastline: opts.skipCoastline,
-                        expectedStartMs: opts.expectedStartMs
+                        expectedStartMs: effectiveStartMs
                     });
                 } catch (cfgValErr) {
                     var cfgReason = (cfgValErr && cfgValErr.reason) ? cfgValErr.reason : 'llm-revalidation-failed';
@@ -551,6 +558,7 @@ function calibrateAsync(pixels, options, callback) {
                             provider: res.provider,
                             model: res.model,
                             profile: res.profile,
+                            firstFrameMs: Number.isFinite(res.firstFrameMs) ? res.firstFrameMs : null,
                             attempts: attempts,
                             s3Uploaded: Boolean(saveInfo && saveInfo.s3Uploaded),
                             s3Key: (saveInfo && saveInfo.key) ? saveInfo.key : null
@@ -563,6 +571,7 @@ function calibrateAsync(pixels, options, callback) {
                     provider: res.provider,
                     model: res.model,
                     profile: res.profile,
+                    firstFrameMs: Number.isFinite(res.firstFrameMs) ? res.firstFrameMs : null,
                     attempts: attempts,
                     s3Uploaded: false,
                     s3Key: null

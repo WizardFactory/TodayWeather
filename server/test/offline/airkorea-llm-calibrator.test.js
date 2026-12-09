@@ -1594,3 +1594,337 @@ test('R8-01/R8-02/R8-03/R8-CLAUDE-1/2/3: pre-S3 bounds check, strict corrupt loc
         removeFileIfExists(cachePathJsonBad);
     }
 });
+
+test('R9-01/R9-02/R9-03/R9-04/R9-05/R9-REC-01/R9-CLAUDE-REC-1: null entries fail closed, per-key 404 mirror eviction, separated profiles/mirrors & race-safe PUT, KST PM2.5 cutoff & CLI start flags, small canvas fail-closed, integer haloNeighborDarkMax', async () => {
+    const cacheNull = makeTempCachePath('r9-null');
+    const cacheR902 = makeTempCachePath('r9-02');
+    const cacheR903 = makeTempCachePath('r9-03');
+    const cachePutRace = makeTempCachePath('r9-put-race');
+    const cacheClaudeRec1 = makeTempCachePath('r9-claude-rec1');
+    const cacheOutFile = makeTempCachePath('r9-sync-out');
+    const {pipeline, pixels830} = require('./airkorea-image-harness');
+    const syncMod = require('../../scripts/airkorea-layout-sync');
+    const clone = obj => JSON.parse(JSON.stringify(obj));
+
+    try {
+        const map608Area = {left: 11, right: 597, top: 42, bottom: 761};
+        const coast608 = makeCoastMask(608, 772, map608Area);
+        const p608 = pixels({
+            shape: [4, 608, 772, 4],
+            headerTimestamp: true,
+            pixelFn(_f, x, y, c) {
+                if (x >= 339 && x <= 588 && y >= 680 && y <= 751) return undefined;
+                if (x >= map608Area.left && x < map608Area.right && y >= map608Area.top && y < map608Area.bottom &&
+                    coast608.has(y * 608 + x)) {
+                    return [42, 42, 42][c];
+                }
+                return undefined;
+            }
+        });
+        const zeroLlm = makeMockHttps(() => { throw new Error('LLM should not be called in R9 test'); });
+
+        const baseOverride = clone(layout.SEED_PROFILES['608x772']);
+        baseOverride.source = 'llm-calibrated';
+        baseOverride.projection.kind = 'rect';
+        baseOverride.projection.lcc = null;
+        baseOverride.projection.coordi = coastlineData.invertNierLccApproxCoordi({sx: 1, sy: 1, dxNorm: 0, dyNorm: 0});
+
+        // 1. R9-01: Explicit null cache value under matching key fails closed (0 rows), never falling back to canonical seed
+        fs.writeFileSync(cacheNull, JSON.stringify({
+            schemaVersion: 1,
+            profiles: {'608x772:PM10': null},
+            meta: {}
+        }), 'utf8');
+        layoutStore.resetRuntimeState();
+        const hNull = harness({
+            env: {AIRKOREA_LAYOUT_CACHE_PATH: cacheNull},
+            pixels: p608
+        });
+        await assert.rejects(pipeline(hNull), err => err && err.message === 'INVALID_IMAGE' && err.reason === 'invalid-dynamic-profile');
+        assert.equal(hNull.rows.length, 0);
+
+        // 2. R9-02: Stream 404 NoSuchKey evicts stream mirror immediately even when fallback ANY lookup hits ETIMEDOUT
+        const staleStream = clone(baseOverride);
+        staleStream.profileId = '608x772-stale-pm10-r902';
+        staleStream.pollutant = 'PM10';
+        const fallbackAny = clone(baseOverride);
+        fallbackAny.profileId = '608x772-any-r902';
+        const s3TimeoutAfter404 = {
+            getObject(params, cb) {
+                process.nextTick(() => {
+                    if (params.Key.endsWith('-PM10.json')) {
+                        const err = new Error('NoSuchKey');
+                        err.code = 'NoSuchKey';
+                        err.statusCode = 404;
+                        return cb(err);
+                    }
+                    const err = new Error('ETIMEDOUT');
+                    err.code = 'ETIMEDOUT';
+                    return cb(err);
+                });
+            }
+        };
+        layoutStore.resetRuntimeState();
+        layoutStore.saveLocalCachedProfile(staleStream, 'PM10', {llm: {cachePath: cacheR902}}, {origin: 's3-mirror'});
+        const envR902 = {
+            AIRKOREA_LAYOUT_CACHE_PATH: cacheR902,
+            AIRKOREA_LAYOUT_S3_BUCKET: 'mock-r9-bucket',
+            AIRKOREA_LAYOUT_S3_PREFIX: 'airkorea-layouts/v1',
+            AIRKOREA_LAYOUT_S3_CACHE_TTL_MS: '60000'
+        };
+        const h902NoAny = harness({env: envR902, https: zeroLlm, s3Client: s3TimeoutAfter404, pixels: p608});
+        const m902NoAny = await invoke(h902NoAny.parser, 'getPixelMap', imagePath('pm10', '2026/12/08', '23'), 'image/gif', h902NoAny.dust.coordinate);
+        assert.equal(m902NoAny.layout, '608x772', 'deleted PM10 mirror must not be returned when ANY lookup times out');
+        const cacheAfter902 = JSON.parse(fs.readFileSync(cacheR902, 'utf8'));
+        assert.equal((cacheAfter902.mirrors || {})['608x772:PM10'], undefined, '404 PM10 mirror must be evicted from disk immediately');
+
+        // With ANY mirror also present on disk, 404(PM10) + ETIMEDOUT(ANY) must fall back to ANY mirror (never deleted PM10 mirror)
+        layoutStore.saveLocalCachedProfile(staleStream, 'PM10', {llm: {cachePath: cacheR902}}, {origin: 's3-mirror'});
+        layoutStore.saveLocalCachedProfile(fallbackAny, 'ANY', {llm: {cachePath: cacheR902}}, {origin: 's3-mirror'});
+        const h902WithAny = harness({env: envR902, https: zeroLlm, s3Client: s3TimeoutAfter404, pixels: p608});
+        const m902WithAny = await invoke(h902WithAny.parser, 'getPixelMap', imagePath('pm10', '2026/12/08', '23'), 'image/gif', h902WithAny.dust.coordinate);
+        assert.equal(m902WithAny.layout, '608x772-any-r902');
+
+        // 3. R9-03 (a) + R9-CLAUDE-REC-1: S3 GET under -PM10.json with body pollutant:'ANY' stores mirror under PM10 key, leaving local ANY untouched; and same-key S3 ANY mirror never overwrites local ANY
+        const localAny = clone(baseOverride);
+        localAny.profileId = '608x772-local-any';
+        const s3Pm10BodyAny = clone(baseOverride);
+        s3Pm10BodyAny.profileId = '608x772-s3-pm10-body-any';
+        s3Pm10BodyAny.pollutant = 'ANY';
+        const s3R903 = makeMockS3Client({
+            'airkorea-layouts/v1/608x772-PM10.json': JSON.stringify(s3Pm10BodyAny)
+        });
+        layoutStore.resetRuntimeState();
+        layoutStore.saveLocalCachedProfile(localAny, 'ANY', {llm: {cachePath: cacheR903}}, {origin: 'local'});
+        const envR903 = {
+            AIRKOREA_LAYOUT_CACHE_PATH: cacheR903,
+            AIRKOREA_LAYOUT_S3_BUCKET: 'mock-r9-bucket',
+            AIRKOREA_LAYOUT_S3_PREFIX: 'airkorea-layouts/v1',
+            AIRKOREA_LAYOUT_S3_CACHE_TTL_MS: '60000'
+        };
+        const h903 = harness({env: envR903, https: zeroLlm, s3Client: s3R903, pixels: p608});
+        const m903 = await invoke(h903.parser, 'getPixelMap', imagePath('pm10', '2026/12/08', '23'), 'image/gif', h903.dust.coordinate);
+        assert.equal(m903.layout, '608x772-s3-pm10-body-any');
+        const c903AfterGet = JSON.parse(fs.readFileSync(cacheR903, 'utf8'));
+        assert.equal(c903AfterGet.profiles['608x772:ANY'].profileId, '608x772-local-any', 'local ANY override must remain intact in profiles');
+        assert.equal(c903AfterGet.mirrors['608x772:PM10'].profileId, '608x772-s3-pm10-body-any', 'S3 GET mirror must be keyed by fetched S3 key');
+        assert.equal(c903AfterGet.mirrors['608x772:ANY'], undefined);
+        delete s3R903.objects['airkorea-layouts/v1/608x772-PM10.json'];
+        const h903AfterDel = harness({env: envR903, https: zeroLlm, s3Client: s3R903, pixels: p608});
+        const m903AfterDel = await invoke(h903AfterDel.parser, 'getPixelMap', imagePath('pm10', '2026/12/08', '23'), 'image/gif', h903AfterDel.dust.coordinate);
+        assert.equal(m903AfterDel.layout, '608x772-local-any', 'S3 delete must evict PM10 mirror and fall back to untouched local ANY override');
+
+        // R9-CLAUDE-REC-1 same-key ANY: S3 GET for 608x772-ANY.json does not clobber local 608x772:ANY, and subsequent S3 delete restores local 608x772:ANY
+        const s3SameKeyAny = clone(baseOverride);
+        s3SameKeyAny.profileId = '608x772-s3-samekey-any';
+        const s3Claude = makeMockS3Client({
+            'airkorea-layouts/v1/608x772-ANY.json': JSON.stringify(s3SameKeyAny)
+        });
+        layoutStore.saveLocalCachedProfile(localAny, 'ANY', {llm: {cachePath: cacheClaudeRec1}}, {origin: 'local'});
+        const envClaude = {
+            AIRKOREA_LAYOUT_CACHE_PATH: cacheClaudeRec1,
+            AIRKOREA_LAYOUT_S3_BUCKET: 'mock-r9-bucket',
+            AIRKOREA_LAYOUT_S3_PREFIX: 'airkorea-layouts/v1',
+            AIRKOREA_LAYOUT_S3_CACHE_TTL_MS: '60000'
+        };
+        const hClaude1 = harness({env: envClaude, https: zeroLlm, s3Client: s3Claude, pixels: p608});
+        const mClaude1 = await invoke(hClaude1.parser, 'getPixelMap', imagePath('pm10', '2026/12/08', '23'), 'image/gif', hClaude1.dust.coordinate);
+        assert.equal(mClaude1.layout, '608x772-s3-samekey-any');
+        delete s3Claude.objects['airkorea-layouts/v1/608x772-ANY.json'];
+        const hClaude2 = harness({env: envClaude, https: zeroLlm, s3Client: s3Claude, pixels: p608});
+        const mClaude2 = await invoke(hClaude2.parser, 'getPixelMap', imagePath('pm10', '2026/12/08', '23'), 'image/gif', hClaude2.dust.coordinate);
+        assert.equal(mClaude2.layout, '608x772-local-any', 'deleting same-key S3 ANY override must preserve and resume local ANY override');
+
+        // R9-03 (b): Delayed PUT completion must not overwrite newer local save with older profile
+        const oldPutProfile = clone(baseOverride);
+        oldPutProfile.profileId = '608x772-old-put';
+        oldPutProfile.pollutant = 'PM10';
+        const newerLocalProfile = clone(baseOverride);
+        newerLocalProfile.profileId = '608x772-newer-local';
+        newerLocalProfile.pollutant = 'PM10';
+        let releasePutCb = null;
+        const s3SlowPut = {
+            putObject(_params, cb) {
+                releasePutCb = () => cb(null, {ETag: '"slow-etag"'});
+            }
+        };
+        const cfgPutRace = {
+            llm: {cachePath: cachePutRace},
+            s3: {bucket: 'mock-r9-bucket', prefix: 'airkorea-layouts/v1', cacheTtlMs: 60000}
+        };
+        layoutStore.resetRuntimeState();
+        const saveOldPromise = new Promise((res, rej) => {
+            layoutStore.saveProfileAsync(oldPutProfile, 'PM10', cfgPutRace, {s3Client: s3SlowPut}, (e, r) => e ? rej(e) : res(r));
+        });
+        assert.ok(releasePutCb, 'S3 putObject should have started');
+        layoutStore.saveLocalCachedProfile(newerLocalProfile, 'PM10', cfgPutRace, {origin: 'local'});
+        releasePutCb();
+        await saveOldPromise;
+        const cPutAfter = JSON.parse(fs.readFileSync(cachePutRace, 'utf8'));
+        assert.equal(cPutAfter.profiles['608x772:PM10'].profileId, '608x772-newer-local', 'delayed PUT must preserve newer local profile');
+        const resolvedAfterRace = await new Promise((res, rej) => {
+            layoutStore.getProfileAsync(608, 772, 'PM10', cfgPutRace, {s3Client: makeMockS3Client({})}, (e, v) => e ? rej(e) : res(v));
+        });
+        assert.equal(resolvedAfterRace.profileId, '608x772-newer-local');
+
+        // 4. R9-04: KST wall-clock PM2.5 cutoff alignment + refineAndVerify omits expectedStartMs fallback + CLI flags
+        const map830Area = {left: 77, right: 663, top: 80, bottom: 798};
+        const coast830 = makeCoastMask(820, 830, map830Area);
+        const base830 = pixels830({shape: [4, 820, 830, 4]});
+        const p830Refine = {
+            shape: base830.shape,
+            get(f, x, y, c) {
+                if (x < map830Area.left || x >= map830Area.right || y < map830Area.top || y >= map830Area.bottom) {
+                    if (x >= map830Area.left - 1 && x <= map830Area.right && y >= map830Area.top - 1 && y <= map830Area.bottom) {
+                        return c === 3 ? 255 : 48;
+                    }
+                    if (c < 3 && y >= 14 && y <= 23 && x >= 60 && x <= 79) return 25;
+                    if (c < 3 && y >= 14 && y <= 23 && x >= 130 && x < 202 && (((f >> Math.floor((x - 130) / 6)) & 1) === 1)) {
+                        return 25;
+                    }
+                    if (x >= 675 && x <= 698 && y >= 79 && y <= 798) {
+                        return base830.get(f, x, y, c);
+                    }
+                    return 255;
+                }
+                if (c < 3 && coast830.has(y * 820 + x)) return 42;
+                return base830.get(f, x, y, c);
+            }
+        };
+        const pre2018Ticks = [0, 3, 6, 9, 12, 15, 19, 22, 26, 29, 32, 36, 39, 43, 46, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100, 110, 120, 130, 140, 150, 160, 170, 180, 190, 200];
+        const makeProposal830 = (firstKst, lastKst) => ({
+            canvas_width: 820,
+            canvas_height: 830,
+            pollutant: 'PM2.5',
+            first_frame_timestamp_kst: firstKst,
+            last_frame_timestamp_kst: lastKst,
+            legend_orientation: 'vertical',
+            legend_direction: 'high_to_low',
+            legend_style: 'discrete',
+            legend_tick_numbers: pre2018Ticks,
+            legend_bar_bbox_px: [675, 79, 698, 798],
+            legend_box_bbox_px: null,
+            map_bbox_px: [77, 80, 663, 798],
+            has_overlays: true
+        });
+        // 2018/03/26/17 -> starts 2018-03-26 18:00 KST (UTC-wall Date.UTC(2018, 2, 26, 18, 0, 0)) -> MUST PASS
+        const startMar26_18 = layout.frameStart('https://www.airkorea.or.kr/dustImage/2018/03/26/17/09km/AQF.20180326.NIER_09_01.PM2P5.2days.ani.gif', 'PM25');
+        assert.equal(startMar26_18, Date.UTC(2018, 2, 26, 18, 0, 0));
+        const calMar26 = refiner.refineAndVerify(p830Refine, makeProposal830('2018. 03. 26. 18:00 KST', '2018. 03. 26. 21:00 KST'), {
+            streamType: 'PM25',
+            skipCoastline: true,
+            expectedStartMs: startMar26_18
+        });
+        assert.ok(calMar26 && calMar26.profile);
+        assert.equal(
+            refiner.validateDynamicProfile(p830Refine, Object.assign({}, clone(calMar26.profile), {
+                legend: Object.assign({}, clone(calMar26.profile.legend), {validation: {verifyCoastline: false}})
+            }), {streamType: 'PM25', skipCoastline: true, expectedStartMs: startMar26_18}),
+            true
+        );
+        // Same cycle with expectedStartMs omitted must still pass via proposal first_frame_timestamp_kst
+        const calMar26NoStart = refiner.refineAndVerify(p830Refine, makeProposal830('2018. 03. 26. 18:00 KST', '2018. 03. 26. 21:00 KST'), {
+            streamType: 'PM25',
+            skipCoastline: true
+        });
+        assert.ok(calMar26NoStart && calMar26NoStart.profile);
+
+        // 2018/03/26/23 -> starts 2018-03-27 00:00 KST -> MUST REJECT with and without expectedStartMs
+        const startMar27_00 = layout.frameStart('https://www.airkorea.or.kr/dustImage/2018/03/26/23/09km/AQF.20180326.NIER_09_01.PM2P5.2days.ani.gif', 'PM25');
+        assert.equal(startMar27_00, Date.UTC(2018, 2, 27, 0, 0, 0));
+        assert.throws(
+            () => refiner.refineAndVerify(p830Refine, makeProposal830('2018. 03. 27. 00:00 KST', '2018. 03. 27. 03:00 KST'), {
+                streamType: 'PM25',
+                skipCoastline: true,
+                expectedStartMs: startMar27_00
+            }),
+            err => err && err.reason === 'llm-invalid-ticks'
+        );
+        assert.throws(
+            () => refiner.refineAndVerify(p830Refine, makeProposal830('2018. 03. 27. 00:00 KST', '2018. 03. 27. 03:00 KST'), {
+                streamType: 'PM25',
+                skipCoastline: true
+            }),
+            err => err && err.reason === 'llm-invalid-ticks'
+        );
+
+        // CLI airkorea-layout-sync.js --expected-start / --source-url forwarding
+        const parsedSyncArgs = syncMod.parseCliArgs([
+            '--calibrate-gif', 'sample.gif',
+            '--stream', 'PM25',
+            '--expected-start', '2018-03-27 00:00 KST',
+            '--out', cacheOutFile
+        ]);
+        assert.equal(parsedSyncArgs.expectedStart, '2018-03-27 00:00 KST');
+        assert.equal(parsedSyncArgs.allowMissingTimestamps, false);
+        assert.equal(syncMod.resolveExpectedStartMs(parsedSyncArgs, 'PM25'), Date.UTC(2018, 2, 27, 0, 0, 0));
+        await assert.rejects(
+            () => syncMod.calibrateSingleGif(parsedSyncArgs, {
+                getPixels: (_p, _t, cb) => cb(null, p830Refine),
+                calibrator: {
+                    calibrateAsync(_px, opts, cb) {
+                        assert.equal(opts.expectedStartMs, Date.UTC(2018, 2, 27, 0, 0, 0));
+                        assert.equal(opts.requireTimestamps, true);
+                        try {
+                            const r = refiner.refineAndVerify(p830Refine, makeProposal830('2018. 03. 27. 00:00 KST', '2018. 03. 27. 03:00 KST'), opts);
+                            cb(null, {ok: true, profile: r.profile, provider: 'mock', model: 'mock'});
+                        } catch (e) {
+                            cb(null, {ok: false, reason: e.reason || 'llm-verification-failed'});
+                        }
+                    }
+                }
+            }),
+            /llm-invalid-ticks/
+        );
+        assert.equal(fs.existsSync(cacheOutFile), false);
+
+        // 5. R9-05: Small (<150px) unlocked canvas with S3 configured returns INVALID_IMAGE ('invalid-shape') via callback with 0 S3/LLM calls and no sync throw
+        for (const [sw, sh] of [[149, 772], [608, 149]]) {
+            const pSmall = pixels({shape: [2, sw, sh, 4]});
+            const s3Small = makeMockS3Client({});
+            layoutStore.resetRuntimeState();
+            const hSmall = harness({
+                env: {
+                    AIRKOREA_LAYOUT_CACHE_PATH: cacheNull,
+                    AIRKOREA_LAYOUT_S3_BUCKET: 'mock-r9-bucket',
+                    AIRKOREA_LAYOUT_S3_PREFIX: 'airkorea-layouts/v1',
+                    AIRKOREA_LLM_AUTO_CALIBRATE: 'true',
+                    GEMINI_API_KEY: 'AQ.SecretR905'
+                },
+                https: zeroLlm,
+                s3Client: s3Small,
+                pixels: pSmall
+            });
+            let cbCount = 0;
+            const smallErr = await new Promise((resolve) => {
+                hSmall.parser.getPixelMap(imagePath('pm10', '2026/12/08', '23'), 'image/gif', hSmall.dust.coordinate, (err) => {
+                    cbCount += 1;
+                    resolve(err);
+                });
+            });
+            assert.equal(cbCount, 1);
+            assert.ok(smallErr && smallErr.message === 'INVALID_IMAGE' && smallErr.reason === 'invalid-shape');
+            assert.equal(s3Small.ops.length, 0);
+            assert.equal(zeroLlm.calls.length, 0);
+            const directStoreErr = await new Promise((resolve) => {
+                layoutStore.getProfileAsync(sw, sh, 'PM10', {s3: {bucket: 'mock-r9-bucket'}}, {s3Client: s3Small}, e => resolve(e));
+            });
+            assert.ok(directStoreErr && directStoreErr.message === 'INVALID_IMAGE' && directStoreErr.reason === 'invalid-shape');
+        }
+
+        // 6. R9-REC-01: haloNeighborDarkMax must be an integer (matching Draft 2020-12 schema)
+        const nonIntHalo = clone(baseOverride);
+        nonIntHalo.overlayFilter.haloNeighborDarkMax = 219.5;
+        assert.throws(() => refiner.validateProfileStructure(nonIntHalo), err => err && err.reason === 'invalid-dynamic-legend');
+        const intHalo = clone(baseOverride);
+        intHalo.overlayFilter.haloNeighborDarkMax = 220;
+        assert.equal(refiner.validateProfileStructure(intHalo), true);
+    } finally {
+        removeFileIfExists(cacheNull);
+        removeFileIfExists(cacheR902);
+        removeFileIfExists(cacheR903);
+        removeFileIfExists(cachePutRace);
+        removeFileIfExists(cacheClaudeRec1);
+        removeFileIfExists(cacheOutFile);
+    }
+});

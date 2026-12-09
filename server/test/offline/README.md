@@ -14,16 +14,16 @@ rejection, consecutive `INVALID_IMAGE`
 alerting, missing pixels, original-record lookup through the hourly job, KST
 frame dates and UTC storage instants.
 
-`airkorea-llm-calibrator.test.js` (`13` suites) covers the pure-JS PNG encoder,
+`airkorea-llm-calibrator.test.js` (`14` suites) covers the pure-JS PNG encoder,
 peninsula+Jeju coastline chamfer calibrator, deterministic layout/legend/tick/timestamp
-refiner (including semantic hue/grade/bounds/LUT/overlay-filter invariants, strict `source` enum, and continuous/post-2018 PM2.5 era bounds),
-unified `validate()` / `station()` dynamic JSON precedence and pre-S3 bounds validation, durable
-`airkoreaLayoutStore.js` lifecycle (memory TTL + immediate `origin: 'local'` refresh on negative hits + strict corrupt local cache rejection + mock S3 GET/PUT
-`AES256`, custom prefix keys, single-dispatch `callS3Op`, `403` `ANY` fallthrough, transient fallback to `s3-mirror`,
-`NoSuchKey` `s3-mirror` rollback eviction vs `origin: 'local'` preservation, same-size non-builtin S3/cache redesign
+refiner (including semantic hue/grade/bounds/LUT/overlay-filter integer invariants, strict `source` enum, and continuous/post-`2018-03-27 00:00 KST` PM2.5 era bounds),
+unified `validate()` / `station()` dynamic JSON precedence, `< 150px` canvas and pre-S3 bounds validation, durable
+`airkoreaLayoutStore.js` lifecycle (memory TTL + immediate `profiles` local refresh on negative hits + strict corrupt/`null` local cache rejection + mock S3 GET/PUT
+`AES256`, custom prefix keys, single-dispatch `callS3Op`, `403` `ANY` fallthrough, transient fallback prioritizing `mirrors`,
+separated `profiles` local overrides vs per-key `mirrors` with immediate `NoSuchKey` mirror eviction & race-safe PUT promotion, same-size non-builtin S3/cache redesign
 override with `0` LLM calls), single-flight deduplication (across
 `expectedStartMs`, `requireTimestamps`, `skipCoastline`, and consumer callback
-throws), cooldowns, CLI callback safety, secret
+throws), cooldowns, CLI `--expected-start`/`--source-url` & callback safety, secret
 redaction, fail-closed rejections on corrupted known/unseen inputs, and mocked
 HTTPS fallback order (`gemini` with `thinkingBudget=512` -> `openai` ->
 `anthropic` without `temperature`). Both test suites use synthetic pixel arrays
@@ -47,7 +47,7 @@ To upload canonical seed JSONs (`server/data/airkorea-layouts/*.json`), verify S
 
 ```sh
 AIRKOREA_LAYOUT_S3_BUCKET=<bucket> node server/scripts/airkorea-layout-sync.js --upload-seeds --verify-s3
-AIRKOREA_LAYOUT_S3_BUCKET=<bucket> node server/scripts/airkorea-layout-sync.js --calibrate-gif <path.gif> --stream PM10 --upload-s3
+AIRKOREA_LAYOUT_S3_BUCKET=<bucket> node server/scripts/airkorea-layout-sync.js --calibrate-gif <path.gif> --stream PM10 --expected-start "2026-12-08 18:00 KST" --upload-s3
 ```
 
 The separate `airkorea-image-smoke.js` uses real `get-pixels` decoding of local

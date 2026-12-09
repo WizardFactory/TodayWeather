@@ -211,16 +211,16 @@ JSON engine ([`lib/airkoreaImageLayout.js`](../../server/lib/airkoreaImageLayout
   (`discrete` 37 bands, `x=678..695`, pre-2018 PM2.5 `[0, 15, 50, 100, 200]`),
   every frame validates all-frame map coverage (`>= 0.15`) plus vertical band neighborhoods and yields
   lower-threshold estimates within `r <= 3` through the same JSON engine.
-- On an unlocked run (after upfront `MAP_*`/`COORDI_*` canvas bounds checks), [`airkoreaLayoutStore.js`](../../server/lib/airkoreaLayoutStore.js)
-  checks memory TTL cache (`AIRKOREA_LAYOUT_S3_CACHE_TTL_MS`, refreshing negative hits immediately when an `origin: 'local'` entry exists), optional S3
-  (`AIRKOREA_LAYOUT_S3_BUCKET`, `SSE: AES256`, `<W>x<H>-<STREAM>.json` -> `-ANY.json`, probing `-ANY.json` on intermediate `403` and evicting stale `origin: 's3-mirror'` copies on `404 NoSuchKey`),
-  and strict local cache (`AIRKOREA_LAYOUT_CACHE_PATH`, failing closed on corrupt JSON/entries), allowing stored `source === 'llm-calibrated'` (`source !== 'builtin'`)
+- On an unlocked run (after minimum `< 150px` canvas and upfront `MAP_*`/`COORDI_*` bounds checks), [`airkoreaLayoutStore.js`](../../server/lib/airkoreaLayoutStore.js)
+  checks memory TTL cache (`AIRKOREA_LAYOUT_S3_CACHE_TTL_MS`, refreshing negative hits immediately when an explicit `profiles` local entry exists), optional S3
+  (`AIRKOREA_LAYOUT_S3_BUCKET`, `SSE: AES256`, `<W>x<H>-<STREAM>.json` -> `-ANY.json`, probing `-ANY.json` on intermediate `403`, immediately evicting each `404 NoSuchKey` key's `mirrors` entry, and preserving untouched `profiles` local entries & race-safe PUT promotions),
+  and strict local cache (`AIRKOREA_LAYOUT_CACHE_PATH`, separating `profiles` local overrides from `mirrors` S3 mirrors and failing closed on corrupt JSON/malformed/`null` entries), allowing stored `source === 'llm-calibrated'` (`source !== 'builtin'`)
   profiles (synced via [`airkorea-layout-sync.js`](../../server/scripts/airkorea-layout-sync.js))
   to override even existing canvas sizes with `0` LLM calls and `0` code edits.
   On an unlocked `unsupported-canvas` miss, [`airkoreaLlmCalibrator.js`](../../server/lib/airkoreaLlmCalibrator.js)
   invokes the Vision LLM chain (`gemini -> openai -> anthropic`, using [`airkoreaPngEncoder.js`](../../server/lib/airkoreaPngEncoder.js))
-  gated deterministically across header ink/KST timestamps, canonical tick ceilings and PM2.5 era bounds (continuous always modern `[0,15]/[16,35]/[36,75]/[76,200]`; pre-2018 discrete bounds rejected on post-`2018-03-27` images),
-  all-frame `>= 0.15` map coverage, all-frame legends, strict `source` enum, semantic hue/grade/bounds/LUT/overlay-filter
+  gated deterministically across header ink/KST timestamps, canonical tick ceilings and PM2.5 era bounds (continuous always modern `[0,15]/[16,35]/[36,75]/[76,200]`; pre-2018 discrete bounds rejected on post-`2018-03-27 00:00 KST` images in KST wall-clock time),
+  all-frame `>= 0.15` map coverage, all-frame legends, integer `haloNeighborDarkMax`, strict `source` enum, semantic hue/grade/bounds/LUT/overlay-filter
   invariants, and Korean peninsula/Jeju coastlines
   ([`airkoreaCoastlineCalibrator.js`](../../server/lib/airkoreaCoastlineCalibrator.js)),
   while blocking non-seed profiles from relaxing core `profile.validation` gates or
