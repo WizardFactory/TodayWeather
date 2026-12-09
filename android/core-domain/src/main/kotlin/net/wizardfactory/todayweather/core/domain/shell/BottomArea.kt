@@ -101,6 +101,13 @@ object BottomArea {
     fun fits(window: WindowSize, menuBlockDp: Float, bannerHeightDp: Int, density: Float = 1f): Boolean =
         viewportPx(window, menuBlockDp, bannerHeightDp, density) + EPSILON >= MIN_VIEWPORT_DP * density
 
+    /**
+     * BA-7 as a layout pass sees it (CODEX-3396-7): [areaPx] is the height under the status bar down to the window's bottom,
+     * [menuBlockPx] the bar as that pass measures it; the same pixels as [fits] for the window they come from.
+     */
+    fun fitsAbove(areaPx: Int, menuBlockPx: Int, bannerHeightDp: Int, bottomInsetDp: Float, density: Float = 1f): Boolean =
+        areaPx - heightPx(menuBlockPx / density, bannerHeightDp, bottomInsetDp, density) + EPSILON >= MIN_VIEWPORT_DP * density
+
     /** Float error tolerated when pixels are compared with a length in dp. */
     private const val EPSILON = 0.001f
 

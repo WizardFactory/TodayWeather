@@ -169,6 +169,17 @@ class BottomAreaTest {
         assertTrue(BottomArea.fits(tablet, menuDefault, 50))
     }
 
+    /** CODEX-3396-7: the layout pass's BA-7 (the area under the status bar and the bar's pixels) agrees with the plan's. */
+    @Test
+    fun BA_7_theLayoutsCheckAgreesWithThePlans() {
+        for (density in listOf(1f, 1.5f, 2f, 2.625f, 3f)) for (heightDp in 400..520) for (menuPx in listOf(48, 53, 60).map { (it * density).toInt() }) {
+            val window = WindowSize(360f, heightDp.toFloat(), 24f, 48f, 0f)
+            val area = BottomArea.px(window.heightDp, density) - BottomArea.px(window.topInsetDp, density)
+            assertEquals(BottomArea.fits(window, menuPx / density, 50, density), BottomArea.fitsAbove(area, menuPx, 50, window.bottomInsetDp, density),
+                "$density, $heightDp dp, bar $menuPx px")
+        }
+    }
+
     @Test
     fun BA_7_noMeasuredMenuOrNoWidthMeansNoStrip() {
         assertEquals(StripPlan(null, null), BottomArea.plan(phone, 0f, adaptive, wanted = true, hidden = false))

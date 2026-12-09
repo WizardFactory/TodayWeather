@@ -60,7 +60,8 @@ internal class PageViewport {
     /** Shell surfaces over both layers that hold nodes of their own, composed now ([CoversPages]). */
     private var surfaces = 0
     private var bottom = 0f
-    private val layerPadding = FloatArray(2)
+    /** The height each layer's viewport kept below its top as last laid out ([laidOut]); NaN before the first. */
+    private val layerKept = floatArrayOf(Float.NaN, Float.NaN)
     private var imePx = 0f
 
     fun add(owner: Owner) {
@@ -102,18 +103,21 @@ internal class PageViewport {
     }
 
     /**
-     * The shell lays out each layer's bottom padding above the shell's bottom, the tab's viewport [tab] and a page over
-     * the tabs [over], with the keyboard at [ime] (pixels): called as the tab's viewport is measured, before its pages and
-     * the page over the tabs are, so the pages still have the old layout (the viewport's padding depends on the tab bar's
-     * height for the width of that layout pass, CODEX-3396-5). [overTabs]: a page over
-     * the tabs is shown; [dialog]: a dialog, sheet or popup is, the shell's or a page's. A layer that grew with the keyboard unchanged
-     * (a strip reserved, a larger navigation inset) keeps the accessibility focus shown in its pages, unless it is covered.
+     * The tab's viewport is being measured (CODEX-3396-8): with [height] the height its box has in this pass, [tab] its
+     * bottom padding (the stack less the keyboard) and [over] the bottom inset a page over the tabs ends at, with the
+     * keyboard at [ime] (pixels). Called before the pages are laid out, so they still have the old layout. A page lies from
+     * its viewport's top down, so each layer's end moves on its content by the change of the height it keeps under its top:
+     * the box's height less the tab's padding, or plus the keyboard less the inset over the tabs. That change is the
+     * window's and the stack's together (a window 40 px taller with a bar 16 px taller ends 24 px lower). [overTabs]: a
+     * page over the tabs is shown; [dialog]: a dialog, sheet or popup is, the shell's or a page's. A layer that shrank with
+     * the keyboard unchanged (a strip reserved, a taller bar or inset, a lower window) keeps the accessibility focus shown
+     * in its pages, unless it is covered.
      */
-    fun padding(view: View, tab: Float, over: Float, ime: Float, overTabs: Boolean, dialog: Boolean) {
-        val grew = floatArrayOf(tab - layerPadding[TAB_LAYER], over - layerPadding[OVER_LAYER])
+    fun laidOut(view: View, height: Float, tab: Float, over: Float, ime: Float, overTabs: Boolean, dialog: Boolean) {
+        val kept = floatArrayOf(height - tab, height + ime - over)
+        val grew = FloatArray(2) { layer -> layerKept[layer].let { if (it.isNaN()) 0f else it - kept[layer] } }
         val keyboard = ime == imePx
-        layerPadding[TAB_LAYER] = tab
-        layerPadding[OVER_LAYER] = over
+        kept.copyInto(layerKept)
         imePx = ime
         val covered = when {
             surfaces > 0 || dialog -> OVER_LAYER

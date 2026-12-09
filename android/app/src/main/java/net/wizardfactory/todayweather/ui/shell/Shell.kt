@@ -386,8 +386,10 @@ fun TodayWeatherShell(
         else BottomArea.plan(window, menuBlock, { bannerHeight }, wanted = banner.wanted, hidden = tabHidden, density = density.density)
         // Nothing is planned before the window and the menu are measured: a restored strip stays until then.
         val measured = windowPx != IntSize.Zero && menuBlockPx > 0
-        // What the layout had measured when this composition planned: the window and the menu block.
+        // What the layout had measured when this composition planned: the window and the menu block; and the same in the
+        // terms the strip's own layout sees, the bar's width, the area under the status bar and the bar's height.
         val plannedIn = StripReport.Measured(windowPx, menuBlockPx)
+        val plannedLayout = if (!measured) null else StripLayoutPlan(windowPx.width - bars.left - bars.right, windowPx.height - bars.top, menuBlockPx)
         val report = remember(reservation) { StripReport(reservation, covers) { StripReport.Measured(windowPx, menuBlockPx) } }
         SideEffect {
             report.banner = banner
@@ -410,9 +412,10 @@ fun TodayWeatherShell(
         // bar's height for its own width ([TabBarMetrics.at]), so the viewport, the strip and the hairline are placed
         // around the bar drawn in the same pass (CODEX-3396-5). BA-7's plan and the reservation above read the bar's
         // height a frame late (menuBlockPx), as they read the window: they decide whether a strip is reserved, which
-        // changes only at a stable transition (BA-5) and is told to the banner only once laid out in the window and bar
-        // it was planned for (StripReport); where a reserved strip lies is the layout's, so no frame draws it over the bar
-        // or the page. A stale frame can at most decide BA-7's omission or return of the strip one frame later.
+        // changes only at a stable transition (BA-5). Whether the banner may show is the strip's own layout pass's
+        // (stripLayout, CODEX-3396-7): a pass that leaves the viewport under 360 dp with the strip, or is not the one the
+        // plan was made for, draws no creative and withdraws the banner's report at once, so nothing shows or is
+        // requested until a laid-out strip matching a plan is reported again.
         fun stackPx(barPx: Int) = BottomArea.heightPx(barPx / density.density, strip?.heightDp, window.bottomInsetDp, density.density)
         fun contentPaddingPx(barPx: Int) = maxOf(0, stackPx(barPx) - imePx)
         // A reserved strip shrinks the viewport: the node with the accessibility focus, shown whole until now, stays shown
@@ -463,9 +466,10 @@ fun TodayWeatherShell(
                         // The page's viewport ends at the stack's top (BA-10): nothing of the page lies under the banner or the menu.
                         // Its padding is laid out with the bar's height for the width the bar has in the same pass; the
                         // viewport hears it there, before its pages are laid out (PageViewport.padding).
-                        Box(Modifier.fillMaxSize().bottomPadding { widthPx ->
+                        Box(Modifier.fillMaxSize().bottomPadding { widthPx, heightPx ->
                             contentPaddingPx(tabBar.at(widthPx).heightPx).also { padding ->
-                                viewport.padding(view, padding.toFloat(), overBottom * density.density, imePx.toFloat(), overTabs = overTabs, dialog = dialogShown)
+                                viewport.laidOut(view, heightPx.toFloat(), padding.toFloat(), overBottom * density.density, imePx.toFloat(),
+                                    overTabs = overTabs, dialog = dialogShown)
                             }
                         }.onPlaced(viewport::placed).testTag(ShellTags.PAGE_VIEWPORT)) {
                             ScrollLayer(viewport, PageViewport.TAB_LAYER) { RefreshablePage(tab, colors) { onRefresh(selected) } }
@@ -498,7 +502,7 @@ fun TodayWeatherShell(
                 // from the composition that first draws the page the banner and its strip are not in the tree (BA-6, #3383).
                 if (strip != null && !overTabs) {
                     BannerStripBox(strip, banner, report, Modifier.align(Alignment.BottomCenter)
-                        .bottomPadding { widthPx -> BottomArea.heightPx(tabBar.at(widthPx).heightPx / density.density, null, window.bottomInsetDp, density.density) }
+                        .stripLayout(strip, tabBar, window.bottomInsetDp, density.density, plannedLayout, report)
                         .blockCoveredFocus { overTabsNow.value || navigation.menuOpen || modalFocus.hasAny })
                 }
                 // A page over the tabs covers the menu and the banner's place down to the navigation inset (BA-6, #3383).
@@ -559,25 +563,42 @@ private class StripReport(
     var hiddenBesidesCovers = false
     private var laidOut: Strip? = null
     private var laidOutIn: Measured? = null
+    /** The strip's last layout pass kept BA-7 and the plan ([stripLayout], CODEX-3396-7). */
+    private var layoutOk = true
+
+    /** A plan was made for a measured window and menu: before it the banner hears nothing from this shell. */
+    private val planned: Boolean get() = plannedIn.let { it != null && it.window != IntSize.Zero && it.menuBlock > 0 }
 
     fun send() {
         // The covers as registered now (CODEX-3386-17): a dialog registers in an effect after the composition that shows it
         // (CoverBanner), which runs before this composition's SideEffect and before the layout pass that reports its strip,
         // so a strip laid out in the frame a dialog first shows is told with the dialog, not with the composition's count.
         val covered = hiddenBesidesCovers || covers.any
-        banner?.place?.invoke(slot, laidOut?.takeIf { it == reservation.reserved && laidOutIn == plannedIn }, covered)
+        banner?.place?.invoke(slot, laidOut?.takeIf { layoutOk && it == reservation.reserved && laidOutIn == plannedIn }, covered)
     }
 
-    /** [BannerStripBox] laid out [strip], in the window the layout has measured now. */
+    /**
+     * [BannerStripBox] laid out [strip], in the window the layout has measured now. A layout other than the plan's
+     * withdraws the strip at once (CODEX-3396-7): the banner holds a laid-out strip only while its layout is the one
+     * planned, and is told it again by the plan that matches it.
+     */
     fun laidOut(strip: Strip) {
         val now = measuredNow()
         if (laidOut == strip && laidOutIn == now) return
         laidOut = strip
         laidOutIn = now
-        if (now == plannedIn) send()
+        if (planned) send()
+    }
+
+    /** The strip's layout pass kept BA-7 and the plan, or not ([stripLayout]): a change is told at once, from the pass. */
+    fun checked(ok: Boolean) {
+        if (layoutOk == ok) return
+        layoutOk = ok
+        if (planned) send()
     }
 
     fun detached() {
+        layoutOk = true
         laidOut = null
         laidOutIn = null
     }
@@ -652,14 +673,39 @@ private fun BoxScope.OverlayHost(
 }
 
 /**
- * Bottom padding of [bottomPx] pixels for the width the layout gives the element, as `padding(bottom = …)` lays it out:
+ * Bottom padding of [bottomPx] pixels for the width and height the layout gives the element, as `padding(bottom = …)` lays it out:
  * the shell's stack padding, which depends on the tab bar's height for that width (CODEX-3396-5), so it is computed in the
  * same layout pass as the bar is measured.
  */
-private fun Modifier.bottomPadding(bottomPx: (widthPx: Int) -> Int) = layout { measurable, constraints ->
-    val bottom = bottomPx(constraints.maxWidth).coerceAtLeast(0)
+private fun Modifier.bottomPadding(bottomPx: (widthPx: Int, heightPx: Int) -> Int) = layout { measurable, constraints ->
+    val bottom = bottomPx(constraints.maxWidth, constraints.maxHeight).coerceAtLeast(0)
     val placeable = measurable.measure(constraints.offset(vertical = -bottom))
     layout(constraints.constrainWidth(placeable.width), constraints.constrainHeight(placeable.height + bottom)) { placeable.place(0, 0) }
+}
+
+/** The layout a composition planned the strip for (CODEX-3396-7): the bar's width, the area under the status bar and the bar's height, in pixels. */
+private data class StripLayoutPlan(val widthPx: Int, val areaPx: Int, val barPx: Int)
+
+/**
+ * The reserved strip's place above the bar and its BA-7 check in the layout pass that draws it (CODEX-3396-5, -7): the
+ * bar's height for this pass's width ([TabBarMetrics.at]) and the inset below it pad the strip's bottom, and the strip
+ * may show its banner only while this pass keeps the viewport at least 360 dp with it ([BottomArea.fitsAbove], the area
+ * being the constraints' height under the status bar) and is the pass the composition planned for ([planned]; null:
+ * nothing planned yet). Otherwise its content is not placed (no creative drawn, no touch on it; the page's background
+ * shows, as in an empty strip) and the banner's report is withdrawn at once ([StripReport.checked]), so the banner
+ * neither shows nor requests until a laid-out strip that matches a plan is reported again. The reservation itself still
+ * follows the plan at BA-5's stable transitions.
+ */
+private fun Modifier.stripLayout(strip: Strip, metrics: TabBarMetrics, bottomInsetDp: Float, density: Float, planned: StripLayoutPlan?,
+                                 report: StripReport) = layout { measurable, constraints ->
+    val width = constraints.maxWidth
+    val bar = metrics.at(width).heightPx
+    val bottom = BottomArea.heightPx(bar / density, null, bottomInsetDp, density)
+    val fits = BottomArea.fitsAbove(constraints.maxHeight, bar, strip.heightDp, bottomInsetDp, density)
+    val ok = fits && (planned == null || planned == StripLayoutPlan(width, constraints.maxHeight, bar))
+    report.checked(ok)
+    val placeable = measurable.measure(constraints.offset(vertical = -bottom))
+    layout(constraints.constrainWidth(placeable.width), constraints.constrainHeight(placeable.height + bottom)) { if (ok) placeable.place(0, 0) }
 }
 
 /** Takes every touch inside the element and does nothing with it, so nothing under it hears the touch (BA-2). */
