@@ -87,13 +87,13 @@
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AdMobBanner.kt": "197d0df2728a3b5cb9206435f85d6b70ec8c09f157a02b2951d0b351e03025b4",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenAds.kt": "0482f403482c3872c4a918367e7dd60e8d1266c820ffe3e2df98eccb6e48ed1d",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenService.kt": "89d5883fa226ff02676ec55ce694d756b982c57f5feec00216a858abae510478",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt": "15c5a09f989fe274ab3acd0993250cd2c31fcf2ec33722300257c9fc7d7f878a",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt": "2c8d937f69436b449123923c2afec1a8ec8781882acc8879f260bc2b16b9221d",
     "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt": "3ca1a466610de66b38fe8bbbe87e5596057bc68460ee69d17d6c6be989b2966b",
     "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BottomArea.kt": "22d9d83fa4bc52d810f79eb516cd436ef3ce738ef366b21e9355ad0c0547d10c",
     "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Glyphs.kt": "740f818877aeba7ef0a2d565ca6094a602959ef86d9ca2f8843b00b95ee64bf5",
     "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BannerDecision.kt": "f0bf875515b83db739744685bbcf0e8b400cbe157367b5d2d6559192b9ed60e2",
     "android/app/build.gradle.kts": "7ae65d881d0b92c9a93498e427e9bcab10f13b4f9b69e3a947803a7973e406ae",
-    "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/TabLabels.kt": "820b97e599adba997dd14d59de6a599fd7e49e250783ee77915cf7b0e80bc5f4",
+    "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/TabLabels.kt": "5ae8797084c50306e183356b0a8c7603a037f310e061599e389dee67e985f6f8",
     "android/app/src/main/res/values/tab_strings.xml": "bcb7bd11e8113766999a3ddfada00c88fbe8da7dfcc6ea76498554dc5d8b23d0"
   },
   "manual_sha256": "b154fb8e8af56433f9aff42793e656f4e6e22bdfb33823394f6ae82e4461e187",
@@ -453,6 +453,16 @@
         "android/app/src/main/res/values/tab_strings.xml"
       ],
       "scope": "#3395 (AK, 2026-12-09): a tab label that would wrap gives way to a short label, and to icons only when a short label would wrap too, one form for the whole bar; each tab's accessible name stays its full label. These captures are English at font scale 1.0 on a 411 dp wide Pixel 8 window, where every full label fits on one line (TabLabelsFitTest picks the full form for English already at 320 dp), so the bar shows the same full labels; the Locations label now comes from the native saved_locations (values/tab_strings.xml), the same \"Locations\". The core-domain TabLabels.kt, which decides the form, and values/tab_strings.xml are now capture sources. The hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "issue-3395-r1",
+      "issue": 3395,
+      "date": "2026-12-09 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt",
+        "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/TabLabels.kt"
+      ],
+      "scope": "Review round 1 of PR #3396: each tab is one accessibility node named by its full label (CODEX-3396-1); the bar's form and height are decided in the composition that plans the bottom stack, so BA-7, the page's padding and the strip move with the bar in the frame its form changes (CODEX-3396-2); each label is compared with its own tab's width as the Row divides the bar (CODEX-3396-3). On these English captures at 411 dp the bar keeps its full labels and its height, so it looks the same. The hashes are renewed, the capture was not rerun."
     }
   ]
 }
