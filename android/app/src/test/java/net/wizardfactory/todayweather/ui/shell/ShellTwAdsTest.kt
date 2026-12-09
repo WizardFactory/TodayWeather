@@ -262,7 +262,7 @@ class ShellTwAdsTest {
      * shows icons only (48 dp, the widest such window); at 384 dp the bar's labels make it taller and the viewport would
      * keep less than 360 dp. In the first frame drawn at 384 dp, and every frame until the plan omits the strip, no banner
      * is drawn, TwAds does not show it and nothing is requested; back at the narrow width the loaded banner shows with no new
-     * request: first straight back, within the quiet period (the strip still reserved), then after the strip was released.
+     * request: first straight back under a finger (the strip still reserved, CODEX-3396-9), then after the strip was released.
      */
     @Test
     @Config(sdk = [34])
@@ -308,12 +308,18 @@ class ShellTwAdsTest {
                 if (to == 384.dp && drawn()) problems += "$to, frame $frame: the banner is drawn"
                 if (to == 384.dp && shellAds.shown.value) problems += "$to, frame $frame: TwAds shows it"
                 if (adapter.widths != requests) problems += "$to, frame $frame: requests ${adapter.widths}"
+                // Straight back the strip stays reserved: it pads the viewport (BA-10, CODEX-3396-9).
+                if (!release && viewport() >= 362.5.dp) problems += "$to, frame $frame: the strip is released (viewport ${viewport()})"
             }
             rule.mainClock.autoAdvance = true
             if (release) settle() else rule.waitForIdle()
         }
+        // A finger stays down through the first trip, so the reservation keeps the narrow strip (BA-5).
+        rule.onNodeWithTag(ShellTags.page(Tab.HOURLY)).performTouchInput { down(center) }
+        rule.waitForIdle()
         across(384.dp, release = false)
         across(narrow, release = false)
+        rule.onNodeWithTag(ShellTags.page(Tab.HOURLY)).performTouchInput { up() }
         settle()
         assertTrue("shown again straight back: $problems", shellAds.shown.value && drawn())
         across(384.dp, release = true)
@@ -324,6 +330,81 @@ class ShellTwAdsTest {
         assertTrue("shown again after the release: $problems", shellAds.shown.value && drawn())
         assertEquals(emptyList<String>(), problems)
         assertEquals("no new request", requests, adapter.widths)
+    }
+
+    /**
+     * CODEX-3396-9 (#3395, BA-7): the narrow window's banner is not loaded yet (it waits for the 5 s spacing) when the
+     * window widens past BA-7 and comes straight back, within the quiet period, after the spacing has run out. The strip
+     * stays reserved in every frame of the trip; nothing is requested while the strip is withdrawn, and the narrow banner
+     * is requested once, in the first frame whose strip is laid out at the narrow width again.
+     */
+    @Test
+    @Config(sdk = [34])
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun aFastRoundTripPastBa7KeepsTheReservationAndRequestsOnlyFromTheNewLayout() {
+        height = 600.dp
+        val adapter = Adapter()
+        show(adapter)
+        fun bar() = rule.onNodeWithTag(ShellTags.TAB_MENU).getUnclippedBoundsInRoot().let { it.bottom - it.top }
+        fun barWidth() = rule.onNodeWithTag(ShellTags.TAB_MENU).getUnclippedBoundsInRoot().let { it.right - it.left }
+        fun viewport() = rule.onNodeWithTag(ShellTags.PAGE_VIEWPORT).getUnclippedBoundsInRoot().let { it.bottom - it.top }
+        while (bar() > 48.5.dp) {
+            width -= 10.dp
+            settle()
+        }
+        val narrow = width
+        // The 300 dp banner fills; a narrower window's banner is requested past the spacing, and the narrow window's strip
+        // is reserved within the spacing after it, so its banner waits.
+        width = 300.dp
+        settle()
+        adapter.load()
+        settle()
+        width = narrow - 10.dp
+        settle()
+        width = narrow
+        settle()
+        height = 600.dp - (viewport() - 362.dp)
+        settle()
+        assertTrue("the narrow strip is reserved", exists(ShellTags.BANNER_STRIP))
+        val requests = adapter.widths.toList()
+        assertEquals("not requested at $narrow yet: $requests", (narrow - 10.dp).value.toInt(), requests.last())
+        rule.mainClock.advanceTimeBy(TwAds.SPACING_MS)
+        rule.waitForIdle()
+        assertEquals("the wait is due but not yet run", requests, adapter.widths)
+
+        // The reserved strip pads the viewport (BA-10): while it is reserved the viewport keeps at most 362 dp. Its banner
+        // box is placed only by a pass that keeps BA-7 and its plan.
+        fun reserved() = viewport() < 362.5.dp
+        fun laidOut() = rule.onAllNodesWithTag(ShellTags.BANNER_BOX).fetchSemanticsNodes().any { it.layoutInfo.isPlaced }
+        assertTrue("laid out at $narrow", laidOut())
+        val problems = mutableListOf<String>()
+        // A finger stays down through the trip, so the reservation keeps the narrow strip (BA-5).
+        rule.onNodeWithTag(ShellTags.page(Tab.HOURLY)).performTouchInput { down(center) }
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        width = 384.dp
+        var frame = 0
+        while (barWidth() != 384.dp && frame++ < 5) rule.mainClock.advanceTimeByFrame()
+        for (at in 1..4) {
+            if (!reserved()) problems += "384 dp, frame $at: the strip is released (viewport ${viewport()})"
+            if (laidOut()) problems += "384 dp, frame $at: the strip is laid out"
+            if (adapter.widths != requests) problems += "384 dp, frame $at: requests ${adapter.widths}"
+            rule.mainClock.advanceTimeByFrame()
+        }
+        width = narrow
+        var back = 0
+        while (adapter.widths == requests && back++ < 8) {
+            rule.mainClock.advanceTimeByFrame()
+            if (!reserved()) problems += "back, frame $back: the strip is released (viewport ${viewport()})"
+        }
+        if (!laidOut() || barWidth() != narrow) problems += "requested in frame $back before the strip is laid out at $narrow (bar ${barWidth()})"
+        rule.onNodeWithTag(ShellTags.page(Tab.HOURLY)).performTouchInput { up() }
+        rule.mainClock.autoAdvance = true
+        assertEquals(emptyList<String>(), problems)
+        assertEquals("one request, at $narrow", requests + narrow.value.toInt(), adapter.widths)
+        adapter.load()
+        settle()
+        assertTrue("shown at $narrow", shellAds.shown.value && drawn())
     }
 
     /** The banner is laid out on screen: its node is placed (not only composed). */

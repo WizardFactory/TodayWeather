@@ -190,6 +190,8 @@ object ShellTags {
      * the bar, so the gap below the ad, which takes its touches itself.
      */
     const val BANNER_STRIP = "shell-banner-strip"
+    /** The banner's box at the strip's top: placed only by a strip layout pass that keeps BA-7 and its plan (CODEX-3396-9). */
+    const val BANNER_BOX = "shell-banner-box"
     /** The menu block: the full-width tab bar above the navigation bar (#3392). */
     const val BOTTOM_MENU = "shell-bottom-menu"
     /** The box of the selected page's content, its viewport: it ends at the stack's top (BA-10). */
@@ -548,7 +550,7 @@ fun TodayWeatherShell(
  * (CODEX-3386-17). A dialog whose first frame neither recomposes the shell nor lays out the strip is heard in the next
  * frame; until then the banner keeps its last value (CODEX-3386-19).
  */
-private class StripReport(
+internal class StripReport(
     private val reservation: StripReservation,
     private val covers: BannerCovers,
     private val measuredNow: () -> Measured,
@@ -617,7 +619,7 @@ private fun BannerStripBox(strip: Strip, banner: ShellBanner?, report: StripRepo
     val density = LocalDensity.current.density
     Box(modifier.fillMaxWidth().height(BottomArea.guardDp(strip.heightDp, density).dp).testTag(ShellTags.BANNER_STRIP)
         .onGloballyPositioned { report.laidOut(strip) }, contentAlignment = Alignment.TopCenter) {
-        Box(Modifier.fillMaxWidth().height(strip.heightDp.dp)) {
+        Box(Modifier.fillMaxWidth().height(strip.heightDp.dp).testTag(ShellTags.BANNER_BOX)) {
             if (banner?.shown == true) Box(Modifier.fillMaxSize().testTag(ShellTags.BANNER)) { banner.content() }
         }
     }
