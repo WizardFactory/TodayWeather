@@ -50,7 +50,7 @@ internal fun referenceLine(text: AnnotatedString, style: TextStyle): TextLayoutR
 
 @Composable
 internal fun ShellLine(text: AnnotatedString, style: TextStyle, modifier: Modifier,
-                       baselineOf: TextStyle, maxLines: Int, outline: Color?, onTextLayout: ((TextLayoutResult) -> Unit)? = null) {
+                       baselineOf: TextStyle, maxLines: Int, outline: Color?) {
     val anchored = if (baselineOf.fontFamily != null && baselineOf == style && maxLines == 1) modifier else {
         val reference = if (baselineOf.fontFamily == null) AnnotatedString("x") else text
         val line = referenceLine(reference, baselineOf)
@@ -60,20 +60,19 @@ internal fun ShellLine(text: AnnotatedString, style: TextStyle, modifier: Modifi
             layout(placeable.width, height) { placeable.place(0, line.firstBaseline.roundToInt() - placeable[FirstBaseline]) }
         }
     }
-    PaintText(text, style, anchored, outline, maxLines, TextOverflow.Ellipsis, onTextLayout)
+    PaintText(text, style, anchored, outline, maxLines, TextOverflow.Ellipsis)
 }
 
 @Composable
 private fun PaintText(text: AnnotatedString, style: TextStyle, modifier: Modifier = Modifier,
-                       outline: Color?, maxLines: Int = Int.MAX_VALUE, overflow: TextOverflow = TextOverflow.Clip,
-                       onTextLayout: ((TextLayoutResult) -> Unit)? = null) {
+                       outline: Color?, maxLines: Int = Int.MAX_VALUE, overflow: TextOverflow = TextOverflow.Clip) {
     if (outline == null) {
-        Text(text, modifier, style = style, maxLines = maxLines, overflow = overflow, onTextLayout = { onTextLayout?.invoke(it) })
+        Text(text, modifier, style = style, maxLines = maxLines, overflow = overflow)
     } else {
         var result by remember { mutableStateOf<TextLayoutResult?>(null) }
         Text(text, modifier.drawBehind {
             result?.let { layout -> outlineOffsets { x, y -> drawText(layout, outline, Offset(x, y)) } }
-        }, style = style, maxLines = maxLines, overflow = overflow, onTextLayout = { result = it; onTextLayout?.invoke(it) })
+        }, style = style, maxLines = maxLines, overflow = overflow, onTextLayout = { result = it })
     }
 }
 

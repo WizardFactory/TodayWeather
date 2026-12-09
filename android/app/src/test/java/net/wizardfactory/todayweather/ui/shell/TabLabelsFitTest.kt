@@ -249,12 +249,8 @@ class TabLabelsFitTest {
         if (forms.single() == Form.NONE) assertEquals(48f, heightDp.value, 0.5f, "icons only") else assertTrue(heightDp > 48.dp, "a label line: $heightDp")
     }
 
-    /**
-     * The tab's label as it is laid out: the tab reports it for tests ([TabSemantics.LabelLayout]), since the label itself is
-     * outside the accessibility tree (CODEX-3396-1); null with icons only.
-     */
-    private fun label(tab: Tab): TextLayoutResult? =
-        rule.onNodeWithTag(ShellTags.tab(tab)).fetchSemanticsNode().config.getOrNull(TabSemantics.LabelLayout)
+    /** The tab's label as it is laid out ([tabLabel]: its text node in the unmerged tree, CODEX-3396-6); null with icons only. */
+    private fun label(tab: Tab): TextLayoutResult? = tabLabel(rule, tab)
 
     /** What TalkBack announces as the tab's name: its merged content description. */
     private fun name(tab: Tab): List<String>? =

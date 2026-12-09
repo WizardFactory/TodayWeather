@@ -102,8 +102,10 @@ internal class PageViewport {
     }
 
     /**
-     * The shell composed each layer's bottom padding above the shell's bottom, the tab's viewport [tab] and a page over
-     * the tabs [over], with the keyboard at [ime] (pixels); the pages still have the old layout. [overTabs]: a page over
+     * The shell lays out each layer's bottom padding above the shell's bottom, the tab's viewport [tab] and a page over
+     * the tabs [over], with the keyboard at [ime] (pixels): called as the tab's viewport is measured, before its pages and
+     * the page over the tabs are, so the pages still have the old layout (the viewport's padding depends on the tab bar's
+     * height for the width of that layout pass, CODEX-3396-5). [overTabs]: a page over
      * the tabs is shown; [dialog]: a dialog, sheet or popup is, the shell's or a page's. A layer that grew with the keyboard unchanged
      * (a strip reserved, a larger navigation inset) keeps the accessibility focus shown in its pages, unless it is covered.
      */
