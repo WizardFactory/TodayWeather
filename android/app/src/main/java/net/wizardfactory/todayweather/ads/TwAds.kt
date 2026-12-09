@@ -27,7 +27,7 @@ interface BannerAdapter {
 
 /**
  * The anchored banner of an app open (TwAds with the emi adapter, wired back by #3211), in the strip the shell reserves
- * for it directly above the floating menu (#3259, #3270, specs/issue-3246.md BA-1 to BA-12). It holds the banner's inputs and executes what
+ * for it directly above the tab bar (#3259, #3270, #3392, specs/issue-3246.md BA-1 to BA-12). It holds the banner's inputs and executes what
  * [BannerDecision] decides from all of them, evaluated on every change (plans/issue-3246.md "Banner decision"):
  * - eligible: the Ads SDK has started and consent permits requests ([setPermitted]; [onSdkReady] is the first permit),
  *   the Remote Config policy is final, and both `tw_banner_enabled` (every format) and `tw_app_banner_enabled` (this
@@ -122,7 +122,7 @@ class TwAds(
     }
 
     /**
-     * The shell's floating stack now: [slot] is the strip the layout can host (its width and the adaptive height for it;
+     * The shell's bottom stack now: [slot] is the strip the layout can host (its width and the adaptive height for it;
      * null: the banner is omitted, BA-7), [reserved] the strip it has reserved and laid out on screen with the pages'
      * padding (null: none; a request waits for it, BA-3, CODEX-3271-2) and [covered] whether a keyboard, a dialog, a
      * sheet, the menu or a page's editing hides the banner (BA-6).

@@ -76,9 +76,9 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * The shell's floating stack (#3270, the iOS layout of #3261; specs/issue-3246.md BA-1 to BA-11) with a [TestBanner]:
- * the page under the whole stack, the inset counted once, the banner 8 dp above the menu at its width (600 dp at most),
- * the strip's margins and gap taking their touches, the page's bottom content padding equal to the stack (the strip, not
+ * The shell's bottom stack (#3270; #3392, the full-width tab bar; specs/issue-3246.md BA-1 to BA-11) with a [TestBanner]:
+ * the page under the whole stack, the inset counted once, the banner 8 dp above the bar at its width (the window's inner
+ * width), the gap taking its touches, the page's bottom content padding equal to the stack (the strip, not
  * the fill), the strip reserved before the fill and changed only at a stable moment while the menu never moves, the
  * hides, the 360 dp omission with the measured menu, the menu's targets and semantics, a new width, the keyboard, a page
  * over the tabs and a nested horizontal scroller. BA-12 on the pages is `BottomAreaFitTest` and `BottomAreaDeviceTest`.
@@ -97,6 +97,8 @@ class ShellBottomAreaTest {
         fun overRow(i: Int) = "over-row-$i"
         const val OVER_DIALOG = "over-dialog-button"
         fun row(i: Int) = "row-$i"
+        /** The row the accessibility tests place at the stack's top ([rowAtTheStacksTop]). */
+        const val EDGE_ROW = 20
     }
 
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
@@ -194,27 +196,26 @@ class ShellBottomAreaTest {
         val ad = bounds(ShellTags.BANNER)
         near("the page runs the whole height", root().bottom, page.bottom)
         near("the inset once, under the menu block", root().bottom - 48.dp, block.bottom)
-        near("8 dp under the menu", block.bottom - BottomArea.MENU_PADDING_DP.dp, menu.bottom)
-        near("the banner 8 dp above the menu", menu.top - BottomArea.GAP_DP.dp, ad.bottom)
+        near("the bar is the menu block, nothing under it (#3392)", block.bottom, menu.bottom)
+        near("the banner 8 dp above the bar", menu.top - BottomArea.GAP_DP.dp, ad.bottom)
         near("the strip starts at the banner's top", ad.top, strip.top)
         near("and ends at the menu's surface", menu.top, strip.bottom)
         near("the strip is the window's width", root().right - root().left, strip.right - strip.left)
     }
 
     @Test
-    fun BA_2_theBannerHasTheMenusWidthAndItsSurroundingsTakeTheirTouches() {
+    fun BA_2_theBannerHasTheBarsWidthAndTheGapTakesItsTouches() {
         val banner = TestBanner()
         show(banner, longPage = true)
         val ad = bounds(ShellTags.BANNER)
         val menu = bounds(ShellTags.TAB_MENU)
-        assertEquals(384 - 32, banner.reserved)
-        near("16 dp margin", 16.dp, ad.left)
-        near("the menu's left edge", menu.left, ad.left)
-        near("the menu's right edge", menu.right, ad.right)
+        assertEquals(384, banner.reserved)
+        near("no margin (#3392)", 0.dp, ad.left)
+        near("the bar's left edge", menu.left, ad.left)
+        near("the bar's right edge", menu.right, ad.right)
         near("50 dp, the banner's height", 50.dp, height(ad))
-        // Rows lie under the whole stack: a tap in the gap or the margins beside the ad reaches no row, no tab, no banner.
-        for ((x, y) in listOf(192.dp to (ad.bottom + menu.top) / 2, 8.dp to (ad.top + ad.bottom) / 2, root().right - 6.dp to (ad.top + ad.bottom) / 2,
-            8.dp to (ad.bottom + menu.top) / 2)) {
+        // Rows lie under the whole stack: a tap in the gap reaches no row, no tab, no banner.
+        for ((x, y) in listOf(192.dp to (ad.bottom + menu.top) / 2, 8.dp to (ad.bottom + menu.top) / 2, root().right - 6.dp to (ad.bottom + menu.top) / 2)) {
             tapAt(x, y)
         }
         assertEquals("no row under the strip heard a tap", emptyList<Int>(), rowTaps)
@@ -247,10 +248,10 @@ class ShellBottomAreaTest {
         val menu = bounds(ShellTags.TAB_MENU)
         wiggle((ad.left + ad.right) / 2, (ad.top + ad.bottom) / 2)
         assertEquals("the ad's own click ran", 1, banner.clicks)
-        for ((x, y) in listOf(192.dp to (ad.bottom + menu.top) / 2, 8.dp to (ad.top + ad.bottom) / 2, root().right - 6.dp to (ad.top + ad.bottom) / 2)) {
+        for ((x, y) in listOf(192.dp to (ad.bottom + menu.top) / 2, 8.dp to (ad.bottom + menu.top) / 2, root().right - 6.dp to (ad.bottom + menu.top) / 2)) {
             wiggle(x, y)
         }
-        assertEquals("nothing beside or below the ad reacted", 1, banner.clicks)
+        assertEquals("nothing below the ad reacted", 1, banner.clicks)
         assertEquals(emptyList<Int>(), rowTaps)
     }
 
@@ -279,9 +280,9 @@ class ShellBottomAreaTest {
         banner.wanted = true
         rule.waitForIdle()
         quiet()
-        assertEquals("a strip was reported", 384 - 32, banner.reserved)
+        assertEquals("a strip was reported", 384, banner.reserved)
         assertEquals("the strip is on screen when the banner is requested", true, stripAtRequest)
-        near("and the pages' padding includes it", menuBlock + 50.dp, paddingAtRequest ?: 0.dp)
+        near("and the pages' padding includes it", menuBlock + 58.dp, paddingAtRequest ?: 0.dp)
     }
 
     /**
@@ -293,13 +294,13 @@ class ShellBottomAreaTest {
         val banner = TestBanner()
         var height by mutableStateOf<Dp?>(null)
         show(banner, longPage = true, height = { height })
-        assertEquals(Strip(384 - 32, 50), banner.reservedStrip)
+        assertEquals(Strip(384, 50), banner.reservedStrip)
         banner.heightDp = 60
         height = 700.dp
         rule.waitForIdle()
         quiet()
-        assertEquals("the strip at the new adaptive height", Strip(384 - 32, 60), banner.reservedStrip)
-        assertEquals(Strip(384 - 32, 60), banner.slotStrip)
+        assertEquals("the strip at the new adaptive height", Strip(384, 60), banner.reservedStrip)
+        assertEquals(Strip(384, 60), banner.slotStrip)
         near("the strip's area grew", (60 + 8).dp, height(bounds(ShellTags.BANNER_STRIP)))
         // BA-7 with the new height: a window that keeps 360 dp with 50 but not with 120 omits the banner.
         banner.heightDp = 300
@@ -358,30 +359,30 @@ class ShellBottomAreaTest {
     @Config(qualifiers = "w384dp-h832dp-xxhdpi")
     fun BA_2_narrowWindowsAtXxhdpiMatchTheBannerToTheMenuToThePixel() = narrowSweep()
 
-    /** CODEX-3271-5: a 220 dp window narrows the margins to 7 dp; the banner has exactly the menu's 206 dp width. */
+    /** #3392: a 220 dp window gives the bar and the banner its whole 220 dp width. */
     @Test
-    fun BA_2_aNarrowWindowGivesTheBannerTheMenusWidth() {
+    fun BA_2_aNarrowWindowGivesTheBannerTheBarsWidth() {
         val banner = TestBanner()
         show(banner, width = { 220.dp })
         val menu = bounds(ShellTags.TAB_MENU)
         val ad = bounds(ShellTags.BANNER)
-        near("7 dp margin", 7.dp, menu.left)
-        near("the menu is 206 dp", 206.dp, menu.right - menu.left)
-        assertEquals(206, banner.reserved)
+        near("no margin", 0.dp, menu.left)
+        near("the bar is 220 dp", 220.dp, menu.right - menu.left)
+        assertEquals(220, banner.reserved)
         near("the ad at the menu's left edge", menu.left, ad.left)
         near("and its right edge", menu.right, ad.right)
     }
 
     @Test
     @Config(qualifiers = "w1024dp-h768dp-land")
-    fun BA_2_aWideWindowCapsTheMenuAndTheBannerAt600Dp() {
+    fun BA_2_aWideWindowGivesTheBarAndTheBannerItsWholeWidth() {
         val banner = TestBanner()
         show(banner)
-        assertEquals(600, banner.reserved)
+        assertEquals(1024, banner.reserved)
         val ad = bounds(ShellTags.BANNER)
         val menu = bounds(ShellTags.TAB_MENU)
-        near("the menu is 600 dp wide", 600.dp, menu.right - menu.left)
-        near("centered", (root().right - 600.dp) / 2, menu.left)
+        near("the bar is the window's 1024 dp (#3392)", 1024.dp, menu.right - menu.left)
+        near("from its left edge", 0.dp, menu.left)
         near("the banner at the menu's left edge", menu.left, ad.left)
         near("and its right edge", menu.right, ad.right)
     }
@@ -390,12 +391,12 @@ class ShellBottomAreaTest {
     fun BA_3_theStripIsReservedBeforeTheFillAndTheFillMovesNothing() {
         val banner = TestBanner(loaded = false)
         show(banner, longPage = true)
-        assertEquals("reserved while loading", 384 - 32, banner.reserved)
+        assertEquals("reserved while loading", 384, banner.reserved)
         assertTrue(exists(ShellTags.BANNER_STRIP))
         assertFalse("inert while it loads", exists(ShellTags.BANNER))
         val menu = bounds(ShellTags.TAB_MENU)
         val padding = stackPadding()
-        near("the padding includes the reserved strip before the fill", height(bounds(ShellTags.BOTTOM_MENU)) + 50.dp, padding)
+        near("the padding includes the reserved strip before the fill", height(bounds(ShellTags.BOTTOM_MENU)) + 58.dp, padding)
         banner.loaded = true
         rule.waitForIdle()
         assertTrue(exists(ShellTags.BANNER))
@@ -446,20 +447,20 @@ class ShellBottomAreaTest {
     }
 
     @Test
-    @Config(qualifiers = "w360dp-h520dp-port", fontScale = 1f)
+    @Config(qualifiers = "w360dp-h480dp-port", fontScale = 1f)
     fun BA_7_theDefaultTextSizeKeepsTheBannerInAShortWindow() {
         val banner = TestBanner()
         show(banner)
         assertTrue(exists(ShellTags.BANNER))
-        assertTrue(BottomArea.fits(window(), menuBlock(), 50))
+        assertTrue(BottomArea.fits(window(), menuBlock(), 50, rule.density.density))
     }
 
     @Test
-    @Config(qualifiers = "w360dp-h520dp-port", fontScale = 2f)
+    @Config(qualifiers = "w360dp-h480dp-port", fontScale = 2f)
     fun BA_7_largeFontOmitsTheBanner() {
         val banner = TestBanner()
         show(banner, longPage = true)
-        assertFalse("the measured menu at the largest text leaves less than 360 dp with a banner", BottomArea.fits(window(), menuBlock(), 50))
+        assertFalse("the measured menu at the largest text leaves less than 360 dp with a banner", BottomArea.fits(window(), menuBlock(), 50, rule.density.density))
         assertFalse(exists(ShellTags.BANNER_STRIP))
         assertNull("no slot: nothing is requested", banner.slot)
         near("BA-10: the padding covers the menu alone", menuBlock().dp, stackPadding())
@@ -495,7 +496,7 @@ class ShellBottomAreaTest {
         rule.onNodeWithTag(ShellTags.tab(Tab.HOURLY)).assertIsNotSelected()
         rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.SelectableGroup)).assertCountEquals(1)
         val menu = bounds(ShellTags.TAB_MENU)
-        assertTrue("inset from the window's sides", menu.left >= 16.dp - 0.5.dp && root().right - menu.right >= 16.dp - 0.5.dp)
+        assertTrue("across the window's width (#3392)", menu.left <= 0.5.dp && root().right - menu.right <= 0.5.dp)
     }
 
     @Test
@@ -515,12 +516,12 @@ class ShellBottomAreaTest {
         val banner = TestBanner()
         var width by mutableStateOf<Dp?>(null)
         show(banner, width = { width })
-        assertEquals(384 - 32, banner.reserved)
+        assertEquals(384, banner.reserved)
         width = 300.dp
         rule.waitForIdle()
         quiet()
-        assertEquals(300 - 32, banner.reserved)
-        near(300.dp - 32.dp, bounds(ShellTags.BANNER).let { it.right - it.left })
+        assertEquals(300, banner.reserved)
+        near(300.dp, bounds(ShellTags.BANNER).let { it.right - it.left })
     }
 
     private fun near(expected: Dp, actual: Dp) = near("", expected, actual)
@@ -639,19 +640,20 @@ class ShellBottomAreaTest {
     }
 
     /**
-     * Design E: the strip's margins and gap and the area beside the menu show the page's background (no page content is
-     * drawn there), and the menu's surface is opaque: its own color inside it, in both themes.
+     * Design E, #3392: the strip's gap shows the page's background (no page content is drawn there), and the bar is
+     * opaque: its own color inside it to its edges, in both themes.
      */
     @Test
-    fun theStripsMarginsShowThePageBackgroundAndTheMenuIsOpaqueInLight() = marginsAndMenu(Theme.LIGHT)
+    fun theStripsGapShowsThePageBackgroundAndTheBarIsOpaqueInLight() = marginsAndMenu(Theme.LIGHT)
 
     @Test
-    fun theStripsMarginsShowThePageBackgroundAndTheMenuIsOpaqueInDark() = marginsAndMenu(Theme.DARK)
+    fun theStripsGapShowsThePageBackgroundAndTheBarIsOpaqueInDark() = marginsAndMenu(Theme.DARK)
 
     /**
-     * The separator (AK, 2026-12-02): one 1 px hairline in the theme's divider color where the page's viewport ends, across
-     * the page's width, with a banner, without one and with the keyboard up; it is no semantics node (no touches, nothing a
-     * service reads).
+     * The separator (AK, 2026-12-02; CODEX-3393-2): one 1 px hairline in the theme's divider color across the width, the
+     * tab bar's own on its first row while the bar shows (with a banner, whose strip lies between the page and the bar, and
+     * without one), none at the page's end then; with the keyboard over the bar, the page's on its last row above the
+     * keyboard. It is no semantics node (no touches, nothing a service reads).
      */
     @Test
     fun aHairlineEndsTheViewportInEveryStateInLight() = separator(Theme.LIGHT)
@@ -665,12 +667,17 @@ class ShellBottomAreaTest {
         insets()
         quiet()
         val color = ShellColors.of(theme, Tab.HOURLY).tabLine.toArgb()
-        fun check(state: String) {
+        fun check(state: String, keyboard: Boolean = false) {
             val bottom = node(ShellTags.PAGE_VIEWPORT).boundsInRoot.bottom
-            val y = (bottom - 0.5f).toInt()
+            val end = (bottom - 0.5f).toInt()
+            val bar = (node(ShellTags.TAB_MENU).boundsInRoot.top + 0.5f).toInt()
             val image = rule.onRoot().captureToImage().asAndroidBitmap()
-            for (x in listOf(1, image.width / 2, image.width - 2)) {
-                assertEquals("$theme, $state: the hairline at ($x, $y), the viewport's last row", Integer.toHexString(color), Integer.toHexString(image.getPixel(x, y)))
+            // Under the keyboard nothing shows: the rows from the page's end to the bar, or with the keyboard to its top.
+            val last = if (keyboard) end else bar + 2
+            val expected = listOf(if (keyboard) end else bar)
+            for (x in listOf(image.width / 2, image.width - 2)) {
+                val rows = (end - 3..last).filter { image.getPixel(x, it) == color }
+                assertEquals("$theme, $state: one hairline at $x (page's last row $end, bar's first row $bar)", expected, rows)
             }
             fun all(node: androidx.compose.ui.semantics.SemanticsNode): List<androidx.compose.ui.semantics.SemanticsNode> =
                 listOf(node) + node.children.flatMap(::all)
@@ -689,7 +696,7 @@ class ShellBottomAreaTest {
         check("no banner")
         insets(ime = 300)
         quiet()
-        check("keyboard")
+        check("keyboard", keyboard = true)
     }
 
     /**
@@ -743,16 +750,13 @@ class ShellBottomAreaTest {
         val menu = bounds(ShellTags.TAB_MENU)
         fun px(x: Dp, y: Dp) = image.getPixel((x.value * d).toInt(), (y.value * d).toInt())
         val background = colors.page.toArgb()
-        for ((name, x, y) in listOf(Triple("left of the ad", ad.left / 2, (ad.top + ad.bottom) / 2),
-            Triple("right of the ad", (ad.right + root().right) / 2, (ad.top + ad.bottom) / 2),
-            Triple("the gap", (ad.left + ad.right) / 2, (ad.bottom + menu.top) / 2),
-            Triple("left of the menu", menu.left / 2, (menu.top + menu.bottom) / 2))) {
+        for ((name, x, y) in listOf(Triple("the gap", (ad.left + ad.right) / 2, (ad.bottom + menu.top) / 2),
+            Triple("the gap's left end", 0.5.dp, (ad.bottom + menu.top) / 2))) {
             assertEquals("$theme: $name shows the page's background", Integer.toHexString(background), Integer.toHexString(px(x, y)))
         }
-        // Inside the menu, between its edge and the first tab: the surface's own color, nothing of the page through it.
-        val first = bounds(ShellTags.tab(Tab.LOCATIONS))
-        assertEquals("$theme: the menu's surface is opaque", Integer.toHexString(colors.menuSurface.toArgb()),
-            Integer.toHexString(px(first.left - 2.dp, (menu.top + menu.bottom) / 2)))
+        // Inside the bar, at its left edge beside the first tab's glyph: the surface's own color, nothing of the page.
+        assertEquals("$theme: the bar's surface is opaque", Integer.toHexString(colors.menuSurface.toArgb()),
+            Integer.toHexString(px(0.5.dp, (menu.top + menu.bottom) / 2)))
     }
 
     private fun composeView() = (rule.activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as ViewGroup).getChildAt(0)
@@ -809,6 +813,21 @@ class ShellBottomAreaTest {
     /** The first row whose bottom runs under the stack's top (with the viewport ending there: beyond the viewport). */
     private fun rowUnderTheStack(): Int = (0 until ROWS).first { node(row(it)).fullBottom() > stackTopPx() + 1f }
 
+    /**
+     * Scrolls the long page so that row [EDGE_ROW] ends [margin] px above the stack's top (or, negative, runs that far
+     * under it) and returns it: a row placed by the test, not by where the stack's height leaves the rows and the low
+     * scroller (#3392 changed the stack's height).
+     */
+    private fun rowAtTheStacksTop(margin: Float): Int {
+        val by = node(row(EDGE_ROW)).fullBottom() - (stackTopPx() - margin)
+        rule.onNodeWithTag(LONG_PAGE).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, by) }
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        assertEquals("row $EDGE_ROW placed", stackTopPx() - margin, node(row(EDGE_ROW)).fullBottom(), 0.5f)
+        return EDGE_ROW
+    }
+
     /** The long page with the strip reserved, in accessibility mode (touch exploration on): its viewport ends at the stack. */
     private fun accessibleLongPage(banner: TestBanner = TestBanner()) {
         show(banner, longPage = true)
@@ -855,7 +874,8 @@ class ShellBottomAreaTest {
     @Test @Config(sdk = [24, 34])
     fun accessibilityShowOnScreenBringsANodeUnderTheStackAboveIt() {
         accessibleLongPage()
-        val i = rowUnderTheStack()
+        val i = rowAtTheStacksTop(-20f)
+        assertEquals(i, rowUnderTheStack())
         assertTrue("the provider took the request", accessibilityAction(node(row(i)).id, showOnScreen))
         assertTrue("row $i ends at ${node(row(i)).fullBottom()} px, the stack's top is ${stackTopPx()} px", wholeAboveTheStack(i))
         rule.onNodeWithTag(LONG_PAGE).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -node(LONG_PAGE).config[SemanticsProperties.VerticalScrollAxisRange].value()) }
@@ -863,10 +883,13 @@ class ShellBottomAreaTest {
         val wide = rule.onAllNodes(androidx.compose.ui.test.hasText("wide") and
             androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.hasTestTag(NESTED_LOW)), useUnmergedTree = true).fetchSemanticsNodes().single()
         assertTrue("the low scroller starts past the viewport", wide.fullBottom() > stackTopPx() + 1f)
-        // A service reaches a node the viewport partly shows: scroll until 20 px of the scroller show.
+        // A service reaches a node the viewport partly shows: scroll until 20 px of the scroller show, if fewer show. Not
+        // backwards: at the page's top pull-to-refresh takes a backward scroll as a pull, which the next scroll undoes first
+        // (with #3392's shorter stack the scroller shows 24 px at the top on API 24).
         val by = wide.positionInRoot.y + 20f - stackTopPx()
-        rule.onNodeWithTag(LONG_PAGE).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, by) }
+        if (by > 0f) rule.onNodeWithTag(LONG_PAGE).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, by) }
         rule.waitForIdle()
+        assertTrue("part of the low scroller shows", node(NESTED_LOW).positionInRoot.y < stackTopPx() - 1f)
         assertTrue("the low scroller runs past the viewport", node(NESTED_LOW).fullBottom() > stackTopPx() + 1f)
         assertTrue(accessibilityAction(wide.id, showOnScreen))
         assertTrue("the low scroller ends at ${node(NESTED_LOW).fullBottom()} px, the stack's top is ${stackTopPx()} px",
@@ -955,7 +978,7 @@ class ShellBottomAreaTest {
     fun aReservationScrollsTheFocusedRowInTheFrameOfThePaddingChange() {
         val banner = TestBanner(wanted = false)
         accessibleLongPage(banner)
-        val i = (0 until ROWS).last { node(row(it)).fullBottom() <= stackTopPx() - 1f }
+        val i = rowAtTheStacksTop(8f)
         assertTrue(accessibilityAction(node(row(i)).id, accessibilityFocus))
         val upper = (0 until ROWS).first { node(row(it)).positionInRoot.y > pageTopPx() + 150f }
         val upperId = node(row(upper)).id
@@ -990,7 +1013,7 @@ class ShellBottomAreaTest {
     fun aStripReleasedAtOnceMovesThePageOnlyInTheFrameOfTheShrink() {
         val banner = TestBanner(wanted = false)
         accessibleLongPage(banner)
-        val i = (0 until ROWS).last { node(row(it)).fullBottom() <= stackTopPx() - 1f }
+        val i = rowAtTheStacksTop(8f)
         assertTrue(accessibilityAction(node(row(i)).id, accessibilityFocus))
         banner.onReserved = { banner.wanted = false }
         val rowBottom = node(row(i)).fullBottom()
@@ -1173,7 +1196,7 @@ class ShellBottomAreaTest {
         val atTheEnd = endMargin != null
         val banner = TestBanner(wanted = false)
         accessibleLongPage(banner)
-        val i = (0 until ROWS).last { node(row(it)).fullBottom() <= stackTopPx() - 1f }
+        val i = if (endMargin == null) rowAtTheStacksTop(8f) else (0 until ROWS).last { node(row(it)).fullBottom() <= stackTopPx() - 1f }
         if (endMargin != null) {
             val by = node(row(i + 1)).fullBottom() - (viewportBottomPx() - endMargin)
             rule.onNodeWithTag(LONG_PAGE).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, by) }
@@ -1291,7 +1314,7 @@ class ShellBottomAreaTest {
     @Test @Config(sdk = [24, 34])
     fun consecutiveRequestsAndAMovedFocusEndWithTheLatestAboveTheStack() {
         accessibleLongPage()
-        val lower = rowUnderTheStack()
+        val lower = rowAtTheStacksTop(-20f)
         val lowerId = node(row(lower)).id
         assertEquals(listOf(true, true), accessibilityActions(lowerId to showOnScreen, lowerId to accessibilityFocus))
         assertTrue("row $lower ends whole above the stack", wholeAboveTheStack(lower))
@@ -1560,7 +1583,7 @@ class ShellBottomAreaTest {
     fun theMenuSurfaceAndTheSelectedPillFollowTheTheme() {
         for (theme in listOf(Theme.LIGHT, Theme.DARK)) {
             val colors = ShellColors.of(theme, Tab.HOURLY)
-            assertTrue("$theme pill differs from the surface", colors.tabIndicator != colors.menuSurface)
+            assertEquals("$theme bar surface", if (theme == Theme.DARK) androidx.compose.ui.graphics.Color(0xFF1B1B1B) else androidx.compose.ui.graphics.Color.White, colors.menuSurface)
         }
         show(TestBanner(), theme = Theme.DARK)
         assertTrue(exists(ShellTags.TAB_MENU))

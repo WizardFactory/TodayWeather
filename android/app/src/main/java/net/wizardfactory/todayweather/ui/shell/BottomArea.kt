@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
+import androidx.compose.foundation.layout.tappableElementIgnoringVisibility
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -182,9 +183,16 @@ internal fun rememberStripReservation(): StripReservation {
     return reservation
 }
 
-/** The system bars' insets the shell lays out with, in pixels: the status bar's top, the navigation bar's bottom and the sides. */
+/**
+ * The system bars' insets the shell lays out with, in pixels: the status bar's top, the navigation bar's bottom and the
+ * sides, and the bottom of what takes touches there ([tappableBottom]: the three-button navigation bar's height; 0 with
+ * gesture navigation, whose handle leaves touches to the app).
+ */
 @Immutable
-internal data class ShellBars(val top: Int, val bottom: Int, val left: Int, val right: Int)
+internal data class ShellBars(val top: Int, val bottom: Int, val left: Int, val right: Int, val tappableBottom: Int = bottom) {
+    /** Gesture navigation: a navigation inset that takes no touches, under which the tab bar's color runs (#3392). */
+    val gestures: Boolean get() = bottom > 0 && tappableBottom == 0
+}
 
 /**
  * The [ShellBars] (#3297): the system bars' insets ignoring their visibility, so a window whose bars are hidden (a
@@ -200,7 +208,7 @@ internal fun rememberShellBars(): ShellBars {
     val direction = LocalLayoutDirection.current
     val sides = WindowInsets.sides
     val now = ShellBars(WindowInsets.statusBarsIgnoringVisibility.getTop(density), WindowInsets.navigationBarsIgnoringVisibility.getBottom(density),
-        sides.getLeft(density, direction), sides.getRight(density, direction))
+        sides.getLeft(density, direction), sides.getRight(density, direction), WindowInsets.tappableElementIgnoringVisibility.getBottom(density))
     val kept = rememberSaveable(saver = KeptBars.Saver) { KeptBars(restored = null) }
     val bars = kept.restored ?: now
     SideEffect {
@@ -216,8 +224,8 @@ private class KeptBars(var restored: ShellBars?) {
 
     companion object {
         val Saver: Saver<KeptBars, IntArray> = Saver(
-            save = { kept -> kept.used?.let { intArrayOf(it.top, it.bottom, it.left, it.right) } },
-            restore = { KeptBars(ShellBars(it[0], it[1], it[2], it[3])) },
+            save = { kept -> kept.used?.let { intArrayOf(it.top, it.bottom, it.left, it.right, it.tappableBottom) } },
+            restore = { KeptBars(ShellBars(it[0], it[1], it[2], it[3], it.getOrElse(4) { _ -> it[1] })) },
         )
     }
 }

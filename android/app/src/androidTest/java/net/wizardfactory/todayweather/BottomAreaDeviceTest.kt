@@ -308,7 +308,7 @@ class BottomAreaDeviceTest {
         assertTrue("editing hides the banner", !bannerShows())
         quiet()
         assertTrue("editing releases the strip", !walk.stripShown())
-        // The list scrolls under the floating menu: its end padding lets the last row scroll above it (#3270).
+        // The list scrolls under the tab bar: its end padding lets the last row scroll above it (#3270).
         rule.onNodeWithTag(PlacesTags.row(3)).performScrollTo()
         rule.waitForIdle()
         val row = bounds(PlacesTags.row(3))

@@ -71,21 +71,24 @@ class ShellTest {
             Tab.DAILY to Glyphs.CALENDAR_OUTLINE,
             Tab.AIR to Glyphs.CLOUD_OUTLINE,
         )
+        // #3392: the selected tab shows the filled form of its glyph.
+        val filled = mapOf(Tab.LOCATIONS to Glyphs.STAR, Tab.HOURLY to Glyphs.CLOCK, Tab.DAILY to Glyphs.IOS_CALENDAR, Tab.AIR to Glyphs.CLOUD)
         for (tab in Tab.entries) {
             rule.onNodeWithTag(ShellTags.tab(tab)).performClick()
-            for ((item, glyph) in icons) {
+            for ((item, outlined) in icons) {
+                val glyph = if (item == tab) filled.getValue(item) else outlined
                 val button = rule.onNodeWithTag(ShellTags.tab(item))
                 if (item == tab) button.assertIsSelected() else button.assertIsNotSelected()
                 val pixels = button.captureToImage().asAndroidBitmap()
-                // #3270: the selected tab is a soft pill (the text color at 10 % over the opaque surface; its left edge
-                // at mid-height lies inside it, clear of the glyph); every tab's icon and label keep the tab text color.
+                // #3392: no pill under any tab (the bar's white surface at the tab's left edge, at mid-height, clear of
+                // the glyph); every tab's icon and label keep the tab text color.
                 val edge = pixels.getPixel(4, pixels.height / 2)
-                assertEquals("pill under $item when $tab is selected (${Integer.toHexString(edge)})", item == tab, Color.red(edge) < 0xF0)
+                assertEquals("no pill under $item when $tab is selected", Integer.toHexString(Color.WHITE), Integer.toHexString(edge))
                 assertTrue("at least 48 × 48 dp", pixels.width >= 96 && pixels.height >= 96)
                 fun rowsWithDarkInk(rows: IntRange) = rows.any { y -> (8 until pixels.width - 8).any { x -> Color.red(pixels.getPixel(x, y)) < 0x40 } }
-                // At xhdpi the 24 dp glyph line spans rows 8–56 under the 4 dp padding, the label the rows below.
-                assertTrue("icon in the text color", rowsWithDarkInk(8 until 56))
-                assertTrue("label in the text color", rowsWithDarkInk(56 until pixels.height - 8))
+                // At xhdpi the 24 dp glyph line spans rows 12–60 under the 6 dp padding, the label the rows below.
+                assertTrue("icon in the text color", rowsWithDarkInk(12 until 60))
+                assertTrue("label in the text color", rowsWithDarkInk(60 until pixels.height - 8))
                 rule.onNode(hasText(glyph) and hasAnyAncestor(hasTestTag(ShellTags.tab(item))), useUnmergedTree = true).assertExists()
             }
             // The previous tab handler read wall time and ignored repeats within 700 ms.
@@ -104,35 +107,12 @@ class ShellTest {
                 val colors = ShellColors.of(theme, tab)
                 assertTrue("$theme $tab label contrast", ColorUtils.calculateContrast(
                     colors.tabSelected.toArgb(), colors.tabBar.toArgb()) >= 4.5)
-                // #3270 BA-8: every label is text on the menu's surface, at least 4.5:1, also on the selected tab's soft pill;
-                // with high-contrast text the pill's outline is a non-text indicator, at least 3:1 (WCAG 1.4.11).
+                // BA-8 (#3392): every label is text on the bar's surface, at least 4.5:1; with high-contrast text the
+                // selected tab's line, in the same color, is a non-text indicator, so at least 3:1 too (WCAG 1.4.11).
                 val surface = colors.menuSurface.toArgb()
-                val pill = ColorUtils.compositeColors(colors.tabIndicator.toArgb(), surface)
-                assertTrue("$theme $tab label contrast on the surface", ColorUtils.calculateContrast(colors.tabText.toArgb(), surface) >= 4.5)
-                assertTrue("$theme $tab label contrast on the pill", ColorUtils.calculateContrast(colors.tabText.toArgb(), pill) >= 4.5)
-                assertTrue("$theme $tab pill outline against the menu", ColorUtils.calculateContrast(
-                    ColorUtils.compositeColors(colors.tabIndicatorOutline.toArgb(), surface), surface) >= 3.0)
+                assertTrue("$theme $tab label and line contrast on the surface", ColorUtils.calculateContrast(colors.tabText.toArgb(), surface) >= 4.5)
             }
         }
-    }
-
-    /** #3270: with high-contrast text on, the selected pill gets a clear outline; the other tabs get none. */
-    @Test
-    fun theSelectedPillGetsAnOutlineWithHighContrastText() {
-        fun edges(): Pair<Int, Int> {
-            val on = rule.onNodeWithTag(ShellTags.tab(Tab.HOURLY)).captureToImage().asAndroidBitmap()
-            val off = rule.onNodeWithTag(ShellTags.tab(Tab.DAILY)).captureToImage().asAndroidBitmap()
-            return Color.red(on.getPixel(1, on.height / 2)) to Color.red(off.getPixel(1, off.height / 2))
-        }
-        show()
-        val (plain, _) = edges()
-        assertTrue("no outline by default (${Integer.toHexString(plain)})", plain > 0xC0)
-        android.provider.Settings.Secure.putInt(rule.activity.contentResolver, "high_text_contrast_enabled", 1)
-        rule.waitForIdle()
-        val (outlined, other) = edges()
-        assertTrue("an outline on the selected pill (${Integer.toHexString(outlined)})", outlined < 0x90)
-        assertTrue("none on the others (${Integer.toHexString(other)})", other > 0xC0)
-        android.provider.Settings.Secure.putInt(rule.activity.contentResolver, "high_text_contrast_enabled", 0)
     }
 
     @Test

@@ -109,7 +109,7 @@ object PlacesTags {
     const val INPUT = "places-input"
     const val MODE = "places-mode"
     const val LIST = "places-list"
-    /** The page's scroll container (the list and its end padding under the floating stack, #3270). */
+    /** The page's scroll container (the list and its end padding under the bottom stack, #3270). */
     const val PAGE = "places-page"
     const val FIND = "places-find"
     const val TOWN_DIVIDER = "places-town-divider"

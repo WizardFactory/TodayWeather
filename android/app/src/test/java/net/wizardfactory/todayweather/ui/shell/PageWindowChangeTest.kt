@@ -872,8 +872,8 @@ class PageWindowChangeTest(private val row: Row, private val state: Banner, priv
     companion object {
         const val OVER = "over-page"
         const val HOST = "host"
-        const val NARROW_STRIP_DP = 328
-        const val WIDE_STRIP_DP = 348
+        const val NARROW_STRIP_DP = 360
+        const val WIDE_STRIP_DP = 380
 
         @JvmStatic
         @ParameterizedRobolectricTestRunner.Parameters(name = "{0} {1} {2}")
