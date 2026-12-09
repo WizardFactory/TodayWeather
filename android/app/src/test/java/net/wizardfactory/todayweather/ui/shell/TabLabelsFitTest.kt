@@ -1,15 +1,25 @@
 package net.wizardfactory.todayweather.ui.shell
 
 import androidx.activity.ComponentActivity
+import android.content.res.Configuration
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFontFamilyResolver
+import androidx.compose.ui.text.font.createFontFamilyResolver
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -85,7 +95,7 @@ class TabLabelsFitTest {
         assertEquals("Favoriten", forecastTexts(rule.activity)["LOC_SAVED_LOCATIONS"])
         ShellFit.show(rule, Theme.LIGHT, "KR")
         assertEquals(listOf("Favoriten"), name(Tab.LOCATIONS))
-        assertEquals(listOf("Favoriten"), labels(Tab.LOCATIONS).map { it.text() })
+        assertEquals("Favoriten", label(Tab.LOCATIONS)?.layoutInput?.text?.text)
     }
 
     /**
@@ -125,6 +135,82 @@ class TabLabelsFitTest {
         assertEquals(emptyList(), problems, "${catalog.name} ($form)")
     }
 
+    /**
+     * CODEX-3396-4: on one screen, the bar's form follows a new width, a new font scale and Bold Text (the font weight
+     * adjustment, through the font resolver as Compose builds it from the configuration), each time the longest form
+     * that fits; no label is ever on two lines or cut, and the bar is 48 dp only with icons only. The German steps include
+     * the width where Bold Text alone makes "Favoriten" one pixel too wide (219 dp at mdpi: the Row makes the first tab 54 px,
+     * which leaves 46 px inside its 4 dp padding; "Favoriten" is 46 px regular and 47 px bold).
+     */
+    @Test @Config(qualifiers = "de-rDE-w411dp-h891dp-port")
+    fun oneScreenFollowsTheWidthTheFontScaleAndBoldText() = runtime(de, listOf(
+        Step(411.dp, 1f, false, Form.FULL),
+        Step(219.dp, 1f, false, Form.FULL),
+        Step(219.dp, 1f, true, Form.SHORT),
+        Step(219.dp, 1f, false, Form.FULL),
+        Step(220.dp, 1f, true, Form.FULL),
+        Step(150.dp, 1f, false, Form.SHORT),
+        Step(320.dp, 1.5f, false, Form.FULL),
+        Step(320.dp, 1.8f, false, Form.SHORT),
+        Step(150.dp, 2f, false, Form.NONE),
+        Step(150.dp, 2f, true, Form.NONE),
+        Step(320.dp, 2f, true, Form.SHORT),
+        Step(411.dp, 1f, false, Form.FULL),
+    ))
+
+    /**
+     * CODEX-3396-3: each label is compared with its own tab, as wide as the Row makes it. At 225 dp (mdpi) the Row gives the
+     * first tab 57 px and the others 56 px, and "Locations" fits only the wider first tab; at 226 dp the first tab is 56 px
+     * and the full labels no longer fit, while a test against the narrowest tab would have chosen the short labels at both.
+     * The same holds for "Places" between 165 dp (42 px first tab) and 166 dp (41 px).
+     */
+    @Test @Config(qualifiers = "en-rUS-w411dp-h891dp-port")
+    fun eachLabelIsComparedWithItsOwnTab() = runtime(en, listOf(
+        Step(225.dp, 1f, false, Form.FULL),
+        Step(226.dp, 1f, false, Form.SHORT),
+        Step(225.dp, 1f, false, Form.FULL),
+        Step(165.dp, 1f, false, Form.SHORT),
+        Step(166.dp, 1f, false, Form.NONE),
+    ))
+
+    private class Step(val width: Dp, val scale: Float, val bold: Boolean, val form: Form)
+
+    private fun runtime(catalog: Catalog, steps: List<Step>) {
+        var width by mutableStateOf(steps.first().width)
+        var scale by mutableStateOf(steps.first().scale)
+        var bold by mutableStateOf(steps.first().bold)
+        val state = ShellState(Theme.LIGHT, "KR", Tab.HOURLY, "1.1.1", emptyMap())
+        rule.setContent {
+            val context = LocalContext.current
+            val resolver = remember(bold) {
+                createFontFamilyResolver(if (!bold) context else context.createConfigurationContext(
+                    Configuration(context.resources.configuration).apply { fontWeightAdjustment = 300 }))
+            }
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale), LocalFontFamilyResolver provides resolver) {
+                Box(Modifier.width(width)) { TodayWeatherShell(state, onRefresh = {}, onMenuRow = {}, onExit = {}) }
+            }
+        }
+        val problems = mutableListOf<String>()
+        for (step in steps) {
+            width = step.width; scale = step.scale; bold = step.bold
+            rule.waitForIdle()
+            val at = "${step.width} at ${step.scale}${if (step.bold) " bold" else ""}"
+            val shown = Tab.entries.map { label(it) }
+            val texts = shown.map { it?.layoutInput?.text?.text ?: "" }
+            val form = when {
+                shown.all { it == null } -> Form.NONE
+                texts == catalog.full -> Form.FULL
+                texts == catalog.short -> Form.SHORT
+                else -> null
+            }
+            if (form != step.form) problems += "$at: $form $texts, not ${step.form}"
+            for ((tab, layout) in Tab.entries.zip(shown)) if (layout != null) cut(layout)?.let { problems += "$at: $tab $it" }
+            val heightDp = with(rule.density) { rule.onNodeWithTag(ShellTags.TAB_MENU).fetchSemanticsNode().boundsInRoot.height.toDp() }
+            if ((form == Form.NONE) != (kotlin.math.abs(heightDp.value - 48f) < 0.5f)) problems += "$at: bar $heightDp high for $form"
+        }
+        assertEquals(emptyList(), problems, catalog.name)
+    }
+
     private fun check(catalog: Catalog, scale: Float, expected: Form? = null) {
         ShellFit.show(rule, Theme.LIGHT, "KR")
         val problems = mutableListOf<String>()
@@ -133,17 +219,19 @@ class TabLabelsFitTest {
         for (selected in Tab.entries) {
             rule.onNodeWithTag(ShellTags.tab(selected)).performClick()
             rule.waitForIdle()
-            val shown = Tab.entries.map { tab -> labels(tab) }
-            val texts = shown.map { nodes -> nodes.joinToString(" / ") { it.text() } }
+            val shown = Tab.entries.map { tab -> label(tab) }
+            val texts = shown.map { it?.layoutInput?.text?.text ?: "" }
             val form = when {
-                shown.all { it.isEmpty() } -> Form.NONE
+                shown.all { it == null } -> Form.NONE
                 texts == catalog.full -> Form.FULL
                 texts == catalog.short -> Form.SHORT
                 else -> null
             }
             if (form == null) problems += "${selected.name} selected: not one form for the bar: $texts" else forms += form
-            for ((tab, nodes) in Tab.entries.zip(shown)) {
-                for (node in nodes) cut(node)?.let { problems += "${selected.name} selected: ${tab.name} \"${node.text()}\" $it" }
+            for ((tab, layout) in Tab.entries.zip(shown)) {
+                if (layout != null) cut(layout)?.let { problems += "${selected.name} selected: ${tab.name} \"${layout.layoutInput.text}\" $it" }
+                val text = rule.onNodeWithTag(ShellTags.tab(tab)).fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)
+                if (text != null) problems += "${selected.name} selected: ${tab.name} has text $text beside its name"
                 val accessible = name(tab)
                 if (accessible != listOf(catalog.full[tab.ordinal])) {
                     problems += "${selected.name} selected: ${tab.name}'s accessible name is $accessible, not \"${catalog.full[tab.ordinal]}\""
@@ -161,23 +249,19 @@ class TabLabelsFitTest {
         if (forms.single() == Form.NONE) assertEquals(48f, heightDp.value, 0.5f, "icons only") else assertTrue(heightDp > 48.dp, "a label line: $heightDp")
     }
 
-    /** The tab's label texts: the unmerged text nodes under it, not its icon (an Ionicons glyph in the private use area). */
-    private fun labels(tab: Tab): List<SemanticsNode> = rule.onAllNodes(
-        hasAnyAncestor(hasTestTag(ShellTags.tab(tab))) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Text),
-        useUnmergedTree = true,
-    ).fetchSemanticsNodes().filter { node -> node.text().any { it !in ''..'' } }
+    /**
+     * The tab's label as it is laid out: the tab reports it for tests ([TabSemantics.LabelLayout]), since the label itself is
+     * outside the accessibility tree (CODEX-3396-1); null with icons only.
+     */
+    private fun label(tab: Tab): TextLayoutResult? =
+        rule.onNodeWithTag(ShellTags.tab(tab)).fetchSemanticsNode().config.getOrNull(TabSemantics.LabelLayout)
 
     /** What TalkBack announces as the tab's name: its merged content description. */
     private fun name(tab: Tab): List<String>? =
         rule.onNodeWithTag(ShellTags.tab(tab)).fetchSemanticsNode().config.getOrNull(SemanticsProperties.ContentDescription)
 
-    private fun SemanticsNode.text() = config[SemanticsProperties.Text].joinToString("") { it.text }
-
     /** Why the label is not whole on one line: more lines, a cut or an ellipsis; null when it is. */
-    private fun cut(node: SemanticsNode): String? {
-        val layouts = mutableListOf<TextLayoutResult>()
-        node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(layouts)
-        val layout = layouts.firstOrNull() ?: return "has no text layout"
+    private fun cut(layout: TextLayoutResult): String? {
         return when {
             layout.lineCount != 1 -> "is laid out on ${layout.lineCount} lines"
             layout.isLineEllipsized(0) -> "is ellipsized"

@@ -20,16 +20,35 @@ enum class TabLabelForm { FULL, SHORT, NONE }
  */
 object TabLabels {
     /**
-     * The width a label may take: the narrowest of [tabs] tabs sharing [barPx] (a Row's weights give the odd pixels to
-     * some tabs, never fewer than the floor of the share), less the tab's [paddingPx] on each side.
+     * The tabs' widths when [tabs] equal weights share [barPx], as Compose Foundation 1.12.1's Row lays them out
+     * (RowColumnMeasurePolicy, CODEX-3396-3): each tab gets the share `barPx / tabs` (a Float) rounded by `Math.round`,
+     * and the difference between the bar and their sum is spread one pixel at a time over the first tabs (added when the
+     * rounded shares fall short, taken when they run over).
      */
-    fun labelWidthPx(barPx: Int, tabs: Int, paddingPx: Int): Int = barPx / tabs - 2 * paddingPx
+    fun tabWidthsPx(barPx: Int, tabs: Int): List<Int> {
+        val share = barPx.toFloat() / tabs.toFloat()
+        val rounded = Math.round(share)
+        var remainder = barPx.toLong() - rounded.toLong() * tabs
+        return List(tabs) {
+            val sign = java.lang.Long.signum(remainder)
+            remainder -= sign
+            maxOf(0, rounded + sign)
+        }
+    }
 
-    /** The form for labels of [full] and [short] widths, in the bar's order, each with [labelWidthPx] to lie in. */
-    fun form(labelWidthPx: Int, full: List<LabelWidths>, short: List<LabelWidths>): TabLabelForm = when {
-        labelWidthPx <= 0 -> TabLabelForm.NONE
-        full.all { it.fitIn(labelWidthPx) } -> TabLabelForm.FULL
-        short.all { it.fitIn(labelWidthPx) } -> TabLabelForm.SHORT
-        else -> TabLabelForm.NONE
+    /** Each label's room: its own tab's width ([tabWidthsPx]) less the tab's [paddingPx] on each side. */
+    fun labelRoomsPx(barPx: Int, tabs: Int, paddingPx: Int): List<Int> = tabWidthsPx(barPx, tabs).map { it - 2 * paddingPx }
+
+    /**
+     * The form for labels of [full] and [short] widths, in the bar's order, each compared with its own tab's room in
+     * [roomsPx] ([labelRoomsPx]).
+     */
+    fun form(roomsPx: List<Int>, full: List<LabelWidths>, short: List<LabelWidths>): TabLabelForm {
+        fun fit(labels: List<LabelWidths>) = labels.size == roomsPx.size && labels.indices.all { roomsPx[it] > 0 && labels[it].fitIn(roomsPx[it]) }
+        return when {
+            fit(full) -> TabLabelForm.FULL
+            fit(short) -> TabLabelForm.SHORT
+            else -> TabLabelForm.NONE
+        }
     }
 }

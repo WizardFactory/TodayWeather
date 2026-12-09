@@ -119,6 +119,7 @@ import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
+import kotlin.math.roundToInt
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -137,9 +138,11 @@ import net.wizardfactory.todayweather.core.domain.shell.WindowSize
 import net.wizardfactory.todayweather.core.domain.shell.LabelWidths
 import net.wizardfactory.todayweather.core.domain.shell.TabLabelForm
 import net.wizardfactory.todayweather.core.domain.shell.TabLabels
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.semantics.SemanticsPropertyKey
+import androidx.compose.runtime.Immutable
 
 /** Rows of the side menu in Cordova order (the side menu list of client/www/index.html); [krOnly] rows need region KR. */
 enum class MenuRow(val textKey: Int, val krOnly: Boolean = false, val chevron: Boolean = false, val button: Boolean = false) {
@@ -322,13 +325,27 @@ fun TodayWeatherShell(
     }
     val density = LocalDensity.current
     var windowPx by remember { mutableStateOf(IntSize.Zero) }
-    // Kept across the activity's recreation, with the reserved strip (rememberStripReservation): the restored page ends
-    // with the same padding at its first frame, so its saved reading position is not cut short (#3270).
-    var menuBlockPx by rememberSaveable { mutableIntStateOf(0) }
     fun Int.dp() = this / density.density
     // The system bars the whole layout uses, the side menu's too (#3297): ignoring their visibility, so a full-screen ad
     // that hides them changes nothing, and for a recreated activity's first frame those from before.
     val bars = rememberShellBars()
+    // The tab bar's width, the window's inner width as the layout measured it. Kept across the activity's recreation, with
+    // the reserved strip (rememberStripReservation), so the restored page ends with the same padding at its first frame and
+    // its saved reading position is not cut short (#3270); a first start's first frame, before any layout, estimates it
+    // from the configuration.
+    var savedBarPx by rememberSaveable { mutableIntStateOf(0) }
+    val screenWidthDp = LocalConfiguration.current.screenWidthDp
+    val barPx = when {
+        windowPx != IntSize.Zero -> windowPx.width - bars.left - bars.right
+        savedBarPx > 0 -> savedBarPx
+        else -> (screenWidthDp * density.density).roundToInt()
+    }
+    SideEffect { if (windowPx != IntSize.Zero) savedBarPx = barPx }
+    // The menu block is the tab bar, whose form and height this composition decides (#3395): the stack planned below is the
+    // bar drawn in the same frame, also when the form changes (CODEX-3396-2).
+    val tabBar = rememberTabBar(barPx, selected)
+    val menuBlockPx = tabBar.heightPx
+    val menuBlockNow = rememberUpdatedState(menuBlockPx)
     val window = WindowSize(windowPx.width.dp(), windowPx.height.dp(), bars.top.dp(), bars.bottom.dp(), (bars.left + bars.right).dp())
     // Compose's keyboard insets, or the window's where Compose does not report them (API 24 to 29).
     val windowKeyboard = rememberWindowKeyboardPx()
@@ -375,11 +392,11 @@ fun TodayWeatherShell(
         // The tab's strip follows the tab's own plan, as without a page over the tabs.
         val plan = if (banner == null) StripPlan(null, null)
         else BottomArea.plan(window, menuBlock, { bannerHeight }, wanted = banner.wanted, hidden = tabHidden, density = density.density)
-        // Nothing is planned before the window and the menu are measured: a restored strip stays until then.
-        val measured = windowPx != IntSize.Zero && menuBlockPx > 0
+        // Nothing is planned before the window is measured: a restored strip stays until then.
+        val measured = windowPx != IntSize.Zero
         // What the layout had measured when this composition planned: the window and the menu block.
         val plannedIn = StripReport.Measured(windowPx, menuBlockPx)
-        val report = remember(reservation) { StripReport(reservation, covers) { StripReport.Measured(windowPx, menuBlockPx) } }
+        val report = remember(reservation) { StripReport(reservation, covers) { StripReport.Measured(windowPx, menuBlockNow.value) } }
         SideEffect {
             report.banner = banner
             report.slot = plan.slot
@@ -467,8 +484,8 @@ fun TodayWeatherShell(
                     // While a page over the tabs covers it, the menu is out of the accessibility tree (CODEX-3271-38);
                     // the enclosing tab-layer focusGroup blocks keyboard focus when covered (#3276).
                     MenuBlock(selected, colors, overTabs, shellFocus.selectedTab,
-                        under = if (bars.gestures) window.bottomInsetDp.dp else 0.dp, modifier = Modifier.align(Alignment.BottomCenter)
-                        .padding(bottom = window.bottomInsetDp.dp).onSizeChanged { menuBlockPx = it.height }) { tab ->
+                        under = if (bars.gestures) window.bottomInsetDp.dp else 0.dp, bar = tabBar, modifier = Modifier.align(Alignment.BottomCenter)
+                        .padding(bottom = window.bottomInsetDp.dp)) { tab ->
                         if (!onTabTap(tab) && tab != selected) {
                             navigation.selected = tab
                             onSelect(tab)
@@ -760,6 +777,7 @@ private fun MenuBlock(
     covered: Boolean,
     selectedTabFocus: FocusRequester,
     under: Dp,
+    bar: TabBar,
     modifier: Modifier = Modifier,
     onTab: (Tab) -> Unit,
 ) {
@@ -770,7 +788,7 @@ private fun MenuBlock(
     Box(modifier.fillMaxWidth().then(hidden).testTag(ShellTags.BOTTOM_MENU).drawBehind {
         if (under > 0.dp) drawRect(surface, topLeft = Offset(0f, size.height), size = Size(size.width, under.toPx()))
     }) {
-        TabMenu(selected, colors, onTab, selectedTabFocus = selectedTabFocus)
+        TabMenu(selected, colors, onTab, bar, selectedTabFocus = selectedTabFocus)
     }
 }
 
@@ -800,22 +818,55 @@ private val Tab.shortLabel get() = when (this) {
     Tab.AIR -> R.string.tab_short_air
 }
 
+/** The vertical padding of each tab, above its glyph and below its label. */
+private val TabVerticalPadding = 6.dp
+
+/** A tab's glyph line: 24 dp whatever the font scale ([Icon]). */
+private fun tabGlyphStyle(ink: Color) = line(24.sp, 24.sp, ink, family = Glyphs.ionicons)
+
 /**
- * The bar's label form (#3395, [TabLabels]) for a bar [barPx] wide: each label measured on one line with its own style, in
- * the regular and the selected weight, at the composition's density and font scale, with its font resolver, which applies
- * the system's font weight adjustment (Bold Text). The measurer is created again when the density, the font scale, the
- * layout direction or the resolver changes, and the strings change with the language, so the form is decided again then.
+ * The tab bar's label form and its height in pixels (#3395), as [rememberTabBar] decides them for the shell's composition.
+ * The bar is laid out at [heightPx], so the stack the shell plans with it is the bar it draws (CODEX-3396-2).
+ */
+@Immutable
+data class TabBar(val form: TabLabelForm, val heightPx: Int)
+
+/** What tests read of a tab whose label is outside the accessibility tree (CODEX-3396-1): the label's text layout. */
+internal object TabSemantics {
+    val LabelLayout = SemanticsPropertyKey<TextLayoutResult>("TabLabelLayout")
+}
+
+/**
+ * The bar's label form and height for a bar [barPx] wide with [selected] selected (#3395, [TabLabels]), decided in the
+ * composition that plans the bottom stack (CODEX-3396-2). Each label is measured on one line with its own style, in the
+ * regular and the selected weight, against its own tab's room as the Row divides the bar (CODEX-3396-3), at the
+ * composition's density and font scale and with its font resolver, which applies the system's font weight adjustment (Bold
+ * Text); the measurer is created again when one of them or the layout direction changes, and the strings change with the
+ * language, so the form is decided again then. The height is the tab's: its padding, the glyph's line and, unless the form
+ * is icons only, the tallest label line, at least the 48 dp target.
  */
 @Composable
-private fun tabLabelForm(barPx: Int, full: List<String>, short: List<String>): TabLabelForm {
-    val measurer = rememberTextMeasurer(cacheSize = 16)
-    val paddingPx = with(LocalDensity.current) { TabPadding.roundToPx() }
-    return remember(measurer, barPx, paddingPx, full, short) {
-        fun widths(text: String) = LabelWidths(
-            regularPx = measurer.measure(text, tabLabelStyle(Color.Unspecified, false), softWrap = false, maxLines = 1).size.width,
-            selectedPx = measurer.measure(text, tabLabelStyle(Color.Unspecified, true), softWrap = false, maxLines = 1).size.width,
-        )
-        TabLabels.form(TabLabels.labelWidthPx(barPx, Tab.entries.size, paddingPx), full.map(::widths), short.map(::widths))
+internal fun rememberTabBar(barPx: Int, selected: Tab): TabBar {
+    val full = Tab.entries.map { stringResource(it.fullLabel) }
+    val short = Tab.entries.map { stringResource(it.shortLabel) }
+    val measurer = rememberTextMeasurer(cacheSize = 24)
+    val density = LocalDensity.current
+    return remember(measurer, density, barPx, full, short, selected) {
+        fun size(text: String, bold: Boolean) = measurer.measure(text, tabLabelStyle(Color.Unspecified, bold), softWrap = false, maxLines = 1).size
+        val fullSizes = full.map { size(it, false) to size(it, true) }
+        val shortSizes = short.map { size(it, false) to size(it, true) }
+        fun widths(sizes: List<Pair<IntSize, IntSize>>) = sizes.map { (regular, bold) -> LabelWidths(regular.width, bold.width) }
+        val rooms = TabLabels.labelRoomsPx(barPx, Tab.entries.size, with(density) { TabPadding.roundToPx() })
+        val form = TabLabels.form(rooms, widths(fullSizes), widths(shortSizes))
+        val glyph = measurer.measure(Glyphs.STAR, tabGlyphStyle(Color.Unspecified), softWrap = false, maxLines = 1,
+            density = Density(density.density, fontScale = 1f)).size.height
+        val shown = when (form) {
+            TabLabelForm.FULL -> fullSizes
+            TabLabelForm.SHORT -> shortSizes
+            TabLabelForm.NONE -> null
+        }
+        val label = shown?.let { sizes -> Tab.entries.maxOf { tab -> sizes[tab.ordinal].let { if (tab == selected) it.second else it.first }.height } } ?: 0
+        with(density) { TabBar(form, maxOf(TabTarget.roundToPx(), 2 * TabVerticalPadding.roundToPx() + glyph + label)) }
     }
 }
 
@@ -829,53 +880,58 @@ private fun tabLabelForm(barPx: Int, full: List<String>, short: List<String>): T
  * high-contrast text on, a [SelectedLine] in the text color at the bar's top edge across the selected tab marks it
  * without color (in place of #3270's pill outline, CODEX-3269-21). Each tab is a selectable `Tab` of one group for
  * TalkBack, the bar's full height and at least 48 × 48 dp; a 24 dp glyph over an 11 sp label on one line.
- * Labels never wrap (#3395, AK 2026-12-09): the bar shows one form for all four tabs ([tabLabelForm]), the full labels
- * when they all fit, else the short labels when they all fit, else icons only, and the bar is as tall as its form (48 dp
- * with icons only). Each tab's accessible name is its full label in every form.
+ * Labels never wrap (#3395, AK 2026-12-09): the bar shows [bar]'s one form for all four tabs ([rememberTabBar]), the full
+ * labels when they all fit, else the short labels when they all fit, else icons only, and is [TabBar.heightPx] high (48 dp
+ * with icons only). Each tab is one accessibility node named by its full label in every form; its glyph and label are
+ * drawn only, outside the accessibility tree, so a screen reader reads the name once (CODEX-3396-1).
  */
 @Composable
-fun TabMenu(selected: Tab, colors: ShellColors, onTab: (Tab) -> Unit, selectedTabFocus: FocusRequester? = null) {
+fun TabMenu(selected: Tab, colors: ShellColors, onTab: (Tab) -> Unit, bar: TabBar, selectedTabFocus: FocusRequester? = null) {
     val highContrast = rememberHighContrastText()
     val full = Tab.entries.map { stringResource(it.fullLabel) }
     val short = Tab.entries.map { stringResource(it.shortLabel) }
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val form = tabLabelForm(constraints.maxWidth, full, short)
-        Row(
-            Modifier.fillMaxWidth().height(IntrinsicSize.Min).testTag(ShellTags.TAB_MENU).background(colors.menuSurface)
-                .drawBehind { drawRect(colors.tabLine, size = Size(size.width, 1f)) }.selectableGroup(),
-        ) {
-            for (tab in Tab.entries) {
-                key(tab) {
-                    val on = tab == selected
-                    val ink = colors.tabText
-                    val glyph = when (tab) {
-                        Tab.LOCATIONS -> if (on) Glyphs.STAR else Glyphs.STAR_OUTLINE
-                        Tab.HOURLY -> if (on) Glyphs.CLOCK else Glyphs.CLOCK_OUTLINE
-                        Tab.DAILY -> if (on) Glyphs.IOS_CALENDAR else Glyphs.CALENDAR_OUTLINE
-                        Tab.AIR -> if (on) Glyphs.CLOUD else Glyphs.CLOUD_OUTLINE
-                    }
-                    val name = full[tab.ordinal]
-                    val label = when (form) {
-                        TabLabelForm.FULL -> name
-                        TabLabelForm.SHORT -> short[tab.ordinal]
-                        TabLabelForm.NONE -> null
-                    }
-                    val mark = if (!(on && highContrast)) Modifier else Modifier.drawBehind {
-                        drawRect(ink, size = Size(size.width, SelectedLine.toPx()))
-                    }
-                    val focusTarget = if (on && selectedTabFocus != null) Modifier.focusRequester(selectedTabFocus) else Modifier
-                    Column(
-                        Modifier.weight(1f).fillMaxHeight().heightIn(min = TabTarget).then(mark).then(focusTarget)
-                            .selectable(selected = on, role = Role.Tab, onClick = { onTab(tab) })
-                            // TalkBack announces the full label whichever form shows (#3395).
-                            .semantics { contentDescription = name }.testTag(ShellTags.tab(tab))
-                            .padding(horizontal = TabPadding, vertical = 6.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Icon { LineText(glyph, line(24.sp, 24.sp, ink, family = Glyphs.ionicons)) }
-                        if (label != null) LineText(label, tabLabelStyle(ink, on))
-                    }
+    val height = with(LocalDensity.current) { bar.heightPx.toDp() }
+    Row(
+        Modifier.fillMaxWidth().height(height).testTag(ShellTags.TAB_MENU).background(colors.menuSurface)
+            .drawBehind { drawRect(colors.tabLine, size = Size(size.width, 1f)) }.selectableGroup(),
+    ) {
+        for (tab in Tab.entries) {
+            key(tab) {
+                val on = tab == selected
+                val ink = colors.tabText
+                val glyph = when (tab) {
+                    Tab.LOCATIONS -> if (on) Glyphs.STAR else Glyphs.STAR_OUTLINE
+                    Tab.HOURLY -> if (on) Glyphs.CLOCK else Glyphs.CLOCK_OUTLINE
+                    Tab.DAILY -> if (on) Glyphs.IOS_CALENDAR else Glyphs.CALENDAR_OUTLINE
+                    Tab.AIR -> if (on) Glyphs.CLOUD else Glyphs.CLOUD_OUTLINE
+                }
+                val name = full[tab.ordinal]
+                val label = when (bar.form) {
+                    TabLabelForm.FULL -> name
+                    TabLabelForm.SHORT -> short[tab.ordinal]
+                    TabLabelForm.NONE -> null
+                }
+                var layout by remember(label) { mutableStateOf<TextLayoutResult?>(null) }
+                val shownLayout = layout
+                val mark = if (!(on && highContrast)) Modifier else Modifier.drawBehind {
+                    drawRect(ink, size = Size(size.width, SelectedLine.toPx()))
+                }
+                val focusTarget = if (on && selectedTabFocus != null) Modifier.focusRequester(selectedTabFocus) else Modifier
+                Column(
+                    Modifier.weight(1f).fillMaxHeight().heightIn(min = TabTarget).then(mark).then(focusTarget)
+                        .selectable(selected = on, role = Role.Tab, onClick = { onTab(tab) }).testTag(ShellTags.tab(tab))
+                        // One node named by the full label (CODEX-3396-1): the glyph and the label, inside it, add no text
+                        // or child nodes; the selectable's role, selection and click and the tag, before it, stay the tab's.
+                        .clearAndSetSemantics {
+                            contentDescription = name
+                            if (shownLayout != null) this[TabSemantics.LabelLayout] = shownLayout
+                        }
+                        .padding(horizontal = TabPadding, vertical = TabVerticalPadding),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Icon { LineText(glyph, tabGlyphStyle(ink)) }
+                    if (label != null) LineText(label, tabLabelStyle(ink, on), onTextLayout = { layout = it })
                 }
             }
         }
@@ -1084,13 +1140,15 @@ internal fun line(size: TextUnit, lineHeight: TextUnit, color: Color, weight: Fo
  * baseline. Icon fonts draw their own glyphs; an icon inside a line of text takes the text's baseline.
  */
 @Composable
-internal fun LineText(text: String, style: TextStyle, modifier: Modifier = Modifier, baselineOf: TextStyle = style, maxLines: Int = 1) =
-    LineText(AnnotatedString(text), style, modifier, baselineOf, maxLines)
+internal fun LineText(text: String, style: TextStyle, modifier: Modifier = Modifier, baselineOf: TextStyle = style, maxLines: Int = 1,
+                      onTextLayout: ((TextLayoutResult) -> Unit)? = null) =
+    LineText(AnnotatedString(text), style, modifier, baselineOf, maxLines, onTextLayout)
 
 /** [LineText] of styled text, such as [net.wizardfactory.todayweather.ui.text.chromeRuns]' font runs. */
 @Composable
-internal fun LineText(text: AnnotatedString, style: TextStyle, modifier: Modifier = Modifier, baselineOf: TextStyle = style, maxLines: Int = 1) {
-    ShellLine(text, style, modifier, baselineOf, maxLines, outline = null)
+internal fun LineText(text: AnnotatedString, style: TextStyle, modifier: Modifier = Modifier, baselineOf: TextStyle = style, maxLines: Int = 1,
+                      onTextLayout: ((TextLayoutResult) -> Unit)? = null) {
+    ShellLine(text, style, modifier, baselineOf, maxLines, outline = null, onTextLayout = onTextLayout)
 }
 
 /** The text matches the width of its box when the header aligns it across the whole row. */
