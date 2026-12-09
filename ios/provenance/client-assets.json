@@ -2558,6 +2558,13 @@
    "source_sha256": "c747fdce7fed4aa48a6f8c661ace93e1a44ebfe8844884e09892ee4f96d48c6c",
    "output": "TodayWeather/Assets.xcassets/Splash.imageset/splash.png",
    "output_sha256": "c747fdce7fed4aa48a6f8c661ace93e1a44ebfe8844884e09892ee4f96d48c6c"
+  },
+  {
+   "source": "client/tw.resources/icon.png",
+   "commit": "e3003844f5a77cf99619f21c82b0c0eb4b581c8e",
+   "source_sha256": "a9052fcf8a6b310a92ef8cb5d3ad2dae3700f72c0ebc2fa7b1a6fbb8f7f76aae",
+   "output": "TodayWeatherWatch/Assets.xcassets/AppIcon.appiconset/icon-1024.png",
+   "output_sha256": "a9052fcf8a6b310a92ef8cb5d3ad2dae3700f72c0ebc2fa7b1a6fbb8f7f76aae"
   }
  ]
 }

@@ -4,6 +4,7 @@ import androidx.annotation.MainThread
 import net.wizardfactory.todayweather.analytics.AppOpenRemoteConfig
 import net.wizardfactory.todayweather.core.domain.ads.AppOpenSettings
 import net.wizardfactory.todayweather.core.domain.ads.DailyAllowance
+import net.wizardfactory.todayweather.core.domain.shell.FullScreenPresentation
 
 /**
  * The main activity while it is resumed, as App Open's presenter: it shows the ad over itself and answers what only it
@@ -21,7 +22,7 @@ interface AppOpenPresenter {
     /** The selected place's first weather load has settled: its weather is held, or the load failed with a retry prompt. */
     fun weatherSettled(): Boolean
 
-    /** A presentation from this presenter is about to cover it (the banner hides, PR-4; the resume reload, PR-3). */
+    /** A presentation from this presenter is about to cover it (the resume reload, PR-3; the banner follows [AppOpenService.presentation]). */
     fun presenting()
 
     /** That presentation ended; [failed] before an impression. */
@@ -71,6 +72,12 @@ class AppOpenService(
      */
     private val undeliveredEnds = java.util.WeakHashMap<Any, Boolean>()
 
+    /**
+     * The shells' strips listening to their own token's presentation (CODEX-3348-19, -21), by token identity. A token's
+     * entry goes with its last listener, so nothing is kept for a view model whose shell is gone.
+     */
+    private val presentationListeners = java.util.IdentityHashMap<Any, LinkedHashSet<FullScreenPresentation.Listener>>()
+
     val ads = AppOpenAds(request, ::gate, allowance, today, clock, draw, track, setupDone,
         weatherSettledNow = { presenter?.weatherSettled() == true })
 
@@ -80,12 +87,16 @@ class AppOpenService(
             override fun presenting() {
                 val current = presenter ?: return
                 presentedToken = current.token
+                // The ad covers only this presenter's activity: its token's shells hear it at once (CODEX-3348-21).
+                listenersOf(current.token).forEach { it.presentationStarted() }
                 current.presenting()
             }
 
             override fun ended(failed: Boolean) {
                 val token = presentedToken ?: return
                 presentedToken = null
+                // At the SDK's end, whether or not that activity has resumed (CODEX-3348-19; PR-3 waits for that, not this).
+                listenersOf(token).forEach { it.presentationEnded() }
                 val current = presenter
                 if (current != null && current.token === token) current.ended(failed) else undeliveredEnds[token] = failed
             }
@@ -100,9 +111,6 @@ class AppOpenService(
 
     /** The tokens whose presentation end waits for their next presenter. */
     internal val pendingEndTokens: Set<Any> get() = undeliveredEnds.keys.toSet()
-
-    /** A presentation is in progress. */
-    val presenting: Boolean get() = ads.presenting
 
     /** The gates now, in order; null when one is closed. */
     fun gate(): AppOpenSettings? {
@@ -165,6 +173,35 @@ class AppOpenService(
     }
 
     fun weatherSettled() = ads.weatherSettled()
+
+    /** A presentation is in progress in the process, over whichever activity presented it. */
+    val presenting: Boolean get() = ads.presenting
+
+    /**
+     * The presentation as the shell and the banner of [token]'s view model see it (CODEX-3348-21, #3372): an App Open ad covers exactly the
+     * activity that presented it, so [FullScreenPresentation.presenting] is true from the SDK's start to its end of a
+     * presentation started by [token]'s presenter, and its listeners hear that start and end at once, whether or not the
+     * presenter is resumed. For every other token no presentation exists. The view model creates it once, so the shell's
+     * registration stays put across recompositions.
+     */
+    fun presentation(token: Any): FullScreenPresentation = object : FullScreenPresentation {
+        override val presenting: Boolean get() = presentedToken === token
+
+        override fun addListener(listener: FullScreenPresentation.Listener) {
+            presentationListeners.getOrPut(token) { LinkedHashSet() } += listener
+        }
+
+        override fun removeListener(listener: FullScreenPresentation.Listener) {
+            val listeners = presentationListeners[token] ?: return
+            listeners -= listener
+            if (listeners.isEmpty()) presentationListeners.remove(token)
+        }
+    }
+
+    private fun listenersOf(token: Any): List<FullScreenPresentation.Listener> = presentationListeners[token]?.toList().orEmpty()
+
+    /** How many tokens have listeners now. */
+    internal val listenedTokens: Int get() = presentationListeners.size
 
     fun endColdWindow() {
         opportunityToken = null

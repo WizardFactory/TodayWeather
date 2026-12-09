@@ -116,6 +116,9 @@ class PlacesScreenTest {
 
     private fun string(id: Int) = rule.activity.getString(id)
 
+    /** The deliberate interactions the screens reported (PR-1, E-8: they end App Open's cold window and entry opportunity). */
+    private var interactions = 0
+
     /** While it is set, weather requests wait for it (the rows' loads at entry come before). */
     private var held: CompletableDeferred<Unit>? = null
 
@@ -153,7 +156,7 @@ class PlacesScreenTest {
             }
             AppContent(state, entries, loading, retry, session, host, "test", onExit = {}, places = places, startTab = startTab,
                 preview = shown != null, onAddPreview = { preview.add() },
-                openAppSettings = { opened += "app" }, openLocationSettings = { opened += "location" })
+                openAppSettings = { opened += "app" }, openLocationSettings = { opened += "location" }, onInteraction = { interactions++ })
         }
         rule.waitForIdle()
     }
@@ -235,6 +238,20 @@ class PlacesScreenTest {
         rule.waitForIdle()
         assertTrue(memory.current().places[0].disable)
         assertEquals(emptyList<Int>(), removed)
+    }
+
+    /**
+     * CODEX-3348-12: with no enabled place S02's search field takes the focus by itself (`setInputFocus`, after 100 ms):
+     * no user action, so no deliberate interaction; a cold launch's App Open window stays open.
+     */
+    @Test
+    fun theSearchFieldsOwnFocusIsNoInteraction() {
+        show(listOf(Place.currentPositionPlaceholder()), index = 0)
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        assertTrue("the field took the focus", rule.onNodeWithTag(PlacesTags.INPUT).fetchSemanticsNode().config
+            .getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Focused) { false })
+        assertEquals(0, interactions)
     }
 
     /** #3180: a chosen result opens without being saved; the header's star saves it and gives way to the bell. */

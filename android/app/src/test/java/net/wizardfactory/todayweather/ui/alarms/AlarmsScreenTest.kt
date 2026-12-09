@@ -412,7 +412,7 @@ class AlarmsScreenTest {
     fun thePopupsCoverThePageUnderTheStatusBar() {
         show()
         rule.runOnUiThread {
-            val insets = WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, 60, 0, 0)).build()
+            val insets = WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, 60, 0, 0)).setInsetsIgnoringVisibility(WindowInsetsCompat.Type.statusBars(), Insets.of(0, 60, 0, 0)).build()
             ViewCompat.dispatchApplyWindowInsets(rule.activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0), insets)
         }
         rule.waitForIdle()

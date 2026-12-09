@@ -104,7 +104,7 @@ internal class PageViewport {
     /**
      * The shell composed each layer's bottom padding above the shell's bottom, the tab's viewport [tab] and a page over
      * the tabs [over], with the keyboard at [ime] (pixels); the pages still have the old layout. [overTabs]: a page over
-     * the tabs is shown; [dialog]: a dialog, sheet or popup of the shell is. A layer that grew with the keyboard unchanged
+     * the tabs is shown; [dialog]: a dialog, sheet or popup is, the shell's or a page's. A layer that grew with the keyboard unchanged
      * (a strip reserved, a larger navigation inset) keeps the accessibility focus shown in its pages, unless it is covered.
      */
     fun padding(view: View, tab: Float, over: Float, ime: Float, overTabs: Boolean, dialog: Boolean) {

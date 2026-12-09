@@ -312,18 +312,16 @@ class OverlayKeyboardFocusTest {
                 onRefresh = {},
                 onMenuRow = {},
                 onExit = {},
-                overlay = {
-                    if (over) {
-                        SettingsPage(
-                            "Settings",
-                            rows,
-                            radio = false,
-                            ShellColors.menu(Theme.LIGHT),
-                            onBack = { over = false },
-                            onRow = {},
-                        )
-                    }
-                },
+                overlay = if (!over) null else ({
+                    SettingsPage(
+                        "Settings",
+                        rows,
+                        radio = false,
+                        ShellColors.menu(Theme.LIGHT),
+                        onBack = { over = false },
+                        onRow = {},
+                    )
+                }),
             ) {
                 TabContent(
                     title = "Hourly",
@@ -544,9 +542,9 @@ class OverlayKeyboardFocusTest {
                 onRefresh = {},
                 onMenuRow = {},
                 onExit = {},
-                overlay = {
-                    if (over) Box(Modifier.fillMaxSize().background(Color.White).testTag("empty-over"))
-                },
+                overlay = if (!over) null else ({
+                    Box(Modifier.fillMaxSize().background(Color.White).testTag("empty-over"))
+                }),
             ) {
                 TabContent(
                     title = "Hourly",
@@ -597,18 +595,16 @@ class OverlayKeyboardFocusTest {
                 onRefresh = {},
                 onMenuRow = {},
                 onExit = {},
-                overlay = {
-                    if (over) {
-                        SettingsPage(
-                            "Settings",
-                            rows,
-                            radio = false,
-                            ShellColors.menu(Theme.LIGHT),
-                            onBack = { over = false },
-                            onRow = {},
-                        )
-                    }
-                },
+                overlay = if (!over) null else ({
+                    SettingsPage(
+                        "Settings",
+                        rows,
+                        radio = false,
+                        ShellColors.menu(Theme.LIGHT),
+                        onBack = { over = false },
+                        onRow = {},
+                    )
+                }),
             ) {
                 TabContent(
                     title = "Hourly",
@@ -652,18 +648,16 @@ class OverlayKeyboardFocusTest {
                 onRefresh = {},
                 onMenuRow = {},
                 onExit = {},
-                overlay = {
-                    if (over) {
-                        SettingsPage(
-                            "Settings",
-                            rows,
-                            radio = false,
-                            ShellColors.menu(Theme.LIGHT),
-                            onBack = { over = false },
-                            onRow = {},
-                        )
-                    }
-                },
+                overlay = if (!over) null else ({
+                    SettingsPage(
+                        "Settings",
+                        rows,
+                        radio = false,
+                        ShellColors.menu(Theme.LIGHT),
+                        onBack = { over = false },
+                        onRow = {},
+                    )
+                }),
             ) {
                 TabContent(title = "Hourly")
             }
@@ -906,18 +900,16 @@ class OverlayKeyboardFocusTest {
                 onRefresh = {},
                 onMenuRow = {},
                 onExit = {},
-                overlay = {
-                    if (over) {
-                        SettingsPage(
-                            "Settings",
-                            rows,
-                            radio = false,
-                            ShellColors.menu(Theme.LIGHT),
-                            onBack = { over = false },
-                            onRow = {},
-                        )
-                    }
-                },
+                overlay = if (!over) null else ({
+                    SettingsPage(
+                        "Settings",
+                        rows,
+                        radio = false,
+                        ShellColors.menu(Theme.LIGHT),
+                        onBack = { over = false },
+                        onRow = {},
+                    )
+                }),
             ) {
                 TabContent(
                     title = "Hourly",

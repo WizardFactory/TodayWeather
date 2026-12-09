@@ -1,19 +1,19 @@
 {
   "title": "TodayWeather for Android: advertising",
-  "scenario": "Android build after #3262 and #3270 (the redesign of #3246), with English controls and the saved Seoul forecast of the test fixture (its summary lines are Korean). The pages carry no ads and tab switches open their tab directly: the in-content native cards and the full-screen ad between Hourly and Daily are retired. The page ends above a rounded, opaque tab menu at a thin line; one adaptive banner sits directly above the menu at the menu's width, in a space of its own that no page content enters, and an App Open ad may cover the app when it is opened again. The operator switches both formats remotely; these captures use Google's test ads with both formats on and App Open shown on every eligible entry.",
+  "scenario": "Android build after #3262, #3270 and #3392 (the redesign of #3246), with English controls and the saved Seoul forecast of the test fixture (its summary lines are Korean). The pages carry no ads and tab switches open their tab directly: the in-content native cards and the full-screen ad between Hourly and Daily are retired. The page ends above an opaque tab bar across the full width of the screen, whose top edge is a thin line; one adaptive banner sits directly above the bar at the same width, in a space of its own that no page content enters, and an App Open ad may cover the app when it is opened again. The operator switches both formats remotely; these captures use Google's test ads with both formats on and App Open shown on every eligible entry.",
   "steps": [
     {
       "title": "Hourly forecast with the banner",
-      "instruction": "Open Hourly and read the chart. The page ends at a thin line above the banner and the tab menu, which stay where they are; the banner sits directly above the menu, separated by a small gap that does not react to taps.",
+      "instruction": "Open Hourly and read the chart. The page ends above the banner and the tab bar, which stay where they are, with a thin line at the bar's top edge; the banner sits directly above the bar, separated by a small gap that does not react to taps. The selected tab shows a filled icon and a bold label.",
       "screenshot": "screenshots/hourly-banner.png",
-      "caption": "Google's test banner above the opaque rounded menu, at the menu's width; no page content lies under the banner or the menu.",
-      "expected": "Scrolled to the end, the last row of the forecast stops above the banner. Without a banner (switched off, not filled or too little room), the page stops above the menu and no empty strip remains."
+      "caption": "Google's test banner above the opaque, full-width tab bar, at the same width; no page content lies under the banner or the bar.",
+      "expected": "Scrolled to the end, the last row of the forecast stops above the banner. Without a banner (switched off, not filled or too little room), the page stops above the tab bar and no empty strip remains."
     },
     {
       "title": "Switch to Daily",
       "instruction": "Tap Daily, then Hourly again, as often as you like, also after scrolling past the chart.",
       "screenshot": "screenshots/daily-direct.png",
-      "caption": "Daily opened at once from Hourly; the banner stays above the menu.",
+      "caption": "Daily opened at once from Hourly; the banner stays above the tab bar.",
       "expected": "Each tap opens its tab directly. No full-screen ad appears between tabs and no ad card is added to the pages."
     },
     {
@@ -27,15 +27,8 @@
       "title": "Close the App Open ad",
       "instruction": "Close the ad with its own control (Continue to app or the close button).",
       "screenshot": "screenshots/app-open-closed.png",
-      "caption": "Back on Daily, the tab that was open before; the banner is hidden for now.",
-      "expected": "The app shows the same tab, place and reading position as before, without loading twice."
-    },
-    {
-      "title": "The banner returns",
-      "instruction": "Continue reading: tap, scroll or select a tab.",
-      "screenshot": "screenshots/app-open-banner-back.png",
-      "caption": "After Hourly was selected, the test banner is back above the menu.",
-      "expected": "The banner comes back with your next deliberate action, not while the App Open ad has just closed."
+      "caption": "Back on Daily, near the end of the page where you were reading; the test banner is back above the tab bar, in the space it had before the ad.",
+      "expected": "The app shows the same tab, place and reading position as before, without loading twice. The banner, hidden while the ad covered the app, comes back as soon as the ad closes, without a tap."
     }
   ]
 }
