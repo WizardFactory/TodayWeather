@@ -109,7 +109,7 @@ struct ShellFitTests {
         let catalog = Catalog(code: shell.locale.catalog)
         let labelType = CordovaChromeTextSize.chrome(dynamicType)
         // The menu's one label form (#3395): each tab's label in that form, on one line.
-        let form = TabLabelsTests.form(catalog, dynamicType, bold: false, size, hosted)
+        let form = TabLabelsTests.laidOut(catalog, dynamicType, bold: false, hosted)
         var previous: CGRect?
         for tab in ShellTab.allCases {
             let element = try #require(hosted.element("shell-tab-\(tab.rawValue)"), "\(where_) tab \(tab)")
@@ -127,7 +127,7 @@ struct ShellFitTests {
                 continue
             }
             let text = catalog(form == .full ? tab.textKey : tab.shortTextKey)
-            let line = TabLabelsTests.single(text, labelType, selected: tab == shell.selected, bold: false)
+            let line = TabLabelsTests.single(text, labelType, selected: tab == shell.selected, bold: false, scale: hosted.window.traitCollection.displayScale)
             #expect(line.width <= frame.width - 8 + 0.01, "\(where_) tab \(tab) \"\(text)\" \(line.width) in \(frame.width - 8)")
             #expect(frame.height + 0.5 >= ShellMetrics.menuGlyph + line.height, "\(where_) tab \(tab) \(frame.height) < \(line.height)")
         }

@@ -367,6 +367,7 @@ extension HostedShellTests {
                 // #3395: the labels' form, which those inputs and the screen's scale decide, sets the menu's height.
                 ("the short labels", Basis(textSize: .large, legibilityWeight: .regular, catalog: "ko", placement: single, labels: .short)),
                 ("the glyphs only", Basis(textSize: .large, legibilityWeight: .regular, catalog: "ko", placement: single, labels: .none)),
+                ("another line height", Basis(textSize: .large, legibilityWeight: .regular, catalog: "ko", placement: single, labels: .full, line: 20)),
             ] {
                 #expect(other != base, "\(name) changes the basis: \(other)")
             }

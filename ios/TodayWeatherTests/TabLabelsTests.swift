@@ -8,8 +8,8 @@ import UIKit
 /// would also wrap the tabs show their glyphs only, with one form for the whole menu. Checked in the shell as laid out
 /// in an iPhone SE window (375 × 667 pt, the smallest iPhone of the iOS 17 target) against SwiftUI's own layout of the
 /// menu's label view (`TabLabel`), which is independent of the app's UIFont measurement: the form the app picks is the
-/// one SwiftUI's single-line widths give for the tabs as laid out, no label is drawn on more than one line or wider
-/// than its tab, and VoiceOver names every tab by its full label in every form.
+/// one SwiftUI's single-line pixel-grid widths give for the tabs as laid out, no label is drawn on more than one line
+/// or wider than its tab, and VoiceOver names every tab by its full label in every form.
 extension HostedShellTests {
 @MainActor
 struct TabLabelsTests {
@@ -20,9 +20,11 @@ struct TabLabelsTests {
     static let sizes: [DynamicTypeSize] = [.large, .accessibility1, .accessibility3, .accessibility5]
 
     /// The shell with the text size and Bold Text a test sets, live.
-    @Observable final class Knobs {
+    @MainActor @Observable final class Knobs {
         var textSize: DynamicTypeSize
         var bold: Bool
+        /// What the shell decided and measured (`TabLabelProbe`).
+        @ObservationIgnored let probe = TabLabelProbe()
         init(textSize: DynamicTypeSize, bold: Bool) {
             self.textSize = textSize
             self.bold = bold
@@ -32,32 +34,42 @@ struct TabLabelsTests {
     struct Host: View {
         let shell: ShellModel
         let knobs: Knobs
+        var probe: TabLabelProbe? = nil
 
         var body: some View {
             ShellView(model: shell)
                 .environment(\.dynamicTypeSize, knobs.textSize)
                 .environment(\.legibilityWeight, knobs.bold ? .bold : .regular)
+                .environment(\.tabLabelProbe, probe ?? knobs.probe)
         }
     }
 
-    /// SwiftUI's single-line size of a label as the menu draws it.
-    static func single(_ text: String, _ textSize: DynamicTypeSize, selected: Bool, bold: Bool) -> CGSize {
+    /// SwiftUI's single-line size of a label as the menu draws it (at `scale` pixels per point when given).
+    static func single(_ text: String, _ textSize: DynamicTypeSize, selected: Bool, bold: Bool, scale: CGFloat? = nil) -> CGSize {
         let view = TabLabel(text: text, size: TabLabelMetrics.size(textSize), selected: selected).fixedSize()
             .environment(\.legibilityWeight, bold ? .bold : .regular)
-        return UIHostingController(rootView: view).sizeThatFits(in: CGSize(width: 10_000, height: 10_000))
+        guard let scale else { return UIHostingController(rootView: view).sizeThatFits(in: CGSize(width: 10_000, height: 10_000)) }
+        return UIHostingController(rootView: view.environment(\.displayScale, scale))
+            .sizeThatFits(in: CGSize(width: 10_000, height: 10_000))
     }
 
-    /// The form SwiftUI's layout gives: a form whose every label fits its tab as laid out (the tab's width without its
-    /// 4 pt padding at each side) on one line in both weights.
-    static func expected(_ catalog: Catalog, _ textSize: DynamicTypeSize, bold: Bool, tabs: [CGRect]) -> TabLabelForm {
-        func fits(_ key: (ShellTab) -> String) -> Bool {
-            zip(ShellTab.allCases, tabs).allSatisfy { tab, frame in
-                [false, true].allSatisfy { single(catalog(key(tab)), textSize, selected: $0, bold: bold).width <= frame.width - 8 + 0.01 }
-            }
+    /// `width` rounded up to whole pixels on a `scale` grid.
+    static func ceilPx(_ width: CGFloat, scale: CGFloat) -> Double {
+        let scale = max(1, scale)
+        return Double((width * scale - 1e-9).rounded(.up) / scale)
+    }
+
+    /// The form SwiftUI's pixel-grid single-line layout gives for the equal-width rooms (`rooms`, in Cordova order):
+    /// a form whose every label's rounded-up width fits its rounded-down room in both weights.
+    static func expected(_ catalog: Catalog, _ textSize: DynamicTypeSize, bold: Bool, rooms: [Double], scale: CGFloat) -> TabLabelForm {
+        let fits = zip(ShellTab.allCases, rooms).map { tab, room in
+            TabLabelFit(
+                available: room,
+                full: [false, true].map { ceilPx(single(catalog(tab.textKey), textSize, selected: $0, bold: bold, scale: scale).width, scale: scale) },
+                short: [false, true].map { ceilPx(single(catalog(tab.shortTextKey), textSize, selected: $0, bold: bold, scale: scale).width, scale: scale) }
+            )
         }
-        if fits(\.textKey) { return .full }
-        if fits(\.shortTextKey) { return .short }
-        return .none
+        return TabLabelForm.of(fits)
     }
 
     /// The menu's placement in the SE window as the shell resolves it.
@@ -67,16 +79,29 @@ struct TabLabelsTests {
         return ShellDivision(size: size, insets: insets, region: nil).x.menuPlacement
     }
 
-    static func form(_ catalog: Catalog, _ textSize: DynamicTypeSize, bold: Bool, _ size: CGSize, _ hosted: HostedView) -> TabLabelForm {
+    /// Each tab's room as laid out in `hosted`, rounded down to whole pixels at its scale.
+    static func rooms(_ hosted: HostedView) -> [Double] {
+        TabLabelMetrics.rooms(placement(hosted.window.bounds.size, hosted), scale: hosted.window.traitCollection.displayScale)
+    }
+
+    /// The UIKit estimate's form for the window (`TabLabelMetrics`): the shell's form in a body whose labels are not
+    /// measured yet.
+    static func estimate(_ catalog: Catalog, _ textSize: DynamicTypeSize, bold: Bool, _ size: CGSize, _ hosted: HostedView) -> TabLabelForm {
         TabLabelMetrics.form(catalog: catalog, textSize: CordovaChromeTextSize.chrome(textSize), bold: bold,
                              placement: placement(size, hosted), scale: hosted.window.traitCollection.displayScale)
     }
 
-    static func shell(_ languages: [String], _ textSize: DynamicTypeSize, bold: Bool, size: CGSize = se) throws
-        -> (ShellModel, HostedView, Knobs) {
+    /// The form SwiftUI's layout gives for the tabs as laid out in `hosted` at its scale.
+    static func laidOut(_ catalog: Catalog, _ textSize: DynamicTypeSize, bold: Bool, _ hosted: HostedView) -> TabLabelForm {
+        expected(catalog, CordovaChromeTextSize.chrome(textSize), bold: bold, rooms: rooms(hosted),
+                 scale: hosted.window.traitCollection.displayScale)
+    }
+
+    static func shell(_ languages: [String], _ textSize: DynamicTypeSize, bold: Bool, size: CGSize = se,
+                      probe: TabLabelProbe? = nil) throws -> (ShellModel, HostedView, Knobs) {
         let shell = ShellFixture.shell(ShellFixture.state(), languages: languages)
         let knobs = Knobs(textSize: textSize, bold: bold)
-        let hosted = try HostedView(Host(shell: shell, knobs: knobs), size: size, dynamicType: textSize)
+        let hosted = try HostedView(Host(shell: shell, knobs: knobs, probe: probe), size: size, dynamicType: textSize)
         return (shell, hosted, knobs)
     }
 
@@ -88,25 +113,27 @@ struct TabLabelsTests {
 
     /// Every catalog at the default text size in the SE window, a size where only the short labels fit and one where
     /// none fits (with and without Bold Text): the app's form is the one SwiftUI's layout of the labels gives for the
-    /// tabs as laid out, and the named cases are the documented ones.
+    /// tabs as laid out, and the locale-independent cases match the documented ones (Japanese default width depends on
+    /// the system CJK fallback font, so `ja large` is checked against SwiftUI's measured oracle rather than hardcoded).
     @Test func theFormIsTheOneTheLabelsFit() async throws {
         let named: [String: TabLabelForm] = [
-            "ko large": .full, "en large": .full, "ja large": .full, "zh-CN large": .full, "zh-TW large": .full, "de large": .full,
+            "ko large": .full, "en large": .full, "zh-CN large": .full, "zh-TW large": .full, "de large": .full,
             "en accessibility1": .short, "en accessibility3": .none, "de accessibility3": .short, "de accessibility5": .none,
         ]
         var seen = Set<TabLabelForm>()
         for (code, languages) in Self.catalogs {
             for textSize in Self.sizes {
                 for bold in [false, true] {
-                    let (shell, hosted, _) = try Self.shell(languages, textSize, bold: bold)
+                    let (shell, hosted, knobs) = try Self.shell(languages, textSize, bold: bold)
                     defer { hosted.close() }
                     try await hosted.settle(150)
                     let catalog = Catalog(code: shell.locale.catalog)
-                    let tabs = try Self.tabFrames(hosted)
-                    let app = Self.form(catalog, textSize, bold: bold, Self.se, hosted)
-                    let laidOut = Self.expected(catalog, textSize, bold: bold, tabs: tabs)
+                    let tabs = Self.rooms(hosted)
+                    let app = try #require(knobs.probe.form)
+                    let laidOut = Self.laidOut(catalog, textSize, bold: bold, hosted)
                     let name = "\(code) \(textSize)"
-                    #expect(app == laidOut, "\(name) bold \(bold): the app's \(app), SwiftUI's labels fit \(laidOut) in \(tabs.map(\.width))")
+                    #expect(app == laidOut, "\(name) bold \(bold): the app's \(app), SwiftUI's labels fit \(laidOut) in \(tabs)")
+                    #expect(knobs.probe.measurementUpdates <= 1, "\(name) bold \(bold): one-way measurement settled in \(knobs.probe.measurementUpdates) update(s)")
                     if let form = named[name] { #expect(app == form, "\(name) bold \(bold): \(app), documented \(form)") }
                     seen.insert(app)
                 }
@@ -118,19 +145,18 @@ struct TabLabelsTests {
     // MARK: (b) One line, never cut
 
     /// Every catalog in the SE window at large, accessibility1, accessibility3 and accessibility5, with Bold Text off and
-    /// on, each tab selected in turn: every tab is exactly as tall as its glyph over one line of its label (no wrapped
-    /// line) and its label's single line fits the tab's width (nothing cut); with the glyphs only, every tab is the
-    /// least tab.
+    /// on, each tab selected in turn: every tab is as tall as its glyph over one line of its label (no wrapped line)
+    /// and its label's single line fits the tab's width (nothing cut); with the glyphs only, every tab is the least tab.
     @Test(arguments: [false, true])
     func noLabelIsWrappedOrCut(bold: Bool) async throws {
         for (code, languages) in Self.catalogs {
             for textSize in Self.sizes {
-                let (shell, hosted, _) = try Self.shell(languages, textSize, bold: bold)
+                let (shell, hosted, knobs) = try Self.shell(languages, textSize, bold: bold)
                 defer { hosted.close() }
                 try await hosted.settle(150)
                 let catalog = Catalog(code: shell.locale.catalog)
                 let chrome = CordovaChromeTextSize.chrome(textSize)
-                let form = Self.form(catalog, textSize, bold: bold, Self.se, hosted)
+                let form = try #require(knobs.probe.form)
                 for selected in ShellTab.allCases {
                     shell.select(selected)
                     try await hosted.settle(80)
@@ -141,7 +167,7 @@ struct TabLabelsTests {
                             continue
                         }
                         let text = catalog(form == .full ? tab.textKey : tab.shortTextKey)
-                        let line = Self.single(text, textSize, selected: tab == selected, bold: bold)
+                        let line = Self.single(text, textSize, selected: tab == selected, bold: bold, scale: hosted.window.traitCollection.displayScale)
                         #expect(line.width <= frame.width - 8 + 0.01, "\(name): \"\(text)\" \(line.width) pt in \(frame.width - 8) pt")
                         let oneLine = max(ShellMetrics.menuTarget, 8 + ShellMetrics.menuGlyph + max(TabLabelMetrics.line(chrome), line.height))
                         #expect(frame.height <= oneLine + 0.5, "\(name): \"\(text)\" on one line is \(oneLine) pt, the tab \(frame.height) pt")
@@ -161,12 +187,12 @@ struct TabLabelsTests {
             (["de-DE"], .large, .full), (["de-DE"], .accessibility3, .short), (["de-DE"], .accessibility5, .none),
         ]
         for (languages, textSize, form) in cases {
-            let (shell, hosted, _) = try Self.shell(languages, textSize, bold: false)
+            let (shell, hosted, knobs) = try Self.shell(languages, textSize, bold: false)
             defer { hosted.close() }
             try await hosted.settle(150)
             let catalog = Catalog(code: shell.locale.catalog)
             let name = "\(languages[0]) \(textSize)"
-            #expect(Self.form(catalog, textSize, bold: false, Self.se, hosted) == form, "\(name): \(form)")
+            #expect(knobs.probe.form == form, "\(name): \(form)")
             shell.select(.forecast)
             try await hosted.settle(100)
             for tab in ShellTab.allCases {
@@ -208,16 +234,200 @@ struct TabLabelsTests {
             knobs.textSize = textSize
             knobs.bold = bold
             try await hosted.settle(250)
-            #expect(Self.form(catalog, textSize, bold: bold, window, hosted) == form, "\(name): \(form)")
+            #expect(knobs.probe.form == form, "\(name): \(form)")
             for (tab, frame) in zip(ShellTab.allCases, try Self.tabFrames(hosted)) {
                 if form == .none {
                     #expect(frame.height <= ShellMetrics.menuTarget + 0.5, "\(name) \(tab): glyph only \(frame.size)")
                 } else {
                     let text = catalog(form == .full ? tab.textKey : tab.shortTextKey)
-                    let line = Self.single(text, textSize, selected: tab == shell.selected, bold: bold)
+                    let line = Self.single(text, textSize, selected: tab == shell.selected, bold: bold, scale: hosted.window.traitCollection.displayScale)
                     #expect(frame.height > ShellMetrics.menuTarget + 0.5, "\(name) \(tab): a label under the glyph \(frame.size)")
                     #expect(line.width <= frame.width - 8 + 0.01, "\(name) \(tab): \"\(text)\" fits")
                 }
+            }
+        }
+    }
+
+    // MARK: CODEX-3397-2: the drawn labels, whole on one line
+
+    /// Each label the menu draws, as laid out in its tab, against its own single-line size as the shell's renderer laid
+    /// it out (`TabLabelProbe`): as wide (no ellipsis) and no taller (no second line). The last body's menu block from
+    /// the labels' layout is the measured one.
+    static func expectWhole(_ probe: TabLabelProbe, _ name: String, sourceLocation: SourceLocation = #_sourceLocation) {
+        let measures = probe.measures
+        #expect(measures.form == probe.form, "\(name): drawn \(String(describing: measures.form)), decided \(String(describing: probe.form))",
+                sourceLocation: sourceLocation)
+        #expect(measures.visible.count == (probe.form == TabLabelForm.none ? 0 : 4), "\(name): \(measures.visible.count) labels drawn",
+                sourceLocation: sourceLocation)
+        // The menu block's height from the labels' layout, which a body takes before the menu is measured
+        // (CODEX-3397-1), is the measured one.
+        if let body = probe.bodies.last {
+            #expect(body.measured && abs(body.menuBlock - body.derived) < 0.01,
+                    "\(name): the menu block measured \(body.menuBlock) (\(body.measured)), from the layout \(body.derived)",
+                    sourceLocation: sourceLocation)
+        }
+        for (tab, shown) in measures.visible {
+            guard let line = measures.sizes[.init(text: shown.text, selected: shown.selected)] else {
+                Issue.record("\(name) \(tab): \"\(shown.text)\" not measured", sourceLocation: sourceLocation)
+                continue
+            }
+            #expect(shown.size.width >= line.width - 0.01 && shown.size.height <= line.height + 0.01,
+                    "\(name) \(tab): \"\(shown.text)\" drawn \(shown.size), on one line \(line)", sourceLocation: sourceLocation)
+        }
+    }
+
+    /// Every catalog in the SE window at each test text size, Bold Text off and on, each tab selected in turn: every
+    /// drawn label is whole on one line.
+    @Test(arguments: [false, true])
+    func everyDrawnLabelIsWholeOnOneLine(bold: Bool) async throws {
+        for (code, languages) in Self.catalogs {
+            for textSize in Self.sizes {
+                let probe = TabLabelProbe()
+                let (shell, hosted, _) = try Self.shell(languages, textSize, bold: bold, probe: probe)
+                defer { hosted.close() }
+                try await hosted.settle(150)
+                for selected in ShellTab.allCases {
+                    shell.select(selected)
+                    try await hosted.settle(60)
+                    Self.expectWhole(probe, "\(code) \(textSize) bold \(bold), \(selected) selected")
+                }
+            }
+        }
+    }
+
+    /// The form follows the labels as drawn, not an estimate of their widths: with an estimate that says every label
+    /// fits, English at accessibility1 in the SE window still takes the short labels (the full ones do not fit), whole
+    /// on one line; with one that says none fits, English at the default size still shows the full labels.
+    @Test func aWrongEstimateSettlesToTheFormTheDrawnLabelsFit() async throws {
+        let cases: [(String, Double, DynamicTypeSize, TabLabelForm)] = [
+            ("every label fits", 0, .accessibility1, .short), ("no label fits", 10_000, .large, .full),
+        ]
+        for (name, width, textSize, form) in cases {
+            let probe = TabLabelProbe()
+            probe.estimate = { _, _ in width }
+            let (_, hosted, _) = try Self.shell(["en-US"], textSize, bold: false, probe: probe)
+            defer { hosted.close() }
+            try await hosted.settle(300)
+            #expect(probe.form == form, "estimate: \(name): \(String(describing: probe.form)), the drawn labels fit \(form)")
+            Self.expectWhole(probe, "estimate: \(name)")
+        }
+    }
+
+    // MARK: CODEX-3397-3: the boundaries without oscillation
+
+    /// For every catalog, Bold Text off and on, from the default size to accessibility3: the window at which the widest
+    /// full label, and the widest short one, as SwiftUI draws them on this scale's pixel grid, just fits its tab, a pixel
+    /// narrower and a pixel wider. Width changes never re-measure `MenuBlock.candidates` (`measurementUpdates` stays constant
+    /// across the sweep, preventing feedback loops such as on `zh-TW`), the chosen form equals `laidOut`, and every drawn
+    /// label is whole on one line.
+    @Test(arguments: [false, true])
+    func theFormAtEachBoundaryIsTheOneTheDrawnLabelsAllow(bold: Bool) async throws {
+        for (code, languages) in Self.catalogs {
+            let probe = TabLabelProbe()
+            let (shell, hosted, knobs) = try Self.shell(languages, .large, bold: bold, probe: probe)
+            defer { hosted.close() }
+            let catalog = Catalog(code: shell.locale.catalog)
+            let scale = hosted.window.traitCollection.displayScale
+            for textSize in [DynamicTypeSize.large, .accessibility1, .accessibility2, .accessibility3] {
+                knobs.textSize = textSize
+                hosted.window.frame = CGRect(x: 0, y: 0, width: Self.se.width, height: Self.se.height)
+                try await hosted.settle(150)
+                let updatesBeforeSweep = probe.measurementUpdates
+                let keys: [(ShellTab) -> String] = [{ $0.textKey }, { $0.shortTextKey }]
+                let needs = keys.map { key in
+                    ShellTab.allCases.flatMap { tab in
+                        [false, true].map {
+                            Self.ceilPx(Self.single(catalog(key(tab)), textSize, selected: $0, bold: bold, scale: scale).width, scale: scale)
+                        }
+                    }.max() ?? 0
+                }
+                for need in needs {
+                    let edge = 4 * (need + 2 * ShellMetrics.menuTabPadding) + 2 * BottomArea.margin + 2 * ShellMetrics.menuInset
+                        + 3 * ShellMetrics.menuTabSpacing
+                    guard edge <= ShellMetrics.menuMaxWidth + 2 * BottomArea.margin else { continue }
+                    for step in [-1.0, 0, 1] {
+                        let width = edge + step / scale
+                        hosted.window.frame = CGRect(x: 0, y: 0, width: width, height: Self.se.height)
+                        try await hosted.settle(150)
+                        let tabs = Self.rooms(hosted)
+                        let laidOut = Self.laidOut(catalog, textSize, bold: bold, hosted)
+                        let name = "\(code) \(textSize) bold \(bold) at \(width) pt (\(scale)x)"
+                        #expect(probe.form == laidOut,
+                                "\(name): \(String(describing: probe.form)), the drawn labels fit \(laidOut) in \(tabs)")
+                        Self.expectWhole(probe, name)
+                    }
+                }
+                #expect(probe.measurementUpdates == updatesBeforeSweep,
+                        "\(code) \(textSize) bold \(bold): width sweep re-measured candidates (\(updatesBeforeSweep) -> \(probe.measurementUpdates))")
+            }
+        }
+    }
+
+    // MARK: CODEX-3397-1: the first layout of a new form
+
+    /// The shell in a window with SE's insets and the double's banner (nil: none), with the test's text size, Bold
+    /// Text and probe.
+    struct FrameHost: View {
+        let model: ShellModel
+        let insets: ShellInsets
+        let banner: BannerLayoutTests.Banner?
+        let knobs: Knobs
+        let probe: TabLabelProbe
+
+        var body: some View {
+            ShellFrame(model: model, insets: insets, banner: banner?.shell)
+                .environment(\.dynamicTypeSize, knobs.textSize)
+                .environment(\.legibilityWeight, knobs.bold ? .bold : .regular)
+                .environment(\.tabLabelProbe, probe)
+                .ignoresSafeArea()
+        }
+    }
+
+    /// English at accessibility1 in a 342 pt SE window (short labels): Bold Text (glyphs only), Bold Text off, a 300 pt
+    /// window (glyphs only) and 342 pt again. Every body of the shell from the change on, the first one included, gives
+    /// the stack the height of the menu it lays out: a body with the new form gives the page's bottom inset, the strip's
+    /// place above the menu and the notice the menu block of that form as the tabs settle in it (never the previous
+    /// form's), and the first layout after the change already draws the menu of the new form at that height.
+    @Test(arguments: [false, true])
+    func theFirstLayoutOfANewFormPlacesThePageAndTheStripByItsHeight(strip: Bool) async throws {
+        let insets = ShellInsets(statusBar: 20, top: 0, bottom: 0, leading: 0, trailing: 0)
+        let banner = strip ? BannerLayoutTests.Banner(insets: insets) : nil
+        banner?.shown = true
+        let shell = ShellFixture.shell(ShellFixture.state(), languages: ["en-US"])
+        let knobs = Knobs(textSize: .accessibility1, bold: false)
+        let probe = TabLabelProbe()
+        let hosted = try HostedView(FrameHost(model: shell, insets: insets, banner: banner, knobs: knobs, probe: probe),
+                                    size: CGSize(width: 342, height: Self.se.height), dynamicType: .accessibility1)
+        defer { hosted.close() }
+        try await BannerLayoutTests.until(hosted) { !strip || hosted.element("shell-banner-strip") != nil }
+        try await hosted.settle(300)
+        #expect(probe.form == .short)
+        let steps: [(String, () -> Void, TabLabelForm)] = [
+            ("Bold Text", { knobs.bold = true }, .none),
+            ("Bold Text off", { knobs.bold = false }, .short),
+            ("300 pt", { hosted.window.frame = CGRect(x: 0, y: 0, width: 300, height: Self.se.height) }, .none),
+            ("342 pt", { hosted.window.frame = CGRect(x: 0, y: 0, width: 342, height: Self.se.height) }, .short),
+        ]
+        for (name, change, form) in steps {
+            let label = "strip \(strip), \(name)"
+            let previous = try BannerLayoutTests.menuBlock(hosted).height
+            let mark = probe.bodies.count
+            change()
+            hosted.host.view.setNeedsLayout()
+            hosted.host.view.layoutIfNeeded()
+            let first = try BannerLayoutTests.menuBlock(hosted).height
+            try await hosted.settle(300)
+            try await BannerLayoutTests.until(hosted) { !strip || hosted.element("shell-banner-strip") != nil }
+            let settled = try BannerLayoutTests.menuBlock(hosted).height
+            let stack = (probe.bodies.last?.below ?? 0) - (probe.bodies.last?.menuBlock ?? 0)
+            #expect(probe.form == form, "\(label): \(String(describing: probe.form))")
+            #expect(abs(first - settled) < 0.5 && abs(settled - previous) > 0.5,
+                    "\(label): the menu block \(previous) -> first layout \(first), settled \(settled)")
+            let bodies = probe.bodies[mark...].filter { $0.form == form }
+            #expect(!bodies.isEmpty, "\(label): a body with the new form")
+            for (index, body) in bodies.enumerated() {
+                #expect(abs(body.menuBlock - settled) < 0.5 && abs(body.below - body.menuBlock - stack) < 0.5,
+                        "\(label), body \(index + 1) of the new form: the stack takes the menu block \(body.menuBlock) (below \(body.below)), the menu is \(settled) (below \(settled + stack))")
             }
         }
     }
