@@ -249,23 +249,27 @@ struct ShellFrame: View {
     @State private var keyboard: CGFloat = 0
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.legibilityWeight) private var legibilityWeight
+    @Environment(\.displayScale) private var displayScale
 
-    /// What the menu block's height follows (BA-8): the text size and weight of its labels, their catalog, and the
-    /// width of the menu's surface, or of its two on a divided window. The selected tab is none of them: `TabMenu` keeps
-    /// its row as tall as its tallest tab in either weight.
+    /// What the menu block's height follows (BA-8): the text size and weight of its labels, their catalog, the width of
+    /// the menu's surface, or of its two on a divided window, and the labels' form (#3395: full, short or none, which
+    /// those and the screen's scale decide; the glyphs alone make the shortest menu). The selected tab is none of them:
+    /// `TabMenu` keeps its row as tall as its tallest tab in either weight.
     struct MenuBasis: Equatable, Sendable {
         var textSize: DynamicTypeSize
         var bold: Bool
         var catalog: String
         var widths: [Double]
+        var labels: TabLabelForm
 
         /// The basis of a menu laid out at `textSize` (its labels take the chrome's size, `CordovaChromeTextSize`) and
-        /// `legibilityWeight`, in `catalog`, at `placement`'s widths.
+        /// `legibilityWeight`, in `catalog`, at `placement`'s widths, with its labels in the form `labels`.
         init(textSize: DynamicTypeSize, legibilityWeight: LegibilityWeight?, catalog: String,
              placement: FoldDivision.MenuPlacement, labels: TabLabelForm = .full) {
             self.textSize = CordovaChromeTextSize.chrome(textSize)
             bold = legibilityWeight == .bold
             self.catalog = catalog
+            self.labels = labels
             widths = switch placement {
             case .single(let bounds): [bounds.upperBound - bounds.lowerBound]
             case .split(let first, let last): [first.upperBound - first.lowerBound, last.upperBound - last.lowerBound]
@@ -318,8 +322,14 @@ struct ShellFrame: View {
                                 bottomInset: insets.bottom, sideInsets: insets.leading + insets.trailing)
         // The menu's measured height is a previous layout's. `measured`: that layout was made with what this body gives
         // the menu, so its height is this layout's too; otherwise the measurement of this layout is still to come.
+        // One form for the menu's labels (#3395): full while every label fits on one line in its tab, short while every
+        // short one does, else the glyphs only; decided again with each body, so with the width, the text size, Bold
+        // Text and the catalog.
+        let labels = TabLabelMetrics.form(catalog: catalog, textSize: CordovaChromeTextSize.chrome(textSize),
+                                          bold: legibilityWeight == .bold, placement: division.x.menuPlacement,
+                                          scale: displayScale)
         let basis = MenuBasis(textSize: textSize, legibilityWeight: legibilityWeight, catalog: catalog.code,
-                              placement: division.x.menuPlacement)
+                              placement: division.x.menuPlacement, labels: labels)
         let menuBlock = menu.height
         let measured = menu.basis == basis
         let stripWidth = division.x.bannerWidth()
@@ -358,8 +368,8 @@ struct ShellFrame: View {
             // The floating menu at the bottom, above the home indicator; it never moves (BA-5).
             VStack(spacing: 0) {
                 Spacer(minLength: 0)
-                MenuBlock(selected: model.selected, colors: colors, catalog: catalog, theme: model.theme, insets: insets,
-                          onTap: model.tapTab)
+                MenuBlock(selected: model.selected, colors: colors, catalog: catalog, theme: model.theme, labels: labels,
+                          insets: insets, onTap: model.tapTab)
                     .modifier(CordovaChromeTextSize())
                     // The height with the inputs of the body that laid it out.
                     .onGeometryChange(for: MenuMeasure.self) { MenuMeasure(height: $0.size.height, basis: basis) } action: { menu = $0 }
@@ -864,6 +874,8 @@ enum ShellMetrics {
     /// concentric with the surface).
     static let menuInset: CGFloat = 4
     static let menuTabSpacing: CGFloat = 2
+    /// A tab's padding around its glyph and label, at each side.
+    static let menuTabPadding: CGFloat = 4
     static let menuRadius: CGFloat = 28
     static let menuTabRadius: CGFloat = 24
     /// The banner strip is requested at the same width (`BottomArea.stripWidth`, CODEX-3269-16).

@@ -22,8 +22,10 @@ import UIKit
 /// update, as a rotation does through `ShellView`.
 extension HostedShellTests {
     @MainActor struct PageOverTabsWindowTests {
-        /// The text size of the rows that change it: the menu's labels wrap and the menu grows (BA-8).
-        static let largeText = DynamicTypeSize.accessibility3
+        /// The text size of the rows that change it: the menu's labels grow and so does the menu (BA-8). In Korean at
+        /// the phone's width the short labels still fit there on one line; from accessibility2 on they do not, and the
+        /// glyph-only menu (#3395) is no taller than at the regular size.
+        static let largeText = DynamicTypeSize.accessibility1
 
         /// A window the shell is laid out in, and the strip it can host (nil: none, BA-7) with `bannerHeight`, at the
         /// regular text size and at `largeText`.

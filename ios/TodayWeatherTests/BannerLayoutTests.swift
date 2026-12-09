@@ -811,7 +811,8 @@ struct BannerLayoutTests {
     // MARK: CODEX-3269-9: BA-7 with the measured menu
 
     /// The same window and banner keep the strip at the default text size and omit it at an accessibility size, where
-    /// the measured menu has grown (BA-7 reads the menu as laid out).
+    /// the measured menu has grown (BA-7 reads the menu as laid out). Korean at accessibility1 shows the short labels
+    /// (#3395), a line taller than the default menu.
     @Test func BA_7_theMeasuredMenuDecides() async throws {
         func menuHeight(_ type: DynamicTypeSize) async throws -> CGFloat {
             let hosted = try HostedView(Host(model: ShellFixture.shell(), banner: nil), size: Self.size, dynamicType: type)
@@ -820,13 +821,13 @@ struct BannerLayoutTests {
             return try Self.menuBlock(hosted).height
         }
         let regular = try await menuHeight(.large)
-        let large = try await menuHeight(.accessibility3)
+        let large = try await menuHeight(.accessibility1)
         #expect(large > regular + 8, "the menu grows: \(regular) → \(large)")
         // One point more than the default needs for a 360 pt viewport with the strip.
         let height = Self.insets.statusBar + Self.insets.top + regular + BottomArea.stripHeight(banner: Self.bannerHeight)
             + Self.insets.bottom + BottomArea.minViewport + 1
         let size = CGSize(width: Self.size.width, height: height.rounded(.up))
-        for (type, fits) in [(DynamicTypeSize.large, true), (.accessibility3, false)] {
+        for (type, fits) in [(DynamicTypeSize.large, true), (.accessibility1, false)] {
             let banner = Banner()
             banner.shown = true
             let hosted = try HostedView(Host(model: ShellFixture.shell(), banner: banner), size: size, dynamicType: type)

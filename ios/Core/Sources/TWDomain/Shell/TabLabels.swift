@@ -23,9 +23,15 @@ public struct TabLabelFit: Equatable, Sendable {
 }
 
 extension TabLabelForm {
-    /// The menu's form for its tabs' fits.
+    /// The menu's form for its tabs' fits: the first of full and short in which every label of every tab fits its tab
+    /// in every weight (a label exactly as wide as its tab fits), else none.
     public static func of(_ tabs: [TabLabelFit]) -> TabLabelForm {
-        .full
+        func fits(_ widths: KeyPath<TabLabelFit, [Double]>) -> Bool {
+            tabs.allSatisfy { tab in tab[keyPath: widths].allSatisfy { $0 <= tab.available } }
+        }
+        if fits(\.full) { return .full }
+        if fits(\.short) { return .short }
+        return .none
     }
 }
 

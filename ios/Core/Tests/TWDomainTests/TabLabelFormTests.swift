@@ -40,7 +40,7 @@ struct TabLabelFormTests {
         #expect(TabLabelForm.of(tabs) == .full)
         tabs[3].available = 61
         #expect(TabLabelForm.of(tabs) == .short)
-        tabs[3].available = 20
+        tabs[3].available = 19.5
         #expect(TabLabelForm.of(tabs) == .none)
     }
 
