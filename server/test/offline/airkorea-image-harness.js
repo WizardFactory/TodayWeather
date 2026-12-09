@@ -3,6 +3,8 @@ const os = require('os');
 const path = require('path');
 const {createLoader, logger} = require('./air-harness');
 const coastlineData = require('../../lib/airkoreaCoastlineData');
+const pngEncoder = require('../../lib/airkoreaPngEncoder');
+const coastlineCalibrator = require('../../lib/airkoreaCoastlineCalibrator');
 const async = require('async');
 
 // Legacy 820x820 nominal 36-band palette
@@ -287,6 +289,9 @@ function harness(options = {}) {
         async, 'get-pixels': options.getPixels || ((path,type,cb) => cb(null, options.pixels || pixels())),
         'models/modelMinuDustFrcst.js': queryModel(original), 'models/arpltn.hourly.forecast.js': model,
         'models/modelMsrStnInfo.js': queryModel([{stationName:'synthetic-seoul',geo:[126.978,37.5665]}]),
+        'lib/airkoreaPngEncoder.js': pngEncoder,
+        'lib/airkoreaCoastlineData.js': coastlineData,
+        'lib/airkoreaCoastlineCalibrator.js': coastlineCalibrator,
         'lib/kmaTimeLib.js': {convertYYYY_MM_DD_HHStr2YYYY_MM_DD_HHoZZ: str => str.slice(0,13)+':00',
             toTimeZone: () => new Date('2030-01-01T23:30:00Z')}
     };
