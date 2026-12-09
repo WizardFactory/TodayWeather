@@ -87,9 +87,9 @@
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AdMobBanner.kt": "197d0df2728a3b5cb9206435f85d6b70ec8c09f157a02b2951d0b351e03025b4",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenAds.kt": "0482f403482c3872c4a918367e7dd60e8d1266c820ffe3e2df98eccb6e48ed1d",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenService.kt": "89d5883fa226ff02676ec55ce694d756b982c57f5feec00216a858abae510478",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt": "e3819be48b759d65fddbeb9d0514bff63da4ffab918d77a8385b95809ba23ac5",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt": "d4c4a9be52d9e0729f31859494e0809a3e5dc53779333a80a98a53802d9339c1",
     "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt": "3ca1a466610de66b38fe8bbbe87e5596057bc68460ee69d17d6c6be989b2966b",
-    "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BottomArea.kt": "22d9d83fa4bc52d810f79eb516cd436ef3ce738ef366b21e9355ad0c0547d10c",
+    "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BottomArea.kt": "f55b1bddcea9471bef7180f2db30c2b15e4e92e0fe6ae129075fc20a4c07fc51",
     "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Glyphs.kt": "740f818877aeba7ef0a2d565ca6094a602959ef86d9ca2f8843b00b95ee64bf5",
     "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BannerDecision.kt": "f0bf875515b83db739744685bbcf0e8b400cbe157367b5d2d6559192b9ed60e2",
     "android/app/build.gradle.kts": "7ae65d881d0b92c9a93498e427e9bcab10f13b4f9b69e3a947803a7973e406ae",
@@ -472,6 +472,16 @@
         "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt"
       ],
       "scope": "Review round 2 of PR #3396 (CODEX-3396-5, -6): the tab bar's form and height follow the width each layout pass gives the bar, and the page's viewport, the strip's place and the hairline are laid out from the same width in that pass, so no frame draws labels chosen for another width. On these English captures at 411 dp the bar keeps its full labels and its height, so it looks the same. The hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "issue-3395-r3",
+      "issue": 3395,
+      "date": "2026-12-09 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt",
+        "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BottomArea.kt"
+      ],
+      "scope": "Review round 3 of PR #3396 (CODEX-3396-7, -8): the strip's own layout pass checks BA-7 and the plan and shows no banner in a pass that fails either; a page keeps the accessibility focus by the viewport's whole change. These captures show the banner in strips whose layout keeps BA-7 and the plan, so they look the same. The hashes are renewed, the capture was not rerun."
     }
   ]
 }
