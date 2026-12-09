@@ -157,6 +157,9 @@ function assertConfigCompatibleWithCanvas(width, height, config) {
     if ((hasPosOverride || hasCoordiOverride) && !explicitSizeLock && (width !== cfgW || height !== cfgH)) {
         throw invalid('geometry-override-size-mismatch');
     }
+    if (hasPosOverride && (ovRight > width || ovBottom > height)) {
+        throw invalid('invalid-geometry');
+    }
 
     return {
         cfgW: cfgW,
@@ -193,7 +196,8 @@ function validate(pixels, config, options) {
     var extracted = refiner.validateAndExtractDynamicProfile(pixels, activeProfile, {
         streamType: opts.streamType,
         skipCoastline: opts.skipCoastline,
-        isSeed: isSeed
+        isSeed: isSeed,
+        expectedStartMs: opts.expectedStartMs
     });
 
     var legends = new Array(s[0]);

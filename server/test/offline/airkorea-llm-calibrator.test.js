@@ -559,9 +559,12 @@ test('all-provider failure rejects fail-closed, enforces cooldown, emits ALERT o
         });
         await pSlow;
 
-        // Corrupt cache file recovery
+        // Corrupt cache file fails closed (R8-02) rather than returning null
         fs.writeFileSync(cachePath, '{not valid json', 'utf8');
-        assert.equal(h.Calibrator.getCachedProfile(740, 890, 'PM10', h.config.image.airkorea_korea_image), null);
+        assert.throws(
+            () => h.Calibrator.getCachedProfile(740, 890, 'PM10', h.config.image.airkorea_korea_image),
+            err => err && err.message === 'INVALID_IMAGE' && err.reason === 'invalid-local-cache'
+        );
     } finally {
         removeFileIfExists(cachePath);
     }
@@ -1261,11 +1264,16 @@ test('R7-04/R7-05/R7-06/R7-08/R7-CLAUDE-2: same-size override precedence, custom
         assert.ok(gotPrefix && gotPrefix.profileId === cal740.profile.profileId);
         assert.equal(s3Prefix.ops[1].Key, 'operator/staging/740x890-PM10.json');
 
-        // 3. R7-06: S3 NoSuchKey exhaustion falls back to valid local cache without negative TTL poisoning
+        // 3. R7-06: Failed S3 PUT leaves origin='local' cached profile, so S3 NoSuchKey exhaustion falls back without negative TTL poisoning
+        layoutStore.resetRuntimeState();
+        removeFileIfExists(cachePath);
+        const failPutForLocalS3 = makeMockS3Client({});
+        failPutForLocalS3.setPutError(new Error('TransientPutErr'));
+        await new Promise((resolve, reject) => layoutStore.saveProfileAsync(cal740.profile, 'PM10', cfgPrefix, {s3Client: failPutForLocalS3}, (e, v) => e ? reject(e) : resolve(v)));
         layoutStore.resetRuntimeState();
         const emptyS3 = makeMockS3Client({});
         const gotLocalFallback = await new Promise((resolve, reject) => layoutStore.getProfileAsync(740, 890, 'PM10', cfgPrefix, {s3Client: emptyS3}, (e, v) => e ? reject(e) : resolve(v)));
-        assert.ok(gotLocalFallback && gotLocalFallback.profileId === cal740.profile.profileId, 'NoSuchKey on S3 must still return valid local cached profile');
+        assert.ok(gotLocalFallback && gotLocalFallback.profileId === cal740.profile.profileId, 'NoSuchKey on S3 must still return valid origin=local cached profile');
         const getsBeforeMem = emptyS3.ops.length;
         const gotAgain = await new Promise((resolve, reject) => layoutStore.getProfileAsync(740, 890, 'PM10', cfgPrefix, {s3Client: emptyS3}, (e, v) => e ? reject(e) : resolve(v)));
         assert.ok(gotAgain && gotAgain.profileId === cal740.profile.profileId);
@@ -1337,5 +1345,252 @@ test('R7-04/R7-05/R7-06/R7-08/R7-CLAUDE-2: same-size override precedence, custom
     } finally {
         removeFileIfExists(cachePath);
         fs.rmSync(fakeBinDir, {recursive: true, force: true});
+    }
+});
+
+test('R8-01/R8-02/R8-03/R8-CLAUDE-1/2/3: pre-S3 bounds check, strict corrupt local cache, PM2.5 era & source guards, S3 rollback, and 403 ANY probe', async () => {
+    const cachePath = makeTempCachePath('r8-hardening');
+    const cachePathCorrupt = makeTempCachePath('r8-corrupt');
+    const cachePathJsonBad = makeTempCachePath('r8-badjson');
+    const {pipeline, pixels820, pixels830} = require('./airkorea-image-harness');
+    const clone = obj => JSON.parse(JSON.stringify(obj));
+    try {
+        const map608Area = {left: 11, right: 597, top: 42, bottom: 761};
+        const coast608 = makeCoastMask(608, 772, map608Area);
+        const p608 = pixels({
+            shape: [4, 608, 772, 4],
+            headerTimestamp: true,
+            pixelFn(_f, x, y, c) {
+                if (x >= 339 && x <= 588 && y >= 680 && y <= 751) return undefined;
+                if (x >= map608Area.left && x < map608Area.right && y >= map608Area.top && y < map608Area.bottom &&
+                    coast608.has(y * 608 + x)) {
+                    return [42, 42, 42][c];
+                }
+                return undefined;
+            }
+        });
+        const zeroLlm = makeMockHttps(() => { throw new Error('LLM should not be called in R8 test'); });
+
+        // 1. R8-01: Out-of-bounds unlocked MAP_RIGHT=609 / MAP_BOTTOM=773 rejects BEFORE S3 GET (0 S3 GETs, 0 LLM calls)
+        for (const [label, extraEnv] of [
+            ['map-right-609', {AIRKOREA_KOREA_IMAGE_MAP_RIGHT: '609'}],
+            ['map-bottom-773', {AIRKOREA_KOREA_IMAGE_MAP_BOTTOM: '773'}]
+        ]) {
+            layoutStore.resetRuntimeState();
+            const s3R801 = makeMockS3Client({});
+            const h801 = harness({
+                env: Object.assign({
+                    AIRKOREA_LAYOUT_CACHE_PATH: cachePath,
+                    AIRKOREA_LAYOUT_S3_BUCKET: 'mock-r8-bucket',
+                    AIRKOREA_LAYOUT_S3_PREFIX: 'airkorea-layouts/v1',
+                    AIRKOREA_LLM_AUTO_CALIBRATE: 'true',
+                    GEMINI_API_KEY: 'AQ.SecretR801'
+                }, extraEnv),
+                https: zeroLlm,
+                s3Client: s3R801,
+                pixels: p608
+            });
+            const err801 = await invoke(h801.parser, 'getPixelMap', imagePath('pm10', '2026/12/08', '23'), 'image/gif', h801.dust.coordinate)
+                .then(() => null, e => e);
+            assert.ok(err801 && err801.reason === 'invalid-geometry', label + ' expected invalid-geometry, got ' + (err801 && err801.reason));
+            assert.equal(s3R801.ops.length, 0, label + ' must issue 0 S3 ops');
+            assert.equal(zeroLlm.calls.length, 0, label + ' must issue 0 LLM calls');
+        }
+
+        // 2. R8-02: Corrupt local cached override or malformed JSON cache fails closed (0 rows), never falling back to seed
+        fs.writeFileSync(cachePathJsonBad, '{broken-json', 'utf8');
+        layoutStore.resetRuntimeState();
+        const hBadJson = harness({
+            env: {AIRKOREA_LAYOUT_CACHE_PATH: cachePathJsonBad},
+            pixels: p608
+        });
+        await assert.rejects(pipeline(hBadJson), err => err && err.message === 'INVALID_IMAGE' && err.reason === 'invalid-local-cache');
+        assert.equal(hBadJson.rows.length, 0);
+
+        const badBounds608 = clone(layout.SEED_PROFILES['608x772']);
+        badBounds608.source = 'llm-calibrated';
+        badBounds608.profileId = '608x772-corrupt-local';
+        delete badBounds608.legend.bounds;
+        fs.writeFileSync(cachePathCorrupt, JSON.stringify({
+            schemaVersion: 1,
+            profiles: {'608x772:PM10': badBounds608},
+            meta: {'608x772:PM10': {origin: 'local'}}
+        }), 'utf8');
+        layoutStore.resetRuntimeState();
+        const hCorruptLocal = harness({
+            env: {AIRKOREA_LAYOUT_CACHE_PATH: cachePathCorrupt},
+            pixels: p608
+        });
+        await assert.rejects(pipeline(hCorruptLocal), err => err && err.message === 'INVALID_IMAGE' && err.reason === 'invalid-dynamic-legend');
+        assert.equal(hCorruptLocal.rows.length, 0);
+
+        // 3. R8-03 + R8-CLAUDE-3 + source enum: continuous PM2.5 cannot use pre-2018 bounds, discrete PM2.5 checks ticks & post-2018 era, source strict enum
+        const cfgDefault = harness().config.image.airkorea_korea_image;
+        const contPre2018 = clone(layout.SEED_PROFILES['608x772']);
+        contPre2018.source = 'llm-calibrated';
+        contPre2018.pollutant = 'PM25';
+        contPre2018.legend.bounds = {PM25: [[0, 15], [16, 50], [51, 100], [101, 200]]};
+        assert.throws(() => refiner.validateProfileStructure(contPre2018), err => err && err.reason === 'invalid-dynamic-legend');
+
+        for (const badSrc of ['custom', 's3']) {
+            const badSrcProfile = clone(layout.SEED_PROFILES['608x772']);
+            badSrcProfile.source = badSrc;
+            assert.throws(() => refiner.validateProfileStructure(badSrcProfile), err => err && err.reason === 'invalid-dynamic-profile');
+        }
+
+        const p820 = pixels({shape: [2, 820, 820, 4], preset: '820', band: 30});
+        const discMismatch = clone(layout.SEED_PROFILES['820x820']);
+        discMismatch.source = 'llm-calibrated';
+        discMismatch.pollutant = 'PM25';
+        discMismatch.legend.bounds = {PM25: [[0, 15], [16, 50], [51, 100], [101, 200]]}; // ticks are modern [0,15,35,75,200]!
+        assert.throws(() => refiner.validateProfileStructure(discMismatch), err => err && err.reason === 'invalid-dynamic-legend');
+
+        // R8-CLAUDE-3: Discrete non-seed PM2.5 with pre-2018 ticks/bounds passes 2017 GIFs but rejects post-2018-03-27 GIFs
+        const map830Area = {left: 77, right: 663, top: 80, bottom: 798};
+        const coast830 = makeCoastMask(820, 830, map830Area);
+        const base830 = pixels830({shape: [4, 820, 830, 4]});
+        const p830WithCoast = {
+            shape: base830.shape,
+            get(f, x, y, c) {
+                if (c < 3 && x >= map830Area.left && x < map830Area.right && y >= map830Area.top && y < map830Area.bottom &&
+                    coast830.has(y * 820 + x)) {
+                    return 42;
+                }
+                return base830.get(f, x, y, c);
+            }
+        };
+        const pre2018NonSeed = clone(layout.SEED_PROFILES['820x830']);
+        pre2018NonSeed.source = 'llm-calibrated';
+        pre2018NonSeed.profileId = '820x830-nonseed';
+        pre2018NonSeed.legend.validation = {verifyCoastline: false};
+        assert.equal(
+            refiner.validateDynamicProfile(p830WithCoast, pre2018NonSeed, {
+                streamType: 'PM25',
+                skipCoastline: true,
+                expectedStartMs: Date.UTC(2017, 10, 19, 15, 0, 0) // 2017-11-20 00:00 KST
+            }),
+            true
+        );
+        assert.throws(
+            () => layout.validate(p830WithCoast, cfgDefault, {
+                dynamicProfile: pre2018NonSeed,
+                streamType: 'PM25',
+                skipCoastline: true,
+                expectedStartMs: Date.UTC(2026, 11, 8, 9, 0, 0) // 2026-12-08 18:00 KST
+            }),
+            err => err && err.reason === 'pm25-bounds-era-mismatch'
+        );
+        void p820;
+
+        // 4. R8-CLAUDE-1 + Codex Rec-2: S3 mirror survives transient S3 error, rolls back cleanly to seed on S3 delete (NoSuchKey), and negative cache sees new local file
+        layoutStore.resetRuntimeState();
+        removeFileIfExists(cachePath);
+        const override608 = clone(layout.SEED_PROFILES['608x772']);
+        override608.source = 'llm-calibrated';
+        override608.profileId = '608x772-s3-override';
+        override608.projection.kind = 'rect';
+        override608.projection.lcc = null;
+        override608.projection.coordi = coastlineData.invertNierLccApproxCoordi({sx: 1, sy: 1, dxNorm: 0, dyNorm: 0});
+        const s3Roll = makeMockS3Client({
+            'airkorea-layouts/v1/608x772-ANY.json': JSON.stringify(override608)
+        });
+        const envRoll = {
+            AIRKOREA_LAYOUT_CACHE_PATH: cachePath,
+            AIRKOREA_LAYOUT_S3_BUCKET: 'mock-r8-bucket',
+            AIRKOREA_LAYOUT_S3_PREFIX: 'airkorea-layouts/v1',
+            AIRKOREA_LAYOUT_S3_CACHE_TTL_MS: '60000'
+        };
+        // Worker 1 reads from S3 and mirrors locally as origin='s3-mirror'
+        const w1 = harness({env: envRoll, https: zeroLlm, s3Client: s3Roll, pixels: p608});
+        const m1 = await invoke(w1.parser, 'getPixelMap', imagePath('pm10', '2026/12/08', '23'), 'image/gif', w1.dust.coordinate);
+        assert.equal(m1.layout, '608x772-s3-override');
+
+        // Worker 2 experiences transient S3 ECONNRESET -> falls back cleanly to s3-mirror
+        layoutStore.resetRuntimeState();
+        s3Roll.setGetError(new Error('ECONNRESET'));
+        const w2 = harness({env: envRoll, https: zeroLlm, s3Client: s3Roll, pixels: p608});
+        const m2 = await invoke(w2.parser, 'getPixelMap', imagePath('pm10', '2026/12/08', '23'), 'image/gif', w2.dust.coordinate);
+        assert.equal(m2.layout, '608x772-s3-override');
+        s3Roll.setGetError(null);
+
+        // Operator deletes S3 key -> fresh Worker 3 hits NoSuchKey, evicts s3-mirror, and rolls back to canonical seed '608x772'!
+        delete s3Roll.objects['airkorea-layouts/v1/608x772-ANY.json'];
+        layoutStore.resetRuntimeState();
+        const w3 = harness({env: envRoll, https: zeroLlm, s3Client: s3Roll, pixels: p608});
+        const m3 = await invoke(w3.parser, 'getPixelMap', imagePath('pm10', '2026/12/08', '23'), 'image/gif', w3.dust.coordinate);
+        assert.equal(m3.layout, '608x772', 'deleted S3 key must roll back cleanly to canonical seed');
+
+        // Stream mirror eviction: if 608x772-PM10.json is deleted while 608x772-ANY.json exists, S3 fallback to ANY evicts stale PM10 mirror
+        const streamOv = clone(override608);
+        streamOv.profileId = '608x772-pm10-stale';
+        streamOv.pollutant = 'PM10';
+        const anyFresh = clone(override608);
+        anyFresh.profileId = '608x772-any-fresh';
+        const s3StreamToAny = makeMockS3Client({
+            'airkorea-layouts/v1/608x772-PM10.json': JSON.stringify(streamOv),
+            'airkorea-layouts/v1/608x772-ANY.json': JSON.stringify(anyFresh)
+        });
+        layoutStore.resetRuntimeState();
+        removeFileIfExists(cachePath);
+        const wStream = harness({env: envRoll, https: zeroLlm, s3Client: s3StreamToAny, pixels: p608});
+        const mStream = await invoke(wStream.parser, 'getPixelMap', imagePath('pm10', '2026/12/08', '23'), 'image/gif', wStream.dust.coordinate);
+        assert.equal(mStream.layout, '608x772-pm10-stale');
+        delete s3StreamToAny.objects['airkorea-layouts/v1/608x772-PM10.json'];
+        const wStream2 = harness({env: envRoll, https: zeroLlm, s3Client: s3StreamToAny, pixels: p608});
+        const mAnyFallback = await invoke(wStream2.parser, 'getPixelMap', imagePath('pm10', '2026/12/08', '23'), 'image/gif', wStream2.dust.coordinate);
+        assert.equal(mAnyFallback.layout, '608x772-any-fresh');
+        s3StreamToAny.setGetError(new Error('ECONNRESET'));
+        const wStream3 = harness({env: envRoll, https: zeroLlm, s3Client: s3StreamToAny, pixels: p608});
+        const mOutageAny = await invoke(wStream3.parser, 'getPixelMap', imagePath('pm10', '2026/12/08', '23'), 'image/gif', wStream3.dust.coordinate);
+        assert.equal(mOutageAny.layout, '608x772-any-fresh', 'outage after PM10 S3 deletion must use ANY mirror rather than deleted PM10 mirror');
+
+        // Codex Rec-2: Negative memCache entry for unseen 740x890 immediately picks up newly written origin='local' file
+        const miss740 = await new Promise((res, rej) => layoutStore.getProfileAsync(740, 890, 'PM10', w3.config.image.airkorea_korea_image, {s3Client: s3Roll}, (e, v) => e ? rej(e) : res(v)));
+        assert.equal(miss740, null);
+        const p740 = pixelsUnseen740({shape: [4, 740, 890, 4]});
+        const cal740 = refiner.refineAndVerify(p740, makeProposal740('PM10'), {streamType: 'PM10'});
+        layoutStore.saveLocalCachedProfile(cal740.profile, 'PM10', w3.config.image.airkorea_korea_image, {origin: 'local'});
+        const immediateLocal = await new Promise((res, rej) => layoutStore.getProfileAsync(740, 890, 'PM10', w3.config.image.airkorea_korea_image, {s3Client: s3Roll}, (e, v) => e ? rej(e) : res(v)));
+        assert.ok(immediateLocal && immediateLocal.profileId === cal740.profile.profileId, 'negative memCache must refresh immediately when origin=local file exists');
+
+        // 5. R8-CLAUDE-2: 403 AccessDenied on stream key still probes ANY key, and 403 on all keys falls back locally without poisoning memCache
+        layoutStore.resetRuntimeState();
+        removeFileIfExists(cachePath);
+        const s3DeniedOps = [];
+        const s3DeniedFallbackAny = {
+            getObject(params, cb) {
+                s3DeniedOps.push(params.Key);
+                process.nextTick(() => {
+                    if (params.Key.endsWith('-PM10.json')) {
+                        const err = new Error('AccessDenied');
+                        err.code = 'AccessDenied';
+                        err.statusCode = 403;
+                        return cb(err);
+                    }
+                    cb(null, {Body: Buffer.from(JSON.stringify(override608), 'utf8')});
+                });
+            }
+        };
+        const gotAny403 = await new Promise((res, rej) => layoutStore.getProfileAsync(608, 772, 'PM10', w3.config.image.airkorea_korea_image, {s3Client: s3DeniedFallbackAny}, (e, v) => e ? rej(e) : res(v)));
+        assert.ok(gotAny403 && gotAny403.profileId === '608x772-s3-override');
+        assert.deepEqual(s3DeniedOps, ['airkorea-layouts/v1/608x772-PM10.json', 'airkorea-layouts/v1/608x772-ANY.json']);
+
+        layoutStore.resetRuntimeState();
+        const s3All403 = {
+            getObject(_params, cb) {
+                process.nextTick(() => {
+                    const err = new Error('AccessDenied');
+                    err.code = 'AccessDenied';
+                    err.statusCode = 403;
+                    cb(err);
+                });
+            }
+        };
+        const got403Mirror = await new Promise((res, rej) => layoutStore.getProfileAsync(608, 772, 'PM10', w3.config.image.airkorea_korea_image, {s3Client: s3All403}, (e, v) => e ? rej(e) : res(v)));
+        assert.ok(got403Mirror && got403Mirror.profileId === '608x772-s3-override', 'final 403 must keep fallback access to local/s3-mirror without deleting mirror');
+    } finally {
+        removeFileIfExists(cachePath);
+        removeFileIfExists(cachePathCorrupt);
+        removeFileIfExists(cachePathJsonBad);
     }
 });

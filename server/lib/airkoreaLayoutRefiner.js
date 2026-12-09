@@ -14,6 +14,7 @@ var GRADE_TO_HUE = ['blue', 'green', 'yellow', 'red'];
 var CANONICAL_PM10_BOUNDS = [[0, 30], [31, 80], [81, 150], [151, 320]];
 var CANONICAL_PM25_MODERN_BOUNDS = [[0, 15], [16, 35], [36, 75], [76, 200]];
 var CANONICAL_PM25_PRE2018_BOUNDS = [[0, 15], [16, 50], [51, 100], [101, 200]];
+var PM25_MODERN_CUTOFF_MS = Date.UTC(2018, 2, 26, 15, 0, 0); // 2018-03-27 00:00 KST
 
 function sameBoundsTable(actual, expected) {
     if (!Array.isArray(actual) || actual.length !== expected.length) return false;
@@ -26,11 +27,31 @@ function sameBoundsTable(actual, expected) {
     return true;
 }
 
-function isCanonicalBoundsForStream(bp, stream) {
-    if (stream === 'PM10') return sameBoundsTable(bp, CANONICAL_PM10_BOUNDS);
+function isCanonicalBoundsForStream(bp, stream, leg) {
+    if (stream === 'PM10') {
+        if (!sameBoundsTable(bp, CANONICAL_PM10_BOUNDS)) return false;
+        if (leg && leg.ticks && leg.ticks.PM10 !== undefined && !validateAndDeriveTicks(leg.ticks.PM10, 'PM10')) {
+            return false;
+        }
+        return true;
+    }
     if (stream === 'PM25') {
-        return sameBoundsTable(bp, CANONICAL_PM25_MODERN_BOUNDS) ||
-            sameBoundsTable(bp, CANONICAL_PM25_PRE2018_BOUNDS);
+        var isContinuous = !leg || leg.style === 'continuous';
+        if (isContinuous) {
+            if (!sameBoundsTable(bp, CANONICAL_PM25_MODERN_BOUNDS)) return false;
+            if (leg && leg.ticks && leg.ticks.PM25 !== undefined) {
+                var derivedCont = validateAndDeriveTicks(leg.ticks.PM25, 'PM25');
+                if (!derivedCont || !sameBoundsTable(derivedCont.bounds, CANONICAL_PM25_MODERN_BOUNDS)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        if (leg.ticks && leg.ticks.PM25 !== undefined) {
+            var derivedDisc = validateAndDeriveTicks(leg.ticks.PM25, 'PM25');
+            return Boolean(derivedDisc && sameBoundsTable(bp, derivedDisc.bounds));
+        }
+        return sameBoundsTable(bp, CANONICAL_PM25_MODERN_BOUNDS);
     }
     return false;
 }
@@ -1046,6 +1067,12 @@ function refineAndVerify(pixels, proposal, options) {
 
     var exclusionBox = snapExclusionBox(bar, proposal.legend_box_bbox_px, mapArea, width, height);
     var extractedLegend = extractLegendBarProfile(pixels, bar, orientation, direction);
+    if (pollutant === 'PM25' && sameBoundsTable(tickInfo.bounds, CANONICAL_PM25_PRE2018_BOUNDS)) {
+        if (extractedLegend.style === 'continuous' ||
+            (Number.isFinite(opts.expectedStartMs) && opts.expectedStartMs >= PM25_MODERN_CUTOFF_MS)) {
+            throw invalid('llm-invalid-ticks');
+        }
+    }
 
     var calResult = opts.skipCoastline
         ? {
@@ -1189,7 +1216,8 @@ function bandHasStreamValue(band, streamType) {
 }
 
 function validateProfileStructure(profile) {
-    if (!profile || typeof profile !== 'object' || profile.schemaVersion !== 1) {
+    if (!profile || typeof profile !== 'object' || profile.schemaVersion !== 1 ||
+        (profile.source !== 'builtin' && profile.source !== 'llm-calibrated')) {
         throw invalid('invalid-dynamic-profile');
     }
     var canvas = profile.canvas;
@@ -1281,7 +1309,7 @@ function validateProfileStructure(profile) {
         }
     }
     ['PM10', 'PM25'].forEach(function (pk) {
-        if (leg.bounds[pk] !== undefined && !isCanonicalBoundsForStream(leg.bounds[pk], pk)) {
+        if (leg.bounds[pk] !== undefined && !isCanonicalBoundsForStream(leg.bounds[pk], pk, leg)) {
             throw invalid('invalid-dynamic-legend');
         }
     });
@@ -1618,14 +1646,21 @@ function validateAndExtractDynamicProfile(pixels, profile, options) {
     }
 
     var isTrustedSeed = Boolean(opts.isSeed && profile.source === 'builtin');
+    if (!isTrustedSeed && Number.isFinite(opts.expectedStartMs) && opts.expectedStartMs >= PM25_MODERN_CUTOFF_MS &&
+        (opts.streamType === 'PM25' || profile.pollutant === 'PM25' || profile.pollutant === 'ANY') &&
+        profile.legend && profile.legend.bounds &&
+        sameBoundsTable(profile.legend.bounds.PM25, CANONICAL_PM25_PRE2018_BOUNDS)) {
+        throw invalid('pm25-bounds-era-mismatch');
+    }
     var rawVal = profile.validation || {};
     var vcfg = isTrustedSeed ? rawVal : {};
     var verifyMapBorder = isTrustedSeed ? Boolean(vcfg.verifyMapBorder) : !opts.skipCoastline;
     var verifyCoastline = isTrustedSeed ? Boolean(vcfg.verifyCoastline) : !opts.skipCoastline;
     var checkInterFrameDrift = isTrustedSeed ? Boolean(vcfg.checkInterFrameDrift) : true;
-    var minCoverage = isTrustedSeed
-        ? (Number.isFinite(vcfg.minMapLegendCoverage) ? vcfg.minMapLegendCoverage : 0)
-        : MIN_MAP_LEGEND_COVERAGE;
+    var minCoverage = Math.max(
+        MIN_MAP_LEGEND_COVERAGE,
+        Number.isFinite(rawVal.minMapLegendCoverage) ? rawVal.minMapLegendCoverage : 0
+    );
     var requireWhiteMargins = Boolean(rawVal.requireWhiteMargins);
     var minWhiteFrac = Number.isFinite(rawVal.minWhiteMarginFraction)
         ? Math.max(isTrustedSeed ? 0 : 0.95, rawVal.minWhiteMarginFraction)

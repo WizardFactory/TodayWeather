@@ -274,10 +274,27 @@ test('consecutive INVALID_IMAGE rejections emit alert log and reset after a vali
     assert.equal(afterResetAlerts.length, 0, 'single invalid image after valid decode must not immediately trigger alert');
 });
 
-test('unknown pixel colours stay missing instead of becoming a sentinel or zero', async () => {
-    const h = harness({pixels: pixels({unknown: true})});
-    const rows = await pipeline(h);
-    assert.equal(rows.length, 0);
+test('unknown pixel colours stay missing instead of becoming a sentinel or zero (and all-unknown maps reject)', async () => {
+    const {x: sx, y: sy} = lccPoint(37.5665, 126.978);
+    const hLocalUnknown = harness({
+        pixels: pixels({
+            shape: [1, 608, 772, 4],
+            pixelFn(_f, x, y, ch) {
+                if (x >= 339 && x <= 588 && y >= 680 && y <= 751) return undefined;
+                if (Math.abs(x - sx) <= 7 && Math.abs(y - sy) <= 7) return [0, 0, 0][ch];
+                return undefined;
+            }
+        })
+    });
+    const rowsLocal = await pipeline(hLocalUnknown);
+    assert.equal(rowsLocal.length, 0);
+
+    const hAllUnknown = harness({pixels: pixels({unknown: true})});
+    await assert.rejects(
+        pipeline(hAllUnknown),
+        err => err && err.message === 'INVALID_IMAGE' && err.reason === 'map-legend-coverage-low'
+    );
+    assert.equal(hAllUnknown.rows.length, 0);
 });
 
 test('image cycle, not current clock or later publication, determines dates across month rollover', async () => {
@@ -829,4 +846,54 @@ test('R7-03: last-frame blank map with intact legend rejects fail-closed with 0 
     } finally {
         try { if (fs.existsSync(cachePath)) fs.unlinkSync(cachePath); } catch (_e) {}
     }
+});
+
+test('R8-04: canonical seed paths reject last-frame blank map with intact legend and write 0 partial rows across 608x772/820x820/820x830', async () => {
+    const good608 = pixels({shape: [4, 608, 772, 4]});
+    const badLastMap608 = pixels({
+        shape: [4, 608, 772, 4],
+        pixelFn(f, x, y) {
+            if (f !== 3) return undefined;
+            if (x >= 339 && x <= 588 && y >= 680 && y <= 751) return undefined;
+            if (x >= 11 && x < 597 && y >= 42 && y < 761) return 255;
+            return undefined;
+        }
+    });
+    const hPair = harness({
+        getPixels(url, _type, cb) {
+            cb(null, String(url).includes('PM2P5') ? good608 : badLastMap608);
+        }
+    });
+    await assert.rejects(
+        pipeline(hPair),
+        err => err && err.message === 'INVALID_IMAGE' && err.reason === 'map-legend-coverage-low'
+    );
+    assert.equal(hPair.rows.length, 0, '608x772 seed path must reject with 0 partial rows when final frame map is blank');
+
+    const cfgDefault = hPair.config.image.airkorea_korea_image;
+    const base820 = pixels820({shape: [4, 820, 820, 4]});
+    const badLast820 = {
+        shape: base820.shape,
+        get(f, x, y, c) {
+            if (f === 3 && c < 3 && x >= 77 && x < 663 && y >= 75 && y < 794) return 255;
+            return base820.get(f, x, y, c);
+        }
+    };
+    assert.throws(
+        () => layout.validate(badLast820, cfgDefault, {streamType: 'PM10'}),
+        err => err && err.message === 'INVALID_IMAGE' && err.reason === 'map-legend-coverage-low'
+    );
+
+    const base830 = pixels830({shape: [4, 820, 830, 4]});
+    const badLast830 = {
+        shape: base830.shape,
+        get(f, x, y, c) {
+            if (f === 3 && c < 3 && x >= 77 && x < 663 && y >= 80 && y < 798) return 255;
+            return base830.get(f, x, y, c);
+        }
+    };
+    assert.throws(
+        () => layout.validate(badLast830, cfgDefault, {streamType: 'PM10'}),
+        err => err && err.message === 'INVALID_IMAGE' && err.reason === 'map-legend-coverage-low'
+    );
 });

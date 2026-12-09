@@ -461,12 +461,14 @@ function calibrateAsync(pixels, options, callback) {
                         layout.validate(w.pixels, wCfg, {
                             dynamicProfile: result.profile,
                             streamType: w.opts.streamType,
-                            skipCoastline: w.opts.skipCoastline
+                            skipCoastline: w.opts.skipCoastline,
+                            expectedStartMs: w.opts.expectedStartMs
                         });
                     } else {
                         refiner.validateDynamicProfile(w.pixels, result.profile, {
                             streamType: w.opts && w.opts.streamType,
-                            skipCoastline: w.opts && w.opts.skipCoastline
+                            skipCoastline: w.opts && w.opts.skipCoastline,
+                            expectedStartMs: w.opts && w.opts.expectedStartMs
                         });
                     }
                 } catch (waiterErr) {
@@ -511,7 +513,8 @@ function calibrateAsync(pixels, options, callback) {
                     layout.validate(pixels, config, {
                         dynamicProfile: res.profile,
                         streamType: opts.streamType,
-                        skipCoastline: opts.skipCoastline
+                        skipCoastline: opts.skipCoastline,
+                        expectedStartMs: opts.expectedStartMs
                     });
                 } catch (cfgValErr) {
                     var cfgReason = (cfgValErr && cfgValErr.reason) ? cfgValErr.reason : 'llm-revalidation-failed';

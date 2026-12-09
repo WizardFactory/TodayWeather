@@ -10,14 +10,6 @@ var llmCalibrator = require('./airkoreaLlmCalibrator');
 //var fs = require('fs');
 var airkoreaDustImage = require('../config/config').image.airkorea_korea_image;
 
-var CONFIG_OR_SHAPE_REASONS = {
-    'size-config-mismatch': true,
-    'geometry-override-size-mismatch': true,
-    'invalid-geometry': true,
-    'missing-geometry': true,
-    'invalid-shape': true
-};
-
 // Worker-process diagnostic state shared across scheduled AirkoreaHourlyForecastCtrl().do() runs.
 var consecutiveInvalidByKey = {};
 var warnedRectFallback = false;
@@ -158,13 +150,14 @@ AirkoreaImageParser.prototype.getPixelMap = function(path, type, coordnate, cb){
     var streamKey = self.layoutCounterKey(path);
     var streamArg = (streamKey === 'PM10' || streamKey === 'PM25') ? streamKey : undefined;
 
-    function tryValidatedProfile(pixels, profile, logLabel) {
+    function tryValidatedProfile(pixels, profile, logLabel, expectedStartMs) {
         var result = null;
         var valErr = null;
         try {
             var dynLegends = layout.validate(pixels, airkoreaDustImage, {
                 dynamicProfile: profile,
-                streamType: streamArg
+                streamType: streamArg,
+                expectedStartMs: Number.isFinite(expectedStartMs) ? expectedStartMs : undefined
             });
             if (logLabel) {
                 log.info(logLabel);
@@ -212,6 +205,14 @@ AirkoreaImageParser.prototype.getPixelMap = function(path, type, coordnate, cb){
         }
 
         var explicitSizeLock = compat.explicitSizeLock;
+        var expectedStartMs = NaN;
+        try {
+            if (streamArg && typeof path === 'string') {
+                expectedStartMs = layout.frameStart(path, streamArg);
+            }
+        } catch (_pathErr) {
+            // Local test paths are not full AirKorea URLs
+        }
 
         function runSeedOrLlm() {
             var seedProfile = layout.getSeedProfile(w, h);
@@ -219,7 +220,10 @@ AirkoreaImageParser.prototype.getPixelMap = function(path, type, coordnate, cb){
                 var legends;
                 var okResult = null;
                 try {
-                    legends = layout.validate(pixels, airkoreaDustImage, { streamType: streamArg });
+                    legends = layout.validate(pixels, airkoreaDustImage, {
+                        streamType: streamArg,
+                        expectedStartMs: Number.isFinite(expectedStartMs) ? expectedStartMs : undefined
+                    });
                     okResult = self._buildResult(path, pixels, coordnate, legends, streamKey);
                 } catch (seedErr) {
                     var seedReason = (seedErr && seedErr.reason) ? seedErr.reason : 'invalid-layout';
@@ -244,15 +248,6 @@ AirkoreaImageParser.prototype.getPixelMap = function(path, type, coordnate, cb){
                 return;
             }
 
-            var expectedStartMs = NaN;
-            try {
-                if (streamArg && typeof path === 'string') {
-                    expectedStartMs = layout.frameStart(path, streamArg);
-                }
-            } catch (_pathErr) {
-                // Local test paths are not full AirKorea URLs
-            }
-
             var reason = 'unsupported-canvas';
             llmCalibrator.calibrateAsync(pixels, {
                 streamType: streamArg,
@@ -261,7 +256,7 @@ AirkoreaImageParser.prototype.getPixelMap = function(path, type, coordnate, cb){
                 saveCache: false
             }, function (_calErr, calRes) {
                 if (calRes && calRes.ok && calRes.profile) {
-                    var calAttempt = tryValidatedProfile(pixels, calRes.profile, null);
+                    var calAttempt = tryValidatedProfile(pixels, calRes.profile, null, expectedStartMs);
                     if (calAttempt.result) {
                         layoutStore.saveProfileAsync(calRes.profile, streamArg || 'ANY', airkoreaDustImage, {}, function (saveErr, saveInfo) {
                             if (saveErr || (saveInfo && saveInfo.s3Error)) {
@@ -288,9 +283,7 @@ AirkoreaImageParser.prototype.getPixelMap = function(path, type, coordnate, cb){
             });
         }
 
-        if (!explicitSizeLock &&
-            (layoutStore.isS3Configured(airkoreaDustImage) ||
-                layoutStore.getLocalCachedProfile(w, h, streamArg || 'ANY', airkoreaDustImage))) {
+        if (!explicitSizeLock) {
             layoutStore.getProfileAsync(w, h, streamArg || 'ANY', airkoreaDustImage, {}, function (storeErr, stored) {
                 if (storeErr) {
                     var storeReason = (storeErr && storeErr.reason) ? storeErr.reason : 'invalid-dynamic-profile';
@@ -299,7 +292,7 @@ AirkoreaImageParser.prototype.getPixelMap = function(path, type, coordnate, cb){
                 }
                 if (stored && (stored.source !== 'builtin' || !layout.getSeedProfile(w, h))) {
                     var storedAttempt = tryValidatedProfile(pixels, stored,
-                        'ImgParser> Matched stored dynamic layout for ' + observed + ' (stream=' + streamKey + ')');
+                        'ImgParser> Matched stored dynamic layout for ' + observed + ' (stream=' + streamKey + ')', expectedStartMs);
                     if (storedAttempt.error) {
                         var cacheReason = (storedAttempt.error && storedAttempt.error.reason) ? storedAttempt.error.reason : 'invalid-dynamic-profile';
                         finishInvalid(cacheReason, observed, storedAttempt.error);

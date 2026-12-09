@@ -2,25 +2,25 @@
 
 ## AirKorea image hourly forecasts (#2756, #3384)
 
-`airkorea-image.test.js` (`61` assertions) covers the three canonical seed JSON
+`airkorea-image.test.js` (`62` assertions) covers the three canonical seed JSON
 profiles (`608×772`, `820×820`, `820×830`) under unified JSON decoding
 (`validateAndExtractDynamicProfile` + `stationFromProfile`), default
 auto-match and explicit `SIZE_*` lock, unseen discrete-band JSON decoding
 without code edits, variable-frame per-cycle first hours, independent pollutant
 lengths, 4-segment continuous colormap and halo/overlay-safe ring sampling,
 explicit calibration overrides, tampered non-seed `profile.validation`
-and all-frame map legend coverage rejection, invalid geometry/legend/path
+and all-frame seed/dynamic map legend coverage rejection, invalid geometry/legend/path
 rejection, consecutive `INVALID_IMAGE`
 alerting, missing pixels, original-record lookup through the hourly job, KST
 frame dates and UTC storage instants.
 
-`airkorea-llm-calibrator.test.js` (`12` suites) covers the pure-JS PNG encoder,
+`airkorea-llm-calibrator.test.js` (`13` suites) covers the pure-JS PNG encoder,
 peninsula+Jeju coastline chamfer calibrator, deterministic layout/legend/tick/timestamp
-refiner (including semantic hue/grade/bounds/LUT/overlay-filter invariants),
-unified `validate()` / `station()` dynamic JSON precedence, durable
-`airkoreaLayoutStore.js` lifecycle (memory TTL + atomic disk cache + mock S3 GET/PUT
-`AES256`, custom prefix keys, single-dispatch `callS3Op`, transient and
-`NoSuchKey` local fallback, same-size non-builtin S3/cache redesign
+refiner (including semantic hue/grade/bounds/LUT/overlay-filter invariants, strict `source` enum, and continuous/post-2018 PM2.5 era bounds),
+unified `validate()` / `station()` dynamic JSON precedence and pre-S3 bounds validation, durable
+`airkoreaLayoutStore.js` lifecycle (memory TTL + immediate `origin: 'local'` refresh on negative hits + strict corrupt local cache rejection + mock S3 GET/PUT
+`AES256`, custom prefix keys, single-dispatch `callS3Op`, `403` `ANY` fallthrough, transient fallback to `s3-mirror`,
+`NoSuchKey` `s3-mirror` rollback eviction vs `origin: 'local'` preservation, same-size non-builtin S3/cache redesign
 override with `0` LLM calls), single-flight deduplication (across
 `expectedStartMs`, `requireTimestamps`, `skipCoastline`, and consumer callback
 throws), cooldowns, CLI callback safety, secret

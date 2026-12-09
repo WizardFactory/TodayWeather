@@ -303,9 +303,9 @@
       "required": ["enabled", "maxSearchRadius", "haloNeighborDarkMax", "curveTolerance"],
       "properties": {
         "enabled": { "type": "boolean" },
-        "maxSearchRadius": { "type": "integer", "minimum": 0, "maximum": 12 },
-        "haloNeighborDarkMax": { "type": "integer", "minimum": 0, "maximum": 255 },
-        "curveTolerance": { "type": "number", "minimum": 1, "maximum": 64 }
+        "maxSearchRadius": { "type": "integer", "minimum": 0, "maximum": 8 },
+        "haloNeighborDarkMax": { "type": "integer", "minimum": 0, "maximum": 220 },
+        "curveTolerance": { "type": "number", "minimum": 1, "maximum": 25 }
       }
     },
     "verification": {

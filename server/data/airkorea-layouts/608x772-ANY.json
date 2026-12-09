@@ -130,7 +130,7 @@
     "requireWhiteMargins": true,
     "minWhiteMarginFraction": 0.95,
     "checkInterFrameDrift": false,
-    "minMapLegendCoverage": 0,
+    "minMapLegendCoverage": 0.15,
     "enforceStrictEndpoints": true
   },
   "verification": {

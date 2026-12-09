@@ -115,56 +115,141 @@ function resolveCachePath(config) {
     return p ? path.resolve(p) : DEFAULT_CACHE_PATH;
 }
 
-function readCacheFile(cachePath) {
+function makeStoreError(reason, cause) {
+    var err = new Error('INVALID_IMAGE');
+    err.reason = reason || 'invalid-dynamic-profile';
+    if (cause) err.cause = cause;
+    return err;
+}
+
+function readCacheFileStrict(cachePath) {
+    if (!cachePath || !fs.existsSync(cachePath)) {
+        return { exists: false, data: { schemaVersion: 1, profiles: {}, meta: {} } };
+    }
+    var parsed;
+    try {
+        parsed = JSON.parse(fs.readFileSync(cachePath, 'utf8'));
+    } catch (parseErr) {
+        throw makeStoreError('invalid-local-cache', parseErr);
+    }
+    if (!parsed || typeof parsed !== 'object' || !parsed.profiles || typeof parsed.profiles !== 'object' ||
+        Array.isArray(parsed.profiles)) {
+        throw makeStoreError('invalid-local-cache');
+    }
+    if (!parsed.meta || typeof parsed.meta !== 'object' || Array.isArray(parsed.meta)) {
+        parsed.meta = {};
+    }
+    return { exists: true, data: parsed };
+}
+
+function readCacheFileWritable(cachePath) {
     try {
         if (!cachePath || !fs.existsSync(cachePath)) {
-            return { schemaVersion: 1, profiles: {} };
+            return { schemaVersion: 1, profiles: {}, meta: {} };
         }
         var parsed = JSON.parse(fs.readFileSync(cachePath, 'utf8'));
         if (!parsed || typeof parsed !== 'object' || !parsed.profiles || typeof parsed.profiles !== 'object') {
-            return { schemaVersion: 1, profiles: {} };
+            return { schemaVersion: 1, profiles: {}, meta: {} };
+        }
+        if (!parsed.meta || typeof parsed.meta !== 'object' || Array.isArray(parsed.meta)) {
+            parsed.meta = {};
         }
         return parsed;
     } catch (_e) {
-        return { schemaVersion: 1, profiles: {} };
+        return { schemaVersion: 1, profiles: {}, meta: {} };
     }
 }
 
-function isValidEntryForCanvas(entry, width, height) {
-    if (!entry || typeof entry !== 'object') return false;
-    try {
-        refiner.validateProfileStructure(entry);
-        return entry.canvas.width === width && entry.canvas.height === height;
-    } catch (_err) {
-        return false;
-    }
-}
-
-function getLocalCachedProfile(width, height, streamType, config) {
-    var cachePath = resolveCachePath(config);
-    var data = readCacheFile(cachePath);
-    var specific = data.profiles[cacheKey(width, height, streamType)];
-    if (isValidEntryForCanvas(specific, width, height)) return specific;
-    var anyEntry = data.profiles[cacheKey(width, height, 'ANY')];
-    if (isValidEntryForCanvas(anyEntry, width, height)) return anyEntry;
-    return null;
-}
-
-function saveLocalCachedProfile(profile, streamType, config) {
-    refiner.validateProfileStructure(profile);
-    var cachePath = resolveCachePath(config);
+function writeCacheDataAtomic(cachePath, data) {
     var dir = path.dirname(cachePath);
     fs.mkdirSync(dir, { recursive: true });
-    var data = readCacheFile(cachePath);
-    var key = cacheKey(profile.canvas.width, profile.canvas.height, streamType || profile.pollutant || 'ANY');
-    data.schemaVersion = 1;
-    data.updatedAt = new Date().toISOString();
-    data.profiles[key] = profile;
     tmpWriteSeq += 1;
     var pidPart = (typeof process !== 'undefined' && process && process.pid) ? process.pid : 0;
     var tmpPath = cachePath + '.' + pidPart + '.' + tmpWriteSeq + '.tmp';
     fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), 'utf8');
     fs.renameSync(tmpPath, cachePath);
+}
+
+function lookupLocalCachedProfile(width, height, streamType, config, opts) {
+    var o = opts || {};
+    var allowS3Mirror = o.allowS3Mirror !== false;
+    var cachePath = resolveCachePath(config);
+    var res = readCacheFileStrict(cachePath);
+    if (!res.exists) {
+        return { profile: null, key: null, origin: null, skippedMirrorKeys: [] };
+    }
+    var data = res.data;
+    var keys = [cacheKey(width, height, streamType)];
+    if (normalizeStreamTag(streamType) !== 'ANY') {
+        keys.push(cacheKey(width, height, 'ANY'));
+    }
+    var skippedMirrorKeys = [];
+    for (var i = 0; i < keys.length; i++) {
+        var key = keys[i];
+        if (!Object.prototype.hasOwnProperty.call(data.profiles, key) ||
+            data.profiles[key] === undefined || data.profiles[key] === null) {
+            continue;
+        }
+        var entry = data.profiles[key];
+        try {
+            refiner.validateProfileStructure(entry);
+            if (entry.canvas.width !== width || entry.canvas.height !== height) {
+                throw makeStoreError('dynamic-canvas-mismatch');
+            }
+        } catch (entryErr) {
+            if (!entryErr.reason) entryErr.reason = 'invalid-dynamic-profile';
+            throw entryErr;
+        }
+        var origin = (data.meta[key] && data.meta[key].origin) ? data.meta[key].origin : 'local';
+        if (!allowS3Mirror && origin === 's3-mirror') {
+            skippedMirrorKeys.push(key);
+            continue;
+        }
+        return { profile: entry, key: key, origin: origin, skippedMirrorKeys: skippedMirrorKeys };
+    }
+    return { profile: null, key: null, origin: null, skippedMirrorKeys: skippedMirrorKeys };
+}
+
+function evictLocalMirrorKeys(keys, config) {
+    if (!Array.isArray(keys) || keys.length === 0) return false;
+    try {
+        var cachePath = resolveCachePath(config);
+        var state = readCacheFileStrict(cachePath);
+        if (!state.exists) return false;
+        var changed = false;
+        keys.forEach(function (key) {
+            var origin = (state.data.meta[key] && state.data.meta[key].origin) ? state.data.meta[key].origin : 'local';
+            if (origin === 's3-mirror' && Object.prototype.hasOwnProperty.call(state.data.profiles, key)) {
+                delete state.data.profiles[key];
+                delete state.data.meta[key];
+                changed = true;
+            }
+        });
+        if (changed) {
+            state.data.updatedAt = new Date().toISOString();
+            writeCacheDataAtomic(cachePath, state.data);
+        }
+        return changed;
+    } catch (_evictErr) {
+        return false;
+    }
+}
+
+function getLocalCachedProfile(width, height, streamType, config) {
+    return lookupLocalCachedProfile(width, height, streamType, config, { allowS3Mirror: true }).profile;
+}
+
+function saveLocalCachedProfile(profile, streamType, config, opts) {
+    refiner.validateProfileStructure(profile);
+    var origin = (opts && opts.origin === 's3-mirror') ? 's3-mirror' : 'local';
+    var cachePath = resolveCachePath(config);
+    var data = readCacheFileWritable(cachePath);
+    var key = cacheKey(profile.canvas.width, profile.canvas.height, streamType || profile.pollutant || 'ANY');
+    data.schemaVersion = 1;
+    data.updatedAt = new Date().toISOString();
+    data.profiles[key] = profile;
+    data.meta[key] = { origin: origin, updatedAt: data.updatedAt };
+    writeCacheDataAtomic(cachePath, data);
     return true;
 }
 
@@ -248,6 +333,10 @@ function isNotFoundS3Error(err) {
     return Boolean(err && (err.code === 'NoSuchKey' || err.code === 'NotFound' || err.statusCode === 404));
 }
 
+function isAccessDeniedS3Error(err) {
+    return Boolean(err && (err.code === 'AccessDenied' || err.statusCode === 403));
+}
+
 function memKey(s3cfg, width, height, streamTag) {
     return s3cfg.bucket + '|' + s3cfg.prefix + '|' + width + 'x' + height + '|' + streamTag;
 }
@@ -313,6 +402,27 @@ function getProfileAsync(width, height, streamType, config, opts, cb) {
     var mKey = memKey(s3cfg, width, height, streamTag);
     var mem = getMemCached(mKey);
     if (mem.hit) {
+        if (mem.value === null) {
+            var negLocalRes = null;
+            var negLocalErr = null;
+            try {
+                negLocalRes = lookupLocalCachedProfile(width, height, streamTag, config, { allowS3Mirror: false });
+            } catch (leNeg) {
+                negLocalErr = leNeg;
+            }
+            if (negLocalErr) {
+                if (cb) cb(negLocalErr);
+                return;
+            }
+            if (negLocalRes && negLocalRes.profile) {
+                delete memCache[mKey];
+                setMemCached(mKey, negLocalRes.profile, s3cfg.cacheTtlMs);
+                if (cb) cb(null, negLocalRes.profile);
+                return;
+            }
+            if (cb) cb(null, null);
+            return;
+        }
         if (cb) cb(null, mem.value);
         return;
     }
@@ -326,7 +436,7 @@ function getProfileAsync(width, height, streamType, config, opts, cb) {
         var fbClientErr = null;
         var fbProfile = null;
         try {
-            fbProfile = getLocalCachedProfile(width, height, streamTag, config);
+            fbProfile = lookupLocalCachedProfile(width, height, streamTag, config, { allowS3Mirror: true }).profile;
         } catch (le) {
             fbClientErr = le;
         }
@@ -338,13 +448,33 @@ function getProfileAsync(width, height, streamType, config, opts, cb) {
     if (streamTag !== 'ANY') {
         keysToTry.push(objectKey(width, height, 'ANY', s3cfg.prefix));
     }
+    var accessDeniedErr = null;
+
+    function fallbackLocalWithMirrors(warnPrefix, errObj) {
+        if (warnPrefix && errObj) {
+            safeLogWarn(warnPrefix + ': ' + (errObj.message || errObj));
+        }
+        var localFb = null;
+        var localFbErr = null;
+        try {
+            localFb = lookupLocalCachedProfile(width, height, streamTag, config, { allowS3Mirror: true }).profile;
+        } catch (le2) {
+            localFbErr = le2;
+        }
+        if (cb) cb(localFbErr, localFbErr ? undefined : localFb);
+    }
 
     function tryKey(idx) {
         if (idx >= keysToTry.length) {
-            var localMissFb = null;
+            if (accessDeniedErr) {
+                fallbackLocalWithMirrors('LayoutStore> S3 getObject returned 403/AccessDenied on stream key for s3://' +
+                    s3cfg.bucket + '/' + keysToTry[0] + ', falling back to local cache', accessDeniedErr);
+                return;
+            }
+            var localMissRes = null;
             var localMissErr = null;
             try {
-                localMissFb = getLocalCachedProfile(width, height, streamTag, config);
+                localMissRes = lookupLocalCachedProfile(width, height, streamTag, config, { allowS3Mirror: false });
             } catch (leMiss) {
                 localMissErr = leMiss;
             }
@@ -352,9 +482,12 @@ function getProfileAsync(width, height, streamType, config, opts, cb) {
                 if (cb) cb(localMissErr);
                 return;
             }
-            if (localMissFb) {
-                setMemCached(mKey, localMissFb, s3cfg.cacheTtlMs);
-                if (cb) cb(null, localMissFb);
+            if (localMissRes && localMissRes.skippedMirrorKeys.length > 0) {
+                evictLocalMirrorKeys(localMissRes.skippedMirrorKeys, config);
+            }
+            if (localMissRes && localMissRes.profile) {
+                setMemCached(mKey, localMissRes.profile, s3cfg.cacheTtlMs);
+                if (cb) cb(null, localMissRes.profile);
                 return;
             }
             setMemCached(mKey, null, s3cfg.cacheTtlMs);
@@ -368,16 +501,13 @@ function getProfileAsync(width, height, streamType, config, opts, cb) {
                     tryKey(idx + 1);
                     return;
                 }
-                safeLogWarn('LayoutStore> S3 getObject failed for s3://' + s3cfg.bucket + '/' + key +
-                    ', falling back to local cache: ' + (err.message || err));
-                var localFb = null;
-                var localFbErr = null;
-                try {
-                    localFb = getLocalCachedProfile(width, height, streamTag, config);
-                } catch (le2) {
-                    localFbErr = le2;
+                if (isAccessDeniedS3Error(err) && idx + 1 < keysToTry.length) {
+                    accessDeniedErr = err;
+                    tryKey(idx + 1);
+                    return;
                 }
-                if (cb) cb(localFbErr, localFbErr ? undefined : localFb);
+                fallbackLocalWithMirrors('LayoutStore> S3 getObject failed for s3://' + s3cfg.bucket + '/' + key +
+                    ', falling back to local cache', err);
                 return;
             }
 
@@ -394,7 +524,10 @@ function getProfileAsync(width, height, streamType, config, opts, cb) {
                 parsedProfile = parsed;
                 setMemCached(mKey, parsedProfile, s3cfg.cacheTtlMs);
                 try {
-                    saveLocalCachedProfile(parsedProfile, parsedProfile.pollutant || streamTag, config);
+                    if (idx > 0 && !accessDeniedErr) {
+                        evictLocalMirrorKeys([cacheKey(width, height, streamTag)], config);
+                    }
+                    saveLocalCachedProfile(parsedProfile, parsedProfile.pollutant || streamTag, config, { origin: 's3-mirror' });
                 } catch (_mirrorErr) {
                     // Best-effort local disk mirror
                 }
@@ -516,6 +649,11 @@ function saveProfileAsync(profile, streamType, config, opts, cb) {
         }
         setMemCached(memKey(s3cfg, profile.canvas.width, profile.canvas.height, streamTag), profile, s3cfg.cacheTtlMs);
         clearNegativeMemEntries();
+        try {
+            saveLocalCachedProfile(profile, streamTag, config, { origin: 's3-mirror' });
+        } catch (_mirrorMarkErr) {
+            // Best-effort update of origin metadata after S3 PUT
+        }
         if (cb) {
             cb(null, {
                 localSaved: localSaved,

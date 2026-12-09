@@ -136,7 +136,7 @@
     "verifyMapBorder": false,
     "requireWhiteMargins": false,
     "checkInterFrameDrift": false,
-    "minMapLegendCoverage": 0,
+    "minMapLegendCoverage": 0.15,
     "enforceStrictEndpoints": false
   },
   "verification": {

@@ -31,6 +31,44 @@ var CORE_STATIONS = [
     { name: 'jeju', lat: 33.4996, lon: 126.5312 }
 ];
 
+function buildRuntimeProvenance() {
+    var codeRevision = null;
+    try {
+        codeRevision = execFileSync('git', ['rev-parse', 'HEAD'], {
+            cwd: REPO_ROOT,
+            encoding: 'utf8'
+        }).trim();
+    } catch (_gitErr) {
+        codeRevision = null;
+    }
+    var files = [
+        'server/controllers/airkorea.dust.image.controller.js',
+        'server/lib/airkorea.finedust.image.parser.js',
+        'server/lib/airkoreaImageLayout.js',
+        'server/lib/airkoreaLayoutRefiner.js',
+        'server/lib/airkoreaLayoutStore.js',
+        'server/lib/airkoreaLlmCalibrator.js',
+        'server/lib/airkoreaCoastlineData.js',
+        'server/lib/airkoreaCoastlineCalibrator.js',
+        'server/lib/airkoreaPngEncoder.js',
+        'server/scripts/airkorea-layout-sync.js',
+        'server/data/airkorea-layouts/608x772-ANY.json',
+        'server/data/airkorea-layouts/820x820-ANY.json',
+        'server/data/airkorea-layouts/820x830-ANY.json'
+    ].sort();
+    var hashes = {};
+    files.forEach(function (rel) {
+        var abs = path.join(REPO_ROOT, rel);
+        hashes[rel] = crypto.createHash('sha256').update(fs.readFileSync(abs)).digest('hex');
+    });
+    var bundleSha = crypto.createHash('sha256').update(JSON.stringify(hashes)).digest('hex');
+    return {
+        codeRevision: codeRevision,
+        runtimeSourceHashes: hashes,
+        runtimeSourceBundleSha256: bundleSha
+    };
+}
+
 function ensure830RealGifs() {
     fs.mkdirSync(GIFS_830_DIR, { recursive: true });
     var targets = [
@@ -528,8 +566,12 @@ async function run(argv) {
     var calibrationPassedRuns = results.filter(function (r) { return r.calibrationOk; }).length;
     var parityPassedRuns = results.filter(function (r) { return r.parityOk; }).length;
     var passed = results.filter(function (r) { return r.ok; }).length;
+    var provenance = buildRuntimeProvenance();
     var summary = {
         generatedAt: new Date().toISOString(),
+        codeRevision: provenance.codeRevision,
+        runtimeSourceBundleSha256: provenance.runtimeSourceBundleSha256,
+        runtimeSourceHashes: provenance.runtimeSourceHashes,
         providers: cli.providers,
         formats: cli.formats,
         totalRuns: results.length,
