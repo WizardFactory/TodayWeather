@@ -361,10 +361,7 @@ struct TabMenu: View {
 
     /// A tab's label as it shows selected (semibold) or not.
     private func label(_ tab: ShellTab, selected: Bool) -> some View {
-        Text(catalog(tab.textKey))
-            .font(.system(size: labelSize, weight: selected ? .semibold : .regular))
-            .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true)
+        TabLabel(text: catalog(tab.textKey), size: labelSize, selected: selected)
     }
 
     /// A tab's glyph over its label, with the tab's padding and its least size.
@@ -436,6 +433,20 @@ struct TabMenu: View {
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
+    }
+}
+
+/// A tab's label as the menu draws it, selected (semibold) or not, at `size` points.
+struct TabLabel: View {
+    let text: String
+    let size: CGFloat
+    let selected: Bool
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: size, weight: selected ? .semibold : .regular))
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 

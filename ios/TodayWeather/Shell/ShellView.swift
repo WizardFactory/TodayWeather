@@ -262,7 +262,7 @@ struct ShellFrame: View {
         /// The basis of a menu laid out at `textSize` (its labels take the chrome's size, `CordovaChromeTextSize`) and
         /// `legibilityWeight`, in `catalog`, at `placement`'s widths.
         init(textSize: DynamicTypeSize, legibilityWeight: LegibilityWeight?, catalog: String,
-             placement: FoldDivision.MenuPlacement) {
+             placement: FoldDivision.MenuPlacement, labels: TabLabelForm = .full) {
             self.textSize = CordovaChromeTextSize.chrome(textSize)
             bold = legibilityWeight == .bold
             self.catalog = catalog
