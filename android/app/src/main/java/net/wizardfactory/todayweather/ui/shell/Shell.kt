@@ -128,7 +128,6 @@ import androidx.compose.ui.unit.offset
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import net.wizardfactory.todayweather.core.domain.shell.BottomArea
 import net.wizardfactory.todayweather.core.domain.shell.Strip
@@ -388,15 +387,14 @@ fun TodayWeatherShell(
         else BottomArea.plan(window, menuBlock, { bannerHeight }, wanted = banner.wanted, hidden = tabHidden, density = density.density)
         // Nothing is planned before the window and the menu are measured: a restored strip stays until then.
         val measured = windowPx != IntSize.Zero && menuBlockPx > 0
-        // What the layout had measured when this composition planned: the window and the menu block; and the same in the
-        // terms the strip's own layout sees, the bar's width, the area under the status bar and the bar's height.
-        val plannedIn = StripReport.Measured(windowPx, menuBlockPx)
+        // What the layout had measured when this composition planned, in the terms the strip's own layout sees: the bar's
+        // width, the area under the status bar and the bar's height (the menu block).
         val plannedLayout = if (!measured) null else StripLayoutPlan(windowPx.width - bars.left - bars.right, windowPx.height - bars.top, menuBlockPx)
-        val report = remember(reservation) { StripReport(reservation, covers) { StripReport.Measured(windowPx, menuBlockPx) } }
+        val report = remember(reservation) { StripReport(reservation, covers) }
         SideEffect {
             report.banner = banner
             report.slot = plan.slot
-            report.plannedIn = plannedIn
+            report.planned = plannedLayout
             report.hiddenBesidesCovers = hiddenBesidesCovers
             if (measured) {
                 // App Open's hold only hides the banner's view (TwAds), so its strip stays planned and reserved, empty; while
@@ -404,8 +402,9 @@ fun TodayWeatherShell(
                 // over the tabs changes nothing here: the plan is the tab's (tabHidden), and the page itself shows no strip
                 // (BannerStripBox, OverlayHost; #3383).
                 reservation.target(plan.target, Triple(window, menuBlockPx, bannerHeight))
-                // The banner hears of a strip once it is laid out with the pages' padding (BannerStripBox), so a request
-                // waits for a strip on screen (BA-3, CODEX-3271-2); a release needs no layout and is heard at once.
+                // The banner hears of a strip only from the layout pass that places it (stripLayout), so a request waits
+                // for a strip on screen (BA-3, CODEX-3271-2, -3396-9); this plan only keeps or drops that grant, and a
+                // release needs no layout and is heard at once.
                 report.send()
             }
         }
@@ -537,72 +536,64 @@ fun TodayWeatherShell(
 
 /**
  * What the shell tells the banner ([ShellBanner.place]): the strip the window can host, whether something hides it,
- * and the reserved strip only once [BannerStripBox] has laid it out with the pages' padding ([laidOut]), so TwAds requests
- * the banner into a strip that is on screen (BA-3, CODEX-3271-2, as iOS reports the strip its body lays out).
+ * and the reserved strip only while [stripLayout] has placed it on screen with the pages' padding, so TwAds requests and
+ * shows the banner only in a strip that is on screen (BA-3, CODEX-3271-2, as iOS reports the strip its body lays out).
  *
- * The window is learned in a layout pass ([measuredNow]), so a composition plans with what the layout before it measured
- * ([plannedIn]), and a box first laid out in a new window would pair the old window's slot with a strip laid out in the
- * new one. A laid-out strip is paired only with a slot planned in the window it was laid out in (CODEX-3386-9); a box
- * laid out in a newer window waits for that window's plan, one composition later, and the banner hears nothing new
- * meanwhile.
+ * Its one state is [granted] (CODEX-3396-9): none, or the strip and the layout of the pass that placed it. Only a pass
+ * that keeps BA-7 and is the one the composition planned places the strip and reports it ([placed]), from its placement,
+ * after the strip's content is placed; it grants that strip while it is the reserved one and its layout is the plan's. A
+ * pass that fails withdraws it at once ([withdraw]), and the next plan drops a grant that no longer matches it or the
+ * reservation; so a withdrawn strip is granted again only by a new layout that places it, never by an earlier one.
+ *
+ * The window is learned in a layout pass, so a composition plans with what the layout before it measured ([planned]):
+ * a box laid out in a newer window fails its pass (it is not the plan's) and is withdrawn; that window's plan comes one
+ * composition later and its pass grants (CODEX-3386-9).
  *
  * It reports at the shell's compositions and its strip's layouts, with the covers registered at that moment
  * (CODEX-3386-17). A dialog whose first frame neither recomposes the shell nor lays out the strip is heard in the next
- * frame; until then the banner keeps its last value (CODEX-3386-19).
+ * frame; until then the banner keeps its last value (CODEX-3386-19). The covers, App Open's hold and a page over the tabs
+ * are no part of the grant: the covers and the hold hide the banner in TwAds with the strip reserved; a page over the
+ * tabs removes the strip's box ([detached]).
  */
 internal class StripReport(
     private val reservation: StripReservation,
     private val covers: BannerCovers,
-    private val measuredNow: () -> Measured,
 ) {
-    /** What a layout pass measured: the window and the menu block, in pixels. */
-    data class Measured(val window: IntSize, val menuBlock: Int)
-
     var banner: ShellBanner? = null
     var slot: Strip? = null
-    var plannedIn: Measured? = null
+    /** The layout the shell's last composition planned the strip for; null: the window or the menu is not measured yet. */
+    var planned: StripLayoutPlan? = null
     /** What hides the banner as the shell composed it, but the covers ([send] reads them as it is called). */
     var hiddenBesidesCovers = false
-    private var laidOut: Strip? = null
-    private var laidOutIn: Measured? = null
-    /** The strip's last layout pass kept BA-7 and the plan ([stripLayout], CODEX-3396-7). */
-    private var layoutOk = true
+    /** The strip a pass placed and that pass's layout, while they are the reservation's and the plan's; null: none or withdrawn. */
+    private var granted: Pair<Strip, StripLayoutPlan>? = null
 
-    /** A plan was made for a measured window and menu: before it the banner hears nothing from this shell. */
-    private val planned: Boolean get() = plannedIn.let { it != null && it.window != IntSize.Zero && it.menuBlock > 0 }
-
+    /** Tells the banner; a grant that no longer matches the reservation or the plan is dropped first, never restored here. */
     fun send() {
+        granted = granted?.takeIf { (strip, layout) -> strip == reservation.reserved && layout == planned }
         // The covers as registered now (CODEX-3386-17): a dialog registers in an effect after the composition that shows it
         // (CoverBanner), which runs before this composition's SideEffect and before the layout pass that reports its strip,
         // so a strip laid out in the frame a dialog first shows is told with the dialog, not with the composition's count.
         val covered = hiddenBesidesCovers || covers.any
-        banner?.place?.invoke(slot, laidOut?.takeIf { layoutOk && it == reservation.reserved && laidOutIn == plannedIn }, covered)
+        banner?.place?.invoke(slot, granted?.first, covered)
     }
 
-    /**
-     * [BannerStripBox] laid out [strip], in the window the layout has measured now. A layout other than the plan's
-     * withdraws the strip at once (CODEX-3396-7): the banner holds a laid-out strip only while its layout is the one
-     * planned, and is told it again by the plan that matches it.
-     */
-    fun laidOut(strip: Strip) {
-        val now = measuredNow()
-        if (laidOut == strip && laidOutIn == now) return
-        laidOut = strip
-        laidOutIn = now
-        if (planned) send()
+    /** A pass that kept BA-7 and its plan placed [strip] with its content ([stripLayout]): the one way to a grant. */
+    fun placed(strip: Strip, layout: StripLayoutPlan) {
+        if (granted?.let { it.first == strip && it.second == layout } == true) return
+        granted = (strip to layout).takeIf { strip == reservation.reserved && layout == planned }
+        if (planned != null) send()
     }
 
-    /** The strip's layout pass kept BA-7 and the plan, or not ([stripLayout]): a change is told at once, from the pass. */
-    fun checked(ok: Boolean) {
-        if (layoutOk == ok) return
-        layoutOk = ok
-        if (planned) send()
+    /** A pass failed BA-7 or its plan ([stripLayout]): nothing is granted, at once, from the pass. */
+    fun withdraw() {
+        val had = granted != null
+        granted = null
+        if (had && planned != null) send()
     }
 
     fun detached() {
-        layoutOk = true
-        laidOut = null
-        laidOutIn = null
+        granted = null
     }
 }
 
@@ -610,15 +601,15 @@ internal class StripReport(
  * The reserved strip (BA-2, BA-3): from the banner's top down to the tab bar, the window's inner width, with a box of
  * the banner's size at its top at the same width as the bar (#3392). The banner is opaque; the rest of the strip (the gap
  * below it) shows the page's background: the page's viewport ends above the strip, so nothing of the page lies there and
- * no guard is needed. Inert while the banner loads or fails. Once laid out, it is reported to the banner ([report]).
+ * no guard is needed. Inert while the banner loads or fails. Its layout ([stripLayout]) reports it to the banner ([report]).
  */
 @Composable
 private fun BannerStripBox(strip: Strip, banner: ShellBanner?, report: StripReport, modifier: Modifier) {
     DisposableEffect(report) { onDispose { report.detached() } }
     // The strip's pixels are those BA-7 counted (BottomArea.stripPx, CODEX-3393-3).
     val density = LocalDensity.current.density
-    Box(modifier.fillMaxWidth().height(BottomArea.guardDp(strip.heightDp, density).dp).testTag(ShellTags.BANNER_STRIP)
-        .onGloballyPositioned { report.laidOut(strip) }, contentAlignment = Alignment.TopCenter) {
+    Box(modifier.fillMaxWidth().height(BottomArea.guardDp(strip.heightDp, density).dp).testTag(ShellTags.BANNER_STRIP),
+        contentAlignment = Alignment.TopCenter) {
         Box(Modifier.fillMaxWidth().height(strip.heightDp.dp).testTag(ShellTags.BANNER_BOX)) {
             if (banner?.shown == true) Box(Modifier.fillMaxSize().testTag(ShellTags.BANNER)) { banner.content() }
         }
@@ -686,7 +677,7 @@ private fun Modifier.bottomPadding(bottomPx: (widthPx: Int, heightPx: Int) -> In
 }
 
 /** The layout a composition planned the strip for (CODEX-3396-7): the bar's width, the area under the status bar and the bar's height, in pixels. */
-private data class StripLayoutPlan(val widthPx: Int, val areaPx: Int, val barPx: Int)
+internal data class StripLayoutPlan(val widthPx: Int, val areaPx: Int, val barPx: Int)
 
 /**
  * The reserved strip's place above the bar and its BA-7 check in the layout pass that draws it (CODEX-3396-5, -7): the
@@ -694,9 +685,9 @@ private data class StripLayoutPlan(val widthPx: Int, val areaPx: Int, val barPx:
  * may show its banner only while this pass keeps the viewport at least 360 dp with it ([BottomArea.fitsAbove], the area
  * being the constraints' height under the status bar) and is the pass the composition planned for ([planned]; null:
  * nothing planned yet). Otherwise its content is not placed (no creative drawn, no touch on it; the page's background
- * shows, as in an empty strip) and the banner's report is withdrawn at once ([StripReport.checked]), so the banner
- * neither shows nor requests until a laid-out strip that matches a plan is reported again. The reservation itself still
- * follows the plan at BA-5's stable transitions.
+ * shows, as in an empty strip) and the banner's report is withdrawn at once ([StripReport.withdraw]), so the banner
+ * neither shows nor requests until a later pass that keeps both places the strip and reports it from its placement
+ * ([StripReport.placed], CODEX-3396-9). The reservation itself still follows the plan at BA-5's stable transitions.
  */
 private fun Modifier.stripLayout(strip: Strip, metrics: TabBarMetrics, bottomInsetDp: Float, density: Float, planned: StripLayoutPlan?,
                                  report: StripReport) = layout { measurable, constraints ->
@@ -704,10 +695,17 @@ private fun Modifier.stripLayout(strip: Strip, metrics: TabBarMetrics, bottomIns
     val bar = metrics.at(width).heightPx
     val bottom = BottomArea.heightPx(bar / density, null, bottomInsetDp, density)
     val fits = BottomArea.fitsAbove(constraints.maxHeight, bar, strip.heightDp, bottomInsetDp, density)
-    val ok = fits && (planned == null || planned == StripLayoutPlan(width, constraints.maxHeight, bar))
-    report.checked(ok)
+    val pass = StripLayoutPlan(width, constraints.maxHeight, bar)
+    val ok = fits && (planned == null || planned == pass)
+    if (!ok) report.withdraw()
     val placeable = measurable.measure(constraints.offset(vertical = -bottom))
-    layout(constraints.constrainWidth(placeable.width), constraints.constrainHeight(placeable.height + bottom)) { if (ok) placeable.place(0, 0) }
+    layout(constraints.constrainWidth(placeable.width), constraints.constrainHeight(placeable.height + bottom)) {
+        if (ok) {
+            placeable.place(0, 0)
+            // From this placement, with the strip's content placed: the grant comes from this layout, not an earlier one.
+            report.placed(strip, pass)
+        }
+    }
 }
 
 /** Takes every touch inside the element and does nothing with it, so nothing under it hears the touch (BA-2). */

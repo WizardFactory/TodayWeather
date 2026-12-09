@@ -87,7 +87,7 @@
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AdMobBanner.kt": "197d0df2728a3b5cb9206435f85d6b70ec8c09f157a02b2951d0b351e03025b4",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenAds.kt": "0482f403482c3872c4a918367e7dd60e8d1266c820ffe3e2df98eccb6e48ed1d",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenService.kt": "89d5883fa226ff02676ec55ce694d756b982c57f5feec00216a858abae510478",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt": "d4c4a9be52d9e0729f31859494e0809a3e5dc53779333a80a98a53802d9339c1",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt": "b39dea4face9a80fa0bf4efebbe23039fc5d9e1b1096546146e139f71c0d2098",
     "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt": "3ca1a466610de66b38fe8bbbe87e5596057bc68460ee69d17d6c6be989b2966b",
     "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BottomArea.kt": "f55b1bddcea9471bef7180f2db30c2b15e4e92e0fe6ae129075fc20a4c07fc51",
     "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Glyphs.kt": "740f818877aeba7ef0a2d565ca6094a602959ef86d9ca2f8843b00b95ee64bf5",
@@ -482,6 +482,15 @@
         "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BottomArea.kt"
       ],
       "scope": "Review round 3 of PR #3396 (CODEX-3396-7, -8): the strip's own layout pass checks BA-7 and the plan and shows no banner in a pass that fails either; a page keeps the accessibility focus by the viewport's whole change. These captures show the banner in strips whose layout keeps BA-7 and the plan, so they look the same. The hashes are renewed, the capture was not rerun."
+    },
+    {
+      "id": "issue-3395-r4",
+      "issue": 3395,
+      "date": "2026-12-09 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt"
+      ],
+      "scope": "Review round 4 of PR #3396 (CODEX-3396-9): the banner's permission to request or show comes only from the layout pass that places its strip, never from an earlier layout; a withdrawn strip is granted again only by a new placement. The captures show banners in strips placed by such passes, so they look the same. The hash is renewed, the capture was not rerun."
     }
   ]
 }
