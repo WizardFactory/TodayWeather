@@ -335,7 +335,7 @@ fun TodayWeatherShell(
     // The tab bar's labels measured for this composition (#3395). The bar's form and height follow from the width each
     // layout pass gives it ([TabBarMetrics.at]); the drawn stack (the bar, the strip's place, the page's viewport, the
     // hairline) takes them from its own constraints in that pass, so it is the bar drawn in the same frame (CODEX-3396-5).
-    val tabBar = rememberTabBarMetrics(selected)
+    val tabBar = rememberTabBarMetrics()
     // The bar's height as the last layout measured it, for the composition's plan (BA-7) and the reservation, which read it
     // a frame late as they read the window (see the stack's layout below).
     var menuBlockPx by remember { mutableIntStateOf(0) }
@@ -894,16 +894,15 @@ data class TabBar(val form: TabLabelForm, val heightPx: Int)
  * The tab bar's labels measured once for a composition, and the form and height they give a bar of any width (#3395).
  * Each label is measured on one line with its own style, in the regular and the selected weight, at the composition's
  * density and font scale and with its font resolver, which applies the system's font weight adjustment (Bold Text); a new
- * density, font scale, resolver, language or selected tab gives new metrics. [at] takes the width a layout pass gives
+ * density, font scale, resolver or language gives new metrics. [at] takes the width a layout pass gives
  * the bar (CODEX-3396-5): every label against its own tab's room as the Row divides that width (CODEX-3396-3,
  * [TabLabels]), and the tab's height: its padding, the glyph's line and, unless the form is icons only, the tallest shown
- * label line (the selected tab's in its weight), at least the 48 dp target.
+ * label line across all tabs and both weights (so switching tabs never changes the bar's height, BA-5), at least the 48 dp target.
  */
 @Stable
 internal class TabBarMetrics(
     private val full: List<Pair<IntSize, IntSize>>,
     private val short: List<Pair<IntSize, IntSize>>,
-    private val selected: Tab,
     private val glyphPx: Int,
     private val paddingPx: Int,
     private val verticalPaddingPx: Int,
@@ -922,26 +921,26 @@ internal class TabBarMetrics(
             TabLabelForm.SHORT -> short
             TabLabelForm.NONE -> null
         }
-        val label = shown?.let { sizes -> Tab.entries.maxOf { tab -> sizes[tab.ordinal].let { if (tab == selected) it.second else it.first }.height } } ?: 0
+        val label = shown?.maxOf { (regular, bold) -> maxOf(regular.height, bold.height) } ?: 0
         last = TabBar(form, maxOf(targetPx, 2 * verticalPaddingPx + glyphPx + label))
         lastWidth = widthPx
         return last
     }
 }
 
-/** [TabBarMetrics] for the composition's density, font scale, font resolver and strings, with [selected] selected. */
+/** [TabBarMetrics] for the composition's density, font scale, font resolver and strings. */
 @Composable
-internal fun rememberTabBarMetrics(selected: Tab): TabBarMetrics {
+internal fun rememberTabBarMetrics(): TabBarMetrics {
     val full = Tab.entries.map { stringResource(it.fullLabel) }
     val short = Tab.entries.map { stringResource(it.shortLabel) }
     val measurer = rememberTextMeasurer(cacheSize = 24)
     val density = LocalDensity.current
-    return remember(measurer, density, full, short, selected) {
+    return remember(measurer, density, full, short) {
         fun size(text: String, bold: Boolean) = measurer.measure(text, tabLabelStyle(Color.Unspecified, bold), softWrap = false, maxLines = 1).size
         val glyph = measurer.measure(Glyphs.STAR, tabGlyphStyle(Color.Unspecified), softWrap = false, maxLines = 1,
             density = Density(density.density, fontScale = 1f)).size.height
         with(density) {
-            TabBarMetrics(full.map { size(it, false) to size(it, true) }, short.map { size(it, false) to size(it, true) }, selected, glyph,
+            TabBarMetrics(full.map { size(it, false) to size(it, true) }, short.map { size(it, false) to size(it, true) }, glyph,
                 TabPadding.roundToPx(), TabVerticalPadding.roundToPx(), TabTarget.roundToPx())
         }
     }
@@ -966,7 +965,7 @@ internal fun rememberTabBarMetrics(selected: Tab): TabBarMetrics {
  */
 @Composable
 fun TabMenu(selected: Tab, colors: ShellColors, onTab: (Tab) -> Unit, selectedTabFocus: FocusRequester? = null) =
-    TabMenu(selected, colors, onTab, rememberTabBarMetrics(selected), selectedTabFocus)
+    TabMenu(selected, colors, onTab, rememberTabBarMetrics(), selectedTabFocus)
 
 @Composable
 private fun TabMenu(selected: Tab, colors: ShellColors, onTab: (Tab) -> Unit, metrics: TabBarMetrics, selectedTabFocus: FocusRequester?) {

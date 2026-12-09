@@ -215,10 +215,12 @@ class TabLabelsFitTest {
         ShellFit.show(rule, Theme.LIGHT, "KR")
         val problems = mutableListOf<String>()
         val forms = mutableSetOf<Form>()
+        val heights = mutableSetOf<Int>()
         // Each tab selected in turn, so every label is checked in the regular and the selected (semibold) weight.
         for (selected in Tab.entries) {
             rule.onNodeWithTag(ShellTags.tab(selected)).performClick()
             rule.waitForIdle()
+            heights += rule.onNodeWithTag(ShellTags.TAB_MENU).fetchSemanticsNode().boundsInRoot.height.toInt()
             val shown = Tab.entries.map { tab -> label(tab) }
             val texts = shown.map { it?.layoutInput?.text?.text ?: "" }
             val form = when {
@@ -242,11 +244,26 @@ class TabLabelsFitTest {
         File(out, "${catalog.name}-$scale.png").outputStream().use { image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
         assertEquals(emptyList(), problems, "${catalog.name} at $scale")
         assertEquals(1, forms.size, "one form whichever tab is selected: $forms")
+        assertEquals(1, heights.size, "one bar height whichever tab is selected: $heights")
         if (expected != null) assertEquals(expected, forms.single(), "${catalog.name} at $scale")
         val bar = rule.onNodeWithTag(ShellTags.TAB_MENU).fetchSemanticsNode().boundsInRoot
         val heightDp = with(rule.density) { bar.height.toDp() }
         // The bar's height follows the form: icons only, it is the 48 dp target; with a label line, taller.
         if (forms.single() == Form.NONE) assertEquals(48f, heightDp.value, 0.5f, "icons only") else assertTrue(heightDp > 48.dp, "a label line: $heightDp")
+    }
+
+    /** The bar's height takes the tallest label line across both regular and selected weights, independent of selection. */
+    @Test
+    fun barHeightUsesBothWeightsRegardlessOfSelection() {
+        val metrics = TabBarMetrics(
+            full = List(4) { androidx.compose.ui.unit.IntSize(20, 12) to androidx.compose.ui.unit.IntSize(24, 18) },
+            short = List(4) { androidx.compose.ui.unit.IntSize(10, 12) to androidx.compose.ui.unit.IntSize(12, 16) },
+            glyphPx = 24,
+            paddingPx = 4,
+            verticalPaddingPx = 6,
+            targetPx = 48,
+        )
+        assertEquals(54, metrics.at(400).heightPx)
     }
 
     /** The tab's label as it is laid out ([tabLabel]: its text node in the unmerged tree, CODEX-3396-6); null with icons only. */
