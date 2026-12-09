@@ -22,7 +22,7 @@ interface AppOpenPresenter {
     /** The selected place's first weather load has settled: its weather is held, or the load failed with a retry prompt. */
     fun weatherSettled(): Boolean
 
-    /** A presentation from this presenter is about to cover it (the banner hides, PR-4; the resume reload, PR-3). */
+    /** A presentation from this presenter is about to cover it (the resume reload, PR-3; the banner follows [AppOpenService.presentation]). */
     fun presenting()
 
     /** That presentation ended; [failed] before an impression. */
@@ -178,7 +178,7 @@ class AppOpenService(
     val presenting: Boolean get() = ads.presenting
 
     /**
-     * The presentation as the shell of [token]'s view model sees it (CODEX-3348-21): an App Open ad covers exactly the
+     * The presentation as the shell and the banner of [token]'s view model see it (CODEX-3348-21, #3372): an App Open ad covers exactly the
      * activity that presented it, so [FullScreenPresentation.presenting] is true from the SDK's start to its end of a
      * presentation started by [token]'s presenter, and its listeners hear that start and end at once, whether or not the
      * presenter is resumed. For every other token no presentation exists. The view model creates it once, so the shell's

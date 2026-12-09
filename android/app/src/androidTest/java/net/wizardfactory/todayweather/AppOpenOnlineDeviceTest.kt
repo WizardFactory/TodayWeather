@@ -16,6 +16,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.File
 import net.wizardfactory.todayweather.core.domain.shell.Tab
@@ -23,7 +24,9 @@ import net.wizardfactory.todayweather.ui.forecast.ForecastTags
 import net.wizardfactory.todayweather.ui.forecast.RETRY_DIALOG
 import net.wizardfactory.todayweather.ui.shell.ShellTags
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
@@ -32,9 +35,10 @@ import org.junit.runner.RunWith
 /**
  * Google's App Open test ad on an emulator with network (#3258): with `-e ads online -e adFormats appopen` (fixed Remote
  * Config values, `FixedRemoteConfig`), the debug build's test unit loads after the consent flow, shows on a return from
- * the background with an impression, and its close returns to the same activity and tab once; the anchored banner stays
- * hidden until the next deliberate interaction, here a tab selected without a touch (PR-4); a page shown 300 px from its
- * end keeps its offset although the ad hides the system bars (#3297). The SDK's callbacks are
+ * the background with an impression, and its close returns to the same activity and tab once; the anchored banner is
+ * hidden while the ad is presented (the presenting activity's own banner state, read while Google's ad is up,
+ * CODEX-3375-4) and shows again after the close with no interaction (PR-4, #3372); a page shown
+ * 300 px from its end keeps its offset although the ad hides the system bars (#3297). The SDK's callbacks are
  * recorded by [AppOpenRecorder] around Google's request. Release CI's device suites run offline; the manual online
  * release gate `tools/emulator/run-ads-check.sh` runs this check (README, Ads). Each state is captured to the app's files
  * (ads/).
@@ -68,6 +72,7 @@ class AppOpenOnlineDeviceTest {
         compose.onNodeWithTag(ForecastTags.PAGE).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -NEAR_END_PX) }
         compose.waitForIdle()
         val offset = pageOffset()
+        assertTrue("the banner shows before the ad", bannerShown(main))
         capture("app-open-before")
 
         device.home(main)
@@ -75,6 +80,8 @@ class AppOpenOnlineDeviceTest {
         val ad = device.await("the App Open ad covers the app") { device.resumedActivity()?.takeIf { it.javaClass.name == AD_ACTIVITY } }
         device.until("the SDK reported the impression") { "impression" in AppOpenRecorder.callbacks }
         Thread.sleep(2_000)
+        // PR-4 (CODEX-3375-4): the presenting activity's banner is hidden while Google's ad is up.
+        assertFalse("PR-4: the banner is hidden while the ad is presented", bannerShown(main))
         capture("app-open-shown")
         close(ad)
 
@@ -84,21 +91,19 @@ class AppOpenOnlineDeviceTest {
         Thread.sleep(3_000)
         assertEquals("one presentation, dismissed once", listOf("showed", "impression", "dismissed"),
             AppOpenRecorder.callbacks.filter { it in setOf("showed", "impression", "dismissed", "failedToShow") })
-        // The return's one reload fails (the test app has no weather server) and its retry dialog covers the banner
-        // whatever the hold (BA-6, #3259). Close it with an accessibility click: a touch would itself release the hold.
+        // The return's one reload fails (the test app has no weather server) and its retry dialog covers the banner (BA-6,
+        // #3259). Close it with an accessibility click, so that no touch reaches the app.
         if (compose.onAllNodes(hasTestTag(RETRY_DIALOG)).fetchSemanticsNodes().isNotEmpty()) {
             compose.onNode(hasText(device.app.getString(R.string.LOC_CLOSE)) and hasAnyAncestor(hasTestTag(RETRY_DIALOG)))
                 .performSemanticsAction(SemanticsActions.OnClick)
             compose.waitForIdle()
         }
-        capture("app-open-closed")
-        assertEquals("PR-3: the same scroll offset near the page's end", offset, pageOffset(), 0.5f)
-        // PR-4: hidden until the next deliberate interaction, then back.
-        compose.onNodeWithTag(ShellTags.BANNER).assertDoesNotExist()
-        // A tab selected without any touch of the activity (the accessibility click, as TalkBack or a keyboard's Enter).
-        compose.onNodeWithTag(ShellTags.tab(Tab.HOURLY)).performSemanticsAction(SemanticsActions.OnClick)
+        // PR-4 (#3372): the banner is back after the close with no interaction at all.
         compose.waitUntil(BANNER_WAIT_MS) { compose.onAllNodes(hasTestTag(ShellTags.BANNER)).fetchSemanticsNodes().isNotEmpty() }
-        capture("app-open-banner-back")
+        assertEquals("PR-3: the same scroll offset near the page's end", offset, pageOffset(), 0.5f)
+        compose.onNodeWithTag(ShellTags.tab(Tab.DAILY)).assertIsSelected()
+        assertTrue("PR-4: the banner shows again", bannerShown(main))
+        capture("app-open-closed")
     }
 
     /**
@@ -118,6 +123,13 @@ class AppOpenOnlineDeviceTest {
             else if (it % 5 == 4) automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
             Thread.sleep(1_000)
         }
+    }
+
+    /** The activity's own banner decision ([TwAds.shown] of its view model), read on the main thread. */
+    private fun bannerShown(main: MainActivity): Boolean {
+        var shown = false
+        device.instrumentation.runOnMainSync { shown = ViewModelProvider(main)[OpenedModel::class.java].ads.shown.value }
+        return shown
     }
 
     private fun pageOffset(): Float =

@@ -116,7 +116,7 @@ class PlacesScreenTest {
 
     private fun string(id: Int) = rule.activity.getString(id)
 
-    /** The deliberate interactions the screens reported (PR-4: they end App Open's hold). */
+    /** The deliberate interactions the screens reported (PR-1, E-8: they end App Open's cold window and entry opportunity). */
     private var interactions = 0
 
     /** While it is set, weather requests wait for it (the rows' loads at entry come before). */
@@ -242,7 +242,7 @@ class PlacesScreenTest {
 
     /**
      * CODEX-3348-12: with no enabled place S02's search field takes the focus by itself (`setInputFocus`, after 100 ms):
-     * no user action, so no deliberate interaction; App Open's hold stays and a cold launch's window stays open.
+     * no user action, so no deliberate interaction; a cold launch's App Open window stays open.
      */
     @Test
     fun theSearchFieldsOwnFocusIsNoInteraction() {

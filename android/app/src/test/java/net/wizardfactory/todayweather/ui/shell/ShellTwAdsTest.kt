@@ -12,6 +12,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -77,50 +78,61 @@ class ShellTwAdsTest {
         override fun values() = mapOf("tw_banner_enabled" to "true", "tw_banner_delay_seconds" to "0", RemoteBannerConfig.APP_BANNER_ENABLED to "true")
     }
 
-    /** Requests of a width in [noFill] fail at once; the others stay loading until [fail] answers the last of them. */
+    /**
+     * Requests of a width in [noFill] fail at once; the others stay loading until [fail] or [load] answers the last of
+     * them.
+     */
     private class Adapter(val noFill: Set<Int> = emptySet()) : BannerAdapter {
         val widths = mutableListOf<Int>()
         private var failed: (() -> Unit)? = null
+        private var loaded: (() -> Unit)? = null
         override fun create(widthDp: Int, onLoaded: () -> Unit, onFailed: () -> Unit) {
             widths += widthDp
-            if (widthDp in noFill) onFailed() else failed = onFailed
+            if (widthDp in noFill) onFailed() else {
+                failed = onFailed
+                loaded = onLoaded
+            }
         }
         override fun destroy() {}
         fun fail() = failed!!.invoke()
+        fun load() = loaded!!.invoke()
     }
 
     private class Ad : ReadyAppOpenAd {
         override fun show(activity: Activity, events: AppOpenEvents) = error("the presenter presents")
     }
 
-    /** A main activity's presenter, as MainActivity's: it holds its own TwAds's banner for the ad (PR-4). */
-    private class Presenter(val ads: TwAds) : AppOpenPresenter {
-        override val token = Any()
+    /**
+     * A main activity's presenter, as MainActivity's, with its view model's banner [ads], which follows its token's
+     * presentation as `OpenedModel` makes it follow (PR-4, #3372). A recreated activity is a new presenter with the same
+     * [token] and banner. [ends] counts the ends the presenter itself heard (PR-3's, on its resume). [resume] and [pause]
+     * are its activity's, in MainActivity's order (`TwAds.resumeAfter`, CODEX-3375-5): App Open's presenter and, for a
+     * resume that is an entry, App Open's entry ([entry]: whether it is an opportunity), then the banner's activity
+     * resumed (CODEX-3375-1).
+     */
+    private inner class Presenter(val ads: TwAds, override val token: Any = Any()) : AppOpenPresenter {
         var events: AppOpenEvents? = null
         var ends = 0
+        init {
+            ads.follow(appOpen.presentation(token))
+        }
         override fun present(ad: ReadyAppOpenAd, events: AppOpenEvents) {
             this.events = events
         }
         override fun weatherSettled() = true
-        override fun presenting() = ads.holdForFullScreen()
+        override fun presenting() {}
         override fun ended(failed: Boolean) {
             ends++
-            if (failed) ads.releaseFullScreenHold()
+        }
+        fun resume(entry: Boolean? = null) = ads.resumeAfter {
+            appOpen.attach(this)
+            entry?.let { appOpen.entry(this, opportunity = it, cold = false) }
+        }
+        fun pause() {
+            appOpen.detach(this)
+            ads.setResumed(false)
         }
     }
-
-    private var width by mutableStateOf<Dp>(300.dp)
-    private var height by mutableStateOf<Dp?>(null)
-    /** Activity A's banner and presenter; the shell's by default. */
-    private val ads = TwAds(scope, RemoteBannerConfig(Source(), scope), { _, _ -> true }) { rule.mainClock.currentTime }
-    private val presenter = Presenter(ads)
-
-    /** Another main activity, B, with its own view model: its banner and presenter (CODEX-3348-21). */
-    private val other = Presenter(TwAds(scope, RemoteBannerConfig(Source(), scope), { _, _ -> true }) { rule.mainClock.currentTime })
-
-    /** The activity whose shell is composed. */
-    private var shellOf = presenter
-    private val shellAds get() = shellOf.ads
 
     /** App Open's process owner with its ads loading at once, chance 100 and room for 99 a day. */
     private val appOpen = AppOpenService(
@@ -140,6 +152,21 @@ class ShellTwAdsTest {
         setupDone = { true },
     )
 
+    private var width by mutableStateOf<Dp>(300.dp)
+    /** A new activity's composition of the same view model's shell (a recreation, CODEX-3375-3). */
+    private var activity by mutableStateOf(0)
+    private var height by mutableStateOf<Dp?>(null)
+    /** Activity A's banner and presenter; the shell's by default. */
+    private val ads = TwAds(scope, RemoteBannerConfig(Source(), scope), { _, _ -> true }) { rule.mainClock.currentTime }
+    private val presenter = Presenter(ads)
+
+    /** Another main activity, B, with its own view model: its banner and presenter (CODEX-3348-21). */
+    private val other = Presenter(TwAds(scope, RemoteBannerConfig(Source(), scope), { _, _ -> true }) { rule.mainClock.currentTime })
+
+    /** The activity whose shell is composed. */
+    private var shellOf = presenter
+    private val shellAds get() = shellOf.ads
+
     /** [of]'s shell with [adapter]'s banner, and App Open warm (the cold launch had its weather first). */
     private fun show(adapter: Adapter, of: Presenter = presenter) {
         setUp(adapter, of)
@@ -149,6 +176,7 @@ class ShellTwAdsTest {
     private fun setUp(adapter: Adapter, of: Presenter) {
         shellOf = of
         shellAds.attach(adapter)
+        shellAds.setResumed(true)
         shellAds.onSdkReady()
         appOpen.sdkReady()
         appOpen.attach(presenter)
@@ -165,7 +193,7 @@ class ShellTwAdsTest {
             val shown by ads.shown.collectAsState()
             val banner = ShellBanner(wanted, shown, heightDp = { 50 }, place = ads::place, presentation = presentation) { Box(Modifier.fillMaxSize()) }
             val h = height
-            Box(Modifier.width(width).then(if (h != null) Modifier.height(h) else Modifier)) {
+            key(activity) { Box(Modifier.width(width).then(if (h != null) Modifier.height(h) else Modifier)) {
                 TodayWeatherShell(ShellState(Theme.LIGHT, "KR", Tab.HOURLY, "2.2.0"), onRefresh = {}, onMenuRow = {}, onExit = {}, banner = banner) {
                     TabContent(refreshing = false, page = {
                         val scroll = rememberScrollState()
@@ -174,7 +202,7 @@ class ShellTwAdsTest {
                         }
                     })
                 }
-            }
+            } }
         }
         settle()
     }
@@ -319,7 +347,7 @@ class ShellTwAdsTest {
         assertTrue(exists(ShellTags.BANNER_STRIP))
         present()
         settle()
-        appOpen.detach(presenter)
+        presenter.pause()
         appOpen.attach(Presenter(TwAds(scope, RemoteBannerConfig(Source(), scope), { _, _ -> true }) { 0L }))
         adapter.fail()
         settle()
@@ -490,10 +518,224 @@ class ShellTwAdsTest {
         return seen
     }
 
+    private fun bannerShown() = exists(ShellTags.BANNER)
+    private fun stripBounds() = rule.onNodeWithTag(ShellTags.BANNER_STRIP).fetchSemanticsNode().boundsInRoot
+
+    /** [of]'s shell with a loaded banner on screen, its page 150 px from its end. */
+    private fun loadedAndScrolled(of: Presenter = presenter): Adapter {
+        width = 360.dp
+        val adapter = Adapter()
+        show(adapter, of)
+        adapter.load()
+        settle()
+        assertTrue("the banner shows", bannerShown())
+        scrollBy(1_000_000f)
+        scrollBy(-150f)
+        return adapter
+    }
+
+    /**
+     * PR-4 (#3372): the ad closes while A is paused under it: the banner view shows again at the end the SDK reports,
+     * before A resumes and with no input; the strip and the page's offset are unchanged.
+     */
+    @Test
+    fun PR_4_theBannerReturnsAtTheSdksEndWhileThePresenterIsPaused() = returnsAtTheSdksEnd(besideResumed = false)
+
+    /**
+     * PR-4 (#3372): split screen: A is visible but not resumed while B, beside it, is the resumed presenter; A's ad
+     * closes: A's banner shows again at once, with no resume of A and no input, and B's is unaffected.
+     */
+    @Test
+    fun PR_4_theBannerReturnsAtTheSdksEndWhileThePresenterIsVisibleButNotResumed() = returnsAtTheSdksEnd(besideResumed = true)
+
+    private fun returnsAtTheSdksEnd(besideResumed: Boolean) {
+        loadedAndScrolled()
+        val offset = offset()
+        val strip = stripBounds()
+        present()
+        presenter.pause()
+        if (besideResumed) other.resume()
+        settle()
+        assertFalse("hidden while the ad is presented", bannerShown())
+        assertEquals("the strip stays while held", strip, stripBounds())
+        close()
+        settle()
+        assertEquals("A has not resumed", 0, presenter.ends)
+        assertTrue("back at the SDK's end, before A resumes and with no input", bannerShown())
+        assertEquals(strip, stripBounds())
+        assertEquals(offset, offset(), 0.5f)
+        assertEquals(0, other.ends)
+        // A resumes: it hears its end (PR-3) and the banner stays.
+        presenter.resume()
+        settle()
+        assertEquals(1, presenter.ends)
+        assertTrue(bannerShown())
+    }
+
+    /**
+     * CODEX-3375-5: while A is in the background its strip changes width and the spacing passes, so its resume has a
+     * request to make; the resume is an entry and App Open's ready ad presents from it (PR-2). The presentation holds the
+     * banner first: nothing is requested before or during it, and exactly one request follows at its end.
+     */
+    @Test
+    fun CODEX_3375_5_aResumeThatPresentsAppOpenRequestsTheBannerOnlyAfterTheAd() {
+        val adapter = resumedWithANewWidth(opportunity = true)
+        assertTrue("App Open presents from the resume", appOpen.presenting)
+        assertEquals("no banner request before or during the presentation", listOf(328), adapter.widths)
+        assertFalse(bannerShown())
+        close()
+        settle()
+        assertEquals("one request at the end", 2, adapter.widths.size)
+        assertEquals(listOf(328, WIDER_STRIP_DP), adapter.widths)
+    }
+
+    /** CODEX-3375-5's control: a resume with no ad at its entry requests the new width in that resume. */
+    @Test
+    fun CODEX_3375_5_aResumeWithoutAnAdRequestsTheBannerAtOnce() {
+        val adapter = resumedWithANewWidth(opportunity = false)
+        assertFalse(appOpen.presenting)
+        assertEquals("one request in the resume", listOf(328, WIDER_STRIP_DP), adapter.widths)
+    }
+
+    /** A's loaded 328 dp banner; A pauses, its window widens and the spacing passes; A resumes as an entry. */
+    private fun resumedWithANewWidth(opportunity: Boolean): Adapter {
+        val adapter = loadedAndScrolled()
+        presenter.pause()
+        width = 380.dp
+        settle()
+        rule.mainClock.advanceTimeBy(TwAds.SPACING_MS)
+        assertEquals("nothing requested while paused", listOf(328), adapter.widths)
+        presenter.resume(entry = opportunity)
+        return adapter
+    }
+
+    /** PR-4: an ad that fails to show returns the banner as a close does. */
+    @Test
+    fun PR_4_aPresentationThatFailsToShowReturnsTheBanner() {
+        loadedAndScrolled()
+        present()
+        settle()
+        assertFalse(bannerShown())
+        fail()
+        settle()
+        assertTrue(bannerShown())
+    }
+
+    /**
+     * PR-4 (#3372), CODEX-3375-3: A is recreated under its ad, in MainActivity's order: A pauses under the ad, its
+     * onDestroy detaches and destroys its banner, the new activity's onCreate attaches a new one to the same view model and
+     * composes its shell, then the ad closes. Nothing is requested under the ad or at its end before the new activity
+     * resumes; its resume requests exactly one banner, through the new adapter, and hears the end (PR-3).
+     */
+    @Test
+    fun PR_4_aPresenterRecreatedUnderItsAdRequestsItsBannerAtItsResume() {
+        val old = loadedAndScrolled()
+        present()
+        settle()
+        presenter.pause()
+        ads.detach(old)
+        val recreated = Presenter(ads, presenter.token)
+        val adapter = Adapter()
+        ads.attach(adapter)
+        activity++
+        settle()
+        assertTrue("the new shell keeps the strip planned", exists(ShellTags.BANNER_STRIP))
+        assertFalse("held while the ad covers the recreated activity", bannerShown())
+        assertEquals("the old activity's one request", listOf(328), old.widths)
+        rule.mainClock.advanceTimeBy(TwAds.SPACING_MS)
+        close()
+        settle()
+        assertEquals("nothing requested before the new activity resumes", emptyList<Int>(), adapter.widths)
+        assertFalse(bannerShown())
+        recreated.resume()
+        settle()
+        assertEquals("exactly one request, by the new adapter, at its resume", listOf(328), adapter.widths)
+        assertEquals(listOf(328), old.widths)
+        assertEquals("the recreated activity hears the end", 1, recreated.ends)
+        adapter.load()
+        settle()
+        assertTrue(bannerShown())
+        assertEquals(listOf(328), adapter.widths)
+    }
+
+    /**
+     * PR-4 (#3372): after A's ad a new view model of A's activity (the activity finished under the ad and opened again)
+     * starts with its own banner, not held; A's old token leaves nothing behind.
+     */
+    @Test
+    fun PR_4_aNewViewModelAfterTheAdStartsWithItsBannerShown() {
+        width = 360.dp
+        setUp(Adapter(), presenter)
+        present()
+        presenter.pause()
+        close()
+        val reopened = Presenter(TwAds(scope, RemoteBannerConfig(Source(), scope), { _, _ -> true }) { rule.mainClock.currentTime })
+        val adapter = Adapter()
+        shellOf = reopened
+        shellAds.attach(adapter)
+        shellAds.onSdkReady()
+        reopened.resume()
+        compose()
+        adapter.load()
+        settle()
+        assertTrue("the new view model's banner shows", bannerShown())
+    }
+
+    /** PR-4 (#3372, as #3348): B's banner shows throughout A's ad and after it. */
+    @Test
+    fun PR_4_anotherActivitysBannerIsUnaffected() {
+        loadedAndScrolled(of = other)
+        present(presenter)
+        settle()
+        assertTrue("B's banner during A's ad", bannerShown())
+        close(presenter)
+        settle()
+        assertTrue("B's banner after it", bannerShown())
+        assertEquals(0, other.ends)
+    }
+
+    /**
+     * PR-4 (#3372): the end forces nothing: a banner a page hid during the ad stays hidden, and one whose load had not
+     * answered shows when it loads.
+     */
+    @Test
+    fun PR_4_atTheEndTheOrdinaryRulesDecide() {
+        loadedAndScrolled()
+        present()
+        settle()
+        shellAds.setShowAds(false)
+        close()
+        settle()
+        assertFalse("hidden by the page", bannerShown())
+        shellAds.setShowAds(true)
+        settle()
+        assertTrue(bannerShown())
+    }
+
+    /** PR-4 (#3372): a banner still loading when the ad closes shows at its load, as without an ad. */
+    @Test
+    fun PR_4_aBannerLoadingAtTheCloseShowsWhenItLoads() {
+        width = 360.dp
+        val adapter = Adapter()
+        show(adapter)
+        assertTrue(exists(ShellTags.BANNER_STRIP))
+        present()
+        settle()
+        close()
+        settle()
+        assertFalse("nothing loaded yet", bannerShown())
+        adapter.load()
+        settle()
+        assertTrue(bannerShown())
+    }
+
     private companion object {
         /** B's strip 100 ms and 1 s after its menu button's click without an ad (BA-6). */
         val SIDE_MENU_CONTROL = listOf(true, false)
 
         const val PAGE = "page"
+
+        /** The strip of a 380 dp window (16 dp margins). */
+        const val WIDER_STRIP_DP = 348
     }
 }

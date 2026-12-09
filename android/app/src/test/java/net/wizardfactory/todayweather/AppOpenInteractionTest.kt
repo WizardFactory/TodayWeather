@@ -50,8 +50,10 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * PR-4 (#3258, CODEX-3265-6): a deliberate weather interaction releases the banner held for App Open whatever its input:
- * a tab selected without a touch of the activity (keyboard, accessibility or Compose's own click) and a scroll.
+ * PR-1, E-8 (#3258, CODEX-3265-6): a deliberate weather interaction ends App Open's cold-launch window and a pending
+ * entry opportunity whatever its input: a tab selected without a touch of the activity (keyboard, accessibility or
+ * Compose's own click), an accessibility click, a content key and a scroll. The banner held for App Open returns at the
+ * end of the presentation instead (PR-4, #3372).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "ko-rKR-w384dp-h832dp-xhdpi")
@@ -60,7 +62,7 @@ class AppOpenInteractionTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     @After fun stop() = scope.cancel()
 
-    @Test fun PR_4_aTabSelectedWithoutATouchIsADeliberateInteraction() {
+    @Test fun PR_1_E_8_aTabSelectedWithoutATouchIsADeliberateInteraction() {
         val state = AppState().closeStart().copy(places = listOf(Place(false, false, "서울", "서울", "KR", Location(37.56, 126.98))))
         val memory = object : StateAccess {
             override fun current() = state
@@ -80,14 +82,14 @@ class AppOpenInteractionTest {
         rule.onNodeWithTag(ShellTags.tab(Tab.DAILY)).performSemanticsAction(SemanticsActions.OnClick)
         rule.waitForIdle()
         rule.onNodeWithTag(ShellTags.tab(Tab.DAILY)).assertIsSelected()
-        assertTrue("the tab change releases the hold", interactions >= 1)
+        assertTrue("the tab change is an interaction", interactions >= 1)
     }
 
     /**
      * CODEX-3265-6: S05's current weather opens S03 from the page body (`onWeather`), by an accessibility click that
      * makes no touch, no scroll and no tab bar call: the change of the selected tab itself is the interaction.
      */
-    @Test fun PR_4_aTabChangedFromThePageBodyWithoutATouchIsADeliberateInteraction() {
+    @Test fun PR_1_E_8_aTabChangedFromThePageBodyWithoutATouchIsADeliberateInteraction() {
         val seoul = Place(false, false, "회현동", "대한민국 서울특별시 중구 회현동", "KR", Location(37.56, 126.98))
         val body = java.io.File(java.io.File(System.getProperty("tw.projectDir")!!), "../core-domain/src/test/resources/corpus/inputs/kma-seoul.json")
             .readText()
@@ -118,15 +120,15 @@ class AppOpenInteractionTest {
         rule.onNodeWithTag(AirTags.WEATHER).performSemanticsAction(SemanticsActions.OnClick)
         rule.waitForIdle()
         rule.onNodeWithTag(ShellTags.tab(Tab.HOURLY)).assertIsSelected()
-        assertTrue("the body's tab change releases the hold", interactions > before)
+        assertTrue("the body's tab change is an interaction", interactions > before)
     }
 
     /**
      * CODEX-3348-5: the share button clicked by an accessibility service (TalkBack's double tap, through the real node
-     * provider) makes no touch, no tab change and no scroll; the action itself ends the hold. The share sheet's own cover
+     * provider) makes no touch, no tab change and no scroll; the action itself is the interaction. The share sheet's own cover
      * (BA-6) stays apart: it ends when the app is resumed.
      */
-    @Test fun PR_4_anAccessibilityShareClickIsADeliberateInteraction() {
+    @Test fun PR_1_E_8_anAccessibilityShareClickIsADeliberateInteraction() {
         val seoul = Place(false, false, "회현동", "대한민국 서울특별시 중구 회현동", "KR", Location(37.56, 126.98))
         val body = java.io.File(java.io.File(System.getProperty("tw.projectDir")!!), "../core-domain/src/test/resources/corpus/inputs/kma-seoul.json")
             .readText()
@@ -169,11 +171,11 @@ class AppOpenInteractionTest {
         }
         rule.waitForIdle()
         assertEquals("the share ran", 1, shares)
-        assertTrue("the accessibility share click releases the hold", interactions > before)
+        assertTrue("the accessibility share click is an interaction", interactions > before)
     }
 
     /** CODEX-3348-5: a key pressed on a keyboard is a deliberate interaction, whatever element takes it. */
-    @Test fun PR_4_aKeyIsADeliberateInteraction() {
+    @Test fun PR_1_E_8_aKeyIsADeliberateInteraction() {
         var interactions = 0
         rule.setContent {
             DeliberateInteractions(onInteraction = { interactions++ }) {
@@ -193,7 +195,7 @@ class AppOpenInteractionTest {
      * CODEX-3348-10: media, volume and power keys are not the user's weather interaction, whatever `isSystem` says (a
      * media skip key is not a system key); Tab and Enter are.
      */
-    @Test fun PR_4_mediaVolumeAndPowerKeysAreNoInteractionTabAndEnterAre() {
+    @Test fun PR_1_E_8_mediaVolumeAndPowerKeysAreNoInteractionTabAndEnterAre() {
         var interactions = 0
         rule.setContent {
             DeliberateInteractions(onInteraction = { interactions++ }) {
@@ -219,7 +221,7 @@ class AppOpenInteractionTest {
         assertEquals("Enter", 2, interactions)
     }
 
-    @Test fun PR_4_aScrollIsADeliberateInteraction() {
+    @Test fun PR_1_E_8_aScrollIsADeliberateInteraction() {
         var interactions = 0
         rule.setContent {
             DeliberateInteractions(onInteraction = { interactions++ }) {
