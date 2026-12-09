@@ -100,8 +100,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.Hyphens
-import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -136,6 +134,12 @@ import net.wizardfactory.todayweather.core.domain.shell.BottomArea
 import net.wizardfactory.todayweather.core.domain.shell.Strip
 import net.wizardfactory.todayweather.core.domain.shell.StripPlan
 import net.wizardfactory.todayweather.core.domain.shell.WindowSize
+import net.wizardfactory.todayweather.core.domain.shell.LabelWidths
+import net.wizardfactory.todayweather.core.domain.shell.TabLabelForm
+import net.wizardfactory.todayweather.core.domain.shell.TabLabels
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.rememberTextMeasurer
 
 /** Rows of the side menu in Cordova order (the side menu list of client/www/index.html); [krOnly] rows need region KR. */
 enum class MenuRow(val textKey: Int, val krOnly: Boolean = false, val chevron: Boolean = false, val button: Boolean = false) {
@@ -775,6 +779,46 @@ private val TabTarget = BottomArea.TAB_TARGET_DP.dp
 /** The line that marks the selected tab at the bar's top edge while high-contrast text is on (#3392). */
 private val SelectedLine = 2.dp
 
+/** The horizontal padding of each tab, on both sides of its glyph and label. */
+private val TabPadding = 4.dp
+
+/** A tab's label text in the regular weight, or the selected tab's semibold. */
+private fun tabLabelStyle(ink: Color, selected: Boolean) =
+    line(11.sp, 14.sp, ink, if (selected) FontWeight.SemiBold else FontWeight.Normal).copy(textAlign = TextAlign.Center)
+
+/** A tab's full label (its accessible name in every form) and its short label (#3395). */
+private val Tab.fullLabel get() = when (this) {
+    Tab.LOCATIONS -> R.string.saved_locations
+    Tab.HOURLY -> R.string.LOC_HOURLY_FORECAST
+    Tab.DAILY -> R.string.LOC_DAILY_FORECAST
+    Tab.AIR -> R.string.LOC_AIR_INFORMATION
+}
+private val Tab.shortLabel get() = when (this) {
+    Tab.LOCATIONS -> R.string.tab_short_locations
+    Tab.HOURLY -> R.string.tab_short_hourly
+    Tab.DAILY -> R.string.tab_short_daily
+    Tab.AIR -> R.string.tab_short_air
+}
+
+/**
+ * The bar's label form (#3395, [TabLabels]) for a bar [barPx] wide: each label measured on one line with its own style, in
+ * the regular and the selected weight, at the composition's density and font scale, with its font resolver, which applies
+ * the system's font weight adjustment (Bold Text). The measurer is created again when the density, the font scale, the
+ * layout direction or the resolver changes, and the strings change with the language, so the form is decided again then.
+ */
+@Composable
+private fun tabLabelForm(barPx: Int, full: List<String>, short: List<String>): TabLabelForm {
+    val measurer = rememberTextMeasurer(cacheSize = 16)
+    val paddingPx = with(LocalDensity.current) { TabPadding.roundToPx() }
+    return remember(measurer, barPx, paddingPx, full, short) {
+        fun widths(text: String) = LabelWidths(
+            regularPx = measurer.measure(text, tabLabelStyle(Color.Unspecified, false), softWrap = false, maxLines = 1).size.width,
+            selectedPx = measurer.measure(text, tabLabelStyle(Color.Unspecified, true), softWrap = false, maxLines = 1).size.width,
+        )
+        TabLabels.form(TabLabels.labelWidthPx(barPx, Tab.entries.size, paddingPx), full.map(::widths), short.map(::widths))
+    }
+}
+
 /**
  * The tab bar (#3392, spec BA-8; AK, 2026-12-09: as YouTube Android): Locations, Hourly, Daily and Air in the Cordova
  * order, sharing the window's inner width equally, each a glyph over its label, on an opaque surface with square ends and
@@ -784,41 +828,54 @@ private val SelectedLine = 2.dp
  * The selected tab shows its filled glyph and a semibold label, the others their outlined glyphs; no pill. With
  * high-contrast text on, a [SelectedLine] in the text color at the bar's top edge across the selected tab marks it
  * without color (in place of #3270's pill outline, CODEX-3269-21). Each tab is a selectable `Tab` of one group for
- * TalkBack, the bar's full height and at least 48 × 48 dp; a 24 dp glyph over an 11 sp label, which wraps (balanced,
- * hyphenated) and makes the bar taller at large text sizes.
+ * TalkBack, the bar's full height and at least 48 × 48 dp; a 24 dp glyph over an 11 sp label on one line.
+ * Labels never wrap (#3395, AK 2026-12-09): the bar shows one form for all four tabs ([tabLabelForm]), the full labels
+ * when they all fit, else the short labels when they all fit, else icons only, and the bar is as tall as its form (48 dp
+ * with icons only). Each tab's accessible name is its full label in every form.
  */
 @Composable
 fun TabMenu(selected: Tab, colors: ShellColors, onTab: (Tab) -> Unit, selectedTabFocus: FocusRequester? = null) {
     val highContrast = rememberHighContrastText()
-    Row(
-        Modifier.fillMaxWidth().height(IntrinsicSize.Min).testTag(ShellTags.TAB_MENU).background(colors.menuSurface)
-            .drawBehind { drawRect(colors.tabLine, size = Size(size.width, 1f)) }.selectableGroup(),
-    ) {
-        for (tab in Tab.entries) {
-            key(tab) {
-                val on = tab == selected
-                val ink = colors.tabText
-                val (glyph, label) = when (tab) {
-                    Tab.LOCATIONS -> (if (on) Glyphs.STAR else Glyphs.STAR_OUTLINE) to R.string.LOC_SAVED_LOCATIONS
-                    Tab.HOURLY -> (if (on) Glyphs.CLOCK else Glyphs.CLOCK_OUTLINE) to R.string.LOC_HOURLY_FORECAST
-                    Tab.DAILY -> (if (on) Glyphs.IOS_CALENDAR else Glyphs.CALENDAR_OUTLINE) to R.string.LOC_DAILY_FORECAST
-                    Tab.AIR -> (if (on) Glyphs.CLOUD else Glyphs.CLOUD_OUTLINE) to R.string.LOC_AIR_INFORMATION
-                }
-                val mark = if (!(on && highContrast)) Modifier else Modifier.drawBehind {
-                    drawRect(ink, size = Size(size.width, SelectedLine.toPx()))
-                }
-                val focusTarget = if (on && selectedTabFocus != null) Modifier.focusRequester(selectedTabFocus) else Modifier
-                Column(
-                    Modifier.weight(1f).fillMaxHeight().heightIn(min = TabTarget).then(mark).then(focusTarget)
-                        .selectable(selected = on, role = Role.Tab, onClick = { onTab(tab) }).testTag(ShellTags.tab(tab))
-                        .padding(horizontal = 4.dp, vertical = 6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Icon { LineText(glyph, line(24.sp, 24.sp, ink, family = Glyphs.ionicons)) }
-                    // A label too long for its item (large text, a narrow window) wraps onto as many lines as it needs (BA-8).
-                    LineText(stringResource(label), line(11.sp, 14.sp, ink, if (on) FontWeight.SemiBold else FontWeight.Normal)
-                        .copy(textAlign = TextAlign.Center, hyphens = Hyphens.Auto, lineBreak = LineBreak.Heading), maxLines = Int.MAX_VALUE)
+    val full = Tab.entries.map { stringResource(it.fullLabel) }
+    val short = Tab.entries.map { stringResource(it.shortLabel) }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val form = tabLabelForm(constraints.maxWidth, full, short)
+        Row(
+            Modifier.fillMaxWidth().height(IntrinsicSize.Min).testTag(ShellTags.TAB_MENU).background(colors.menuSurface)
+                .drawBehind { drawRect(colors.tabLine, size = Size(size.width, 1f)) }.selectableGroup(),
+        ) {
+            for (tab in Tab.entries) {
+                key(tab) {
+                    val on = tab == selected
+                    val ink = colors.tabText
+                    val glyph = when (tab) {
+                        Tab.LOCATIONS -> if (on) Glyphs.STAR else Glyphs.STAR_OUTLINE
+                        Tab.HOURLY -> if (on) Glyphs.CLOCK else Glyphs.CLOCK_OUTLINE
+                        Tab.DAILY -> if (on) Glyphs.IOS_CALENDAR else Glyphs.CALENDAR_OUTLINE
+                        Tab.AIR -> if (on) Glyphs.CLOUD else Glyphs.CLOUD_OUTLINE
+                    }
+                    val name = full[tab.ordinal]
+                    val label = when (form) {
+                        TabLabelForm.FULL -> name
+                        TabLabelForm.SHORT -> short[tab.ordinal]
+                        TabLabelForm.NONE -> null
+                    }
+                    val mark = if (!(on && highContrast)) Modifier else Modifier.drawBehind {
+                        drawRect(ink, size = Size(size.width, SelectedLine.toPx()))
+                    }
+                    val focusTarget = if (on && selectedTabFocus != null) Modifier.focusRequester(selectedTabFocus) else Modifier
+                    Column(
+                        Modifier.weight(1f).fillMaxHeight().heightIn(min = TabTarget).then(mark).then(focusTarget)
+                            .selectable(selected = on, role = Role.Tab, onClick = { onTab(tab) })
+                            // TalkBack announces the full label whichever form shows (#3395).
+                            .semantics { contentDescription = name }.testTag(ShellTags.tab(tab))
+                            .padding(horizontal = TabPadding, vertical = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Icon { LineText(glyph, line(24.sp, 24.sp, ink, family = Glyphs.ionicons)) }
+                        if (label != null) LineText(label, tabLabelStyle(ink, on))
+                    }
                 }
             }
         }

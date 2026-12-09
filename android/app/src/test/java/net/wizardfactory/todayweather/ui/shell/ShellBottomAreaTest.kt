@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.foundation.background
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -501,12 +502,15 @@ class ShellBottomAreaTest {
 
     @Test
     @Config(qualifiers = "de-rDE-w320dp-h694dp-port", fontScale = 2f)
-    fun BA_8_labelsWrapAndTheMenuGrowsAtTheLargestText() {
+    fun BA_8_shortLabelsOnOneLineAndTheMenuGrowsAtTheLargestText() {
+        // #3395: German's full labels do not fit a 320 dp window at font scale 2, its short labels do; they stay on one
+        // line (TabLabelsFitTest covers every catalog), and the larger text makes the bar taller than at font scale 1.
         show(null)
         val menu = bounds(ShellTags.TAB_MENU)
         assertTrue("taller than one 48 dp row", menu.bottom - menu.top > 56.dp)
-        val labels = listOf(R.string.LOC_SAVED_LOCATIONS, R.string.LOC_HOURLY_FORECAST, R.string.LOC_DAILY_FORECAST, R.string.LOC_AIR_INFORMATION)
+        val labels = listOf(R.string.tab_short_locations, R.string.tab_short_hourly, R.string.tab_short_daily, R.string.tab_short_air)
             .map { rule.activity.getString(it) }
+        for (label in labels) rule.onNode(hasText(label), useUnmergedTree = true).assertExists()
         assertEquals("no label is cut", emptyList<String>(), ShellFit.texts(rule, "menu", null).filter { problem -> labels.any { label -> "\"$label\"" in problem } })
         for (tab in Tab.entries) assertTrue(bounds(ShellTags.tab(tab)).let { it.right - it.left >= 48.dp })
     }
