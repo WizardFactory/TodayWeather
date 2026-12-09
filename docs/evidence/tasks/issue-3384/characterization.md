@@ -1,13 +1,15 @@
-# AirKorea 608×772 image layout characterization (#3384)
+# AirKorea `608×772` / `820×820` / `820×830` image layout & Vision LLM characterization (#3384)
 
-Captured from public AirKorea NIER 09km `2days.ani.gif` files on 2026-12-08 UTC (read-only HTTP fetches; all local replays ran against isolated in-memory stores with synthetic `server/test/offline` models).
+Captured from public AirKorea NIER 09km `2days.ani.gif` files on 2026-12-08 UTC (read-only HTTP fetches) plus historical `820×830` GIFs from repository commit `a1bf0a18b`; all local replays ran against isolated in-memory stores with synthetic `server/test/offline` models.
 
-## Transition window and captured live GIF inventory
+## Transition window and captured GIF inventory
 
-AirKorea switched its published NIER 09km `2days.ani.gif` layout from `820×820` to `608×772` between `2026-11-30 23시 발표` (`820×820`) and `2026-12-01 17시 발표` (`608×772`; `2026-12-01/05` on the provider timeline). Inspection of extracted first/last frames across all four 6-hour issuance cycles (`05`, `11`, `17`, `23` KST) confirms the existing `cycle + 1` KST start-hour rule and variable per-cycle frame counts terminating at `23:00` KST on day +1 (`05`, `11`) or day +2 (`17`, `23`).
+AirKorea transitioned its NIER 09km `2days.ani.gif` layout across three distinct generations: historical 2017 `820×830` (37 vertical discrete bands, pre-2018 PM2.5 ticks `[0, 15, 50, 100, 200]`), `#2756` `820×820` (36 vertical discrete bands at `x=680`, modern PM2.5 `[0, 16, 36, 76, 200]`, active through `2026-11-30 23시 발표`), and current `608×772` (horizontal continuous 4-segment gradient legend, NIER LCC projection, dark wind-arrow/coastline overlays, active from `2026-12-01/05` onwards). Inspection of extracted first/last frames across all four 6-hour issuance cycles (`05`, `11`, `17`, `23` KST) confirms the existing `cycle + 1` KST start-hour rule and variable per-cycle frame counts terminating at `23:00` KST on day +1 (`05`, `11`) or day +2 (`17`, `23`).
 
-| Cycle (`YYYY/MM/DD/HH`) | Code | Provider code | Publication | Canvas | Frames | First → last label (KST) | Bytes | SHA-256 | Captured (UTC) |
+| Cycle (`YYYY/MM/DD/HH`) | Code | Provider code | Publication | Canvas | Frames | First → last label (KST) | Bytes | SHA-256 | Provenance |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `2017/11/07/23` | `PM10` | `PM10` | `2017-11-08 05시 발표` | `820×830` | 48 | `2017-11-08 00:00` → `2017-11-09 23:00` | 6,463,477 | `5e898e89c580bdcfaa37017d23e230b0d55efd496c160e4d23a42738e0b3eb96` | Git `a1bf0a18b:server/image_pm10.gif` |
+| `2017/11/19/23` | `PM25` | `PM2P5` | `2017-11-20 05시 발표` | `820×830` | 48 | `2017-11-20 00:00` → `2017-11-21 23:00` | 6,589,075 | `a78633f465a1430425ceafb1aacf6c3c827f2b1c0235ebc85d31b9aada3ab5ed` | Git `a1bf0a18b:server/image_pm25.gif` |
 | `2026/12/08/05` | `PM10` | `PM10` | `2026-12-08 05시 발표` | `608×772` | 42 | `2026-12-08 06:00` → `2026-12-09 23:00` | 6,176,993 | `279464748926e3fa67eb7d3cc930150dd92c38ecedc289cca01949f0e3990e03` | `2026-12-08T20:35:09Z` |
 | `2026/12/08/05` | `PM25` | `PM2P5` | `2026-12-08 05시 발표` | `608×772` | 42 | `2026-12-08 06:00` → `2026-12-09 23:00` | 5,756,502 | `97da47d586b5d2e3f554d3bcb3318d6439ff0a4de980adc52077fad23a767410` | `2026-12-08T20:35:11Z` |
 | `2026/12/08/11` | `PM10` | `PM10` | `2026-12-08 11시 발표` | `608×772` | 36 | `2026-12-08 12:00` → `2026-12-09 23:00` | 5,259,600 | `faf68a1e646e2e49676e0ef60b3d20b3d1622bc6656cb8d454b3d6b3342b41d0` | `2026-12-08T20:35:12Z` |
@@ -48,25 +50,44 @@ Source image URLs follow `https://www.airkorea.or.kr/dustImage/<YYYY/MM/DD/HH>/0
 3. **Continuous 4-segment horizontal legend validation:** The horizontal legend bar spans `x=354..567`, `y=714..726` with white margins at `y=711, 729` and labels PM10 `[0, 31, 81, 151, 320]` and PM2.5 `[0, 16, 36, 76, 200]` aligned with `AqiConverter.value2grade('airkorea', ...)`. Because Floyd-Steinberg GIF dithering introduced single-row yellow deviations (`y=718` in two frames) and low-concentration GIFs coarsely quantize unused red bins (`2026/12/01/17`), [`validate608`](../../../../server/lib/airkoreaImageLayout.js) averages the 5 interior rows `y=718..722`, checks margin/bar 0–255 integer channels and opacity, checks per-column gradient curve adherence alongside Blue → Green → Yellow → Red segment endpoints and per-segment flat-run limits (`<= 14/20/20/22` columns within `L∞ <= 8`, above the `9/14/14/18` observed maxima across all 468 real frames) across every frame (**468 / 468 frames passed, 0 failures** across all 10 `608×772` GIFs).
 4. **Overlay/halo-safe sampling:** Coastlines and wind arrows render in dark gray (`51, 52, 52`) with 1-px anti-aliased fringes (`(11, 135, 11)` on green backgrounds), whereas internal municipal boundaries use high-brightness gray (`max(RGB) > 200`). Rejecting pixels with non-opaque or dark-overlay neighbors (`max(RGB) < 155 && L∞ > 20`) within `center L∞ <= 10` and selecting the closest clean Chebyshev ring (`r=0..6`) lower-median produced **5,615 / 5,616 valid station samples** across the 10 `608×772` GIFs × 12 test stations (`47/48` on Sinan `2026/12/08/23` `PM2P5` where 1 frame was densely occluded; `100%` across Seoul, Daejeon, Busan, Jeju, Mokpo, Gwangju, Daegu, Incheon, Gangneung, Ulleungdo, and Baeknyeongdo).
 
-## Vision API calibration cross-check
+## Live Vision LLM harness verification (`24/24 PASS`)
 
-Evaluated on extracted first frames of `2026/12/08/17` (`PM10` and `PM2P5`):
+Evaluated blindly with [`server/test/offline/airkorea-llm-harness.js`](../../../../server/test/offline/airkorea-llm-harness.js) across all three Vision LLM providers (`gemini-4-neon` with `thinkingBudget=512` on free tier, `gpt-6.2-astra`, and `claude-fable-5-2`) and all four target geometries (`820×830`, `820×820`, `608×772`, and an unseen `740×890` canvas reconstructed by cropping/repositioning real `608×772` map/legend pixels). Every run passed deterministic refiner + Korean coastline checks and decoded through [`stationDynamic`](../../../../server/lib/airkoreaImageLayout.js) (`builtinOk: 6`, `negativeOk: 2` rejecting `corrupted-last-frame-1201-17-pm25` with `legend-flat-segment` and `blank-white-608x772` with `snap-legend-bar-failed`):
 
-- `gpt-6.2-astra` and `claude-fable-5-2`: both returned 100% accurate tick labels, KST header timestamps, and 0–2 px plot/legend bounding boxes.
-- `gemini-4-neon`: recorded as `skipped_unavailable` (`HTTP 429` free-tier limit 0 on project `TodayWeather`; billing was intentionally not enabled per operator instruction).
+| Format / pair | Provider (Model) | Latency | Coastline / Jeju score | Dynamic vs built-in grade parity | Mean / Max diff |
+| --- | --- | --- | --- | --- | --- |
+| `820×830` PM10 (`2017/11/07/23`) | Gemini (`gemini-4-neon`) | 11.86 s | `0.8802` / `1.0000` | `85.94%` (192 frames) | `7.41` / `40` |
+| `820×830` PM10 (`2017/11/07/23`) | OpenAI (`gpt-6.2-astra`) | 8.13 s | `0.8713` / `0.9730` | `86.46%` (192 frames) | `7.51` / `40` |
+| `820×830` PM10 (`2017/11/07/23`) | Anthropic (`claude-fable-5-2`) | 3.08 s | `0.8713` / `0.9730` | `86.46%` (192 frames) | `7.51` / `40` |
+| `820×830` PM2.5 (`2017/11/19/23`) | Gemini (`gemini-4-neon`) | 10.92 s | `0.8522` / `0.9459` | `88.54%` (192 frames) | `4.38` / `17` |
+| `820×830` PM2.5 (`2017/11/19/23`) | OpenAI (`gpt-6.2-astra`) | 7.10 s | `0.8439` / `0.9459` | `88.02%` (192 frames) | `4.51` / `17` |
+| `820×830` PM2.5 (`2017/11/19/23`) | Anthropic (`claude-fable-5-2`) | 2.80 s | `0.8439` / `0.9459` | `88.02%` (192 frames) | `4.51` / `17` |
+| `820×820` PM10 (`2026/11/30/23`) | Gemini (`gemini-4-neon`) | 12.84 s | `1.0000` / `1.0000` | `89.06%` (192 frames) | `7.37` / `43` |
+| `820×820` PM10 (`2026/11/30/23`) | OpenAI (`gpt-6.2-astra`) | 5.88 s | `1.0000` / `1.0000` | `88.54%` (192 frames) | `7.44` / `43` |
+| `820×820` PM10 (`2026/11/30/23`) | Anthropic (`claude-fable-5-2`) | 3.02 s | `1.0000` / `1.0000` | `88.54%` (192 frames) | `7.44` / `43` |
+| `820×820` PM2.5 (`2026/11/30/23`) | Gemini (`gemini-4-neon`) | 14.40 s | `1.0000` / `1.0000` | `86.98%` (192 frames) | `5.09` / `55` |
+| `820×820` PM2.5 (`2026/11/30/23`) | OpenAI (`gpt-6.2-astra`) | 6.62 s | `1.0000` / `1.0000` | `86.98%` (192 frames) | `5.09` / `55` |
+| `820×820` PM2.5 (`2026/11/30/23`) | Anthropic (`claude-fable-5-2`) | 3.03 s | `1.0000` / `1.0000` | `86.98%` (192 frames) | `5.09` / `55` |
+| `608×772` PM10 (`2026/12/08/17`) | Gemini / OpenAI / Anthropic | 12.11 / 5.82 / 2.46 s | `1.0000` / `1.0000` | `100.0%` (216 frames) | `2.24` / `9` |
+| `608×772` PM2.5 (`2026/12/08/17`) | Gemini / OpenAI / Anthropic | 10.54 / 9.41 / 2.56 s | `1.0000` / `1.0000` | `100.0%` (216 frames) | `1.17` / `4` |
+| Unseen `740×890` PM10 (repositioned) | Gemini / OpenAI / Anthropic | 8.43 / 18.13 / 2.46 s | `1.0000` / `1.0000` | `100.0%` (216 frames) | `2.01` / `7` |
+| Unseen `740×890` PM2.5 (repositioned) | Gemini / OpenAI / Anthropic | 10.47 / 11.28 / 2.50 s | `1.0000` / `1.0000` | `100.0%` (216 frames) | `0.75` / `3` |
 
-## Local smoke verification across all 6 manifests
+On `820×820` and `820×830`, the dynamic calibrator fits the actual plotted map border (`mapArea.left = 57..58`) and NIER 09km LCC coastline projection (`coastlineScore` up to `1.0`), whereas the historical built-in profiles preserve the legacy rectangular `map_area.left = 77` calibration (`85.94%–89.06%` grade agreement against legacy rectangular lookup, `100.0%` agreement on both `608×772` LCC and unseen `740×890`). Portable verified profiles follow [`airkorea-layout-profile.schema.json`](../../../reference/airkorea-layout-profile.schema.json).
 
-Executed with [`server/test/offline/airkorea-image-smoke.js`](../../../../server/test/offline/airkorea-image-smoke.js) (11 in-bounds stations on `608×772`, 10 in-bounds stations on explicit `820×820` where Ulleungdo longitude `130.9057` lies east of `130.6741`):
+## Local smoke verification across all manifests (`820×830`, `820×820`, `608×772`)
+
+Executed with [`server/test/offline/airkorea-image-smoke.js`](../../../../server/test/offline/airkorea-image-smoke.js) (11 in-bounds stations on `608×772`, 10 in-bounds stations on `820×820` / `820×830` where Ulleungdo longitude `130.9057` lies east of `130.6741`):
 
 | Manifest | Config profile | Host TZ | Stations × frames | Stored rows | Observed grades (PM10 / PM2.5) | Outcome |
 | --- | --- | --- | --- | --- | --- | --- |
-| `manifest-05.json` (`2026-12-08 05:00`) | Default `608×772` | `Asia/Seoul` | 11 × 42 × 2 | 924 | Grades `1–2` / Grades `1–2` | PASS |
-| `manifest-11.json` (`2026-12-08 11:00`) | Default `608×772` | `UTC` | 11 × 36 × 2 | 792 | Grades `1–2` / Grades `1–2` | PASS |
-| `manifest-17.json` (`2026-12-08 17:00`) | Default `608×772` | `America/Los_Angeles` | 11 × 54 × 2 | 1,188 | Grades `1–2` / Grades `1–2` | PASS |
-| `manifest-23.json` (`2026-12-08 23:00`) | Default `608×772` | `UTC` | 11 × 48 × 2 | 1,056 | Grade `1` / Grades `1–2` | PASS |
-| `manifest-1201-17.json` (`2026-12-01 17:00`) | Default `608×772` | `UTC` | 11 × 54 × 2 | 1,188 | Grades `1–3` / Grades `1–4` | PASS |
-| `manifest-1130-23.json` (`2026-11-30 23:00`) | Default `608×772` | `UTC` | — | 0 | — | Expected reject (`INVALID_IMAGE`) |
+| `gifs-830/manifest.json` (`2017-11-08`/`20`) | Default (auto `820×830`) | `UTC` | 10 × 48 × 2 | 960 | Grades `1–3` / Grades `1–3` | PASS |
+| `manifest-05.json` (`2026-12-08 05:00`) | Default (auto `608×772`) | `UTC` / `Asia/Seoul` | 11 × 42 × 2 | 924 | Grades `1–2` / Grades `1–2` | PASS |
+| `manifest-11.json` (`2026-12-08 11:00`) | Default (auto `608×772`) | `UTC` | 11 × 36 × 2 | 792 | Grades `1–2` / Grades `1–2` | PASS |
+| `manifest-17.json` (`2026-12-08 17:00`) | Default (auto `608×772`) | `UTC` / `America/Los_Angeles` | 11 × 54 × 2 | 1,188 | Grades `1–2` / Grades `1–2` | PASS |
+| `manifest-23.json` (`2026-12-08 23:00`) | Default (auto `608×772`) | `UTC` | 11 × 48 × 2 | 1,056 | Grade `1` / Grades `1–2` | PASS |
+| `manifest-1201-17.json` (`2026-12-01 17:00`) | Default (auto `608×772`) | `UTC` | 11 × 54 × 2 | 1,188 | Grades `1–3` / Grades `1–4` | PASS |
+| `manifest-1130-23.json` (`2026-11-30 23:00`) | Default (auto `820×820`) | `UTC` | 10 × 48 × 2 | 960 | Grades `1–3` / Grades `1–3` | PASS |
 | `manifest-1130-23.json` (`--explicit-820`) | Explicit `820×820` | `UTC` | 10 × 48 × 2 | 960 | Grades `1–3` / Grades `1–3` | PASS |
 
-The isolated unit test suite in [`server/test/offline/airkorea-image.test.js`](../../../../server/test/offline/airkorea-image.test.js) passes under both `TZ=UTC` and `TZ=America/Los_Angeles`. These local checks verify decoder, projection, legend validation, alert logging, and memory store/readback behavior; live MongoDB writes and scheduled gather host execution remain outside offline scope until authorized rollout. See [operational calibration and rollout](../../../operations/airkorea-image-forecast.md) and prior [variable-frame #2756 evidence](../issue-2756/variable-frames.md).
+The isolated unit/integration suites [`server/test/offline/airkorea-image.test.js`](../../../../server/test/offline/airkorea-image.test.js) and [`server/test/offline/airkorea-llm-calibrator.test.js`](../../../../server/test/offline/airkorea-llm-calibrator.test.js) pass across Node 16 (`gateway-node16`, without `get-pixels`), Node 22 (`run.js` baseline and `+400d` clock shift), and Node 24 under both `TZ=UTC` and `TZ=America/Los_Angeles`. These local checks verify decoder, projection, legend validation, dynamic Vision LLM calibration/cache gating, alert logging, and memory store/readback behavior; live MongoDB writes and scheduled gather host execution remain outside offline scope until authorized rollout. See [operational calibration and rollout](../../../operations/airkorea-image-forecast.md) and prior [variable-frame #2756 evidence](../issue-2756/variable-frames.md).

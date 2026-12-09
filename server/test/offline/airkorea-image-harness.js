@@ -1,5 +1,8 @@
 'use strict';
+const os = require('os');
+const path = require('path');
 const {createLoader, logger} = require('./air-harness');
+const coastlineData = require('../../lib/airkoreaCoastlineData');
 const async = require('async');
 
 // Legacy 820x820 nominal 36-band palette
@@ -9,6 +12,13 @@ const nominal = [[105,0,0],[130,0,0],[155,0,0],[180,0,0],[205,0,0],[230,0,0],[25
     [0,118,0],[0,138,0],[0,157,0],[0,177,0],[0,195,0],[0,216,0],[0,234,0],[0,254,0],
     [100,254,100],[149,254,149],[53,150,249],[76,162,244],[100,175,240],[135,192,232],[152,201,228]];
 
+// Historical 2017 820x830 nominal 37-band palette
+const nominal830 = [[104,1,1],[129,0,0],[155,0,0],[179,0,0],[205,0,0],[230,0,0],[248,0,0],
+    [255,59,59],[255,90,90],[255,120,120],[255,150,150],[100,100,3],[115,115,0],[131,131,0],
+    [146,146,0],[162,162,0],[177,177,0],[193,193,0],[208,208,0],[224,224,0],[239,239,0],
+    [0,119,0],[0,138,0],[0,158,0],[0,177,0],[0,196,0],[0,216,0],[0,235,0],[0,255,0],
+    [100,255,100],[150,255,150],[53,151,250],[76,163,245],[100,175,240],[135,192,232],[152,201,228],[170,210,225]];
+
 const LEGACY_820_ENV = {
     AIRKOREA_KOREA_IMAGE_SIZE_WIDTH: '820',
     AIRKOREA_KOREA_IMAGE_SIZE_HEIGHT: '820',
@@ -16,6 +26,19 @@ const LEGACY_820_ENV = {
     AIRKOREA_KOREA_IMAGE_MAP_RIGHT: '663',
     AIRKOREA_KOREA_IMAGE_MAP_TOP: '75',
     AIRKOREA_KOREA_IMAGE_MAP_BOTTOM: '794',
+    AIRKOREA_KOREA_IMAGE_COORDI_TOP_LAT: '39.3769',
+    AIRKOREA_KOREA_IMAGE_COORDI_BOTTOM_LAT: '32.6942',
+    AIRKOREA_KOREA_IMAGE_COORDI_LEFT_LON: '123.9523',
+    AIRKOREA_KOREA_IMAGE_COORDI_RIGHT_LON: '130.6741'
+};
+
+const LEGACY_830_ENV = {
+    AIRKOREA_KOREA_IMAGE_SIZE_WIDTH: '820',
+    AIRKOREA_KOREA_IMAGE_SIZE_HEIGHT: '830',
+    AIRKOREA_KOREA_IMAGE_MAP_LEFT: '77',
+    AIRKOREA_KOREA_IMAGE_MAP_RIGHT: '663',
+    AIRKOREA_KOREA_IMAGE_MAP_TOP: '80',
+    AIRKOREA_KOREA_IMAGE_MAP_BOTTOM: '798',
     AIRKOREA_KOREA_IMAGE_COORDI_TOP_LAT: '39.3769',
     AIRKOREA_KOREA_IMAGE_COORDI_BOTTOM_LAT: '32.6942',
     AIRKOREA_KOREA_IMAGE_COORDI_LEFT_LON: '123.9523',
@@ -111,6 +134,105 @@ function pixels820(options = {}) {
     }};
 }
 
+function pixels830(options = {}) {
+    const frames = (options.shape && options.shape[0]) || 48;
+    return {shape: options.shape || [frames, 820, 830, 4], get(frame, x, y, channel) {
+        if (channel === 3) return 255;
+        if (x >= 675 && x <= 698 && y >= 79 && y <= 798) {
+            const band = Math.min(36, Math.floor((y - 79) * 37 / 720));
+            if (options.badLegend && frame === frames - 1 && band === 10) return 255;
+            return nominal830[band][channel];
+        }
+        if (options.unknown) return 0;
+        const band = options.band === undefined ? 31 : options.band;
+        return nominal830[band][channel];
+    }};
+}
+
+/**
+ * Construct a synthetic unseen 740x890 GIF pixels object embedding real NIER 09km Korean
+ * coastline points and a shifted horizontal legend inside mapArea={44..696, 68..856}.
+ */
+function pixelsUnseen740(options = {}) {
+    const shape = options.shape || [4, 740, 890, 4];
+    const frames = shape[0];
+    const width = shape[1];
+    const height = shape[2];
+    const mapArea = {left: 44, right: 696, top: 68, bottom: 856};
+    const mw = mapArea.right - mapArea.left;
+    const mh = mapArea.bottom - mapArea.top;
+    const bar = {xStart: 430, xEnd: 643, yStart: 806, yEnd: 820};
+    const box = {left: 414, right: 665, top: 774, bottom: 846};
+    const bg = options.bg || legend608Color(420); // ~green Good/Moderate (~56)
+
+    // Precompute dark static Korean coastline mask inside mapArea for fast lookup
+    const coastSet = new Set();
+    if (!options.omitCoastline) {
+        const pts = coastlineData.MAINLAND_POINTS.concat(options.omitJeju ? [] : coastlineData.JEJU_POINTS);
+        for (const [nx, ny] of pts) {
+            const cx = mapArea.left + Math.round(nx * mw);
+            const cy = mapArea.top + Math.round(ny * mh);
+            for (let dx = -1; dx <= 1; dx++) {
+                for (let dy = -1; dy <= 1; dy++) {
+                    const px = cx + dx, py = cy + dy;
+                    if (px >= mapArea.left && px < mapArea.right && py >= mapArea.top && py < mapArea.bottom) {
+                        coastSet.add(py * width + px);
+                    }
+                }
+            }
+        }
+    }
+
+    return {
+        shape,
+        mapArea,
+        bar,
+        box,
+        get(frame, x, y, channel) {
+            if (options.alphaOverride) {
+                const a = options.alphaOverride(frame, x, y, channel);
+                if (a !== undefined) return a;
+            }
+            if (channel === 3) return 255;
+            if (options.allBlack) return 0;
+            if (options.blankMap) return 255;
+
+            if (x >= box.left && x <= box.right && y >= box.top && y <= box.bottom) {
+                if (x >= bar.xStart && x <= bar.xEnd && y >= bar.yStart && y <= bar.yEnd) {
+                    if (options.badLastFrame && frame === frames - 1 && x >= bar.xStart + 150) {
+                        return [225, 19, 23][channel];
+                    }
+                    const mx = Math.min(567, Math.max(354, 354 + (x - bar.xStart)));
+                    let lx = mx;
+                    if (options.swappedLegend) {
+                        if (mx >= 354 && mx <= 383) lx = 506 + (mx - 354);
+                        else if (mx >= 506 && mx <= 535) lx = 354 + (mx - 506);
+                    }
+                    return legend608Color(lx)[channel];
+                }
+                return 255;
+            }
+
+            if (x < mapArea.left || x >= mapArea.right || y < mapArea.top || y >= mapArea.bottom) {
+                if (x >= mapArea.left - 1 && x <= mapArea.right && y >= mapArea.top - 1 && y <= mapArea.bottom) {
+                    return [48, 48, 48][channel];
+                }
+                return 255;
+            }
+
+            if (coastSet.has(y * width + x)) {
+                return [42, 42, 42][channel];
+            }
+
+            if (options.pixelFn) {
+                const custom = options.pixelFn(frame, x, y, channel, bg);
+                if (custom !== undefined) return custom;
+            }
+            return bg[channel];
+        }
+    };
+}
+
 function imagePath(code = 'pm10', day = '2026/12/08', hour = '23') {
     return 'https://www.airkorea.or.kr/dustImage/' + day + '/' + hour + '/09km/AQF.' + day.replace(/\//g,'') +
         '.NIER_09_01.' + (code === 'pm25' ? 'PM2P5' : 'PM10') + '.2days.ani.gif';
@@ -135,19 +257,37 @@ function harness(options = {}) {
         const query = {lean: () => query, exec(cb) {cb(null,rows.filter(row => Object.keys(q).every(k => row[k] === q[k])));}};
         return query;
     }};}
-    const loader = createLoader({log: logger(logs), allowNodeModules: ['url'], globals: {process: {env: options.env || {}}}, overrides: {
+
+    const defaultEnv = {
+        AIRKOREA_LLM_AUTO_CALIBRATE: 'false',
+        AIRKOREA_LAYOUT_CACHE_PATH: path.join(os.tmpdir(), 'tw-nonexistent-cache-' + process.pid + '.json')
+    };
+    const env = Object.assign(defaultEnv, options.env || {});
+
+    const overrides = {
         async, 'get-pixels': options.getPixels || ((path,type,cb) => cb(null, options.pixels || pixels())),
         'models/modelMinuDustFrcst.js': queryModel(original), 'models/arpltn.hourly.forecast.js': model,
         'models/modelMsrStnInfo.js': queryModel([{stationName:'synthetic-seoul',geo:[126.978,37.5665]}]),
         'lib/kmaTimeLib.js': {convertYYYY_MM_DD_HHStr2YYYY_MM_DD_HHoZZ: str => str.slice(0,13)+':00',
             toTimeZone: () => new Date('2030-01-01T23:30:00Z')}
-    }});
+    };
+    if (options.https) {
+        overrides.https = options.https;
+    }
+
+    const loader = createLoader({
+        log: logger(logs),
+        allowNodeModules: ['url', 'fs', 'path', 'https', 'zlib', 'crypto'],
+        globals: {process: {env, pid: process.pid, nextTick: process.nextTick}},
+        overrides
+    });
     const config = loader.load('config/config.js');
     if (options.config) Object.assign(config.image.airkorea_korea_image, options.config);
     const Parser = loader.load('lib/airkorea.finedust.image.parser.js');
     const Dust = loader.load('controllers/airkorea.dust.image.controller.js');
     const Hourly = loader.load('controllers/airkorea.hourly.forecast.controller.js');
-    return {loader, config, Parser, Dust, Hourly, parser: new Parser(), dust: new Dust(), hourly: new Hourly(), rows, logs};
+    const Calibrator = loader.load('lib/airkoreaLlmCalibrator.js');
+    return {loader, config, Parser, Dust, Hourly, Calibrator, parser: new Parser(), dust: new Dust(), hourly: new Hourly(), rows, logs};
 }
 
 function invoke(obj, method, ...args) {
@@ -161,4 +301,18 @@ async function pipeline(h, paths, stations) {
     return invoke(h.hourly, 'getForecast', (stations && stations[0] && stations[0].stationName) || 'synthetic-seoul');
 }
 
-module.exports = {nominal, LEGACY_820_ENV, legend608Color, pixels, pixels820, imagePath, harness, invoke, pipeline};
+module.exports = {
+    nominal,
+    nominal830,
+    LEGACY_820_ENV,
+    LEGACY_830_ENV,
+    legend608Color,
+    pixels,
+    pixels820,
+    pixels830,
+    pixelsUnseen740,
+    imagePath,
+    harness,
+    invoke,
+    pipeline
+};

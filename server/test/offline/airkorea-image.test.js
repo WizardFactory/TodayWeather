@@ -5,7 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const AqiConverter = require('../../lib/aqi.converter');
 const layout = require('../../lib/airkoreaImageLayout');
-const {LEGACY_820_ENV, pixels, pixels820, imagePath, harness, invoke, pipeline} = require('./airkorea-image-harness');
+const {LEGACY_820_ENV, LEGACY_830_ENV, pixels, pixels820, pixels830, imagePath, harness, invoke, pipeline} = require('./airkorea-image-harness');
 
 const DEFAULT_608_AREA = {left: 11, right: 597, top: 42, bottom: 761};
 function lccPoint(lat, lon) {
@@ -201,15 +201,38 @@ test('explicit geographic/map calibration is honored on 608x772 and logs rectang
         'MAP_*-only override preserves NIER LCC and must not warn about rectangular interpolation');
 });
 
-test('explicit 820x820 profile remains functional while default 608x772 rejects 820x820 before writes', async () => {
-    const hRejected = harness({pixels: pixels820()});
-    await assert.rejects(pipeline(hRejected));
-    assert.equal(hRejected.rows.length, 0);
+test('all three characterized sizes (608x772, 820x820, 820x830) auto-match by default while explicit SIZE override locks canvas', async () => {
+    const hAuto820 = harness({pixels: pixels820()});
+    const rowsAuto820 = await pipeline(hAuto820);
+    assert.equal(rowsAuto820.length, 96);
+    assert.equal(rowsAuto820.find(r => r.code === 'pm10').val, 24);
+
+    const hAuto830 = harness({pixels: pixels830()});
+    const rowsAuto830 = await pipeline(hAuto830);
+    assert.equal(rowsAuto830.length, 96);
+    assert.equal(rowsAuto830.find(r => r.code === 'pm10').val, 24);
+
+    const hLocked608 = harness({env: {AIRKOREA_KOREA_IMAGE_SIZE_WIDTH: '608', AIRKOREA_KOREA_IMAGE_SIZE_HEIGHT: '772'}, pixels: pixels820()});
+    await assert.rejects(pipeline(hLocked608), /INVALID_IMAGE/);
+    assert.equal(hLocked608.rows.length, 0);
+
+    const hLocked830 = harness({env: {AIRKOREA_KOREA_IMAGE_SIZE_WIDTH: '608', AIRKOREA_KOREA_IMAGE_SIZE_HEIGHT: '772'}, pixels: pixels830()});
+    await assert.rejects(pipeline(hLocked830), /INVALID_IMAGE/);
+    assert.equal(hLocked830.rows.length, 0);
 
     const hExplicit820 = harness({env: LEGACY_820_ENV, pixels: pixels820()});
-    const rows = await pipeline(hExplicit820);
-    assert.equal(rows.length, 96);
-    assert.equal(rows.find(r => r.code === 'pm10').val, 24);
+    const rows820 = await pipeline(hExplicit820);
+    assert.equal(rows820.length, 96);
+    assert.equal(rows820.find(r => r.code === 'pm10').val, 24);
+
+    const hExplicit830 = harness({env: LEGACY_830_ENV, pixels: pixels830()});
+    const rows830 = await pipeline(hExplicit830);
+    assert.equal(rows830.length, 96);
+    assert.equal(rows830.find(r => r.code === 'pm10').val, 24);
+
+    const hBad830 = harness({pixels: pixels830({badLegend: true})});
+    await assert.rejects(pipeline(hBad830), /INVALID_IMAGE/);
+    assert.equal(hBad830.rows.length, 0);
 });
 
 for (const [label, options] of [
@@ -230,19 +253,19 @@ for (const [label, options] of [
 });
 
 test('consecutive INVALID_IMAGE rejections emit alert log and reset after a valid decode', async () => {
-    let current = pixels820();
+    let current = pixels({shape: [48, 609, 772, 4]});
     const h = harness({getPixels(url, type, cb) { cb(null, current); }});
     await assert.rejects(invoke(h.parser, 'getPixelMap', imagePath(), 'image/gif', h.dust.coordinate));
     assert.ok(!h.logs.some(l => l.level === 'error' && l.text.includes('ALERT')));
     await assert.rejects(invoke(h.parser, 'getPixelMap', imagePath(), 'image/gif', h.dust.coordinate));
     assert.ok(h.logs.some(l => l.level === 'error' && l.text.includes('ALERT')));
-    assert.ok(h.logs.some(l => l.level === 'error' && l.text.includes('observed=820x820')));
+    assert.ok(h.logs.some(l => l.level === 'error' && l.text.includes('observed=609x772')));
     assert.ok(h.logs.some(l => l.level === 'error' && l.text.includes('configured=608x772')));
 
     const logsBeforeReset = h.logs.length;
     current = pixels({shape: [1, 608, 772, 4]});
     await invoke(h.parser, 'getPixelMap', imagePath(), 'image/gif', h.dust.coordinate);
-    current = pixels820();
+    current = pixels({shape: [48, 609, 772, 4]});
     await assert.rejects(invoke(h.parser, 'getPixelMap', imagePath(), 'image/gif', h.dust.coordinate));
     const afterResetAlerts = h.logs.slice(logsBeforeReset).filter(l => l.level === 'error' && l.text.includes('ALERT'));
     assert.equal(afterResetAlerts.length, 0, 'single invalid image after valid decode must not immediately trigger alert');
@@ -389,7 +412,7 @@ test('non-decimal or exponential geometry overrides fail validation consistently
 test('paired getDustImage tracks consecutive failures per stream across mixed PM10-ok/PM25-bad and path failures', async () => {
     let pm25Bad = true;
     const good = pixels({shape: [1, 608, 772, 4]});
-    const bad = pixels820();
+    const bad = pixels({shape: [48, 609, 772, 4]});
     const h = harness({
         getPixels(url, type, cb) {
             cb(null, pm25Bad && url.includes('PM2P5') ? bad : good);
@@ -448,7 +471,7 @@ test('scheduled per-cycle new Hourly().do() persists per-stream alerts, reset, a
     }
 
     const good = pixels({shape: [1, 608, 772, 4]});
-    const bad = pixels820();
+    const bad = pixels({shape: [48, 609, 772, 4]});
     let mode = 'pm25-bad';
     const hMixed = harness({
         original: makeOriginal(),

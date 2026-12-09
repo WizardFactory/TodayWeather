@@ -2,19 +2,34 @@
 
 ## AirKorea image hourly forecasts (#2756, #3384)
 
-`airkorea-image.test.js` covers the default `608×772` horizontal-legend /
-NIER-LCC layout and retains explicit `820×820` variable-frame coverage, per-frame
-cycle-derived first hours, independent pollutant lengths, 4-segment continuous
-colormap and halo/overlay-safe ring sampling, explicit calibration overrides,
-invalid geometry/legend/path rejection, consecutive `INVALID_IMAGE` alerting,
-missing pixels, original-record lookup through the hourly job, KST frame dates
-and UTC storage instants. It uses synthetic pixel arrays and memory models;
-it never starts the app or calls a provider/database. Included in `test:offline`
-and `gateway-node16`.
+`airkorea-image.test.js` covers the three built-in canvas profiles (`608×772`,
+`820×820`, `820×830`) under default auto-match and explicit `SIZE_*` lock,
+variable-frame per-cycle first hours, independent pollutant lengths, 4-segment
+continuous colormap and halo/overlay-safe ring sampling, explicit calibration
+overrides, invalid geometry/legend/path rejection, consecutive `INVALID_IMAGE`
+alerting, missing pixels, original-record lookup through the hourly job, KST
+frame dates and UTC storage instants.
+
+`airkorea-llm-calibrator.test.js` covers the pure-JS PNG encoder, peninsula+Jeju
+coastline chamfer calibrator, deterministic layout/legend/tick/timestamp refiner,
+`stationDynamic()` precedence, atomic disk cache, single-flight deduplication,
+cooldowns, secret redaction, fail-closed rejections on corrupted known/unseen
+inputs, and mocked HTTPS fallback order (`gemini` with `thinkingBudget=512` ->
+`openai` -> `anthropic` without `temperature`). Both test suites use synthetic
+pixel arrays and memory models without `get-pixels`, never start the app or hit
+real providers/DBs, and run in both `test:offline` (Node 22) and
+`gateway-node16` (Node 16).
 
 ```sh
 NODE_PATH=<isolated-dependencies>/node_modules TZ=UTC node server/test/offline/airkorea-image.test.js
 NODE_PATH=<isolated-dependencies>/node_modules TZ=America/Los_Angeles node server/test/offline/airkorea-image.test.js
+NODE_PATH=<isolated-dependencies>/node_modules TZ=UTC node server/test/offline/airkorea-llm-calibrator.test.js
+```
+
+For manual opt-in end-to-end validation against real Vision LLM APIs (`gemini-4-neon`, `gpt-6.2-astra`, `claude-fable-5-2`) using local GIFs under ignored `reports/airkorea-3384/` and `~/.config/todayweather/llm/llm.env` (never run in CI), run `airkorea-llm-harness.js`:
+
+```sh
+NODE_PATH=<isolated-dependencies>/node_modules node server/test/offline/airkorea-llm-harness.js
 ```
 
 The separate `airkorea-image-smoke.js` uses real `get-pixels` decoding of local
@@ -42,7 +57,8 @@ NODE_PATH=<isolated-dependencies>/node_modules TZ=UTC node server/test/offline/a
 ```
 
 See [calibration and rollout](../../../docs/operations/airkorea-image-forecast.md),
-[`608×772` #3384 characterization](../../../docs/evidence/tasks/issue-3384/characterization.md),
+[portable profile schema](../../../docs/reference/airkorea-layout-profile.schema.json),
+[`#3384` characterization](../../../docs/evidence/tasks/issue-3384/characterization.md),
 [original dated #2756 verification](../../../docs/evidence/tasks/issue-2756/verification.md)
 plus [multi-cycle #2756 evidence and hashes](../../../docs/evidence/tasks/issue-2756/variable-frames.md).
 

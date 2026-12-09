@@ -10,17 +10,23 @@ continuous gradient legend and NIER Lambert Conformal Conic map projection
 (`2026-11-30 23시 발표` remained `820×820`; `2026-12-01 17시 발표` onwards are
 `608×772`). See [initial #2756 evidence](../evidence/tasks/issue-2756/verification.md),
 [variable-frame #2756 characterization](../evidence/tasks/issue-2756/variable-frames.md)
-and [#3384 `608×772` characterization](../evidence/tasks/issue-3384/characterization.md).
-The `#3384` `608×772` update has isolated unit and 6-manifest local GIF replay
-verification only; live production deployment and gather-host verification are
-not claimed yet.
+and [#3384 characterization](../evidence/tasks/issue-3384/characterization.md).
+The `#3384` update has isolated unit/integration tests, 7 local-GIF manifests
+replayed across all three canvas sizes (`608×772`, `820×820`, `820×830`), and
+a 24-run live 3-provider Vision LLM calibration harness across all four test
+layouts; live production deployment and gather-host verification are not
+claimed yet.
 
-The decoder defaults to the characterized `608×772` layout and retains full
-explicit support for legacy `820×820` images when configured via `820×820`
-size/map/coordi settings or `AIRKOREA_KOREA_IMAGE_*` overrides. Both profiles
-take the frame count dynamically from each decoded pollutant GIF as a positive
-integer, without fixing 48 or sharing counts between pollutants, and validate
-every decoded frame before station writes.
+The decoder defaults to the characterized `608×772` geometry in
+`server/config/config.js`, automatically matches all three characterized layouts
+(`608×772`, `820×820`, and historical 2017 `820×830`) unless explicitly locked via
+`AIRKOREA_KOREA_IMAGE_SIZE_*` (or non-default hardcoded `size`), and adds a
+fail-closed Vision LLM + deterministic pixel/coastline auto-calibrator for unseen
+future dimensions (`AirKoreaLayoutProfile` schema v1 in
+[the profile schema](../reference/airkorea-layout-profile.schema.json)).
+All paths take the frame count dynamically from each decoded pollutant GIF as a
+positive integer, without fixing 48 or sharing counts between pollutants, and
+validate every decoded frame before station writes.
 
 Image paths must use the characterized six-hour cycle schedule (`05`, `11`, `17`,
 `23`), with matching directory and AQF model dates and the expected pollutant
@@ -65,28 +71,69 @@ observed ranges (descriptive observations, not a fixed cycle-to-count table):
     `max(RGB) >= 155`), and selects the closest clean Chebyshev ring (`r=0..6`)
     lower-median value. Fully obscured or out-of-bounds station pixels omit
     `row.val` cleanly (`INVALID_STATION_COORDINATE` outside map bounds).
-- **`820×820` explicit profile (`#2756`):**
-  - Retained when configured explicitly; validates the vertical 36-band legend
-    at `x=680` per frame using spacing-derived non-overlapping neighborhoods,
+- **`820×820` built-in/explicit profile (`#2756`):**
+  - Auto-matched under default config (or enforced when configured explicitly via
+    `AIRKOREA_KOREA_IMAGE_SIZE_*=820`); validates the vertical 36-band legend at
+    `x=680` per frame using spacing-derived non-overlapping neighborhoods,
     samples `r <= 3`, and stores quantized lower thresholds.
+- **`820×830` built-in/explicit historical profile (2017):**
+  - Auto-matched under default config (or enforced via explicit `820×830`
+    settings); validates the 37-band vertical legend (`x=678..695`, `dy=-3..3`,
+    pre-2018 PM2.5 `[0, 15, 50, 100, 200]` thresholds), samples `r <= 3`, and
+    decodes quantized lower thresholds within `map: 77..663 x 80..798`.
+- **Dynamic Vision LLM profile (`unsupported-canvas`, unlocked only):**
+  - When an unlocked runtime encounters an unknown canvas size and has no valid
+    cached entry in `AIRKOREA_LAYOUT_CACHE_PATH`, [`airkoreaLlmCalibrator.js`](../../server/lib/airkoreaLlmCalibrator.js)
+    queries the configured Vision LLM chain (`gemini -> openai -> anthropic` by
+    default) with pure-JS PNG first/last frames (`airkoreaPngEncoder.js`).
+  - [`airkoreaLayoutRefiner.js`](../../server/lib/airkoreaLayoutRefiner.js) and
+    [`airkoreaCoastlineCalibrator.js`](../../server/lib/airkoreaCoastlineCalibrator.js)
+    deterministically snap bounding boxes, verify pollutant/tick semantics
+    (modern and pre-2018 discrete scales), KST header timestamps, 4-hue order
+    and per-frame `maxFlatRun`/drift across all frames, `>= 0.15` map legend
+    coverage, and peninsula+Jeju chamfer coastline fit (`0.002 <= darkDensity < 0.25`)
+    followed by `layout.validate(..., { dynamicProfile })` re-validation before
+    atomic cache persistence (`server/data/airkorea-layout-cache.json`). Known
+    or cached canvases with corrupted legends never trigger LLM calls and fail
+    closed immediately. Explicit `options.dynamicProfile` takes precedence in
+    both `validate()` and `station()` (`stationDynamic`).
 
 Both PM10 and PM2.5 paths are required for each collection attempt. `getDustImage` checks both paths before returning the first path error so a dual failure records diagnostics for every failing stream. A missing or invalid path, mismatched image size, or malformed/flat frame legend rejects the pair with `INVALID_IMAGE` before station writes. [`AirkoreaImageParser`](../../server/lib/airkorea.finedust.image.parser.js) tracks consecutive rejections and the one-time rectangular-fallback warning at worker-process module scope (surviving per-cycle `new AirkoreaHourlyForecastCtrl().do()` runs), logs the failure stream (`PM10`, `PM25`, or `default`) and reason plus `observed` vs `configured` dimensions, and emits `ImgParser> ALERT repeated AirKorea image layout failure` once two or more consecutive `INVALID_IMAGE` rejections occur for that stream, resetting that stream's counter on its next valid decode. Existing stored rows are retained; separate Mongo upserts remain non-transactional after partial storage failure.
 
 ## Calibration
 
 `AIRKOREA_KOREA_IMAGE_*` environment overrides are honored and strictly
-validated: `SIZE_WIDTH`/`SIZE_HEIGHT` must match one of the characterized
-profiles (`608×772` or `820×820`) AND match the decoded image dimensions; any
-other size or out-of-bounds/degenerate `MAP_*`/`COORDI_*` setting fails closed
-with `INVALID_IMAGE` (`0` writes).
+validated: under default unlocked `608×772` config (`!explicitOverrides.size`),
+all three built-in profiles (`608×772`, `820×820`, `820×830`) auto-match cleanly
+and unknown sizes fall through to cache/Vision LLM calibration (when enabled);
+explicit `AIRKOREA_KOREA_IMAGE_SIZE_WIDTH`/`SIZE_HEIGHT` (or non-default
+hardcoded `size`) locks the expected canvas size and rejects mismatches with
+`size-config-mismatch` without calling any LLM. Out-of-bounds or degenerate
+`MAP_*`/`COORDI_*` overrides always fail closed with `INVALID_IMAGE` (`0` writes).
 
-| Suffix | `608×772` Default (`#3384`) | Explicit `820×820` (`#2756`) |
+| Suffix | `608×772` Default (`#3384`) | `820×820` (`#2756`) | `820×830` (2017) |
+| --- | --- | --- | --- |
+| `SIZE_WIDTH` / `SIZE_HEIGHT` | `608` / `772` | `820` / `820` | `820` / `830` |
+| `MAP_LEFT` / `MAP_RIGHT` | `11` / `597` (right exclusive) | `77` / `663` (right exclusive) | `77` / `663` (right exclusive) |
+| `MAP_TOP` / `MAP_BOTTOM` | `42` / `761` (bottom exclusive) | `75` / `794` (bottom exclusive) | `80` / `798` (bottom exclusive) |
+| `COORDI_TOP_LAT` / `COORDI_BOTTOM_LAT` | `39.4289` / `32.6479` | `39.3769` / `32.6942` | `39.3769` / `32.6942` |
+| `COORDI_LEFT_LON` / `COORDI_RIGHT_LON` | `124.0217` / `131.1222` | `123.9523` / `130.6741` | `123.9523` / `130.6741` |
+
+### Vision LLM runtime calibration variables (optional)
+
+Secrets (`GEMINI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`) stay outside Git in private environment configuration (see [private inputs](private-inputs.md#the-llm-keys-snapshot)); never log or commit key values:
+
+| Variable | Default | Purpose |
 | --- | --- | --- |
-| `SIZE_WIDTH` / `SIZE_HEIGHT` | `608` / `772` | `820` / `820` |
-| `MAP_LEFT` / `MAP_RIGHT` | `11` / `597` (right exclusive) | `77` / `663` (right exclusive) |
-| `MAP_TOP` / `MAP_BOTTOM` | `42` / `761` (bottom exclusive) | `75` / `794` (bottom exclusive) |
-| `COORDI_TOP_LAT` / `COORDI_BOTTOM_LAT` | `39.4289` / `32.6479` | `39.3769` / `32.6942` |
-| `COORDI_LEFT_LON` / `COORDI_RIGHT_LON` | `124.0217` / `131.1222` | `123.9523` / `130.6741` |
+| `AIRKOREA_LLM_AUTO_CALIBRATE` | `auto` | `auto` enables calibration iff any provider key is present; `true`/`1` forces enabled, `false`/`0` disables |
+| `AIRKOREA_LLM_PROVIDERS` | `gemini,openai,anthropic` | Ordered fallback provider chain |
+| `AIRKOREA_LLM_GEMINI_MODEL` | `gemini-4-neon` | Gemini vision model |
+| `AIRKOREA_LLM_GEMINI_THINKING_BUDGET` | `512` | Gemini `thinkingConfig.thinkingBudget` (`< 0` omits field) |
+| `AIRKOREA_LLM_OPENAI_MODEL` | `gpt-6.2-astra` | OpenAI vision model (`temperature` omitted) |
+| `AIRKOREA_LLM_ANTHROPIC_MODEL` | `claude-fable-5-2` | Anthropic vision model (`temperature` omitted) |
+| `AIRKOREA_LLM_TIMEOUT_MS` | `60000` | Per-provider HTTPS request timeout (ms) |
+| `AIRKOREA_LLM_COOLDOWN_MS` | `1800000` | Per-key cooldown after all providers fail (ms) |
+| `AIRKOREA_LAYOUT_CACHE_PATH` | `server/data/airkorea-layout-cache.json` | Ignored atomic JSON cache for verified dynamic `schemaVersion: 1` profiles |
 
 AirKorea `dataTime`/`pubDate` keep their existing KST display strings. New BSON
 `date` values represent those KST hours as UTC instants; the KAQ writer is
@@ -99,11 +146,13 @@ pixel RGB validation alone and requires recharacterization.
 Use the isolated regression and local-GIF smoke documented in the
 [test guide](../../server/test/offline/README.md#airkorea-image-hourly-forecasts-2756-3384).
 Capture SHA-256 and public URL for each local GIF and inspect first/last frame
-labels. Replay all four characterized cycles with both pollutants (`608×772`
-default) plus `--explicit-820` compatibility and verify default rejection of
-unconfigured legacy `820×820` images. A PASS proves local decoding, storage, and
-readback against isolated memory models, not live Mongo writes, scheduled
-collection, public API delivery, or device UI.
+labels. Replay all characterized formats (`608×772` cycles `05/11/17/23` and
+`2026/12/01/17`, `820×820` auto + `--explicit-820`, and `820×830` auto) and
+verify explicit `SIZE_*` lock rejection on mismatched canvas dimensions. Run
+`airkorea-llm-harness.js` when verifying Vision LLM calibration changes offline.
+A PASS proves local decoding, storage, and readback against isolated memory
+models, not live Mongo writes, scheduled collection, public API delivery, or
+device UI.
 
 `airkorea-image-smoke.js` strictly requires `sha256`, positive integer
 `expectedFrames`, `expectedStart`, and `expectedEnd` (`YYYY-MM-DD HH:00`) by
@@ -118,13 +167,18 @@ independent count/final-hour proof for new cycles.
 After a separately authorized deployment, reconcile any private host
 `config/config.js` overrides alongside checked-in code: replace older `820×820`
 or `820×830` hardcoded dimensions and map/geographic settings with the `608×772`
-defaults above. `AIRKOREA_KOREA_IMAGE_*` environment variables take effect only
-when the host's `config/config.js` explicitly reads them (like the repository
-file does); private `config/config.js` files with hardcoded literals ignore
-environment overrides and must be edited directly. Deploying only parser/layout
-code without reconciling private `config/config.js` will trigger repeated
-`INVALID_IMAGE` rejections (`size-config-mismatch`). Deploy [`server/lib/airkoreaImageLayout.js`](../../server/lib/airkoreaImageLayout.js),
+defaults above (hardcoded non-default `size` locks out auto-matching of other
+sizes). `AIRKOREA_KOREA_IMAGE_*` and `AIRKOREA_LLM_*` environment variables take
+effect only when the host's `config/config.js` explicitly reads them (like the
+repository file does); private `config/config.js` files with hardcoded literals
+ignore environment overrides and must be edited directly. Deploying only
+parser/layout code without reconciling private `config/config.js` will trigger
+repeated `INVALID_IMAGE` rejections (`size-config-mismatch`). Deploy
+[`server/lib/airkoreaImageLayout.js`](../../server/lib/airkoreaImageLayout.js),
 [`server/lib/airkorea.finedust.image.parser.js`](../../server/lib/airkorea.finedust.image.parser.js),
+the supporting `airkoreaPngEncoder.js` / `airkoreaCoastlineData.js` /
+`airkoreaCoastlineCalibrator.js` / `airkoreaLayoutRefiner.js` /
+`airkoreaLlmCalibrator.js` modules,
 the image controllers, and `config/config.js` together while preserving
 credentials and unrelated private settings.
 

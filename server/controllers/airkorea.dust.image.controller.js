@@ -91,7 +91,8 @@ AirkoreaDustImageController.prototype.getDustInfo = function(lat, lon, type, aqi
     if (!info) return callback(new Error('MISSING_IMAGE'));
     var hourly;
     try {
-        hourly = imageLayout.station(info.data,this.coordinate,lat,lon,type);
+        var effectiveCoord = (info.data && info.data.coordinate) ? info.data.coordinate : this.coordinate;
+        hourly = imageLayout.station(info.data, effectiveCoord, lat, lon, type);
         hourly.forEach(function(row) {
             if (row.val !== undefined) row.grade = AqiConverter.value2grade(aqiUnit,type.toLowerCase(),row.val);
         });

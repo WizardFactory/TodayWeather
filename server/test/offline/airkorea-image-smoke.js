@@ -145,10 +145,6 @@ async function run() {
     });
 
     var cfg = h.config.image.airkorea_korea_image;
-    var activeExtended = EXTENDED_STATIONS.filter(function (st) {
-        return inCoordiBounds(st, cfg.coordi);
-    });
-    var stations = CORE_STATIONS.concat(activeExtended);
     var coreSet = {};
     CORE_STATIONS.forEach(function (st) { coreSet[st.stationName] = true; });
 
@@ -158,7 +154,15 @@ async function run() {
         pm25: pm25Entry.url
     };
 
-    await pipeline(h, paths, stations);
+    await invoke(h.dust, 'getDustImage', paths);
+    var effectiveCoord = (h.dust.imagePixels.PM10 && h.dust.imagePixels.PM10.data && h.dust.imagePixels.PM10.data.legends &&
+        h.dust.imagePixels.PM10.data.legends.geometry && h.dust.imagePixels.PM10.data.legends.geometry.geo) || cfg.coordi;
+    var activeExtended = EXTENDED_STATIONS.filter(function (st) {
+        return inCoordiBounds(st, effectiveCoord);
+    });
+    var stations = CORE_STATIONS.concat(activeExtended);
+    h.hourly.airkoreaDustImageMgr = h.dust;
+    await invoke(h.hourly, '_updateHourlyForecast', ['pm10', 'pm25'], stations);
 
     var gradesObserved = { pm10: {}, pm25: {} };
     var stationSummary = {};

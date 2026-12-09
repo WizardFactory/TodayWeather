@@ -167,13 +167,17 @@ The older `controllerCollector` supports WU and DSF collection (its DSF requests
 ## AirKorea image-derived hourly recovery (#2756, #3384)
 
 On 2026-12-01/05 KST (`#3384`), AirKorea transitioned the NIER 09km PM10/PM2P5
-`2days.ani.gif` canvas from `820×820` to `608×772` (`2026-11-30 23시` remained
-`820×820`; `2026-12-01 17시` onwards are `608×772`). The local candidate defaults
-to the `608×772` profile while retaining full explicit `820×820` config support;
+`2days.ani.gif` canvas from `820×820` (preceded historically in 2017 by `820×830`)
+to `608×772` (`2026-11-30 23시` remained `820×820`; `2026-12-01 17시` onwards are
+`608×772`). The local candidate defaults to `608×772` configuration while
+auto-matching all three characterized sizes (`608×772`, `820×820`, `820×830`)
+unless explicitly locked via `AIRKOREA_KOREA_IMAGE_SIZE_*` (or non-default
+hardcoded `size`), and adds a fail-closed Vision LLM auto-calibrator + atomic
+disk cache for unseen future dimensions ([portable v1 schema](../reference/airkorea-layout-profile.schema.json));
 positive integer frame counts are taken independently from each decoded
 pollutant GIF (`42/36/54/48` frames observed for cycles `05/11/17/23`). Those
 counts remain dated observations, not parser constants.
-[#3384 `608×772` characterization](../evidence/tasks/issue-3384/characterization.md)
+[#3384 characterization](../evidence/tasks/issue-3384/characterization.md)
 and [variable-frame #2756 evidence](../evidence/tasks/issue-2756/variable-frames.md).
 
 During `#2756`, the gather worker's private `820×830` setting caused repeated
@@ -186,7 +190,7 @@ and [`AirkoreaImageParser`](../../server/lib/airkorea.finedust.image.parser.js)
 validate both source paths and every decoded frame's dimensions, config geometry,
 and legend before station upserts ([`lib/airkoreaImageLayout.js`](../../server/lib/airkoreaImageLayout.js)):
 
-- Under the default `608×772` profile, every frame validates white margins
+- Under the `608×772` built-in profile, every frame validates white margins
   (`y=711, 729`) and 5-row vertical averages (`y=718..722`) across the Blue →
   Green → Yellow → Red horizontal bar (`x=354..567`, absorbing GIF dithering and
   coarse quantization of unused segments), decodes concentrations along the
@@ -196,9 +200,19 @@ and legend before station upserts ([`lib/airkoreaImageLayout.js`](../../server/l
   excludes the legend box (`338..589 × 679..752`) and dark wind-arrow/coastline
   halos (`max(RGB) < 155 && L∞ > 20`, keeping light municipal borders), and takes
   the closest clean Chebyshev ring (`r=0..6`) lower-median.
-- Under explicit `820×820` configuration, every frame validates the vertical
-  36-band legend at `x=680` with spacing-derived non-overlapping neighborhoods
-  and yields lower-threshold estimates within `r <= 3`.
+- Under `820×820` (`#2756`) or historical `820×830` (`2017`) auto-match/explicit
+  configuration, every frame validates the 36-band (`x=680`) or 37-band
+  (`x=678..695`, pre-2018 PM2.5 `[0, 15, 50, 100, 200]` thresholds) vertical
+  legend with spacing-derived non-overlapping neighborhoods and yields
+  lower-threshold estimates within `r <= 3`.
+- On an unlocked `unsupported-canvas` failure, [`airkoreaLlmCalibrator.js`](../../server/lib/airkoreaLlmCalibrator.js)
+  checks the ignored atomic profile cache (`server/data/airkorea-layout-cache.json`)
+  and, when enabled (`AIRKOREA_LLM_AUTO_CALIBRATE`), invokes the configured Vision
+  LLM chain (`gemini -> openai -> anthropic`, using [`airkoreaPngEncoder.js`](../../server/lib/airkoreaPngEncoder.js))
+  gated by [`airkoreaLayoutRefiner.js`](../../server/lib/airkoreaLayoutRefiner.js)
+  and [`airkoreaCoastlineCalibrator.js`](../../server/lib/airkoreaCoastlineCalibrator.js)
+  across all frames + Korean peninsula/Jeju coastlines (`stationDynamic` priority);
+  corrupted known/cached canvases never call any LLM and fail closed immediately.
 
 The characterized `05/11/17/23` cycle schedule supplies the first hour as image
 date plus cycle hour plus one hour in KST; frame count determines the final

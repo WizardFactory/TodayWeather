@@ -1,9 +1,14 @@
 /**
- * Characterized NIER 09km AirKorea animation layouts:
+ * Characterized NIER 09km AirKorea animation layouts plus dynamic fail-closed profiles:
  * - 608x772 (2026-12-01/05 onwards): horizontal gradient legend + NIER LCC + dark overlays
- * - 820x820 (2026-10-15 #2756): vertical 36-band legend, retained for explicit 820x820 config
+ * - 820x820 (2026-10-15 #2756): vertical 36-band legend
+ * - 820x830 (2017-11 historical): vertical 37-band legend
+ * - Dynamic Vision-LLM-calibrated profiles verified across all frames + coastline landmarks
  */
 'use strict';
+
+var refiner = require('./airkoreaLayoutRefiner');
+var coastlineData = require('./airkoreaCoastlineData');
 
 var DEG = Math.PI / 180;
 
@@ -17,6 +22,18 @@ var colours820 = [[105,0,0],[130,0,0],[155,0,0],[180,0,0],[205,0,0],[230,0,0],[2
 var thresholds820 = {
     PM10: [320,280,260,240,220,200,190,180,170,160,151,143,136,129,122,115,108,101,94,87,81,75,70,65,60,55,50,45,40,35,31,24,18,12,6,0],
     PM25: [200,170,160,150,140,120,110,100,90,80,76,70,65,60,55,50,46,42,39,37,36,33,31,29,27,25,23,21,19,17,16,12,9,6,3,0]
+};
+
+// Historical 2017 820x830 37-band palette and exact printed thresholds (bands 0..36)
+var colours830 = [[104,1,1],[129,0,0],[155,0,0],[179,0,0],[205,0,0],[230,0,0],[248,0,0],
+    [255,59,59],[255,90,90],[255,120,120],[255,150,150],[100,100,3],[115,115,0],[131,131,0],
+    [146,146,0],[162,162,0],[177,177,0],[193,193,0],[208,208,0],[224,224,0],[239,239,0],
+    [0,119,0],[0,138,0],[0,158,0],[0,177,0],[0,196,0],[0,216,0],[0,235,0],[0,255,0],
+    [100,255,100],[150,255,150],[53,151,250],[76,163,245],[100,175,240],[135,192,232],[152,201,228],[170,210,225]];
+
+var thresholds830 = {
+    PM10: [320,280,260,240,220,200,190,180,170,160,151,143,136,129,122,115,108,101,94,87,81,75,70,65,60,55,50,45,40,35,31,24,18,12,6,3,0],
+    PM25: [200,190,180,170,160,150,140,130,120,110,101,95,90,85,80,75,70,65,60,55,51,46,43,39,36,32,29,26,22,19,16,12,9,6,3,1,0]
 };
 
 var PROFILES = {
@@ -34,6 +51,13 @@ var PROFILES = {
         width: 820,
         height: 820,
         defaultMap: {left: 77, right: 663, top: 75, bottom: 794},
+        defaultCoordi: {top_lat: 39.3769, bottom_lat: 32.6942, left_lon: 123.9523, right_lon: 130.6741}
+    },
+    '820x830': {
+        id: '820x830',
+        width: 820,
+        height: 830,
+        defaultMap: {left: 77, right: 663, top: 80, bottom: 798},
         defaultCoordi: {top_lat: 39.3769, bottom_lat: 32.6942, left_lon: 123.9523, right_lon: 130.6741}
     }
 };
@@ -81,14 +105,31 @@ function strictDecimal(value) {
     return Number(value);
 }
 
-function geometry(config, profile) {
-    var pos = config && config.pixel_pos, geo = config && config.coordi;
+function isModifiedPos(pos) {
+    if (!pos) return false;
+    var def = PROFILES['608x772'].defaultMap;
+    return strictInt(pos.left) !== def.left ||
+        strictInt(pos.right) !== def.right ||
+        strictInt(pos.top) !== def.top ||
+        strictInt(pos.bottom) !== def.bottom;
+}
+
+function isModifiedCoordi(geo) {
+    if (!geo) return false;
+    var def = PROFILES['608x772'].defaultCoordi;
+    return Math.abs(strictDecimal(geo.top_lat) - def.top_lat) > 1e-6 ||
+        Math.abs(strictDecimal(geo.bottom_lat) - def.bottom_lat) > 1e-6 ||
+        Math.abs(strictDecimal(geo.left_lon) - def.left_lon) > 1e-6 ||
+        Math.abs(strictDecimal(geo.right_lon) - def.right_lon) > 1e-6;
+}
+
+function geometry(pos, geo, canvas) {
     if (!pos || !geo) throw invalid('missing-geometry');
     var p = {}, g = {};
     ['left', 'right', 'top', 'bottom'].forEach(function (k) { p[k] = strictInt(pos[k]); });
     ['top_lat', 'bottom_lat', 'left_lon', 'right_lon'].forEach(function (k) { g[k] = strictDecimal(geo[k]); });
     if (!Object.keys(p).every(function (k) { return Number.isInteger(p[k]); }) ||
-        p.left < 0 || p.top < 0 || p.right > profile.width || p.bottom > profile.height ||
+        p.left < 0 || p.top < 0 || p.right > canvas.width || p.bottom > canvas.height ||
         p.left >= p.right || p.top >= p.bottom ||
         !Object.keys(g).every(function (k) { return Number.isFinite(g[k]); }) ||
         g.top_lat > 90 || g.bottom_lat < -90 || g.left_lon < -180 || g.right_lon > 180 ||
@@ -98,7 +139,7 @@ function geometry(config, profile) {
     return {pos: p, geo: g};
 }
 
-// Distinct bands define their own non-overlapping quantization neighborhoods (820x820).
+// Distinct bands define their own non-overlapping quantization neighborhoods (820x820 / 820x830).
 function distance(a, b) {
     return Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]), Math.abs(a[2] - b[2]));
 }
@@ -129,6 +170,7 @@ function bandLimits(table) {
 }
 
 var nominalLimits820 = bandLimits(colours820);
+var nominalLimits830 = bandLimits(colours830);
 
 function colourIndex820(rgb, table) {
     if (!rgb.every(function (v) { return Number.isInteger(v) && v >= 0 && v <= 255; })) return -1;
@@ -163,6 +205,35 @@ function validate820(pixels, frameCount) {
         legends.push(table);
     }
     legends.profile = '820x820';
+    return legends;
+}
+
+function validate830(pixels, frameCount) {
+    var legends = [];
+    for (var f = 0; f < frameCount; f++) {
+        var table = [];
+        for (var i = 0; i < 37; i++) {
+            var yc = Math.floor(79 + (i + 0.5) * 720 / 37);
+            var sr = 0, sg = 0, sb = 0, cnt = 0;
+            for (var dy = -3; dy <= 3; dy++) {
+                var py = yc + dy;
+                for (var px = 678; px <= 695; px++) {
+                    if (pixels.get(f, px, py, 3) !== 255) throw invalid('legend-830-alpha');
+                    var r = pixels.get(f, px, py, 0), g = pixels.get(f, px, py, 1), b = pixels.get(f, px, py, 2);
+                    if (!isByte(r) || !isByte(g) || !isByte(b)) throw invalid('legend-830-rgb');
+                    sr += r; sg += g; sb += b; cnt += 1;
+                }
+            }
+            var rgb = [Math.round(sr / cnt), Math.round(sg / cnt), Math.round(sb / cnt)];
+            if (distance(rgb, colours830[i]) >= nominalLimits830[i]) {
+                throw invalid('legend-830-mismatch');
+            }
+            table.push(rgb);
+        }
+        table.limits = bandLimits(table);
+        legends.push(table);
+    }
+    legends.profile = '820x830';
     return legends;
 }
 
@@ -305,24 +376,75 @@ function validate608(pixels, frameCount) {
     return legends;
 }
 
-function validate(pixels, config) {
+function validate(pixels, config, options) {
+    var opts = options || {};
     var s = pixels && pixels.shape;
     if (!s || s.length !== 4 || !Number.isInteger(s[0]) || s[0] <= 0 || s[3] !== 4) {
         throw invalid('invalid-shape');
     }
     var cfgW = config && config.size ? strictInt(config.size.width) : NaN;
     var cfgH = config && config.size ? strictInt(config.size.height) : NaN;
-    if (s[1] !== cfgW || s[2] !== cfgH) {
+    if (!config || !config.size || !Number.isInteger(cfgW) || !Number.isInteger(cfgH)) {
         throw invalid('size-config-mismatch');
     }
+
+    var explicitSizeLock = Boolean(config.explicitOverrides && config.explicitOverrides.size) ||
+        cfgW !== 608 || cfgH !== 772;
+    if (explicitSizeLock && (s[1] !== cfgW || s[2] !== cfgH)) {
+        throw invalid('size-config-mismatch');
+    }
+
     var profile = PROFILES[s[1] + 'x' + s[2]];
-    if (!profile) {
+    var dynamicProfile = opts.dynamicProfile || null;
+    if (!profile && !dynamicProfile) {
         throw invalid('unsupported-canvas');
     }
-    var geom = geometry(config, profile);
-    var legends = profile.id === '608x772' ? validate608(pixels, s[0]) : validate820(pixels, s[0]);
+
+    if (!config.pixel_pos || !config.coordi) {
+        throw invalid('missing-geometry');
+    }
+
+    var hasPosOverride = Boolean(config.explicitOverrides && config.explicitOverrides.pixel_pos) ||
+        isModifiedPos(config.pixel_pos);
+    var hasCoordiOverride = Boolean(config.explicitOverrides && config.explicitOverrides.coordi) ||
+        isModifiedCoordi(config.coordi);
+
+    var targetPos = hasPosOverride
+        ? config.pixel_pos
+        : (dynamicProfile ? dynamicProfile.mapArea : profile.defaultMap);
+    var targetGeo = hasCoordiOverride
+        ? config.coordi
+        : (dynamicProfile ? dynamicProfile.projection.coordi : profile.defaultCoordi);
+
+    var geom = geometry(targetPos, targetGeo, {width: s[1], height: s[2]});
+    var legends;
+    var projection;
+
+    if (dynamicProfile) {
+        refiner.validateDynamicProfile(pixels, dynamicProfile, opts);
+        legends = new Array(s[0]);
+        for (var fi = 0; fi < s[0]; fi++) {
+            legends[fi] = dynamicProfile.legend.lut;
+        }
+        legends.profile = dynamicProfile.profileId;
+        legends.dynamicProfile = dynamicProfile;
+        projection = (!hasCoordiOverride && dynamicProfile.projection && dynamicProfile.projection.kind === 'lcc_nier_09km')
+            ? 'lcc'
+            : 'rect';
+    } else if (profile.id === '608x772') {
+        legends = validate608(pixels, s[0]);
+        projection = isDefault608Geo(geom.geo) ? 'lcc' : 'rect';
+    } else if (profile.id === '820x830') {
+        legends = validate830(pixels, s[0]);
+        projection = 'rect';
+    } else {
+        legends = validate820(pixels, s[0]);
+        projection = 'rect';
+    }
+
     legends.geometry = geom;
-    legends.projection = (profile.id === '608x772' && isDefault608Geo(geom.geo)) ? 'lcc' : 'rect';
+    legends.projection = projection;
+    legends.hasCoordiOverride = hasCoordiOverride;
     return legends;
 }
 
@@ -349,14 +471,50 @@ function matchCurve608(r, g, b) {
     return {seg: bestSeg, u: bestU, linf: bestLinf};
 }
 
-function inLegendBox608(px, py) {
-    var box = PROFILES['608x772'].legendBox;
-    return px >= box.left && px <= box.right && py >= box.top && py <= box.bottom;
+function matchDynamicCurve(r, g, b, lut) {
+    var bestL2 = Infinity, bestLinf = Infinity, bestSeg = -1, bestU = 0;
+    for (var i = 0; i < lut.length; i++) {
+        var cur = lut[i];
+        var p = cur.rgb;
+        var dr0 = Math.abs(r - p[0]), dg0 = Math.abs(g - p[1]), db0 = Math.abs(b - p[2]);
+        var l2p = dr0 * dr0 + dg0 * dg0 + db0 * db0;
+        if (l2p < bestL2) {
+            bestL2 = l2p;
+            bestLinf = Math.max(dr0, dg0, db0);
+            bestSeg = cur.gradeIndex;
+            bestU = cur.u;
+        }
+        if (i + 1 < lut.length && lut[i + 1].gradeIndex === cur.gradeIndex) {
+            var next = lut[i + 1];
+            var q = next.rgb;
+            var dx = q[0] - p[0], dy = q[1] - p[1], dz = q[2] - p[2];
+            var denom = dx * dx + dy * dy + dz * dz;
+            if (denom > 0) {
+                var t = ((r - p[0]) * dx + (g - p[1]) * dy + (b - p[2]) * dz) / denom;
+                if (t < 0) t = 0;
+                else if (t > 1) t = 1;
+                var pr = p[0] + t * dx, pg = p[1] + t * dy, pb = p[2] + t * dz;
+                var dr = Math.abs(r - pr), dg = Math.abs(g - pg), db = Math.abs(b - pb);
+                var l2 = dr * dr + dg * dg + db * db;
+                if (l2 < bestL2) {
+                    bestL2 = l2;
+                    bestLinf = Math.max(dr, dg, db);
+                    bestSeg = cur.gradeIndex;
+                    bestU = cur.u + t * (next.u - cur.u);
+                }
+            }
+        }
+    }
+    return {seg: bestSeg, u: bestU, linf: bestLinf};
+}
+
+function inBox(px, py, box) {
+    return !!box && px >= box.left && px <= box.right && py >= box.top && py <= box.bottom;
 }
 
 function cleanValue608(pixels, f, px, py, mapArea, type) {
     if (px < mapArea.left || px >= mapArea.right || py < mapArea.top || py >= mapArea.bottom ||
-        inLegendBox608(px, py)) {
+        inBox(px, py, PROFILES['608x772'].legendBox)) {
         return null;
     }
     if (pixels.get(f, px, py, 3) !== 255) return null;
@@ -371,7 +529,7 @@ function cleanValue608(pixels, f, px, py, mapArea, type) {
             if (dx === 0 && dy === 0) continue;
             var nx = px + dx, ny = py + dy;
             if (nx < mapArea.left || nx >= mapArea.right || ny < mapArea.top || ny >= mapArea.bottom ||
-                inLegendBox608(nx, ny)) {
+                inBox(nx, ny, PROFILES['608x772'].legendBox)) {
                 continue;
             }
             if (pixels.get(f, nx, ny, 3) !== 255) return null;
@@ -381,6 +539,44 @@ function cleanValue608(pixels, f, px, py, mapArea, type) {
     }
     var pair = BOUNDS_608[type][center.seg];
     return Math.round(pair[0] + center.u * (pair[1] - pair[0]));
+}
+
+function cleanValueDynamic(pixels, f, px, py, mapArea, dynamicProfile, boundsPairList) {
+    var excl = dynamicProfile.legend && dynamicProfile.legend.exclusionBox;
+    if (px < mapArea.left || px >= mapArea.right || py < mapArea.top || py >= mapArea.bottom ||
+        inBox(px, py, excl)) {
+        return null;
+    }
+    if (pixels.get(f, px, py, 3) !== 255) return null;
+    var r = pixels.get(f, px, py, 0), g = pixels.get(f, px, py, 1), b = pixels.get(f, px, py, 2);
+    if (!isByte(r) || !isByte(g) || !isByte(b)) return null;
+
+    var ov = dynamicProfile.overlayFilter || {};
+    var curveTol = Number.isFinite(ov.curveTolerance) ? ov.curveTolerance : 16;
+    var lut = dynamicProfile.legend.lut;
+    var center = matchDynamicCurve(r, g, b, lut);
+    if (center.linf > curveTol || center.seg < 0 || !boundsPairList[center.seg]) return null;
+
+    if (ov.enabled !== false) {
+        var darkMax = Number.isFinite(ov.haloNeighborDarkMax) ? ov.haloNeighborDarkMax : 155;
+        for (var dy = -1; dy <= 1; dy++) {
+            for (var dx = -1; dx <= 1; dx++) {
+                if (dx === 0 && dy === 0) continue;
+                var nx = px + dx, ny = py + dy;
+                if (nx < mapArea.left || nx >= mapArea.right || ny < mapArea.top || ny >= mapArea.bottom ||
+                    inBox(nx, ny, excl)) {
+                    continue;
+                }
+                if (pixels.get(f, nx, ny, 3) !== 255) return null;
+                var nr = pixels.get(f, nx, ny, 0), ng = pixels.get(f, nx, ny, 1), nb = pixels.get(f, nx, ny, 2);
+                if (Math.max(nr, ng, nb) < darkMax && matchDynamicCurve(nr, ng, nb, lut).linf > 20) return null;
+            }
+        }
+    }
+
+    var pair = boundsPairList[center.seg];
+    var u = Math.max(0, Math.min(1, center.u));
+    return Math.round(pair[0] + u * (pair[1] - pair[0]));
 }
 
 function isDefault608Coordi(coordinate) {
@@ -485,8 +681,8 @@ function station608(map, coordinate, lat, lon, type, start, count) {
     return hourly;
 }
 
-function station820(map, coordinate, lat, lon, type, start, count) {
-    if (!thresholds820[type]) throw invalid('invalid-type');
+function stationBands(map, coordinate, lat, lon, type, start, count, tableSet) {
+    if (!tableSet[type]) throw invalid('invalid-type');
     if (!Number.isFinite(lat) || !Number.isFinite(lon) ||
         lat > coordinate.top_left.lat || lat <= coordinate.bottom_left.lat ||
         lon < coordinate.top_left.lon || lon >= coordinate.top_right.lon) {
@@ -503,7 +699,67 @@ function station820(map, coordinate, lat, lon, type, start, count) {
                 map.pixels.get(f, px, py, 3) !== 255) continue;
             var rgb = [0, 1, 2].map(function (c) { return map.pixels.get(f, px, py, c); });
             var match = colourIndex820(rgb, map.legends[f]);
-            if (match !== -1) { row.val = thresholds820[type][match]; break; }
+            if (match !== -1) { row.val = tableSet[type][match]; break; }
+        }
+        hourly.push(row);
+    }
+    return hourly;
+}
+
+function stationDynamic(map, coordinate, lat, lon, type, start, count) {
+    var dyn = map.legends && map.legends.dynamicProfile;
+    if (!dyn || !dyn.legend || !dyn.legend.lut) throw invalid('unknown-profile');
+    var boundsPairList = (dyn.legend.bounds && dyn.legend.bounds[type]) || BOUNDS_608[type];
+    if (!boundsPairList || boundsPairList.length !== 4) throw invalid('invalid-type');
+
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) ||
+        lat > 90 || lat < -90 || lon < -180 || lon > 180) {
+        throw new Error('INVALID_STATION_COORDINATE');
+    }
+
+    var x, y;
+    if (map.legends.projection === 'lcc' && dyn.projection && dyn.projection.lcc) {
+        var pt = coastlineData.projectNierLcc(lat, lon, map.map_area, dyn.projection.lcc);
+        x = pt.x;
+        y = pt.y;
+        if (x < map.map_area.left || x >= map.map_area.right ||
+            y < map.map_area.top || y >= map.map_area.bottom) {
+            throw new Error('INVALID_STATION_COORDINATE');
+        }
+    } else {
+        if (lat > coordinate.top_left.lat || lat <= coordinate.bottom_left.lat ||
+            lon < coordinate.top_left.lon || lon >= coordinate.top_right.lon) {
+            throw new Error('INVALID_STATION_COORDINATE');
+        }
+        x = Math.floor((lon - coordinate.top_left.lon) / map.map_pixel_distance_width) + map.map_area.left;
+        y = Math.floor((coordinate.top_left.lat - lat) / map.map_pixel_distance_height) + map.map_area.top;
+    }
+
+    var maxRadius = (dyn.overlayFilter && Number.isInteger(dyn.overlayFilter.maxSearchRadius))
+        ? dyn.overlayFilter.maxSearchRadius
+        : 6;
+    var rings = maxRadius <= 6 ? RINGS_608.slice(0, maxRadius) : ringOffsets(maxRadius);
+
+    var hourly = [];
+    for (var f = 0; f < count; f++) {
+        var row = {date: new Date(start + f * 3600000).toISOString().slice(0, 16).replace('T', ' ')};
+        var centerVal = cleanValueDynamic(map.pixels, f, x, y, map.map_area, dyn, boundsPairList);
+        if (centerVal !== null) {
+            row.val = centerVal;
+        } else {
+            for (var r = 0; r < rings.length; r++) {
+                var ring = rings[r];
+                var vals = [];
+                for (var j = 0; j < ring.length; j++) {
+                    var cv = cleanValueDynamic(map.pixels, f, x + ring[j][0], y + ring[j][1], map.map_area, dyn, boundsPairList);
+                    if (cv !== null) vals.push(cv);
+                }
+                if (vals.length > 0) {
+                    vals.sort(function (a, b) { return a - b; });
+                    row.val = vals[Math.floor((vals.length - 1) / 2)];
+                    break;
+                }
+            }
         }
         hourly.push(row);
     }
@@ -519,10 +775,13 @@ function station(map, coordinate, lat, lon, type) {
         !Number.isFinite(new Date(start + (count - 1) * 3600000).getTime())) {
         throw invalid('invalid-frame-count');
     }
+    var effectiveCoord = map.coordinate || coordinate;
+    if (map.legends.dynamicProfile) return stationDynamic(map, effectiveCoord, lat, lon, type, start, count);
     var profileId = map.legends.profile;
     if (!profileId && map.image_width === 820 && map.image_height === 820) profileId = '820x820';
-    if (profileId === '608x772') return station608(map, coordinate, lat, lon, type, start, count);
-    if (profileId === '820x820') return station820(map, coordinate, lat, lon, type, start, count);
+    if (profileId === '608x772') return station608(map, effectiveCoord, lat, lon, type, start, count);
+    if (profileId === '820x820') return stationBands(map, effectiveCoord, lat, lon, type, start, count, thresholds820);
+    if (profileId === '820x830') return stationBands(map, effectiveCoord, lat, lon, type, start, count, thresholds830);
     throw invalid('unknown-profile');
 }
 

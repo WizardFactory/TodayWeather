@@ -37,15 +37,15 @@
     {
       "id": "US3",
       "user": "Release / deployment operator",
-      "goal": "Override calibration via AIRKOREA_KOREA_IMAGE_* env vars or preserve explicit 820x820 profile while failing closed on uncalibrated mismatches",
-      "prerequisites": "Process environment with custom MAP_*/COORDI_* overrides or explicit 820x820 SIZE/MAP/COORDI overrides",
+      "goal": "Auto-match all three characterized profiles (608x772, 820x820, 820x830) under default config, honor explicit AIRKOREA_KOREA_IMAGE_* overrides, and fail closed when explicit SIZE_* locks reject mismatches",
+      "prerequisites": "Process environment with default config, custom MAP_*/COORDI_* overrides, or explicit SIZE_WIDTH/SIZE_HEIGHT overrides",
       "steps": [
+        "Decode 608x772, 820x820, and 820x830 GIFs under default config without extra size env vars",
         "Set custom AIRKOREA_KOREA_IMAGE_COORDI_* and MAP_* overrides and decode a 608x772 GIF",
-        "Set explicit 820x820 config and decode an 820x820 GIF",
-        "Decode an 820x820 GIF or mismatched-size 608x773 GIF under default 608x772 config"
+        "Set explicit 608x772 or 820x820 SIZE_WIDTH/SIZE_HEIGHT locks and decode a mismatched canvas"
       ],
-      "expected": "Explicit rectangular coordinate overrides and explicit 820x820 profile decode accurately; uncalibrated sizes or mismatched configs reject with INVALID_IMAGE and 0 writes",
-      "failure": "Any out-of-bounds map rect or degenerate geographic box throws INVALID_IMAGE before writes",
+      "expected": "All three characterized sizes decode cleanly by default; explicit rectangular overrides remain honored; explicit SIZE locks reject mismatches with size-config-mismatch and 0 writes",
+      "failure": "Any out-of-bounds map rect, degenerate geographic box, or explicit size lock mismatch throws INVALID_IMAGE before writes",
       "criteria": [
         "AC2",
         "AC4"
@@ -73,7 +73,7 @@
       "goal": "Verify documentation, characterization evidence, private-inputs backup record, Archify diagram, CI, and independent pre-merge reviews",
       "prerequisites": "Tested branch candidate committed and pushed to PR targeting master without merge authority",
       "steps": [
-        "Verify docs/operations/airkorea-image-forecast.md, private-inputs.md, weather-collection.md, evidence characterization.md, and Archify weather-collection diagram",
+        "Verify docs/reference/airkorea-layout-profile.schema.json, docs/operations/airkorea-image-forecast.md, private-inputs.md, weather-collection.md, evidence characterization.md, and Archify weather-collection diagram",
         "Run scripts/check-artifact-policy.py --staged and --range origin/master..HEAD",
         "Complete PR CI checks and both required independent PR reviews (codex/gpt-6.2-sol high and claude/claude-opus-5-5 high) and record merge-ready receipt with merge_authorized=false"
       ],
@@ -82,6 +82,24 @@
       "criteria": [
         "AC5",
         "AC6"
+      ]
+    },
+    {
+      "id": "US6",
+      "user": "Gather service / offline calibration engineer",
+      "goal": "Analyze and calibrate unseen AirKorea GIF sizes via Vision LLM fallback and deterministic pixel/coastline gates while rejecting corrupted/spoofed canvases fail-closed",
+      "prerequisites": "Unlocked config (!explicitSizeLock), unsupported canvas dimensions (such as 740x890), and Vision LLM provider keys or offline test transport",
+      "steps": [
+        "Query configured Vision LLM chain (gemini -> openai -> anthropic) with PNG-encoded first/last frames",
+        "Refine bboxes and deterministically verify 4 hue segments, per-frame maxFlatRun/drift, ticks, KST timestamps, >= 0.15 map coverage, and peninsula+Jeju chamfer coastline fit",
+        "Re-validate via layout.validate(..., { dynamicProfile }) before atomic cache persistence and decode via stationDynamic()"
+      ],
+      "expected": "Valid unseen canvases calibrate once, cache atomically, decode accurately, and redact secrets in logs/errors; known/cached canvas corruptions never call LLMs and provider/verification failures trigger cooldown + worker ALERT with 0 writes",
+      "failure": "Any hallucinated bbox/pollutant/timestamp, corrupt frame legend, missing coastline, or all-provider failure rejects fail-closed with 0 station writes",
+      "criteria": [
+        "AC2",
+        "AC4",
+        "AC5"
       ]
     }
   ]

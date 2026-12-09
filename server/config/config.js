@@ -101,6 +101,35 @@ module.exports = {
                 right: (process.env.AIRKOREA_KOREA_IMAGE_MAP_RIGHT || '597'),
                 top: (process.env.AIRKOREA_KOREA_IMAGE_MAP_TOP || '42'),
                 bottom: (process.env.AIRKOREA_KOREA_IMAGE_MAP_BOTTOM || '761')
+            },
+            explicitOverrides: {
+                size: Boolean(process.env.AIRKOREA_KOREA_IMAGE_SIZE_WIDTH || process.env.AIRKOREA_KOREA_IMAGE_SIZE_HEIGHT),
+                pixel_pos: Boolean(process.env.AIRKOREA_KOREA_IMAGE_MAP_LEFT ||
+                    process.env.AIRKOREA_KOREA_IMAGE_MAP_RIGHT ||
+                    process.env.AIRKOREA_KOREA_IMAGE_MAP_TOP ||
+                    process.env.AIRKOREA_KOREA_IMAGE_MAP_BOTTOM),
+                coordi: Boolean(process.env.AIRKOREA_KOREA_IMAGE_COORDI_TOP_LAT ||
+                    process.env.AIRKOREA_KOREA_IMAGE_COORDI_BOTTOM_LAT ||
+                    process.env.AIRKOREA_KOREA_IMAGE_COORDI_LEFT_LON ||
+                    process.env.AIRKOREA_KOREA_IMAGE_COORDI_RIGHT_LON)
+            },
+            llm: {
+                autoCalibrate: (process.env.AIRKOREA_LLM_AUTO_CALIBRATE !== undefined
+                    ? process.env.AIRKOREA_LLM_AUTO_CALIBRATE
+                    : 'auto'),
+                providers: (process.env.AIRKOREA_LLM_PROVIDERS || 'gemini,openai,anthropic'),
+                cachePath: (process.env.AIRKOREA_LAYOUT_CACHE_PATH || ''),
+                timeoutMs: Number(process.env.AIRKOREA_LLM_TIMEOUT_MS || 60000),
+                cooldownMs: Number(process.env.AIRKOREA_LLM_COOLDOWN_MS || 1800000),
+                models: {
+                    gemini: (process.env.AIRKOREA_LLM_GEMINI_MODEL || 'gemini-4-neon'),
+                    openai: (process.env.AIRKOREA_LLM_OPENAI_MODEL || 'gpt-6.2-astra'),
+                    anthropic: (process.env.AIRKOREA_LLM_ANTHROPIC_MODEL || 'claude-fable-5-2')
+                },
+                geminiThinkingBudget: (process.env.AIRKOREA_LLM_GEMINI_THINKING_BUDGET !== undefined &&
+                    process.env.AIRKOREA_LLM_GEMINI_THINKING_BUDGET !== '')
+                    ? Number(process.env.AIRKOREA_LLM_GEMINI_THINKING_BUDGET)
+                    : 512
             }
         },
         kaq_korea_image:{

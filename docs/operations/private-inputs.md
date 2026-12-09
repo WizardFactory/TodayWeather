@@ -55,7 +55,7 @@ Never add `gtm/aws-credentials`. The GTM operator rotates or reissues this key u
 
 ### The llm-keys snapshot
 
-`llm.env` under `~/.config/todayweather/llm/` holds local API keys used for offline visual calibration cross-checks and is excluded from Git. Snapshot it after updates with:
+`llm.env` under `~/.config/todayweather/llm/` holds local Vision LLM API keys (`GEMINI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`) used for runtime and offline visual layout calibration and is excluded from Git. Snapshot it after updates with:
 
 ```sh
 TW_RELEASE_ENV='<release workspace>/client/.env' python3 scripts/private-inputs.py snapshot --label llm-keys llm/llm.env
