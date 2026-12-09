@@ -708,4 +708,125 @@ struct AppOpenServiceTests {
         f.service.requestRuleChanged()
         #expect(!f.service.ads.hasFreshAd && f.loads.count == 2)
     }
+
+    // MARK: #3349 (no request and no loaded ad while the activated chance is 0)
+
+    /// An activation of the App Open keys with the switch on.
+    private func values(chance: String, cap: String = "1") -> [String: String] {
+        ["tw_app_open_enabled": "true", "tw_app_open_chance": chance, "tw_app_open_daily_cap": cap]
+    }
+
+    @Test("#3349: an activated chance of 0 makes no request, with every gate open and allowance left") func noRequestAtChance0() {
+        let f = Fixture()
+        let s = Scene("s")
+        f.open(chance: "0")
+        #expect(f.service.gate()?.chance == 0, "the gates are open: only the chance stops the request")
+        f.warm(s)
+        f.background(s)
+        f.service.activated(s)
+        f.turn()
+        f.service.refresh()
+        #expect(f.started == 0 && f.loads.isEmpty && !f.service.ads.loading)
+        #expect(s.shown.isEmpty && f.draws == 0 && f.disk == nil)
+    }
+
+    @Test("#3349: an activation changing the chance to 0 drops the loaded ad; the next return shows nothing")
+    func chanceTo0DropsTheAd() {
+        let f = Fixture()
+        let s = Scene("s")
+        f.open(cap: "5")
+        f.warm(s)
+        f.load()
+        #expect(f.service.ads.hasFreshAd)
+        f.reader.activated(values(chance: "0", cap: "5"))
+        #expect(!f.service.ads.hasFreshAd)
+        f.background(s)
+        f.service.activated(s)
+        f.turn()
+        #expect(s.shown.isEmpty && f.draws == 0 && f.disk == nil)
+        #expect(f.started == 1, "no new request while the chance is 0")
+    }
+
+    @Test("#3349: a load in flight when the chance changes to 0 is dropped, before the SDK call or at its answer")
+    func inFlightAtChance0() throws {
+        let f = Fixture()
+        let s = Scene("s")
+        f.open()
+        f.warm(s)
+        let pending = try #require(f.loads.last)
+        f.reader.activated(values(chance: "0"))
+        #expect(!f.service.ads.loading)
+        pending.loaded(Ad())
+        #expect(!f.service.ads.hasFreshAd, "the answer is discarded")
+        f.background(s)
+        f.service.activated(s)
+        f.turn()
+        #expect(s.shown.isEmpty && f.draws == 0)
+        // The adapter has not started the SDK's request yet: none starts.
+        let g = Fixture()
+        g.holdStarts = true
+        g.open()
+        #expect(g.heldStarts.count == 1)
+        g.reader.activated(values(chance: "0"))
+        g.runHeldStarts()
+        #expect(g.started == 0, "the chance became 0 before the SDK call")
+    }
+
+    @Test("#3349: an activation changing the chance from 0 to 100 starts a load, and the next return shows")
+    func chanceReturns() {
+        let f = Fixture()
+        let s = Scene("s")
+        f.open(chance: "0")
+        f.warm(s)
+        #expect(f.started == 0)
+        f.reader.activated(values(chance: "100"))
+        #expect(f.started == 1, "a positive chance starts a load")
+        f.load()
+        f.background(s)
+        f.service.activated(s)
+        f.turn()
+        #expect(s.shown.count == 1 && f.draws == 1 && f.disk?.count == 1)
+    }
+
+    /// The app's wiring (`Monetization.startAdsIfShown`) over the real `RemoteBannerConfig` and the repo's
+    /// `FakeRemoteConfig` on one clock. Each Realtime update is activated and its completion callback delivered at once:
+    /// the owner acts on the values of the last delivered callback.
+    @Test("#3349: a Realtime update of the chance alone, activated and delivered, drops the ad and a load's late answer; 100 loads and shows")
+    func chanceThroughRealtimeUpdates() throws {
+        let clock = VirtualClock()
+        let source = FakeRemoteConfig()
+        let f = Fixture(clock: clock)
+        let s = Scene("s")
+        source.activated = values(chance: "100", cap: "5")
+        let config = RemoteBannerConfig(source: source, clock: clock)
+        config.onActivated = { [reader = f.reader] values in reader.activated(values) }
+        config.load()
+        f.service.sdkReady()
+        f.warm(s)
+        f.load()
+        // A return; chance 0 is activated and delivered 1 ms before its evaluation.
+        f.background(s)
+        f.service.activated(s)
+        clock.advance(AppOpenService.routeSettleMs - 1)
+        source.publish(["tw_app_open_chance": "0"])
+        #expect(!f.service.ads.hasFreshAd, "the loaded ad is discarded at the callback")
+        clock.advance(1)
+        #expect(s.shown.isEmpty && f.draws == 0 && f.disk == nil)
+        #expect(f.started == 1, "no request while the chance is 0")
+        // 100 again starts a load; 0 delivered while it is in flight drops its late answer.
+        source.publish(["tw_app_open_chance": "100"])
+        #expect(f.started == 2)
+        let pending = try #require(f.loads.last)
+        source.publish(["tw_app_open_chance": "0"])
+        pending.loaded(Ad())
+        #expect(!f.service.ads.hasFreshAd && !f.service.ads.loading)
+        // 100 again: a new load, and the next return shows it.
+        source.publish(["tw_app_open_chance": "100"])
+        #expect(f.started == 3)
+        f.load()
+        f.background(s)
+        f.service.activated(s)
+        clock.advance(AppOpenService.routeSettleMs)
+        #expect(s.shown.count == 1 && f.draws == 1 && f.disk?.count == 1)
+    }
 }
