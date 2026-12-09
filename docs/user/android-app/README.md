@@ -6,8 +6,8 @@
 
 The released app shows ads; this manual's screens are captured without them (#3122).
 The [advertising supplement](forecast-ads/manual.pdf) shows the formats of the
-redesigned build (#3262, #3270): the banner floating directly above the translucent
-rounded menu, tab switches without an ad, and the App Open ad on a return to the app,
+redesigned build (#3262, #3270, #3392): the banner directly above the full-width
+tab bar, tab switches without an ad, and the App Open ad on a return to the app,
 with Google's test ads. The in-content native cards and the full-screen ad
 between Hourly and Daily of earlier builds are retired.
 The [editable supplement](forecast-ads/manual.json) and [capture record](forecast-ads/provenance.json)
@@ -49,17 +49,17 @@ while the selected place refreshes. If the request fails, use the retry option.
 The bottom tabs switch between pages. You can set the automatic refresh interval
 under 업데이트 주기 in the menu.
 
-All four tabs use outline icons in a rounded menu that floats above the bottom of the
-screen (#3259, #3270). Since #3270 the page runs the whole screen height and scrolls
-under the menu, whose surface is translucent (the page shows through it, blurred on
-Android 12 and later); scrolled to the end, the last row stops above the menu. The
-selected tab is a soft gray pill with a semibold label, outlined when high-contrast
-text is on, on the pages that show the menu (the start, alarm, settings and
-nationwide pages have none). When the app shows a banner ad, it floats directly above
-the menu at the menu's width; this manual's screens are captured without ads. The
-journey screenshots of this edition predate #3270: they show the earlier opaque menu
-with its pill filled with the accent color. The [advertising supplement](forecast-ads/manual.pdf)
-shows the floating menu and the banner.
+The four tabs sit in an opaque bar across the full width of the bottom of the
+screen (#3392), with a thin line at its top edge; each page ends above it, so
+scrolled to the end the last row stops above the bar. The selected tab shows a filled icon and a semibold
+label, the others outline icons; with high-contrast text on, a short line at the
+bar's top edge also marks the selected tab. The bar shows on the pages with tabs (the
+start, alarm, settings and nationwide pages have none). When the app shows a banner
+ad, it sits directly above the bar at the screen's width, with a small gap; this
+manual's screens are captured without ads. The journey screenshots of this edition
+predate #3270 and #3392: they show the earlier menu with its pill filled with the
+accent color. The [advertising supplement](forecast-ads/manual.pdf) shows the tab bar
+and the banner.
 The 45 journey screenshots of this edition are full device frames; the
 pull-to-refresh example is a capture of the app's own view from a device test,
 without the system bars. The earlier cropped captures are in the previous edition

@@ -27,7 +27,8 @@ enum EntryEvent: Equatable, Sendable {
 @MainActor
 @Observable
 final class AppLaunch {
-    static let shared = AppLaunch(store: AppLaunch.standardStore(), environment: .system, handBack: AppHandBack.writer, sharesWidgets: true)
+    static let shared = AppLaunch(store: AppLaunch.standardStore(), environment: .system, handBack: AppHandBack.writer, sharesWidgets: true,
+                                  watchSync: WatchPhoneSync.live())
 
     /// The single owner of the app state for the UI; its `state` is nil until the migration has finished.
     let holder: AppStateHolder
@@ -103,6 +104,9 @@ final class AppLaunch {
 
     @ObservationIgnored let environment: Environment
     @ObservationIgnored private let weatherHTTP: any WeatherHTTP
+    /// The optional Watch catalog sender (#3339); nil unless the app shares widgets, so tests and UI tests
+    /// run without WatchConnectivity.
+    @ObservationIgnored private let watchSync: WatchPhoneSync?
 
     /// The page over the tabs in the shell's page slot: S09 (IN-14), a nationwide page (IN-13) or a settings page (IN-12);
     /// nil while none shows. The nationwide and settings pages open from the menu, which the page then covers, and S09
@@ -141,21 +145,28 @@ final class AppLaunch {
     }
 
     /// `handBack` (IN-17) gets the state the migration produced and every state saved after it; nil writes no hand-back.
-    init(store: any AppStateSaving, environment: Environment, handBack: HandBackWriter? = nil, sharesWidgets: Bool = false, http: any HTTPGetting = URLSessionGet(),
+    /// `watchSync` sends the saved places and units to a paired Watch, only while `sharesWidgets` is set.
+    init(store: any AppStateSaving, environment: Environment, handBack: HandBackWriter? = nil, sharesWidgets: Bool = false,
+         watchSync: WatchPhoneSync? = nil, http: any HTTPGetting = URLSessionGet(),
          weatherHTTP: any WeatherHTTP = URLSessionGet(), weatherCache: URL? = AppLaunch.weatherCache(),
          location: @escaping @MainActor () -> any AppLocation = { CoreLocationAccess() },
          placeSearch: @escaping @MainActor () -> (any PlaceSearch)? = { GooglePlaceSearch(key: GooglePlaceSearch.bundleKey) }) {
         let base = environment.serverURL
+        let watchSync = sharesWidgets ? watchSync : nil
         var onSaved: (@Sendable (AppState) -> Void)?
         if handBack != nil || sharesWidgets {
             onSaved = { state in
                 handBack?.write(state)
-                if sharesWidgets { WidgetSharing.publish(state, base: base) }
+                if sharesWidgets {
+                    WidgetSharing.publish(state, base: base)
+                    watchSync?.publish(state)
+                }
             }
         }
         holder = AppStateHolder(store: store, onSaved: onSaved)
         self.environment = environment
         self.weatherHTTP = weatherHTTP
+        self.watchSync = watchSync
         makeLocation = location
         makePlaceSearch = placeSearch
         locale = ShellLocale(preferredLanguages: environment.preferredLanguages)
@@ -183,6 +194,8 @@ final class AppLaunch {
     func migrationFinished(_ state: AppState) {
         guard shell == nil else { return }
         holder.load(state)
+        // The Watch catalog of the migrated state (the holder's `onSaved` sends later saves).
+        watchSync?.publish(state)
         let shell = ShellModel(holder: holder, locale: locale, version: environment.version)
         self.shell = shell
         let locale = self.locale

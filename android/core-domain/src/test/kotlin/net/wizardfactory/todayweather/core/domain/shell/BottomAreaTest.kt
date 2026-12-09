@@ -7,9 +7,10 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * The floating stack's height model (specs/issue-3246.md, Bottom area; #3270, the iOS layout of #3261): the strip's
- * width (the menu's, at most 600 dp), the stack (inset, menu block, banner directly above it), the guard area, the
- * content padding every scrolling page ends with, the 360 dp omission rule with the measured menu and the keyboard.
+ * The bottom stack's height model (specs/issue-3246.md, Bottom area; #3270; #3392, the full-width tab bar): the strip's
+ * width (the window's inner width, the bar's), the stack (inset, menu block, the gap and the banner above it), the guard
+ * area, the content padding every scrolling page ends with, the 360 dp omission rule with the measured bar and the
+ * keyboard.
  */
 class BottomAreaTest {
     /** A 360×592 dp phone with a 24 dp status bar and three-button navigation (48 dp). */
@@ -18,111 +19,130 @@ class BottomAreaTest {
     /** The anchored adaptive banner's height for a width, as the Ads SDK computes it for a portrait phone. */
     private val adaptive: (Int) -> Int = { width -> (width * 50 / 320).coerceIn(50, 90) }
 
-    /** The menu with its padding at the default text size (one label line) and at the largest (two lines, larger text). */
-    private val menuDefault = 72f
-    private val menuLargest = 112f
+    /** The tab bar at the default text size (one label line) and at the largest (two lines, larger text). */
+    private val menuDefault = 50f
+    private val menuLargest = 92f
 
     @Test
-    fun BA_1_theStackIsTheInsetTheMenuBlockAndTheBannerDirectlyAboveIt() {
+    fun BA_1_theStackIsTheInsetTheMenuBlockTheGapAndTheBanner() {
         val banner = 51
         val stack = BottomArea.heightDp(menuDefault, banner, phone.bottomInsetDp)
-        // The menu block's top padding is the gap: the banner adds only its own height.
-        assertEquals(menuDefault + banner + 48f, stack)
-        assertEquals(BottomArea.MENU_PADDING_DP, BottomArea.GAP_DP)
-        assertEquals(banner.toFloat(), BottomArea.stripDp(banner))
+        // The gap is the strip's: the banner adds it and its own height; without one the bar meets the page.
+        assertEquals(menuDefault + 8f + banner + 48f, stack)
+        assertEquals(8f + banner, BottomArea.stripDp(banner))
+        assertEquals(menuDefault + 48f, BottomArea.heightDp(menuDefault, null, phone.bottomInsetDp))
         assertEquals(592f - 24f - stack, BottomArea.viewportDp(phone, menuDefault, banner))
     }
 
+    /**
+     * #3392 (AK, 2026-12-09): the tab bar spans the window's inner width and the banner is requested at that width, on a
+     * phone, a fold and a tablet, the side insets (three-button navigation at the side) not the strip's; the gap above
+     * the bar is the strip's, so without a banner the bar meets the page.
+     */
     @Test
-    fun BA_2_theStripIsTheMenusWidthCappedAt600() {
-        assertEquals(360 - 2 * 16, BottomArea.stripWidthDp(phone))
-        // Landscape with the navigation bar at the side: the side insets are not the strip's.
-        assertEquals(640 - 48 - 32, BottomArea.stripWidthDp(WindowSize(640f, 360f, 24f, 0f, 48f)))
-        // The width is whole dp, rounded down, so the banner never overflows the menu's edges.
-        assertEquals(328, BottomArea.stripWidthDp(phone.copy(widthDp = 360.9f)))
-        // A tablet: the menu stops at 600 dp and so does the banner (CODEX-3269-16 on iOS).
-        assertEquals(600, BottomArea.stripWidthDp(WindowSize(1280f, 800f, 24f, 48f, 0f)))
-        assertEquals(600, BottomArea.stripWidthDp(WindowSize(632f, 800f, 24f, 48f, 0f)))
-        assertEquals(599, BottomArea.stripWidthDp(WindowSize(631f, 800f, 24f, 48f, 0f)))
+    fun issue3392_theStripIsTheWindowsInnerWidthAndTheGapIsTheStrips() {
+        assertEquals(360, BottomArea.stripWidthDp(phone))
+        assertEquals(360, BottomArea.stripWidthDp(phone.copy(widthDp = 360.4f)))
+        assertEquals(640 - 48, BottomArea.stripWidthDp(WindowSize(640f, 360f, 24f, 0f, 48f)))
+        assertEquals(673, BottomArea.stripWidthDp(WindowSize(673f, 841f, 24f, 24f, 0f)))
+        assertEquals(841, BottomArea.stripWidthDp(WindowSize(841f, 673f, 24f, 24f, 0f)))
+        assertEquals(1280, BottomArea.stripWidthDp(WindowSize(1280f, 800f, 24f, 48f, 0f)))
+        assertEquals(1280 - 48, BottomArea.stripWidthDp(WindowSize(1280f, 800f, 24f, 0f, 48f)))
+        assertEquals(BottomArea.GAP_DP + 51f, BottomArea.stripDp(51))
+        assertEquals(menuDefault + BottomArea.GAP_DP + 51f + 48f, BottomArea.heightDp(menuDefault, 51, 48f))
     }
 
     /**
-     * CODEX-3271-5: a window too narrow for four 48 dp targets with 16 dp margins narrows the margins, for the menu and
-     * the banner alike: 220 dp leaves 7 dp margins and a 206 dp menu, and the banner is requested at 206 dp.
+     * The Ads SDK's own conversion of a banner's dp to the pixels its ad view is laid out at (AdMob 25.3.0,
+     * `AdSize.getWidthInPixels`: `(int) TypedValue.applyDimension(COMPLEX_UNIT_DIP, dp, metrics)`, the float product with
+     * the density, truncated). ShellTabBarTest checks it against the SDK itself.
      */
-    @Test
-    fun BA_2_aNarrowWindowNarrowsTheMarginsForTheMenuAndTheBannerAlike() {
-        val narrow = WindowSize(220f, 800f, 24f, 48f, 0f)
-        assertEquals(7f, BottomArea.menuMarginDp(narrow))
-        assertEquals(206f, BottomArea.menuWidthDp(narrow))
-        assertEquals(206, BottomArea.stripWidthDp(narrow))
-        // Narrower than the least menu: no margins, the menu and the banner take the whole width.
-        assertEquals(0f, BottomArea.menuMarginDp(narrow.copy(widthDp = 200f)))
-        assertEquals(200, BottomArea.stripWidthDp(narrow.copy(widthDp = 200f)))
-        // Wide enough: 16 dp, and the 600 dp cap.
-        assertEquals(16f, BottomArea.menuMarginDp(phone))
-        assertEquals(600f, BottomArea.menuWidthDp(narrow.copy(widthDp = 1024f)))
-        assertEquals(600, BottomArea.stripWidthDp(narrow.copy(widthDp = 633f)))
-    }
+    private fun sdkPx(dp: Int, density: Float): Int = (dp.toFloat() * density).toInt()
 
     /**
-     * CODEX-3271-5 (round 2): one pixel box for the menu and the banner. 221 dp at mdpi: a 206 px menu, the odd pixel in
-     * the right margin (7 and 8 px). Across widths and densities the box keeps the least menu (four 48 dp tabs) where it
-     * fits, stays inside the window and is centered to the pixel.
+     * CODEX-3393-1: the request is the widest whole dp whose ad, at the SDK's conversion, fits the strip's pixels: never
+     * wider than the strip, and one dp more would be. At 420 dpi a 1,076 px strip takes 410 dp (1,076 px), not 409
+     * (1,073 px); a 1,080 px strip 411 dp (1,078 px). The layout's pixels are the window's whole pixels less the side
+     * insets', which the dp of the [WindowSize] carry.
      */
     @Test
-    fun BA_2_theMenusPixelBoxIsSharedAndKeepsFour48DpTabs() {
-        assertEquals(BottomArea.MenuPixels(7, 206), BottomArea.menuPixels(221, 1f))
-        assertEquals(BottomArea.MenuPixels(15, 412), BottomArea.menuPixels(442, 2f))
-        assertEquals(BottomArea.MenuPixels(424, 1200), BottomArea.menuPixels(2048, 2f), "the 600 dp cap at xhdpi, centered")
-        assertEquals(206, BottomArea.stripWidthDp(WindowSize(221f, 800f, 24f, 48f, 0f), 1f))
+    fun BA_2_theRequestIsTheWidestWholeDpWhoseAdFitsTheStripsPixels() {
+        assertEquals(410, BottomArea.stripWidthDp(WindowSize(1076 / 2.625f, 800f, 24f, 48f, 0f), 2.625f))
+        assertEquals(411, BottomArea.stripWidthDp(WindowSize(1080 / 2.625f, 800f, 24f, 48f, 0f), 2.625f))
+        assertEquals(410, BottomArea.stripWidthDp(WindowSize(1124 / 2.625f, 800f, 24f, 48f, 48 / 2.625f), 2.625f))
         val problems = mutableListOf<String>()
-        for (density in listOf(1f, 1.5f, 2f, 2.625f, 2.75f, 3f, 3.5f)) for (available in 150..2400) {
-            val box = BottomArea.menuPixels(available, density)
-            val least = kotlin.math.ceil(BottomArea.MENU_LEAST_DP * density - 0.001f).toInt()
-            val right = available - box.leftPx - box.widthPx
-            if (box.widthPx < minOf(available, least)) problems += "$density $available: ${box.widthPx} px under the least $least"
-            if (box.leftPx < 0 || right < 0 || right - box.leftPx !in 0..1) problems += "$density $available: margins ${box.leftPx} and $right"
-            if (box.widthPx > (BottomArea.MENU_MAX_WIDTH_DP * density).toInt() + 1) problems += "$density $available: over the cap"
+        for (density in listOf(1f, 1.5f, 2f, 2.4375f, 2.625f, 2.75f, 3f, 3.5f)) for (pixels in 200..3000) {
+            val dp = BottomArea.stripWidthDp(WindowSize(pixels / density, 800f, 24f, 48f, 0f), density)
+            if (sdkPx(dp, density) > pixels) problems += "$density, $pixels px: $dp dp is ${sdkPx(dp, density)} px, wider than the strip"
+            if (sdkPx(dp + 1, density) <= pixels) problems += "$density, $pixels px: ${dp + 1} dp would fit too"
         }
-        assertEquals(emptyList(), problems.take(10))
+        assertEquals(emptyList(), problems.take(10), "${problems.size} widths")
+        assertEquals(0, BottomArea.stripWidthDp(WindowSize(0f, 800f, 24f, 48f, 0f)))
+    }
+
+    /**
+     * CODEX-3393-3: BA-7 decides with the pixels the layout gives the stack: the strip is the gap and the banner in whole
+     * pixels as the layout rounds them. At 390 dpi (2.4375) a 1,351 px window with a 59 px status bar, a 117 px navigation
+     * bar, a 122 px tab bar and a 64 dp banner leaves 360 dp in exact dp, but the strip is laid out 176 px high (175.5
+     * rounded), so the viewport is 877 px, 359.79 dp: the banner is omitted.
+     */
+    @Test
+    fun BA_7_theViewportIsCountedInTheLayoutsPixels() {
+        val d = 2.4375f
+        val window = WindowSize(1080 / d, 1351 / d, 59 / d, 117 / d, 0f)
+        assertEquals(StripPlan(null, null), BottomArea.plan(window, 122 / d, { 64 }, wanted = true, hidden = false, density = d))
+        // Every window the plan keeps a banner for has 360 dp of viewport in the layout's pixels: the window's whole
+        // pixels less the bars', the bar's and the strip's, the strip rounded as the layout rounds its dp.
+        val problems = mutableListOf<String>()
+        for (density in listOf(1.5f, 2.4375f, 2.625f, 2.75f, 3.5f)) for (height in 1000..1500) for (banner in listOf(50, 57, 64)) {
+            val top = 59
+            val bottom = 117
+            val menu = 122
+            val plan = BottomArea.plan(WindowSize(1080 / density, height / density, top / density, bottom / density, 0f),
+                menu / density, { banner }, wanted = true, hidden = false, density = density)
+            val strip = Math.round((BottomArea.GAP_DP + banner) * density)
+            val viewport = height - top - bottom - menu - strip
+            if (plan.slot != null && viewport < BottomArea.MIN_VIEWPORT_DP * density) problems += "$density, $height px, $banner dp: $viewport px"
+            if (plan.slot == null && viewport >= BottomArea.MIN_VIEWPORT_DP * density) problems += "$density, $height px, $banner dp: omitted at $viewport px"
+        }
+        assertEquals(emptyList(), problems.take(10), "${problems.size} windows")
     }
 
     @Test
-    fun BA_2_theGuardRunsFromTheBannersTopToTheMenusSurface() {
+    fun BA_2_theGuardRunsFromTheBannersTopToTheBar() {
         assertEquals(51f + 8f, BottomArea.guardDp(51))
-        // The guard's bottom is the menu's surface: the stack's top minus the guard is the menu block's top padding lower.
+        // The guard's bottom is the bar's top: the stack's top minus the guard.
         val stack = BottomArea.heightDp(menuDefault, 51, 48f)
-        val menuSurfaceTop = 48f + menuDefault - BottomArea.MENU_PADDING_DP
-        assertEquals(stack, menuSurfaceTop + BottomArea.guardDp(51))
+        assertEquals(stack, 48f + menuDefault + BottomArea.guardDp(51))
     }
 
     @Test
     fun BA_3_anEligibleBannerTargetsAStripAtTheAdaptiveHeightForItsWidth() {
         val plan = BottomArea.plan(phone, menuDefault, adaptive, wanted = true, hidden = false)
-        assertEquals(Strip(328, 51), plan.target)
+        assertEquals(Strip(360, 56), plan.target)
         assertEquals(plan.target, plan.slot)
-        assertEquals(StripPlan(Strip(328, 51), null), BottomArea.plan(phone, menuDefault, adaptive, wanted = false, hidden = false),
+        assertEquals(StripPlan(Strip(360, 56), null), BottomArea.plan(phone, menuDefault, adaptive, wanted = false, hidden = false),
             "the slot is known before the banner is wanted, so a request has its width")
     }
 
     @Test
-    fun BA_3_aTabletRequestsTheBannerAtTheMenusCappedWidth() {
+    fun BA_3_aTabletRequestsTheBannerAtItsInnerWidth() {
         val tablet = WindowSize(widthDp = 1280f, heightDp = 800f, topInsetDp = 24f, bottomInsetDp = 48f, sideInsetsDp = 0f)
-        assertEquals(Strip(600, 90), BottomArea.plan(tablet, menuDefault, adaptive, wanted = true, hidden = false).target)
+        assertEquals(Strip(1280, 90), BottomArea.plan(tablet, menuDefault, adaptive, wanted = true, hidden = false).target)
     }
 
     @Test
     fun BA_6_aHiddenBannerTargetsNoStripButKeepsItsSlot() {
-        assertEquals(StripPlan(Strip(328, 51), null), BottomArea.plan(phone, menuDefault, adaptive, wanted = true, hidden = true))
+        assertEquals(StripPlan(Strip(360, 56), null), BottomArea.plan(phone, menuDefault, adaptive, wanted = true, hidden = true))
     }
 
     @Test
     fun BA_7_largeFontOmitsTheBanner() {
-        // The same window keeps the banner with the menu measured at the default text size and omits it at the largest.
-        assertTrue(BottomArea.fits(phone, menuDefault, 51))
-        assertFalse(BottomArea.fits(phone, menuLargest, 51))
-        assertEquals(StripPlan(null, null), BottomArea.plan(phone, menuLargest, adaptive, wanted = true, hidden = false))
+        // The same window keeps the banner with the bar measured at the default text size and omits it at the largest.
+        val short = phone.copy(heightDp = 560f)
+        assertTrue(BottomArea.fits(short, menuDefault, 51))
+        assertFalse(BottomArea.fits(short, menuLargest, 51))
+        assertEquals(StripPlan(null, null), BottomArea.plan(short, menuLargest, adaptive, wanted = true, hidden = false))
     }
 
     @Test
@@ -137,12 +157,12 @@ class BottomAreaTest {
         val banner = 51
         val exact = BottomArea.heightDp(menuDefault, banner, 0f) + 360f
         assertTrue(BottomArea.fits(WindowSize(360f, exact, 0f, 0f, 0f), menuDefault, banner))
-        assertFalse(BottomArea.fits(WindowSize(360f, exact - 0.5f, 0f, 0f, 0f), menuDefault, banner))
+        assertFalse(BottomArea.fits(WindowSize(360f, exact - 1f, 0f, 0f, 0f), menuDefault, banner))
         // Three-button navigation takes 48 dp where gestures take 24: the same phone can fit with one and not the other.
         val gesture = WindowSize(360f, exact + 24f, 0f, 24f, 0f)
         assertTrue(BottomArea.fits(gesture, menuDefault, banner))
         assertFalse(BottomArea.fits(gesture.copy(bottomInsetDp = 48f), menuDefault, banner))
-        // A wider window gets a taller banner (at the capped width), which a short window cannot fit.
+        // A wider window gets a taller banner, which a short window cannot fit.
         val tablet = WindowSize(widthDp = 1280f, heightDp = 560f, topInsetDp = 24f, bottomInsetDp = 48f, sideInsetsDp = 0f)
         assertEquals(90, adaptive(BottomArea.stripWidthDp(tablet)))
         assertFalse(BottomArea.fits(tablet, menuDefault, 90))
@@ -157,8 +177,8 @@ class BottomAreaTest {
 
     @Test
     fun BA_10_theContentPaddingIsTheStackWithTheReservedStrip() {
-        // With a strip: menu block, banner and inset; scrolled to the end the last row ends above the banner.
-        assertEquals(menuDefault + 51f + 48f, BottomArea.contentPaddingDp(BottomArea.heightDp(menuDefault, 51, 48f), keyboardDp = 0f))
+        // With a strip: menu block, gap, banner and inset; scrolled to the end the last row ends above the banner.
+        assertEquals(menuDefault + 8f + 51f + 48f, BottomArea.contentPaddingDp(BottomArea.heightDp(menuDefault, 51, 48f), keyboardDp = 0f))
         // Without one: the menu block and the inset only, no banner-height gap.
         assertEquals(menuDefault + 48f, BottomArea.contentPaddingDp(BottomArea.heightDp(menuDefault, null, 48f), keyboardDp = 0f))
         // Gesture navigation's thinner inset, and the menu grown at the largest text.
@@ -179,9 +199,8 @@ class BottomAreaTest {
     @Test
     fun theConstantsAreTheSpecsStartingValues() {
         assertEquals(360f, BottomArea.MIN_VIEWPORT_DP)
-        assertEquals(16f, BottomArea.MARGIN_DP)
         assertEquals(8f, BottomArea.GAP_DP)
-        assertEquals(600f, BottomArea.MENU_MAX_WIDTH_DP)
+        assertEquals(48f, BottomArea.TAB_TARGET_DP)
         assertNull(BottomArea.plan(phone, menuDefault, { 0 }, wanted = true, hidden = false).target, "a banner without height has no strip")
     }
 }

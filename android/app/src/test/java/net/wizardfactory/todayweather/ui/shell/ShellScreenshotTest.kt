@@ -186,7 +186,7 @@ abstract class ShellScreenshotTest(private val lang: String, private val region:
     private fun compare(theme: Theme) {
         val record = Json.parseToJsonElement(File(references, "$lang/${theme.key}.json").readText()).jsonObject
         val colors = ShellColors.of(theme, Tab.HOURLY)
-        // The Cordova tab bar is no longer compared: the rounded menu replaced it by design (#3259; BottomAreaTest).
+        // The Cordova tab bar is no longer compared: the native tab bar replaced it by design (#3259, #3392; BottomAreaTest).
         val parts = listOf("header", "menu")
         var part by mutableStateOf(parts.first())
         rule.setContent {

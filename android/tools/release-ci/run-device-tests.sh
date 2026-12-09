@@ -158,13 +158,14 @@ emulator_guard
 OUT=${1:?pass an evidence directory}
 shift
 # EntryIntentTest holds the migration, as tools/upgrade/run-upgrade-test.sh runs it after the Cordova upgrade.
-# AppOpenDeviceTest replaces App Open's SDK boundary with its offline fixture (#3258). BottomAreaDeviceTest walks the
+# AppOpenDeviceTest replaces App Open's SDK boundary with its offline fixture (#3258); ScrollOffsetDeviceTest uses it
+# in a process of its own for the page's offset across a recreation and an ad that hides the bars (#3297). BottomAreaDeviceTest walks the
 # pages with a stand-in banner and the device keyboard (#3259) three times: gesture navigation, the largest font with
 # three-button navigation (a phone keeps the banner in both) and landscape with gesture navigation (compact: omitted; the
 # navigation bar stays at the bottom, the tightest height, release CI run 46758598106). The test asserts the mode in
 # effect on API 29+; API 24 to 28 have three-button navigation only, which it checks instead.
 [ $# -gt 0 ] || set -- CoreOnDeviceTest PullRefreshDeviceTest EntryIntentTest:migration=hold \
-    AppOpenDeviceTest:appOpen=fixture BottomAreaDeviceTest:nav=gestural,strip=present BottomAreaDeviceTest:font=2.0,nav=threebutton,strip=present \
+    AppOpenDeviceTest:appOpen=fixture ScrollOffsetDeviceTest:appOpen=fixture BottomAreaDeviceTest:nav=gestural,strip=present BottomAreaDeviceTest:font=2.0,nav=threebutton,strip=present \
     BottomAreaDeviceTest:rotation=90,nav=gestural,strip=omitted
 APP=$HERE/../../app/build/outputs/apk
 SOURCES=$HERE/../../app/src/androidTest/java/net/wizardfactory/todayweather
