@@ -11,7 +11,7 @@
     "title": "Weather collection and persistence",
     "repository": {
       "url": "https://github.com/WizardFactory/TodayWeather",
-      "revision": "6827ddf644a2e75cee231a5bc8d83e6bb9fd3aa3",
+      "revision": "5631ebe064643a1c9b840ef072cc62d4d79d75bc",
       "provider": "github",
       "link_mode": "local-only"
     },
@@ -295,7 +295,7 @@
         "Skip keys the provider rejects as credentials; a key at its daily quota is skipped until KST midnight (#2745).",
         "Await station and province aggregate storage; emit sanitized UTC outcomes.",
         "Nation: retain fresh province averages; absent data uses shared global air at representative points.",
-        "Local #2756/#3384 candidate: defaults to 608x772 NIER LCC while auto-matching native 820x820 (36-band) and 2017 820x830 (37-band) unless locked by explicit SIZE_*; unseen unlocked sizes use fail-closed Vision LLM + deterministic pixel/all-frame/coastline calibration (airkoreaLlmCalibrator.js, airkoreaLayoutRefiner.js, airkoreaCoastlineCalibrator.js) & atomic cache, with worker-scoped per-stream consecutive INVALID_IMAGE alert. No production claim."
+        "Local #2756/#3384 candidate: defaults to 608x772 NIER LCC while auto-matching native 820x820 (36-band) and 2017 820x830 (37-band) unless locked by explicit SIZE_*; unseen unlocked sizes use fail-closed Vision LLM + deterministic calibration (airkoreaLlmCalibrator.js, airkoreaLayoutRefiner.js, airkoreaCoastlineCalibrator.js) enforcing LUT parity, changing header ink, coastline drift <=4 px, and thin-border snapMapArea before atomic cache, with worker-scoped per-stream consecutive INVALID_IMAGE alert. No production claim."
       ]
     },
     {
