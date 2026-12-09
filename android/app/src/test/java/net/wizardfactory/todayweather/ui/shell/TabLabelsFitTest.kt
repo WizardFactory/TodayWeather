@@ -63,20 +63,20 @@ class TabLabelsFitTest {
     @Test @Config(qualifiers = "zh-rTW-w320dp-h480dp-port", fontScale = 1f) fun traditionalChinese100() = check(zhTW, 1f, Form.FULL)
     @Test @Config(qualifiers = "de-rDE-w320dp-h480dp-port", fontScale = 1f) fun german100() = check(de, 1f, Form.FULL)
 
-    // Font scale 1.3: whichever form the measurement picks, no label wraps or is cut.
-    @Test @Config(qualifiers = "ko-rKR-w320dp-h480dp-port", fontScale = 1.3f) fun korean130() = check(ko, 1.3f)
-    @Test @Config(qualifiers = "en-rUS-w320dp-h480dp-port", fontScale = 1.3f) fun english130() = check(en, 1.3f)
-    @Test @Config(qualifiers = "ja-rJP-w320dp-h480dp-port", fontScale = 1.3f) fun japanese130() = check(ja, 1.3f)
-    @Test @Config(qualifiers = "zh-rCN-w320dp-h480dp-port", fontScale = 1.3f) fun simplifiedChinese130() = check(zhCN, 1.3f)
-    @Test @Config(qualifiers = "zh-rTW-w320dp-h480dp-port", fontScale = 1.3f) fun traditionalChinese130() = check(zhTW, 1.3f)
-    @Test @Config(qualifiers = "de-rDE-w320dp-h480dp-port", fontScale = 1.3f) fun german130() = check(de, 1.3f)
+    // Font scale 1.3: Japanese keeps its short labels, the others their full ones.
+    @Test @Config(qualifiers = "ko-rKR-w320dp-h480dp-port", fontScale = 1.3f) fun korean130() = check(ko, 1.3f, Form.FULL)
+    @Test @Config(qualifiers = "en-rUS-w320dp-h480dp-port", fontScale = 1.3f) fun english130() = check(en, 1.3f, Form.FULL)
+    @Test @Config(qualifiers = "ja-rJP-w320dp-h480dp-port", fontScale = 1.3f) fun japanese130() = check(ja, 1.3f, Form.SHORT)
+    @Test @Config(qualifiers = "zh-rCN-w320dp-h480dp-port", fontScale = 1.3f) fun simplifiedChinese130() = check(zhCN, 1.3f, Form.FULL)
+    @Test @Config(qualifiers = "zh-rTW-w320dp-h480dp-port", fontScale = 1.3f) fun traditionalChinese130() = check(zhTW, 1.3f, Form.FULL)
+    @Test @Config(qualifiers = "de-rDE-w320dp-h480dp-port", fontScale = 1.3f) fun german130() = check(de, 1.3f, Form.FULL)
 
-    // Font scale 2.0: German's full labels no longer fit but its short ones do; Japanese's short ones do not either.
-    @Test @Config(qualifiers = "ko-rKR-w320dp-h480dp-port", fontScale = 2f) fun korean200() = check(ko, 2f)
-    @Test @Config(qualifiers = "en-rUS-w320dp-h480dp-port", fontScale = 2f) fun english200() = check(en, 2f)
+    // Font scale 2.0: short labels in English, German and Chinese; Korean's and Japanese's short ones do not fit either.
+    @Test @Config(qualifiers = "ko-rKR-w320dp-h480dp-port", fontScale = 2f) fun korean200() = check(ko, 2f, Form.NONE)
+    @Test @Config(qualifiers = "en-rUS-w320dp-h480dp-port", fontScale = 2f) fun english200() = check(en, 2f, Form.SHORT)
     @Test @Config(qualifiers = "ja-rJP-w320dp-h480dp-port", fontScale = 2f) fun japanese200() = check(ja, 2f, Form.NONE)
-    @Test @Config(qualifiers = "zh-rCN-w320dp-h480dp-port", fontScale = 2f) fun simplifiedChinese200() = check(zhCN, 2f)
-    @Test @Config(qualifiers = "zh-rTW-w320dp-h480dp-port", fontScale = 2f) fun traditionalChinese200() = check(zhTW, 2f)
+    @Test @Config(qualifiers = "zh-rCN-w320dp-h480dp-port", fontScale = 2f) fun simplifiedChinese200() = check(zhCN, 2f, Form.SHORT)
+    @Test @Config(qualifiers = "zh-rTW-w320dp-h480dp-port", fontScale = 2f) fun traditionalChinese200() = check(zhTW, 2f, Form.SHORT)
     @Test @Config(qualifiers = "de-rDE-w320dp-h480dp-port", fontScale = 2f) fun german200() = check(de, 2f, Form.SHORT)
 
     /** German "Niederlassungen" (a company's branch offices) is "Favoriten" (#3395), also as the startup page's value. */
@@ -86,6 +86,43 @@ class TabLabelsFitTest {
         ShellFit.show(rule, Theme.LIGHT, "KR")
         assertEquals(listOf("Favoriten"), name(Tab.LOCATIONS))
         assertEquals(listOf("Favoriten"), labels(Tab.LOCATIONS).map { it.text() })
+    }
+
+    /**
+     * CODEX-3396-1: TalkBack reads the platform's AccessibilityNodeInfo. Each tab is one node whose content description is its
+     * full label, with no text and no child nodes (a child's description or text would be read with it), the Tab role, its
+     * selection and a click; full labels, short labels and icons only.
+     */
+    @Test @Config(qualifiers = "en-rUS-w320dp-h480dp-port", fontScale = 1f) fun englishFullIsOneNodePerTab() = platformNodes(en, Form.FULL)
+    @Test @Config(qualifiers = "de-rDE-w320dp-h480dp-port", fontScale = 2f) fun germanShortIsOneNodePerTab() = platformNodes(de, Form.SHORT)
+    @Test @Config(qualifiers = "ja-rJP-w320dp-h480dp-port", fontScale = 2f) fun japaneseIconsOnlyIsOneNodePerTab() = platformNodes(ja, Form.NONE)
+
+    private fun platformNodes(catalog: Catalog, form: Form) {
+        org.robolectric.Shadows.shadowOf(rule.activity.getSystemService(android.view.accessibility.AccessibilityManager::class.java)).apply {
+            setEnabled(true)
+            setTouchExplorationEnabled(true)
+        }
+        ShellFit.show(rule, Theme.LIGHT, "KR")
+        val compose = (rule.activity.findViewById<android.view.ViewGroup>(android.R.id.content).getChildAt(0) as android.view.ViewGroup).getChildAt(0)
+        val problems = mutableListOf<String>()
+        for (tab in Tab.entries) {
+            val id = rule.onNodeWithTag(ShellTags.tab(tab)).fetchSemanticsNode().id
+            var info: android.view.accessibility.AccessibilityNodeInfo? = null
+            rule.runOnUiThread { info = compose.accessibilityNodeProvider!!.createAccessibilityNodeInfo(id) }
+            val node = info ?: error("no node for $tab")
+            val name = catalog.full[tab.ordinal]
+            if (node.contentDescription?.toString() != name) problems += "$tab: content description ${node.contentDescription}, not $name"
+            if (!node.text.isNullOrEmpty()) problems += "$tab: text \"${node.text}\" beside the name"
+            if (node.childCount != 0) problems += "$tab: ${node.childCount} child nodes"
+            if (node.isSelected != (tab == Tab.HOURLY)) problems += "$tab: selected ${node.isSelected}"
+            // Compose leaves the selected tab unclickable for services (it is already selected); the others take a click.
+            if (tab != Tab.HOURLY && !node.isClickable) problems += "$tab: not clickable"
+            if (androidx.core.view.accessibility.AccessibilityNodeInfoCompat.wrap(node).roleDescription.isNullOrEmpty()) problems += "$tab: no role description"
+            val box = android.graphics.Rect().also { node.getBoundsInScreen(it) }
+            val min = with(rule.density) { 48.dp.roundToPx() }
+            if (box.width() < min || box.height() < min) problems += "$tab: $box smaller than 48 dp"
+        }
+        assertEquals(emptyList(), problems, "${catalog.name} ($form)")
     }
 
     private fun check(catalog: Catalog, scale: Float, expected: Form? = null) {

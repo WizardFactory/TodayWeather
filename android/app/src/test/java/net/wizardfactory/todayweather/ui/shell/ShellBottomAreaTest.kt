@@ -515,6 +515,51 @@ class ShellBottomAreaTest {
         for (tab in Tab.entries) assertTrue(bounds(ShellTags.tab(tab)).let { it.right - it.left >= 48.dp })
     }
 
+    /**
+     * CODEX-3396-2 (#3395): the bar's label form changes its height (full labels at 384 dp, icons only at 150 dp, and back).
+     * In every frame of the change the stack the shell plans is the bar it draws: the page's viewport ends at the strip's top
+     * or the bar's, and a reserved strip ends at the bar's top, also in the first frame after the width changes.
+     */
+    @Test
+    fun BA_8_aLabelFormChangeMovesTheStackWithTheBarWithAStrip() = formChangeFrames(TestBanner())
+
+    @Test
+    fun BA_8_aLabelFormChangeMovesTheStackWithTheBarWithoutAStrip() = formChangeFrames(null)
+
+    private fun formChangeFrames(banner: TestBanner?) {
+        var width by mutableStateOf<Dp?>(384.dp)
+        show(banner, width = { width })
+        insets()
+        quiet()
+        assertEquals("a strip is reserved", banner != null, exists(ShellTags.BANNER_STRIP))
+        val problems = mutableListOf<String>()
+        val heights = mutableMapOf<Dp, Dp>()
+        for (next in listOf(150.dp, 384.dp)) {
+            rule.mainClock.autoAdvance = false
+            width = next
+            for (frame in 1..4) {
+                rule.mainClock.advanceTimeByFrame()
+                val menu = rule.onNodeWithTag(ShellTags.TAB_MENU).getUnclippedBoundsInRoot()
+                val viewport = rule.onNodeWithTag(ShellTags.PAGE_VIEWPORT).getUnclippedBoundsInRoot()
+                val strip = rule.onAllNodesWithTag(ShellTags.BANNER_STRIP).fetchSemanticsNodes().firstOrNull()
+                    ?.let { rule.onNodeWithTag(ShellTags.BANNER_STRIP).getUnclippedBoundsInRoot() }
+                val where = "$next, frame $frame (bar ${menu.top}..${menu.bottom})"
+                if (strip != null) {
+                    if (kotlin.math.abs((strip.bottom - menu.top).value) > 0.6f) problems += "$where: the strip ends at ${strip.bottom}"
+                    if (kotlin.math.abs((viewport.bottom - strip.top).value) > 0.6f) problems += "$where: the viewport ends at ${viewport.bottom}, the strip starts at ${strip.top}"
+                } else if (kotlin.math.abs((viewport.bottom - menu.top).value) > 0.6f) {
+                    problems += "$where: the viewport ends at ${viewport.bottom}"
+                }
+                heights[next] = menu.bottom - menu.top
+            }
+            rule.mainClock.autoAdvance = true
+            quiet()
+        }
+        assertEquals(emptyList<String>(), problems)
+        near("icons only at 150 dp: the 48 dp target", 48.dp, heights.getValue(150.dp))
+        assertTrue("a label line at 384 dp: ${heights[384.dp]}", heights.getValue(384.dp) > 48.dp)
+    }
+
     @Test
     fun BA_9_aNewWidthReservesAStripOfThatWidth() {
         val banner = TestBanner()
