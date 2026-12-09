@@ -297,40 +297,14 @@ struct MenuBlock: View {
     var labels: TabLabelForm = .full
     /// The height of the labels' line in every tab (`TabLabelLayout.line`; 0: the label's least line).
     var line: CGFloat = 0
-    /// What the labels' sizes are measured for (CODEX-3397-2, -3); nil: not measured.
-    var texts: TabLabelMeasures.Texts? = nil
     let insets: ShellInsets
     let onTap: (ShellTab) -> Void
 
     @Environment(\.shellDivision) private var division
-    @Environment(\.dynamicTypeSize) private var textSize
 
     private func menu(_ tabs: [ShellTab]) -> some View {
         TabMenu(selected: selected, colors: colors, catalog: catalog, theme: theme, labels: labels, line: line,
                 onTap: onTap, tabs: tabs)
-    }
-
-    /// Every candidate label, full and short, in both weights, laid out on one line as the menu draws it, never drawn
-    /// or read by VoiceOver: SwiftUI's own sizes, with the fonts and fallbacks it draws with. Keyed solely by `texts`,
-    /// independent of the chosen form and window width.
-    @ViewBuilder private var candidates: some View {
-        if let texts {
-            let strings = Array(Set(ShellTab.allCases.flatMap { [catalog($0.textKey), catalog($0.shortTextKey)] })).sorted()
-            ZStack {
-                ForEach(strings, id: \.self) { text in
-                    ForEach([false, true], id: \.self) { selected in
-                        TabLabel(text: text, size: TabLabelMetrics.size(textSize), selected: selected)
-                            .fixedSize()
-                            .background(GeometryReader { geometry in
-                                Color.clear.preference(key: TabLabelMeasures.Key.self, value: TabLabelMeasures(
-                                    texts: texts, sizes: [.init(text: text, selected: selected): geometry.size]))
-                            })
-                    }
-                }
-            }
-            .hidden()
-            .accessibilityHidden(true)
-        }
     }
 
     var body: some View {
@@ -359,7 +333,6 @@ struct MenuBlock: View {
         }
             .padding(.vertical, BottomArea.menuPadding)
             .frame(maxWidth: .infinity)
-            .background(alignment: .topLeading) { candidates }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("shell-bottom-menu")
     }

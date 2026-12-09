@@ -186,8 +186,8 @@ struct BottomAreaCaptureTests {
 
     /// #3395: the tab menu's label form with Google's demo banner, Hourly selected, in English and German at the default
     /// text size and at accessibility2, and German at accessibility5 (the glyphs only), each in a window of the screen's
-    /// size. Before each capture it prints `CAPTURE-FORM` with the form the drawn labels fit in the tabs as laid out, the
-    /// UIKit estimate's form at every text size from large to accessibility5 for the window, and the tabs' accessibility
+    /// size. Before each capture it prints `CAPTURE-FORM` with the form the drawn labels fit in the tabs as laid out,
+    /// `TabLabelMetrics.form` at every text size from large to accessibility5 for the window, and the tabs' accessibility
     /// labels.
     @Test(.enabled(if: enabled), arguments: ["en-US", "de-DE"])
     func captureTabLabels(_ language: String) async throws {
@@ -213,11 +213,14 @@ struct BottomAreaCaptureTests {
             try await hosted.settle(1500)
             let catalog = Catalog(code: f.shell.locale.catalog)
             let forms = DynamicTypeSize.allCases.filter { $0 >= .large }.map { type in
-                "\(type)=\(TabLabelsTests.estimate(catalog, type, bold: false, Self.screen, hosted).rawValue)"
+                let form = TabLabelMetrics.form(catalog: catalog, textSize: CordovaChromeTextSize.chrome(type), bold: false,
+                                                placement: TabLabelsTests.placement(Self.screen, hosted),
+                                                scale: hosted.window.traitCollection.displayScale)
+                return "\(type)=\(form.rawValue)"
             }
             let labels = ShellTab.allCases.compactMap { hosted.element("shell-tab-\($0.rawValue)")?.accessibilityLabel }
             let drawn = TabLabelsTests.laidOut(catalog, size, bold: false, hosted)
-            print("CAPTURE-FORM \(device) \(language) \(name) banner=\(hosted.element("admob-banner") != nil) drawn=\(drawn) estimates=\(forms) labels=\(labels)")
+            print("CAPTURE-FORM \(device) \(language) \(name) banner=\(hosted.element("admob-banner") != nil) drawn=\(drawn) forms=\(forms) labels=\(labels)")
             try Self.capture(hosted, "\(device)-\(language)-\(name)-hourly")
         }
     }

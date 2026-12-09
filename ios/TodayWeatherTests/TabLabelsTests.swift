@@ -84,13 +84,6 @@ struct TabLabelsTests {
         TabLabelMetrics.rooms(placement(hosted.window.bounds.size, hosted), scale: hosted.window.traitCollection.displayScale)
     }
 
-    /// The UIKit estimate's form for the window (`TabLabelMetrics`): the shell's form in a body whose labels are not
-    /// measured yet.
-    static func estimate(_ catalog: Catalog, _ textSize: DynamicTypeSize, bold: Bool, _ size: CGSize, _ hosted: HostedView) -> TabLabelForm {
-        TabLabelMetrics.form(catalog: catalog, textSize: CordovaChromeTextSize.chrome(textSize), bold: bold,
-                             placement: placement(size, hosted), scale: hosted.window.traitCollection.displayScale)
-    }
-
     /// The form SwiftUI's layout gives for the tabs as laid out in `hosted` at its scale.
     static func laidOut(_ catalog: Catalog, _ textSize: DynamicTypeSize, bold: Bool, _ hosted: HostedView) -> TabLabelForm {
         expected(catalog, CordovaChromeTextSize.chrome(textSize), bold: bold, rooms: rooms(hosted),
@@ -295,21 +288,41 @@ struct TabLabelsTests {
         }
     }
 
-    /// The form follows the labels as drawn, not an estimate of their widths: with an estimate that says every label
-    /// fits, English at accessibility1 in the SE window still takes the short labels (the full ones do not fit), whole
-    /// on one line; with one that says none fits, English at the default size still shows the full labels.
-    @Test func aWrongEstimateSettlesToTheFormTheDrawnLabelsFit() async throws {
-        let cases: [(String, Double, DynamicTypeSize, TabLabelForm)] = [
-            ("every label fits", 0, .accessibility1, .short), ("no label fits", 10_000, .large, .full),
+    /// With a cleared measurement cache (`CODEX-3397-2`), the very first body picks the exact form that fits without
+    /// waiting for a second pass or truncating any label, and `measurementUpdates` increments once for that basis.
+    @Test func theFirstLayoutDrawsTheExactFormWithoutTruncation() async throws {
+        let cases: [(String, [String], DynamicTypeSize, TabLabelForm?)] = [
+            ("en accessibility1", ["en-US"], .accessibility1, .short),
+            ("de default", ["de-DE"], .large, .full),
+            ("de accessibility2", ["de-DE"], .accessibility2, .short),
+            ("ja default", ["ja-JP"], .large, nil),
         ]
-        for (name, width, textSize, form) in cases {
+        for (name, languages, textSize, expected) in cases {
+            TabLabelMetrics.clearCache()
             let probe = TabLabelProbe()
-            probe.estimate = { _, _ in width }
-            let (_, hosted, _) = try Self.shell(["en-US"], textSize, bold: false, probe: probe)
+            let (shell, hosted, _) = try Self.shell(languages, textSize, bold: false, probe: probe)
             defer { hosted.close() }
-            try await hosted.settle(300)
-            #expect(probe.form == form, "estimate: \(name): \(String(describing: probe.form)), the drawn labels fit \(form)")
-            Self.expectWhole(probe, "estimate: \(name)")
+            hosted.host.view.setNeedsLayout()
+            hosted.host.view.layoutIfNeeded()
+            try await hosted.settle(150)
+            let catalog = Catalog(code: shell.locale.catalog)
+            let target = expected ?? Self.laidOut(catalog, textSize, bold: false, hosted)
+            #expect(probe.forms.first == target && Set(probe.forms) == [target],
+                    "\(name): first body \(String(describing: probe.forms.first)), all \(probe.forms), expected \(target)")
+            #expect(probe.bodies.first?.form == target, "\(name): first stack body \(String(describing: probe.bodies.first))")
+            #expect(probe.measurementUpdates == 1, "\(name): measured \(probe.measurementUpdates) time(s)")
+            Self.expectWhole(probe, "first-layout: \(name)")
+        }
+    }
+
+    // MARK: CLAUDE-3397-3: Large Content Viewer glyph images
+
+    /// Every tab provides a non-zero template image for the Large Content Viewer (`Glyphs.image`).
+    @Test func largeContentViewerGlyphImagesHaveNonZeroTemplateSize() {
+        for tab in ShellTab.allCases {
+            let image = Glyphs.image(tab)
+            #expect(image.size.width > 0 && image.size.height > 0, "\(tab): non-zero image size \(image.size)")
+            #expect(image.renderingMode == .alwaysTemplate, "\(tab): template rendering mode")
         }
     }
 
@@ -317,7 +330,7 @@ struct TabLabelsTests {
 
     /// For every catalog, Bold Text off and on, from the default size to accessibility3: the window at which the widest
     /// full label, and the widest short one, as SwiftUI draws them on this scale's pixel grid, just fits its tab, a pixel
-    /// narrower and a pixel wider. Width changes never re-measure `MenuBlock.candidates` (`measurementUpdates` stays constant
+    /// narrower and a pixel wider. Width changes never re-measure `TabLabelMetrics` (`measurementUpdates` stays constant
     /// across the sweep, preventing feedback loops such as on `zh-TW`), the chosen form equals `laidOut`, and every drawn
     /// label is whole on one line.
     @Test(arguments: [false, true])
@@ -373,9 +386,11 @@ struct TabLabelsTests {
         let banner: BannerLayoutTests.Banner?
         let knobs: Knobs
         let probe: TabLabelProbe
+        var region: CGRect? = nil
 
         var body: some View {
-            ShellFrame(model: model, insets: insets, banner: banner?.shell)
+            ShellFrame(model: model, insets: insets, content: { _ in BannerLayoutTests.rows() }, banner: banner?.shell,
+                       injectedRegion: region)
                 .environment(\.dynamicTypeSize, knobs.textSize)
                 .environment(\.legibilityWeight, knobs.bold ? .bold : .regular)
                 .environment(\.tabLabelProbe, probe)
@@ -385,12 +400,11 @@ struct TabLabelsTests {
 
     /// English at accessibility1 in a 342 pt SE window (short labels): Bold Text (glyphs only), Bold Text off, a 300 pt
     /// window (glyphs only) and 342 pt again. Every body of the shell from the change on, the first one included, gives
-    /// the stack the height of the menu it lays out: a body with the new form gives the page's bottom inset, the strip's
-    /// place above the menu and the notice the menu block of that form as the tabs settle in it (never the previous
-    /// form's), and the first layout after the change already draws the menu of the new form at that height.
+    /// the stack the height of the menu it lays out: the first layout already draws the menu, the real
+    /// `UIScrollView.adjustedContentInset.bottom`, and the banner strip at the settled positions of the new form.
     @Test(arguments: [false, true])
     func theFirstLayoutOfANewFormPlacesThePageAndTheStripByItsHeight(strip: Bool) async throws {
-        let insets = ShellInsets(statusBar: 20, top: 0, bottom: 0, leading: 0, trailing: 0)
+        let insets = ShellInsets(statusBar: 20, top: 0, bottom: 21, leading: 0, trailing: 0)
         let banner = strip ? BannerLayoutTests.Banner(insets: insets) : nil
         banner?.shown = true
         let shell = ShellFixture.shell(ShellFixture.state(), languages: ["en-US"])
@@ -416,13 +430,23 @@ struct TabLabelsTests {
             hosted.host.view.setNeedsLayout()
             hosted.host.view.layoutIfNeeded()
             let first = try BannerLayoutTests.menuBlock(hosted).height
+            let firstInset = try BannerLayoutTests.pageScroll(hosted).adjustedContentInset.bottom
+            if strip {
+                let firstSurface = try BannerLayoutTests.menuSurface(hosted)
+                let firstStrip = try BannerLayoutTests.frame(hosted, "shell-banner-strip")
+                #expect(abs((firstSurface.minY - firstStrip.maxY) - BottomArea.gap) < 0.5,
+                        "\(label): first-layout banner gap \(firstSurface.minY - firstStrip.maxY)")
+            }
             try await hosted.settle(300)
             try await BannerLayoutTests.until(hosted) { !strip || hosted.element("shell-banner-strip") != nil }
             let settled = try BannerLayoutTests.menuBlock(hosted).height
+            let settledInset = try BannerLayoutTests.pageScroll(hosted).adjustedContentInset.bottom
             let stack = (probe.bodies.last?.below ?? 0) - (probe.bodies.last?.menuBlock ?? 0)
             #expect(probe.form == form, "\(label): \(String(describing: probe.form))")
             #expect(abs(first - settled) < 0.5 && abs(settled - previous) > 0.5,
                     "\(label): the menu block \(previous) -> first layout \(first), settled \(settled)")
+            #expect(abs(firstInset - settledInset) < 0.5 && abs(settledInset - (settled + stack)) < 0.5,
+                    "\(label): first inset \(firstInset), settled inset \(settledInset), expected \(settled + stack)")
             let bodies = probe.bodies[mark...].filter { $0.form == form }
             #expect(!bodies.isEmpty, "\(label): a body with the new form")
             for (index, body) in bodies.enumerated() {
@@ -430,6 +454,47 @@ struct TabLabelsTests {
                         "\(label), body \(index + 1) of the new form: the stack takes the menu block \(body.menuBlock) (below \(body.below)), the menu is \(settled) (below \(settled + stack))")
             }
         }
+    }
+
+    /// On a divided (fold) window with bottom safe-area inset and a banner strip, crossing a form boundary by Bold
+    /// Text places both split menus, the banner strip, and the page's real scroll inset at the new height from the
+    /// first layout, and shrinking past BA-7 omits the banner strip while keeping the tabs intact.
+    @Test func theFirstLayoutOfANewFormPlacesSplitWindowInsetAndStripByItsHeight() async throws {
+        let insets = ShellInsets(statusBar: 20, top: 0, bottom: 21, leading: 0, trailing: 0)
+        let banner = BannerLayoutTests.Banner(insets: insets)
+        banner.shown = true
+        let region = CGRect(x: 175, y: 0, width: 31, height: 600)
+        let shell = ShellFixture.shell(ShellFixture.state(), languages: ["en-US"])
+        let knobs = Knobs(textSize: .accessibility1, bold: false)
+        let probe = TabLabelProbe()
+        let hosted = try HostedView(FrameHost(model: shell, insets: insets, banner: banner, knobs: knobs, probe: probe, region: region),
+                                    size: CGSize(width: 580, height: 600), dynamicType: .accessibility1)
+        defer { hosted.close() }
+        try await BannerLayoutTests.until(hosted) { hosted.element("shell-banner-strip") != nil }
+        try await hosted.settle(300)
+        #expect(probe.form == .short)
+        let previous = try BannerLayoutTests.menuBlock(hosted).height
+        knobs.bold = true
+        hosted.host.view.setNeedsLayout()
+        hosted.host.view.layoutIfNeeded()
+        let firstMenu = try BannerLayoutTests.menuBlock(hosted).height
+        let firstInset = try BannerLayoutTests.pageScroll(hosted).adjustedContentInset.bottom
+        let firstSurface = try BannerLayoutTests.menuSurface(hosted)
+        let firstStrip = try BannerLayoutTests.frame(hosted, "shell-banner-strip")
+        #expect(abs((firstSurface.minY - firstStrip.maxY) - BottomArea.gap) < 0.5,
+                "split first-layout banner gap \(firstSurface.minY - firstStrip.maxY)")
+        try await hosted.settle(300)
+        let settledMenu = try BannerLayoutTests.menuBlock(hosted).height
+        let settledInset = try BannerLayoutTests.pageScroll(hosted).adjustedContentInset.bottom
+        #expect(probe.form == TabLabelForm.none)
+        #expect(abs(firstMenu - settledMenu) < 0.5 && abs(settledMenu - previous) > 0.5,
+                "split menu block \(previous) -> first \(firstMenu), settled \(settledMenu)")
+        #expect(abs(firstInset - settledInset) < 0.5, "split inset first \(firstInset), settled \(settledInset)")
+
+        // Crossing BA-7 on the divided window drops the strip cleanly.
+        hosted.window.frame = CGRect(x: 0, y: 0, width: 580, height: 460)
+        try await hosted.settle(300)
+        #expect(hosted.element("shell-banner-strip") == nil, "split window shorter than BA-7 omits strip")
     }
 }
 }

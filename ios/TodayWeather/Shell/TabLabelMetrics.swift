@@ -3,11 +3,18 @@ import TWDomain
 import UIKit
 
 /// How the tab menu's labels are sized and which form they take (#3395; AK, 2026-12-09): each label, full and short,
-/// is measured on one line in the font the menu draws it in, regular and selected (semibold), with Bold Text as UIKit
-/// applies it (regular draws semibold, semibold draws heavy, as SwiftUI's `legibilityWeight` does), against the width
-/// its tab gives it; `TabLabelForm.of` decides the one form of the menu. Widths are whole pixels: a label is rounded up
-/// and a tab's room down, since SwiftUI lays text and tabs out on the pixel grid.
+/// is measured synchronously once per text basis (`TabLabelMeasures.Texts`, cached by `Texts`) using SwiftUI's own
+/// `TabLabel` in an offscreen `UIHostingController` (regular and selected semibold, with Bold Text from `legibilityWeight`
+/// and the shell's `locale` and `displayScale`), against the width its equal-width tab slot gives it; `TabLabelForm.of`
+/// decides the one form of the menu. Widths are whole pixels: a label is rounded up and a tab's room down, since SwiftUI
+/// lays text and tabs out on the pixel grid. Measuring synchronously eliminates UIKit/SwiftUI mismatch and first-layout
+/// truncation without feedback loops or view-state mutation during layout.
 enum TabLabelMetrics {
+    @MainActor private static var measuredCache: [TabLabelMeasures.Texts: [TabLabelMeasures.Label: CGSize]] = [:]
+
+    /// Clears the cached SwiftUI candidate measurements (used by first-layout tests).
+    @MainActor static func clearCache() { measuredCache.removeAll() }
+
     private static func traits(_ textSize: DynamicTypeSize) -> UITraitCollection {
         UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(textSize))
     }
@@ -22,20 +29,35 @@ enum TabLabelMetrics {
         UIFontMetrics(forTextStyle: .caption2).scaledValue(for: ShellMetrics.menuLabelLine, compatibleWith: traits(textSize))
     }
 
-    /// The font of a label of `size` points, selected or not, with or without Bold Text. The weight is set on the text
-    /// style's descriptor for the given legibility weight, so the face follows `bold` and not the process's setting
-    /// (`UIFont.systemFont(ofSize:weight:)` takes Bold Text from the system, while the shell reads the environment).
-    static func font(size: CGFloat, selected: Bool, bold: Bool) -> UIFont {
-        let style = UIFontDescriptor.preferredFontDescriptor(withTextStyle: .caption2,
-                                                             compatibleWith: UITraitCollection(legibilityWeight: bold ? .bold : .regular))
-        let weight: UIFont.Weight = selected ? .semibold : .regular
-        return UIFont(descriptor: style.addingAttributes([.traits: [UIFontDescriptor.TraitKey.weight: weight]]), size: size)
-    }
-
-    /// `text`'s width on one line in `font`, up to whole pixels.
-    static func width(_ text: String, _ font: UIFont, scale: CGFloat) -> Double {
-        let width = (text as NSString).size(withAttributes: [.font: font]).width
-        return Double((width * scale).rounded(.up) / scale)
+    /// Every candidate label (full and short, regular and selected) measured on one line via SwiftUI's `TabLabel` for
+    /// `texts` and `locale`, cached by `texts` so width sweeps and tab selection never re-measure.
+    @MainActor
+    static func swiftUISizes(catalog: Catalog, texts: TabLabelMeasures.Texts, locale: Locale,
+                             probe: TabLabelProbe? = nil) -> [TabLabelMeasures.Label: CGSize] {
+        if let cached = measuredCache[texts] { return cached }
+        probe?.measurementUpdates += 1
+        let labelSize = size(texts.textSize)
+        let strings = Set(ShellTab.allCases.flatMap { [catalog($0.textKey), catalog($0.shortTextKey)] })
+        var sizes: [TabLabelMeasures.Label: CGSize] = [:]
+        sizes.reserveCapacity(strings.count * 2)
+        for text in strings {
+            for selected in [false, true] {
+                let view = TabLabel(text: text, size: labelSize, selected: selected)
+                    .fixedSize()
+                    .environment(\.dynamicTypeSize, texts.textSize)
+                    .environment(\.legibilityWeight, texts.bold ? .bold : .regular)
+                    .environment(\.locale, locale)
+                    .environment(\.displayScale, texts.scale)
+                let controller = UIHostingController(rootView: view)
+                controller.traitOverrides.displayScale = texts.scale
+                controller.traitOverrides.legibilityWeight = texts.bold ? .bold : .regular
+                controller.traitOverrides.preferredContentSizeCategory = UIContentSizeCategory(texts.textSize)
+                sizes[.init(text: text, selected: selected)] = controller.sizeThatFits(in: CGSize(width: 10_000, height: 10_000))
+            }
+        }
+        if measuredCache.count >= 64 { measuredCache.removeAll() }
+        measuredCache[texts] = sizes
+        return sizes
     }
 
     /// The width a label has in each of `count` tabs of a menu `width` points wide (the surface's inset, the space
@@ -71,32 +93,29 @@ enum TabLabelMetrics {
     }
 
     /// The menu's label form in `catalog` at the chrome's text size `textSize`, with or without Bold Text, for the
-    /// menu's `placement` (one menu, or two of two tabs on a divided window) on a screen of `scale` pixels per point,
-    /// from the UIKit estimate of the labels' widths (`estimate` replaces it in a test).
-    static func form(catalog: Catalog, textSize: DynamicTypeSize, bold: Bool, placement: FoldDivision.MenuPlacement,
-                     scale: CGFloat, estimate: ((String, UIFont) -> Double)? = nil) -> TabLabelForm {
-        layout(catalog: catalog, textSize: textSize, bold: bold, placement: placement, scale: scale, estimate: estimate).form
+    /// menu's `placement` on a screen of `scale` pixels per point.
+    @MainActor
+    static func form(catalog: Catalog, textSize: DynamicTypeSize, bold: Bool, locale: Locale = .current,
+                     placement: FoldDivision.MenuPlacement, scale: CGFloat) -> TabLabelForm {
+        layout(catalog: catalog, textSize: textSize, bold: bold, locale: locale, placement: placement, scale: scale).form
     }
 
     /// The menu's labels as one body of the shell decides them (CODEX-3397-1, -2, -3): the form, and the height of the
-    /// label's line in every tab. The labels' widths and heights are SwiftUI's own (`measured`, the menu's one-way
-    /// layout of every candidate label with `.fixedSize()`) when measured for `texts`, else the UIKit estimate
-    /// (`estimate` replaces it in a test). Because `measured.sizes` depends only on `texts` and never on the chosen form
-    /// or window width, measurement and form cannot form a feedback loop; label widths round up and tab rooms round down
-    /// to whole pixels so every chosen label fits its equal-width slot without truncation.
-    static func layout(catalog: Catalog, textSize: DynamicTypeSize, bold: Bool, placement: FoldDivision.MenuPlacement,
-                       scale: CGFloat, measured: TabLabelMeasures = TabLabelMeasures(), texts: TabLabelMeasures.Texts? = nil,
-                       estimate: ((String, UIFont) -> Double)? = nil) -> TabLabelLayout {
+    /// label's line in every tab, using cached SwiftUI `TabLabel` measurements keyed solely by `Texts` (one-way,
+    /// independent of form and window width). Label widths round up and tab rooms round down to whole pixels so every
+    /// chosen label fits its equal-width slot without truncation from the very first layout pass.
+    @MainActor
+    static func layout(catalog: Catalog, textSize: DynamicTypeSize, bold: Bool, locale: Locale = .current,
+                       placement: FoldDivision.MenuPlacement, scale: CGFloat, probe: TabLabelProbe? = nil) -> TabLabelLayout {
         let scale = max(1, scale)
-        let size = size(textSize)
-        let fonts = [false, true].map { font(size: size, selected: $0, bold: bold) }
-        let sizes = texts != nil && measured.texts == texts ? measured.sizes : [:]
+        let texts = TabLabelMeasures.Texts(catalog: catalog.code, textSize: textSize, bold: bold,
+                                           locale: locale.identifier, scale: Double(scale))
+        let sizes = swiftUISizes(catalog: catalog, texts: texts, locale: locale, probe: probe)
+        probe?.measures.texts = texts
+        probe?.measures.sizes = sizes
         let form = form(catalog: catalog, rooms: rooms(placement, scale: scale)) { text, selected in
-            if let measuredSize = sizes[.init(text: text, selected: selected)] {
-                return Double((measuredSize.width * scale - 1e-9).rounded(.up) / scale)
-            }
-            let font = fonts[selected ? 1 : 0]
-            return estimate?(text, font) ?? width(text, font, scale: scale)
+            let width = sizes[.init(text: text, selected: selected)]?.width ?? 0
+            return Double((width * scale - 1e-9).rounded(.up) / scale)
         }
         let shown: [String] = switch form {
         case .full: ShellTab.allCases.map { catalog($0.textKey) }
@@ -106,7 +125,7 @@ enum TabLabelMetrics {
         var tallest = line(textSize)
         for text in shown {
             for selected in [false, true] {
-                tallest = max(tallest, sizes[.init(text: text, selected: selected)]?.height ?? fonts[selected ? 1 : 0].lineHeight)
+                tallest = max(tallest, sizes[.init(text: text, selected: selected)]?.height ?? tallest)
             }
         }
         return TabLabelLayout(form: form, line: (tallest * scale - 1e-9).rounded(.up) / scale)
@@ -133,7 +152,7 @@ struct TabLabelLayout: Equatable, Sendable {
 /// and visible label sizes.
 struct TabLabelMeasures: Equatable, Sendable {
     /// What the labels' sizes follow: the catalog, the chrome's text size, Bold Text, the locale and the scale.
-    struct Texts: Equatable, Sendable {
+    struct Texts: Hashable, Sendable {
         var catalog: String
         var textSize: DynamicTypeSize
         var bold: Bool
@@ -170,8 +189,7 @@ struct TabLabelMeasures: Equatable, Sendable {
     }
 }
 
-/// A test's view of the tab labels (#3395): the form each body decided and what the menu measured; `estimate` replaces
-/// the UIKit estimate of a label's width. Nil in the app.
+/// A test's view of the tab labels (#3395): the form each body decided and what the menu measured. Nil in the app.
 @MainActor final class TabLabelProbe {
     /// What one body of the shell gave the stack: the labels' form, the menu block's height and the stack's height
     /// above the window's bottom edge (the page's bottom inset, the strip's place, the notice's).
@@ -185,7 +203,6 @@ struct TabLabelMeasures: Equatable, Sendable {
         var measured: Bool
     }
 
-    var estimate: ((String, UIFont) -> Double)?
     var forms: [TabLabelForm] = []
     var bodies: [Body] = []
     var measures = TabLabelMeasures()

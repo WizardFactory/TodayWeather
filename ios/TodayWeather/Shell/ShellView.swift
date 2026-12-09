@@ -245,9 +245,6 @@ struct ShellFrame: View {
     @State private var decision = StripDecision()
     /// The menu block's measured height (0: not laid out yet), with what that layout was made with.
     @State private var menu = MenuMeasure()
-    /// What the menu measured of its labels as drawn (#3395, CODEX-3397-2, -3): every candidate label's single-line size
-    /// with what it was measured for.
-    @State private var labelMeasures = TabLabelMeasures()
     /// The keyboard's height above the window's bottom edge (0: none).
     @State private var keyboard: CGFloat = 0
     @Environment(\.dynamicTypeSize) private var textSize
@@ -332,15 +329,13 @@ struct ShellFrame: View {
         // One form for the menu's labels (#3395): full while every label fits on one line in its tab, short while every
         // short one does, else the glyphs only; decided again with each body, so with the width, the text size, Bold
         // Text and the catalog.
-        // The labels' widths and heights are SwiftUI's own, as `MenuBlock` measured them once per text/locale/scale basis;
-        // otherwise (the first body after a text-size, Bold Text or catalog change) the UIKit estimate decides, and the
-        // one-way measurement that follows decides again (CODEX-3397-2, -3).
+        // The labels' widths and heights are SwiftUI's own, measured synchronously once per text/locale/scale basis and
+        // cached by `TabLabelMeasures.Texts`, so the very first layout picks the exact form without truncation or
+        // feedback loops (CODEX-3397-2, -3).
         let chrome = CordovaChromeTextSize.chrome(textSize)
-        let texts = TabLabelMeasures.Texts(catalog: catalog.code, textSize: chrome, bold: legibilityWeight == .bold,
-                                           locale: locale.identifier, scale: displayScale)
         let layout = TabLabelMetrics.layout(catalog: catalog, textSize: chrome, bold: legibilityWeight == .bold,
-                                            placement: division.x.menuPlacement, scale: displayScale, measured: labelMeasures,
-                                            texts: texts, estimate: labelProbe?.estimate)
+                                            locale: locale, placement: division.x.menuPlacement, scale: displayScale,
+                                            probe: labelProbe)
         let labels = layout.form
         labelProbe?.forms.append(labels)
         let basis = MenuBasis(textSize: textSize, legibilityWeight: legibilityWeight, catalog: catalog.code,
@@ -390,12 +385,15 @@ struct ShellFrame: View {
             VStack(spacing: 0) {
                 Spacer(minLength: 0)
                 MenuBlock(selected: model.selected, colors: colors, catalog: catalog, theme: model.theme, labels: labels,
-                          line: layout.line, texts: texts, insets: insets, onTap: model.tapTab)
+                          line: layout.line, insets: insets, onTap: model.tapTab)
                     .modifier(CordovaChromeTextSize())
                     // The height with the inputs of the body that laid it out.
                     .onGeometryChange(for: MenuMeasure.self) { MenuMeasure(height: $0.size.height, basis: basis) } action: { menu = $0 }
                     .onPreferenceChange(TabLabelMeasures.Key.self) { measures in
-                        MainActor.assumeIsolated { labelMeasured(measures) }
+                        MainActor.assumeIsolated {
+                            labelProbe?.measures.form = measures.form
+                            labelProbe?.measures.visible = measures.visible
+                        }
                     }
                 Color.clear.frame(height: insets.bottom).allowsHitTesting(false)
             }
@@ -474,18 +472,6 @@ struct ShellFrame: View {
         .background(ShellWindowProbe(reservation: reservation, decision: decision, inputs: inputs, banner: banner) { height in
             if abs(height - keyboard) >= 0.5 { keyboard = height }
         })
-    }
-
-    /// What the menu measured of its labels (CODEX-3397-2, -3).
-    private func labelMeasured(_ measures: TabLabelMeasures) {
-        labelProbe?.measures = measures
-        var kept = measures
-        kept.form = nil
-        kept.visible = [:]
-        if kept != labelMeasures {
-            labelProbe?.measurementUpdates += 1
-            labelMeasures = kept
-        }
     }
 
     /// The shell's own content: the selected place's name in the header bar of the weather and air tabs.
