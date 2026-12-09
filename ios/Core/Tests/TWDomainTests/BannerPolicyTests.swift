@@ -678,6 +678,37 @@ struct BannerPolicyTests {
         #expect(run.ads.shown)
     }
 
+    /// CODEX-3387-8: a withdrawn report starts no request, whatever decides meanwhile (the spacing, a Remote Config
+    /// change), until the owner reports again, even the same strip.
+    @Test func BA_3_aWithdrawnReportRequestsNothingUntilTheNextReport() {
+        let run = Ads()
+        run.reserve()
+        run.ads.onAdapterReady()
+        run.reserve(600)
+        run.ads.withdrawReport()
+        run.clock.advance(5_001)
+        run.ads.configChanged()
+        #expect(run.banner.widths == [Self.width], "nothing requested on the withdrawn report")
+        run.reserve(600)
+        #expect(run.banner.widths == [Self.width, 600], "the same report again requests at once")
+    }
+
+    /// CODEX-3387-8: the withdrawal decides nothing in its call; the next decision hides the banner, kept loaded, and
+    /// the same report again shows it without a request.
+    @Test func BA_6_aWithdrawnReportHidesAtTheNextDecisionAndTheSameReportShowsAgain() {
+        let run = Ads()
+        run.reserve()
+        run.ads.onAdapterReady()
+        run.banner.load()
+        #expect(run.ads.shown)
+        run.ads.withdrawReport()
+        #expect(run.ads.shown && run.shown == [true], "nothing decided in the call")
+        run.ads.configChanged()
+        #expect(!run.ads.shown && run.ads.wanted, "hidden at the next decision, still wanted")
+        run.reserve()
+        #expect(run.ads.shown && run.banner.creates == 1 && run.banner.destroys == 0, "shown again, no new request")
+    }
+
     /// An adapter that answers inside `create` decides the visibility; nothing overwrites it afterwards
     /// (CODEX-3266-21), and one that fails inside it gives the strip up once.
     @Test(arguments: [true, false])

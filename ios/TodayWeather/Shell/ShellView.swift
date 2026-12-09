@@ -171,8 +171,13 @@ struct SplashFrame: View {
 struct CordovaChromeTextSize: ViewModifier {
     @Environment(\.dynamicTypeSize) private var size
 
+    /// The text size the chrome is laid out at when the system's is `size`.
+    static func chrome(_ size: DynamicTypeSize) -> DynamicTypeSize {
+        size.isAccessibilitySize ? size : min(size, .large)
+    }
+
     func body(content: Content) -> some View {
-        content.environment(\.dynamicTypeSize, size.isAccessibilitySize ? size : min(size, .large))
+        content.environment(\.dynamicTypeSize, Self.chrome(size))
     }
 }
 
@@ -185,8 +190,8 @@ struct ShellView: View {
     var content: ((ShellTab) -> TabContent?)? = nil
     /// The anchored banner of this window (#3211, #3261); nil: none, and the page extends to the menu.
     var banner: ShellBanner? = nil
-    /// A page over the tabs and the menu, from the status bar down, in the given insets (IN-12's settings pages); nil
-    /// while none shows.
+    /// A page over the tabs and the menu, from the status bar down, in the given insets, the window's (IN-12's settings
+    /// pages, IN-13's nationwide pages, S09); nil while none shows. While one shows the banner is hidden (#3383).
     var page: ((ShellInsets) -> AnyView?)? = nil
     @State private var scene: UIWindowScene?
 
@@ -211,9 +216,22 @@ struct ShellView: View {
 /// page gets a bottom content and scroll-indicator inset of the stack's height (`contentMargins`), so its end scrolls
 /// above the stack. The menu never moves; the strip is reserved at the adaptive banner's height for its width while the
 /// banner wants it, the window keeps a 360 pt viewport with it (BA-7) and nothing hides it (the keyboard, S02's editing,
-/// the side menu, popups, the loading overlay, and the sheets and full-screen ads the banner reports as `covered`,
-/// BA-6); it is reserved or released, changing that inset, only at a stable transition (`StripReservation`). With the
-/// keyboard up the page ends at its top (BA-11).
+/// the side menu, popups, the loading overlay, and the sheets the banner reports as `covered`, BA-6); it is reserved or
+/// released, changing that inset, only at a stable transition (`StripReservation`). A page over the tabs shows no banner
+/// (#3383: the banner shows only with the four-tab menu) and has no strip of its own: no strip is drawn while it shows
+/// and the banner hears that it is covered, but the page is no term of the tab's plan, so the tab's reservation
+/// underneath follows the tab's own plan as it would without the page. With the keyboard up the page ends at its top
+/// (BA-11).
+///
+/// BA-7 reads the menu block's measured height, and a measurement is a previous layout's: in the update in which the
+/// text size or the menu's width changes, the body still has the height measured before. The measurement therefore
+/// carries what it was measured with (`MenuMeasure`), and a body whose measurement is not its own decides nothing from
+/// it: the reservation keeps what it has, the banner hears that no strip is laid out, and the strip drawn gets no
+/// creative, so nothing is requested or shown for a slot the new layout may not have (CODEX-3387-3, CODEX-3387-7).
+///
+/// The body decides nothing about the strip itself. It gives its inputs to `StripDecision` through `ShellWindowProbe`,
+/// which settles them after the update, in one call: what the banner hears and what the reservation is asked for do
+/// not pass through further updates of this view (CODEX-3387-6).
 struct ShellFrame: View {
     let model: ShellModel
     let insets: ShellInsets
@@ -224,17 +242,41 @@ struct ShellFrame: View {
     var reservation: StripReservation? = nil
     var injectedRegion: CGRect? = nil
     @State private var ownReservation = StripReservation()
-    /// The menu block's measured height (0: not laid out yet).
-    @State private var menuBlock: CGFloat = 0
+    @State private var decision = StripDecision()
+    /// The menu block's measured height (0: not laid out yet), with what that layout was made with.
+    @State private var menu = MenuMeasure()
     /// The keyboard's height above the window's bottom edge (0: none).
     @State private var keyboard: CGFloat = 0
-    /// What the layout reports to the banner: the strip it can host, the strip drawn in this update, whether something
-    /// hides the banner, and the owner's generation.
-    private struct Report: Hashable {
-        var slot: Strip?
-        var reserved: Strip?
-        var hidden: Bool
-        var generation: Int?
+    @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.legibilityWeight) private var legibilityWeight
+
+    /// What the menu block's height follows (BA-8): the text size and weight of its labels, their catalog, and the
+    /// width of the menu's surface, or of its two on a divided window. The selected tab is none of them: `TabMenu` keeps
+    /// its row as tall as its tallest tab in either weight.
+    struct MenuBasis: Equatable, Sendable {
+        var textSize: DynamicTypeSize
+        var bold: Bool
+        var catalog: String
+        var widths: [Double]
+
+        /// The basis of a menu laid out at `textSize` (its labels take the chrome's size, `CordovaChromeTextSize`) and
+        /// `legibilityWeight`, in `catalog`, at `placement`'s widths.
+        init(textSize: DynamicTypeSize, legibilityWeight: LegibilityWeight?, catalog: String,
+             placement: FoldDivision.MenuPlacement) {
+            self.textSize = CordovaChromeTextSize.chrome(textSize)
+            bold = legibilityWeight == .bold
+            self.catalog = catalog
+            widths = switch placement {
+            case .single(let bounds): [bounds.upperBound - bounds.lowerBound]
+            case .split(let first, let last): [first.upperBound - first.lowerBound, last.upperBound - last.lowerBound]
+            }
+        }
+    }
+
+    /// The menu block's height as a layout measured it, and what that layout was made with (nil: none yet).
+    struct MenuMeasure: Equatable, Sendable {
+        var height: CGFloat = 0
+        var basis: MenuBasis?
     }
 
     var body: some View {
@@ -257,24 +299,41 @@ struct ShellFrame: View {
         let catalog = Catalog(code: model.locale.catalog)
         let tab = content.flatMap { $0(model.selected) } ?? defaultContent(model.selected)
         let reservation = self.reservation ?? ownReservation
-        // BA-6: what hides the banner. The user's action (a tap, the keyboard's field) comes first, so the strip goes at
-        // its lift.
+        // A page over the tabs covers the menu, so it shows no banner (#3383): it gets the window's insets, with no strip
+        // space, from its first layout.
+        let over = page.flatMap { $0(insets) }
+        // BA-6: what hides the banner in the tab's own plan, each term the shell's or the tab's: the keyboard (a tab
+        // field's: no page over the tabs has a text field), the side menu, the popups the shell shows over everything (a
+        // page's own popup is drawn inside the page and is not among them), the tab's loading overlay and editing, and
+        // the sheet a tab presented (`ShellBanner.covered`: the share sheet). The user's action (a tap, the keyboard's
+        // field) comes first, so the strip goes at its lift.
         let hidden = keyboard > 0 || model.menuOpen || !model.popups.isEmpty || tab.overlay != nil || tab.hidesBanner
             || banner?.covered == true
+        // A page over the tabs is no term of that plan (#3383; AK, 2026-12-08): it has no strip of its own and does not
+        // change the tab's underneath, whose reservation follows the tab's own plan as it would without the page, so the
+        // tab's bottom inset and a tab read to its end do not move. The page changes what is drawn (no strip, no guard)
+        // and what the banner hears: covered, so nothing is requested or shown.
+        let covered = hidden || over != nil
         let window = WindowSize(width: size.width, height: size.height, topInset: insets.statusBar + insets.top,
                                 bottomInset: insets.bottom, sideInsets: insets.leading + insets.trailing)
+        // The menu's measured height is a previous layout's. `measured`: that layout was made with what this body gives
+        // the menu, so its height is this layout's too; otherwise the measurement of this layout is still to come.
+        let basis = MenuBasis(textSize: textSize, legibilityWeight: legibilityWeight, catalog: catalog.code,
+                              placement: division.x.menuPlacement)
+        let menuBlock = menu.height
+        let measured = menu.basis == basis
         let stripWidth = division.x.bannerWidth()
         let bannerHeight = stripWidth > 0 ? banner?.height(stripWidth) ?? 0 : 0
-        let plan = banner.map { BottomArea.plan(window, menuBlock: menuBlock, bannerHeight: { _ in bannerHeight },
-                                                wanted: $0.wanted, hidden: hidden, candidateWidth: stripWidth) } ?? StripPlan(slot: nil, target: nil)
         let strip = reservation.reserved
+        // What this body gives the strip's decision (`StripDecision`), which settles after the update: the window's
+        // slot (BA-7), what the banner hears, and the strip the reservation is asked for. The banner's `wanted` and
+        // `shown` are read here so that a change of either gives a new body.
+        let inputs = StripDecision.Inputs(window: window, menuBlock: Double(menuBlock), measured: measured, hidden: hidden,
+                                          covered: covered, stripWidth: stripWidth, bannerHeight: bannerHeight, reserved: strip,
+                                          wanted: banner?.wanted ?? false, shown: banner?.shown ?? false)
         let below = BottomArea.height(menuBlock: menuBlock, banner: strip?.height, bottomInset: insets.bottom)
         // The page's bottom content inset: the stack, or none while the keyboard (over the stack) ends the page (BA-11).
         let contentInset = keyboard > 0 ? 0 : below
-        // A page over the tabs covers the menu; with a strip its content ends above the banner, which floats over it.
-        let overInsets = strip == nil ? insets : ShellInsets(statusBar: insets.statusBar, top: insets.top, bottom: below,
-                                                             leading: insets.leading, trailing: insets.trailing)
-        let over = page.flatMap { $0(overInsets) }
         return ZStack(alignment: .topLeading) {
             VStack(spacing: 0) {
                 colors.statusBar.color.frame(height: insets.statusBar)
@@ -302,13 +361,15 @@ struct ShellFrame: View {
                 MenuBlock(selected: model.selected, colors: colors, catalog: catalog, theme: model.theme, insets: insets,
                           onTap: model.tapTab)
                     .modifier(CordovaChromeTextSize())
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { menuBlock = $0 }
+                    // The height with the inputs of the body that laid it out.
+                    .onGeometryChange(for: MenuMeasure.self) { MenuMeasure(height: $0.size.height, basis: basis) } action: { menu = $0 }
                 Color.clear.frame(height: insets.bottom).allowsHitTesting(false)
             }
             .accessibilityHidden(over != nil)
             if let over { over }
-            // The banner floats directly above the menu, at the menu's width (over a page over the tabs too).
-            if let strip {
+            // The banner floats directly above the menu, at the menu's width. A page over the tabs has no menu, no banner
+            // and no strip of its own: the tab's strip, reserved under it by the tab's own plan, is not drawn over it.
+            if let strip, over == nil {
                 VStack(spacing: 0) {
                     Spacer(minLength: 0)
                     ZStack(alignment: .top) {
@@ -320,7 +381,9 @@ struct ShellFrame: View {
                             .frame(height: BottomArea.stripHeight(banner: strip.height) + BottomArea.menuPadding)
                             .accessibilityHidden(true)
                         let bounds = division.x.bannerBounds(width: strip.width)
-                        BannerStripView(strip: strip, banner: strip.width == stripWidth ? banner : nil, colors: colors)
+                        // No creative in a strip of another width, nor from a body whose menu measurement is another
+                        // layout's: its slot is not known yet (CODEX-3387-7).
+                        BannerStripView(strip: strip, banner: measured && strip.width == stripWidth ? banner : nil, colors: colors)
                             .frame(width: CGFloat(strip.width))
                             .padding(.leading, bounds.lowerBound)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -340,7 +403,9 @@ struct ShellFrame: View {
                 overlay.padding(.top, insets.statusBar).environment(\.shellInsets, insets)
             }
             if let notice = model.notice {
-                // The star's short notice (#3180), above the bottom area.
+                // The star's short notice (#3180), above the bottom area. A page over the tabs shows neither the menu nor a
+                // strip (#3383): the notice sits above the page's own bottom inset there, whatever the tab's own plan does
+                // with the tab's strip under the page (CODEX-3387-1).
                 VStack {
                     Spacer()
                     Text(notice)
@@ -350,7 +415,7 @@ struct ShellFrame: View {
                         .padding(.horizontal, 16).padding(.vertical, 10)
                         .background(Capsule().fill(Color.black.opacity(0.8)))
                         .padding(.horizontal, 24)
-                        .padding(.bottom, below + 16)
+                        .padding(.bottom, (over == nil ? below : insets.bottom) + 16)
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.leading, division.x.preferredPane(required: 282).lowerBound)
@@ -364,22 +429,17 @@ struct ShellFrame: View {
             }
         }
         .background(CssColor(0xF5F5F5).color)
-        .background(ShellWindowProbe(reservation: reservation) { height in
+        // The probe also carries this body's inputs to the strip's decision, settled after the update. The banner hears
+        // of the strip this body lays out, not of a reservation made since: a new strip is reported from the body that
+        // draws it, so a request waits for a strip that is on screen (BA-3, CODEX-3269-4). `reserved` alone does not say
+        // that a strip is on screen: under a page over the tabs (#3383) the tab's strip stays reserved by the tab's own
+        // plan and is reported with `covered` true while neither the strip nor its guard is drawn. What hears this
+        // reads the two together, as `TwAds` does: nothing is requested or shown under a cover (CODEX-3387-2). The slot
+        // is this body's, the current window's, also in the update that changes the window or closes a page: a strip
+        // of another size is reported beside it and gets no request.
+        .background(ShellWindowProbe(reservation: reservation, decision: decision, inputs: inputs, banner: banner) { height in
             if abs(height - keyboard) >= 0.5 { keyboard = height }
         })
-        .onChange(of: plan.target, initial: true) { _, now in
-            reservation.target(now)
-            // A release needs no layout to wait for: the banner hears of it at once and requests nothing more.
-            if reservation.reserved == nil, strip != nil { banner?.place(plan.slot, nil, hidden) }
-        }
-        // The banner hears of the strip this body lays out, not of a reservation made in this update's actions: a new
-        // strip is reported with the update that draws it, so a request waits for a strip that is on screen (BA-3,
-        // CODEX-3269-4).
-        .onChange(of: Report(slot: plan.slot, reserved: strip, hidden: hidden, generation: banner?.generation),
-                  initial: true) { _, now in
-            // A strip drawn by a body that a later action already released is no longer the reservation: none.
-            banner?.place(now.slot, now.reserved == reservation.reserved ? now.reserved : nil, now.hidden)
-        }
     }
 
     /// The shell's own content: the selected place's name in the header bar of the weather and air tabs.

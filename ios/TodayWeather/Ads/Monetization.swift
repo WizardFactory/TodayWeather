@@ -71,7 +71,9 @@ final class Monetization {
         AnalyticsGuard.firebaseConfigured ? FirebaseBannerConfigSource() : nil
     }
     @ObservationIgnored private let openURL: @MainActor (URL) -> Void
-    @ObservationIgnored private let clock = MainClock()
+    /// The time and the timers of the ads (the banner's delay and spacing, Remote Config's and UMP's deadlines, App
+    /// Open's settle period): the continuous clock in the app; hosted tests give a virtual one.
+    @ObservationIgnored private let clock: any AdsClock
     @ObservationIgnored private let log = Logger(subsystem: "net.wizardfactory.todayweather", category: "admob")
     @ObservationIgnored private var consent: AdsConsent?
     @ObservationIgnored private var config: RemoteBannerConfig?
@@ -99,7 +101,9 @@ final class Monetization {
          openURL: @escaping @MainActor (URL) -> Void = { HandOff.open($0) },
          appOpenDirectory folder: URL = Monetization.appOpenDirectory, appOpenRequest: AppOpenRequest? = nil,
          platform makePlatform: @escaping @MainActor () -> any AdsPlatform = { GoogleAdsPlatform() },
-         bannerAdapter makeBannerAdapter: (@MainActor () -> any BannerAdapter)? = nil) {
+         bannerAdapter makeBannerAdapter: (@MainActor () -> any BannerAdapter)? = nil,
+         clock: any AdsClock = MainClock()) {
+        self.clock = clock
         self.makePlatform = makePlatform
         self.makeBannerAdapter = makeBannerAdapter
         self.analytics = analytics
@@ -273,6 +277,17 @@ final class Monetization {
                                // cannot overwrite the owner's strip.
                                guard let self, self.showsBanner(in: window), self.bannerOwnerGeneration == generation else { return }
                                twAds?.place(slot: slot, reserved: reserved, covered: covered)
+                           },
+                           wants: { [weak self, weak twAds] in
+                               // The banner's own answer now, not the value a view read (CODEX-3387-6); none for a
+                               // window that no longer owns it.
+                               guard let self, self.showsBanner(in: window), self.bannerOwnerGeneration == generation else { return false }
+                               return twAds?.wanted ?? false
+                           },
+                           withdraw: { [weak self, weak twAds] in
+                               // An earlier owner's report was dropped with its owner (`TwAds.ownerChanged`).
+                               guard let self, self.showsBanner(in: window), self.bannerOwnerGeneration == generation else { return }
+                               twAds?.withdrawReport()
                            }, content: content)
     }
 
