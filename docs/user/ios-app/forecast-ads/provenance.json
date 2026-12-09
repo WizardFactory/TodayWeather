@@ -1,12 +1,22 @@
 {
  "schema": 1,
- "product": "TodayWeather iOS native, branch feat/3263-ios-retire-native-interstitial (iOS 2.2.0 candidate work)",
+ "product": "TodayWeather iOS native (iOS 2.2.0 candidate work). Steps 1-2: branch feat/3263-ios-retire-native-interstitial. Steps 3-4: branch feat/3372-ios-banner-after-app-open, recaptured because the banner now returns when the App Open ad closes (#3372).",
  "issue": 3263,
  "product_commit": "0f32a8f60",
  "capture_date": "2026-12-03",
+ "recapture": {
+  "issue": 3372,
+  "steps": [
+   3,
+   4
+  ],
+  "product_commit": "af12edd0f",
+  "capture_date": "2026-12-06",
+  "environment": "Task-owned simulator twios_3372_iphone17 (iPhone 17, iOS 26.5), Xcode 27.2, Debug build (Google's iOS demo app ID, banner and App Open units; no GoogleService-Info.plist); tracking answer stored as denied; network on."
+ },
  "environment": "Task-owned simulator twios_3263_iphone17 (iPhone 17, iOS 26.5), Xcode 27.2, Debug build (Google's iOS demo app ID, banner and App Open units; no GoogleService-Info.plist); tracking answer stored as denied; network on.",
- "capture": "App-hosted tests with the app's Monetization, real UMP, the Google Mobile Ads SDK 13.12.0 and fixed Remote Config values in place of Firebase (no Firebase console value changed). Steps 1-2: ios/tools/ads/run-tab-switch-check.sh (TEST_RUNNER_TW_BANNER_CAPTURE=1), the app's pages over the PlacesFixture weather, twelve tab-bar switches; its SDK log counted 1 banner request and 0 native or interstitial requests. Steps 3-5: TEST_RUNNER_TW_APP_OPEN_CAPTURE=1 xcodebuild test-without-building -only-testing:TodayWeatherTests/HostedShellTests/AppOpenSceneTests (tw_app_open_enabled true, chance 100, cap 5); the shell frame at 393 x 852 pt with ShellFixture's place.",
- "rendering": "Window renders (UIWindow.drawHierarchy): no status bar. Steps 1-2 at the simulator's window size (1206 x 2622 px), steps 3-5 at the test's 393 x 852 pt window (1179 x 2556 px).",
+ "capture": "App-hosted tests with the app's Monetization, real UMP, the Google Mobile Ads SDK 13.12.0 and fixed Remote Config values in place of Firebase (no Firebase console value changed). Steps 1-2: ios/tools/ads/run-tab-switch-check.sh (TEST_RUNNER_TW_BANNER_CAPTURE=1), the app's pages over the PlacesFixture weather, twelve tab-bar switches; its SDK log counted 1 banner request and 0 native or interstitial requests. Steps 3-4: TEST_RUNNER_TW_APP_OPEN_CAPTURE=1 xcodebuild test-without-building -only-testing:TodayWeatherTests/HostedShellTests/AppOpenSceneTests/aGoogleDemoAdShowsOnEntryAndReturnsToTheSameTabOnce() (tw_app_open_enabled true, chance 100, cap 5); the shell frame at 393 x 852 pt with ShellFixture's place; one run, which passed. The demo banner's creative animates its text, so a render can show it between two frames.",
+ "rendering": "Window renders (UIWindow.drawHierarchy): no status bar. Steps 1-2 at the simulator's window size (1206 x 2622 px), steps 3-4 at the test's 393 x 852 pt window (1179 x 2556 px).",
  "processing": "RGB, Lanczos resize to half size, 256-color MEDIANCUT without dithering. No content replaced or redrawn.",
  "screenshots": {
   "screenshots/hourly-banner.png": {
@@ -36,53 +46,40 @@
    "capture": "Same test, attachment daily-direct: after the first 시간별날씨 -> 일별날씨 tap (the page had been scrolled to its end before the tap)."
   },
   "screenshots/app-open-shown.png": {
-   "sha256": "9106cadece14d3332dd77547b49ef98929e7b7388079d3b441cfab480197c91d",
+   "sha256": "9e9ae7850243850b8093fc28eef41e9d26240b46115d29476619151338b54293",
    "size": [
     589,
     1278
    ],
-   "raw_sha256": "06f2e0f85e7062d73ae1b9d9f6ddb87085283ac5a473c8f2700ac497e05f064a",
+   "raw_sha256": "66ce13404bab76e8bc7fb8990171a32408f85cf9ffeb0dd0c9e20f5f9607acd2",
    "raw_size": [
     1179,
     2556
    ],
-   "capture": "AppOpenSceneTests.aGoogleDemoAdShowsOnEntryAndReturnsToTheSameTabOnce, attachment app-open-shown: Google's App Open demo ad presented on the entry after a background (impression recorded)."
+   "capture": "AppOpenSceneTests.aGoogleDemoAdShowsOnEntryAndReturnsToTheSameTabOnce at af12edd0f (2026-12-06), attachment app-open-shown: Google's App Open demo ad presented on the entry after a background (impression recorded); the banner is hidden under it."
   },
   "screenshots/app-open-closed.png": {
-   "sha256": "d3d67e4d0f48ad0fc9f86f852a552c7f885b6fa73c28669f08a24c20f6d22218",
+   "sha256": "da02e509468e4784c290fd0f3cd69b199dad163d25f6c45eae933e2a01c38531",
    "size": [
     589,
     1278
    ],
-   "raw_sha256": "9cc936935e9d68a8aef2667a2971a0c50372f7d1602083b56201a9d3ecea459c",
+   "raw_sha256": "0b34c9ae647e661ab44356cb8729d8fc257e3b3dd67f3ec1875ecc8ebe638e87",
    "raw_size": [
     1179,
     2556
    ],
-   "capture": "Same test, attachment app-open-closed: after the SDK's close, same tab and scroll offset, banner held (PR-4)."
-  },
-  "screenshots/app-open-banner-back.png": {
-   "sha256": "e6cbaf0671a514046a2a0354af41fe4b1703abb704bf19503451d0cb81924c65",
-   "size": [
-    589,
-    1278
-   ],
-   "raw_sha256": "dc9c74447fffe84db20a01a82f2ee7fa0f51044ce73388477673ff1f82affdeb",
-   "raw_size": [
-    1179,
-    2556
-   ],
-   "capture": "Same test, attachment app-open-banner-back: after selecting 시간별날씨 (a deliberate interaction), the banner shows again."
+   "capture": "Same run, attachment app-open-closed: after the SDK's close, with no touch, scroll or tab selection: same tab and scroll offset, the banner back in its strip (PR-4, #3372). The banner's creative is between two frames of its animation."
   }
  },
  "pdf": {
   "builder": "screenshot-manual skill build_manual.py (reportlab), font /System/Library/Fonts/Supplemental/AppleGothic.ttf (not bundled)",
-  "pages": 5,
+  "pages": 4,
   "visual_check": "Every page rendered with render_pages.py (PDFium) and inspected: no cropping, overlap or missing Korean glyphs; captions match the images."
  },
  "files": {
-  "manual.json": "fff013df20130205dcdb55aa66a78e25e5377e45c2a2c884c044a83c3d90580a",
-  "manual.pdf": "d4c5a02f8be51d092ebbfe61497d302800b9cd9face4216c32ef622cab011f7b"
+  "manual.json": "1c30da74f62c4e6984029c66fa5e23513041aa6ab7add33677755ca8979185c4",
+  "manual.pdf": "eb0c5963d6da4c2e869de9de26a858254487c729e9bc100f187f3c08df7dfdb9"
  },
- "retired": "The earlier captures (forecast.png, dailyforecast.png, air.png, search.png, search-loading.png: native cards, 2026-11-20 to 11-28; banner.png: the #3211 banner, 2026-11-26) were removed with the native cards (#3263); Git history keeps them."
+ "retired": "The earlier captures (forecast.png, dailyforecast.png, air.png, search.png, search-loading.png: native cards, 2026-11-20 to 11-28; banner.png: the #3211 banner, 2026-11-26) were removed with the native cards (#3263). The 2026-12-03 App Open captures of 0f32a8f60 (app-open-shown.png, app-open-closed.png with the banner still hidden, app-open-banner-back.png after a tab selection) were replaced or removed when the banner's return moved to the ad's close (#3372). Git history keeps them."
 }

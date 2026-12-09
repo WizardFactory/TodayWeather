@@ -369,8 +369,8 @@ struct BannerPolicyTests {
         #expect(run.tracked == ["ad_lifecycle hide"], "the first decision's hide, as the plugin's first; no exposure")
     }
 
-    /// PR-4 (#3260): the banner hides for App Open and returns at the next interaction, still loaded.
-    @Test func PR_4_theBannerIsHiddenForAppOpenUntilTheNextInteraction() {
+    /// PR-4 (#3260, #3372): the banner hides for App Open's presentation and returns at its end, still loaded.
+    @Test func PR_4_theBannerIsHiddenForAppOpenUntilItsPresentationEnds() {
         let run = Ads()
         run.reserve()
         run.ads.onAdapterReady()
@@ -380,6 +380,46 @@ struct BannerPolicyTests {
         run.ads.releaseFullScreenHold()
         #expect(run.ads.shown && run.banner.creates == 1)
         #expect(run.tracked == ["ad_policy_exposure 0", "ad_lifecycle show", "ad_lifecycle hide", "ad_lifecycle show"])
+    }
+
+    /// PR-4 (#3372): the end of the hold only removes the hold. A banner still loading, without a fill or inside its
+    /// delay follows its ordinary rules; nothing is shown or requested because App Open closed.
+    @Test func PR_4_theEndOfTheHoldForcesNoShowAndNoRequest() {
+        // Still loading when the hold ends: it shows when its load answers; no second request.
+        let loading = Ads()
+        loading.reserve()
+        loading.ads.onAdapterReady()
+        loading.ads.holdForFullScreen()
+        loading.ads.releaseFullScreenHold()
+        #expect(!loading.ads.shown && loading.banner.creates == 1)
+        loading.banner.load()
+        #expect(loading.ads.shown && loading.banner.creates == 1)
+        // No fill for this width: the hold's end requests nothing and wants no strip.
+        let unfilled = Ads()
+        unfilled.reserve()
+        unfilled.ads.onAdapterReady()
+        unfilled.banner.fail()
+        unfilled.ads.holdForFullScreen()
+        unfilled.ads.releaseFullScreenHold()
+        #expect(!unfilled.ads.shown && !unfilled.ads.wanted && unfilled.banner.creates == 1)
+        // Inside `tw_banner_delay_seconds`: the banner still waits for its delay.
+        let delayed = Ads(policy: ["tw_banner_enabled": "true", "tw_banner_delay_seconds": "30"])
+        delayed.reserve()
+        delayed.ads.onAdapterReady()
+        delayed.ads.holdForFullScreen()
+        delayed.ads.releaseFullScreenHold()
+        #expect(!delayed.ads.shown && !delayed.ads.wanted && delayed.banner.creates == 0)
+        delayed.clock.advance(30_000)
+        #expect(delayed.ads.wanted && delayed.banner.creates == 1)
+        // A page hides the banner (`setShowAds(false)`, the start page): it stays hidden.
+        let hidden = Ads()
+        hidden.reserve()
+        hidden.ads.onAdapterReady()
+        hidden.banner.load()
+        hidden.ads.holdForFullScreen()
+        hidden.ads.setShowAds(false)
+        hidden.ads.releaseFullScreenHold()
+        #expect(!hidden.ads.shown && !hidden.ads.heldForFullScreen)
     }
 
     // MARK: The strip (#3261, specs/issue-3246.md BA-3 to BA-9)
@@ -636,6 +676,37 @@ struct BannerPolicyTests {
         #expect(run.banner.widths == [Self.width, Self.width] && run.banner.destroys == 1, "replaced by a new request")
         run.banner.load()
         #expect(run.ads.shown)
+    }
+
+    /// CODEX-3387-8: a withdrawn report starts no request, whatever decides meanwhile (the spacing, a Remote Config
+    /// change), until the owner reports again, even the same strip.
+    @Test func BA_3_aWithdrawnReportRequestsNothingUntilTheNextReport() {
+        let run = Ads()
+        run.reserve()
+        run.ads.onAdapterReady()
+        run.reserve(600)
+        run.ads.withdrawReport()
+        run.clock.advance(5_001)
+        run.ads.configChanged()
+        #expect(run.banner.widths == [Self.width], "nothing requested on the withdrawn report")
+        run.reserve(600)
+        #expect(run.banner.widths == [Self.width, 600], "the same report again requests at once")
+    }
+
+    /// CODEX-3387-8: the withdrawal decides nothing in its call; the next decision hides the banner, kept loaded, and
+    /// the same report again shows it without a request.
+    @Test func BA_6_aWithdrawnReportHidesAtTheNextDecisionAndTheSameReportShowsAgain() {
+        let run = Ads()
+        run.reserve()
+        run.ads.onAdapterReady()
+        run.banner.load()
+        #expect(run.ads.shown)
+        run.ads.withdrawReport()
+        #expect(run.ads.shown && run.shown == [true], "nothing decided in the call")
+        run.ads.configChanged()
+        #expect(!run.ads.shown && run.ads.wanted, "hidden at the next decision, still wanted")
+        run.reserve()
+        #expect(run.ads.shown && run.banner.creates == 1 && run.banner.destroys == 0, "shown again, no new request")
     }
 
     /// An adapter that answers inside `create` decides the visibility; nothing overwrites it afterwards

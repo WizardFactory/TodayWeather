@@ -13,6 +13,7 @@ Outputs (paths relative to ios/):
   Core/Sources/TWResources/Client/fonts/ionicons.ttf  the Ionicons font of the Cordova build (see below)
   TodayWeather/Assets.xcassets/AppIcon.appiconset/icon-1024.png  client/tw.resources/icon.png (config.xml <icon>)
   TodayWeather/Assets.xcassets/Splash.imageset/splash.png  client/tw.resources/ios/splash/Default@2x~universal~anyany.png
+  TodayWeatherWatch/Assets.xcassets/AppIcon.appiconset/icon-1024.png  client/tw.resources/icon.png (config.xml <icon>)
   provenance/client-assets.json  source path, last commit and hashes for every output
 
 Ionicons 2.0.1 ships with Ionic 1.3.5, which Bower installs into client/www/lib outside Git. The Android
@@ -40,6 +41,7 @@ CLIENT = ROOT / "client" / "www"
 TW_RESOURCES = ROOT / "client" / "tw.resources"
 RESOURCES = IOS / "Core" / "Sources" / "TWResources" / "Client"
 ASSETS = IOS / "TodayWeather" / "Assets.xcassets"
+WATCH_ASSETS = IOS / "TodayWeatherWatch" / "Assets.xcassets"
 PROVENANCE = IOS / "provenance" / "client-assets.json"
 ANDROID_IONICONS = ROOT / "android" / "app" / "src" / "main" / "res" / "font" / "ionicons.ttf"
 ANDROID_FONT_PROVENANCE = ROOT / "android" / "app" / "provenance" / "cordova-fonts.json"
@@ -174,6 +176,7 @@ def main():
     # Cordova iOS build (client/config.xml <icon> and <splash>).
     outputs.append((icon, ASSETS / "AppIcon.appiconset" / "icon-1024.png", icon.read_bytes(), {}))
     outputs.append((splash, ASSETS / "Splash.imageset" / "splash.png", splash.read_bytes(), {}))
+    outputs.append((icon, WATCH_ASSETS / "AppIcon.appiconset" / "icon-1024.png", icon.read_bytes(), {}))
 
     # Replace the generated trees so files removed from the sources disappear here too.
     shutil.rmtree(RESOURCES, ignore_errors=True)

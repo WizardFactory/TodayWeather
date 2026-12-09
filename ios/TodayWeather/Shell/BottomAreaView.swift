@@ -6,7 +6,11 @@ import UIKit
 /// app's `TwAds` reports it: whether it `wanted`s a strip, whether it is `shown` in the reserved one (then `content` is
 /// drawn), whether app UI the shell does not own covers it (a share sheet), the adaptive
 /// banner's height for a strip width (`height`, whole points), and `place`, which hears the layout's strips: the one that
-/// fits (nil: omitted, BA-7), the one reserved and laid out (nil: none) and whether something covers it (BA-6).
+/// fits (nil: omitted, BA-7), the one reserved and laid out (nil: none) and whether something covers it (BA-6). Under a
+/// page over the tabs the tab's strip stays reserved by the tab's own plan, is reported as covered and is not drawn
+/// (#3383), so the two are read together. `wanted` and `shown` are the values a body read; `wants` answers now, for the
+/// slot `place` last told: the layout's decision (`StripDecision`) asks it right after a report, since a width's
+/// no-fill history, which is the banner's, can turn the answer inside that report.
 struct ShellBanner {
     var wanted: Bool
     var shown: Bool
@@ -15,6 +19,11 @@ struct ShellBanner {
     var generation = 0
     var height: @MainActor (Int) -> Int
     var place: @MainActor (_ slot: Strip?, _ reserved: Strip?, _ covered: Bool) -> Void
+    /// Whether the banner wants a strip now.
+    var wants: @MainActor () -> Bool
+    /// The last `place` no longer stands: nothing is requested or shown on it until the next (CODEX-3387-8). It decides
+    /// nothing in the call and changes nothing a view observes, so SwiftUI's update can make it.
+    var withdraw: @MainActor () -> Void
     var content: AnyView
 }
 
@@ -77,19 +86,32 @@ final class StripReservation {
 /// What the shell reads from its window (#3261): every touch and every pointer scroll, seen and never handled, which
 /// hold the strip (`StripReservation`), the scroll views still moving, and the keyboard's height from the window's
 /// bottom (BA-11), for the keyboard of this window's screen only.
+///
+/// It is also how each body's inputs reach the strip's decision (`StripDecision`, CODEX-3387-6). SwiftUI updates a
+/// representable with the values of the body it ends an update with, so the view always holds the latest body's
+/// inputs; it asks for a layout, and UIKit's layout pass, after SwiftUI's update, settles the decision with them. An
+/// `onChange` action is no such path: SwiftUI was seen to run one twice in a frame and drop a third change of its
+/// value ("tried to update multiple times per frame"), and documents no bound. What the decision changes (the
+/// reservation, the banner's `wanted` and `shown`) gives a new body, which arrives the same way and settles to the
+/// same state.
 struct ShellWindowProbe: UIViewRepresentable {
     let reservation: StripReservation
+    let decision: StripDecision
+    let inputs: StripDecision.Inputs
+    let banner: ShellBanner?
     let keyboard: (CGFloat) -> Void
 
     func makeUIView(context: Context) -> ProbeView {
         let view = ProbeView()
         view.isUserInteractionEnabled = false
         view.update(reservation: reservation, keyboard: keyboard)
+        view.deliver(inputs, banner: banner, to: decision)
         return view
     }
 
     func updateUIView(_ view: ProbeView, context: Context) {
         view.update(reservation: reservation, keyboard: keyboard)
+        view.deliver(inputs, banner: banner, to: decision)
     }
 
     final class ProbeView: UIView {
@@ -98,6 +120,8 @@ struct ShellWindowProbe: UIViewRepresentable {
         private lazy var watcher = TouchWatcher(target: nil, action: nil)
         private(set) lazy var scrollWatcher = ScrollWatcher()
         private var observers: [NSObjectProtocol] = []
+        /// The latest body's inputs for the strip's decision.
+        private(set) var latest: (inputs: StripDecision.Inputs, banner: ShellBanner?, decision: StripDecision)?
 
         func update(reservation: StripReservation, keyboard: @escaping (CGFloat) -> Void) {
             self.keyboard = keyboard
@@ -109,8 +133,31 @@ struct ShellWindowProbe: UIViewRepresentable {
             reservation.scrolling = { [weak self] in self?.window.map(Self.scrolling) ?? false }
         }
 
+        /// A body's inputs: kept, and settled at the layout that follows the update. What the last settle told the
+        /// banner stands only for the inputs it settled: inputs that change the layout or the cover, or another owner,
+        /// take it back now, before the layout, which can wait (CODEX-3387-8); only an attached layout gives it back.
+        func deliver(_ inputs: StripDecision.Inputs, banner: ShellBanner?, to decision: StripDecision) {
+            if let latest, latest.decision !== decision || latest.banner?.generation != banner?.generation
+                || !latest.inputs.reportStands(for: inputs) {
+                latest.decision.withdraw(latest.banner)
+            }
+            latest = (inputs, banner, decision)
+            setNeedsLayout()
+        }
+
+        /// After SwiftUI's update, outside it: the decision settles with the latest body's inputs. A layout with no
+        /// new inputs settles the same ones again, which changes nothing.
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            guard window != nil, let latest, let reservation else { return }
+            latest.decision.settle(latest.inputs, banner: latest.banner, reservation: reservation)
+        }
+
         override func didMoveToWindow() {
             super.didMoveToWindow()
+            // Out of the window there is no layout to stand behind the last report (CODEX-3387-8).
+            if window == nil, let latest { latest.decision.withdraw(latest.banner) }
+            setNeedsLayout()
             watcher.view?.removeGestureRecognizer(watcher)
             scrollWatcher.view?.removeGestureRecognizer(scrollWatcher)
             observers.forEach(NotificationCenter.default.removeObserver)
@@ -295,7 +342,9 @@ struct MenuBlock: View {
 /// for the old theme's colored weather tabs (white text), light otherwise. Each tab is a button of at least 48 × 48 pt
 /// with the selected trait on the current one; a 24 pt glyph over an 11 pt label, which grows with Dynamic Type at
 /// accessibility sizes (the shell's `CordovaChromeTextSize`), wraps onto as many lines as it needs and makes the menu
-/// taller.
+/// taller. The row keeps the height of its tallest tab in either weight (an invisible sizing copy with both forms of
+/// every label), so the menu is as tall whichever tab is selected (BA-5: the menu never moves; its height is what BA-7
+/// measures); each visible tab keeps its own height, centered in the row, its glyph directly over its label.
 struct TabMenu: View {
     let selected: ShellTab
     let colors: ShellColors
@@ -310,27 +359,66 @@ struct TabMenu: View {
     /// The surface's appearance: dark where the menu's text is white (the dark theme, the old theme's weather tabs).
     var scheme: ColorScheme { colors.tabText == CssColor(0xFFFFFF) ? .dark : .light }
 
+    /// A tab's label as it shows selected (semibold) or not.
+    private func label(_ tab: ShellTab, selected: Bool) -> some View {
+        Text(catalog(tab.textKey))
+            .font(.system(size: labelSize, weight: selected ? .semibold : .regular))
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// A tab's glyph over its label, with the tab's padding and its least size.
+    private func tabFace<Label: View>(_ tab: ShellTab, @ViewBuilder label: () -> Label) -> some View {
+        VStack(spacing: 0) {
+            Text(Glyphs.tab(tab))
+                .font(Glyphs.ionicons(ShellMetrics.menuGlyph))
+                .frame(height: ShellMetrics.menuGlyph)
+            label().frame(minHeight: labelLine)
+        }
+        .padding(.horizontal, 4)
+        .padding(.vertical, 4)
+        .frame(maxWidth: .infinity, minHeight: ShellMetrics.menuTarget)
+    }
+
     var body: some View {
         let surface = RoundedRectangle(cornerRadius: ShellMetrics.menuRadius, style: .continuous)
         let pill = RoundedRectangle(cornerRadius: ShellMetrics.menuTabRadius, style: .continuous)
+        ZStack {
+            // Sizing only, never drawn or read by VoiceOver: every tab with both forms of its label. The selected form
+            // can wrap onto more lines than the other at a large text size, so the row takes the height of its tallest
+            // tab in either weight and a tab change does not change the menu's height (BA-5); the visible tabs below
+            // keep their own heights, each glyph directly over its label.
+            HStack(alignment: .center, spacing: ShellMetrics.menuTabSpacing) {
+                ForEach(tabs, id: \.self) { tab in
+                    tabFace(tab) {
+                        ZStack {
+                            label(tab, selected: true)
+                            label(tab, selected: false)
+                        }
+                    }
+                }
+            }
+            .hidden()
+            .accessibilityHidden(true)
+            tabRow(pill: pill)
+        }
+        .padding(ShellMetrics.menuInset)
+        .frame(maxWidth: ShellMetrics.menuMaxWidth)
+        .modifier(TranslucentSurface(shape: surface))
+        .overlay(surface.strokeBorder(Color.primary.opacity(ShellMetrics.menuOutlineOpacity), lineWidth: 1))
+        .environment(\.colorScheme, scheme)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("shell-tab-menu")
+    }
+
+    /// The four tab buttons, each as tall as its own glyph and label, centered in the row.
+    private func tabRow<Pill: InsettableShape>(pill: Pill) -> some View {
         HStack(alignment: .center, spacing: ShellMetrics.menuTabSpacing) {
             ForEach(tabs, id: \.self) { tab in
                 let on = tab == selected
                 Button { onTap(tab) } label: {
-                    VStack(spacing: 0) {
-                        Text(Glyphs.tab(tab))
-                            .font(Glyphs.ionicons(ShellMetrics.menuGlyph))
-                            .frame(height: ShellMetrics.menuGlyph)
-                        Text(catalog(tab.textKey))
-                            .font(.system(size: labelSize, weight: on ? .semibold : .regular))
-                            .multilineTextAlignment(.center)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(minHeight: labelLine)
-                    }
+                    tabFace(tab) { label(tab, selected: on) }
                     .foregroundStyle(colors.tabText.color)
-                    .padding(.horizontal, 4)
-                    .padding(.vertical, 4)
-                    .frame(maxWidth: .infinity, minHeight: ShellMetrics.menuTarget)
                     .background {
                         if on { pill.fill(Color.primary.opacity(ShellMetrics.menuPillOpacity)) }
                     }
@@ -348,13 +436,6 @@ struct TabMenu: View {
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
-        .padding(ShellMetrics.menuInset)
-        .frame(maxWidth: ShellMetrics.menuMaxWidth)
-        .modifier(TranslucentSurface(shape: surface))
-        .overlay(surface.strokeBorder(Color.primary.opacity(ShellMetrics.menuOutlineOpacity), lineWidth: 1))
-        .environment(\.colorScheme, scheme)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("shell-tab-menu")
     }
 }
 

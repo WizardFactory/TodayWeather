@@ -616,7 +616,7 @@ struct AppOpenServiceTests {
     func rc12OneClock() throws {
         let run = BannerPolicyTests.Ads(policy: ["tw_banner_enabled": "true", "tw_banner_delay_seconds": "60"])
         let f = Fixture(clock: run.clock)
-        f.service.onPresenting = { run.ads.holdForFullScreen() }
+        f.service.holdBanner { run.ads }
         run.reserve()
         run.ads.onAdapterReady()
         run.banner.load()
@@ -630,9 +630,9 @@ struct AppOpenServiceTests {
         run.clock.advance(AppOpenService.routeSettleMs)
         #expect(s.shown.count == 1, "App Open at 0.5 s, not after the banner delay")
         #expect(!run.ads.shown)
+        #expect(run.ads.heldForFullScreen)
         s.shown[0].dismissed()
-        run.ads.releaseFullScreenHold()
-        #expect(!run.ads.shown, "released, still within the banner's delay")
+        #expect(!run.ads.heldForFullScreen && !run.ads.shown, "#3372: released at the close, still within the banner's delay")
         run.clock.advance(60_000 - AppOpenService.routeSettleMs - 1)
         #expect(!run.ads.shown)
         run.clock.advance(1)
@@ -707,5 +707,304 @@ struct AppOpenServiceTests {
         f.load()
         f.service.requestRuleChanged()
         #expect(!f.service.ads.hasFreshAd && f.loads.count == 2)
+    }
+
+    // MARK: #3349 (no request and no loaded ad while the activated chance is 0)
+
+    /// An activation of the App Open keys with the switch on.
+    private func values(chance: String, cap: String = "1") -> [String: String] {
+        ["tw_app_open_enabled": "true", "tw_app_open_chance": chance, "tw_app_open_daily_cap": cap]
+    }
+
+    @Test("#3349: an activated chance of 0 makes no request, with every gate open and allowance left") func noRequestAtChance0() {
+        let f = Fixture()
+        let s = Scene("s")
+        f.open(chance: "0")
+        #expect(f.service.gate()?.chance == 0, "the gates are open: only the chance stops the request")
+        f.warm(s)
+        f.background(s)
+        f.service.activated(s)
+        f.turn()
+        f.service.refresh()
+        #expect(f.started == 0 && f.loads.isEmpty && !f.service.ads.loading)
+        #expect(s.shown.isEmpty && f.draws == 0 && f.disk == nil)
+    }
+
+    @Test("#3349: an activation changing the chance to 0 drops the loaded ad; the next return shows nothing")
+    func chanceTo0DropsTheAd() {
+        let f = Fixture()
+        let s = Scene("s")
+        f.open(cap: "5")
+        f.warm(s)
+        f.load()
+        #expect(f.service.ads.hasFreshAd)
+        f.reader.activated(values(chance: "0", cap: "5"))
+        #expect(!f.service.ads.hasFreshAd)
+        f.background(s)
+        f.service.activated(s)
+        f.turn()
+        #expect(s.shown.isEmpty && f.draws == 0 && f.disk == nil)
+        #expect(f.started == 1, "no new request while the chance is 0")
+    }
+
+    @Test("#3349: a load in flight when the chance changes to 0 is dropped, before the SDK call or at its answer")
+    func inFlightAtChance0() throws {
+        let f = Fixture()
+        let s = Scene("s")
+        f.open()
+        f.warm(s)
+        let pending = try #require(f.loads.last)
+        f.reader.activated(values(chance: "0"))
+        #expect(!f.service.ads.loading)
+        pending.loaded(Ad())
+        #expect(!f.service.ads.hasFreshAd, "the answer is discarded")
+        f.background(s)
+        f.service.activated(s)
+        f.turn()
+        #expect(s.shown.isEmpty && f.draws == 0)
+        // The adapter has not started the SDK's request yet: none starts.
+        let g = Fixture()
+        g.holdStarts = true
+        g.open()
+        #expect(g.heldStarts.count == 1)
+        g.reader.activated(values(chance: "0"))
+        g.runHeldStarts()
+        #expect(g.started == 0, "the chance became 0 before the SDK call")
+    }
+
+    @Test("#3349: an activation changing the chance from 0 to 100 starts a load, and the next return shows")
+    func chanceReturns() {
+        let f = Fixture()
+        let s = Scene("s")
+        f.open(chance: "0")
+        f.warm(s)
+        #expect(f.started == 0)
+        f.reader.activated(values(chance: "100"))
+        #expect(f.started == 1, "a positive chance starts a load")
+        f.load()
+        f.background(s)
+        f.service.activated(s)
+        f.turn()
+        #expect(s.shown.count == 1 && f.draws == 1 && f.disk?.count == 1)
+    }
+
+    /// The app's wiring (`Monetization.startAdsIfShown`) over the real `RemoteBannerConfig` and the repo's
+    /// `FakeRemoteConfig` on one clock. Each Realtime update is activated and its completion callback delivered at once:
+    /// the owner acts on the values of the last delivered callback.
+    @Test("#3349: a Realtime update of the chance alone, activated and delivered, drops the ad and a load's late answer; 100 loads and shows")
+    func chanceThroughRealtimeUpdates() throws {
+        let clock = VirtualClock()
+        let source = FakeRemoteConfig()
+        let f = Fixture(clock: clock)
+        let s = Scene("s")
+        source.activated = values(chance: "100", cap: "5")
+        let config = RemoteBannerConfig(source: source, clock: clock)
+        config.onActivated = { [reader = f.reader] values in reader.activated(values) }
+        config.load()
+        f.service.sdkReady()
+        f.warm(s)
+        f.load()
+        // A return; chance 0 is activated and delivered 1 ms before its evaluation.
+        f.background(s)
+        f.service.activated(s)
+        clock.advance(AppOpenService.routeSettleMs - 1)
+        source.publish(["tw_app_open_chance": "0"])
+        #expect(!f.service.ads.hasFreshAd, "the loaded ad is discarded at the callback")
+        clock.advance(1)
+        #expect(s.shown.isEmpty && f.draws == 0 && f.disk == nil)
+        #expect(f.started == 1, "no request while the chance is 0")
+        // 100 again starts a load; 0 delivered while it is in flight drops its late answer.
+        source.publish(["tw_app_open_chance": "100"])
+        #expect(f.started == 2)
+        let pending = try #require(f.loads.last)
+        source.publish(["tw_app_open_chance": "0"])
+        pending.loaded(Ad())
+        #expect(!f.service.ads.hasFreshAd && !f.service.ads.loading)
+        // 100 again: a new load, and the next return shows it.
+        source.publish(["tw_app_open_chance": "100"])
+        #expect(f.started == 3)
+        f.load()
+        f.background(s)
+        f.service.activated(s)
+        clock.advance(AppOpenService.routeSettleMs)
+        #expect(s.shown.count == 1 && f.draws == 1 && f.disk?.count == 1)
+    }
+
+    // MARK: #3372 (PR-4: the banner returns when the presentation ends)
+
+    /// The owner over the app's one banner (`TwAds`), bound as the app binds them (`AppOpenService.holdBanner`), on one
+    /// clock: the banner is loaded and shows in its reserved strip, the cold launch has passed and an App Open ad is
+    /// loaded.
+    @MainActor final class WithBanner {
+        let run = BannerPolicyTests.Ads()
+        let f: Fixture
+        let scene = Scene("s")
+
+        init() {
+            f = Fixture(clock: run.clock)
+            f.service.holdBanner { [run] in run.ads }
+            run.reserve()
+            run.ads.onAdapterReady()
+            run.banner.load()
+            f.open(cap: "5")
+            f.warm(scene)
+            f.load()
+        }
+
+        /// Every scene goes to the background, then `scene` returns and its entry is evaluated.
+        func returnFromBackground() {
+            f.background(scene)
+            f.service.activated(scene)
+            f.turn()
+        }
+
+        /// The banner's `ad_lifecycle` actions so far.
+        var bannerActions: [String] { run.tracked.filter { $0.hasPrefix("ad_lifecycle") }.map { String($0.dropFirst(13)) } }
+    }
+
+    @Test("PR-4, #3372: the banner is hidden while App Open is presented and returns at its close, with no interaction")
+    func theBannerReturnsAtTheClose() {
+        let w = WithBanner()
+        #expect(w.run.ads.shown)
+        w.returnFromBackground()
+        #expect(w.scene.shown.count == 1 && w.f.service.presenting)
+        #expect(!w.run.ads.shown && w.run.ads.heldForFullScreen, "hidden from the reservation")
+        w.scene.shown[0].showed()
+        w.scene.shown[0].impression()
+        #expect(!w.run.ads.shown, "hidden while the ad shows")
+        w.scene.shown[0].dismissed()
+        #expect(w.run.ads.shown && !w.run.ads.heldForFullScreen, "back at the close: no touch, scroll or tab change")
+        #expect(w.run.banner.creates == 1 && w.run.banner.destroys == 0, "the same loaded banner; no new request")
+        #expect(w.bannerActions == ["show", "hide", "show"])
+    }
+
+    @Test("PR-4, #3372: a presentation that fails to show ends the hold, as before")
+    func aFailedPresentationReturnsTheBanner() {
+        // The presenter cannot present: the hold ends in the same call.
+        let thrown = WithBanner()
+        thrown.scene.presentThrows = true
+        thrown.returnFromBackground()
+        #expect(!thrown.f.service.presenting && thrown.scene.shown.isEmpty)
+        #expect(thrown.run.ads.shown && !thrown.run.ads.heldForFullScreen)
+        // The SDK reports the failure after the present call.
+        let reported = WithBanner()
+        reported.returnFromBackground()
+        #expect(!reported.run.ads.shown)
+        reported.scene.shown[0].failedToShow()
+        #expect(reported.run.ads.shown && !reported.run.ads.heldForFullScreen)
+        #expect(reported.f.disk?.count == 0, "refunded")
+    }
+
+    @Test("PR-4, #3372: an ad closed after its scene left the foreground ends the hold at once; the hold never outlives the presentation")
+    func theCloseAfterTheSceneLeft() {
+        let w = WithBanner()
+        w.returnFromBackground()
+        #expect(w.run.ads.heldForFullScreen)
+        // The scene resigns active and the app goes to the background with the ad up; the SDK then reports the close.
+        w.f.background(w.scene)
+        #expect(w.run.ads.heldForFullScreen, "still presented")
+        w.scene.shown[0].dismissed()
+        #expect(!w.run.ads.heldForFullScreen && w.run.ads.shown, "no presenter is registered: the app-level side still ends the hold")
+        #expect(w.f.service.pendingEndTokens == ["s"], "the scene hears its end when its session returns")
+        // The session's scene returns as a new object: nothing is held again.
+        let back = Scene("s")
+        w.f.service.activated(back)
+        w.f.turn()
+        #expect(back.log.first == "ended failed=false" && !w.run.ads.heldForFullScreen)
+    }
+
+    @Test("PR-4, #3372: with several scenes the app's one banner is held by the presentation over the scene that returns first, until that presentation's own end")
+    func severalScenes() {
+        let w = WithBanner()
+        let other = Scene("t")
+        w.f.service.activated(other)
+        #expect(w.f.service.registeredTokens == ["s", "t"])
+        // Both scenes resign and the app enters the background; the second scene is the first to return.
+        w.f.background(w.scene, other)
+        #expect(w.f.service.registeredTokens.isEmpty && w.run.ads.shown)
+        w.f.service.activated(other)
+        w.f.turn()
+        #expect(other.shown.count == 1 && w.scene.shown.isEmpty, "the entering scene presents")
+        #expect(!w.run.ads.shown && w.run.ads.heldForFullScreen, "the one banner is held for it")
+        // The first scene returning, reporting an interaction and resigning while the ad shows over the other scene
+        // presents nothing and changes nothing.
+        w.f.service.activated(w.scene)
+        w.f.turn()
+        w.f.service.interacted()
+        w.f.service.detach(w.scene)
+        #expect(w.scene.shown.isEmpty && w.scene.log.isEmpty && w.f.draws == 1)
+        #expect(!w.run.ads.shown && w.run.ads.heldForFullScreen && w.f.service.presenting)
+        other.shown[0].dismissed()
+        #expect(w.run.ads.shown && !w.run.ads.heldForFullScreen, "back at the entering scene's dismissal")
+        #expect(other.log == ["presenting", "present", "ended failed=false"])
+    }
+
+    @Test("#3349 with PR-4, #3372: a chance changed to 0 while the ad is presented leaves the presentation and its hold; the close returns the banner and loads no ad")
+    func chanceTo0WhilePresented() {
+        let w = WithBanner()
+        w.returnFromBackground()
+        #expect(w.f.service.presenting && w.run.ads.heldForFullScreen && w.f.started == 1)
+        w.f.reader.activated(values(chance: "0", cap: "5"))
+        #expect(w.f.service.presenting && w.run.ads.heldForFullScreen && !w.run.ads.shown, "the shown ad stays, and so does its hold")
+        w.scene.shown[0].impression()
+        w.scene.shown[0].dismissed()
+        #expect(w.run.ads.shown && !w.run.ads.heldForFullScreen, "the close ends the hold at any chance")
+        #expect(w.f.started == 1 && !w.f.service.ads.loading && !w.f.service.ads.hasFreshAd, "no ad is preloaded at a chance of 0")
+        #expect(w.f.disk?.count == 1, "the shown ad stays charged")
+        // A return at a chance of 0 presents nothing and holds nothing.
+        w.returnFromBackground()
+        #expect(w.scene.shown.count == 1 && w.run.ads.shown && !w.run.ads.heldForFullScreen && w.f.started == 1)
+        // The chance is positive again: an ad loads, and the next return presents and holds until its own close.
+        w.f.reader.activated(values(chance: "100", cap: "5"))
+        #expect(w.f.started == 2)
+        w.f.load()
+        w.returnFromBackground()
+        #expect(w.scene.shown.count == 2 && !w.run.ads.shown && w.run.ads.heldForFullScreen)
+        w.scene.shown[1].dismissed()
+        #expect(w.run.ads.shown && !w.run.ads.heldForFullScreen)
+    }
+
+    @Test("PR-4, #3372: the end of the presentation forces nothing: a banner that is covered, switched off or without its strip stays hidden")
+    func theEndForcesNoShow() {
+        // Something covers the strip at the close (a dialog, the keyboard): hidden until it goes.
+        let covered = WithBanner()
+        covered.returnFromBackground()
+        covered.run.place(BannerPolicyTests.width, BannerPolicyTests.width, covered: true)
+        covered.scene.shown[0].dismissed()
+        #expect(!covered.run.ads.heldForFullScreen && !covered.run.ads.shown)
+        covered.run.place(BannerPolicyTests.width, BannerPolicyTests.width, covered: false)
+        #expect(covered.run.ads.shown)
+        // The banner's switch turned off while the ad showed: destroyed, and not requested at the close.
+        let off = WithBanner()
+        off.returnFromBackground()
+        off.run.source.publish(["tw_app_banner_enabled": "false"])
+        off.scene.shown[0].dismissed()
+        #expect(!off.run.ads.shown && !off.run.ads.wanted && off.run.banner.creates == 1 && off.run.banner.destroys == 1)
+        // The shell released the strip while the banner was held: the close makes it wanted again, and it shows once
+        // the strip is reserved again, without a new request.
+        let released = WithBanner()
+        released.returnFromBackground()
+        #expect(!released.run.ads.wanted)
+        released.run.place(BannerPolicyTests.width, nil, covered: false)
+        released.scene.shown[0].dismissed()
+        #expect(released.run.ads.wanted && !released.run.ads.shown, "it wants its strip; nothing shows without one")
+        released.run.reserve()
+        #expect(released.run.ads.shown && released.run.banner.creates == 1)
+    }
+
+    @Test("PR-4, #3372: before the ads started there is no banner to hold: a presentation and its end change nothing")
+    func noBannerYet() {
+        let f = Fixture()
+        let s = Scene("s")
+        f.service.holdBanner { nil }
+        f.open()
+        f.warm(s)
+        f.load()
+        f.background(s)
+        f.service.activated(s)
+        f.turn()
+        #expect(s.shown.count == 1)
+        s.shown[0].dismissed()
+        #expect(!f.service.presenting && s.log == ["presenting", "present", "ended failed=false"])
     }
 }

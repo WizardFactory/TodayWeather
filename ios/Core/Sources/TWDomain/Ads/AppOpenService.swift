@@ -26,7 +26,9 @@ public protocol AppOpenPresenter: AnyObject {
 /// Every decision reads its gates now (`gate`): the unit, the Ads SDK started in this process (`sdkReady`), consent
 /// (`canRequestAds`, the consent SDK's answer now), whether an ad privacy options form is open in the process
 /// (`privacyFormChanged`), and the latest activation's all-ads value and App Open values. A change of any of them only
-/// asks the coordinator to read them again (`refresh`).
+/// asks the coordinator to read them again (`refresh`). The coordinator requests and holds an ad only while the
+/// activated chance is above 0 (#3349): an activation that sets it to 0 drops the loaded and pending ads like a closed
+/// gate, and one that makes it positive again starts a new load.
 ///
 /// An opportunity belongs to the presenter that took its entry and is decided by the state at the entry: a return from
 /// the background with no loaded ad is over, even when a load completes before it is evaluated (AO-4, CODEX-3267-2).
@@ -45,9 +47,10 @@ public final class AppOpenService {
     public let config: AppOpenRemoteConfig
     public let ads: AppOpenAds
 
-    /// App-level side of a presentation (the banner hold, PR-4): a presentation is about to cover a scene.
+    /// App-level side of a presentation (the banner hold, PR-4; `holdBanner`): a presentation is about to cover a scene.
     public var onPresenting: @MainActor () -> Void = {}
-    /// App-level side: the presentation ended; `failed` before an impression.
+    /// App-level side: the presentation ended; `failed` before an impression. It is called for every end, before the
+    /// presenting scene hears of it and also when that scene is no longer registered.
     public var onEnded: @MainActor (Bool) -> Void = { _ in }
 
     /// An entry waiting for its evaluation, with the facts taken once at its activation: its scene, what it is, the ad
@@ -104,6 +107,16 @@ public final class AppOpenService {
         ads.onEnded = { [weak self] failed in self?.presentationEnded(failed: failed) }
         // E-10: the next return of the app after a click-through is a hand-off return (app-level click mark).
         ads.onClickedThrough = { [weak self] in self?.entries.clickedThrough() }
+    }
+
+    /// Binds the app's banner to the presentations (PR-4, #3372): it is held from the reservation of a presentation
+    /// until that presentation ends, by the SDK's close report (after the ad's dismissal) or by a presentation error.
+    /// The end is app-level: it releases the hold whether or not the presenting scene is still registered. The release
+    /// forces nothing; the banner shows again by its ordinary rules. `banner` gives the app's one banner now, nil before
+    /// the ads started.
+    public func holdBanner(_ banner: @escaping @MainActor () -> TwAds?) {
+        onPresenting = { banner()?.holdForFullScreen() }
+        onEnded = { _ in banner()?.releaseFullScreenHold() }
     }
 
     /// The registered presenters' tokens, in activation order.

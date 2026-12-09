@@ -33,13 +33,17 @@ The pull-to-refresh page uses a Korean hourly forecast from an offline test fixt
 
 **[iPhone Duo용 오늘날씨 사용 안내 (한국어 PDF)](duo/manual.pdf)** covers choosing a city, reading forecasts on the outer and inner displays, using the two tab groups in book posture, setting an alarm in tabletop posture, and opening Files beside TodayWeather. [Editable guide](duo/manual.json) · [Capture details](duo/provenance.json)
 
+## Apple Watch
+
+**[Apple Watch용 오늘날씨 사용 안내 (한국어 PDF)](apple-watch/manual.pdf)** covers the Watch app and Watch Face complications (#3325, #3340) in 18 steps: the first location prompt, Watch Face complication setup and state reading (`기온 · 어제 비교`, rectangular-only `시간별 강수`, directly selectable `초미세먼지 (PM2.5)` and `미세먼지 (PM10)` air quality items under `오늘날씨`, dated vs expired freshness, overseas unknown time and removed saved places), today's temperature with sky state icon against the same hour yesterday, the next six hours of rain, PM2.5 and PM10, choosing a place, an overseas place whose observation time is unknown (시각 미상), larger text, saved weather when offline, a refused location permission and a place removed on the iPhone. Thirteen screenshots (step 1 and steps 7–18) come from the actual Watch app on an Apple Watch SE 3 (40mm) simulator (watchOS 27.2, Korean) with offline weather fixtures (8 December 2026); the five Watch Face complication slot previews (steps 2–6, `face-*.png`) come from a `#if DEBUG`-only preview renderer fed by the production `TWWatch` formatters and local fixture snapshots because watchOS Simulator does not allow interactive system face editing. Explanatory titles, slot captions, `탭 → ...`, `미지원`, freshness labels and the sample removed place in those five previews do not appear on a real watch face, and actual face colors, fonts and wrapping (`ViewThatFits`, `widgetAccentable()`) vary by watch face and tint. Interactive system face addition, Always On, monochrome tint, VoiceOver speech and physical-device checks remain for TestFlight wear testing; the guide also explains how to add complications on Watch and iPhone and how to install a TestFlight build on the Watch. [Editable guide](apple-watch/manual.json) · [Capture details](apple-watch/provenance.json) · [About the guide](apple-watch/README.md)
+
 ## Ads in weather and saved places
 
 From iOS 2.2.0 (#3263) the pages carry no ads and tab switches open their tab directly. When the operator turns them
 on, one banner floats directly above the tab menu and an App Open ad may cover the app when you open it again (at most
 a set number per day; never after a widget, a notification, a link, a settings screen or the first setup). Closing the
-App Open ad returns to the same tab, place and reading position; the banner comes back with your next tap, scroll or
-tab change. The main manual's screenshots are taken without ads. [Read the guide](forecast-ads/manual.pdf) ·
+App Open ad returns to the same tab, place and reading position; the banner, hidden while that ad covers the app, comes
+back as soon as it has closed (#3372). The main manual's screenshots are taken without ads. [Read the guide](forecast-ads/manual.pdf) ·
 [Editable guide](forecast-ads/manual.json) · [Capture details](forecast-ads/provenance.json)
 
 Builds up to 2.1.0 show the earlier formats: a native ad card in the scrolling content of each weather tab and after the

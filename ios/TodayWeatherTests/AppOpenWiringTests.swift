@@ -80,7 +80,8 @@ extension HostedShellTests {
             /// The fixture ads loaded so far.
             let madeAds: () -> [AppOpenSceneTests.FixtureAd]
 
-            init(state: AppState, weather: Weather, cache: URL?, link: String? = nil) throws {
+            /// `adFails`: the fixture ads cannot be presented (a presentation error).
+            init(state: AppState, weather: Weather, cache: URL?, link: String? = nil, adFails: Bool = false) throws {
                 folder = FileManager.default.temporaryDirectory.appendingPathComponent("app-open-\(UUID().uuidString)")
                 let server = NationTests.Server { _ in
                     switch weather {
@@ -101,6 +102,7 @@ extension HostedShellTests {
                                             appOpenRequest: { wanted, loaded, _ in
                                                 guard wanted() else { return }
                                                 let ad = AppOpenSceneTests.FixtureAd()
+                                                ad.failsToPresent = adFails
                                                 made.append(ad)
                                                 loaded(ad)
                                             }, platform: { ReadyPlatform() }, bannerAdapter: { [banner] in banner })
@@ -143,6 +145,15 @@ extension HostedShellTests {
             }
 
             var presented: Bool { hosted.host.presentedViewController != nil }
+
+            /// The present calls that reached a fixture ad, over every ad loaded so far.
+            var presentAttempts: Int { madeAds().reduce(0) { $0 + $1.presentAttempts } }
+
+            /// Waits until the banner shows in its strip, or two seconds.
+            func bannerShows() async throws -> Bool {
+                for _ in 0..<40 where !monetization.bannerShown { try await hosted.settle(50) }
+                return monetization.bannerShown
+            }
         }
 
         /// The cache folder holding the selected place's weather, written by the app's repository from the captured answer.
@@ -183,46 +194,149 @@ extension HostedShellTests {
             #expect(!app.presented && !app.monetization.appOpen.presenting)
         }
 
-        @Test("PR-1, PR-4: weather still loading: the cold launch presents; the banner returns at the next tab change")
-        func loadingWeatherPresentsAndATabChangeReturnsTheBanner() async throws {
+        @Test("PR-1, PR-4 (#3372): weather still loading: the cold launch presents; the hold ends when the ad closes, with no interaction")
+        func loadingWeatherPresentsAndTheCloseEndsTheHold() async throws {
             let app = try App(state: ShellFixture.state(), weather: .hangs, cache: nil)
             defer { app.close() }
             try await app.hosted.settle(300)
             #expect(!app.launch.weatherSettled)
             try await app.activate()
             #expect(app.presented && app.monetization.appOpen.presenting, "App Open covers the loading shell")
-            #expect(app.monetization.bannerHeldForAppOpen)
+            #expect(app.monetization.bannerHeldForAppOpen && !app.monetization.bannerShown)
             let ad = try #require(app.madeAds().first)
             await ad.close()
-            try await app.hosted.settle(300)
             #expect(!app.monetization.appOpen.presenting)
-            #expect(app.monetization.bannerHeldForAppOpen, "PR-4: still hidden after the close")
-            let shell = try #require(app.launch.shell)
-            shell.tapTab(.dailyforecast)
-            for _ in 0..<20 where app.monetization.bannerHeldForAppOpen { try await app.hosted.settle(50) }
-            #expect(!app.monetization.bannerHeldForAppOpen, "a tab change is a deliberate interaction")
+            #expect(!app.monetization.bannerHeldForAppOpen, "PR-4: the hold ends with the presentation; nothing was touched or selected")
         }
 
-        @Test("PR-4: the scene's window reports touches that begin, key presses and pointer scrolls; one returns the banner")
-        func aWindowInputReturnsTheBanner() async throws {
-            let app = try App(state: ShellFixture.state(), weather: .hangs, cache: nil)
+        @Test("PR-4 (#3372): a return's App Open hides the shown banner; it shows again when the ad closes, with no interaction")
+        func theBannerReturnsWhenTheAdCloses() async throws {
+            let state = ShellFixture.state()
+            let cache = try await Self.cachedWeather(for: state)
+            defer { try? FileManager.default.removeItem(at: cache) }
+            let app = try App(state: state, weather: .hangs, cache: cache)
             defer { app.close() }
             try await app.activate()
+            #expect(!app.presented, "cached weather ended the cold launch")
+            try #require(try await app.bannerShows(), "the banner shows in its strip above the menu")
+            let shell = try #require(app.launch.shell)
+            let (selected, revision, creates) = (shell.selected, shell.selectionRevision, app.banner.creates)
+            try await app.returnFromBackground()
+            #expect(app.presented && app.monetization.appOpen.presenting, "App Open covers the weather")
+            #expect(app.monetization.bannerHeldForAppOpen && !app.monetization.bannerShown, "hidden while the ad is presented")
             let ad = try #require(app.madeAds().first)
             await ad.close()
-            #expect(app.monetization.bannerHeldForAppOpen)
+            #expect(!app.monetization.bannerHeldForAppOpen, "the hold ends at the SDK's close")
+            #expect(try await app.bannerShows(), "the banner is back without a touch, a scroll or a tab change")
+            #expect(shell.selected == selected && shell.selectionRevision == revision, "PR-3: the same tab; nothing was selected")
+            #expect(app.banner.creates == creates, "the banner that was loaded: no new request")
+        }
+
+        @Test("PR-4 (#3372): a presentation that fails to show ends the hold: the banner stays as it was")
+        func aFailedPresentationKeepsTheBanner() async throws {
+            let state = ShellFixture.state()
+            let cache = try await Self.cachedWeather(for: state)
+            defer { try? FileManager.default.removeItem(at: cache) }
+            let app = try App(state: state, weather: .hangs, cache: cache, adFails: true)
+            defer { app.close() }
+            try await app.activate()
+            try #require(try await app.bannerShows())
+            #expect(app.presentAttempts == 0, "cached weather ended the cold launch")
+            try await app.returnFromBackground()
+            // CODEX-3378-3: App Open took this entry and the ad refused; an entry it skipped would leave the banner too.
+            #expect(app.presentAttempts == 1, "one present call reached the ad, which refused it")
+            #expect(!app.presented && !app.monetization.appOpen.presenting, "the ad could not be presented")
+            #expect(!app.monetization.bannerHeldForAppOpen)
+            #expect(try await app.bannerShows(), "the banner shows: no interaction is needed after a failure either")
+        }
+
+        @Test("PR-4 (#3372): an ad closed after its scene resigned and the app went to the background leaves no hold behind")
+        func theCloseInTheBackgroundEndsTheHold() async throws {
+            let state = ShellFixture.state()
+            let cache = try await Self.cachedWeather(for: state)
+            defer { try? FileManager.default.removeItem(at: cache) }
+            let app = try App(state: state, weather: .hangs, cache: cache)
+            defer { app.close() }
+            try await app.activate()
+            try #require(try await app.bannerShows())
+            try await app.returnFromBackground()
+            #expect(app.presented && app.monetization.bannerHeldForAppOpen)
+            // The scene resigns with the ad up and every scene goes to the background; the SDK then reports the close.
+            app.monetization.sceneResigned(app.presenter)
+            app.monetization.appOpen.appEnteredBackground()
+            #expect(app.monetization.bannerHeldForAppOpen, "still presented")
+            let ad = try #require(app.madeAds().first)
+            await ad.close()
+            #expect(!app.monetization.appOpen.presenting && !app.monetization.bannerHeldForAppOpen,
+                    "no presenter is registered: the hold still ends with the presentation")
+            #expect(try await app.bannerShows())
+        }
+
+        @Test("PR-4 (#3372): the scene's window reports touches that begin, key presses and pointer scrolls to App Open's entries; none moves the banner")
+        func aWindowInputEndsAnEntryAndLeavesTheBanner() async throws {
+            let state = ShellFixture.state()
+            let cache = try await Self.cachedWeather(for: state)
+            defer { try? FileManager.default.removeItem(at: cache) }
+            let app = try App(state: state, weather: .hangs, cache: cache)
+            defer { app.close() }
+            try await app.activate()
+            try #require(try await app.bannerShows())
             #expect(InteractionWindow.reports(.touches, began: true) && InteractionWindow.reports(.presses, began: false)
                     && InteractionWindow.reports(.scroll, began: false))
             #expect(!InteractionWindow.reports(.touches, began: false) && !InteractionWindow.reports(.motion, began: false))
-            // CODEX-3267-11: an input event through the app's window class and its delivery returns the banner.
+            // CODEX-3267-11: input events through the app's window class and its delivery.
             let scene = try #require(app.hosted.window.windowScene)
             let window = InteractionWindow(windowScene: scene)
+            defer { window.isHidden = true }
             let monetization = app.monetization
             let inputs = WindowInput(onInteraction: { monetization.userInteracted() })
             window.delivery = { type, began in inputs.deliver(type, began: began) }
+            // While the ad is presented an input is the ad's, not the weather's: the banner stays hidden.
+            try await app.returnFromBackground()
+            #expect(app.presented && monetization.bannerHeldForAppOpen)
             window.sendEvent(KeyPress())
-            #expect(!app.monetization.bannerHeldForAppOpen, "the window's input released the hold")
-            window.isHidden = true
+            #expect(monetization.appOpen.presenting && monetization.bannerHeldForAppOpen && !monetization.bannerShown)
+            let ad = try #require(app.madeAds().first)
+            await ad.close()
+            #expect(try await app.bannerShows())
+            // Its App Open role stays (PR-1, PR-2): an input before a return's evaluation ends that entry, and the banner shows on.
+            monetization.sceneResigned(app.presenter)
+            monetization.appOpen.appEnteredBackground()
+            monetization.sceneActivated(app.presenter)
+            #expect(monetization.appOpen.entryWaiting, "the return waits for its settle period")
+            window.sendEvent(KeyPress())
+            #expect(!monetization.appOpen.entryWaiting, "the input ended the entry")
+            try await app.hosted.settle(Int(AppOpenService.routeSettleMs) + 400)
+            #expect(!app.presented && monetization.bannerShown && !monetization.bannerHeldForAppOpen)
+        }
+
+        @Test("PR-1, PR-2, CODEX-3378-1: a tab selected inside a return's settle period ends that entry: no ad presents and the banner shows on")
+        func aTabChangeEndsAnEntryAndLeavesTheBanner() async throws {
+            let state = ShellFixture.state()
+            let cache = try await Self.cachedWeather(for: state)
+            defer { try? FileManager.default.removeItem(at: cache) }
+            let app = try App(state: state, weather: .hangs, cache: cache)
+            defer { app.close() }
+            try await app.activate()
+            try #require(try await app.bannerShows())
+            let monetization = app.monetization
+            let shell = try #require(app.launch.shell)
+            #expect(monetization.appOpen.ads.hasFreshAd, "an ad is loaded: only the tab change keeps it from presenting")
+            monetization.sceneResigned(app.presenter)
+            monetization.appOpen.appEnteredBackground()
+            monetization.sceneActivated(app.presenter)
+            #expect(monetization.appOpen.entryWaiting, "the return waits for its settle period")
+            // No touch reaches a window: the selection changes as a page link or VoiceOver changes it, and only the
+            // shell's selection observer (`Monetization.observeSelection`) reports it. Its report is queued before the
+            // settle period's timer can fire; an entry that the timer ended instead presents the loaded ad (below).
+            shell.select(.dailyforecast)
+            for _ in 0..<20 where monetization.appOpen.entryWaiting { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(!monetization.appOpen.entryWaiting, "the tab change ended the entry")
+            try await app.hosted.settle(Int(AppOpenService.routeSettleMs) + 400)
+            #expect(shell.selected == .dailyforecast)
+            #expect(!app.presented && !monetization.appOpen.presenting && app.presentAttempts == 0, "no ad presents")
+            #expect(monetization.appOpen.ads.hasFreshAd, "the loaded ad serves a later entry")
+            #expect(monetization.bannerShown && !monetization.bannerHeldForAppOpen)
         }
 
         @Test("E-9, E-2: a system open is an app-level operation: launched leaves a hand-off return, failed leaves none")
