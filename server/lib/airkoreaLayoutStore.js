@@ -19,6 +19,11 @@ var memCache = {};
 var s3ClientCache = {};
 var tmpWriteSeq = 0;
 var localWriteSeq = 0;
+var s3OpEpoch = 0;
+var s3KeyNotFoundEpoch = {};
+var s3KeyPutEpoch = {};
+var s3KeyHitEpoch = {};
+var putQueueByS3Key = {};
 
 function nextWriteSeq() {
     localWriteSeq += 1;
@@ -268,6 +273,7 @@ function evictLocalMirrorKeys(keys, config) {
         if (!state.exists) return false;
         var changed = false;
         keys.forEach(function (key) {
+            // Corrupt non-object mirrors values remain in place so lookups continue to fail closed until cleared.
             if (Object.prototype.hasOwnProperty.call(state.data.mirrors, key) &&
                 state.data.mirrors[key] !== null && typeof state.data.mirrors[key] === 'object') {
                 delete state.data.mirrors[key];
@@ -453,6 +459,19 @@ function setMemCached(key, value, ttlMs) {
     }
 }
 
+function s3ObjectId(bucket, key) {
+    return bucket + '|' + key;
+}
+
+function invalidateMemCacheForS3Key(s3cfg, width, height, keyStreamTag) {
+    delete memCache[memKey(s3cfg, width, height, keyStreamTag)];
+    if (keyStreamTag === 'ANY') {
+        ['PM10', 'PM25'].forEach(function (st) {
+            delete memCache[memKey(s3cfg, width, height, st)];
+        });
+    }
+}
+
 function decodeS3Body(data) {
     if (!data || data.Body === undefined || data.Body === null) {
         throw new Error('Empty S3 profile object');
@@ -565,6 +584,8 @@ function getProfileAsync(width, height, streamType, config, opts, cb) {
     }
     var accessDeniedErr = null;
     var notFoundCacheKeys = {};
+    var getStartEpoch = s3OpEpoch;
+    var sawSupersededNotFound = false;
 
     function fallbackLocalWithMirrors(warnPrefix, errObj) {
         if (warnPrefix && errObj) {
@@ -602,25 +623,43 @@ function getProfileAsync(width, height, streamType, config, opts, cb) {
                 if (cb) cb(localMissErr);
                 return;
             }
-            if (localMissRes && localMissRes.skippedMirrorKeys.length > 0) {
+            var newerRemoteEvent = keysToTry.some(function (k) {
+                var id = s3ObjectId(s3cfg.bucket, k);
+                return (s3KeyPutEpoch[id] || 0) > getStartEpoch || (s3KeyHitEpoch[id] || 0) > getStartEpoch;
+            });
+            if (!sawSupersededNotFound && !newerRemoteEvent &&
+                localMissRes && localMissRes.skippedMirrorKeys.length > 0) {
                 evictLocalMirrorKeys(localMissRes.skippedMirrorKeys, config);
             }
             if (localMissRes && localMissRes.profile) {
-                setMemCached(mKey, localMissRes.profile, s3cfg.cacheTtlMs);
+                if (!sawSupersededNotFound && !newerRemoteEvent) {
+                    setMemCached(mKey, localMissRes.profile, s3cfg.cacheTtlMs);
+                }
                 if (cb) cb(null, localMissRes.profile);
                 return;
             }
-            setMemCached(mKey, null, s3cfg.cacheTtlMs);
+            if (!sawSupersededNotFound && !newerRemoteEvent) {
+                setMemCached(mKey, null, s3cfg.cacheTtlMs);
+            }
             if (cb) cb(null, null);
             return;
         }
         var key = keysToTry[idx];
         var keyStreamTag = (idx === 0) ? streamTag : 'ANY';
         var keyCacheId = cacheKey(width, height, keyStreamTag);
+        var s3ObjId = s3ObjectId(s3cfg.bucket, key);
+        var reqEpoch = ++s3OpEpoch;
         callS3Op(client, 'getObject', { Bucket: s3cfg.bucket, Key: key }, function (err, data) {
             if (err) {
                 if (isNotFoundS3Error(err)) {
+                    if ((s3KeyPutEpoch[s3ObjId] || 0) > reqEpoch) {
+                        sawSupersededNotFound = true;
+                        tryKey(idx + 1);
+                        return;
+                    }
+                    s3KeyNotFoundEpoch[s3ObjId] = ++s3OpEpoch;
                     notFoundCacheKeys[keyCacheId] = true;
+                    invalidateMemCacheForS3Key(s3cfg, width, height, keyStreamTag);
                     evictLocalMirrorKeys([keyCacheId], config);
                     tryKey(idx + 1);
                     return;
@@ -635,6 +674,14 @@ function getProfileAsync(width, height, streamType, config, opts, cb) {
                 return;
             }
 
+            var latestNotFound = s3KeyNotFoundEpoch[s3ObjId] || 0;
+            var latestPut = s3KeyPutEpoch[s3ObjId] || 0;
+            if (latestNotFound > reqEpoch && latestNotFound >= latestPut) {
+                notFoundCacheKeys[keyCacheId] = true;
+                tryKey(idx + 1);
+                return;
+            }
+
             var parsedProfile = null;
             var validateErr = null;
             try {
@@ -646,11 +693,14 @@ function getProfileAsync(width, height, streamType, config, opts, cb) {
                     throw cErr;
                 }
                 parsedProfile = parsed;
-                setMemCached(mKey, parsedProfile, s3cfg.cacheTtlMs);
-                try {
-                    saveLocalCachedProfile(parsedProfile, keyStreamTag, config, { origin: 's3-mirror' });
-                } catch (_mirrorErr) {
-                    // Best-effort local disk mirror
+                if (latestPut <= reqEpoch) {
+                    s3KeyHitEpoch[s3ObjId] = ++s3OpEpoch;
+                    setMemCached(mKey, parsedProfile, s3cfg.cacheTtlMs);
+                    try {
+                        saveLocalCachedProfile(parsedProfile, keyStreamTag, config, { origin: 's3-mirror' });
+                    } catch (_mirrorErr) {
+                        // Best-effort local disk mirror
+                    }
                 }
             } catch (parseOrSchemaErr) {
                 if (!parseOrSchemaErr.reason) parseOrSchemaErr.reason = 'invalid-dynamic-profile';
@@ -665,6 +715,121 @@ function getProfileAsync(width, height, streamType, config, opts, cb) {
     }
 
     tryKey(0);
+}
+
+function clearNegativeMemEntriesForSave(s3cfg, width, height, streamTag) {
+    var skPrimary = memKey(s3cfg, width, height, streamTag);
+    if (memCache[skPrimary] && memCache[skPrimary].value === null) {
+        delete memCache[skPrimary];
+    }
+    if (streamTag === 'ANY') {
+        ['PM10', 'PM25'].forEach(function (st) {
+            var sk = memKey(s3cfg, width, height, st);
+            if (memCache[sk] && memCache[sk].value === null) {
+                delete memCache[sk];
+            }
+        });
+    }
+}
+
+function drainS3PutQueue(s3ObjId) {
+    var q = putQueueByS3Key[s3ObjId];
+    if (!q || q.active || q.items.length === 0) return;
+    q.active = true;
+    var task = q.items.shift();
+    var settled = false;
+
+    function onPutDone(err) {
+        if (settled) return;
+        settled = true;
+        var cbErr = null;
+        var cbRes = null;
+        if (err) {
+            var redacted = redactSecrets(err.message || err);
+            if (task.opts.strictS3) {
+                cbErr = err;
+            } else {
+                if (task.localSaved) {
+                    clearNegativeMemEntriesForSave(task.s3cfg, task.profile.canvas.width, task.profile.canvas.height, task.streamTag);
+                }
+                safeLogWarn('LayoutStore> S3 putObject failed for s3://' + task.s3cfg.bucket + '/' + task.key + ': ' + redacted);
+                cbRes = {
+                    localSaved: task.localSaved,
+                    s3Uploaded: false,
+                    bucket: task.s3cfg.bucket,
+                    key: task.key,
+                    s3Error: redacted
+                };
+            }
+        } else {
+            s3KeyPutEpoch[task.s3ObjId] = ++s3OpEpoch;
+            var promo = null;
+            try {
+                promo = promoteLocalToMirrorIfCurrent(task.profile, task.streamTag, task.config, task.savedEntry.writeToken, task.bodyStr);
+            } catch (_mirrorMarkErr) {
+                promo = null;
+            }
+            if (promo && promo.superseded) {
+                delete memCache[task.mKeyPut];
+            } else {
+                setMemCached(task.mKeyPut, task.profile, task.s3cfg.cacheTtlMs);
+            }
+            clearNegativeMemEntriesForSave(task.s3cfg, task.profile.canvas.width, task.profile.canvas.height, task.streamTag);
+            cbRes = {
+                localSaved: task.localSaved,
+                s3Uploaded: true,
+                bucket: task.s3cfg.bucket,
+                key: task.key
+            };
+        }
+
+        var caughtCbErr = null;
+        var threwCb = false;
+        try {
+            if (task.cb) {
+                if (cbErr) task.cb(cbErr);
+                else task.cb(null, cbRes);
+            }
+        } catch (userCbErr) {
+            caughtCbErr = userCbErr;
+            threwCb = true;
+        }
+        if (putQueueByS3Key[task.s3ObjId] === q) {
+            q.active = false;
+            if (q.items.length === 0) {
+                delete putQueueByS3Key[task.s3ObjId];
+            } else {
+                drainS3PutQueue(task.s3ObjId);
+            }
+        }
+        if (threwCb) {
+            throw caughtCbErr;
+        }
+    }
+
+    try {
+        callS3Op(task.client, 'putObject', {
+            Bucket: task.s3cfg.bucket,
+            Key: task.key,
+            Body: task.bodyStr,
+            ContentType: 'application/json',
+            ServerSideEncryption: 'AES256'
+        }, onPutDone);
+    } catch (dispatchErr) {
+        if (!settled) {
+            onPutDone(dispatchErr);
+        } else {
+            throw dispatchErr;
+        }
+    }
+}
+
+function enqueueS3Put(s3ObjId, task) {
+    if (!putQueueByS3Key[s3ObjId]) {
+        putQueueByS3Key[s3ObjId] = { active: false, items: [] };
+    }
+    putQueueByS3Key[s3ObjId].items.push(task);
+    drainS3PutQueue(s3ObjId);
 }
 
 /**
@@ -705,21 +870,6 @@ function saveProfileAsync(profile, streamType, config, opts, cb) {
         return;
     }
 
-    function clearNegativeMemEntries() {
-        var skPrimary = memKey(s3cfg, profile.canvas.width, profile.canvas.height, streamTag);
-        if (memCache[skPrimary] && memCache[skPrimary].value === null) {
-            delete memCache[skPrimary];
-        }
-        if (streamTag === 'ANY') {
-            ['PM10', 'PM25'].forEach(function (st) {
-                var sk = memKey(s3cfg, profile.canvas.width, profile.canvas.height, st);
-                if (memCache[sk] && memCache[sk].value === null) {
-                    delete memCache[sk];
-                }
-            });
-        }
-    }
-
     var client;
     try {
         client = getS3Client(s3cfg, opts);
@@ -729,7 +879,9 @@ function saveProfileAsync(profile, streamType, config, opts, cb) {
             if (cb) cb(clientErr);
             return;
         }
-        if (localSaved) clearNegativeMemEntries();
+        if (localSaved) {
+            clearNegativeMemEntriesForSave(s3cfg, profile.canvas.width, profile.canvas.height, streamTag);
+        }
         safeLogWarn('LayoutStore> S3 client init failed during save: ' + msg);
         if (cb) {
             cb(null, {
@@ -744,59 +896,32 @@ function saveProfileAsync(profile, streamType, config, opts, cb) {
     }
 
     var bodyStr = JSON.stringify(profile, null, 2);
-    callS3Op(client, 'putObject', {
-        Bucket: s3cfg.bucket,
-        Key: key,
-        Body: bodyStr,
-        ContentType: 'application/json',
-        ServerSideEncryption: 'AES256'
-    }, function (err) {
-        if (err) {
-            var redacted = redactSecrets(err.message || err);
-            if (opts.strictS3) {
-                if (cb) cb(err);
-                return;
-            }
-            if (localSaved) clearNegativeMemEntries();
-            safeLogWarn('LayoutStore> S3 putObject failed for s3://' + s3cfg.bucket + '/' + key + ': ' + redacted);
-            if (cb) {
-                cb(null, {
-                    localSaved: localSaved,
-                    s3Uploaded: false,
-                    bucket: s3cfg.bucket,
-                    key: key,
-                    s3Error: redacted
-                });
-            }
-            return;
-        }
-        var promo = null;
-        try {
-            promo = promoteLocalToMirrorIfCurrent(profile, streamTag, config, savedEntry.writeToken, bodyStr);
-        } catch (_mirrorMarkErr) {
-            promo = null;
-        }
-        var mKeyPut = memKey(s3cfg, profile.canvas.width, profile.canvas.height, streamTag);
-        if (promo && promo.superseded) {
-            delete memCache[mKeyPut];
-        } else {
-            setMemCached(mKeyPut, profile, s3cfg.cacheTtlMs);
-        }
-        clearNegativeMemEntries();
-        if (cb) {
-            cb(null, {
-                localSaved: localSaved,
-                s3Uploaded: true,
-                bucket: s3cfg.bucket,
-                key: key
-            });
-        }
+    var s3ObjId = s3ObjectId(s3cfg.bucket, key);
+    enqueueS3Put(s3ObjId, {
+        s3ObjId: s3ObjId,
+        client: client,
+        s3cfg: s3cfg,
+        profile: profile,
+        streamTag: streamTag,
+        config: config,
+        opts: opts,
+        key: key,
+        bodyStr: bodyStr,
+        localSaved: localSaved,
+        savedEntry: savedEntry,
+        mKeyPut: memKey(s3cfg, profile.canvas.width, profile.canvas.height, streamTag),
+        cb: cb
     });
 }
 
 function resetRuntimeState() {
     memCache = {};
     s3ClientCache = {};
+    s3OpEpoch = 0;
+    s3KeyNotFoundEpoch = {};
+    s3KeyPutEpoch = {};
+    s3KeyHitEpoch = {};
+    putQueueByS3Key = {};
 }
 
 module.exports = {

@@ -1026,15 +1026,32 @@ function refineAndVerify(pixels, proposal, options) {
     var firstMs = firstKst ? parseKstTimestamp(firstKst) : NaN;
     var lastMs = lastKst ? parseKstTimestamp(lastKst) : NaN;
 
-    if (frameCount > 1 && opts.requireTimestamps !== false) {
-        if (!Number.isFinite(firstMs) || !Number.isFinite(lastMs)) {
+    if (opts.requireTimestamps !== false) {
+        if (!Number.isFinite(firstMs)) {
             throw invalid('llm-missing-timestamps');
         }
-        if ((lastMs - firstMs) !== (frameCount - 1) * 3600000) {
-            throw invalid('timestamp-span-mismatch');
+        if (frameCount > 1) {
+            if (!Number.isFinite(lastMs)) {
+                throw invalid('llm-missing-timestamps');
+            }
+            if ((lastMs - firstMs) !== (frameCount - 1) * 3600000) {
+                throw invalid('timestamp-span-mismatch');
+            }
+        } else if (lastKst) {
+            if (!Number.isFinite(lastMs)) {
+                throw invalid('llm-invalid-timestamp');
+            }
+            if (lastMs !== firstMs) {
+                throw invalid('timestamp-span-mismatch');
+            }
         }
-    } else if (firstKst && !Number.isFinite(firstMs)) {
-        throw invalid('llm-invalid-timestamp');
+    } else {
+        if (firstKst && !Number.isFinite(firstMs)) {
+            throw invalid('llm-invalid-timestamp');
+        }
+        if (lastKst && !Number.isFinite(lastMs)) {
+            throw invalid('llm-invalid-timestamp');
+        }
     }
     if (Number.isFinite(opts.expectedStartMs)) {
         if (!Number.isFinite(firstMs) || firstMs !== opts.expectedStartMs) {
@@ -1647,8 +1664,10 @@ function validateAndExtractDynamicProfile(pixels, profile, options) {
     }
 
     var isTrustedSeed = Boolean(opts.isSeed && profile.source === 'builtin');
-    if (!isTrustedSeed && Number.isFinite(opts.expectedStartMs) && opts.expectedStartMs >= PM25_MODERN_CUTOFF_MS &&
-        (opts.streamType === 'PM25' || profile.pollutant === 'PM25' || profile.pollutant === 'ANY') &&
+    if (Number.isFinite(opts.expectedStartMs) && opts.expectedStartMs >= PM25_MODERN_CUTOFF_MS &&
+        (opts.streamType === 'PM25' ||
+            (!opts.streamType && (profile.pollutant === 'PM25' || profile.pollutant === 'ANY')) ||
+            (!isTrustedSeed && (profile.pollutant === 'PM25' || profile.pollutant === 'ANY'))) &&
         profile.legend && profile.legend.bounds &&
         sameBoundsTable(profile.legend.bounds.PM25, CANONICAL_PM25_PRE2018_BOUNDS)) {
         throw invalid('pm25-bounds-era-mismatch');

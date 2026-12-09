@@ -1928,3 +1928,330 @@ test('R9-01/R9-02/R9-03/R9-04/R9-05/R9-REC-01/R9-CLAUDE-REC-1: null entries fail
         removeFileIfExists(cacheOutFile);
     }
 });
+
+test('R10-02/R10-03/R10-04 & Codex-Rec: S3 GET-vs-404 epoch, per-key PUT FIFO serialization, 1-frame timestamps, and <150px priority', async () => {
+    const cacheR1002 = makeTempCachePath('r10-02');
+    const cacheR1002Rev = makeTempCachePath('r10-02-rev');
+    const cacheR1003 = makeTempCachePath('r10-03');
+    const cacheR1003Err = makeTempCachePath('r10-03-err');
+    const cacheR1004 = makeTempCachePath('r10-04');
+    const cacheRec = makeTempCachePath('r10-rec');
+    const {pixels830} = require('./airkorea-image-harness');
+    const syncMod = require('../../scripts/airkorea-layout-sync');
+    const clone = obj => JSON.parse(JSON.stringify(obj));
+
+    try {
+        const baseOverride = clone(layout.SEED_PROFILES['608x772']);
+        baseOverride.source = 'llm-calibrated';
+        baseOverride.projection.kind = 'rect';
+        baseOverride.projection.lcc = null;
+        baseOverride.projection.coordi = coastlineData.invertNierLccApproxCoordi({sx: 1, sy: 1, dxNorm: 0, dyNorm: 0});
+
+        // 1. R10-02 (a): Delayed in-flight GET must NOT revive a mirror deleted by a concurrent 404 on the same S3 key
+        const staleAny = clone(baseOverride);
+        staleAny.profileId = '608x772-r1002-stale-any';
+        fs.writeFileSync(cacheR1002, JSON.stringify({
+            schemaVersion: 1,
+            profiles: {},
+            mirrors: {'608x772:ANY': staleAny},
+            meta: {},
+            mirrorMeta: {'608x772:ANY': {writeSeq: 1, writeToken: 'seed-1', updatedAt: new Date().toISOString()}}
+        }), 'utf8');
+        let releaseDelayedAnyGet = null;
+        let anyGetCount = 0;
+        const s3R1002 = {
+            getObject(params, cb) {
+                if (params.Key.endsWith('-PM10.json') || params.Key.endsWith('-PM25.json')) {
+                    const err404 = new Error('NoSuchKey');
+                    err404.code = 'NoSuchKey';
+                    err404.statusCode = 404;
+                    return process.nextTick(() => cb(err404));
+                }
+                anyGetCount += 1;
+                if (anyGetCount === 1) {
+                    releaseDelayedAnyGet = () => cb(null, {Body: Buffer.from(JSON.stringify(staleAny), 'utf8')});
+                    return;
+                }
+                const errAny404 = new Error('NoSuchKey');
+                errAny404.code = 'NoSuchKey';
+                errAny404.statusCode = 404;
+                process.nextTick(() => cb(errAny404));
+            }
+        };
+        const cfgR1002 = {
+            llm: {cachePath: cacheR1002},
+            s3: {bucket: 'mock-r1002', prefix: 'airkorea-layouts/v1', cacheTtlMs: 60000}
+        };
+        layoutStore.resetRuntimeState();
+        const pm10DelayedPromise = new Promise((resolve, reject) => {
+            layoutStore.getProfileAsync(608, 772, 'PM10', cfgR1002, {s3Client: s3R1002}, (e, v) => e ? reject(e) : resolve(v));
+        });
+        while (!releaseDelayedAnyGet) {
+            await new Promise(r => setImmediate(r));
+        }
+        const pm25EvictRes = await new Promise((resolve, reject) => {
+            layoutStore.getProfileAsync(608, 772, 'PM25', cfgR1002, {s3Client: s3R1002}, (e, v) => e ? reject(e) : resolve(v));
+        });
+        assert.equal(pm25EvictRes, null);
+        const diskAfter404 = JSON.parse(fs.readFileSync(cacheR1002, 'utf8'));
+        assert.equal(diskAfter404.mirrors['608x772:ANY'], undefined);
+
+        releaseDelayedAnyGet();
+        const pm10DelayedRes = await pm10DelayedPromise;
+        assert.equal(pm10DelayedRes, null, 'stale delayed GET must not return 404-evicted profile');
+        const diskAfterDelayedGet = JSON.parse(fs.readFileSync(cacheR1002, 'utf8'));
+        assert.equal(diskAfterDelayedGet.mirrors['608x772:ANY'], undefined, 'stale delayed GET must not revive evicted mirror on disk');
+        const subsequentPm10 = await new Promise((resolve, reject) => {
+            layoutStore.getProfileAsync(608, 772, 'PM10', cfgR1002, {s3Client: s3R1002}, (e, v) => e ? reject(e) : resolve(v));
+        });
+        assert.equal(subsequentPm10, null, 'subsequent lookup must not receive stale profile from memCache');
+
+        // 1b. R10-02 (b): In-flight GET returning stale 404 after newer PUT on the same key must NOT evict the new mirror
+        const newerPut = clone(baseOverride);
+        newerPut.profileId = '608x772-r1002-newer-put';
+        let releasePrePutGet = null;
+        const s3R1002Rev = {
+            objects: {},
+            getObject(params, cb) {
+                if (params.Key.endsWith('-PM10.json') && !releasePrePutGet) {
+                    releasePrePutGet = () => {
+                        const err404 = new Error('NoSuchKey');
+                        err404.code = 'NoSuchKey';
+                        err404.statusCode = 404;
+                        cb(err404);
+                    };
+                    return;
+                }
+                if (Object.prototype.hasOwnProperty.call(this.objects, params.Key)) {
+                    const body = this.objects[params.Key];
+                    return process.nextTick(() => cb(null, {Body: Buffer.from(body, 'utf8')}));
+                }
+                const errMiss = new Error('NoSuchKey');
+                errMiss.code = 'NoSuchKey';
+                errMiss.statusCode = 404;
+                process.nextTick(() => cb(errMiss));
+            },
+            putObject(params, cb) {
+                this.objects[params.Key] = params.Body;
+                process.nextTick(() => cb(null, {ETag: '"ok"'}));
+            }
+        };
+        const cfgR1002Rev = {
+            llm: {cachePath: cacheR1002Rev},
+            s3: {bucket: 'mock-r1002-rev', prefix: 'airkorea-layouts/v1', cacheTtlMs: 60000}
+        };
+        layoutStore.resetRuntimeState();
+        const earlyGetPromise = new Promise((resolve, reject) => {
+            layoutStore.getProfileAsync(608, 772, 'PM10', cfgR1002Rev, {s3Client: s3R1002Rev}, (e, v) => e ? reject(e) : resolve(v));
+        });
+        while (!releasePrePutGet) {
+            await new Promise(r => setImmediate(r));
+        }
+        await new Promise((resolve, reject) => {
+            layoutStore.saveProfileAsync(newerPut, 'PM10', cfgR1002Rev, {s3Client: s3R1002Rev}, (e, r) => e ? reject(e) : resolve(r));
+        });
+        releasePrePutGet();
+        await earlyGetPromise;
+        const diskRev = JSON.parse(fs.readFileSync(cacheR1002Rev, 'utf8'));
+        assert.equal(diskRev.mirrors['608x772:PM10'].profileId, '608x772-r1002-newer-put');
+        const resolvedRev = await new Promise((resolve, reject) => {
+            layoutStore.getProfileAsync(608, 772, 'PM10', cfgR1002Rev, {s3Client: s3R1002Rev}, (e, v) => e ? reject(e) : resolve(v));
+        });
+        assert.equal(resolvedRev.profileId, '608x772-r1002-newer-put');
+
+        // 2. R10-03: Concurrent saveProfileAsync PUTs to the same S3 key serialize in submission order (old finishes before new starts)
+        const oldProf = clone(baseOverride);
+        oldProf.profileId = '608x772-r1003-old';
+        const newProf = clone(baseOverride);
+        newProf.profileId = '608x772-r1003-new';
+        const putEvents = [];
+        const s3R1003 = {
+            objects: {},
+            getObject(params, cb) {
+                if (Object.prototype.hasOwnProperty.call(this.objects, params.Key)) {
+                    const body = this.objects[params.Key];
+                    return process.nextTick(() => cb(null, {Body: Buffer.from(body, 'utf8')}));
+                }
+                const errMiss = new Error('NoSuchKey');
+                errMiss.code = 'NoSuchKey';
+                errMiss.statusCode = 404;
+                process.nextTick(() => cb(errMiss));
+            },
+            putObject(params, cb) {
+                const parsed = JSON.parse(params.Body);
+                const tag = parsed.profileId.endsWith('-old') ? 'old' : 'new';
+                putEvents.push(tag + '-start');
+                setTimeout(() => {
+                    this.objects[params.Key] = params.Body;
+                    putEvents.push(tag + '-end');
+                    cb(null, {ETag: '"etag-' + tag + '"'});
+                }, tag === 'old' ? 35 : 5);
+            }
+        };
+        const cfgR1003 = {
+            llm: {cachePath: cacheR1003},
+            s3: {bucket: 'mock-r1003', prefix: 'airkorea-layouts/v1', cacheTtlMs: 60000}
+        };
+        layoutStore.resetRuntimeState();
+        const [saveOldRes, saveNewRes] = await Promise.all([
+            new Promise((resolve, reject) => {
+                layoutStore.saveProfileAsync(oldProf, 'PM10', cfgR1003, {s3Client: s3R1003}, (e, r) => e ? reject(e) : resolve(r));
+            }),
+            new Promise((resolve, reject) => {
+                layoutStore.saveProfileAsync(newProf, 'PM10', cfgR1003, {s3Client: s3R1003}, (e, r) => e ? reject(e) : resolve(r));
+            })
+        ]);
+        assert.equal(saveOldRes.s3Uploaded, true);
+        assert.equal(saveNewRes.s3Uploaded, true);
+        assert.deepEqual(putEvents, ['old-start', 'old-end', 'new-start', 'new-end'],
+            'same-key PUTs must dispatch strictly in FIFO submission order');
+        assert.equal(
+            JSON.parse(s3R1003.objects['airkorea-layouts/v1/608x772-PM10.json']).profileId,
+            '608x772-r1003-new',
+            'S3 must retain newest PUT'
+        );
+        const diskR1003 = JSON.parse(fs.readFileSync(cacheR1003, 'utf8'));
+        assert.equal(diskR1003.mirrors['608x772:PM10'].profileId, '608x772-r1003-new');
+        assert.equal(diskR1003.profiles['608x772:PM10'], undefined);
+        layoutStore.resetRuntimeState();
+        const reloadedR1003 = await new Promise((resolve, reject) => {
+            layoutStore.getProfileAsync(608, 772, 'PM10', cfgR1003, {s3Client: s3R1003}, (e, v) => e ? reject(e) : resolve(v));
+        });
+        assert.equal(reloadedR1003.profileId, '608x772-r1003-new');
+
+        // 2b. R10-03 callback throw safety: sync throw in first queued PUT callback must not wedge second PUT
+        layoutStore.resetRuntimeState();
+        let capturedPutCbThrow = null;
+        const s3PutCbThrow = {
+            objects: {},
+            putObject(params, cb) {
+                const parsed = JSON.parse(params.Body);
+                setTimeout(() => {
+                    this.objects[params.Key] = params.Body;
+                    try {
+                        cb(null, {ETag: '"etag-' + parsed.profileId + '"'});
+                    } catch (err) {
+                        capturedPutCbThrow = err;
+                    }
+                }, parsed.profileId.endsWith('-old') ? 20 : 5);
+            }
+        };
+        const cfgR1003Err = {
+            llm: {cachePath: cacheR1003Err},
+            s3: {bucket: 'mock-r1003-err', prefix: 'airkorea-layouts/v1', cacheTtlMs: 60000}
+        };
+        const secondPutDone = new Promise((resolve, reject) => {
+            layoutStore.saveProfileAsync(oldProf, 'PM10', cfgR1003Err, {s3Client: s3PutCbThrow}, () => {
+                throw new Error('put1-cb-boom');
+            });
+            layoutStore.saveProfileAsync(newProf, 'PM10', cfgR1003Err, {s3Client: s3PutCbThrow}, (e, r) => e ? reject(e) : resolve(r));
+        });
+        const secondPutRes = await secondPutDone;
+        assert.equal(secondPutRes.s3Uploaded, true);
+        assert.ok(capturedPutCbThrow && capturedPutCbThrow.message === 'put1-cb-boom');
+        assert.equal(JSON.parse(s3PutCbThrow.objects['airkorea-layouts/v1/608x772-PM10.json']).profileId, '608x772-r1003-new');
+
+        // 3. R10-04: Single-frame GIFs require first_frame_timestamp_kst when requireTimestamps !== false (including CLI default)
+        const map830Area = {left: 77, right: 663, top: 80, bottom: 798};
+        const coast830 = makeCoastMask(820, 830, map830Area);
+        const base830One = pixels830({shape: [1, 820, 830, 4]});
+        const p830OneFrame = {
+            shape: [1, 820, 830, 4],
+            get(f, x, y, c) {
+                if (x < map830Area.left || x >= map830Area.right || y < map830Area.top || y >= map830Area.bottom) {
+                    if (x >= map830Area.left - 1 && x <= map830Area.right && y >= map830Area.top - 1 && y <= map830Area.bottom) {
+                        return c === 3 ? 255 : 48;
+                    }
+                    if (x >= 675 && x <= 698 && y >= 79 && y <= 798) {
+                        return base830One.get(f, x, y, c);
+                    }
+                    return 255;
+                }
+                if (c < 3 && coast830.has(y * 820 + x)) return 42;
+                return base830One.get(f, x, y, c);
+            }
+        };
+        const pre2018Ticks = [0, 3, 6, 9, 12, 15, 19, 22, 26, 29, 32, 36, 39, 43, 46, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100, 110, 120, 130, 140, 150, 160, 170, 180, 190, 200];
+        const makeProp830One = (firstKst, lastKst) => ({
+            canvas_width: 820,
+            canvas_height: 830,
+            pollutant: 'PM2.5',
+            first_frame_timestamp_kst: firstKst,
+            last_frame_timestamp_kst: lastKst,
+            legend_orientation: 'vertical',
+            legend_direction: 'high_to_low',
+            legend_style: 'discrete',
+            legend_tick_numbers: pre2018Ticks,
+            legend_bar_bbox_px: [675, 79, 698, 798],
+            legend_box_bbox_px: null,
+            map_bbox_px: [77, 80, 663, 798],
+            has_overlays: true
+        });
+        assert.throws(
+            () => refiner.refineAndVerify(p830OneFrame, makeProp830One(null, null), {streamType: 'PM25'}),
+            err => err && err.reason === 'llm-missing-timestamps'
+        );
+        assert.throws(
+            () => refiner.refineAndVerify(p830OneFrame, makeProp830One('2018. 03. 27. 00:00 KST', null), {streamType: 'PM25'}),
+            err => err && err.reason === 'llm-invalid-ticks'
+        );
+        assert.throws(
+            () => refiner.refineAndVerify(p830OneFrame, makeProp830One('2017. 11. 20. 00:00 KST', '2017. 11. 20. 01:00 KST'), {streamType: 'PM25'}),
+            err => err && err.reason === 'timestamp-span-mismatch'
+        );
+        const okSinglePre = refiner.refineAndVerify(p830OneFrame, makeProp830One('2017. 11. 20. 00:00 KST', null), {streamType: 'PM25'});
+        assert.ok(okSinglePre && okSinglePre.profile);
+        const okSingleOptOut = refiner.refineAndVerify(p830OneFrame, makeProp830One(null, null), {streamType: 'PM25', requireTimestamps: false});
+        assert.ok(okSingleOptOut && okSingleOptOut.profile);
+
+        // Real Calibrator + real coastline calibration through CLI syncMod.calibrateSingleGif with default flags
+        const hCli = harness({
+            env: {
+                AIRKOREA_LAYOUT_CACHE_PATH: cacheR1004,
+                AIRKOREA_LLM_AUTO_CALIBRATE: 'true',
+                AIRKOREA_LLM_PROVIDERS: 'gemini',
+                GEMINI_API_KEY: 'AQ.SecretCliR1004'
+            },
+            https: makeMockHttps(() => wrapProviderResponse('gemini', makeProp830One(null, null)))
+        });
+        hCli.Calibrator.resetRuntimeState();
+        const cliArgs = syncMod.parseCliArgs(['--calibrate-gif', 'single-830.gif', '--stream', 'PM25']);
+        await assert.rejects(
+            () => syncMod.calibrateSingleGif(cliArgs, {
+                getPixels: (_p, _t, cb) => cb(null, p830OneFrame),
+                calibrator: hCli.Calibrator
+            }),
+            /llm-missing-timestamps/
+        );
+
+        // 4. Codex Recommended: <150px minimum canvas check runs BEFORE assertConfigCompatibleWithCanvas on unlocked MAP_RIGHT overrides
+        const s3Rec = makeMockS3Client({});
+        const zeroLlmRec = makeMockHttps(() => { throw new Error('LLM should not be called on <150px canvas'); });
+        layoutStore.resetRuntimeState();
+        const hRec = harness({
+            env: {
+                AIRKOREA_LAYOUT_CACHE_PATH: cacheRec,
+                AIRKOREA_KOREA_IMAGE_MAP_RIGHT: '596',
+                AIRKOREA_LAYOUT_S3_BUCKET: 'mock-r10-rec',
+                AIRKOREA_LLM_AUTO_CALIBRATE: 'true',
+                GEMINI_API_KEY: 'AQ.SecretRec10'
+            },
+            https: zeroLlmRec,
+            s3Client: s3Rec,
+            pixels: pixels({shape: [2, 149, 772, 4]})
+        });
+        const errRec = await invoke(hRec.parser, 'getPixelMap', imagePath('pm10', '2026/12/08', '23'), 'image/gif', hRec.dust.coordinate)
+            .then(() => null, e => e);
+        assert.ok(errRec && errRec.message === 'INVALID_IMAGE' && errRec.reason === 'invalid-shape',
+            'expected invalid-shape before geometry-override-size-mismatch, got ' + (errRec && errRec.reason));
+        assert.equal(s3Rec.ops.length, 0);
+        assert.equal(zeroLlmRec.calls.length, 0);
+    } finally {
+        removeFileIfExists(cacheR1002);
+        removeFileIfExists(cacheR1002Rev);
+        removeFileIfExists(cacheR1003);
+        removeFileIfExists(cacheR1003Err);
+        removeFileIfExists(cacheR1004);
+        removeFileIfExists(cacheRec);
+    }
+});

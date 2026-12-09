@@ -195,18 +195,18 @@ AirkoreaImageParser.prototype.getPixelMap = function(path, type, coordnate, cb){
 
         var w = s[1], h = s[2];
         var observed = w + 'x' + h;
+        if (!Number.isInteger(w) || w < 150 || !Number.isInteger(h) || h < 150) {
+            var smallErr = new Error('INVALID_IMAGE');
+            smallErr.reason = 'invalid-shape';
+            finishInvalid('invalid-shape', observed, smallErr);
+            return;
+        }
         var compat;
         try {
             compat = layout.assertConfigCompatibleWithCanvas(w, h, airkoreaDustImage);
         } catch (cfgErr) {
             var cfgReason = (cfgErr && cfgErr.reason) ? cfgErr.reason : 'invalid-layout';
             finishInvalid(cfgReason, observed, cfgErr);
-            return;
-        }
-        if (!Number.isInteger(w) || w < 150 || !Number.isInteger(h) || h < 150) {
-            var smallErr = new Error('INVALID_IMAGE');
-            smallErr.reason = 'invalid-shape';
-            finishInvalid('invalid-shape', observed, smallErr);
             return;
         }
 

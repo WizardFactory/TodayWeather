@@ -205,13 +205,14 @@ test('explicit geographic/map calibration is honored on 608x772 and logs rectang
 });
 
 test('all three characterized sizes (608x772, 820x820, 820x830) auto-match by default while explicit SIZE override locks canvas', async () => {
+    const hist2017Paths = {pubDate: '2017-11-08 05:00', pm10: imagePath('pm10', '2017/11/07', '23'), pm25: imagePath('pm25', '2017/11/07', '23')};
     const hAuto820 = harness({pixels: pixels820()});
     const rowsAuto820 = await pipeline(hAuto820);
     assert.equal(rowsAuto820.length, 96);
     assert.equal(rowsAuto820.find(r => r.code === 'pm10').val, 24);
 
     const hAuto830 = harness({pixels: pixels830()});
-    const rowsAuto830 = await pipeline(hAuto830);
+    const rowsAuto830 = await pipeline(hAuto830, hist2017Paths);
     assert.equal(rowsAuto830.length, 96);
     assert.equal(rowsAuto830.find(r => r.code === 'pm10').val, 24);
 
@@ -229,12 +230,12 @@ test('all three characterized sizes (608x772, 820x820, 820x830) auto-match by de
     assert.equal(rows820.find(r => r.code === 'pm10').val, 24);
 
     const hExplicit830 = harness({env: LEGACY_830_ENV, pixels: pixels830()});
-    const rows830 = await pipeline(hExplicit830);
+    const rows830 = await pipeline(hExplicit830, hist2017Paths);
     assert.equal(rows830.length, 96);
     assert.equal(rows830.find(r => r.code === 'pm10').val, 24);
 
     const hBad830 = harness({pixels: pixels830({badLegend: true})});
-    await assert.rejects(pipeline(hBad830), /INVALID_IMAGE/);
+    await assert.rejects(pipeline(hBad830, hist2017Paths), /INVALID_IMAGE/);
     assert.equal(hBad830.rows.length, 0);
 });
 
@@ -896,4 +897,46 @@ test('R8-04: canonical seed paths reject last-frame blank map with intact legend
         () => layout.validate(badLast830, cfgDefault, {streamType: 'PM10'}),
         err => err && err.message === 'INVALID_IMAGE' && err.reason === 'map-legend-coverage-low'
     );
+});
+
+test('R10-01: 820x830 canonical seed enforces PM2.5 2018-03-27 00:00 KST era cutoff with 0 partial rows', async () => {
+    const p830 = pixels830({shape: [4, 820, 830, 4]});
+    const postCutoffPaths = {
+        pubDate: '2018-03-27 00:00',
+        pm10: imagePath('pm10', '2018/03/26', '23'),
+        pm25: imagePath('pm25', '2018/03/26', '23')
+    };
+    const hReject = harness({pixels: p830});
+    await assert.rejects(
+        pipeline(hReject, postCutoffPaths),
+        err => err && err.message === 'INVALID_IMAGE' && err.reason === 'pm25-bounds-era-mismatch'
+    );
+    assert.equal(hReject.rows.length, 0, '820x830 seed on 2018-03-27 00:00 KST PM2.5 must write 0 partial rows');
+
+    const hSinglePm25 = harness({pixels: p830});
+    const errSinglePm25 = await invoke(hSinglePm25.parser, 'getPixelMap', postCutoffPaths.pm25, 'image/gif', hSinglePm25.dust.coordinate)
+        .then(() => null, e => e);
+    assert.ok(errSinglePm25 && errSinglePm25.reason === 'pm25-bounds-era-mismatch',
+        'single-stream PM2.5 820x830 seed at cutoff must reject with pm25-bounds-era-mismatch, got ' + (errSinglePm25 && errSinglePm25.reason));
+
+    const cfgDefault = hReject.config.image.airkorea_korea_image;
+    assert.throws(
+        () => layout.validate(p830, cfgDefault, {expectedStartMs: Date.UTC(2018, 2, 27, 0, 0, 0)}),
+        err => err && err.message === 'INVALID_IMAGE' && err.reason === 'pm25-bounds-era-mismatch'
+    );
+
+    // PM10 on 820x830 did not change bounds on 2018-03-27, so PM10-only still succeeds
+    const mapPm10Only = await invoke(hSinglePm25.parser, 'getPixelMap', postCutoffPaths.pm10, 'image/gif', hSinglePm25.dust.coordinate);
+    assert.equal(mapPm10Only.layout, '820x830');
+
+    // Final cycle before cutoff (2018/03/26/17 -> 2018-03-26 18:00..21:00 KST) succeeds cleanly
+    const preCutoffPaths = {
+        pubDate: '2018-03-26 18:00',
+        pm10: imagePath('pm10', '2018/03/26', '17'),
+        pm25: imagePath('pm25', '2018/03/26', '17')
+    };
+    const hPass = harness({pixels: p830});
+    const rowsPre = await pipeline(hPass, preCutoffPaths);
+    assert.equal(rowsPre.length, 8);
+    assert.equal(rowsPre.filter(r => r.code === 'pm25').length, 4);
 });
