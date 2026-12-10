@@ -329,6 +329,9 @@ class TestMobileSmokeCLI(unittest.TestCase):
     def ios_processes_payload(self, procs):
         return json.dumps({"result": {"runningProcesses": procs}})
 
+    def ios_lock_payload(self, passcode_required=False):
+        return json.dumps({"result": {"passcodeRequired": passcode_required}})
+
     # --- 1. Exclusions & Canonical Device Identity ---
 
     def test_exclusions_real_shape_blocks_excluded_aliases_and_allows_active(self):
@@ -513,6 +516,50 @@ class TestMobileSmokeCLI(unittest.TestCase):
         self.assertEqual(rc, 2, err)
         self.assertEqual(len(r_pref.calls), 1)  # host-only adb devices -l only
 
+        # 9. mDNS exclusion normalizes to hardware serial -> blocks BOTH USB AND rotated mDNS suffix (CODEX-3400-201)!
+        self.write_exclusions("- Exclude Android (`adb-SERIALACTIVE1-old99._adb-tls-connect._tcp`)\n")
+        r_mdns = FakeRunner(
+            lambda cmd, kw: make_completed(
+                cmd,
+                0,
+                "List of devices attached\n"
+                "SERIALACTIVE1 device usb:1-1 model:SM_G996 device:t2s\n"
+                "adb-SERIALACTIVE1-new77._adb-tls-connect._tcp device model:SM_G996 device:t2s\n",
+            )
+        )
+        for tgt in ("SERIALACTIVE1", "adb-SERIALACTIVE1-new77._adb-tls-connect._tcp"):
+            r_mdns.calls.clear()
+            rc_m, _, err_m = self.run_cli(
+                ["doctor", "--platform", "android", "--tier", "tier-a-core", "--serial", tgt, "--out", str(self.out / f"mdns_{tgt[:6]}")],
+                r_mdns,
+            )
+            self.assertEqual(rc_m, 2, (tgt, err_m))
+            self.assertEqual(len(r_mdns.calls), 1, (tgt, r_mdns.calls))
+
+        # 10. Android emulator target rejected by doctor (2 BLOCKED, 0 calls) & tagged EMULATOR in discover (CODEX-3400-207)!
+        self.write_exclusions("# Empty\n")
+        r_emu = FakeRunner(
+            lambda cmd, kw: make_completed(cmd, 0, "List of devices attached\nemulator-5554 device product:sdk_gphone64\n")
+        )
+        rc_ed, out_ed, err_ed = self.run_cli(["discover", "--platform", "android", "--out", str(self.out / "emu_d")], r_emu)
+        self.assertEqual(rc_ed, 0, err_ed)
+        self.assertIn("EMULATOR", out_ed)
+        r_emu.calls.clear()
+        rc_em, _, err_em = self.run_cli(
+            ["doctor", "--platform", "android", "--tier", "tier-a-core", "--serial", "emulator-5554", "--out", str(self.out / "emu_doc")],
+            r_emu,
+        )
+        self.assertEqual(rc_em, 2, err_em)
+        self.assertEqual(len(r_emu.calls), 0)
+
+        # 11. Offline serial failure must NOT leak synthetic serial into stderr (CODEX-3400-210)
+        rc_off, _, err_off = self.run_cli(
+            ["doctor", "--platform", "android", "--tier", "tier-a-core", "--serial", "SYNTH_SERIAL_XYZ", "--out", str(self.out / "off_ser")],
+            r_emu,
+        )
+        self.assertEqual(rc_off, 2)
+        self.assertNotIn("SYNTH_SERIAL_XYZ", err_off)
+
     def test_android_bare_ip_port_unconditionally_blocked_and_zero_device_calls(self):
         # Even with ZERO exclusions, bare IP:port is unconditionally BLOCKED
         self.write_exclusions("# Empty\n")
@@ -635,28 +682,32 @@ class TestMobileSmokeCLI(unittest.TestCase):
                 if len(cmd) >= 2 and cmd[-2] == "stat":
                     tpath = cmd[-1].strip("'")
                     if tpath == "files/app_state.json":
+                        if state_probe_err == "silent":
+                            return make_completed(cmd, 1, "", "")
+                        if state_probe_err == "cmd_missing":
+                            # Command-not-found mentioning 'No such file or directory' without 'stat:' for target!
+                            return make_completed(cmd, 127, "", "sh: stat: No such file or directory\n")
                         if state_probe_err:
-                            # Silent rc=1 with empty stderr (no 'No such file or directory') must be BLOCKED!
                             return make_completed(cmd, 1, "", "")
                         if state_json is not None:
-                            return make_completed(cmd, 0, "  File: files/app_state.json\n")
+                            return make_completed(cmd, 0, "  File: files/app_state.json\n  Size: 100 regular file\n")
                         return make_completed(cmd, 1, "", "stat: 'files/app_state.json': No such file or directory\n")
                     if tpath == "shared_prefs":
                         if shared_prefs_xml:
-                            return make_completed(cmd, 0, "  File: shared_prefs\n")
+                            return make_completed(cmd, 0, "  File: shared_prefs\n  Size: 4096 directory\n")
                         return make_completed(cmd, 1, "", "stat: 'shared_prefs': No such file or directory\n")
                     if tpath.startswith("app_webview"):
                         return make_completed(cmd, 1, "", f"stat: '{tpath}': No such file or directory\n")
                     if tpath == "no_backup/androidx.work.workdb":
-                        return make_completed(cmd, 0, "  File: no_backup/androidx.work.workdb\n")
+                        return make_completed(cmd, 0, "  File: no_backup/androidx.work.workdb\n  Size: 4096 regular file\n")
                     if tpath == "no_backup/androidx.work.workdb-wal":
                         if (wm_dir / "androidx.work.workdb-wal").exists():
-                            return make_completed(cmd, 0, "  File: wal\n")
-                        return make_completed(cmd, 1, "", "stat: No such file or directory\n")
+                            return make_completed(cmd, 0, "  File: wal\n  Size: 4096 regular file\n")
+                        return make_completed(cmd, 1, "", "stat: 'no_backup/androidx.work.workdb-wal': No such file or directory\n")
                     if tpath == "no_backup/androidx.work.workdb-shm":
                         if (wm_dir / "androidx.work.workdb-shm").exists():
-                            return make_completed(cmd, 0, "  File: shm\n")
-                        return make_completed(cmd, 1, "", "stat: No such file or directory\n")
+                            return make_completed(cmd, 0, "  File: shm\n  Size: 4096 regular file\n")
+                        return make_completed(cmd, 1, "", "stat: 'no_backup/androidx.work.workdb-shm': No such file or directory\n")
                     return make_completed(cmd, 1, "", f"stat: '{tpath}': No such file or directory\n")
                 if "ls -1" in joined and "shared_prefs" in joined:
                     return make_completed(cmd, 0, "\n".join(sorted(shared_prefs_xml.keys())) + ("\n" if shared_prefs_xml else ""))
@@ -1034,6 +1085,9 @@ class TestMobileSmokeCLI(unittest.TestCase):
                 Path(cmd[idx]).write_text(self.ios_devices_payload([dev_ok]), encoding="utf-8")
                 return make_completed(cmd, 0, "")
             if "info lockState" in joined:
+                if "--json-output" in cmd:
+                    idx = cmd.index("--json-output") + 1
+                    Path(cmd[idx]).write_text(self.ios_lock_payload(False), encoding="utf-8")
                 return make_completed(cmd, 0, "passcodeRequired: false\n")
             if "info apps" in joined:
                 if "--json-output" in cmd:
@@ -1448,7 +1502,7 @@ class TestMobileSmokeCLI(unittest.TestCase):
         # Stored fcmToken + zero alarm records + native _twHandBack marker (must NOT falsely trigger handback!)
         state_with_token = json.dumps(
             {
-                "migration": {"source": "", "migratedAtMillis": 1700000000000, "handBackGeneration": 2},
+                "migration": {"source": "", "migratedAtMillis": 1700000000000, "keys": {}, "handBackGeneration": 2},
                 "push": {"fcmToken": "tok-abc", "records": []},
             }
         )
@@ -1611,6 +1665,9 @@ class TestMobileSmokeCLI(unittest.TestCase):
                     Path(cmd[idx]).write_text(json.dumps({"info": {"outcome": "success"}}), encoding="utf-8")
                     return make_completed(cmd, 0, "installed\n")
                 if "info lockState" in joined:
+                    if "--json-output" in cmd:
+                        idx = cmd.index("--json-output") + 1
+                        Path(cmd[idx]).write_text(self.ios_lock_payload(False), encoding="utf-8")
                     return make_completed(cmd, 0, "passcodeRequired: false\n")
                 if "info apps" in joined:
                     idx = cmd.index("--json-output") + 1
@@ -1724,7 +1781,7 @@ class TestMobileSmokeCLI(unittest.TestCase):
             "connectionProperties": {"tunnelState": "connected", "localHostnames": ["ok.local"]},
         }
 
-        def run_case(name: str, setup_fn):
+        def run_case(name: str, setup_fn, expect_rc: int = 0):
             def handler(cmd, kw):
                 joined = " ".join(cmd)
                 if cmd[:3] == ["xcrun", "devicectl", "list"]:
@@ -1732,6 +1789,9 @@ class TestMobileSmokeCLI(unittest.TestCase):
                     Path(cmd[idx]).write_text(self.ios_devices_payload([dev_ok]), encoding="utf-8")
                     return make_completed(cmd, 0, "")
                 if "info lockState" in joined:
+                    if "--json-output" in cmd:
+                        idx = cmd.index("--json-output") + 1
+                        Path(cmd[idx]).write_text(self.ios_lock_payload(False), encoding="utf-8")
                     return make_completed(cmd, 0, "passcodeRequired: false\n")
                 if "info apps" in joined:
                     idx = cmd.index("--json-output") + 1
@@ -1762,7 +1822,7 @@ class TestMobileSmokeCLI(unittest.TestCase):
 
             out = self.out / name
             rc, _, err = self.run_cli(["doctor", "--platform", "ios", "--tier", "tier-a-core", "--udid", udid, "--out", str(out)], FakeRunner(handler))
-            self.assertEqual(rc, 0, (name, err))
+            self.assertEqual(rc, expect_rc, (name, err))
             return json.loads((out / "ios/push-state.json").read_text())
 
         # Case 1: Native _twHandBack + migrated empty state -> clean_for_non_push=True
@@ -1770,7 +1830,7 @@ class TestMobileSmokeCLI(unittest.TestCase):
             if dom == "appDataContainer":
                 (dest / "Library/Application Support/TodayWeather").mkdir(parents=True)
                 (dest / "Library/Application Support/TodayWeather/app_state.json").write_text(
-                    json.dumps({"migration": {"source": "cordova", "migratedAtMillis": 1700000000000, "handBackGeneration": 1}, "push": {"records": []}}),
+                    json.dumps({"migration": {"source": "", "migratedAtMillis": 1700000000000, "keys": {}, "handBackGeneration": 1}, "push": {"records": []}}),
                     encoding="utf-8",
                 )
             else:
@@ -1831,14 +1891,14 @@ class TestMobileSmokeCLI(unittest.TestCase):
         self.assertTrue(ps4["has_queued_tokens"])
         self.assertFalse(ps4["clean_for_non_push"])
 
-        # Case 4c: Corrupt TodayWeather/push_tokens.json -> BLOCKED
+        # Case 4c: Corrupt TodayWeather/push_tokens.json -> doctor exits 2 BLOCKED & preserves push-state.json (CODEX-3400-206)
         def s_corrupt_queue(dom, dest, cmd):
             s_native(dom, dest, cmd)
             if dom == "appDataContainer":
                 (dest / "Library/Application Support/TodayWeather/push_tokens.json").write_text("{broken", encoding="utf-8")
             return make_completed(cmd, 0, "")
 
-        ps4c = run_case("ios_ps_corrupt_queue", s_corrupt_queue)
+        ps4c = run_case("ios_ps_corrupt_queue", s_corrupt_queue, expect_rc=2)
         self.assertEqual(ps4c["status"], "BLOCKED")
         self.assertFalse(ps4c["clean_for_non_push"])
 
@@ -1860,12 +1920,12 @@ class TestMobileSmokeCLI(unittest.TestCase):
         self.assertFalse(ps_leg["clean_for_non_push"])
         self.assertFalse(ps_leg["no_alarm_records"])
 
-        # Case 5b: Non-object migration ("done" string) must be treated as unmigrated (CODEX-3400-112)!
+        # Case 5b: Non-object migration ("done" string) & invalid keys map -> treated as unmigrated (CODEX-3400-112/203)!
         def s_bad_migration_str(dom, dest, cmd):
             if dom == "appDataContainer":
                 (dest / "Library/Application Support/TodayWeather").mkdir(parents=True)
                 (dest / "Library/Application Support/TodayWeather/app_state.json").write_text(
-                    json.dumps({"migration": "done", "push": {"records": []}}),
+                    json.dumps({"migration": {"source": "", "migratedAtMillis": 1, "keys": {"a": 123}}, "push": {"records": []}}),
                     encoding="utf-8",
                 )
             else:
@@ -1878,13 +1938,42 @@ class TestMobileSmokeCLI(unittest.TestCase):
         self.assertFalse(ps_str["clean_for_non_push"])
         self.assertFalse(ps_str["no_alarm_records"])
 
-        # Case 6: Unreadable App Group container -> status=BLOCKED
+        # Case 5c: Decoy Documents/app_state.json ignored + nested Library/WebKit/<bundle>/WebsiteData detected (CODEX-3400-204)!
+        def s_decoy_and_nested_wk(dom, dest, cmd):
+            if dom == "appDataContainer":
+                (dest / "Documents").mkdir(parents=True)
+                (dest / "Documents/app_state.json").write_text(
+                    json.dumps({"migration": {"source": "", "migratedAtMillis": 1, "keys": {}}, "push": {"records": []}}),
+                    encoding="utf-8",
+                )
+                nested_ls = dest / "Library/WebKit/net.wizardfactory.todayweather/WebsiteData/Default/top/frame/LocalStorage"
+                nested_ls.mkdir(parents=True)
+                (nested_ls / "localstorage.sqlite3").write_bytes(b"sqlite")
+            return make_completed(cmd, 0, "")
+
+        ps_nested = run_case("ios_ps_nested_wk", s_decoy_and_nested_wk)
+        self.assertFalse(ps_nested["app_state_exists"])
+        self.assertTrue(ps_nested["has_webkit_storage"])
+        self.assertFalse(ps_nested["clean_for_non_push"])
+        self.assertFalse(ps_nested["no_alarm_records"])
+
+        # Case 5d: JSON array root in app_state.json -> BLOCKED (no AttributeError; CODEX-3400-203)
+        def s_array_root(dom, dest, cmd):
+            if dom == "appDataContainer":
+                (dest / "Library/Application Support/TodayWeather").mkdir(parents=True)
+                (dest / "Library/Application Support/TodayWeather/app_state.json").write_text("[]", encoding="utf-8")
+            return make_completed(cmd, 0, "")
+
+        ps_arr = run_case("ios_ps_array", s_array_root, expect_rc=2)
+        self.assertEqual(ps_arr["status"], "BLOCKED")
+
+        # Case 6: Unreadable App Group container -> doctor exits 2 BLOCKED & preserves push-state.json
         def s_grp_fail(dom, dest, cmd):
             if dom == "appGroupDataContainer":
                 return make_completed(cmd, 1, "", "denied")
             return make_completed(cmd, 0, "")
 
-        ps5 = run_case("ios_ps_grp_fail", s_grp_fail)
+        ps5 = run_case("ios_ps_grp_fail", s_grp_fail, expect_rc=2)
         self.assertEqual(ps5["status"], "BLOCKED")
         self.assertFalse(ps5["clean_for_non_push"])
 
@@ -1913,6 +2002,9 @@ class TestMobileSmokeCLI(unittest.TestCase):
                 Path(cmd[idx]).write_text(self.ios_devices_payload([dev]), encoding="utf-8")
                 return make_completed(cmd, 0, "")
             if "info lockState" in joined:
+                if "--json-output" in cmd:
+                    idx = cmd.index("--json-output") + 1
+                    Path(cmd[idx]).write_text(self.ios_lock_payload(False), encoding="utf-8")
                 return make_completed(cmd, 0, "passcodeRequired: false\n")
             if "info apps" in joined:
                 idx = cmd.index("--json-output") + 1
@@ -1948,15 +2040,19 @@ class TestMobileSmokeCLI(unittest.TestCase):
         self.assertEqual(rc_mal, 2)
         crash_json_box[0] = saved_json
 
-        # Corrupt UTF-8 bytes and unreadable chmod 000 on saved crash-files-before.json -> 2 BLOCKED (no unhandled traceback!)
-        out_badutf = self.out / "ioscrash_badutf"
+        # Corrupt UTF-8 bytes and unreadable chmod 000 on saved crash-files-before.json -> 2 BLOCKED without leaking --out path!
+        out_badutf = self.out / "SYNTH_OUT_XYZ"
         self.assertEqual(self.run_cli(["doctor", "--platform", "ios", "--tier", "tier-a-core", "--udid", udid, "--out", str(out_badutf)], runner)[0], 0)
         bf = out_badutf / "ios/crash-files-before.json"
         bf.write_bytes(b"\xff\xfe\x00invalid-utf8")
-        self.assertEqual(self.run_cli(["check-crashes", "--platform", "ios", "--udid", udid, "--phase", "pre-reboot", "--out", str(out_badutf)], runner)[0], 2)
+        rc_bu, _, err_bu = self.run_cli(["check-crashes", "--platform", "ios", "--udid", udid, "--phase", "pre-reboot", "--out", str(out_badutf)], runner)
+        self.assertEqual(rc_bu, 2)
+        self.assertNotIn("SYNTH_OUT_XYZ", err_bu)
         os.chmod(bf, 0o000)
         try:
-            self.assertEqual(self.run_cli(["check-crashes", "--platform", "ios", "--udid", udid, "--phase", "pre-reboot", "--out", str(out_badutf)], runner)[0], 2)
+            rc_perm, _, err_perm = self.run_cli(["check-crashes", "--platform", "ios", "--udid", udid, "--phase", "pre-reboot", "--out", str(out_badutf)], runner)
+            self.assertEqual(rc_perm, 2)
+            self.assertNotIn("SYNTH_OUT_XYZ", err_perm)
         finally:
             os.chmod(bf, 0o600)
 
@@ -2127,18 +2223,30 @@ class TestMobileSmokeCLI(unittest.TestCase):
         finally:
             wm_a.close()
 
-        # Android test -f permission error on app_state.json -> push-state status=BLOCKED (never treated as absent!)
-        r_err, wm_err = self._make_android_env(apk, state_probe_err=True)
-        try:
-            out_e = self.out / "q_android_probe_err"
-            self.assertEqual(self.run_cli(["doctor", "--platform", "android", "--tier", "tier-a-core", "--serial", "SER123", "--out", str(out_e)], r_err)[0], 0)
-            ps_e = json.loads((out_e / "android/push-state.json").read_text())
-            self.assertEqual(ps_e["status"], "BLOCKED")
-            self.assertFalse(ps_e["clean_for_non_push"])
-        finally:
-            wm_err.close()
+        # Android silent stat error AND sh: stat missing error -> doctor exits 2 BLOCKED & push-state.json preserved (CODEX-3400-202/206)!
+        for err_mode in ("silent", "cmd_missing"):
+            r_err, wm_err = self._make_android_env(apk, state_probe_err=err_mode)
+            try:
+                out_e = self.out / f"q_android_probe_{err_mode}"
+                rc_e, _, _ = self.run_cli(["doctor", "--platform", "android", "--tier", "tier-a-core", "--serial", "SER123", "--out", str(out_e)], r_err)
+                self.assertEqual(rc_e, 2, err_mode)
+                ps_e = json.loads((out_e / "android/push-state.json").read_text())
+                self.assertEqual(ps_e["status"], "BLOCKED")
+                self.assertFalse(ps_e["clean_for_non_push"])
+            finally:
+                wm_err.close()
 
-        # 2. iOS: failed devicectl device info processes & unparseable PID line -> launch BLOCKED with ZERO process launch!
+        # Android JSON array root in app_state.json -> doctor exits 2 BLOCKED (no AttributeError; CODEX-3400-203)
+        r_arr, wm_arr = self._make_android_env(apk, state_json="[]")
+        try:
+            out_arr = self.out / "q_android_arr"
+            rc_arr, _, _ = self.run_cli(["doctor", "--platform", "android", "--tier", "tier-a-core", "--serial", "SER123", "--out", str(out_arr)], r_arr)
+            self.assertEqual(rc_arr, 2)
+            self.assertEqual(json.loads((out_arr / "android/push-state.json").read_text())["status"], "BLOCKED")
+        finally:
+            wm_arr.close()
+
+        # 2. iOS: failed/malformed lockState, failed/malformed processes (empty executable, pid=0) -> launch BLOCKED, ZERO process launch!
         udid = "00008020-BBBB000033334444"
         dev_ok = {
             "identifier": "COREDEV-OK",
@@ -2146,6 +2254,7 @@ class TestMobileSmokeCLI(unittest.TestCase):
             "deviceProperties": {"name": "Test iPhone"},
             "connectionProperties": {"tunnelState": "connected", "localHostnames": ["ok.local"]},
         }
+        lock_box = [self.ios_lock_payload(False)]
         proc_box = [(0, self.ios_processes_payload([{"executable": "file:///System/Library/CoreServices/SpringBoard", "processIdentifier": 101}]))]
         app = build_synthetic_ios_app(
             self.root / "QIOS/TodayWeather.app",
@@ -2174,7 +2283,10 @@ class TestMobileSmokeCLI(unittest.TestCase):
                 Path(cmd[idx]).write_text(json.dumps({"info": {"outcome": "success"}}), encoding="utf-8")
                 return make_completed(cmd, 0, "ok\n")
             if "info lockState" in joined:
-                return make_completed(cmd, 0, "passcodeRequired: false\n")
+                if "--json-output" in cmd:
+                    idx = cmd.index("--json-output") + 1
+                    Path(cmd[idx]).write_text(lock_box[0], encoding="utf-8")
+                return make_completed(cmd, 0, "ok\n")
             if "info apps" in joined:
                 idx = cmd.index("--json-output") + 1
                 Path(cmd[idx]).write_text(
@@ -2208,26 +2320,46 @@ class TestMobileSmokeCLI(unittest.TestCase):
             0,
         )
 
-        # Failed info processes -> 2 BLOCKED, zero process launch!
-        proc_box[0] = (1, "")
+        # Unparseable/missing passcodeRequired lockState JSON -> 2 BLOCKED, zero process launch (CODEX-3400-205)!
+        lock_box[0] = '{"result": {}}'
         cb = len(r_i.calls)
-        rc_pf, _, _ = self.run_cli(["launch", "--platform", "ios", "--udid", udid, "--wait-seconds", "0", "--out", str(out_i)], r_i)
-        self.assertEqual(rc_pf, 2)
+        self.assertEqual(self.run_cli(["launch", "--platform", "ios", "--udid", udid, "--wait-seconds", "0", "--out", str(out_i)], r_i)[0], 2)
         self.assertFalse(any("process launch" in " ".join(c) for c in r_i.calls[cb:]))
+        lock_box[0] = self.ios_lock_payload(False)
 
-        # Unparseable/malformed processes JSON -> 2 BLOCKED, zero process launch!
-        proc_box[0] = (0, '{"result": {"runningProcesses": "NOT_A_LIST"}}')
-        cb = len(r_i.calls)
-        rc_up, _, _ = self.run_cli(["launch", "--platform", "ios", "--udid", udid, "--wait-seconds", "0", "--out", str(out_i)], r_i)
-        self.assertEqual(rc_up, 2)
-        self.assertFalse(any("process launch" in " ".join(c) for c in r_i.calls[cb:]))
+        # Failed info processes, malformed JSON, empty executable, pid=0, and non-quiescent running process -> ALL 2 BLOCKED, zero process launch!
+        for bad_proc in [
+            (1, ""),
+            (0, '{"result": {"runningProcesses": "NOT_A_LIST"}}'),
+            (0, self.ios_processes_payload([{"executable": "", "processIdentifier": 101}])),
+            (0, self.ios_processes_payload([{"executable": "file:///var/TodayWeather.app/TodayWeather", "processIdentifier": 0}])),
+            (0, self.ios_processes_payload([{"executable": "file:///var/containers/TodayWeather.app/TodayWeather", "processIdentifier": 555}])),
+        ]:
+            proc_box[0] = bad_proc
+            cb = len(r_i.calls)
+            rc_bp, _, _ = self.run_cli(["launch", "--platform", "ios", "--udid", udid, "--wait-seconds", "0", "--out", str(out_i)], r_i)
+            self.assertEqual(rc_bp, 2, bad_proc)
+            self.assertFalse(any("process launch" in " ".join(c) for c in r_i.calls[cb:]), bad_proc)
 
-        # Process stays running after terminate -> quiescent=False -> 2 BLOCKED, zero process launch!
-        proc_box[0] = (0, self.ios_processes_payload([{"executable": "file:///var/containers/TodayWeather.app/TodayWeather", "processIdentifier": 555}]))
-        cb = len(r_i.calls)
-        rc_st, _, _ = self.run_cli(["launch", "--platform", "ios", "--udid", udid, "--wait-seconds", "0", "--out", str(out_i)], r_i)
-        self.assertEqual(rc_st, 2)
-        self.assertFalse(any("process launch" in " ".join(c) for c in r_i.calls[cb:]))
+    def test_java_properties_loader_semantics(self):
+        # Match Java Properties.load(InputStream): space/colon separators, escapes, line continuations, trailing spaces (CODEX-3400-208)
+        pfile = self.root / "java.properties"
+        pfile.write_bytes(
+            (
+                "  # comment\n"
+                "  ! alt comment\n"
+                "TW_SERVER_URL https://api.example.invalid/v1/\n"
+                "TW_WEATHER_PHOTOS_URL : https\\://photos.example.invalid/a\\=b\\\n"
+                "   /feed\n"
+                "TW_MAIL_TO=user\\u0040example.invalid  \n"
+                "TW_PLACES_API_KEY_ANDROID=KEY\\\\123\\tX\n"
+            ).encode("iso-8859-1")
+        )
+        parsed = self.mod._parse_properties(pfile)
+        self.assertEqual(parsed["TW_SERVER_URL"], "https://api.example.invalid/v1/")
+        self.assertEqual(parsed["TW_WEATHER_PHOTOS_URL"], "https://photos.example.invalid/a=b/feed")
+        self.assertEqual(parsed["TW_MAIL_TO"], "user@example.invalid  ")
+        self.assertEqual(parsed["TW_PLACES_API_KEY_ANDROID"], "KEY\\123\tX")
 
     def test_hygiene_wip_snapshot_require_clean_git_private_dirs_union_and_subprocess(self):
         self.write_exclusions("# Empty\n")

@@ -50,6 +50,7 @@ BARE_IP_PORT_RE = re.compile(r"^(?:\d{1,3}(?:\.\d{1,3}){3}|\[[0-9a-fA-F:]+\]):\d
 IOS_IPS_RE = re.compile(r"^(TodayWeather|WeatherWidget)[-.][^/]*\.ips$")
 ANDROID_PREFIXED_ID_RE = re.compile(r"^(?:serial|model|device|product):[A-Za-z0-9_.:-]+$", re.I)
 ANDROID_SERIAL_TOKEN_RE = re.compile(r"^(?:emulator-\d+|[A-Z0-9]{8,24})$")
+ANDROID_EMULATOR_RE = re.compile(r"^emulator-\d+$")
 FONT_SCALE_RE = re.compile(r"^[0-9]+(?:\.[0-9]+)?$")
 REPO_PRIVATE_PATHS = (
     "android/private.properties",
@@ -107,14 +108,14 @@ def _write_excl_bytes(path: Path, data: bytes) -> None:
     try:
         fd = os.open(str(path), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     except FileExistsError as exc:
-        raise SmokeBlocked(f"output already exists (write-once): {path}") from exc
+        raise SmokeBlocked(f"output already exists (write-once): {path.name}") from exc
     except OSError as exc:
-        raise SmokeBlocked(f"cannot create output file {path}: {exc.strerror}") from exc
+        raise SmokeBlocked(f"cannot create output file {path.name}: {exc.strerror}") from exc
     try:
         with os.fdopen(fd, "wb") as f:
             f.write(data)
     except OSError as exc:
-        raise SmokeBlocked(f"failed writing {path}: {exc.strerror}") from exc
+        raise SmokeBlocked(f"failed writing {path.name}: {exc.strerror}") from exc
 
 
 def _write_excl_text(path: Path, text: str) -> None:
@@ -129,11 +130,11 @@ def _read_json(path: Path, label: str) -> dict:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError as exc:
-        raise SmokeBlocked(f"missing {label}: {path}") from exc
-    except (OSError, ValueError) as exc:
-        raise SmokeBlocked(f"unreadable or invalid {label}: {path}") from exc
+        raise SmokeBlocked(f"missing {label} ({path.name})") from exc
+    except (OSError, UnicodeDecodeError, ValueError) as exc:
+        raise SmokeBlocked(f"unreadable or invalid {label} ({path.name})") from exc
     if not isinstance(data, dict):
-        raise SmokeBlocked(f"invalid {label} structure: {path}")
+        raise SmokeBlocked(f"invalid {label} structure ({path.name})")
     return data
 
 
@@ -179,9 +180,9 @@ def load_exclusions(home: Path, extra_paths: list) -> dict:
         try:
             text = p.read_text(encoding="utf-8")
         except FileNotFoundError as exc:
-            raise SmokeBlocked(f"exclusion file not found: {p}") from exc
+            raise SmokeBlocked(f"exclusion file not found ({p.name})") from exc
         except OSError as exc:
-            raise SmokeBlocked(f"cannot read exclusion file {p}: {exc.strerror}") from exc
+            raise SmokeBlocked(f"cannot read exclusion file ({p.name}): {exc.strerror}") from exc
 
         in_excluded_section = False
         for raw_line in text.splitlines():
@@ -199,20 +200,28 @@ def load_exclusions(home: Path, extra_paths: list) -> dict:
             )
             if not is_excl_line:
                 if "exclud" in line.casefold():
-                    raise SmokeBlocked(f"ambiguous exclusion-like line in {p}; refusing to proceed")
+                    raise SmokeBlocked(f"ambiguous exclusion-like line in {p.name}; refusing to proceed")
                 continue
 
             raw_tokens = BACKTICK_TOKEN_RE.findall(line)
             norm_tokens = []
             for t in raw_tokens:
+                stripped_raw = t.strip().strip('"').strip("'")
                 nt = _norm_token(t)
                 if not nt:
                     continue
                 norm_tokens.append(nt)
                 if nt.startswith("serial:") and len(nt) > len("serial:"):
-                    norm_tokens.append(nt[len("serial:") :])
+                    sub = nt[len("serial:") :]
+                    norm_tokens.append(sub)
+                    mdns_sub = MDNS_ADB_RE.match(stripped_raw.split(":", 1)[1])
+                    if mdns_sub:
+                        norm_tokens.append(_norm_token(mdns_sub.group(1)))
+                mdns_m = MDNS_ADB_RE.match(stripped_raw)
+                if mdns_m:
+                    norm_tokens.append(_norm_token(mdns_m.group(1)))
             if not norm_tokens:
-                raise SmokeBlocked(f"exclusion line in {p} has zero extractable backticked tokens")
+                raise SmokeBlocked(f"exclusion line in {p.name} has zero extractable backticked tokens")
             all_tokens.update(norm_tokens)
 
             has_apple_udid = any(APPLE_UDID_RE.match(t.strip().strip('"').strip("'")) for t in raw_tokens)
@@ -301,16 +310,20 @@ def _parse_adb_devices(output: str) -> list:
 def _resolve_android_target(runner, env, serial: str, exclusions: dict) -> dict:
     if exclusions["android_unmatchable"]:
         raise SmokeBlocked("Android-applicable exclusion entry lacks a host-matchable identifier")
+    if ANDROID_EMULATOR_RE.match(serial):
+        raise SmokeBlocked("Android emulator target is unsupported for physical-device smoke")
     p = _run_cmd(runner, ["adb", "devices", "-l"], env)
     if p.returncode != 0:
         raise SmokeBlocked("adb devices -l failed")
     devices = _parse_adb_devices(p.stdout)
     matches = [d for d in devices if d["serial"] == serial and d["state"] == "device"]
     if len(matches) != 1:
-        raise SmokeBlocked(f"Android target is not uniquely online in adb devices -l: {serial}")
+        raise SmokeBlocked("Android target is not uniquely online in adb devices -l")
     dev = matches[0]
     if dev["canonical_device_id"] is None:
         raise SmokeBlocked("bare IP:port wireless Android transport is unsupported; use USB or mDNS adb-<serial>")
+    if ANDROID_EMULATOR_RE.match(dev["canonical_device_id"]):
+        raise SmokeBlocked("Android emulator target is unsupported for physical-device smoke")
     if dev["aliases"] & exclusions["all_tokens"]:
         raise SmokeBlocked("target Android device matches local exclusion list")
     return dev
@@ -419,7 +432,7 @@ def _acquire_locks(home: Path, out_platform_dir: Path, resource_key: str, canoni
                 raise SmokeBlocked(f"active lock held ({lp.name}); refusing concurrent execution") from exc
         for owned in owned_files:
             if os.path.lexists(str(owned)):
-                raise SmokeBlocked(f"owned output already exists (use a fresh --out directory): {owned}")
+                raise SmokeBlocked(f"owned output already exists (use a fresh --out directory): {owned.name}")
         yield
     finally:
         for lp in reversed(acquired):
@@ -631,19 +644,104 @@ def _find_aapt2(env: dict) -> str:
     return "aapt2"
 
 
+def _unescape_java_prop(s: str) -> str:
+    out = []
+    i = 0
+    n = len(s)
+    while i < n:
+        ch = s[i]
+        if ch == "\\" and i + 1 < n:
+            nxt = s[i + 1]
+            if nxt == "t":
+                out.append("\t")
+                i += 2
+            elif nxt == "n":
+                out.append("\n")
+                i += 2
+            elif nxt == "r":
+                out.append("\r")
+                i += 2
+            elif nxt == "f":
+                out.append("\f")
+                i += 2
+            elif nxt == "u" and i + 6 <= n:
+                hex_part = s[i + 2 : i + 6]
+                try:
+                    out.append(chr(int(hex_part, 16)))
+                    i += 6
+                except ValueError:
+                    out.append("u")
+                    i += 2
+            else:
+                out.append(nxt)
+                i += 2
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out)
+
+
 def _parse_properties(path: Path) -> dict:
+    """Parse a .properties file following Java Properties.load(InputStream) semantics."""
     try:
-        text = path.read_text(encoding="utf-8")
+        raw_bytes = path.read_bytes()
     except OSError as exc:
-        raise SmokeBlocked(f"cannot read properties file {path}: {exc.strerror}") from exc
+        raise SmokeBlocked(f"cannot read properties file ({path.name}): {exc.strerror}") from exc
+    text = raw_bytes.decode("iso-8859-1")
+    lines = text.splitlines()
     props = {}
-    for raw in text.splitlines():
-        line = raw.strip()
-        if not line or line.startswith(("#", "!")):
+    i = 0
+    n = len(lines)
+    ws = " \t\f"
+    while i < n:
+        line = lines[i].lstrip(ws)
+        i += 1
+        if not line or line[0] in ("#", "!"):
             continue
-        m = re.match(r"^([^=:]+?)\s*[=:]\s*(.*)$", line)
-        if m:
-            props[m.group(1).strip()] = m.group(2).strip()
+        # Handle backslash line continuation (odd number of trailing backslashes)
+        logical = line
+        while True:
+            bs = 0
+            idx = len(logical) - 1
+            while idx >= 0 and logical[idx] == "\\":
+                bs += 1
+                idx -= 1
+            if bs % 2 == 1:
+                logical = logical[:-1]
+                if i < n:
+                    logical += lines[i].lstrip(ws)
+                    i += 1
+                else:
+                    break
+            else:
+                break
+        # Split key and value on first unescaped '=', ':', or whitespace
+        k_end = 0
+        llen = len(logical)
+        escaped = False
+        while k_end < llen:
+            c = logical[k_end]
+            if escaped:
+                escaped = False
+                k_end += 1
+                continue
+            if c == "\\":
+                escaped = True
+                k_end += 1
+                continue
+            if c in ("=", ":") or c in ws:
+                break
+            k_end += 1
+        key = _unescape_java_prop(logical[:k_end])
+        v_start = k_end
+        while v_start < llen and logical[v_start] in ws:
+            v_start += 1
+        if v_start < llen and logical[v_start] in ("=", ":"):
+            v_start += 1
+            while v_start < llen and logical[v_start] in ws:
+                v_start += 1
+        val = _unescape_java_prop(logical[v_start:])
+        props[key] = val
     return props
 
 
@@ -814,19 +912,37 @@ def _extract_manifest_admob_app_id(xmltree: str) -> Optional[str]:
 
 
 def _run_as_exists(runner, env, serial: str, kind: str, rel_path: str) -> Optional[bool]:
-    """Return True if rel_path exists (via stat), False iff stat explicitly reports No such file or directory, None on any error."""
+    """Return True if rel_path exists matching kind ('-f' file or '-d' dir) via stat,
+    False iff stat explicitly reports No such file or directory for rel_path, None on any error.
+    """
     quoted = shlex.quote(rel_path)
     p = _run_cmd(runner, ["adb", "-s", serial, "shell", "run-as", BUNDLE_ID, "stat", quoted], env)
     if p.returncode == 0:
+        out_l = (p.stdout or "").lower()
+        if kind == "-d":
+            if "directory" in out_l:
+                return True
+            if "regular" in out_l or "file:" in out_l:
+                return False
+            return True
+        if kind == "-f":
+            if "directory" in out_l and "regular" not in out_l:
+                return False
+            return True
         return True
     combined = f"{p.stdout or ''}\n{p.stderr or ''}".lower()
-    if "no such file or directory" in combined:
+    if (
+        p.returncode == 1
+        and "stat:" in combined
+        and rel_path.lower() in combined
+        and "no such file or directory" in combined
+    ):
         return False
     return None
 
 
 def _is_valid_migration_obj(mig) -> bool:
-    """Match AppState.swift / AppState.kt: migration is complete only when it is a valid MigrationInfo object.
+    """Match AppState.swift:322-330 & AppState.kt:153-160 MigrationInfo decoding contract.
 
     Note: `source` is "" on a clean native install where no Cordova storage was present.
     """
@@ -834,7 +950,18 @@ def _is_valid_migration_obj(mig) -> bool:
         return False
     src = mig.get("source")
     ts = mig.get("migratedAtMillis")
-    return isinstance(src, str) and isinstance(ts, int) and not isinstance(ts, bool)
+    keys = mig.get("keys")
+    if not isinstance(src, str) or not isinstance(ts, int) or isinstance(ts, bool):
+        return False
+    if not isinstance(keys, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in keys.items()):
+        return False
+    lsf = mig.get("localStorageFile")
+    if lsf is not None and not isinstance(lsf, str):
+        return False
+    hbg = mig.get("handBackGeneration")
+    if hbg is not None and (not isinstance(hbg, int) or isinstance(hbg, bool)):
+        return False
+    return True
 
 
 def _inspect_android_push_state(runner, env, serial: str, debuggable: bool) -> dict:
@@ -897,6 +1024,32 @@ def _inspect_android_push_state(runner, env, serial: str, debuggable: bool) -> d
             return {
                 "status": "BLOCKED",
                 "reason": "unparseable app_state.json",
+                "quiescent": quiescent,
+                "clean_for_non_push": False,
+                "no_alarm_records": False,
+            }
+        if not isinstance(app_state, dict):
+            return {
+                "status": "BLOCKED",
+                "reason": "invalid app_state.json root (expected JSON object)",
+                "quiescent": quiescent,
+                "clean_for_non_push": False,
+                "no_alarm_records": False,
+            }
+        push_raw = app_state.get("push")
+        if push_raw is not None and not isinstance(push_raw, dict):
+            return {
+                "status": "BLOCKED",
+                "reason": "invalid app_state.json push object",
+                "quiescent": quiescent,
+                "clean_for_non_push": False,
+                "no_alarm_records": False,
+            }
+        recs_raw = (push_raw or {}).get("records")
+        if recs_raw is not None and not isinstance(recs_raw, list):
+            return {
+                "status": "BLOCKED",
+                "reason": "invalid app_state.json push.records list",
                 "quiescent": quiescent,
                 "clean_for_non_push": False,
                 "no_alarm_records": False,
@@ -1134,6 +1287,34 @@ def _inspect_android_push_state(runner, env, serial: str, debuggable: bool) -> d
     }
 
 
+def _check_ios_unlocked(runner, env, udid: str) -> str:
+    """Query structured devicectl lockState JSON and require explicit passcodeRequired == False."""
+    with tempfile.TemporaryDirectory(prefix="tw-ios-lock-") as td:
+        jp = Path(td) / "lock-state.json"
+        p = _run_cmd(
+            runner,
+            ["xcrun", "devicectl", "device", "info", "lockState", "--device", udid, "--json-output", str(jp)],
+            env,
+        )
+        if p.returncode != 0:
+            raise SmokeBlocked("failed to read iOS lockState")
+        if not jp.is_file():
+            raise SmokeBlocked("devicectl device info lockState did not write JSON output")
+        try:
+            raw_json = jp.read_text(encoding="utf-8")
+            payload = json.loads(raw_json)
+        except (OSError, UnicodeDecodeError, ValueError) as exc:
+            raise SmokeBlocked("failed to read or parse devicectl lockState JSON") from exc
+    if not isinstance(payload, dict) or not isinstance(payload.get("result"), dict):
+        raise SmokeBlocked("unexpected devicectl lockState JSON structure")
+    pr = payload["result"].get("passcodeRequired")
+    if not isinstance(pr, bool):
+        raise SmokeBlocked("devicectl lockState JSON missing boolean passcodeRequired")
+    if pr is True:
+        raise SmokeBlocked("iOS device is locked; unlock before proceeding")
+    return raw_json
+
+
 def _query_ios_processes(runner, env, udid: str) -> tuple:
     """Query iOS running processes via structured devicectl JSON; raises SmokeBlocked on any error or malformed schema."""
     with tempfile.TemporaryDirectory(prefix="tw-ios-procs-") as td:
@@ -1163,7 +1344,7 @@ def _query_ios_processes(runner, env, udid: str) -> tuple:
             raise SmokeBlocked("unexpected process entry in devicectl processes JSON")
         exe = entry.get("executable")
         pid = entry.get("processIdentifier")
-        if not isinstance(exe, str) or isinstance(pid, bool) or not isinstance(pid, int):
+        if not isinstance(exe, str) or not exe.strip() or isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
             raise SmokeBlocked("malformed executable or processIdentifier in devicectl processes JSON")
         if "TodayWeather.app/TodayWeather" in exe:
             tw_pids.append(pid)
@@ -1260,13 +1441,14 @@ def _inspect_ios_push_state(runner, env, udid: str, is_release: bool) -> dict:
         app_state_exists = False
         migration_done = False
 
-        # Inspect app_state.json if present
+        # Inspect exact AppStateStore.standardURL() path: Library/Application Support/TodayWeather/app_state.json
         adopted_gen = 0
-        for cand in app_c.rglob("app_state.json"):
+        state_file = app_c / "Library/Application Support/TodayWeather/app_state.json"
+        if os.path.lexists(str(state_file)):
             app_state_exists = True
             try:
-                st = json.loads(cand.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
+                st = json.loads(state_file.read_text(encoding="utf-8"))
+            except (OSError, UnicodeDecodeError, ValueError):
                 return {
                     "status": "BLOCKED",
                     "reason": "unparseable iOS app_state.json",
@@ -1275,8 +1457,37 @@ def _inspect_ios_push_state(runner, env, udid: str, is_release: bool) -> dict:
                     "clean_for_non_push": False,
                     "no_alarm_records": False,
                 }
-            push = st.get("push") or {}
-            has_records = len(push.get("records") or []) > 0
+            if not isinstance(st, dict):
+                return {
+                    "status": "BLOCKED",
+                    "reason": "invalid iOS app_state.json root (expected JSON object)",
+                    "quiescent": quiescent,
+                    "app_group_checked": True,
+                    "clean_for_non_push": False,
+                    "no_alarm_records": False,
+                }
+            push_raw = st.get("push")
+            if push_raw is not None and not isinstance(push_raw, dict):
+                return {
+                    "status": "BLOCKED",
+                    "reason": "invalid iOS app_state.json push object",
+                    "quiescent": quiescent,
+                    "app_group_checked": True,
+                    "clean_for_non_push": False,
+                    "no_alarm_records": False,
+                }
+            push = push_raw or {}
+            recs_raw = push.get("records")
+            if recs_raw is not None and not isinstance(recs_raw, list):
+                return {
+                    "status": "BLOCKED",
+                    "reason": "invalid iOS app_state.json push.records list",
+                    "quiescent": quiescent,
+                    "app_group_checked": True,
+                    "clean_for_non_push": False,
+                    "no_alarm_records": False,
+                }
+            has_records = len(recs_raw or []) > 0
             has_fcm_token = bool(push.get("fcmToken"))
             has_registration_id = bool(push.get("registrationId"))
             mig = st.get("migration")
@@ -1285,7 +1496,6 @@ def _inspect_ios_push_state(runner, env, udid: str, is_release: bool) -> dict:
                 g = mig.get("handBackGeneration")
                 if isinstance(g, int) and not isinstance(g, bool):
                     adopted_gen = g
-            break
 
         # Inspect PushTokenQueue (exact PushTokenQueue.standard() path: Library/Application Support/TodayWeather/push_tokens.json)
         qf = app_c / "Library/Application Support/TodayWeather/push_tokens.json"
@@ -1313,10 +1523,20 @@ def _inspect_ios_push_state(runner, env, udid: str, is_release: bool) -> dict:
                     "no_alarm_records": False,
                 }
 
-        # Inspect WebKit WebsiteData localStorage
-        wk = app_c / "Library/WebKit/WebsiteData"
-        if wk.is_dir() and any(wk.rglob("*localstorage*")):
-            has_webkit_storage = True
+        # Inspect WebKit WebsiteData localStorage matching WebKitLocalStorage.swift:42-45
+        # (Library/WebKit/WebsiteData AND Library/WebKit/<child>/WebsiteData)
+        wk_base = app_c / "Library/WebKit"
+        if wk_base.is_dir():
+            wk_roots = [wk_base / "WebsiteData"]
+            for child in sorted(wk_base.iterdir()):
+                if child.name != "WebsiteData" and child.is_dir():
+                    wk_roots.append(child / "WebsiteData")
+            for wkr in wk_roots:
+                if wkr.is_dir() and (
+                    any(wkr.rglob("*localstorage*")) or any(wkr.rglob("localstorage.sqlite3"))
+                ):
+                    has_webkit_storage = True
+                    break
 
         # Always inspect App Group plists for CordovaHandBack marker (_twHandBack) AND pushData2/pushData!
         for pf in grp_c.rglob("*.plist"):
@@ -1484,6 +1704,8 @@ def cmd_discover(args, home, runner, env, stdout, _stderr) -> int:
             excl = bool(d["aliases"] & exclusions["all_tokens"])
             if excl:
                 stdout.write(f"android\t#{idx}\tEXCLUDED (do not target)\n")
+            elif ANDROID_EMULATOR_RE.match(d["serial"]):
+                stdout.write(f"android\t#{idx}\tEMULATOR (not a physical device; do not target)\n")
             else:
                 stdout.write(f"android\t#{idx}\t{d['state']}\tinventory=android/devices.txt\n")
     if args.platform in ("ios", "both"):
@@ -1670,7 +1892,7 @@ def cmd_doctor(args, home, runner, env, stdout, _stderr) -> int:
         if args.tier == "tier-b":
             pre_path = out_dir / "baseline-before-upgrade.txt"
             if not pre_path.is_file() or pre_path.stat().st_size == 0:
-                raise SmokeBlocked(f"Tier B requires non-empty pre-upgrade baseline: {pre_path}")
+                raise SmokeBlocked(f"Tier B requires non-empty pre-upgrade baseline ({pre_path.name})")
             pre_upgrade_sha = _sha256_file(pre_path)
 
         run_id = str(uuid.uuid4())
@@ -1766,15 +1988,7 @@ def cmd_doctor(args, home, runner, env, stdout, _stderr) -> int:
                 "recorded_at": _utc_now(),
             }
         else:
-            p_lock = _run_cmd(
-                runner,
-                ["xcrun", "devicectl", "device", "info", "lockState", "--device", dev["canonical_device_id"]],
-                env,
-            )
-            if p_lock.returncode != 0:
-                raise SmokeBlocked("failed to read iOS lockState")
-            if re.search(r"passcodeRequired\s*:\s*true", p_lock.stdout, re.I):
-                raise SmokeBlocked("iOS device is locked; unlock before running doctor")
+            lock_raw_json = _check_ios_unlocked(runner, env, dev["canonical_device_id"])
             live_app = _query_ios_app(runner, env, dev["canonical_device_id"])
             if args.expect_version and live_app["version"] != args.expect_version:
                 raise SmokeFail(f"iOS version mismatch: expected={args.expect_version} actual={live_app['version']}")
@@ -1784,7 +1998,7 @@ def cmd_doctor(args, home, runner, env, stdout, _stderr) -> int:
             push_state = _inspect_ios_push_state(runner, env, dev["canonical_device_id"], args.tier == "tier-b")
             push_state["run_id"] = run_id
 
-            _write_excl_text(out_dir / "lock-state.txt", p_lock.stdout)
+            _write_excl_text(out_dir / "lock-state.txt", lock_raw_json)
             _write_excl_text(out_dir / "doctor.txt", live_app["raw_stdout"])
             _write_excl_text(out_dir / "crash-files-before.txt", crash_raw_txt)
             _write_excl_text(out_dir / "crash-files-before.json", crash_raw_json)
@@ -1812,6 +2026,8 @@ def cmd_doctor(args, home, runner, env, stdout, _stderr) -> int:
             {"run_id": run_id, "recorded_at": _utc_now(), "worktrees": wt_snaps},
         )
         _write_excl_json(out_dir / "baseline.json", baseline)
+        if args.tier in ("tier-a-core", "tier-a-ads") and push_state.get("status") != "PASS":
+            raise SmokeBlocked(f"doctor Debug push-state inspection blocked: {push_state.get('reason')}")
         stdout.write(f"DOCTOR_OK ({args.platform}, run_id={run_id})\n")
     return EXIT_PASS
 
@@ -2186,13 +2402,7 @@ def cmd_launch(args, home, runner, env, stdout, _stderr) -> int:
                 },
             )
         else:
-            p_lock = _run_cmd(
-                runner,
-                ["xcrun", "devicectl", "device", "info", "lockState", "--device", dev["canonical_device_id"]],
-                env,
-            )
-            if p_lock.returncode != 0 or re.search(r"passcodeRequired\s*:\s*true", p_lock.stdout, re.I):
-                raise SmokeBlocked("iOS device is locked or lockState unreadable")
+            _check_ios_unlocked(runner, env, dev["canonical_device_id"])
             # Terminate running TodayWeather if active so push-state check is strictly quiescent
             tw_pids, _pre_proc_out, _pre_proc_json = _query_ios_processes(runner, env, dev["canonical_device_id"])
             for pid in tw_pids:
@@ -2454,9 +2664,9 @@ def _read_ios_crash_files_json_file(path: Path, label: str) -> tuple:
     try:
         raw_json = path.read_text(encoding="utf-8")
     except FileNotFoundError as exc:
-        raise SmokeBlocked(f"missing {label}: {path}") from exc
+        raise SmokeBlocked(f"missing {label} ({path.name})") from exc
     except (OSError, UnicodeDecodeError) as exc:
-        raise SmokeBlocked(f"unreadable or invalid UTF-8 in {label}: {path}") from exc
+        raise SmokeBlocked(f"unreadable or invalid UTF-8 in {label} ({path.name})") from exc
     return raw_json, _parse_ios_crash_files_json(raw_json)
 
 
@@ -2650,7 +2860,7 @@ def cmd_hygiene(args, _home, runner, env, stdout, _stderr) -> int:
     if args.out:
         out_root = Path(args.out)
         if not out_root.is_dir():
-            raise SmokeBlocked(f"--out directory not found: {out_root}")
+            raise SmokeBlocked("--out directory not found")
         for pdir_file in sorted(out_root.glob("*/private-dirs.json")):
             rec = _read_json(pdir_file, str(pdir_file))
             for d in rec.get("private_dirs") or []:
