@@ -66,9 +66,13 @@ public enum BottomArea {
     /// Bottom clearance from the window edge to the menu's surface when there is no bottom safe-area inset (iPhone SE).
     public static let menuBottomFallback: Double = 8
 
-    /// Bottom clearance from the window edge to the menu's surface on Face ID portrait windows (`bottomInset` in
-    /// `22...34` pt), matching iOS 26's floating `TabView` in the AdMob iOS reference (~8 pt above the home indicator).
+    /// Bottom clearance from the window edge to the menu's surface on Face ID portrait windows (`21 < bottomInset <= 34`
+    /// pt), matching iOS 26's floating `TabView` in the AdMob iOS reference (~8 pt above the home indicator).
     public static let menuBottomPortrait: Double = 21
+
+    /// Largest Face ID portrait home-indicator bottom inset compressed to `menuBottomPortrait`; larger bottom insets
+    /// (such as foldable tabletop exclusions) are preserved unchanged.
+    private static let faceIDPortraitMaxInset: Double = 34
 
     /// Non-interactive space between the banner and the menu's surface (BA-2, AK 2026-12-10: tightened from 8 pt to 4 pt
     /// to match the AdMob iOS reference): the menu block's top padding.
@@ -79,12 +83,12 @@ public enum BottomArea {
 
     /// Distance from the window's bottom edge to the bottom of the floating menu's surface:
     /// - No bottom inset (iPhone SE, `bottomInset <= 0`): `menuBottomFallback` (8 pt).
-    /// - Face ID portrait home-indicator inset (`22...34` pt): `menuBottomPortrait` (21 pt).
+    /// - Face ID portrait home-indicator inset (`21 < bottomInset <= 34` pt): `menuBottomPortrait` (21 pt).
     /// - Compact home indicator (landscape 21 pt, iPad 20 pt) or larger system bottom exclusions (e.g. foldable
     ///   tabletop `bottomInset > 34`): preserves `bottomInset` (at least `menuBottomFallback`).
     public static func menuBottomOffset(bottomInset: Double) -> Double {
         if bottomInset <= 0 { return menuBottomFallback }
-        if bottomInset > menuBottomPortrait && bottomInset <= 34 { return menuBottomPortrait }
+        if bottomInset > menuBottomPortrait && bottomInset <= faceIDPortraitMaxInset { return menuBottomPortrait }
         return max(menuBottomFallback, bottomInset)
     }
 

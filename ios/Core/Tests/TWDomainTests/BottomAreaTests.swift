@@ -138,10 +138,14 @@ struct BottomAreaTests {
         #expect(BottomArea.margin == 16)
         #expect(BottomArea.gap == 4 && BottomArea.menuTopPadding == 4 && BottomArea.stripBottom == 0,
                 "iOS: the banner 4 pt above the menu (AK, 2026-12-10)")
+        #expect(BottomArea.menuBottomOffset(bottomInset: -1) == 8, "negative inset clamps to 8 pt fallback")
         #expect(BottomArea.menuBottomOffset(bottomInset: 0) == 8, "home-button iPhone SE keeps 8 pt clearance")
+        #expect(BottomArea.menuBottomOffset(bottomInset: 0.5) == 8, "sub-8 pt inset clamps to 8 pt fallback")
         #expect(BottomArea.menuBottomOffset(bottomInset: 20) == 20, "iPad keeps its 20 pt inset")
         #expect(BottomArea.menuBottomOffset(bottomInset: 21) == 21, "Face ID landscape keeps its 21 pt inset")
+        #expect(BottomArea.menuBottomOffset(bottomInset: 21.5) == 21, "fractional Face ID inset above 21 pt compresses to 21 pt")
         #expect(BottomArea.menuBottomOffset(bottomInset: 34) == 21, "Face ID portrait lowers to 21 pt (AK, 2026-12-10)")
+        #expect(BottomArea.menuBottomOffset(bottomInset: 34.5) == 34.5, "inset above 34 pt stays untouched")
         #expect(BottomArea.menuBottomOffset(bottomInset: 56) == 56, "larger system exclusions stay untouched")
     }
 }

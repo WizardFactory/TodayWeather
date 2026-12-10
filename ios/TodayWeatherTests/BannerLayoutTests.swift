@@ -348,7 +348,7 @@ struct BannerLayoutTests {
     }
 
     /// CODEX-3269-17, CODEX-3269-22, BA-2: the reserved strip's area, the window's width from the strip's top down to
-    /// the menu's surface (the margins beside the ad and the 8 pt gap below it), takes the touches of what scrolls under
+    /// the menu's surface (the margins beside the ad and the 4 pt gap below it), takes the touches of what scrolls under
     /// it; the ad keeps its own. Rows of the page lie under the left margin, the right margin and the gap; each point
     /// resolves (UIKit's hit test, which asks SwiftUI's own) to the strip's guard, not to a row, the page's scroll view,
     /// a tab or the ad, and no row runs. A point inside the ad resolves to the ad's view.

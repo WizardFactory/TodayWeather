@@ -28,7 +28,7 @@ extension HostedShellTests {
             var width: Double
             var large: Bool
 
-            /// The menu block: 72 pt at the regular text size (`Window.regularMenu`); at the large one a height that
+            /// The menu block: 60 pt at the regular text size (`Window.regularMenu`); at the large one a height that
             /// leaves `Window.short` no slot, as the menu on screen does.
             var menu: Double { large ? 128 : Window.regularMenu }
         }
