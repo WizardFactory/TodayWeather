@@ -165,8 +165,8 @@ class AdsDeviceTest {
                 val banner = rule.onNodeWithTag(ShellTags.BANNER).getBoundsInRoot()
                 val menu = rule.onNodeWithTag(ShellTags.TAB_MENU).getBoundsInRoot()
                 val strip = rule.onNodeWithTag(ShellTags.BANNER_STRIP).getBoundsInRoot()
-                // #3270, #3392: directly above the tab bar, 8 dp of gap, at the bar's width (spec BA-1, BA-2).
-                assertTrue("the banner sits 8 dp above the menu ($banner, menu $menu)", kotlin.math.abs((menu.top - banner.bottom - 8.dp).value) <= 0.6f)
+                // #3270, #3392, #3395: directly above the tab bar, 4 dp of gap, at the bar's width (spec BA-1, BA-2).
+                assertTrue("the banner sits 4 dp above the menu ($banner, menu $menu)", kotlin.math.abs((menu.top - banner.bottom - 4.dp).value) <= 0.6f)
                 assertTrue("at the menu's width ($banner, menu $menu)", kotlin.math.abs((menu.left - banner.left).value) <= 1f &&
                     kotlin.math.abs((menu.right - banner.right).value) <= 1f)
                 assertTrue("its strip runs from its top to the menu", kotlin.math.abs((banner.top - strip.top).value) <= 0.6f &&

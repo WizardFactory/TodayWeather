@@ -28,8 +28,8 @@ class BottomAreaTest {
         val banner = 51
         val stack = BottomArea.heightDp(menuDefault, banner, phone.bottomInsetDp)
         // The gap is the strip's: the banner adds it and its own height; without one the bar meets the page.
-        assertEquals(menuDefault + 8f + banner + 48f, stack)
-        assertEquals(8f + banner, BottomArea.stripDp(banner))
+        assertEquals(menuDefault + 4f + banner + 48f, stack)
+        assertEquals(4f + banner, BottomArea.stripDp(banner))
         assertEquals(menuDefault + 48f, BottomArea.heightDp(menuDefault, null, phone.bottomInsetDp))
         assertEquals(592f - 24f - stack, BottomArea.viewportDp(phone, menuDefault, banner))
     }
@@ -83,14 +83,14 @@ class BottomAreaTest {
     /**
      * CODEX-3393-3: BA-7 decides with the pixels the layout gives the stack: the strip is the gap and the banner in whole
      * pixels as the layout rounds them. At 390 dpi (2.4375) a 1,351 px window with a 59 px status bar, a 117 px navigation
-     * bar, a 122 px tab bar and a 64 dp banner leaves 360 dp in exact dp, but the strip is laid out 176 px high (175.5
-     * rounded), so the viewport is 877 px, 359.79 dp: the banner is omitted.
+     * bar, a 122 px tab bar and a 68 dp banner (plus 4 dp gap = 72 dp) leaves 360 dp in exact dp, but the strip is laid
+     * out 176 px high (175.5 rounded), so the viewport is 877 px, 359.79 dp: the banner is omitted.
      */
     @Test
     fun BA_7_theViewportIsCountedInTheLayoutsPixels() {
         val d = 2.4375f
         val window = WindowSize(1080 / d, 1351 / d, 59 / d, 117 / d, 0f)
-        assertEquals(StripPlan(null, null), BottomArea.plan(window, 122 / d, { 64 }, wanted = true, hidden = false, density = d))
+        assertEquals(StripPlan(null, null), BottomArea.plan(window, 122 / d, { 68 }, wanted = true, hidden = false, density = d))
         // Every window the plan keeps a banner for has 360 dp of viewport in the layout's pixels: the window's whole
         // pixels less the bars', the bar's and the strip's, the strip rounded as the layout rounds its dp.
         val problems = mutableListOf<String>()
@@ -110,7 +110,7 @@ class BottomAreaTest {
 
     @Test
     fun BA_2_theGuardRunsFromTheBannersTopToTheBar() {
-        assertEquals(51f + 8f, BottomArea.guardDp(51))
+        assertEquals(51f + 4f, BottomArea.guardDp(51))
         // The guard's bottom is the bar's top: the stack's top minus the guard.
         val stack = BottomArea.heightDp(menuDefault, 51, 48f)
         assertEquals(stack, 48f + menuDefault + BottomArea.guardDp(51))
@@ -189,7 +189,7 @@ class BottomAreaTest {
     @Test
     fun BA_10_theContentPaddingIsTheStackWithTheReservedStrip() {
         // With a strip: menu block, gap, banner and inset; scrolled to the end the last row ends above the banner.
-        assertEquals(menuDefault + 8f + 51f + 48f, BottomArea.contentPaddingDp(BottomArea.heightDp(menuDefault, 51, 48f), keyboardDp = 0f))
+        assertEquals(menuDefault + 4f + 51f + 48f, BottomArea.contentPaddingDp(BottomArea.heightDp(menuDefault, 51, 48f), keyboardDp = 0f))
         // Without one: the menu block and the inset only, no banner-height gap.
         assertEquals(menuDefault + 48f, BottomArea.contentPaddingDp(BottomArea.heightDp(menuDefault, null, 48f), keyboardDp = 0f))
         // Gesture navigation's thinner inset, and the menu grown at the largest text.
@@ -210,7 +210,7 @@ class BottomAreaTest {
     @Test
     fun theConstantsAreTheSpecsStartingValues() {
         assertEquals(360f, BottomArea.MIN_VIEWPORT_DP)
-        assertEquals(8f, BottomArea.GAP_DP)
+        assertEquals(4f, BottomArea.GAP_DP)
         assertEquals(48f, BottomArea.TAB_TARGET_DP)
         assertNull(BottomArea.plan(phone, menuDefault, { 0 }, wanted = true, hidden = false).target, "a banner without height has no strip")
     }

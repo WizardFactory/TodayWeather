@@ -79,7 +79,7 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * The shell's bottom stack (#3270; #3392, the full-width tab bar; specs/issue-3246.md BA-1 to BA-11) with a [TestBanner]:
- * the page under the whole stack, the inset counted once, the banner 8 dp above the bar at its width (the window's inner
+ * the page under the whole stack, the inset counted once, the banner 4 dp above the bar at its width (the window's inner
  * width), the gap taking its touches, the page's bottom content padding equal to the stack (the strip, not
  * the fill), the strip reserved before the fill and changed only at a stable moment while the menu never moves, the
  * hides, the 360 dp omission with the measured menu, the menu's targets and semantics, a new width, the keyboard, a page
@@ -199,7 +199,8 @@ class ShellBottomAreaTest {
         near("the page runs the whole height", root().bottom, page.bottom)
         near("the inset once, under the menu block", root().bottom - 48.dp, block.bottom)
         near("the bar is the menu block, nothing under it (#3392)", block.bottom, menu.bottom)
-        near("the banner 8 dp above the bar", menu.top - BottomArea.GAP_DP.dp, ad.bottom)
+        near("the banner 4 dp above the bar", menu.top - 4.dp, ad.bottom)
+        near("the banner gap equals BottomArea.GAP_DP", menu.top - BottomArea.GAP_DP.dp, ad.bottom)
         near("the strip starts at the banner's top", ad.top, strip.top)
         near("and ends at the menu's surface", menu.top, strip.bottom)
         near("the strip is the window's width", root().right - root().left, strip.right - strip.left)
@@ -284,7 +285,7 @@ class ShellBottomAreaTest {
         quiet()
         assertEquals("a strip was reported", 384, banner.reserved)
         assertEquals("the strip is on screen when the banner is requested", true, stripAtRequest)
-        near("and the pages' padding includes it", menuBlock + 58.dp, paddingAtRequest ?: 0.dp)
+        near("and the pages' padding includes it", menuBlock + (50 + BottomArea.GAP_DP).dp, paddingAtRequest ?: 0.dp)
     }
 
     /**
@@ -303,7 +304,7 @@ class ShellBottomAreaTest {
         quiet()
         assertEquals("the strip at the new adaptive height", Strip(384, 60), banner.reservedStrip)
         assertEquals(Strip(384, 60), banner.slotStrip)
-        near("the strip's area grew", (60 + 8).dp, height(bounds(ShellTags.BANNER_STRIP)))
+        near("the strip's area grew", (60 + BottomArea.GAP_DP).dp, height(bounds(ShellTags.BANNER_STRIP)))
         // BA-7 with the new height: a window that keeps 360 dp with 50 but not with 120 omits the banner.
         banner.heightDp = 300
         height = 690.dp
@@ -398,7 +399,7 @@ class ShellBottomAreaTest {
         assertFalse("inert while it loads", exists(ShellTags.BANNER))
         val menu = bounds(ShellTags.TAB_MENU)
         val padding = stackPadding()
-        near("the padding includes the reserved strip before the fill", height(bounds(ShellTags.BOTTOM_MENU)) + 58.dp, padding)
+        near("the padding includes the reserved strip before the fill", height(bounds(ShellTags.BOTTOM_MENU)) + (50 + BottomArea.GAP_DP).dp, padding)
         banner.loaded = true
         rule.waitForIdle()
         assertTrue(exists(ShellTags.BANNER))
@@ -449,7 +450,7 @@ class ShellBottomAreaTest {
     }
 
     @Test
-    @Config(qualifiers = "w360dp-h480dp-port", fontScale = 1f)
+    @Config(qualifiers = "w360dp-h476dp-port", fontScale = 1f)
     fun BA_7_theDefaultTextSizeKeepsTheBannerInAShortWindow() {
         val banner = TestBanner()
         show(banner)
@@ -458,7 +459,7 @@ class ShellBottomAreaTest {
     }
 
     @Test
-    @Config(qualifiers = "w360dp-h480dp-port", fontScale = 2f)
+    @Config(qualifiers = "w360dp-h476dp-port", fontScale = 2f)
     fun BA_7_largeFontOmitsTheBanner() {
         val banner = TestBanner()
         show(banner, longPage = true)

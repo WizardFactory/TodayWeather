@@ -76,7 +76,7 @@
     }
   },
   "sources": {
-    "android/app/src/androidTest/java/net/wizardfactory/todayweather/AdsDeviceTest.kt": "7d718b24edf1e76b50ce45ba08faf155e477edb667bbb476bbb7895c0b7a0da2",
+    "android/app/src/androidTest/java/net/wizardfactory/todayweather/AdsDeviceTest.kt": "27d10089bc64b053d342da75ca18eb32270c3e8d1f0ec46b15954f7a5b454abd",
     "android/app/src/androidTest/java/net/wizardfactory/todayweather/AppOpenOnlineDeviceTest.kt": "72dd01d404fa7d831f72132df964ebd9a962228b1b8a930009890b9652b86532",
     "android/app/src/androidTest/java/net/wizardfactory/todayweather/AppOpenDeviceTest.kt": "0bcc310d1d2055275f367eddba007af084f55eee7479e22647cebc39a3bb2e80",
     "android/app/src/androidTest/java/net/wizardfactory/todayweather/TestRunner.kt": "43e81574d960a0fccd96e97d23506a508b668909e70db58675c93873416e38cf",
@@ -87,9 +87,9 @@
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AdMobBanner.kt": "f956991bc4138fbb395a27b48334e12c07ea9b4d3c020f5e02522852f673ff86",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenAds.kt": "0482f403482c3872c4a918367e7dd60e8d1266c820ffe3e2df98eccb6e48ed1d",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenService.kt": "89d5883fa226ff02676ec55ce694d756b982c57f5feec00216a858abae510478",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt": "0c7fd0123199654c93ba24b2b8e410940edde392493df3c7ff33082997559f2a",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt": "3b83e186dfbec5298a0d859c3544acf8e16d37e6c9b694044d77f614d9f0a5a9",
     "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt": "3ca1a466610de66b38fe8bbbe87e5596057bc68460ee69d17d6c6be989b2966b",
-    "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BottomArea.kt": "f55b1bddcea9471bef7180f2db30c2b15e4e92e0fe6ae129075fc20a4c07fc51",
+    "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BottomArea.kt": "8588e14cb6df326a702789106aa13906979186f2388e070e002f8c97c4e0050e",
     "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Glyphs.kt": "740f818877aeba7ef0a2d565ca6094a602959ef86d9ca2f8843b00b95ee64bf5",
     "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BannerDecision.kt": "f0bf875515b83db739744685bbcf0e8b400cbe157367b5d2d6559192b9ed60e2",
     "android/app/build.gradle.kts": "7ae65d881d0b92c9a93498e427e9bcab10f13b4f9b69e3a947803a7973e406ae",
@@ -520,6 +520,17 @@
         "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt"
       ],
       "scope": "Review round 6 (CODEX-3396-14, CLAUDE-3396-1): PageViewport reads live cover state at measure and placement so a CoverBanner opening on the same frame as a viewport shrink never scrolls the covered page, and stale comment names are updated. The screenshots do not change; the hash is renewed without rerunning."
+    },
+    {
+      "id": "issue-3395-banner-gap-4dp",
+      "issue": 3395,
+      "date": "2026-12-10 (Asia/Seoul)",
+      "changed_sources": [
+        "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BottomArea.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt",
+        "android/app/src/androidTest/java/net/wizardfactory/todayweather/AdsDeviceTest.kt"
+      ],
+      "scope": "AK 2026-12-10 spacing adjustment: tightened BottomArea.GAP_DP between the anchored banner and the full-width tab bar from 8 dp to 4 dp (and updated AdsDeviceTest's assertion and Shell.kt KDoc). The manual's earlier screenshots were not recaptured for this 4 dp gap tweak; the hashes are renewed to record the current source revision."
     }
   ]
 }

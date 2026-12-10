@@ -34,10 +34,10 @@ object BottomArea {
     const val MIN_VIEWPORT_DP = 360f
 
     /**
-     * Non-interactive space between the banner and the tab bar (BA-2; AK, 2026-12-01: about 8 as in the reference),
-     * part of the strip: without a banner the bar meets the page.
+     * Non-interactive space between the banner and the tab bar (BA-2; AK, 2026-12-10: tightened from 8 dp to 4 dp to
+     * match the AdMob iOS reference screenshot), part of the strip: without a banner the bar meets the page.
      */
-    const val GAP_DP = 8f
+    const val GAP_DP = 4f
 
     /** A tab's least width and height (BA-8). */
     const val TAB_TARGET_DP = 48f

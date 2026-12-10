@@ -262,7 +262,7 @@ class TabContent(
  * fixed space for the banner, as AdMob's banner guidance asks; #3392, AK 2026-12-09: a full-width tab bar, as YouTube
  * Android). From the bottom lie the navigation bar's inset (counted once; with gesture navigation the bar's color runs
  * under it), the opaque tab bar across the window's inner width and, while one is reserved, the [banner] at that width
- * above the bar with an 8 dp non-interactive gap. Each page's viewport ends at the stack's top (its box padded by the
+ * above the bar with a 4 dp non-interactive gap. Each page's viewport ends at the stack's top (its box padded by the
  * stack's height, [ShellTags.PAGE_VIEWPORT]): nothing of the page lies under the banner or the bar, and the gap shows the
  * page's background. The bar's hairline on its top edge is the one line while it shows (CODEX-3393-2). The bar never
  * moves. The stack's lengths are the layout's whole pixels, the strip's included ([BottomArea.stripPx]), so BA-7 counts
