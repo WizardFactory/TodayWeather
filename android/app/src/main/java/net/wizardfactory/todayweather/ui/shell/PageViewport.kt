@@ -25,16 +25,18 @@ import androidx.compose.ui.layout.positionInRoot
  *
  * - Every vertically scrolling page registers its [ScrollState] and its viewport while it is composed ([scrollOwner]):
  *   the tab's page on the tab layer, a page over the tabs on the layer above, which wins.
- * - At the padding change, in the shell's composition and before the shrunken viewport is laid out, the node is read from
- *   the compose view's public `AccessibilityNodeProvider.findFocus(FOCUS_ACCESSIBILITY)`. A layer under a surface the
- *   registry does not hold (the side menu while it is composed, also while it leaves; a dialog or popup in the shell; a
- *   page over the tabs for the tab layer) moves nothing: the node may be that surface's (CODEX-3271-42). The owner is the
- *   topmost registered scroll of an uncovered layer whose old viewport holds the node's centre; its new end is its own old
- *   end less its own layer's growth. That scroll alone moves by what the new end would cut of the node
- *   (`min(node bottom, old end) - new end`), at most until the node's top reaches its viewport's top, with
- *   `dispatchRawDelta`: no animation, nothing in flight.
- *   What the old scroll range can take moves at once; the rest, if the node lies at the content's end, moves as that
- *   scroll is laid out with the new viewport in the same frame. Nothing outlives the frame.
+ * - During measure ([prepare]), before child scroll layers measure and clip with the new padding, the focused node is
+ *   read from the compose view's public `AccessibilityNodeProvider.findFocus(FOCUS_ACCESSIBILITY)` without mutating state.
+ *   A layer under a surface the registry does not hold (the side menu while it is composed, also while it leaves; a dialog
+ *   or popup in the shell; a page over the tabs for the tab layer) moves nothing: the node may be that surface's
+ *   (CODEX-3271-42). Live cover state is rechecked in both [prepare] and [commit] so a cover opening on the same frame
+ *   as a viewport shrink never scrolls the covered page (CODEX-3396-14). The owner is the topmost registered scroll of an
+ *   uncovered layer whose old viewport holds the node's centre; its new end is its own old end less its own layer's
+ *   growth. That scroll alone moves during placement ([commit], only if the layout pass is placed; CODEX-3396-12) by
+ *   what the new end would cut of the node (`min(node bottom, old end) - new end`), at most until the node's top reaches
+ *   its viewport's top, with `dispatchRawDelta`: no animation, nothing in flight. What the old scroll range can take moves
+ *   at once; the rest, if the node lies at the content's end, moves as that scroll is laid out with the new viewport in
+ *   the same frame. Nothing outlives the frame.
  * - The node info names no owner the app can read: its parent and child links need an accessibility service's connection
  *   (`getParent` refuses an unsealed info), and its node id and Compose's semantics tree are hidden or internal outside
  *   test APIs. So the shell names the surfaces over each layer instead. In a page's viewport only the header lies outside
@@ -108,37 +110,39 @@ internal class PageViewport {
         val ime: Float,
         val owner: Owner?,
         val by: Float,
+        val isDialog: () -> Boolean = { false },
     ) {
         var committed = false
     }
 
     /**
-     * Reads the current viewport and accessibility focus during measure without mutating scroll or history state
-     * (CODEX-3396-8, -12): [height] is the viewport box's height in this measure pass, [tab] its bottom padding,
-     * [over] the bottom inset a page over the tabs ends at, and [ime] the keyboard height (pixels). Because this runs
-     * before child scroll layers measure with the new padding, focused descendants at the viewport's end are not yet
-     * clipped out of screen bounds. Returns a [PendingLayout] that [commit] applies only if this pass is actually placed,
-     * so unplaced speculative measures never move the page or overwrite [layerKept].
+     * Reads the current viewport, live cover state, and accessibility focus during measure without mutating scroll or
+     * history state (CODEX-3396-8, -12, -14): [height] is the viewport box's height in this measure pass, [tab] its bottom
+     * padding, [over] the bottom inset a page over the tabs ends at, [ime] the keyboard height (pixels), and [dialog] reads
+     * live cover state (`CoverBanner` registers in `DisposableEffect` after composition). Because this runs before child
+     * scroll layers measure with the new padding, focused descendants at the viewport's end are not yet clipped out of
+     * screen bounds. Returns a [PendingLayout] that [commit] applies only if this pass is actually placed, so unplaced
+     * speculative measures never move the page or overwrite [layerKept].
      */
-    fun prepare(view: View, height: Float, tab: Float, over: Float, ime: Float, overTabs: Boolean, dialog: Boolean): PendingLayout {
+    fun prepare(view: View, height: Float, tab: Float, over: Float, ime: Float, overTabs: Boolean, dialog: () -> Boolean): PendingLayout {
         val kept = floatArrayOf(height - tab, height + ime - over)
         val grew = FloatArray(2) { layer -> layerKept[layer].let { if (it.isNaN()) 0f else it - kept[layer] } }
         val keyboard = ime == imePx
         val covered = when {
-            surfaces > 0 || dialog -> OVER_LAYER
+            surfaces > 0 || dialog() -> OVER_LAYER
             overTabs -> TAB_LAYER
             else -> NO_LAYER
         }
         val adjustment = if (keyboard && bottom > 0f && grew.any { it > 0.5f }) accessibilityFocusScroll(view, grew, covered) else null
-        return PendingLayout(kept, ime, adjustment?.first, adjustment?.second ?: 0f)
+        return PendingLayout(kept, ime, adjustment?.first, adjustment?.second ?: 0f, dialog)
     }
 
     /**
-     * Commits a measured [PendingLayout] when the viewport is placed (CODEX-3396-12): updates [layerKept] and [imePx]
-     * and, if [prepare] computed a shrink scroll adjustment for a still-registered [Owner], scrolls its page before child
-     * scroll layers place. Each layer's end moves on its content by the change of the height it keeps under its top
-     * (`dispatchRawDelta` with any remaining range deferred to [scrollOwner]). Safe if invoked more than once for the
-     * same measure pass.
+     * Commits a measured [PendingLayout] when the viewport is placed (CODEX-3396-12, -14): updates [layerKept] and [imePx]
+     * and, if no shell surface or live cover dialog opened by placement time and [prepare] computed a shrink scroll
+     * adjustment for a still-registered [Owner], scrolls its page before child scroll layers place. Each layer's end moves on
+     * its content by the change of the height it keeps under its top (`dispatchRawDelta` with any remaining range deferred to
+     * [scrollOwner]). Safe if invoked more than once for the same measure pass.
      */
     fun commit(pending: PendingLayout) {
         if (pending.committed) return
@@ -146,7 +150,7 @@ internal class PageViewport {
         pending.kept.copyInto(layerKept)
         imePx = pending.ime
         val owner = pending.owner
-        if (owner != null && pending.by > 0.5f && owner in owners) {
+        if (owner != null && pending.by > 0.5f && owner in owners && surfaces == 0 && !pending.isDialog()) {
             val now = minOf(pending.by, (owner.state.maxValue - owner.state.value).toFloat())
             if (now > 0f) owner.state.dispatchRawDelta(now)
             owner.rest = pending.by - now

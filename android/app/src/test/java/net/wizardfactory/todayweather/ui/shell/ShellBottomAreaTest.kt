@@ -1696,7 +1696,8 @@ class ShellBottomAreaTest {
 
     /**
      * CODEX-3396-12 (#3395): an intermediate measure pass of the shell whose height is never placed does not run
-     * [PageViewport.laidOut] or move an accessibility-focused page's scroll offset.
+     * [PageViewport.commit] or apply `PageViewport`'s accessibility-focus scroll adjustment (distinct from Compose's own
+     * `ScrollNode.measure` `maxValue` clamping near the end of a page; CODEX-3396-15).
      */
     @Test
     fun CODEX_3396_12_unplacedSpeculativeMeasureDoesNotMoveReadingPosition() {
@@ -1753,5 +1754,74 @@ class ShellBottomAreaTest {
         assertTrue("row $i ended at $beforeEnd px past the new stack's top ${stackTopPx()} px", beforeEnd > stackTopPx() + 1f)
         assertTrue("placed reservation still moves row $i above ${stackTopPx()} px", wholeAboveTheStack(i))
         assertTrue("scroll moved from 0 after placed shrink", pageOffset() > 0.5f)
+    }
+
+    /**
+     * CODEX-3396-14 (#3395): opening a [CoverBanner] dialog on the same frame the viewport shrinks keeps the covered
+     * tab page from scrolling, even though `CoverBanner` registers in a `DisposableEffect` after composition.
+     */
+    @Test
+    fun CODEX_3396_14_openingACoverInTheSameFrameAsAViewportShrinkDoesNotScrollThePage() {
+        var boxHeight by mutableStateOf(600.dp)
+        var popupOpen by mutableStateOf(false)
+        rule.setContent {
+            Box(Modifier.width(384.dp).height(boxHeight)) {
+                TodayWeatherShell(
+                    ShellState(Theme.LIGHT, "KR", Tab.HOURLY, "2.1.0"),
+                    onRefresh = {},
+                    onMenuRow = {},
+                    onExit = {},
+                    banner = TestBanner(wanted = false).host(),
+                    popups = {
+                        if (popupOpen) Box(Modifier.fillMaxSize()) { CoverBanner() }
+                    },
+                ) {
+                    TabContent(refreshing = false, page = {
+                        val scroll = rememberScrollState()
+                        Column(Modifier.fillMaxSize().scrollOwner(scroll).verticalScroll(scroll).testTag(LONG_PAGE)) {
+                            repeat(ROWS) { i ->
+                                Text("row $i", Modifier.fillMaxWidth().height(48.dp).clickable {}.testTag(row(i)))
+                            }
+                        }
+                    })
+                }
+            }
+        }
+        rule.waitForIdle()
+        exploration(true)
+        val i = (0 until ROWS).last { node(row(it)).fullBottom() <= stackTopPx() - 1f }
+        assertTrue(accessibilityAction(node(row(i)).id, accessibilityFocus))
+        assertEquals(0f, pageOffset(), 0.5f)
+
+        popupOpen = true
+        boxHeight = 480.dp
+        rule.waitForIdle()
+        assertEquals("opening a tab cover in the same frame as a shrink keeps the page un-scrolled", 0f, pageOffset(), 0.5f)
+    }
+
+    /**
+     * CODEX-3396-14 (#3395): opening an overlay's own [CoverBanner] dialog on the same frame the viewport shrinks keeps
+     * the covered overlay list from scrolling (`BannerCovers.inPage`).
+     */
+    @Test
+    fun CODEX_3396_14_openingAnInPageCoverInTheSameFrameAsAViewportShrinkDoesNotScrollTheOverlay() {
+        var boxHeight by mutableStateOf(600.dp)
+        var overPopupOpen by mutableStateOf(false)
+        show(banner = TestBanner(wanted = false), height = { boxHeight }, longPage = true, over = { true }, overList = true,
+            overDialog = { overPopupOpen })
+        insets(navigation = 0)
+        quiet()
+        exploration(true)
+        fun listOffset() = node(OVER_LIST).config[SemanticsProperties.VerticalScrollAxisRange].value()
+        val overEnd = node(OVER_LIST).boundsInRoot.bottom
+        val j = (0 until 40).last { node(overRow(it)).fullBottom() <= overEnd - 1f }
+        assertTrue(accessibilityAction(node(overRow(j)).id, accessibilityFocus))
+        assertEquals(0f, listOffset(), 0.5f)
+
+        overPopupOpen = true
+        boxHeight = 480.dp
+        rule.waitForIdle()
+        assertEquals("opening an in-page cover in the same frame as a shrink keeps the overlay list un-scrolled",
+            0f, listOffset(), 0.5f)
     }
 }

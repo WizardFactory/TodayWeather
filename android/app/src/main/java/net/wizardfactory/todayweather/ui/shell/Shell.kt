@@ -403,7 +403,7 @@ fun TodayWeatherShell(
                 // over the tabs changes nothing here: the plan is the tab's (tabHidden), and the page itself shows no strip
                 // (BannerStripBox, OverlayHost; #3383).
                 reservation.target(plan.target, Triple(window, menuBlockPx, bannerHeight))
-                // The banner hears of a strip only from the layout pass that places it (stripLayout), so a request waits
+                // The banner hears of a strip only from the layout pass that places it (BannerStripBox), so a request waits
                 // for a strip on screen (BA-3, CODEX-3271-2, -3396-9); this plan only keeps or drops that grant, and a
                 // release needs no layout and is heard at once.
                 report.send()
@@ -415,13 +415,13 @@ fun TodayWeatherShell(
         // around the bar drawn in the same pass (CODEX-3396-5). BA-7's plan and the reservation above read the bar's
         // height a frame late (menuBlockPx), as they read the window: they decide whether a strip is reserved, which
         // changes only at a stable transition (BA-5). Whether the banner may show is the strip's own layout pass's
-        // (stripLayout, CODEX-3396-7): a pass that leaves the viewport under 360 dp with the strip, or is not the one the
+        // (BannerStripBox, CODEX-3396-7): a pass that leaves the viewport under 360 dp with the strip, or is not the one the
         // plan was made for, draws no creative and withdraws the banner's report at once, so nothing shows or is
         // requested until a laid-out strip matching a plan is reported again.
         fun stackPx(barPx: Int) = BottomArea.heightPx(barPx / density.density, strip?.heightDp, window.bottomInsetDp, density.density)
         fun contentPaddingPx(barPx: Int) = maxOf(0, stackPx(barPx) - imePx)
         // A reserved strip shrinks the viewport: the node with the accessibility focus, shown whole until now, stays shown
-        // (keepAccessibilityFocus); Compose keeps the input-focused child in view itself.
+        // (PageViewport.prepare / PageViewport.commit); Compose keeps the input-focused child in view itself.
         val viewport = remember { PageViewport() }
         val view = LocalView.current
         // A page over the tabs ends at the navigation inset's top: it never has a strip under it (BA-6, #3383; OverlayHost).
@@ -431,8 +431,6 @@ fun TodayWeatherShell(
         val inputMode = LocalInputModeManager.current
         val currentFocusManager by rememberUpdatedState(focusManager)
         val currentInputMode by rememberUpdatedState(inputMode)
-        // A dialog, sheet or popup shows, the shell's or a page's: the viewport keeps no accessibility focus in view then.
-        val dialogShown = covers.any || covers.inPage || exitAsked
         LaunchedEffect(shellFocus, navigation, overTabsNow, modalFocus) {
             snapshotFlow { Triple(navigation.menuOpen, overTabsNow.value, modalFocus.top) }
                 .collect { (menu, over, modal) ->
@@ -472,8 +470,11 @@ fun TodayWeatherShell(
                         Box(Modifier.fillMaxSize().bottomPadding(
                             bottomPx = { widthPx, heightPx ->
                                 val padding = contentPaddingPx(tabBar.at(widthPx).heightPx)
+                                // CoverBanner() registers in DisposableEffect after composition, so reading covers live
+                                // during measure and placement prevents a cover opening on the same frame as a shrink from
+                                // scrolling its page (CODEX-3396-14).
                                 padding to viewport.prepare(view, heightPx.toFloat(), padding.toFloat(), overBottom * density.density, imePx.toFloat(),
-                                    overTabs = overTabs, dialog = dialogShown)
+                                    overTabs = overTabs, dialog = { covers.any || covers.inPage || exitAsked })
                             },
                             onPlace = viewport::commit,
                         ).onPlaced(viewport::placed).testTag(ShellTags.PAGE_VIEWPORT)) {

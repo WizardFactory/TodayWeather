@@ -87,7 +87,7 @@
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AdMobBanner.kt": "f956991bc4138fbb395a27b48334e12c07ea9b4d3c020f5e02522852f673ff86",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenAds.kt": "0482f403482c3872c4a918367e7dd60e8d1266c820ffe3e2df98eccb6e48ed1d",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenService.kt": "89d5883fa226ff02676ec55ce694d756b982c57f5feec00216a858abae510478",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt": "e7b9b48860d6a4dbe442e5b32a0f853a8e10d9cba8837874a43a98a2b2a51b1e",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt": "0c7fd0123199654c93ba24b2b8e410940edde392493df3c7ff33082997559f2a",
     "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt": "3ca1a466610de66b38fe8bbbe87e5596057bc68460ee69d17d6c6be989b2966b",
     "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BottomArea.kt": "f55b1bddcea9471bef7180f2db30c2b15e4e92e0fe6ae129075fc20a4c07fc51",
     "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Glyphs.kt": "740f818877aeba7ef0a2d565ca6094a602959ef86d9ca2f8843b00b95ee64bf5",
@@ -511,6 +511,15 @@
         "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt"
       ],
       "scope": "Review round 5 (CODEX-3396-11, -12; CLAUDE-3396-1, -2): BannerStripBox keeps its strip container while subcomposing and detaching its child banner subtree synchronously on BA-7/plan failure and AdMobBanner tracks visibility explicitly; PageViewport prepares focus adjustments during measure before child clipping and commits only when placed. The screenshots do not change; the hashes are renewed without rerunning."
+    },
+    {
+      "id": "issue-3395-codex-r6",
+      "issue": 3395,
+      "date": "2026-12-10 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt"
+      ],
+      "scope": "Review round 6 (CODEX-3396-14, CLAUDE-3396-1): PageViewport reads live cover state at measure and placement so a CoverBanner opening on the same frame as a viewport shrink never scrolls the covered page, and stale comment names are updated. The screenshots do not change; the hash is renewed without rerunning."
     }
   ]
 }
