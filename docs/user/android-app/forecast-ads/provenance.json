@@ -92,7 +92,7 @@
     "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BottomArea.kt": "8588e14cb6df326a702789106aa13906979186f2388e070e002f8c97c4e0050e",
     "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Glyphs.kt": "740f818877aeba7ef0a2d565ca6094a602959ef86d9ca2f8843b00b95ee64bf5",
     "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BannerDecision.kt": "f0bf875515b83db739744685bbcf0e8b400cbe157367b5d2d6559192b9ed60e2",
-    "android/app/build.gradle.kts": "7ae65d881d0b92c9a93498e427e9bcab10f13b4f9b69e3a947803a7973e406ae",
+    "android/app/build.gradle.kts": "47d0707b016aaf2bd951472018eb79a5c4d43a014c19da7e24fb30855d37b2fc",
     "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/TabLabels.kt": "5ae8797084c50306e183356b0a8c7603a037f310e061599e389dee67e985f6f8",
     "android/app/src/main/res/values/tab_strings.xml": "bcb7bd11e8113766999a3ddfada00c88fbe8da7dfcc6ea76498554dc5d8b23d0"
   },
@@ -531,6 +531,15 @@
         "android/app/src/androidTest/java/net/wizardfactory/todayweather/AdsDeviceTest.kt"
       ],
       "scope": "AK 2026-12-10 spacing adjustment: tightened BottomArea.GAP_DP between the anchored banner and the full-width tab bar from 8 dp to 4 dp (and updated AdsDeviceTest's assertion and Shell.kt KDoc). The manual's earlier screenshots were not recaptured for this 4 dp gap tweak; the hashes are renewed to record the current source revision."
+    },
+    {
+      "id": "version-2.2.1",
+      "issue": 3395,
+      "date": "2026-12-11 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/build.gradle.kts"
+      ],
+      "scope": "AK 2026-12-11 version update: bumped android/app/build.gradle.kts to versionName 2.2.1 (versionCode 202010). The earlier captures were not rerun; the hash is renewed to record the current build file."
     }
   ]
 }
