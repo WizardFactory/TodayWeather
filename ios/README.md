@@ -764,7 +764,7 @@ xcodebuild -project TodayWeather.xcodeproj -scheme TodayWeather \
 ```
 
 Before distribution, inspect the signed app in `Products/Applications/` inside
-the archive. Run `python3 tools/ads/check_release.py build/TodayWeather.xcarchive/Products/Applications/TodayWeather.app` from `ios/` to check the resolved release settings without printing identifiers. It also refuses a marketing version below 2.2.0 (#3263): the Remote Config condition that turns the banner on serves iOS 2.2.0 and later, so this build archived as 2.0.x or 2.1.x would show no ad by default; set `TW_IOS_VERSION` to 2.2.0 or later. Debug builds are not checked. Repeat on the exported app. Use `codesign --verify --deep --strict` and
+the archive. Run `python3 tools/ads/check_release.py build/TodayWeather.xcarchive/Products/Applications/TodayWeather.app` from `ios/` to check the resolved release settings without printing identifiers. It also refuses a marketing version below 2.2.0 (#3263): the Remote Config condition that turns the banner on serves iOS 2.2.0 and later, so this build archived as 2.0.x or 2.1.x would show no ad by default; `TodayWeather.xcodeproj` defaults `MARKETING_VERSION` to `2.2.1` (AK, 2026-12-11), and release archives still pass `TW_IOS_VERSION` (2.2.0 or later). Debug builds are not checked. Repeat on the exported app. Use `codesign --verify --deep --strict` and
 `codesign -d --entitlements -` on the app. Check that the embedded profile
 matches the signing team and application identifier, and that the signature
 contains `aps-environment=production` and
