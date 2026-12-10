@@ -11,6 +11,7 @@ Private inputs are the build and release files that stay out of Git: ad unit IDs
 | Release files of the store builds (Android keystore, Firebase files, ad client configuration) | The directory named by `TW_RELEASE_LOCAL_DIR` in the release workspace's `client/.env` | [Cordova store release](cordova-store-release.md) |
 | iOS distribution signing | Keychain, plus the signing backup | [Cordova store release](cordova-store-release.md) |
 | GTM access files | `~/.config/todayweather/gtm/` | [GTM access snapshot](#the-gtm-access-snapshot) |
+| LLM vision calibration keys (`llm.env`) | `~/.config/todayweather/llm/` | [LLM keys snapshot](#the-llm-keys-snapshot) |
 
 Directories are mode 0700 and files 0600. A worktree only ever holds a copy for one build; remove it after the build.
 
@@ -29,6 +30,7 @@ Every object is written with server-side encryption and a conditional create, so
 | --- | --- | --- |
 | `native-inputs` | Android `android/private.properties` and `release/tw-google-services.json` (the Android build's `google-services.json`), iOS `ios/Private.xcconfig` and `ios/GoogleService-Info.plist` | `scripts/private-inputs.py` |
 | `gtm-access` | The GTM access files except `aws-credentials`: `gtm/gtm.env`, the App Store sales report key (`gtm/AuthKey_<key-id>.p8`), `gtm/admob-oauth-client.json`, `gtm/admob-oauth.json` and `gtm/README.md` | `scripts/private-inputs.py`, files named on the command line |
+| `llm-keys` | Vision calibration API environment file (`llm/llm.env`) | `scripts/private-inputs.py`, file named on the command line |
 | none (time only) | Store-build release files | Manual capture on 2026-10-01 |
 | `ios-signing` | iOS distribution certificate, key and provisioning profile; the Watch app and complication profiles when they exist ([Apple Watch signing](#apple-watch-signing-3325)) | Manual capture on 2026-10-02 |
 
@@ -50,6 +52,14 @@ TW_RELEASE_ENV='<release workspace>/client/.env' python3 scripts/private-inputs.
 ```
 
 Never add `gtm/aws-credentials`. The GTM operator rotates or reissues this key using the private access runbook.
+
+### The llm-keys snapshot
+
+`llm.env` under `~/.config/todayweather/llm/` holds local Vision LLM API keys (`GEMINI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`) used for runtime and offline visual layout calibration and is excluded from Git. Snapshot it after updates with:
+
+```sh
+TW_RELEASE_ENV='<release workspace>/client/.env' python3 scripts/private-inputs.py snapshot --label llm-keys llm/llm.env
+```
 
 The native Android build's `google-services.json` is the store build's Firebase file, `release/tw-google-services.json` under `~/.config/todayweather/` (the directory `TW_RELEASE_LOCAL_DIR` names). The tool always includes a label's files, even when you name others.
 

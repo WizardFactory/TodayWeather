@@ -1,0 +1,145 @@
+{
+  "schemaVersion": 1,
+  "profileId": "608x772",
+  "source": "builtin",
+  "provider": null,
+  "canvas": {
+    "width": 608,
+    "height": 772
+  },
+  "pollutant": "ANY",
+  "mapArea": {
+    "left": 11,
+    "right": 597,
+    "top": 42,
+    "bottom": 761
+  },
+  "projection": {
+    "kind": "lcc_nier_09km",
+    "lcc": {
+      "lon0": 126,
+      "lat1": 30,
+      "lat2": 60,
+      "s": 6297.7707,
+      "sx": 1,
+      "sy": 1,
+      "ox": 174.1305,
+      "oy": -6559.3006,
+      "dxNorm": 0,
+      "dyNorm": 0,
+      "coastlineScore": 0.99,
+      "jejuScore": 1
+    },
+    "coordi": {
+      "top_lat": 39.4289,
+      "bottom_lat": 32.6479,
+      "left_lon": 124.0217,
+      "right_lon": 131.1222
+    }
+  },
+  "legend": {
+    "orientation": "horizontal",
+    "direction": "low_to_high",
+    "style": "continuous",
+    "bar": {
+      "xStart": 354,
+      "xEnd": 567,
+      "yStart": 718,
+      "yEnd": 722,
+      "marginOuter1": 711,
+      "marginOuter2": 729
+    },
+    "exclusionBox": {
+      "left": 338,
+      "right": 589,
+      "top": 679,
+      "bottom": 752
+    },
+    "segments": [
+      {
+        "hue": "blue",
+        "gradeIndex": 0,
+        "posStart": 354,
+        "posEnd": 383,
+        "maxFlatRun": 9,
+        "maxFlatRunLimit": 14,
+        "distinctLevels": 30,
+        "curveTolerance": 40
+      },
+      {
+        "hue": "green",
+        "gradeIndex": 1,
+        "posStart": 384,
+        "posEnd": 444,
+        "maxFlatRun": 14,
+        "maxFlatRunLimit": 20,
+        "distinctLevels": 61,
+        "curveTolerance": 70
+      },
+      {
+        "hue": "yellow",
+        "gradeIndex": 2,
+        "posStart": 445,
+        "posEnd": 505,
+        "maxFlatRun": 14,
+        "maxFlatRunLimit": 20,
+        "distinctLevels": 61,
+        "curveTolerance": 45
+      },
+      {
+        "hue": "red",
+        "gradeIndex": 3,
+        "posStart": 506,
+        "posEnd": 567,
+        "maxFlatRun": 18,
+        "maxFlatRunLimit": 22,
+        "distinctLevels": 62,
+        "curveTolerance": 75
+      }
+    ],
+    "ticks": {
+      "PM10": [0, 30, 80, 150, 320],
+      "PM25": [0, 15, 35, 75, 200]
+    },
+    "bounds": {
+      "PM10": [[0, 30], [31, 80], [81, 150], [151, 320]],
+      "PM25": [[0, 15], [16, 35], [36, 75], [76, 200]]
+    },
+    "lut": [
+      { "gradeIndex": 0, "u": 0, "rgb": [152, 201, 228] },
+      { "gradeIndex": 0, "u": 1, "rgb": [53, 150, 249] },
+      { "gradeIndex": 1, "u": 0, "rgb": [150, 255, 150] },
+      { "gradeIndex": 1, "u": 0.23333333333333334, "rgb": [0, 254, 0] },
+      { "gradeIndex": 1, "u": 1, "rgb": [0, 118, 0] },
+      { "gradeIndex": 2, "u": 0, "rgb": [240, 240, 0] },
+      { "gradeIndex": 2, "u": 1, "rgb": [100, 100, 0] },
+      { "gradeIndex": 3, "u": 0, "rgb": [255, 150, 150] },
+      { "gradeIndex": 3, "u": 0.45901639344262296, "rgb": [255, 0, 0] },
+      { "gradeIndex": 3, "u": 1, "rgb": [80, 0, 0] }
+    ]
+  },
+  "overlayFilter": {
+    "enabled": true,
+    "maxSearchRadius": 6,
+    "haloNeighborDarkMax": 155,
+    "curveTolerance": 10
+  },
+  "validation": {
+    "verifyCoastline": false,
+    "verifyMapBorder": false,
+    "requireWhiteMargins": true,
+    "minWhiteMarginFraction": 0.95,
+    "checkInterFrameDrift": false,
+    "minMapLegendCoverage": 0.15,
+    "enforceStrictEndpoints": true
+  },
+  "verification": {
+    "frameCount": 48,
+    "firstFrameKst": null,
+    "lastFrameKst": null,
+    "coastlineScore": 0.99,
+    "jejuScore": 1,
+    "mapLegendCoverage": 0.95,
+    "legendFramesVerified": 468
+  }
+}
