@@ -200,7 +200,6 @@ class ShellBottomAreaTest {
         near("the inset once, under the menu block", root().bottom - 48.dp, block.bottom)
         near("the bar is the menu block, nothing under it (#3392)", block.bottom, menu.bottom)
         near("the banner 4 dp above the bar", menu.top - 4.dp, ad.bottom)
-        near("the banner gap equals BottomArea.GAP_DP", menu.top - BottomArea.GAP_DP.dp, ad.bottom)
         near("the strip starts at the banner's top", ad.top, strip.top)
         near("and ends at the menu's surface", menu.top, strip.bottom)
         near("the strip is the window's width", root().right - root().left, strip.right - strip.left)

@@ -266,7 +266,7 @@ class ShellTwAdsTest {
     private fun advanceExactly(ms: Long) = rule.mainClock.advanceTimeBy(ms, ignoreFrameDuration = true)
 
     /**
-     * CODEX-3396-7 (#3395, BA-7): a 58 dp strip in a window as high as leaves the viewport 362 dp with it while the bar
+     * CODEX-3396-7 (#3395, BA-7): a 54 dp strip in a window as high as leaves the viewport 362 dp with it while the bar
      * shows icons only (48 dp, the widest such window); at 384 dp the bar's labels make it taller and the viewport would
      * keep less than 360 dp. In the first frame drawn at 384 dp, and every frame until the plan omits the strip, no banner
      * is drawn, TwAds does not show it and nothing is requested; back at the narrow width the loaded banner shows with no new
