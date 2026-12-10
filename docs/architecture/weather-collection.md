@@ -164,42 +164,78 @@ The older `controllerCollector` supports WU and DSF collection (its DSF requests
 - Current, short, station and air products can have different publication times. Read-time merges may produce partial or differently-aged responses.
 - The historical provider URLs, external geocoder and release environment need separate integration verification before operating this code.
 
-## AirKorea image-derived hourly recovery (#2756)
+## AirKorea image-derived hourly recovery (#2756, #3384)
 
-The local recovery candidate supports the characterized 820×820 NIER 09km
-PM10/PM2P5 animation with a positive integer frame count taken independently from
-each decoded pollutant. The initial #2756 replay covered one 48-frame 23-cycle
-pair; subsequent actual inputs contain 42, 36 and 54 frames for the 05, 11 and
-17 cycles. Those counts are dated observations, not parser constants.
-[Variable-frame evidence](../evidence/tasks/issue-2756/variable-frames.md).
+On 2026-12-01/05 KST (`#3384`), AirKorea transitioned the NIER 09km PM10/PM2P5
+`2days.ani.gif` canvas from `820×820` (preceded historically in 2017 by `820×830`)
+to `608×772` (`2026-11-30 23시` remained `820×820`; `2026-12-01 17시` onwards are
+`608×772`). All three characterized layouts live as canonical `schemaVersion: 1`
+JSON seeds under `server/data/airkorea-layouts/` (`608x772-ANY.json`,
+`820x820-ANY.json`, `820x830-ANY.json`) executed by ONE unified deterministic
+JSON decoder ([portable v1 schema](../reference/airkorea-layout-profile.schema.json)).
+The local candidate defaults to `608×772` configuration while auto-matching all
+three seed sizes unless explicitly locked via `AIRKOREA_KOREA_IMAGE_SIZE_*` (or
+non-default hardcoded `size`), persists/reads JSON profiles via
+[`airkoreaLayoutStore.js`](../../server/lib/airkoreaLayoutStore.js) (memory TTL
++ optional S3 + atomic local disk cache), and adds a fail-closed Vision LLM
+auto-calibrator for unseen future dimensions or same-size format redesigns.
+Positive integer frame counts are taken independently from each decoded
+pollutant GIF (`42/36/54/48` frames observed for cycles `05/11/17/23`). Those
+counts remain dated observations, not parser constants.
+[#3384 characterization](../evidence/tasks/issue-3384/characterization.md)
+and [variable-frame #2756 evidence](../evidence/tasks/issue-2756/variable-frames.md).
 
-The gather worker's 820×830 private setting caused repeated `INVALID_IMAGE`
-failures on 2026-10-15; the image hourly store had zero rows while original
-forecasts and observations were current. The follow-up issue comment reports a
-17-cycle rejection after the initial fix and a separate original-acquisition
-timeout. Those later production observations were not independently rechecked.
-[Initial runtime evidence and replay](../evidence/tasks/issue-2756/verification.md).
+During `#2756`, the gather worker's private `820×830` setting caused repeated
+`INVALID_IMAGE` failures on 2026-10-15; a follow-up issue comment noted a
+17-cycle rejection and an original-acquisition timeout that were not separately
+rechecked in production. [Initial runtime evidence and replay](../evidence/tasks/issue-2756/verification.md).
 
-After original forecast collection, the image controller validates both source
-paths and every decoded frame's shape, calibration and 36-band legend before
-station upserts. The characterized 05/11/17/23 cycle schedule supplies the first
-hour as image date plus cycle hour plus one hour in KST; frame count determines
-the final hour. Directory and model dates must agree. Calendar rollover uses UTC
-fields as KST wall-clock fields, independently of original-publication reuse or
-the host clock. BSON dates encode those KST hours as UTC instants; the shared KAQ
-writer is unchanged.
+After original forecast collection, [`AirkoreaDustImageController`](../../server/controllers/airkorea.dust.image.controller.js)
+and [`AirkoreaImageParser`](../../server/lib/airkorea.finedust.image.parser.js)
+validate both source paths and execute every decoded frame through the unified
+JSON engine ([`lib/airkoreaImageLayout.js`](../../server/lib/airkoreaImageLayout.js)
+-> [`airkoreaLayoutRefiner.js`](../../server/lib/airkoreaLayoutRefiner.js)
+`validateAndExtractDynamicProfile` & `stationFromProfile`):
 
-Each frame's legend colours must match the nominal band sequence within unique,
-non-overlapping neighbourhoods derived from palette spacing, replacing
-the fixed four-level rounding allowance. Station colours use the validated
-palette of that frame and yield quantized lower-threshold concentrations.
-Ambiguous or unmatched station colours omit values; unsupported geometry,
-malformed legends and uncharacterized cycle times reject the image pair.
+- Under `608x772-ANY.json` (`continuous` LUT + `bandSampling: horizontal_5row`),
+  every frame validates white margins (`y=711, 729`), 5-row vertical averages
+  (`y=718..722`) across the Blue → Green → Yellow → Red horizontal bar (`x=354..567`),
+  per-segment flat-run limits, and all-frame map legend coverage (`minMapLegendCoverage >= 0.15`), projects pixel colors onto consecutive
+  same-grade LUT segments aligned with `AqiConverter.value2grade('airkorea', ...)`,
+  projects default coordinates via NIER 09km Lambert Conformal Conic
+  (`slat1=30°, slat2=60°, olon=126°`, RMSE `1.16 px` across 15 landmarks), excludes
+  the legend box (`338..589 × 679..752`) and dark wind-arrow/coastline halos
+  (`max(RGB) < 155 && L∞ > 20`), and takes the closest clean Chebyshev ring (`r=0..6`)
+  lower-median.
+- Under `820x820-ANY.json` (`discrete` 36 bands, `x=680`) or `820x830-ANY.json`
+  (`discrete` 37 bands, `x=678..695`, pre-2018 PM2.5 `[0, 15, 50, 100, 200]`),
+  every frame validates all-frame map coverage (`>= 0.15`) plus vertical band neighborhoods and yields
+  lower-threshold estimates within `r <= 3` through the same JSON engine.
+- On an unlocked run (after minimum `< 150px` canvas `invalid-shape` check and upfront `MAP_*`/`COORDI_*` bounds checks), [`airkoreaLayoutStore.js`](../../server/lib/airkoreaLayoutStore.js)
+  checks memory TTL cache (`AIRKOREA_LAYOUT_S3_CACHE_TTL_MS`, refreshing negative hits immediately when an explicit `profiles` local entry exists), optional S3
+  (`AIRKOREA_LAYOUT_S3_BUCKET`, `SSE: AES256`, `<W>x<H>-<STREAM>.json` -> `-ANY.json`, serializing same-key `putObject` uploads in FIFO order, probing `-ANY.json` on intermediate `403`, immediately evicting each `404 NoSuchKey` key's `mirrors` entry with GET-vs-`404`/PUT epoch guards so delayed GETs never revive deleted mirrors, and preserving untouched `profiles` local entries & race-safe PUT promotions),
+  and strict local cache (`AIRKOREA_LAYOUT_CACHE_PATH`, separating `profiles` local overrides from `mirrors` S3 mirrors, falling back per key in order `mirrors[STREAM]` -> `profiles[STREAM]` -> `mirrors[ANY]` -> `profiles[ANY]`, and failing closed on corrupt JSON/malformed/`null` entries), allowing stored `source === 'llm-calibrated'` (`source !== 'builtin'`)
+  profiles (synced via [`airkorea-layout-sync.js`](../../server/scripts/airkorea-layout-sync.js))
+  to override even existing canvas sizes with `0` LLM calls and `0` code edits.
+  On an unlocked `unsupported-canvas` miss, [`airkoreaLlmCalibrator.js`](../../server/lib/airkoreaLlmCalibrator.js)
+  invokes the Vision LLM chain (`gemini -> openai -> anthropic`, using [`airkoreaPngEncoder.js`](../../server/lib/airkoreaPngEncoder.js))
+  gated deterministically across header ink/KST timestamps (requiring `first_frame_timestamp_kst` even on single-frame GIFs when `requireTimestamps !== false`), canonical tick ceilings and PM2.5 era bounds (continuous always modern `[0,15]/[16,35]/[36,75]/[76,200]`; pre-2018 discrete bounds rejected on post-`2018-03-27 00:00 KST` images in KST wall-clock time across both dynamic profiles and canonical seeds such as `820x830-ANY.json`),
+  all-frame `>= 0.15` map coverage, all-frame legends, integer `haloNeighborDarkMax`, strict `source` enum, semantic hue/grade/bounds/LUT/overlay-filter
+  invariants, and Korean peninsula/Jeju coastlines
+  ([`airkoreaCoastlineCalibrator.js`](../../server/lib/airkoreaCoastlineCalibrator.js)),
+  while blocking non-seed profiles from relaxing core `profile.validation` gates or
+  enabling `enforceStrictEndpoints` skips.
+  Cached/S3 profiles deterministically re-verify LUT/band adherence, map box stability,
+  and coastline transform drift (`<= 4 px`) before decoding; corrupted known or cached
+  canvases fail closed immediately with `0` LLM calls and `0` writes.
 
-The inherited geographic box remains an approximate rectangular projection;
-current raster map bounds are defaults and explicit environment overrides remain
-validated. The repository change does not override a private host config that
-still hardcodes height 830. [Calibration, rollout and rollback](../operations/airkorea-image-forecast.md).
+The characterized `05/11/17/23` cycle schedule supplies the first hour as image
+date plus cycle hour plus one hour in KST; frame count determines the final
+hour. Calendar rollover uses UTC fields as KST wall-clock fields independently of
+original-publication reuse or the host clock. BSON dates encode those KST hours
+as UTC instants; the shared KAQ writer is unchanged. Unsupported layouts, malformed/flat legends, missing pairs, or size mismatches reject before station writes, diagnose both stream paths, and increment a worker-process-scoped per-stream (`PM10`/`PM25`) parser failure counter (including `frameStart` path errors across scheduled `AirkoreaHourlyForecastCtrl().do()` runs) that emits `ImgParser> ALERT repeated AirKorea image layout failure` at two or more consecutive `INVALID_IMAGE` errors (resetting that stream's counter on its next valid decode). Repository
+changes do not overwrite a private host config file until deployment
+reconciliation; see [calibration, rollout and rollback](../operations/airkorea-image-forecast.md).
 The shared app's `airForecastSource=kaq` selection is unchanged.
 
 ## AWS KAQ producer versus repository consumer

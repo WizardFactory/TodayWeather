@@ -91,7 +91,8 @@ AirkoreaDustImageController.prototype.getDustInfo = function(lat, lon, type, aqi
     if (!info) return callback(new Error('MISSING_IMAGE'));
     var hourly;
     try {
-        hourly = imageLayout.station(info.data,this.coordinate,lat,lon,type);
+        var effectiveCoord = (info.data && info.data.coordinate) ? info.data.coordinate : this.coordinate;
+        hourly = imageLayout.station(info.data, effectiveCoord, lat, lon, type);
         hourly.forEach(function(row) {
             if (row.val !== undefined) row.grade = AqiConverter.value2grade(aqiUnit,type.toLowerCase(),row.val);
         });
@@ -255,10 +256,25 @@ AirkoreaDustImageController.prototype.stopDustImageMgr = function(){
 
 AirkoreaDustImageController.prototype.getDustImage = function (imgPaths, callback) {
     var self = this;
-    try {
-        imageLayout.frameStart(imgPaths.pm10,'PM10');
-        imageLayout.frameStart(imgPaths.pm25,'PM25');
-    } catch (error) {return callback(error);}
+    var streamChecks = [['PM10', imgPaths && imgPaths.pm10], ['PM25', imgPaths && imgPaths.pm25]];
+    var firstPathError = null;
+    for (var i = 0; i < streamChecks.length; i++) {
+        var code = streamChecks[i][0];
+        var streamPath = streamChecks[i][1];
+        try {
+            imageLayout.frameStart(streamPath, code);
+        } catch (error) {
+            if (self.parser && typeof self.parser.recordInvalidLayout === 'function') {
+                self.parser.recordInvalidLayout(code, error && error.reason ? error.reason : 'invalid-path', 'path');
+            }
+            if (!firstPathError) {
+                firstPathError = error;
+            }
+        }
+    }
+    if (firstPathError) {
+        return callback(firstPathError);
+    }
 
 
     log.info('get dust image -----------');
