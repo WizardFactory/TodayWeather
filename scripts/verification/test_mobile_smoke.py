@@ -1,0 +1,1773 @@
+#!/usr/bin/env python3
+"""Offline unit and contract test suite for .agents/skills/verify-mobile-device/scripts/mobile_smoke.py."""
+from __future__ import annotations
+
+import ast
+import hashlib
+import io
+import json
+import os
+import plistlib
+import re
+import sqlite3
+import stat
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+from typing import Optional
+from unittest import mock
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+SCRIPT_PATH = REPO_ROOT / ".agents/skills/verify-mobile-device/scripts/mobile_smoke.py"
+TEST_PATH = Path(__file__).resolve()
+
+
+def _encode_uleb128(value: int) -> bytes:
+    out = bytearray()
+    while True:
+        byte = value & 0x7F
+        value >>= 7
+        if value:
+            out.append(byte | 0x80)
+        else:
+            out.append(byte)
+            break
+    return bytes(out)
+
+
+def build_synthetic_dex(
+    build_config_fields: dict,
+    extra_strings: Optional[list] = None,
+    include_build_config: bool = True,
+) -> bytes:
+    """Build a minimal valid DEX binary containing BuildConfig static_values and extra string_ids."""
+    strings_set = set(extra_strings or [])
+    class_desc = "Lnet/wizardfactory/todayweather/BuildConfig;"
+    if include_build_config:
+        strings_set.add(class_desc)
+        strings_set.add("Ljava/lang/Object;")
+        for name, val in build_config_fields.items():
+            strings_set.add(name)
+            if isinstance(val, bool):
+                strings_set.add("Z")
+            elif isinstance(val, str):
+                strings_set.add("Ljava/lang/String;")
+                strings_set.add(val)
+            elif val is None:
+                strings_set.add("Ljava/lang/String;")
+    strings = sorted(strings_set)
+    str_to_idx = {s: i for i, s in enumerate(strings)}
+
+    types = []
+    if include_build_config:
+        type_descs = sorted(
+            {class_desc, "Ljava/lang/Object;"}
+            | {("Z" if isinstance(v, bool) else "Ljava/lang/String;") for v in build_config_fields.values()}
+        )
+        types = [str_to_idx[d] for d in type_descs]
+        type_to_idx = {d: i for i, d in enumerate(type_descs)}
+    else:
+        type_to_idx = {}
+
+    fields = []
+    field_names_sorted = sorted(build_config_fields.keys()) if include_build_config else []
+    for name in field_names_sorted:
+        val = build_config_fields[name]
+        tdesc = "Z" if isinstance(val, bool) else "Ljava/lang/String;"
+        fields.append((type_to_idx[class_desc], type_to_idx[tdesc], str_to_idx[name]))
+
+    # Layout: header (112) | string_ids | type_ids | field_ids | class_defs | data
+    header_size = 112
+    string_ids_off = header_size
+    type_ids_off = string_ids_off + len(strings) * 4
+    field_ids_off = type_ids_off + len(types) * 4
+    class_defs_off = field_ids_off + len(fields) * 8
+    class_defs_count = 1 if include_build_config else 0
+    data_start = class_defs_off + class_defs_count * 32
+
+    data = bytearray()
+    string_data_offs = []
+    for s in strings:
+        string_data_offs.append(data_start + len(data))
+        utf8 = s.encode("utf-8").replace(b"\x00", b"\xc0\x80")
+        data.extend(_encode_uleb128(len(s)))
+        data.extend(utf8)
+        data.append(0)
+
+    class_data_off = 0
+    static_values_off = 0
+    if include_build_config:
+        class_data_off = data_start + len(data)
+        data.extend(_encode_uleb128(len(fields)))  # static_fields_size
+        data.extend(_encode_uleb128(0))  # instance_fields_size
+        data.extend(_encode_uleb128(0))  # direct_methods_size
+        data.extend(_encode_uleb128(0))  # virtual_methods_size
+        prev_idx = 0
+        for idx in range(len(fields)):
+            data.extend(_encode_uleb128(idx - prev_idx))
+            data.extend(_encode_uleb128(0x0019))  # public static final
+            prev_idx = idx
+
+        static_values_off = data_start + len(data)
+        data.extend(_encode_uleb128(len(fields)))
+        for name in field_names_sorted:
+            val = build_config_fields[name]
+            if isinstance(val, bool):
+                data.append((1 << 5) | 0x1F if val else (0 << 5) | 0x1F)
+            elif val is None:
+                data.append(0x1E)
+            elif isinstance(val, str):
+                sidx = str_to_idx[val]
+                if sidx <= 0xFF:
+                    data.append((0 << 5) | 0x17)
+                    data.extend(struct.pack("<B", sidx))
+                elif sidx <= 0xFFFF:
+                    data.append((1 << 5) | 0x17)
+                    data.extend(struct.pack("<H", sidx))
+                else:
+                    data.append((3 << 5) | 0x17)
+                    data.extend(struct.pack("<I", sidx))
+
+    body = bytearray()
+    for off in string_data_offs:
+        body.extend(struct.pack("<I", off))
+    for tidx in types:
+        body.extend(struct.pack("<I", tidx))
+    for cidx, tidx, nidx in fields:
+        body.extend(struct.pack("<HHI", cidx, tidx, nidx))
+    if include_build_config:
+        body.extend(
+            struct.pack(
+                "<IIIIIIII",
+                type_to_idx[class_desc],
+                0x0011,
+                type_to_idx["Ljava/lang/Object;"],
+                0,
+                0xFFFFFFFF,
+                0,
+                class_data_off,
+                static_values_off,
+            )
+        )
+    body.extend(data)
+    file_size = header_size + len(body)
+    header = struct.pack(
+        "<8sI20sIIIIIIIIIIIIIIIIIIII",
+        b"dex\n035\x00",
+        0,
+        b"\x00" * 20,
+        file_size,
+        header_size,
+        0x12345678,
+        0,
+        0,
+        0,
+        len(strings),
+        string_ids_off if strings else 0,
+        len(types),
+        type_ids_off if types else 0,
+        0,
+        0,
+        len(fields),
+        field_ids_off if fields else 0,
+        0,
+        0,
+        class_defs_count,
+        class_defs_off if class_defs_count else 0,
+        len(data),
+        data_start,
+    )
+    return bytes(header + body)
+
+
+def build_synthetic_apk(path: Path, dex_bytes: bytes) -> Path:
+    with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("classes.dex", dex_bytes)
+        zf.writestr("AndroidManifest.xml", b"dummy")
+    return path
+
+
+def build_synthetic_ios_app(
+    app_dir: Path,
+    info: dict,
+    google_plist: Optional[dict] = None,
+) -> Path:
+    app_dir.mkdir(parents=True, exist_ok=True)
+    with (app_dir / "Info.plist").open("wb") as f:
+        plistlib.dump(info, f)
+    (app_dir / "TodayWeather").write_bytes(b"\xcf\xfa\xed\xfeBINARY")
+    if google_plist is not None:
+        with (app_dir / "GoogleService-Info.plist").open("wb") as f:
+            plistlib.dump(google_plist, f)
+    return app_dir
+
+
+def make_png_bytes() -> bytes:
+    return b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+
+
+class FakeRunner:
+    """Deterministic subprocess double recording every command invoked."""
+
+    def __init__(self, handler):
+        self.handler = handler
+        self.calls = []
+
+    def __call__(self, cmd, **kwargs):
+        cmd_list = [str(c) for c in cmd]
+        self.calls.append(cmd_list)
+        return self.handler(cmd_list, kwargs)
+
+
+def make_completed(cmd, rc=0, stdout="", stderr="", binary=False):
+    if binary:
+        out = stdout if isinstance(stdout, bytes) else stdout.encode("utf-8")
+        err = stderr if isinstance(stderr, bytes) else stderr.encode("utf-8")
+    else:
+        out = stdout if isinstance(stdout, str) else stdout.decode("utf-8")
+        err = stderr if isinstance(stderr, str) else stderr.decode("utf-8")
+    return subprocess.CompletedProcess(cmd, rc, out, err)
+
+
+def load_module():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("mobile_smoke", str(SCRIPT_PATH))
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Cannot load {SCRIPT_PATH}")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["mobile_smoke"] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class TestSyntaxAndRepoContracts(unittest.TestCase):
+    def test_python39_ast_grammar_gate(self):
+        self.assertTrue(SCRIPT_PATH.is_file(), f"Missing {SCRIPT_PATH}")
+        for p in (SCRIPT_PATH, TEST_PATH):
+            src = p.read_text(encoding="utf-8")
+            ast.parse(src, filename=str(p), feature_version=(3, 9))
+
+    def test_skill_symlinks_and_markdown_links(self):
+        canonical = REPO_ROOT / ".agents/skills/verify-mobile-device"
+        self.assertTrue((canonical / "SKILL.md").is_file())
+        for host_dir in (".claude/skills/verify-mobile-device", ".codex/skills/verify-mobile-device"):
+            link = REPO_ROOT / host_dir
+            self.assertTrue(link.is_symlink(), f"{host_dir} must be a symlink")
+            raw = os.readlink(link)
+            self.assertFalse(os.path.isabs(raw), f"{host_dir} symlink must be relative, got {raw}")
+            self.assertEqual(link.resolve(), canonical.resolve())
+
+        md_files = [
+            REPO_ROOT / "docs/operations/mobile-device-smoke.md",
+            REPO_ROOT / "docs/operations/android-release.md",
+            REPO_ROOT / "docs/operations/github-releases.md",
+            REPO_ROOT / "ios/README.md",
+            *sorted(canonical.rglob("*.md")),
+        ]
+        missing = []
+        for f in md_files:
+            txt = re.sub(r"```.*?```", "", f.read_text(encoding="utf-8"), flags=re.S)
+            txt = re.sub(r"`[^`\n]+`", "", txt)
+            for m in re.finditer(r"\[[^\]]+\]\(([^)]+)\)", txt):
+                href = m.group(1).strip()
+                if href.startswith(("http://", "https://", "mailto:", "#")):
+                    continue
+                target = href.split("#", 1)[0]
+                if not target:
+                    continue
+                resolved = (f.parent / target).resolve()
+                if not resolved.exists():
+                    missing.append((str(f.relative_to(REPO_ROOT)), href))
+        self.assertEqual(missing, [], f"Broken markdown links: {missing}")
+
+
+class TestMobileSmokeCLI(unittest.TestCase):
+    def setUp(self):
+        self.mod = load_module()
+        self.tmp = tempfile.TemporaryDirectory(prefix="tw-smoke-test-")
+        self.root = Path(self.tmp.name)
+        self.home = self.root / "home"
+        (self.home / ".agents").mkdir(parents=True)
+        self.out = self.root / "out"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def write_exclusions(self, content: str, path: Optional[Path] = None) -> Path:
+        p = path or (self.home / ".agents/device-testing.md")
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(content, encoding="utf-8")
+        return p
+
+    def run_cli(self, argv, runner, env=None):
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+        merged_env = {"PATH": "/usr/bin:/bin", "HOME": str(self.home)}
+        if env:
+            merged_env.update(env)
+        rc = self.mod.main(
+            argv,
+            home=self.home,
+            runner=runner,
+            env=merged_env,
+            stdout=stdout,
+            stderr=stderr,
+        )
+        return rc, stdout.getvalue(), stderr.getvalue()
+
+    def ios_devices_payload(self, devices):
+        return json.dumps({"result": {"devices": devices}})
+
+    # --- 1. Exclusions & Canonical Device Identity ---
+
+    def test_exclusions_real_shape_blocks_excluded_aliases_and_allows_active(self):
+        # Sanitized real-shape policy file: bold Exclude with quoted Korean name + UDID, adjacent Active line
+        self.write_exclusions(
+            "# Device Testing\n\n"
+            "- **Exclude `\"테스트의 iPhone\"` (iPhone 12 Pro Max, UDID `00008101-AAAA000011112222`) from all testing** — owner phone.\n"
+            "- Active physical test phones: Galaxy (`SERIALACTIVE1`), iPhone (`00008020-BBBB000033334444`).\n"
+        )
+        dev_excl = {
+            "identifier": "COREDEV-EXCL-UUID",
+            "hardwareProperties": {
+                "udid": "00008101-AAAA000011112222",
+                "ecid": 999888777,
+                "serialNumber": "SNEXCL123",
+            },
+            "deviceProperties": {"name": "테스트의 iPhone"},
+            "connectionProperties": {
+                "tunnelState": "connected",
+                "localHostnames": ["test-excl.coredevice.local"],
+            },
+        }
+        dev_ok = {
+            "identifier": "COREDEV-OK-UUID",
+            "hardwareProperties": {
+                "udid": "00008020-BBBB000033334444",
+                "ecid": 111222333,
+                "serialNumber": "SNOK456",
+            },
+            "deviceProperties": {"name": "Test Phone OK"},
+            "connectionProperties": {
+                "tunnelState": "connected",
+                "localHostnames": ["test-ok.coredevice.local"],
+            },
+        }
+
+        dev_sim = {
+            "identifier": "SIM-WATCH-1",
+            "hardwareProperties": {"udid": "FF2B21E1-1543-442A-AF24-AA2705ED5FE2", "reality": "simulated", "platform": "watchOS"},
+            "deviceProperties": {"name": "Apple Watch Sim"},
+            "connectionProperties": {"tunnelState": "disconnected", "transportType": "sameMachine"},
+        }
+
+        def handler(cmd, kw):
+            if cmd[:3] == ["xcrun", "devicectl", "list"]:
+                idx = cmd.index("--json-output") + 1
+                Path(cmd[idx]).write_text(self.ios_devices_payload([dev_sim, dev_excl, dev_ok]), encoding="utf-8")
+                return make_completed(cmd, 0, "ok")
+            if cmd[:2] == ["adb", "devices"]:
+                return make_completed(
+                    cmd,
+                    0,
+                    "List of devices attached\nSERIALACTIVE1 device usb:1-1 product:p1 model:SM_G996 device:t2s transport_id:1\n",
+                )
+            return make_completed(cmd, 0, "")
+
+        # Excluded iPhone blocked via CoreDevice UUID, ECID, serial, NFD Korean name, and DNS name
+        import unicodedata
+
+        nfd_name = unicodedata.normalize("NFD", "테스트의 iPhone")
+        for alias in [
+            "00008101-AAAA000011112222",
+            "COREDEV-EXCL-UUID",
+            "999888777",
+            "SNEXCL123",
+            nfd_name,
+            "test-excl.coredevice.local",
+        ]:
+            runner = FakeRunner(handler)
+            rc, out, err = self.run_cli(
+                ["doctor", "--platform", "ios", "--tier", "tier-a-core", "--udid", alias, "--out", str(self.out / "e1")],
+                runner,
+            )
+            self.assertEqual(rc, 2, (alias, out, err))
+            self.assertIn("BLOCKED", err)
+            self.assertNotIn("테스트의 iPhone", err)
+            # Only list devices called, never info/lockState/apps
+            self.assertEqual(len(runner.calls), 1, (alias, runner.calls))
+
+        # Active iPhone NOT blocked by exclusion parser (discover tags excluded and allows active)
+        runner = FakeRunner(handler)
+        rc, out, err = self.run_cli(["discover", "--platform", "both", "--out", str(self.out / "d1")], runner)
+        self.assertEqual(rc, 0, (out, err))
+        self.assertIn("EXCLUDED", out)
+
+    def test_exclusions_empty_file_allowed_ambiguous_and_mixed_lines_fail_closed(self):
+        # 1. Clean policy file with zero exclusions -> allowed
+        self.write_exclusions("# Device Testing\n\n- Active physical test phones: `SERIALACTIVE1`.\n")
+        runner = FakeRunner(
+            lambda cmd, kw: make_completed(
+                cmd, 0, "List of devices attached\nSERIALACTIVE1 device model:SM_G996 device:t2s\n"
+            )
+        )
+        rc, _, err = self.run_cli(["discover", "--platform", "android", "--out", str(self.out / "empty")], runner)
+        self.assertEqual(rc, 0, err)
+
+        # 2. Ambiguous non-Active line containing 'exclud' -> BLOCKED
+        self.write_exclusions("Do not touch the excluded phone please.\n")
+        rc, _, err = self.run_cli(["discover", "--platform", "android", "--out", str(self.out / "ambig")], runner)
+        self.assertEqual(rc, 2, err)
+
+        # 3. Exclusion line with zero tokens -> BLOCKED
+        self.write_exclusions("- Exclude owner iPhone from testing.\n")
+        rc, _, err = self.run_cli(["discover", "--platform", "android", "--out", str(self.out / "notok")], runner)
+        self.assertEqual(rc, 2, err)
+
+        # 4. Mixed iOS+Android line with serial + UDID -> blocks that Android serial
+        self.write_exclusions("- Exclude Galaxy (`SERIALACTIVE1`) and iPhone (`00008101-AAAA000011112222`)\n")
+        r_mix = FakeRunner(
+            lambda cmd, kw: make_completed(
+                cmd, 0, "List of devices attached\nSERIALACTIVE1 device model:SM_G996 device:t2s\n"
+            )
+        )
+        rc, _, err = self.run_cli(
+            ["doctor", "--platform", "android", "--tier", "tier-a-core", "--serial", "SERIALACTIVE1", "--out", str(self.out / "mix1")],
+            r_mix,
+        )
+        self.assertEqual(rc, 2, err)
+        self.assertEqual(len(r_mix.calls), 1)  # only adb devices -l
+
+        # 5. Mixed iOS+Android line with friendly-name-only Galaxy + UDID -> blocks ANY Android target
+        self.write_exclusions("- Exclude `\"My Galaxy Phone\"` and iPhone (`00008101-AAAA000011112222`)\n")
+        rc, _, err = self.run_cli(
+            ["doctor", "--platform", "android", "--tier", "tier-a-core", "--serial", "SERIALACTIVE1", "--out", str(self.out / "mix2")],
+            r_mix,
+        )
+        self.assertEqual(rc, 2, err)
+
+        # 6. iOS-only line whose token matches an Android alias -> STILL blocks Android!
+        self.write_exclusions("- Exclude iPhone (`SERIALACTIVE1`, UDID `00008101-AAAA000011112222`)\n")
+        rc, _, err = self.run_cli(
+            ["doctor", "--platform", "android", "--tier", "tier-a-core", "--serial", "SERIALACTIVE1", "--out", str(self.out / "iosmatch")],
+            r_mix,
+        )
+        self.assertEqual(rc, 2, err)
+
+    def test_android_bare_ip_port_unconditionally_blocked_and_zero_device_calls(self):
+        # Even with ZERO exclusions, bare IP:port is unconditionally BLOCKED
+        self.write_exclusions("# Empty\n")
+        runner = FakeRunner(
+            lambda cmd, kw: make_completed(cmd, 0, "List of devices attached\n192.168.1.50:5555 device model:SM_G996\n")
+        )
+        rc, _, err = self.run_cli(
+            ["doctor", "--platform", "android", "--tier", "tier-a-core", "--serial", "192.168.1.50:5555", "--out", str(self.out / "ip")],
+            runner,
+        )
+        self.assertEqual(rc, 2, err)
+        self.assertEqual(len(runner.calls), 1)  # ONLY adb devices -l, never getprop
+
+    def test_discover_single_platform_does_not_require_other_cli(self):
+        self.write_exclusions("# Empty\n")
+
+        def only_adb(cmd, kw):
+            if cmd[0] == "xcrun":
+                raise FileNotFoundError("xcrun missing")
+            return make_completed(cmd, 0, "List of devices attached\nSER1 device model:Pixel\n")
+
+        rc, _, err = self.run_cli(["discover", "--platform", "android", "--out", str(self.out / "aonly")], FakeRunner(only_adb))
+        self.assertEqual(rc, 0, err)
+
+    # --- 2. Android Full Pipeline, WorkManager WAL, DEX BuildConfig, Split APK, Font Lease, Boot ID ---
+
+    def _make_android_env(
+        self,
+        apk_path: Path,
+        state_json: Optional[str] = None,
+        wal_pending: bool = False,
+        font_scale_box=None,
+        boot_id_box=None,
+        split_apk: bool = False,
+        shared_prefs_xml: Optional[dict] = None,
+        debuggable: bool = True,
+        has_firebase_res: bool = False,
+        manifest_admob_id: str = "ca-app-pub-3940256099942544~3347511713",
+        apk_bytes_box=None,
+        split_apk_box=None,
+    ):
+        if font_scale_box is None:
+            font_scale_box = ["1.0"]
+        if boot_id_box is None:
+            boot_id_box = ["boot-id-1"]
+        if apk_bytes_box is None:
+            apk_bytes_box = [apk_path.read_bytes()]
+        if split_apk_box is None:
+            split_apk_box = [split_apk]
+        if shared_prefs_xml is None:
+            shared_prefs_xml = {}
+
+        # Prepare a real SQLite WAL WorkManager DB if needed
+        wm_dir = self.root / "wm_fixture"
+        wm_dir.mkdir(exist_ok=True)
+        wm_db = wm_dir / "androidx.work.workdb"
+        if wm_db.exists():
+            for p in wm_dir.glob("androidx.work.workdb*"):
+                p.unlink()
+        conn = sqlite3.connect(str(wm_db))
+        conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute("CREATE TABLE WorkSpec (id TEXT PRIMARY KEY, state INTEGER);")
+        conn.execute("CREATE TABLE WorkName (name TEXT, work_spec_id TEXT);")
+        if wal_pending:
+            conn.execute("INSERT INTO WorkSpec (id, state) VALUES ('w1', 0);")
+            conn.execute("INSERT INTO WorkName (name, work_spec_id) VALUES ('push-token', 'w1');")
+            conn.commit()
+            # Keep WAL uncheckpointed by NOT calling wal_checkpoint(TRUNCATE)
+        else:
+            conn.commit()
+        # Keep conn open while wal_pending so WAL file definitely holds the uncheckpointed page
+        wm_conn = conn
+
+        def handler(cmd, kw):
+            joined = " ".join(cmd)
+            if cmd[:2] == ["adb", "devices"]:
+                return make_completed(
+                    cmd,
+                    0,
+                    "List of devices attached\n"
+                    "SER123 device usb:1-1 model:SM_G996 device:t2s\n"
+                    "adb-SER123-abcd._adb-tls-connect._tcp device model:SM_G996 device:t2s\n",
+                )
+            if "getprop ro.build.version.release" in joined:
+                return make_completed(cmd, 0, "15\n")
+            if "dumpsys package net.wizardfactory.todayweather" in joined:
+                flags_str = "DEBUGGABLE HAS_CODE" if debuggable else "HAS_CODE"
+                return make_completed(
+                    cmd,
+                    0,
+                    "Package [net.wizardfactory.todayweather]\n"
+                    "  versionCode=202000 minSdk=24 targetSdk=36\n"
+                    "  versionName=2.2.0\n"
+                    f"  flags=[ {flags_str} ]\n",
+                )
+            if "settings get system font_scale" in joined:
+                return make_completed(cmd, 0, font_scale_box[0] + "\n")
+            if "settings put system font_scale" in joined:
+                font_scale_box[0] = cmd[-1]
+                return make_completed(cmd, 0, "")
+            if "settings delete system font_scale" in joined:
+                font_scale_box[0] = "null"
+                return make_completed(cmd, 0, "")
+            if "wm size" in joined:
+                return make_completed(cmd, 0, "Physical size: 1080x2400\n")
+            if 'date "+%m-%d %H:%M:%S.000"' in joined:
+                return make_completed(cmd, 0, "12-10 15:00:00.000\n")
+            if "/proc/sys/kernel/random/boot_id" in joined:
+                return make_completed(cmd, 0, boot_id_box[0] + "\n")
+            if "pidof net.wizardfactory.todayweather" in joined:
+                return make_completed(cmd, 1, "")
+            if "run-as net.wizardfactory.todayweather" in joined:
+                if cmd[-1] == "id":
+                    return make_completed(cmd, 0, "uid=10234(u0_a234)\n")
+                if "ls -1" in joined and "shared_prefs" in joined:
+                    return make_completed(cmd, 0, "\n".join(sorted(shared_prefs_xml.keys())) + ("\n" if shared_prefs_xml else ""))
+                for sf_name, sf_xml in shared_prefs_xml.items():
+                    if f"cat shared_prefs/{sf_name}" in joined:
+                        return make_completed(cmd, 0, sf_xml)
+                if "test -f files/app_state.json" in joined or "cat files/app_state.json" in joined:
+                    if state_json is None:
+                        return make_completed(cmd, 1, "", "No such file")
+                    return make_completed(cmd, 0, state_json)
+                if "app_webview" in joined:
+                    return make_completed(cmd, 1, "", "No such file")
+                if "androidx.work.workdb-wal" in joined:
+                    wal_p = wm_dir / "androidx.work.workdb-wal"
+                    if wal_p.exists():
+                        return make_completed(cmd, 0, wal_p.read_bytes(), binary=True)
+                    return make_completed(cmd, 1, b"", b"No such file", binary=True)
+                if "androidx.work.workdb-shm" in joined:
+                    shm_p = wm_dir / "androidx.work.workdb-shm"
+                    if shm_p.exists():
+                        return make_completed(cmd, 0, shm_p.read_bytes(), binary=True)
+                    return make_completed(cmd, 1, b"", b"No such file", binary=True)
+                if "androidx.work.workdb" in joined:
+                    if "ls" in joined:
+                        return make_completed(cmd, 0, "no_backup/androidx.work.workdb\n")
+                    return make_completed(cmd, 0, wm_db.read_bytes(), binary=True)
+                return make_completed(cmd, 1, "", "not found")
+            if "pm path net.wizardfactory.todayweather" in joined:
+                if split_apk_box[0]:
+                    return make_completed(cmd, 0, "package:/data/app/base.apk\npackage:/data/app/split_config.arm64.apk\n")
+                return make_completed(cmd, 0, "package:/data/app/base.apk\n")
+            if len(cmd) >= 5 and cmd[3] == "pull":
+                Path(cmd[5]).write_bytes(apk_bytes_box[0])
+                return make_completed(cmd, 0, "1 file pulled")
+            if "aapt2" in Path(cmd[0]).name:
+                if "badging" in cmd:
+                    dbg_line = "application-debuggable\n" if debuggable else ""
+                    return make_completed(
+                        cmd,
+                        0,
+                        "package: name='net.wizardfactory.todayweather' versionCode='202000' versionName='2.2.0'\n"
+                        + dbg_line,
+                    )
+                if "xmltree" in cmd:
+                    return make_completed(
+                        cmd,
+                        0,
+                        "  E: meta-data (line=42)\n"
+                        '    A: http://schemas.android.com/apk/res/android:name(0x01010003)="com.google.android.gms.ads.APPLICATION_ID" (Raw: "com.google.android.gms.ads.APPLICATION_ID")\n'
+                        f'    A: http://schemas.android.com/apk/res/android:value(0x01010024)="{manifest_admob_id}" (Raw: "{manifest_admob_id}")\n',
+                    )
+                if "resources" in cmd:
+                    res_lines = "resource 0x7f010001 string/app_name\n"
+                    if has_firebase_res:
+                        res_lines += "resource 0x7f010002 string/google_app_id\n"
+                    return make_completed(cmd, 0, res_lines)
+            if "am force-stop" in joined:
+                return make_completed(cmd, 0, "")
+            if "am start -W" in joined:
+                return make_completed(cmd, 0, "Status: ok\nLaunchState: COLD\n")
+            if "screencap -p" in joined:
+                return make_completed(cmd, 0, make_png_bytes(), binary=True)
+            if "logcat -d -b crash" in joined:
+                return make_completed(cmd, 0, "clean crash\n")
+            if "logcat -d -b events" in joined:
+                return make_completed(cmd, 0, "clean events\n")
+            if cmd[0] == "git":
+                if "rev-parse" in cmd:
+                    return make_completed(cmd, 0, str(REPO_ROOT) + "\n")
+                if "status" in cmd:
+                    return make_completed(cmd, 0, "")
+            return make_completed(cmd, 0, "")
+
+        return FakeRunner(handler), wm_conn
+
+    def test_android_tier_a_core_full_pipeline_and_dex_buildconfig_checks(self):
+        self.write_exclusions("# Empty\n")
+        props = self.root / "private.properties"
+        props.write_text(
+            "TW_SERVER_URL=https://api.example.invalid/\n"
+            "TW_WEATHER_PHOTOS_URL=https://photos.example.invalid/feed\n"
+            "TW_MAIL_TO=feedback@example.invalid\n"
+            "TW_PLACES_API_KEY_ANDROID=PLACES_SECRET_KEY_123\n",
+            encoding="utf-8",
+        )
+        # Gradle strips trailing '/' from SERVER_URL!
+        dex_good = build_synthetic_dex(
+            {
+                "SERVER_URL": "https://api.example.invalid",
+                "WEATHER_PHOTOS_URL": "https://photos.example.invalid/feed",
+                "MAIL_TO": "feedback@example.invalid",
+                "PLACES_API_KEY": "PLACES_SECRET_KEY_123",
+                "BANNER_AD_UNIT": "ca-app-pub-3940256099942544/9214589741",
+                "APP_OPEN_AD_UNIT": "ca-app-pub-3940256099942544/9257395921",
+                "RELEASE_ADS": False,
+            }
+        )
+        apk = build_synthetic_apk(self.root / "app-debug.apk", dex_good)
+        runner, wm_conn = self._make_android_env(apk)
+        try:
+            out = self.out / "run1"
+            rc, o, e = self.run_cli(
+                ["doctor", "--platform", "android", "--tier", "tier-a-core", "--serial", "SER123", "--expect-version", "2.2.0", "--expect-build", "202000", "--expect-debuggable", "true", "--out", str(out)],
+                runner,
+            )
+            self.assertEqual(rc, 0, (o, e))
+            self.assertTrue((out / "android/baseline.json").is_file())
+            ps = json.loads((out / "android/push-state.json").read_text())
+            self.assertTrue(ps["clean_for_non_push"])
+            self.assertTrue(ps["no_alarm_records"])
+
+            # Pre-existing doctor file blocks without touching device
+            calls_before = len(runner.calls)
+            rc2, _, e2 = self.run_cli(
+                ["doctor", "--platform", "android", "--tier", "tier-a-core", "--serial", "SER123", "--out", str(out)],
+                runner,
+            )
+            self.assertEqual(rc2, 2, e2)
+            # Only adb devices -l (host-only resolution) before lock+existence check
+            self.assertLessEqual(len(runner.calls) - calls_before, 1)
+
+            rc, o, e = self.run_cli(
+                ["build-inputs", "--platform", "android", "--serial", "SER123", "--apk", str(apk), "--private-props", str(props), "--out", str(out)],
+                runner,
+            )
+            self.assertEqual(rc, 0, (o, e))
+            bi_txt = (out / "android/build-inputs.txt").read_text()
+            self.assertNotIn("PLACES_SECRET_KEY_123", bi_txt)
+            self.assertNotIn("feedback@example.invalid", bi_txt)
+            self.assertNotIn("https://api.example.invalid", bi_txt)
+
+            rc, o, e = self.run_cli(
+                ["launch", "--platform", "android", "--serial", "SER123", "--wait-seconds", "0", "--out", str(out)],
+                runner,
+            )
+            self.assertEqual(rc, 0, (o, e))
+            self.assertIn("VISUAL_INSPECTION_REQUIRED", o)
+
+            # Font scale set -> cross-out doctor/font-scale blocked (even via mDNS!) -> pre-reboot fails while lease active -> restore -> smk-09 verify-only!
+            rc, _, e = self.run_cli(
+                ["font-scale", "--serial", "SER123", "--phase", "smk-04", "--set", "1.3", "--out", str(out)],
+                runner,
+            )
+            self.assertEqual(rc, 0, e)
+
+            # Second --out using mDNS transport for SAME device is BLOCKED by per-device lease!
+            rc_b, _, e_b = self.run_cli(
+                ["doctor", "--platform", "android", "--tier", "tier-a-core", "--serial", "adb-SER123-abcd._adb-tls-connect._tcp", "--out", str(self.out / "run2")],
+                runner,
+            )
+            self.assertEqual(rc_b, 2, e_b)
+
+            # pre-reboot fails 1 FAIL while own font_scale lease is still active
+            rc_pr, _, e_pr = self.run_cli(
+                ["check-crashes", "--platform", "android", "--serial", "SER123", "--phase", "pre-reboot", "--out", str(out)],
+                runner,
+            )
+            self.assertEqual(rc_pr, 1, e_pr)
+
+            # Restore in smk-04 releases lease
+            rc, _, e = self.run_cli(
+                ["font-scale", "--serial", "SER123", "--phase", "smk-04", "--restore", "--out", str(out)],
+                runner,
+            )
+            self.assertEqual(rc, 0, e)
+
+            # Restore in smk-09 after lease released runs verify-only (zero settings put/delete!)
+            calls_before = len(runner.calls)
+            rc, _, e = self.run_cli(
+                ["font-scale", "--serial", "SER123", "--phase", "smk-09", "--restore", "--out", str(out)],
+                runner,
+            )
+            self.assertEqual(rc, 0, e)
+            new_calls = [" ".join(c) for c in runner.calls[calls_before:]]
+            self.assertFalse(any("settings put" in c or "settings delete" in c for c in new_calls), new_calls)
+            r9 = json.loads((out / "android/font-scale-restore-smk-09-1.json").read_text())
+            self.assertEqual(r9["mode"], "verify-only")
+        finally:
+            wm_conn.close()
+
+    def test_android_dex_rejects_prod_buildconfig_even_with_test_strings_and_rejects_empty_env_and_split_apk(self):
+        self.write_exclusions("# Empty\n")
+        props = self.root / "private.properties"
+        props.write_text(
+            "TW_SERVER_URL=https://api.example.invalid\n"
+            "TW_WEATHER_PHOTOS_URL=https://photos.example.invalid/feed\n"
+            "TW_MAIL_TO=feedback@example.invalid\n"
+            "TW_PLACES_API_KEY_ANDROID=KEY123\n",
+            encoding="utf-8",
+        )
+        # Mixed DEX: BuildConfig points to PROD unit while test strings also appear in DEX!
+        dex_bad_ads = build_synthetic_dex(
+            {
+                "SERVER_URL": "https://api.example.invalid",
+                "WEATHER_PHOTOS_URL": "https://photos.example.invalid/feed",
+                "MAIL_TO": "feedback@example.invalid",
+                "PLACES_API_KEY": "KEY123",
+                "BANNER_AD_UNIT": "ca-app-pub-1234567890123456/1111111111",
+                "APP_OPEN_AD_UNIT": "ca-app-pub-3940256099942544/9257395921",
+                "RELEASE_ADS": False,
+            },
+            extra_strings=["ca-app-pub-3940256099942544/9214589741", "\x00mutf8\x00test"],
+        )
+        apk = build_synthetic_apk(self.root / "bad-ads.apk", dex_bad_ads)
+        runner, wm_conn = self._make_android_env(apk)
+        try:
+            out = self.out / "badads"
+            self.assertEqual(
+                self.run_cli(["doctor", "--platform", "android", "--tier", "tier-a-core", "--serial", "SER123", "--out", str(out)], runner)[0],
+                0,
+            )
+            rc, _, err = self.run_cli(
+                ["build-inputs", "--platform", "android", "--serial", "SER123", "--apk", str(apk), "--private-props", str(props), "--out", str(out)],
+                runner,
+            )
+            self.assertEqual(rc, 1, err)
+        finally:
+            wm_conn.close()
+
+        # Empty env var overrides private.properties -> 1 FAIL
+        dex_good = build_synthetic_dex(
+            {
+                "SERVER_URL": "https://api.example.invalid",
+                "WEATHER_PHOTOS_URL": "https://photos.example.invalid/feed",
+                "MAIL_TO": "feedback@example.invalid",
+                "PLACES_API_KEY": "KEY123",
+                "BANNER_AD_UNIT": "ca-app-pub-3940256099942544/9214589741",
+                "APP_OPEN_AD_UNIT": "ca-app-pub-3940256099942544/9257395921",
+                "RELEASE_ADS": False,
+            }
+        )
+        apk2 = build_synthetic_apk(self.root / "good.apk", dex_good)
+        runner2, wm_conn2 = self._make_android_env(apk2)
+        try:
+            out2 = self.out / "emptyenv"
+            self.assertEqual(
+                self.run_cli(["doctor", "--platform", "android", "--tier", "tier-a-core", "--serial", "SER123", "--out", str(out2)], runner2)[0],
+                0,
+            )
+            rc, _, err = self.run_cli(
+                ["build-inputs", "--platform", "android", "--serial", "SER123", "--apk", str(apk2), "--private-props", str(props), "--out", str(out2)],
+                runner2,
+                env={"TW_PLACES_API_KEY_ANDROID": ""},
+            )
+            self.assertEqual(rc, 1, err)
+        finally:
+            wm_conn2.close()
+
+        # Split APK installation -> 2 BLOCKED
+        runner3, wm_conn3 = self._make_android_env(apk2, split_apk=True)
+        try:
+            out3 = self.out / "split"
+            self.assertEqual(
+                self.run_cli(["doctor", "--platform", "android", "--tier", "tier-a-core", "--serial", "SER123", "--out", str(out3)], runner3)[0],
+                0,
+            )
+            rc, _, err = self.run_cli(
+                ["build-inputs", "--platform", "android", "--serial", "SER123", "--apk", str(apk2), "--private-props", str(props), "--out", str(out3)],
+                runner3,
+            )
+            self.assertEqual(rc, 2, err)
+        finally:
+            wm_conn3.close()
+
+    def test_android_workmanager_wal_pending_blocks_tier_a_core(self):
+        self.write_exclusions("# Empty\n")
+        dex_good = build_synthetic_dex({"RELEASE_ADS": False})
+        apk = build_synthetic_apk(self.root / "wal.apk", dex_good)
+        runner, wm_conn = self._make_android_env(apk, wal_pending=True)
+        try:
+            out = self.out / "walrun"
+            rc, _, err = self.run_cli(
+                ["doctor", "--platform", "android", "--tier", "tier-a-core", "--serial", "SER123", "--out", str(out)],
+                runner,
+            )
+            self.assertEqual(rc, 0, err)
+            ps = json.loads((out / "android/push-state.json").read_text())
+            self.assertFalse(ps["clean_for_non_push"])
+            self.assertTrue(ps["has_pending_token_work"])
+        finally:
+            wm_conn.close()
+
+    def test_android_sandwiched_boot_id_and_font_scale_retry_recovery(self):
+        self.write_exclusions("# Empty\n")
+        dex_good = build_synthetic_dex({"RELEASE_ADS": False})
+        apk = build_synthetic_apk(self.root / "boot.apk", dex_good)
+        font_box = ["null"]
+        boot_box = ["boot-A"]
+        runner, wm_conn = self._make_android_env(apk, font_scale_box=font_box, boot_id_box=boot_box)
+        try:
+            out = self.out / "bootrun"
+            self.assertEqual(
+                self.run_cli(["doctor", "--platform", "android", "--tier", "tier-a-core", "--serial", "SER123", "--out", str(out)], runner)[0],
+                0,
+            )
+            self.assertEqual(
+                self.run_cli(["font-scale", "--serial", "SER123", "--phase", "smk-04", "--set", "1.3", "--out", str(out)], runner)[0],
+                0,
+            )
+            # Simulate failed restore (font_scale stuck at 1.3 once) then recovery on retry
+            orig_handler = runner.handler
+            fail_once = [True]
+
+            def flaky(cmd, kw):
+                if "settings delete system font_scale" in " ".join(cmd) and fail_once[0]:
+                    fail_once[0] = False
+                    return make_completed(cmd, 0, "")  # does NOT change font_box[0]
+                return orig_handler(cmd, kw)
+
+            runner.handler = flaky
+            rc1, _, _ = self.run_cli(
+                ["font-scale", "--serial", "SER123", "--phase", "smk-04", "--restore", "--out", str(out)],
+                runner,
+            )
+            self.assertEqual(rc1, 1)  # mismatch FAIL, lease kept!
+            self.assertTrue((out / "android/font-scale-restore-smk-04-1.json").is_file())
+            rc2, _, e2 = self.run_cli(
+                ["font-scale", "--serial", "SER123", "--phase", "smk-04", "--restore", "--out", str(out)],
+                runner,
+            )
+            self.assertEqual(rc2, 0, e2)  # sequential retry attempt=2 succeeds & releases lease!
+            self.assertTrue((out / "android/font-scale-restore-smk-04-2.json").is_file())
+
+            # pre-reboot succeeds on boot-A
+            rc_pre, _, e_pre = self.run_cli(
+                ["check-crashes", "--platform", "android", "--serial", "SER123", "--phase", "pre-reboot", "--out", str(out)],
+                runner,
+            )
+            self.assertEqual(rc_pre, 0, e_pre)
+            # post-reboot on SAME boot-A -> 2 BLOCKED (pre-reboot file preserved!)
+            rc_same, _, _ = self.run_cli(
+                ["check-crashes", "--platform", "android", "--serial", "SER123", "--phase", "post-reboot", "--out", str(out)],
+                runner,
+            )
+            self.assertEqual(rc_same, 2)
+            # Change boot_id to boot-B -> post-reboot PASS
+            boot_box[0] = "boot-B"
+            rc_post, _, e_post = self.run_cli(
+                ["check-crashes", "--platform", "android", "--serial", "SER123", "--phase", "post-reboot", "--out", str(out)],
+                runner,
+            )
+            self.assertEqual(rc_post, 0, e_post)
+        finally:
+            wm_conn.close()
+
+    # --- 3. iOS Receipts, Tree SHA-256, installed_url Drift, Phase-to-Phase Crashes, Per-Device Lock ---
+
+    def test_ios_install_receipt_tree_sha_and_tier_b_installed_url_drift(self):
+        self.write_exclusions("# Empty\n")
+        archive = self.root / "TodayWeather.xcarchive"
+        app = build_synthetic_ios_app(
+            archive / "Products/Applications/TodayWeather.app",
+            info={
+                "CFBundleIdentifier": "net.wizardfactory.todayweather",
+                "CFBundleShortVersionString": "2.2.0",
+                "CFBundleVersion": "10",
+                "TWServerURL": "https://api.example.invalid",
+                "TWWeatherPhotosURL": "https://photos.example.invalid",
+                "TWMailTo": "mail@example.invalid",
+                "TWPlacesAPIKey": "IOS_PLACES_KEY",
+                "GADApplicationIdentifier": "ca-app-pub-1234567890123456~1234567890",
+                "TWAdMobBannerUnit": "ca-app-pub-1234567890123456/1111111111",
+                "TWAdMobAppOpenUnit": "ca-app-pub-1234567890123456/2222222222",
+            },
+            google_plist={"BUNDLE_ID": "net.wizardfactory.todayweather", "GOOGLE_APP_ID": "1:1:ios:abc"},
+        )
+        dev_ok = {
+            "identifier": "COREDEV-OK",
+            "hardwareProperties": {"udid": "00008020-BBBB000033334444", "ecid": 123, "serialNumber": "SN1"},
+            "deviceProperties": {"name": "Test iPhone"},
+            "connectionProperties": {"tunnelState": "connected", "localHostnames": ["ok.local"]},
+        }
+        url_box = ["file:///private/var/containers/Bundle/Application/UUID-1/TodayWeather.app/"]
+
+        def handler(cmd, kw):
+            joined = " ".join(cmd)
+            if cmd[:3] == ["xcrun", "devicectl", "list"]:
+                idx = cmd.index("--json-output") + 1
+                Path(cmd[idx]).write_text(self.ios_devices_payload([dev_ok]), encoding="utf-8")
+                return make_completed(cmd, 0, "")
+            if "info lockState" in joined:
+                return make_completed(cmd, 0, "passcodeRequired: false\n")
+            if "info apps" in joined:
+                if "--json-output" in cmd:
+                    idx = cmd.index("--json-output") + 1
+                    Path(cmd[idx]).write_text(
+                        json.dumps(
+                            {
+                                "result": {
+                                    "apps": [
+                                        {
+                                            "bundleIdentifier": "net.wizardfactory.todayweather",
+                                            "version": "2.2.0",
+                                            "bundleVersion": "10",
+                                            "url": url_box[0],
+                                        }
+                                    ]
+                                }
+                            }
+                        ),
+                        encoding="utf-8",
+                    )
+                return make_completed(cmd, 0, f"TodayWeather 2.2.0 (10) {url_box[0]}\n")
+            if "systemCrashLogs" in joined:
+                return make_completed(cmd, 0, "TodayWeather-2026-11-01.ips  Writable 10 KB\n")
+            if "copy from" in joined:
+                return make_completed(cmd, 1, "", "container unavailable")
+            if cmd[0] == sys.executable and "check_release.py" in joined:
+                return make_completed(cmd, 0, "Release ad configuration OK\n")
+            if cmd[0] == "git":
+                if "rev-parse" in cmd:
+                    return make_completed(cmd, 0, str(REPO_ROOT) + "\n")
+                return make_completed(cmd, 0, "")
+            return make_completed(cmd, 0, "")
+
+        runner = FakeRunner(handler)
+        out = self.out / "iostb"
+        (out / "ios").mkdir(parents=True)
+        (out / "ios/baseline-before-upgrade.txt").write_text("store 1.1.1 baseline\n", encoding="utf-8")
+        commit_sha = "a" * 40
+        rc, _, err = self.run_cli(
+            [
+                "ios-tier-b-receipt",
+                "--udid",
+                "00008020-BBBB000033334444",
+                "--archive",
+                str(archive),
+                "--candidate-commit",
+                commit_sha,
+                "--testflight-upload-attested",
+                "--testflight-install-attested",
+                "--out",
+                str(out),
+            ],
+            runner,
+        )
+        self.assertEqual(rc, 0, err)
+        rc, _, err = self.run_cli(
+            ["doctor", "--platform", "ios", "--tier", "tier-b", "--udid", "00008020-BBBB000033334444", "--out", str(out)],
+            runner,
+        )
+        self.assertEqual(rc, 0, err)
+
+        # Drift installed_url -> build-inputs rejects stale receipt (1 FAIL or 2 BLOCKED)
+        url_box[0] = "file:///private/var/containers/Bundle/Application/UUID-2/TodayWeather.app/"
+        rc_drift, _, err_drift = self.run_cli(
+            [
+                "build-inputs",
+                "--platform",
+                "ios",
+                "--udid",
+                "00008020-BBBB000033334444",
+                "--app",
+                str(app),
+                "--install-receipt",
+                str(out / "ios/install-receipt.json"),
+                "--out",
+                str(out),
+            ],
+            runner,
+        )
+        self.assertNotEqual(rc_drift, 0, err_drift)
+
+    def test_ios_concurrent_install_blocked_by_per_device_lock(self):
+        self.write_exclusions("# Empty\n")
+        udid = "00008020-BBBB000033334444"
+        lock_dir = self.home / ".cache/todayweather-mobile-smoke/device-locks"
+        lock_dir.mkdir(parents=True)
+        lock_file = lock_dir / f"{hashlib.sha256(udid.encode('utf-8')).hexdigest()}.lock"
+        lock_file.write_text('{"pid": 99999}\n', encoding="utf-8")
+
+        app = build_synthetic_ios_app(
+            self.root / "TW.app",
+            info={"CFBundleIdentifier": "net.wizardfactory.todayweather", "CFBundleShortVersionString": "2.2.0", "CFBundleVersion": "1"},
+        )
+        dev_ok = {
+            "identifier": "COREDEV-OK",
+            "hardwareProperties": {"udid": udid, "ecid": 123, "serialNumber": "SN1"},
+            "deviceProperties": {"name": "Test iPhone"},
+            "connectionProperties": {"tunnelState": "connected", "localHostnames": ["ok.local"]},
+        }
+
+        def handler(cmd, kw):
+            if cmd[:3] == ["xcrun", "devicectl", "list"]:
+                idx = cmd.index("--json-output") + 1
+                Path(cmd[idx]).write_text(self.ios_devices_payload([dev_ok]), encoding="utf-8")
+                return make_completed(cmd, 0, "")
+            return make_completed(cmd, 0, "")
+
+        runner = FakeRunner(handler)
+        rc, _, err = self.run_cli(["install-ios", "--udid", udid, "--app", str(app), "--out", str(self.out / "inst2")], runner)
+        self.assertEqual(rc, 2, err)
+        # Zero install calls executed while device lock held!
+        self.assertFalse(any("install" in " ".join(c) for c in runner.calls), runner.calls)
+
+    # --- 4. Hygiene: lstat, EACCES, CANDIDATE, spaces/globs, WIP snapshot ---
+
+    def test_hygiene_eacces_dangling_symlink_spaces_globs_and_wip_snapshot(self):
+        self.write_exclusions("# Empty\n")
+        wt = self.root / "wt with spaces [a*]"
+        (wt / "android/app").mkdir(parents=True)
+        (wt / "ios/TodayWeather").mkdir(parents=True)
+        exp1 = self.root / "export [1] *"
+        (exp1 / "android/app").mkdir(parents=True)
+        (exp1 / "CANDIDATE").write_text("b" * 40 + "\n", encoding="utf-8")
+        exp2 = self.root / "export [2] *"
+        (exp2 / "android/app").mkdir(parents=True)
+        (exp2 / "CANDIDATE").write_text("b" * 40 + "\n", encoding="utf-8")
+
+        def git_handler(cmd, kw):
+            if "rev-parse" in cmd:
+                return make_completed(cmd, 0, str(wt) + "\n")
+            if "status" in cmd:
+                return make_completed(cmd, 0, "")
+            return make_completed(cmd, 0, "")
+
+        runner = FakeRunner(git_handler)
+
+        # 1. Dangling symlink at android/private.properties -> 1 FAIL
+        (wt / "android/private.properties").symlink_to(self.root / "nonexistent-secret")
+        rc, out, err = self.run_cli(["hygiene", "--worktree", str(wt)], runner)
+        self.assertEqual(rc, 1, (out, err))
+        self.assertNotIn("WORKSPACE_HYGIENE_OK", out)
+        (wt / "android/private.properties").unlink()
+
+        # 2. Unreadable export (chmod 000 on exp2) -> 2 BLOCKED (NOT false PASS!)
+        os.chmod(exp2, 0o000)
+        try:
+            rc, out, err = self.run_cli(
+                ["hygiene", "--worktree", str(wt), "--export", str(exp1), "--export", str(exp2)],
+                runner,
+            )
+            self.assertEqual(rc, 2, (out, err))
+            self.assertNotIn("WORKSPACE_HYGIENE_OK", out)
+        finally:
+            os.chmod(exp2, 0o700)
+
+        # 3. Clean export1 + export2 with spaces & globs -> 0 PASS
+        rc, out, err = self.run_cli(
+            ["hygiene", "--worktree", str(wt), "--export", str(exp1), "--export", str(exp2)],
+            runner,
+        )
+        self.assertEqual(rc, 0, (out, err))
+        self.assertIn("WORKSPACE_HYGIENE_OK (1 worktree(s), 2 export(s), 0 private-dir(s))", out)
+
+        # 4. Missing CANDIDATE in export -> 2 BLOCKED
+        (exp2 / "CANDIDATE").unlink()
+        rc, out, err = self.run_cli(["hygiene", "--worktree", str(wt), "--export", str(exp2)], runner)
+        self.assertEqual(rc, 2, (out, err))
+
+    def test_android_tier_b_r8_dex_string_ids_and_release_chain_log(self):
+        self.write_exclusions("# Empty\n")
+        props = self.root / "release-private.properties"
+        props.write_text(
+            "TW_SERVER_URL=https://api.example.invalid/\n"
+            "TW_WEATHER_PHOTOS_URL=https://photos.example.invalid/feed\n"
+            "TW_MAIL_TO=feedback@example.invalid\n"
+            "TW_PLACES_API_KEY_ANDROID=REL_KEY_999\n",
+            encoding="utf-8",
+        )
+        # R8-shrunk DEX: BuildConfig class removed, only string_ids remain
+        dex_rel = build_synthetic_dex(
+            {},
+            extra_strings=[
+                "https://api.example.invalid",
+                "https://photos.example.invalid/feed",
+                "feedback@example.invalid",
+                "REL_KEY_999",
+            ],
+            include_build_config=False,
+        )
+        apk = build_synthetic_apk(self.root / "app-release.apk", dex_rel)
+        apk_sha = hashlib.sha256(apk.read_bytes()).hexdigest()
+        chain_log = self.root / "release-chain.log"
+        chain_log.write_text(
+            "release ad inputs: app ID, banner and App Open units set\n"
+            f"- APK SHA-256: {apk_sha}\n"
+            "ALL CHECKS PASSED\n",
+            encoding="utf-8",
+        )
+        runner, wm_conn = self._make_android_env(
+            apk,
+            debuggable=False,
+            has_firebase_res=True,
+            manifest_admob_id="ca-app-pub-1234567890123456~1234567890",
+        )
+        try:
+            out = self.out / "relb"
+            (out / "android").mkdir(parents=True)
+            (out / "android/baseline-before-upgrade.txt").write_text("store 1.1.1 baseline\n", encoding="utf-8")
+            rc, _, err = self.run_cli(
+                ["doctor", "--platform", "android", "--tier", "tier-b", "--serial", "SER123", "--expect-debuggable", "false", "--out", str(out)],
+                runner,
+            )
+            self.assertEqual(rc, 0, err)
+            ps = json.loads((out / "android/push-state.json").read_text())
+            self.assertEqual(ps["status"], "NOT_RUN")
+
+            # Tier B uses file-only precedence (empty env var must NOT fail Tier B!)
+            rc, o, err = self.run_cli(
+                [
+                    "build-inputs",
+                    "--platform",
+                    "android",
+                    "--serial",
+                    "SER123",
+                    "--apk",
+                    str(apk),
+                    "--private-props",
+                    str(props),
+                    "--release-chain-log",
+                    str(chain_log),
+                    "--out",
+                    str(out),
+                ],
+                runner,
+                env={"TW_PLACES_API_KEY_ANDROID": ""},
+            )
+            self.assertEqual(rc, 0, (o, err))
+
+            # Sample test ad unit leaked in Tier B R8 DEX -> 1 FAIL
+            dex_leak = build_synthetic_dex(
+                {},
+                extra_strings=[
+                    "https://api.example.invalid",
+                    "https://photos.example.invalid/feed",
+                    "feedback@example.invalid",
+                    "REL_KEY_999",
+                    "ca-app-pub-3940256099942544/9214589741",
+                ],
+                include_build_config=False,
+            )
+            apk_leak = build_synthetic_apk(self.root / "app-release-leak.apk", dex_leak)
+            r_leak, wm2 = self._make_android_env(
+                apk_leak,
+                debuggable=False,
+                has_firebase_res=True,
+                manifest_admob_id="ca-app-pub-1234567890123456~1234567890",
+            )
+            try:
+                out2 = self.out / "relb_leak"
+                (out2 / "android").mkdir(parents=True)
+                (out2 / "android/baseline-before-upgrade.txt").write_text("store baseline\n", encoding="utf-8")
+                self.assertEqual(
+                    self.run_cli(["doctor", "--platform", "android", "--tier", "tier-b", "--serial", "SER123", "--out", str(out2)], r_leak)[0],
+                    0,
+                )
+                rc_l, _, _ = self.run_cli(
+                    [
+                        "build-inputs",
+                        "--platform",
+                        "android",
+                        "--serial",
+                        "SER123",
+                        "--apk",
+                        str(apk_leak),
+                        "--private-props",
+                        str(props),
+                        "--release-chain-log",
+                        str(chain_log),
+                        "--out",
+                        str(out2),
+                    ],
+                    r_leak,
+                )
+                self.assertEqual(rc_l, 1)
+            finally:
+                wm2.close()
+        finally:
+            wm_conn.close()
+
+    def test_android_launch_drift_split_apk_tier_a_ads_fcm_token_and_handback(self):
+        self.write_exclusions("# Empty\n")
+        props = self.root / "p.properties"
+        props.write_text(
+            "TW_SERVER_URL=https://api.example.invalid\n"
+            "TW_WEATHER_PHOTOS_URL=https://photos.example.invalid\n"
+            "TW_MAIL_TO=mail@example.invalid\n"
+            "TW_PLACES_API_KEY_ANDROID=K1\n",
+            encoding="utf-8",
+        )
+        dex = build_synthetic_dex(
+            {
+                "SERVER_URL": "https://api.example.invalid",
+                "WEATHER_PHOTOS_URL": "https://photos.example.invalid",
+                "MAIL_TO": "mail@example.invalid",
+                "PLACES_API_KEY": "K1",
+                "BANNER_AD_UNIT": "ca-app-pub-3940256099942544/9214589741",
+                "APP_OPEN_AD_UNIT": "ca-app-pub-3940256099942544/9257395921",
+                "RELEASE_ADS": False,
+            }
+        )
+        apk = build_synthetic_apk(self.root / "ads-debug.apk", dex)
+        # Stored fcmToken + zero alarm records + native _twHandBack marker (must NOT falsely trigger handback!)
+        state_with_token = json.dumps(
+            {
+                "migration": {"source": "cordova", "handBackGeneration": 2},
+                "push": {"fcmToken": "tok-abc", "records": []},
+            }
+        )
+        native_xml = (
+            "<map>"
+            '<string name="_twHandBack">{"schema":1,"generation":3,"writer":"native","complete":true}</string>'
+            "</map>"
+        )
+        apk_box = [apk.read_bytes()]
+        split_box = [False]
+        runner, wm_conn = self._make_android_env(
+            apk,
+            state_json=state_with_token,
+            has_firebase_res=True,
+            shared_prefs_xml={"group.net.wizardfactory.todayweather.xml": native_xml},
+            apk_bytes_box=apk_box,
+            split_apk_box=split_box,
+        )
+        try:
+            out = self.out / "ads1"
+            self.assertEqual(
+                self.run_cli(
+                    ["doctor", "--platform", "android", "--tier", "tier-a-ads", "--push-scope", "ad-only", "--serial", "SER123", "--out", str(out)],
+                    runner,
+                )[0],
+                0,
+            )
+            ps = json.loads((out / "android/push-state.json").read_text())
+            self.assertFalse(ps["clean_for_non_push"])
+            self.assertTrue(ps["no_alarm_records"])
+            self.assertFalse(ps["has_newer_handback"])
+
+            # Missing --accept-bounded-test-push / --push-isolated -> 2 BLOCKED
+            rc_no_flag, _, _ = self.run_cli(
+                ["build-inputs", "--platform", "android", "--serial", "SER123", "--apk", str(apk), "--private-props", str(props), "--out", str(out)],
+                runner,
+            )
+            self.assertEqual(rc_no_flag, 2)
+
+            rc_bi, _, err_bi = self.run_cli(
+                [
+                    "build-inputs",
+                    "--platform",
+                    "android",
+                    "--serial",
+                    "SER123",
+                    "--apk",
+                    str(apk),
+                    "--private-props",
+                    str(props),
+                    "--accept-bounded-test-push",
+                    "--out",
+                    str(out),
+                ],
+                runner,
+            )
+            self.assertEqual(rc_bi, 0, err_bi)
+
+            # Live APK drift before launch -> 2 BLOCKED
+            orig_bytes = apk_box[0]
+            apk_box[0] = b"DIFFERENT_APK_BYTES"
+            rc_drift, _, _ = self.run_cli(["launch", "--platform", "android", "--serial", "SER123", "--wait-seconds", "0", "--out", str(out)], runner)
+            self.assertEqual(rc_drift, 2)
+            apk_box[0] = orig_bytes
+
+            # Split APK in launch -> 2 BLOCKED
+            split_box[0] = True
+            rc_sp, _, _ = self.run_cli(["launch", "--platform", "android", "--serial", "SER123", "--wait-seconds", "0", "--out", str(out)], runner)
+            self.assertEqual(rc_sp, 2)
+            split_box[0] = False
+
+            # Real launch succeeds!
+            rc_l, _, err_l = self.run_cli(["launch", "--platform", "android", "--serial", "SER123", "--wait-seconds", "0", "--out", str(out)], runner)
+            self.assertEqual(rc_l, 0, err_l)
+
+            # Pre-existing launch.json -> 2 BLOCKED with ZERO am force-stop calls!
+            calls_before = len(runner.calls)
+            rc_dup, _, _ = self.run_cli(["launch", "--platform", "android", "--serial", "SER123", "--wait-seconds", "0", "--out", str(out)], runner)
+            self.assertEqual(rc_dup, 2)
+            self.assertFalse(any("force-stop" in " ".join(c) for c in runner.calls[calls_before:]))
+        finally:
+            wm_conn.close()
+
+        # Newer Cordova hand-back claim (writer="cordova", gen 3 > adopted 2) flips both flags False!
+        cordova_xml = (
+            "<map>"
+            '<string name="_twHandBack">{"schema":1,"generation":3,"writer":"cordova","complete":true}</string>'
+            "</map>"
+        )
+        r_hb, wm_hb = self._make_android_env(
+            apk,
+            state_json=state_with_token,
+            has_firebase_res=True,
+            shared_prefs_xml={"group.net.wizardfactory.todayweather.xml": cordova_xml},
+        )
+        try:
+            out_hb = self.out / "hb1"
+            self.assertEqual(
+                self.run_cli(["doctor", "--platform", "android", "--tier", "tier-a-ads", "--push-scope", "ad-only", "--serial", "SER123", "--out", str(out_hb)], r_hb)[0],
+                0,
+            )
+            ps_hb = json.loads((out_hb / "android/push-state.json").read_text())
+            self.assertTrue(ps_hb["has_newer_handback"])
+            self.assertFalse(ps_hb["no_alarm_records"])
+            self.assertFalse(ps_hb["clean_for_non_push"])
+        finally:
+            wm_hb.close()
+
+    def test_android_font_scale_invalid_set_and_cross_out_lease_protection(self):
+        self.write_exclusions("# Empty\n")
+        apk = build_synthetic_apk(self.root / "fs.apk", build_synthetic_dex({"RELEASE_ADS": False}))
+        runner, wm_conn = self._make_android_env(apk)
+        try:
+            out1 = self.out / "fs1"
+            out2 = self.out / "fs2"
+            self.assertEqual(self.run_cli(["doctor", "--platform", "android", "--tier", "tier-a-core", "--serial", "SER123", "--out", str(out1)], runner)[0], 0)
+            self.assertEqual(self.run_cli(["doctor", "--platform", "android", "--tier", "tier-a-core", "--serial", "SER123", "--out", str(out2)], runner)[0], 0)
+
+            # Invalid --set values (0, 6.0, non-numeric) -> 2 BLOCKED and NO lease created!
+            for bad in ("0", "0.0", "6.0", "-1.0", "abc"):
+                rc, _, _ = self.run_cli(["font-scale", "--serial", "SER123", "--phase", "smk-04", "--set", bad, "--out", str(out1)], runner)
+                self.assertEqual(rc, 2, bad)
+            lease_dir = self.home / ".cache/todayweather-mobile-smoke/device-leases"
+            self.assertEqual(list(lease_dir.glob("*.json")), [])
+
+            # out1 acquires lease
+            self.assertEqual(self.run_cli(["font-scale", "--serial", "SER123", "--phase", "smk-04", "--set", "1.3", "--out", str(out1)], runner)[0], 0)
+
+            # out2 tries both --set and --restore while out1 holds lease -> 2 BLOCKED with ZERO settings put/delete!
+            calls_before = len(runner.calls)
+            rc_s2, _, _ = self.run_cli(["font-scale", "--serial", "SER123", "--phase", "smk-04", "--set", "1.1", "--out", str(out2)], runner)
+            rc_r2, _, _ = self.run_cli(["font-scale", "--serial", "SER123", "--phase", "smk-04", "--restore", "--out", str(out2)], runner)
+            self.assertEqual(rc_s2, 2)
+            self.assertEqual(rc_r2, 2)
+            muts = [" ".join(c) for c in runner.calls[calls_before:]]
+            self.assertFalse(any("settings put" in m or "settings delete" in m for m in muts), muts)
+        finally:
+            wm_conn.close()
+
+    def test_ios_tier_a_install_receipt_content_swap_placeholder_ads_and_malformed_plist(self):
+        self.write_exclusions("# Empty\n")
+        udid = "00008020-BBBB000033334444"
+        dev_ok = {
+            "identifier": "COREDEV-OK",
+            "hardwareProperties": {"udid": udid, "ecid": 123, "serialNumber": "SN1"},
+            "deviceProperties": {"name": "Test iPhone"},
+            "connectionProperties": {"tunnelState": "connected", "localHostnames": ["ok.local"]},
+        }
+        app_url = "file:///private/var/containers/Bundle/Application/UUID-A/TodayWeather.app/"
+
+        def make_ios_handler(app_container_setup=None):
+            def handler(cmd, kw):
+                joined = " ".join(cmd)
+                if cmd[:3] == ["xcrun", "devicectl", "list"]:
+                    idx = cmd.index("--json-output") + 1
+                    Path(cmd[idx]).write_text(self.ios_devices_payload([dev_ok]), encoding="utf-8")
+                    return make_completed(cmd, 0, "")
+                if "device install app" in joined:
+                    idx = cmd.index("--json-output") + 1
+                    Path(cmd[idx]).write_text(json.dumps({"info": {"outcome": "success"}}), encoding="utf-8")
+                    return make_completed(cmd, 0, "installed\n")
+                if "info lockState" in joined:
+                    return make_completed(cmd, 0, "passcodeRequired: false\n")
+                if "info apps" in joined:
+                    idx = cmd.index("--json-output") + 1
+                    Path(cmd[idx]).write_text(
+                        json.dumps({"result": {"apps": [{"bundleIdentifier": "net.wizardfactory.todayweather", "version": "2.2.0", "bundleVersion": "1", "url": app_url}]}}),
+                        encoding="utf-8",
+                    )
+                    return make_completed(cmd, 0, f"TodayWeather 2.2.0 (1) {app_url}\n")
+                if "info processes" in joined:
+                    return make_completed(cmd, 0, "101 /System/Library/CoreServices/SpringBoard\n")
+                if "systemCrashLogs" in joined:
+                    return make_completed(cmd, 0, "")
+                if "copy from" in joined:
+                    dest = Path(cmd[cmd.index("--destination") + 1])
+                    dom = cmd[cmd.index("--domain-type") + 1]
+                    if app_container_setup:
+                        return app_container_setup(dom, dest, cmd)
+                    return make_completed(cmd, 0, "")
+                if cmd[0] == "git":
+                    if "rev-parse" in cmd:
+                        return make_completed(cmd, 0, str(REPO_ROOT) + "\n")
+                    return make_completed(cmd, 0, "")
+                return make_completed(cmd, 0, "")
+            return FakeRunner(handler)
+
+        base_info = {
+            "CFBundleIdentifier": "net.wizardfactory.todayweather",
+            "CFBundleShortVersionString": "2.2.0",
+            "CFBundleVersion": "1",
+            "TWServerURL": "https://api.example.invalid",
+            "TWWeatherPhotosURL": "https://photos.example.invalid",
+            "TWMailTo": "mail@example.invalid",
+            "TWPlacesAPIKey": "SECRET_IOS_KEY_777",
+            "GADApplicationIdentifier": "ca-app-pub-3940256099942544~1458002511",
+            "TWAdMobBannerUnit": "ca-app-pub-3940256099942544/2934735716",
+            "TWAdMobAppOpenUnit": "ca-app-pub-3940256099942544/5575463023",
+        }
+        app = build_synthetic_ios_app(self.root / "Debug-iphoneos/TodayWeather.app", info=base_info)
+        runner = make_ios_handler()
+        out = self.out / "iosa1"
+        self.assertEqual(self.run_cli(["install-ios", "--udid", udid, "--app", str(app), "--out", str(out)], runner)[0], 0)
+        self.assertEqual(self.run_cli(["doctor", "--platform", "ios", "--tier", "tier-a-core", "--udid", udid, "--out", str(out)], runner)[0], 0)
+
+        # Missing --install-receipt -> 2 BLOCKED
+        rc_miss, _, _ = self.run_cli(["build-inputs", "--platform", "ios", "--udid", udid, "--app", str(app), "--out", str(out)], runner)
+        self.assertEqual(rc_miss, 2)
+
+        # Valid Tier A-Core build-inputs PASS (no secrets leaked in build-inputs.txt)
+        rc_ok, _, err_ok = self.run_cli(
+            ["build-inputs", "--platform", "ios", "--udid", udid, "--app", str(app), "--install-receipt", str(out / "ios/install-receipt.json"), "--out", str(out)],
+            runner,
+        )
+        self.assertEqual(rc_ok, 0, err_ok)
+        self.assertNotIn("SECRET_IOS_KEY_777", (out / "ios/build-inputs.txt").read_text())
+
+        # Post-install content-swap preserving identical mtime -> rejected by app_tree_sha256!
+        out_swap = self.out / "iosa_swap"
+        self.assertEqual(self.run_cli(["install-ios", "--udid", udid, "--app", str(app), "--out", str(out_swap)], runner)[0], 0)
+        self.assertEqual(self.run_cli(["doctor", "--platform", "ios", "--tier", "tier-a-core", "--udid", udid, "--out", str(out_swap)], runner)[0], 0)
+        bin_p = app / "TodayWeather"
+        orig_st = bin_p.stat()
+        bin_p.write_bytes(b"\xcf\xfa\xed\xfeSWAPPED")
+        os.utime(bin_p, (orig_st.st_atime, orig_st.st_mtime))
+        rc_sw, _, _ = self.run_cli(
+            ["build-inputs", "--platform", "ios", "--udid", udid, "--app", str(app), "--install-receipt", str(out_swap / "ios/install-receipt.json"), "--out", str(out_swap)],
+            runner,
+        )
+        self.assertEqual(rc_sw, 1)
+
+        # Placeholder 0000000000000000 ad unit rejected in Tier A -> 1 FAIL
+        bad_info = dict(base_info, TWAdMobBannerUnit="ca-app-pub-0000000000000000/1234567890")
+        app_bad = build_synthetic_ios_app(self.root / "BadAds/TodayWeather.app", info=bad_info)
+        out_bad = self.out / "iosa_bad"
+        self.assertEqual(self.run_cli(["install-ios", "--udid", udid, "--app", str(app_bad), "--out", str(out_bad)], runner)[0], 0)
+        self.assertEqual(self.run_cli(["doctor", "--platform", "ios", "--tier", "tier-a-core", "--udid", udid, "--out", str(out_bad)], runner)[0], 0)
+        rc_ba, _, _ = self.run_cli(
+            ["build-inputs", "--platform", "ios", "--udid", udid, "--app", str(app_bad), "--install-receipt", str(out_bad / "ios/install-receipt.json"), "--out", str(out_bad)],
+            runner,
+        )
+        self.assertEqual(rc_ba, 1)
+
+        # Malformed Info.plist -> 2 BLOCKED with ZERO leaked secret values!
+        app_mal = self.root / "Malformed/TodayWeather.app"
+        app_mal.mkdir(parents=True)
+        (app_mal / "Info.plist").write_text("<plist>BROKEN SECRET_LEAK_TOKEN_999", encoding="utf-8")
+        out_mal = self.out / "iosa_mal"
+        self.assertEqual(self.run_cli(["doctor", "--platform", "ios", "--tier", "tier-a-core", "--udid", udid, "--out", str(out_mal)], runner)[0], 0)
+        rc_m, o_m, e_m = self.run_cli(
+            ["build-inputs", "--platform", "ios", "--udid", udid, "--app", str(app_mal), "--install-receipt", str(out / "ios/install-receipt.json"), "--out", str(out_mal)],
+            runner,
+        )
+        self.assertEqual(rc_m, 2)
+        self.assertNotIn("SECRET_LEAK_TOKEN_999", o_m + e_m)
+
+    def test_ios_push_state_app_group_handback_pushdata_and_push_tokens_queue(self):
+        self.write_exclusions("# Empty\n")
+        udid = "00008020-BBBB000033334444"
+        dev_ok = {
+            "identifier": "COREDEV-OK",
+            "hardwareProperties": {"udid": udid, "ecid": 123, "serialNumber": "SN1"},
+            "deviceProperties": {"name": "Test iPhone"},
+            "connectionProperties": {"tunnelState": "connected", "localHostnames": ["ok.local"]},
+        }
+
+        def run_case(name: str, setup_fn):
+            def handler(cmd, kw):
+                joined = " ".join(cmd)
+                if cmd[:3] == ["xcrun", "devicectl", "list"]:
+                    idx = cmd.index("--json-output") + 1
+                    Path(cmd[idx]).write_text(self.ios_devices_payload([dev_ok]), encoding="utf-8")
+                    return make_completed(cmd, 0, "")
+                if "info lockState" in joined:
+                    return make_completed(cmd, 0, "passcodeRequired: false\n")
+                if "info apps" in joined:
+                    idx = cmd.index("--json-output") + 1
+                    Path(cmd[idx]).write_text(
+                        json.dumps({"result": {"apps": [{"bundleIdentifier": "net.wizardfactory.todayweather", "version": "2.2.0", "bundleVersion": "1", "url": "file:///app/"}]}}),
+                        encoding="utf-8",
+                    )
+                    return make_completed(cmd, 0, "ok\n")
+                if "info processes" in joined:
+                    return make_completed(cmd, 0, "")
+                if "systemCrashLogs" in joined:
+                    return make_completed(cmd, 0, "")
+                if "copy from" in joined:
+                    dest = Path(cmd[cmd.index("--destination") + 1])
+                    dom = cmd[cmd.index("--domain-type") + 1]
+                    return setup_fn(dom, dest, cmd)
+                if cmd[0] == "git":
+                    if "rev-parse" in cmd:
+                        return make_completed(cmd, 0, str(REPO_ROOT) + "\n")
+                    return make_completed(cmd, 0, "")
+                return make_completed(cmd, 0, "")
+
+            out = self.out / name
+            rc, _, err = self.run_cli(["doctor", "--platform", "ios", "--tier", "tier-a-core", "--udid", udid, "--out", str(out)], FakeRunner(handler))
+            self.assertEqual(rc, 0, (name, err))
+            return json.loads((out / "ios/push-state.json").read_text())
+
+        # Case 1: Native _twHandBack + migrated empty state -> clean_for_non_push=True
+        def s_native(dom, dest, cmd):
+            if dom == "appDataContainer":
+                (dest / "Library/Application Support/TodayWeather").mkdir(parents=True)
+                (dest / "Library/Application Support/TodayWeather/app_state.json").write_text(
+                    json.dumps({"migration": {"source": "cordova", "handBackGeneration": 1}, "push": {"records": []}}),
+                    encoding="utf-8",
+                )
+            else:
+                (dest / "Library/Preferences").mkdir(parents=True)
+                with (dest / "Library/Preferences/group.net.wizardfactory.todayweather.plist").open("wb") as f:
+                    plistlib.dump({"_twHandBack": '{"schema":1,"generation":2,"writer":"native","complete":true}'}, f)
+            return make_completed(cmd, 0, "")
+
+        ps1 = run_case("ios_ps_native", s_native)
+        self.assertTrue(ps1["clean_for_non_push"])
+        self.assertTrue(ps1["no_alarm_records"])
+        self.assertFalse(ps1["has_handback_claim"])
+
+        # Case 2: Unadopted Cordova _twHandBack even when migration done -> BOTH False!
+        def s_cordova_claim(dom, dest, cmd):
+            s_native(dom, dest, cmd)
+            if dom == "appGroupDataContainer":
+                with (dest / "Library/Preferences/group.net.wizardfactory.todayweather.plist").open("wb") as f:
+                    plistlib.dump({"_twHandBack": '{"schema":1,"generation":2,"writer":"cordova","complete":true}'}, f)
+            return make_completed(cmd, 0, "")
+
+        ps2 = run_case("ios_ps_claim", s_cordova_claim)
+        self.assertTrue(ps2["has_handback_claim"])
+        self.assertFalse(ps2["clean_for_non_push"])
+        self.assertFalse(ps2["no_alarm_records"])
+
+        # Case 3: First migration (no app_state.json) with pushData2 alarms in App Group -> BOTH False!
+        def s_first_mig(dom, dest, cmd):
+            if dom == "appGroupDataContainer":
+                (dest / "Library/Preferences").mkdir(parents=True)
+                with (dest / "Library/Preferences/group.net.wizardfactory.todayweather.plist").open("wb") as f:
+                    plistlib.dump({"pushData2": json.dumps({"pushList": [{"cityIndex": 0}]})}, f)
+            return make_completed(cmd, 0, "")
+
+        ps3 = run_case("ios_ps_first", s_first_mig)
+        self.assertFalse(ps3["clean_for_non_push"])
+        self.assertFalse(ps3["no_alarm_records"])
+
+        # Case 4: Non-empty TodayWeather/push_tokens.json -> clean_for_non_push=False
+        def s_queue(dom, dest, cmd):
+            s_native(dom, dest, cmd)
+            if dom == "appDataContainer":
+                (dest / "Library/Application Support/TodayWeather/push_tokens.json").write_text('["tok1"]', encoding="utf-8")
+            return make_completed(cmd, 0, "")
+
+        ps4 = run_case("ios_ps_queue", s_queue)
+        self.assertTrue(ps4["has_queued_tokens"])
+        self.assertFalse(ps4["clean_for_non_push"])
+
+        # Case 5: Unreadable App Group container -> status=BLOCKED
+        def s_grp_fail(dom, dest, cmd):
+            if dom == "appGroupDataContainer":
+                return make_completed(cmd, 1, "", "denied")
+            return make_completed(cmd, 0, "")
+
+        ps5 = run_case("ios_ps_grp_fail", s_grp_fail)
+        self.assertEqual(ps5["status"], "BLOCKED")
+        self.assertFalse(ps5["clean_for_non_push"])
+
+    def test_ios_check_crashes_phase_to_phase_cpu_resource_and_operator_attested_reboot(self):
+        self.write_exclusions("# Empty\n")
+        udid = "00008020-BBBB000033334444"
+        boot_box = [None]
+        crash_box = ["TodayWeather-old.ips Writable 10 KB\n"]
+
+        def handler(cmd, kw):
+            joined = " ".join(cmd)
+            if cmd[:3] == ["xcrun", "devicectl", "list"]:
+                dp = {"name": "Test iPhone"}
+                if boot_box[0] is not None:
+                    dp["bootedAt"] = boot_box[0]
+                dev = {
+                    "identifier": "COREDEV-OK",
+                    "hardwareProperties": {"udid": udid, "ecid": 123, "serialNumber": "SN1"},
+                    "deviceProperties": dp,
+                    "connectionProperties": {"tunnelState": "connected", "localHostnames": ["ok.local"]},
+                }
+                idx = cmd.index("--json-output") + 1
+                Path(cmd[idx]).write_text(self.ios_devices_payload([dev]), encoding="utf-8")
+                return make_completed(cmd, 0, "")
+            if "info lockState" in joined:
+                return make_completed(cmd, 0, "passcodeRequired: false\n")
+            if "info apps" in joined:
+                idx = cmd.index("--json-output") + 1
+                Path(cmd[idx]).write_text(
+                    json.dumps({"result": {"apps": [{"bundleIdentifier": "net.wizardfactory.todayweather", "version": "2.2.0", "bundleVersion": "1", "url": "file:///app/"}]}}),
+                    encoding="utf-8",
+                )
+                return make_completed(cmd, 0, "ok\n")
+            if "systemCrashLogs" in joined:
+                return make_completed(cmd, 0, crash_box[0])
+            if cmd[0] == "git":
+                if "rev-parse" in cmd:
+                    return make_completed(cmd, 0, str(REPO_ROOT) + "\n")
+                return make_completed(cmd, 0, "")
+            return make_completed(cmd, 0, "")
+
+        runner = FakeRunner(handler)
+        out = self.out / "ioscrash"
+        self.assertEqual(self.run_cli(["doctor", "--platform", "ios", "--tier", "tier-a-core", "--udid", udid, "--out", str(out)], runner)[0], 0)
+
+        # Ignore Watch, .ips.synced, metadata changes, & deletions -> pre-reboot PASS!
+        crash_box[0] = (
+            "TodayWeatherWatch-2026-12-10.ips Writable 12 KB\n"
+            "TodayWeather-2026-12-10.ips.synced Writable 12 KB\n"
+        )
+        rc_pre, _, err_pre = self.run_cli(["check-crashes", "--platform", "ios", "--udid", udid, "--phase", "pre-reboot", "--out", str(out)], runner)
+        self.assertEqual(rc_pre, 0, err_pre)
+
+        # post-reboot without bootedAt and without --operator-attested-reboot -> 2 BLOCKED
+        rc_no_rb, _, _ = self.run_cli(["check-crashes", "--platform", "ios", "--udid", udid, "--phase", "post-reboot", "--out", str(out)], runner)
+        self.assertEqual(rc_no_rb, 2)
+
+        # post-reboot with --operator-attested-reboot detects new .cpu_resource-*.ips -> 1 FAIL!
+        crash_box[0] += "TodayWeather.cpu_resource-2026-12-10-120000.ips Writable 20 KB\n"
+        rc_cpu, _, err_cpu = self.run_cli(
+            ["check-crashes", "--platform", "ios", "--udid", udid, "--phase", "post-reboot", "--operator-attested-reboot", "--out", str(out)],
+            runner,
+        )
+        self.assertEqual(rc_cpu, 1, err_cpu)
+        self.assertIn("TodayWeather.cpu_resource-2026-12-10-120000.ips", (out / "ios/new-app-crashes-post-reboot.txt").read_text())
+
+        # Observed UNCHANGED bootedAt STILL blocks post-reboot even with --operator-attested-reboot!
+        boot_box[0] = "2026-12-10T01:00:00Z"
+        crash_box[0] = ""
+        out2 = self.out / "ioscrash2"
+        self.assertEqual(self.run_cli(["doctor", "--platform", "ios", "--tier", "tier-a-core", "--udid", udid, "--out", str(out2)], runner)[0], 0)
+        self.assertEqual(self.run_cli(["check-crashes", "--platform", "ios", "--udid", udid, "--phase", "pre-reboot", "--out", str(out2)], runner)[0], 0)
+        rc_unch, _, _ = self.run_cli(
+            ["check-crashes", "--platform", "ios", "--udid", udid, "--phase", "post-reboot", "--operator-attested-reboot", "--out", str(out2)],
+            runner,
+        )
+        self.assertEqual(rc_unch, 2)
+
+        # Changed bootedAt + WeatherWidget crash -> 1 FAIL
+        boot_box[0] = "2026-12-10T02:00:00Z"
+        crash_box[0] = "WeatherWidget-2026-12-10.ips Writable 5 KB\n"
+        rc_ww, _, _ = self.run_cli(["check-crashes", "--platform", "ios", "--udid", udid, "--phase", "post-reboot", "--out", str(out2)], runner)
+        self.assertEqual(rc_ww, 1)
+
+    def test_hygiene_wip_snapshot_require_clean_git_private_dirs_union_and_subprocess(self):
+        self.write_exclusions("# Empty\n")
+        wt = self.root / "wt-wip"
+        (wt / "android/app").mkdir(parents=True)
+        (wt / "ios/TodayWeather").mkdir(parents=True)
+        out = self.out / "hyg_out"
+        (out / "android").mkdir(parents=True)
+        (out / "ios").mkdir(parents=True)
+        priv_a = self.root / "tmp-priv-a"
+        priv_i = self.root / "tmp-priv-i"
+        priv_a.mkdir()
+        (out / "android/private-dirs.json").write_text(json.dumps({"private_dirs": [str(priv_a)]}), encoding="utf-8")
+        (out / "ios/private-dirs.json").write_text(json.dumps({"private_dirs": [str(priv_i)]}), encoding="utf-8")
+        (out / "android/worktrees-baseline.json").write_text(
+            json.dumps({"recorded_at": "2026-12-10T01:00:00Z", "worktrees": {str(wt.resolve()): [" M foo.md"]}}),
+            encoding="utf-8",
+        )
+
+        git_out = [" M foo.md\0"]
+
+        def git_handler(cmd, kw):
+            if "rev-parse" in cmd:
+                return make_completed(cmd, 0, str(wt) + "\n")
+            if "status" in cmd:
+                return make_completed(cmd, 0, git_out[0])
+            return make_completed(cmd, 0, "")
+
+        runner = FakeRunner(git_handler)
+
+        # Leftover priv_a from android/private-dirs.json -> 1 FAIL
+        rc1, _, _ = self.run_cli(["hygiene", "--worktree", str(wt), "--out", str(out)], runner)
+        self.assertEqual(rc1, 1)
+        priv_a.rmdir()
+
+        # Pre-existing WIP (" M foo.md") tolerated against worktrees-baseline.json -> 0 PASS!
+        rc2, o2, e2 = self.run_cli(["hygiene", "--worktree", str(wt), "--out", str(out)], runner)
+        self.assertEqual(rc2, 0, (o2, e2))
+
+        # --require-clean-git fails on pre-existing WIP -> 1 FAIL
+        rc3, _, _ = self.run_cli(["hygiene", "--worktree", str(wt), "--out", str(out), "--require-clean-git"], runner)
+        self.assertEqual(rc3, 1)
+
+        # New untracked file created during run -> 1 FAIL
+        git_out[0] = " M foo.md\0?? leftover.tmp\0"
+        rc4, _, _ = self.run_cli(["hygiene", "--worktree", str(wt), "--out", str(out)], runner)
+        self.assertEqual(rc4, 1)
+
+        # Real subprocess invocation of mobile_smoke.py --help succeeds on current Python runtime
+        proc = subprocess.run([sys.executable, str(SCRIPT_PATH), "--help"], capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("discover", proc.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()
