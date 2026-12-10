@@ -66,9 +66,17 @@ IOS_MARKERS_RE = re.compile(r"\b(?:ios|iphone|ipad|apple|udid)\b", re.I)
 ANDROID_MARKERS_RE = re.compile(r"\b(?:android|galaxy|pixel|samsung|adb)\b", re.I)
 EXCLUDE_LINE_RE = re.compile(r"^\s*[-*+]?\s*(?:\*\*|__)?\s*Exclude\b", re.I)
 ACTIVE_LINE_RE = re.compile(r"^\s*[-*+]?\s*(?:\*\*|__)?\s*Active\b", re.I)
-EXCLUDED_HEADING_RE = re.compile(r"^#+\s*Excluded\b", re.I)
+EXCLUDED_SECTION_HEADING_RE = re.compile(
+    r"^#+\s*Excluded(?:\s+(?:physical|test|mobile|local))?(?:\s+(?:devices?|phones?|targets?|hardware|list))?\s*:?\s*$",
+    re.I,
+)
 ANY_HEADING_RE = re.compile(r"^#+\s+")
 BACKTICK_TOKEN_RE = re.compile(r"`([^`\n]+)`")
+
+INT32_MIN = -(1 << 31)
+INT32_MAX = (1 << 31) - 1
+INT64_MIN = -(1 << 63)
+INT64_MAX = (1 << 63) - 1
 
 
 class SmokeFail(Exception):
@@ -196,7 +204,12 @@ def load_exclusions(home: Path, extra_paths: list) -> dict:
             if not line:
                 continue
             if ANY_HEADING_RE.match(line):
-                in_excluded_section = bool(EXCLUDED_HEADING_RE.match(line))
+                if EXCLUDED_SECTION_HEADING_RE.match(line):
+                    in_excluded_section = True
+                    continue
+                if "exclud" in line.casefold():
+                    raise SmokeBlocked(f"ambiguous exclusion-like heading in {p.name}; refusing to proceed")
+                in_excluded_section = False
                 continue
             if ACTIVE_LINE_RE.match(line):
                 continue
@@ -1024,20 +1037,28 @@ def _is_valid_place_obj(p) -> bool:
     return True
 
 
-def _is_valid_app_state_obj(st: dict) -> bool:
-    """Validate AppState JSON fields per AppState.swift:296-384 & AppState.kt:1-160 before trusting migration completion.
+def _is_int_in_range(val, lo: int, hi: int) -> bool:
+    return isinstance(val, int) and not isinstance(val, bool) and lo <= val <= hi
 
-    If the app's own decoder would reject the file as corrupt (for example boolean fcmToken, missing unit key,
-    missing cordovaExtras, non-bool expandShortChart/needsAlertIntro, or malformed Place), the app re-runs
-    Cordova migration on launch, so this returns False.
+
+def _is_valid_app_state_obj(st: dict, platform: str) -> bool:
+    """Validate AppState JSON fields per platform decoder contract before trusting migration completion.
+
+    Matches AppState.swift:296-384 (64-bit Swift Int; explicit null for handBackGeneration throws)
+    and AppState.kt:1-160 (32-bit Kotlin Int for schemaVersion/placeIndex/handBackGeneration,
+    64-bit Long for migratedAtMillis; absent or explicit null allowed for handBackGeneration).
+
+    If the app's own decoder would reject the file as corrupt, the app re-runs Cordova migration
+    on launch, so this returns False.
     """
     if not isinstance(st, dict):
         return False
+    int_lo, int_hi = (INT32_MIN, INT32_MAX) if platform == "android" else (INT64_MIN, INT64_MAX)
     sv = st.get("schemaVersion")
     pi = st.get("placeIndex")
-    if isinstance(sv, bool) or not isinstance(sv, int):
+    if not _is_int_in_range(sv, int_lo, int_hi):
         return False
-    if isinstance(pi, bool) or not isinstance(pi, int):
+    if not _is_int_in_range(pi, int_lo, int_hi):
         return False
     places = st.get("places")
     if not isinstance(places, list) or not all(_is_valid_place_obj(p) for p in places):
@@ -1074,29 +1095,37 @@ def _is_valid_app_state_obj(st: dict) -> bool:
     recs = push.get("records")
     if not isinstance(recs, list) or not all(isinstance(r, dict) for r in recs):
         return False
-    return _is_valid_migration_obj(st.get("migration"))
+    return _is_valid_migration_obj(st.get("migration"), platform)
 
 
-def _is_valid_migration_obj(mig) -> bool:
+def _is_valid_migration_obj(mig, platform: str) -> bool:
     """Match AppState.swift:322-330 & AppState.kt:153-160 MigrationInfo decoding contract.
 
     Note: `source` is "" on a clean native install where no Cordova storage was present.
+    On iOS (`AppState.swift:329`), `m["handBackGeneration"].map { try int($0, ...) }` accepts
+    an omitted key but rejects an explicit JSON `null`. On Android (`AppState.kt:159`),
+    `Int? = null` accepts omitted, explicit `null`, or a signed 32-bit integer.
     """
     if not isinstance(mig, dict):
         return False
     src = mig.get("source")
     ts = mig.get("migratedAtMillis")
     keys = mig.get("keys")
-    if not isinstance(src, str) or not isinstance(ts, int) or isinstance(ts, bool):
+    if not isinstance(src, str) or not _is_int_in_range(ts, INT64_MIN, INT64_MAX):
         return False
     if not isinstance(keys, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in keys.items()):
         return False
     lsf = mig.get("localStorageFile")
     if lsf is not None and not isinstance(lsf, str):
         return False
-    hbg = mig.get("handBackGeneration")
-    if hbg is not None and (not isinstance(hbg, int) or isinstance(hbg, bool)):
-        return False
+    if platform == "ios":
+        if "handBackGeneration" in mig:
+            if not _is_int_in_range(mig["handBackGeneration"], INT64_MIN, INT64_MAX):
+                return False
+    else:
+        hbg = mig.get("handBackGeneration")
+        if hbg is not None and not _is_int_in_range(hbg, INT32_MIN, INT32_MAX):
+            return False
     return True
 
 
@@ -1378,7 +1407,7 @@ def _inspect_android_push_state(runner, env, serial: str, debuggable: bool) -> d
         has_records = len(records) > 0
         has_fcm_token = bool(push.get("fcmToken"))
         has_registration_id = bool(push.get("registrationId"))
-        migration_done = _is_valid_app_state_obj(app_state)
+        migration_done = _is_valid_app_state_obj(app_state, "android")
 
     migrated_state = app_state_exists and migration_done
     if migrated_state:
@@ -1627,7 +1656,7 @@ def _inspect_ios_push_state(runner, env, udid: str, is_release: bool) -> dict:
             has_fcm_token = bool(push.get("fcmToken"))
             has_registration_id = bool(push.get("registrationId"))
             mig = st.get("migration")
-            migration_done = _is_valid_app_state_obj(st)
+            migration_done = _is_valid_app_state_obj(st, "ios")
             if migration_done and isinstance(mig, dict):
                 g = mig.get("handBackGeneration")
                 if isinstance(g, int) and not isinstance(g, bool):
@@ -2989,6 +3018,15 @@ def cmd_check_crashes(args, home, runner, env, stdout, _stderr) -> int:
 
 
 def cmd_hygiene(args, _home, runner, env, stdout, _stderr) -> int:
+    for raw_w in (args.worktree or ["."]):
+        if "\x00" in str(raw_w):
+            raise SmokeBlocked("invalid --worktree argument")
+    for raw_e in (args.export or []):
+        if "\x00" in str(raw_e):
+            raise SmokeBlocked("invalid --export argument")
+    for raw_p in (args.private_dir or []):
+        if "\x00" in str(raw_p):
+            raise SmokeBlocked("invalid --private-dir argument")
     worktrees = [Path(w) for w in (args.worktree or ["."])]
     exports = [Path(e) for e in (args.export or [])]
     private_dirs = [Path(p) for p in (args.private_dir or [])]
@@ -2996,27 +3034,97 @@ def cmd_hygiene(args, _home, runner, env, stdout, _stderr) -> int:
     # Load per-platform worktrees-baseline.json (earliest per top) and private-dirs.json when --out given
     wt_baselines = {}
     if args.out:
+        if "\x00" in str(args.out):
+            raise SmokeBlocked("invalid --out argument")
         out_root = Path(args.out)
-        if not out_root.is_dir():
+        try:
+            out_st = os.stat(str(out_root))
+        except FileNotFoundError as exc:
+            raise SmokeBlocked("--out directory not found") from exc
+        except (OSError, ValueError) as exc:
+            raise SmokeBlocked("cannot access --out directory") from exc
+        if not stat.S_ISDIR(out_st.st_mode):
             raise SmokeBlocked("--out directory not found")
-        for pdir_file in sorted(out_root.glob("*/private-dirs.json")):
-            rec = _read_json(pdir_file, "private-dirs.json")
-            pdirs = rec.get("private_dirs")
-            if not isinstance(pdirs, list) or not all(isinstance(d, str) for d in pdirs):
-                raise SmokeBlocked("invalid private-dirs.json schema (expected list of strings for private_dirs)")
-            for d in pdirs:
-                private_dirs.append(Path(d))
-        wt_files = sorted(out_root.glob("*/worktrees-baseline.json"))
+
+        # Explicitly traverse immediate platform subdirectories instead of Path.glob,
+        # which silently swallows PermissionError on inaccessible directories/files.
+        try:
+            with os.scandir(str(out_root)) as it:
+                dir_entries = sorted(list(it), key=lambda e: e.name)
+        except OSError as exc:
+            raise SmokeBlocked("cannot scan --out directory") from exc
+
+        platform_dirs = []
+        seen_names = set()
+        for entry in dir_entries:
+            seen_names.add(entry.name)
+            sub = out_root / entry.name
+            try:
+                sub_st = os.stat(str(sub))
+            except FileNotFoundError:
+                if entry.name in ("android", "ios"):
+                    raise SmokeBlocked("cannot access platform record directory in --out")
+                continue
+            except OSError as exc:
+                raise SmokeBlocked("cannot access platform record directory in --out") from exc
+            if stat.S_ISDIR(sub_st.st_mode):
+                platform_dirs.append(sub)
+        for known in ("android", "ios"):
+            if known not in seen_names:
+                sub = out_root / known
+                try:
+                    sub_st = os.stat(str(sub))
+                except FileNotFoundError:
+                    continue
+                except OSError as exc:
+                    raise SmokeBlocked("cannot access platform record directory in --out") from exc
+                if stat.S_ISDIR(sub_st.st_mode):
+                    platform_dirs.append(sub)
+
         parsed_wt = []
-        for wf in wt_files:
-            rec = _read_json(wf, "worktrees-baseline.json")
-            wmap = rec.get("worktrees")
-            if not isinstance(wmap, dict) or not all(
-                isinstance(k, str) and isinstance(v, list) and all(isinstance(e, str) for e in v)
-                for k, v in wmap.items()
-            ):
-                raise SmokeBlocked("invalid worktrees-baseline.json schema (expected dict of worktree -> string list)")
-            parsed_wt.append((str(rec.get("recorded_at") or ""), wmap))
+        for sub in platform_dirs:
+            pdir_file = sub / "private-dirs.json"
+            try:
+                os.lstat(str(pdir_file))
+            except FileNotFoundError:
+                pass
+            except (OSError, ValueError) as exc:
+                raise SmokeBlocked("cannot access private-dirs.json") from exc
+            else:
+                rec = _read_json(pdir_file, "private-dirs.json")
+                pdirs = rec.get("private_dirs")
+                if not isinstance(pdirs, list) or not all(
+                    isinstance(d, str) and bool(d.strip()) and "\x00" not in d for d in pdirs
+                ):
+                    raise SmokeBlocked(
+                        "invalid private-dirs.json schema (expected list of non-empty valid path strings for private_dirs)"
+                    )
+                for d in pdirs:
+                    private_dirs.append(Path(d))
+
+            wt_file = sub / "worktrees-baseline.json"
+            try:
+                os.lstat(str(wt_file))
+            except FileNotFoundError:
+                pass
+            except (OSError, ValueError) as exc:
+                raise SmokeBlocked("cannot access worktrees-baseline.json") from exc
+            else:
+                rec = _read_json(wt_file, "worktrees-baseline.json")
+                wmap = rec.get("worktrees")
+                if not isinstance(wmap, dict) or not all(
+                    isinstance(k, str)
+                    and bool(k.strip())
+                    and "\x00" not in k
+                    and isinstance(v, list)
+                    and all(isinstance(e, str) and "\x00" not in e for e in v)
+                    for k, v in wmap.items()
+                ):
+                    raise SmokeBlocked(
+                        "invalid worktrees-baseline.json schema (expected dict of worktree -> string list)"
+                    )
+                parsed_wt.append((str(rec.get("recorded_at") or ""), wmap))
+
         parsed_wt.sort(key=lambda item: item[0])
         for _, wmap in parsed_wt:
             for k, entries in wmap.items():
