@@ -791,6 +791,8 @@ When the version's first build reaches TestFlight, add the version to the analyt
 
 ### Physical device acceptance
 
+Run the **Tier B (Release-candidate smoke)** checklist (`SMK-01`–`SMK-09`) in [mobile physical-device smoke guideline](../docs/operations/mobile-device-smoke.md) (and **Tier A** for pre-merge PR debug checks; see [`.agents/skills/verify-mobile-device/SKILL.md`](../.agents/skills/verify-mobile-device/SKILL.md)) alongside the iOS store-upgrade checks below:
+
 1. On the agreed App Store baseline, record the source version and the saved
    places, selected place, units, settings, alarms, device identity, push
    registration, and analytics choice. Install the release-signed TestFlight
