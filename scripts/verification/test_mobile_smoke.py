@@ -61,6 +61,7 @@ def make_valid_app_state(
     handback_gen=None,
     migration_override="DEFAULT",
     push_override=None,
+    platform_type: str = "android",
 ) -> dict:
     mig = (
         {
@@ -75,21 +76,43 @@ def make_valid_app_state(
     push = (
         {
             "registrationId": registration_id,
-            "type": "android",
+            "type": platform_type,
             "category": "",
             "fcmToken": fcm_token,
             "records": list(records or []),
+            "needsAlertIntro": False,
         }
         if push_override is None
         else push_override
     )
     return {
         "schemaVersion": 1,
-        "places": [],
+        "places": [
+            {
+                "currentPosition": True,
+                "disable": True,
+                "name": None,
+                "address": None,
+                "country": None,
+                "location": None,
+                "source": None,
+                "photo": None,
+                "cordova": None,
+            }
+        ],
         "placeIndex": 0,
-        "units": {"temperatureUnit": "C"},
+        "units": {
+            "temperatureUnit": "C",
+            "windSpeedUnit": "m/s",
+            "pressureUnit": "hPa",
+            "distanceUnit": "km",
+            "precipitationUnit": "mm",
+            "airUnit": "airkorea",
+        },
         "settings": {"startupPage": "0", "refreshInterval": "0", "theme": "light"},
         "push": push,
+        "expandShortChart": False,
+        "cordovaExtras": {},
         "migration": mig,
     }
 
@@ -612,6 +635,34 @@ class TestMobileSmokeCLI(unittest.TestCase):
         self.assertEqual(len(r_utf.calls), 0)
         self.assertNotIn(str(self.home), err_utf)
 
+        # 9c. Unreadable ~/.agents dir (chmod 000) -> 2 BLOCKED with zero calls & no path leak (CODEX-3400-213)!
+        (self.home / ".agents/device-testing.md").write_text("- Exclude Android (`serial:12345678`)\n", encoding="utf-8")
+        os.chmod(self.home / ".agents", 0o000)
+        try:
+            r_perm = FakeRunner(lambda cmd, kw: make_completed(cmd, 0, ""))
+            rc_pm, _, err_pm = self.run_cli(["discover", "--platform", "android", "--out", str(self.out / "perm_excl")], r_perm)
+            self.assertEqual(rc_pm, 2)
+            self.assertEqual(len(r_perm.calls), 0)
+            self.assertNotIn(str(self.home), err_pm)
+        finally:
+            os.chmod(self.home / ".agents", 0o700)
+
+        # 9d. All-digit prefixed serial (`serial:12345678`) IS valid host-matchable Android exclusion (CLAUDE-3400-205)!
+        r_num = FakeRunner(
+            lambda cmd, kw: make_completed(
+                cmd, 0, "List of devices attached\n12345678 device model:SM_G996\nSEROTHER99 device model:Pixel\n"
+            )
+        )
+        rc_nb, _, _ = self.run_cli(
+            ["doctor", "--platform", "android", "--tier", "tier-a-core", "--serial", "12345678", "--out", str(self.out / "num_blk")],
+            r_num,
+        )
+        self.assertEqual(rc_nb, 2)
+        self.assertEqual(len(r_num.calls), 1)
+        rc_nd, out_nd, err_nd = self.run_cli(["discover", "--platform", "android", "--out", str(self.out / "num_disc")], r_num)
+        self.assertEqual(rc_nd, 0, err_nd)
+        self.assertIn("EXCLUDED", out_nd)
+
         # 10. Android emulator target rejected by doctor (2 BLOCKED, 0 calls) & tagged EMULATOR in discover (CODEX-3400-207)!
         self.write_exclusions("# Empty\n")
         r_emu = FakeRunner(
@@ -730,7 +781,7 @@ class TestMobileSmokeCLI(unittest.TestCase):
                     0,
                     "List of devices attached\n"
                     "SER123 device usb:1-1 model:SM_G996 device:t2s\n"
-                    "adb-SER123-abcd._adb-tls-connect._tcp device model:SM_G996 device:t2s\n",
+                    "adb-ser123-abcd._adb-tls-connect._tcp device model:SM_G996 device:t2s\n",
                 )
             if "getprop ro.build.version.release" in joined:
                 return make_completed(cmd, 0, "15\n")
@@ -937,9 +988,9 @@ class TestMobileSmokeCLI(unittest.TestCase):
             )
             self.assertEqual(rc, 0, e)
 
-            # Second --out using mDNS transport for SAME device is BLOCKED by per-device lease!
+            # Second --out using DIFFERENT-CASE mDNS transport for SAME device is BLOCKED by per-device lease (CODEX-3400-214)!
             rc_b, _, e_b = self.run_cli(
-                ["doctor", "--platform", "android", "--tier", "tier-a-core", "--serial", "adb-SER123-abcd._adb-tls-connect._tcp", "--out", str(self.out / "run2")],
+                ["doctor", "--platform", "android", "--tier", "tier-a-core", "--serial", "adb-ser123-abcd._adb-tls-connect._tcp", "--out", str(self.out / "run2")],
                 runner,
             )
             self.assertEqual(rc_b, 2, e_b)
@@ -951,9 +1002,9 @@ class TestMobileSmokeCLI(unittest.TestCase):
             )
             self.assertEqual(rc_pr, 1, e_pr)
 
-            # Restore in smk-04 releases lease
+            # Same-run restore via DIFFERENT-CASE mDNS transport succeeds & releases the shared canonical lease (CODEX-3400-214)!
             rc, _, e = self.run_cli(
-                ["font-scale", "--serial", "SER123", "--phase", "smk-04", "--restore", "--out", str(out)],
+                ["font-scale", "--serial", "adb-ser123-abcd._adb-tls-connect._tcp", "--phase", "smk-04", "--restore", "--out", str(out)],
                 runner,
             )
             self.assertEqual(rc, 0, e)
@@ -2021,24 +2072,45 @@ class TestMobileSmokeCLI(unittest.TestCase):
         self.assertFalse(ps_str["clean_for_non_push"])
         self.assertFalse(ps_str["no_alarm_records"])
 
-        # Case 5b-2: Boolean push.fcmToken (rejected by AppState.swift!) + valid MigrationInfo + App Group alarm -> BOTH False (CODEX-3400-203)!
-        def s_bool_token_corrupt_state(dom, dest, cmd):
-            if dom == "appDataContainer":
-                (dest / "Library/Application Support/TodayWeather").mkdir(parents=True)
-                bad_st = make_valid_app_state(fcm_token=True, handback_gen=1)
-                (dest / "Library/Application Support/TodayWeather/app_state.json").write_text(
-                    json.dumps(bad_st),
-                    encoding="utf-8",
-                )
-            else:
-                (dest / "Library/Preferences").mkdir(parents=True)
-                with (dest / "Library/Preferences/group.net.wizardfactory.todayweather.plist").open("wb") as f:
-                    plistlib.dump({"pushData2": json.dumps({"pushList": [{"cityIndex": 0}]})}, f)
-            return make_completed(cmd, 0, "")
+        # Case 5b-2: Any Swift/Kotlin AppState decode corruption (boolean fcmToken, missing cordovaExtras,
+        # non-bool expandShortChart/needsAlertIntro, missing unit key, malformed Place) falls back to Cordova App Group alarms (CODEX-3400-203)!
+        corrupt_variants = []
+        v1 = make_valid_app_state(fcm_token=True, handback_gen=1, platform_type="ios")
+        corrupt_variants.append(("bool_tok", v1))
+        v2 = make_valid_app_state(handback_gen=1, platform_type="ios")
+        del v2["cordovaExtras"]
+        corrupt_variants.append(("no_extras", v2))
+        v3 = make_valid_app_state(handback_gen=1, platform_type="ios")
+        v3["expandShortChart"] = "false"
+        corrupt_variants.append(("bad_expand", v3))
+        v4 = make_valid_app_state(handback_gen=1, platform_type="ios")
+        del v4["push"]["needsAlertIntro"]
+        corrupt_variants.append(("no_intro", v4))
+        v5 = make_valid_app_state(handback_gen=1, platform_type="ios")
+        del v5["units"]["airUnit"]
+        corrupt_variants.append(("no_unit", v5))
+        v6 = make_valid_app_state(handback_gen=1, platform_type="ios")
+        v6["places"] = [{"disable": False}]  # missing currentPosition
+        corrupt_variants.append(("bad_place", v6))
 
-        ps_bt = run_case("ios_ps_bool_tok", s_bool_token_corrupt_state)
-        self.assertFalse(ps_bt["clean_for_non_push"])
-        self.assertFalse(ps_bt["no_alarm_records"])
+        for vname, bad_st in corrupt_variants:
+            def _make_corrupt_setup(st_obj):
+                def _setup(dom, dest, cmd):
+                    if dom == "appDataContainer":
+                        (dest / "Library/Application Support/TodayWeather").mkdir(parents=True)
+                        (dest / "Library/Application Support/TodayWeather/app_state.json").write_text(
+                            json.dumps(st_obj), encoding="utf-8"
+                        )
+                    else:
+                        (dest / "Library/Preferences").mkdir(parents=True)
+                        with (dest / "Library/Preferences/group.net.wizardfactory.todayweather.plist").open("wb") as f:
+                            plistlib.dump({"pushData2": json.dumps({"pushList": [{"cityIndex": 0}]})}, f)
+                    return make_completed(cmd, 0, "")
+                return _setup
+
+            ps_v = run_case(f"ios_ps_corrupt_{vname}", _make_corrupt_setup(bad_st))
+            self.assertFalse(ps_v["clean_for_non_push"], vname)
+            self.assertFalse(ps_v["no_alarm_records"], vname)
 
         # Case 5c: Decoy Documents/app_state.json ignored + nested Library/WebKit/<bundle>/WebsiteData detected (CODEX-3400-204)!
         def s_decoy_and_nested_wk(dom, dest, cmd):
@@ -2464,11 +2536,28 @@ class TestMobileSmokeCLI(unittest.TestCase):
         self.assertEqual(parsed["TW_MAIL_TO"], "user@example.invalid  ")
         self.assertEqual(parsed["TW_PLACES_API_KEY_ANDROID"], "KEY\U0001f600\\123\tX")
 
-        # DEX MUTF-8 6-byte surrogate pair decodes to identical supplementary Unicode string!
-        dex_bytes = build_synthetic_dex({"PLACES_API_KEY": parsed["TW_PLACES_API_KEY_ANDROID"]})
+        # DEX MUTF-8 parity: supplementary pair, lone surrogate \uD800, and real \uFFFD all remain exact and distinct (CODEX-3400-208)!
+        lone_prop = self.root / "lone.properties"
+        lone_prop.write_bytes(b"LONE=A\\uD800B\nREPL=A\\uFFFDB\n")
+        parsed_l = self.mod._parse_properties(lone_prop)
+        self.assertEqual(parsed_l["LONE"], "A\ud800B")
+        self.assertEqual(parsed_l["REPL"], "A\ufffdB")
+        self.assertNotEqual(parsed_l["LONE"], parsed_l["REPL"])
+
+        dex_bytes = build_synthetic_dex(
+            {
+                "PLACES_API_KEY": parsed["TW_PLACES_API_KEY_ANDROID"],
+                "SERVER_URL": parsed_l["LONE"],
+                "MAIL_TO": parsed_l["REPL"],
+            }
+        )
         dex_strings, bc = self.mod.parse_dex_bytes(dex_bytes)
         self.assertEqual(bc["PLACES_API_KEY"], parsed["TW_PLACES_API_KEY_ANDROID"])
+        self.assertEqual(bc["SERVER_URL"], parsed_l["LONE"])
+        self.assertEqual(bc["MAIL_TO"], parsed_l["REPL"])
+        self.assertNotEqual(bc["SERVER_URL"], bc["MAIL_TO"])
         self.assertIn(parsed["TW_PLACES_API_KEY_ANDROID"], dex_strings)
+        self.assertIn(parsed_l["LONE"], dex_strings)
 
         # Malformed \u12XY escape rejected with SmokeBlocked (matching Java IllegalArgumentException)
         bad_u = self.root / "bad_u.properties"
@@ -2476,22 +2565,25 @@ class TestMobileSmokeCLI(unittest.TestCase):
         with self.assertRaises(self.mod.SmokeBlocked):
             self.mod._parse_properties(bad_u)
 
-        # Hygiene corrupt private-dirs.json & worktrees-baseline.json must NOT leak --out path into stderr (CODEX-3400-210)!
+        # Hygiene corrupt or schema-invalid private-dirs.json & worktrees-baseline.json -> 2 BLOCKED without leaking --out (CODEX-3400-210/215)!
         hyg_out = self.out / "SYNTH_HYG_OUT_99"
         (hyg_out / "android").mkdir(parents=True)
-        (hyg_out / "android/private-dirs.json").write_text("{bad", encoding="utf-8")
         wt = self.root / "wt_hyg_leak"
         wt.mkdir()
         r_g = FakeRunner(lambda cmd, kw: make_completed(cmd, 0, (str(wt) + "\n") if "rev-parse" in cmd else ""))
-        rc_h1, _, err_h1 = self.run_cli(["hygiene", "--worktree", str(wt), "--out", str(hyg_out)], r_g)
-        self.assertEqual(rc_h1, 2)
-        self.assertNotIn("SYNTH_HYG_OUT_99", err_h1)
+
+        for bad_pd in ("{bad", "{}", '{"private_dirs": null}', '{"private_dirs": [123]}'):
+            (hyg_out / "android/private-dirs.json").write_text(bad_pd, encoding="utf-8")
+            rc_h1, _, err_h1 = self.run_cli(["hygiene", "--worktree", str(wt), "--out", str(hyg_out)], r_g)
+            self.assertEqual(rc_h1, 2, bad_pd)
+            self.assertNotIn("SYNTH_HYG_OUT_99", err_h1)
 
         (hyg_out / "android/private-dirs.json").write_text('{"private_dirs": []}', encoding="utf-8")
-        (hyg_out / "android/worktrees-baseline.json").write_text("{bad", encoding="utf-8")
-        rc_h2, _, err_h2 = self.run_cli(["hygiene", "--worktree", str(wt), "--out", str(hyg_out)], r_g)
-        self.assertEqual(rc_h2, 2)
-        self.assertNotIn("SYNTH_HYG_OUT_99", err_h2)
+        for bad_wb in ("{bad", "{}", '{"worktrees": null}', '{"worktrees": {"/wt": "not-a-list"}}'):
+            (hyg_out / "android/worktrees-baseline.json").write_text(bad_wb, encoding="utf-8")
+            rc_h2, _, err_h2 = self.run_cli(["hygiene", "--worktree", str(wt), "--out", str(hyg_out)], r_g)
+            self.assertEqual(rc_h2, 2, bad_wb)
+            self.assertNotIn("SYNTH_HYG_OUT_99", err_h2)
 
     def test_hygiene_wip_snapshot_require_clean_git_private_dirs_union_and_subprocess(self):
         self.write_exclusions("# Empty\n")

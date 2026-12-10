@@ -167,7 +167,13 @@ def load_exclusions(home: Path, extra_paths: list) -> dict:
     """
     paths = []
     default_path = home / ".agents/device-testing.md"
-    if default_path.exists() or os.path.lexists(str(default_path)):
+    try:
+        os.lstat(str(default_path))
+    except FileNotFoundError:
+        pass
+    except OSError as exc:
+        raise SmokeBlocked(f"cannot access exclusion file ({default_path.name})") from exc
+    else:
         paths.append((default_path, True))
     for ep in extra_paths:
         paths.append((Path(ep), False))
@@ -239,13 +245,15 @@ def load_exclusions(home: Path, extra_paths: list) -> dict:
                 has_host_id = False
                 for t in raw_tokens:
                     stripped = t.strip().strip('"').strip("'")
-                    if not stripped or APPLE_UDID_RE.match(stripped) or ANDROID_HOST_PORT_RE.match(stripped):
+                    if not stripped or APPLE_UDID_RE.match(stripped):
                         continue
                     if ANDROID_PREFIXED_ID_RE.match(stripped):
                         val_part = stripped.split(":", 1)[1]
                         if not ANDROID_HOST_PORT_RE.match(val_part):
                             has_host_id = True
                             break
+                    elif ANDROID_HOST_PORT_RE.match(stripped):
+                        continue
                     elif MDNS_ADB_RE.match(stripped):
                         has_host_id = True
                         break
@@ -285,9 +293,9 @@ def _parse_adb_devices(output: str) -> list:
         if ANDROID_HOST_PORT_RE.match(serial):
             canonical = None
         elif mdns_m:
-            canonical = mdns_m.group(1)
+            canonical = _norm_token(mdns_m.group(1))
         else:
-            canonical = serial
+            canonical = _norm_token(serial)
         aliases = {_norm_token(serial)}
         if canonical:
             aliases.add(_norm_token(canonical))
@@ -321,7 +329,7 @@ def _resolve_android_target(runner, env, serial: str, exclusions: dict) -> dict:
         raise SmokeBlocked("Android target is not uniquely online in adb devices -l")
     dev = matches[0]
     if dev["canonical_device_id"] is None:
-        raise SmokeBlocked("bare IP:port wireless Android transport is unsupported; use USB or mDNS adb-<serial>")
+        raise SmokeBlocked("host:port wireless Android transport is unsupported; use USB or mDNS adb-<serial>")
     if ANDROID_EMULATOR_RE.match(dev["canonical_device_id"]):
         raise SmokeBlocked("Android emulator target is unsupported for physical-device smoke")
     if dev["aliases"] & exclusions["all_tokens"]:
@@ -513,9 +521,6 @@ def _decode_mutf8(raw: bytes) -> str:
             cp = 0x10000 + ((u - 0xD800) << 10) + (units[j + 1] - 0xDC00)
             out.append(chr(cp))
             j += 2
-        elif 0xD800 <= u <= 0xDFFF:
-            out.append("\ufffd")
-            j += 1
         else:
             out.append(chr(u))
             j += 1
@@ -984,11 +989,47 @@ def _run_as_exists(runner, env, serial: str, kind: str, rel_path: str) -> Option
     return None
 
 
-def _is_valid_app_state_obj(st: dict) -> bool:
-    """Validate AppState JSON fields per AppState.swift:296-345 & AppState.kt before trusting migration completion.
+UNIT_SETTINGS_KEYS = (
+    "temperatureUnit",
+    "windSpeedUnit",
+    "pressureUnit",
+    "distanceUnit",
+    "precipitationUnit",
+    "airUnit",
+)
 
-    If the app's own decoder would reject the file as corrupt (for example boolean fcmToken or non-string
-    registrationId), the app re-runs Cordova migration on launch, so this returns False.
+
+def _is_finite_number(val) -> bool:
+    if isinstance(val, bool) or not isinstance(val, (int, float)):
+        return False
+    return val == val and val not in (float("inf"), float("-inf"))
+
+
+def _is_valid_place_obj(p) -> bool:
+    if not isinstance(p, dict):
+        return False
+    if not isinstance(p.get("currentPosition"), bool) or not isinstance(p.get("disable"), bool):
+        return False
+    for opt_s in ("name", "address", "country", "source", "photo"):
+        v = p.get(opt_s)
+        if v is not None and not isinstance(v, str):
+            return False
+    loc = p.get("location")
+    if loc is not None:
+        if not isinstance(loc, dict) or not _is_finite_number(loc.get("lat")) or not _is_finite_number(loc.get("long")):
+            return False
+    cord = p.get("cordova")
+    if cord is not None and not isinstance(cord, dict):
+        return False
+    return True
+
+
+def _is_valid_app_state_obj(st: dict) -> bool:
+    """Validate AppState JSON fields per AppState.swift:296-384 & AppState.kt:1-160 before trusting migration completion.
+
+    If the app's own decoder would reject the file as corrupt (for example boolean fcmToken, missing unit key,
+    missing cordovaExtras, non-bool expandShortChart/needsAlertIntro, or malformed Place), the app re-runs
+    Cordova migration on launch, so this returns False.
     """
     if not isinstance(st, dict):
         return False
@@ -999,17 +1040,25 @@ def _is_valid_app_state_obj(st: dict) -> bool:
     if isinstance(pi, bool) or not isinstance(pi, int):
         return False
     places = st.get("places")
-    if not isinstance(places, list) or not all(isinstance(p, dict) for p in places):
+    if not isinstance(places, list) or not all(_is_valid_place_obj(p) for p in places):
         return False
     units = st.get("units")
-    if not isinstance(units, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in units.items()):
+    if not isinstance(units, dict):
         return False
+    for uk in UNIT_SETTINGS_KEYS:
+        if not isinstance(units.get(uk), str):
+            return False
     settings = st.get("settings")
     if not isinstance(settings, dict):
         return False
     for sk in ("startupPage", "refreshInterval", "theme"):
         if not isinstance(settings.get(sk), str):
             return False
+    if not isinstance(st.get("expandShortChart"), bool):
+        return False
+    extras = st.get("cordovaExtras")
+    if not isinstance(extras, dict) or not all(isinstance(k, str) for k in extras.keys()):
+        return False
     push = st.get("push")
     if not isinstance(push, dict):
         return False
@@ -1020,6 +1069,8 @@ def _is_valid_app_state_obj(st: dict) -> bool:
     for req_s in ("type", "category"):
         if not isinstance(push.get(req_s), str):
             return False
+    if not isinstance(push.get("needsAlertIntro"), bool):
+        return False
     recs = push.get("records")
     if not isinstance(recs, list) or not all(isinstance(r, dict) for r in recs):
         return False
@@ -2950,13 +3001,22 @@ def cmd_hygiene(args, _home, runner, env, stdout, _stderr) -> int:
             raise SmokeBlocked("--out directory not found")
         for pdir_file in sorted(out_root.glob("*/private-dirs.json")):
             rec = _read_json(pdir_file, "private-dirs.json")
-            for d in rec.get("private_dirs") or []:
+            pdirs = rec.get("private_dirs")
+            if not isinstance(pdirs, list) or not all(isinstance(d, str) for d in pdirs):
+                raise SmokeBlocked("invalid private-dirs.json schema (expected list of strings for private_dirs)")
+            for d in pdirs:
                 private_dirs.append(Path(d))
         wt_files = sorted(out_root.glob("*/worktrees-baseline.json"))
         parsed_wt = []
         for wf in wt_files:
             rec = _read_json(wf, "worktrees-baseline.json")
-            parsed_wt.append((str(rec.get("recorded_at") or ""), rec.get("worktrees") or {}))
+            wmap = rec.get("worktrees")
+            if not isinstance(wmap, dict) or not all(
+                isinstance(k, str) and isinstance(v, list) and all(isinstance(e, str) for e in v)
+                for k, v in wmap.items()
+            ):
+                raise SmokeBlocked("invalid worktrees-baseline.json schema (expected dict of worktree -> string list)")
+            parsed_wt.append((str(rec.get("recorded_at") or ""), wmap))
         parsed_wt.sort(key=lambda item: item[0])
         for _, wmap in parsed_wt:
             for k, entries in wmap.items():
