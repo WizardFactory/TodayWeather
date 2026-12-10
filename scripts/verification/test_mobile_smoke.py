@@ -2423,10 +2423,24 @@ class TestMobileSmokeCLI(unittest.TestCase):
             wm_bak2.close()
 
         # Android Kotlin Int32 overflow in app_state.json -> migration not trusted, legacy alarm blocks launch before `am start` (CODEX-3400-203)!
+        apk_ovf = build_synthetic_apk(
+            self.root / "ovf.apk",
+            build_synthetic_dex(
+                {
+                    "SERVER_URL": "https://api.example.invalid",
+                    "WEATHER_PHOTOS_URL": "https://p.example.invalid",
+                    "MAIL_TO": "m@example.invalid",
+                    "PLACES_API_KEY": "K1",
+                    "RELEASE_ADS": False,
+                    "BANNER_AD_UNIT": "ca-app-pub-3940256099942544/9214589741",
+                    "APP_OPEN_AD_UNIT": "ca-app-pub-3940256099942544/9257395921",
+                }
+            ),
+        )
         overflow_state = make_valid_app_state(handback_gen=1, platform_type="android")
         overflow_state["placeIndex"] = 1 << 31
         r_ovf, wm_ovf = self._make_android_env(
-            apk,
+            apk_ovf,
             state_json=json.dumps(overflow_state),
             shared_prefs_xml={"group.net.wizardfactory.todayweather.xml": legacy_xml},
         )
@@ -2438,7 +2452,7 @@ class TestMobileSmokeCLI(unittest.TestCase):
             self.assertFalse(ps_ovf["no_alarm_records"])
             pprops = self.root / "ovf.properties"
             pprops.write_text("TW_SERVER_URL=https://api.example.invalid\nTW_WEATHER_PHOTOS_URL=https://p.example.invalid\nTW_MAIL_TO=m@example.invalid\nTW_PLACES_API_KEY_ANDROID=K1\n", encoding="utf-8")
-            self.assertEqual(self.run_cli(["build-inputs", "--platform", "android", "--serial", "SER123", "--apk", str(apk), "--private-props", str(pprops), "--out", str(out_ovf)], r_ovf)[0], 0)
+            self.assertEqual(self.run_cli(["build-inputs", "--platform", "android", "--serial", "SER123", "--apk", str(apk_ovf), "--private-props", str(pprops), "--out", str(out_ovf)], r_ovf)[0], 0)
             cb_ovf = len(r_ovf.calls)
             rc_ovf, _, _ = self.run_cli(["launch", "--platform", "android", "--serial", "SER123", "--wait-seconds", "0", "--out", str(out_ovf)], r_ovf)
             self.assertEqual(rc_ovf, 2)
