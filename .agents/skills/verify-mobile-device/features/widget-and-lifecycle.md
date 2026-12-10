@@ -16,7 +16,7 @@ Verifies home-screen widgets, safely scoped push notifications (`S09`), optional
 
 ## Driving it with adb / devicectl
 
-Preconditions: `SMK-01`–`SMK-07` completed (or skipped with recorded reason). Each platform's cleanup requires only that platform's Doctor baseline file: `$OUT/android/font-scale-before.txt` when Android is in scope; `$OUT/ios/crash-files-before.txt` when iOS is in scope.
+Preconditions: `SMK-01`–`SMK-07` completed (or skipped with recorded reason). Each platform's cleanup requires only that platform's Doctor baseline files: `$OUT/android/font-scale-before.txt` and `$OUT/android/run-start-time.txt` when Android is in scope; `$OUT/ios/crash-files-before.txt` when iOS is in scope.
 
 - **Android & iOS `SMK-08` widgets and notifications (Guided manual + CLI evidence):**
   Record **widget** and **live push (`S09`)** outcomes separately so an `N/A` push scope never hides an unexecuted widget check.
@@ -26,10 +26,10 @@ Preconditions: `SMK-01`–`SMK-07` completed (or skipped with recorded reason). 
     - *Tier B or push PR:* add one distinguishable temporary alarm for a test city, confirm registration, receive the scheduled push, tap it to open that city, then delete the temporary alarm and verify removal.
 - **Optional `OPT-01` (deep link) & `OPT-02` (share sheet):**
   Choose a target destination **different** from the currently displayed screen so route navigation and `E-8` App Open behavior are both independently observable.
-  - Android deep link test (when in scope): `adb -s "$ANDROID_SERIAL" shell am start -a android.intent.action.VIEW -d "todayweather://0" net.wizardfactory.todayweather` (or a supported `https://link.todayweather.ai/place/<slug>` link) and capture screenshot (verify target place opens and `E-8`: route before resume suppresses App Open).
-  - iOS URL launch (when in scope): use an iOS-supported URL — `todayweather://widget?place=<place-id>` (`WidgetSharing.Link`, NOT Android's `todayweather://0`) or a Universal Link such as `https://link.todayweather.ai/place/<slug>` (`DeepLink.swift`) — via `xcrun devicectl device process openURL --device "$IOS_UDID" "todayweather://widget?place=<place-id>"` (fall back to Guided manual if locked/prompted); verify navigation to the target place and `E-8` (route within 500 ms after scene activation suppresses App Open; later arrival is an ordinary entry).
+  - Android deep link test (when in scope): `adb -s "$ANDROID_SERIAL" shell am start -a android.intent.action.VIEW -d "todayweather://<non-current-place-index>" net.wizardfactory.todayweather` (or a supported `https://link.todayweather.ai/place/<non-current-slug>` link) and capture screenshot (verify the target place opens and `E-8`: route before resume suppresses App Open).
+  - iOS URL launch (when in scope): use an iOS-supported URL targeting a non-current place — `todayweather://widget?place=<place-id>` (`WidgetSharing.Link`, NOT Android's `todayweather://N`) or a Universal Link such as `https://link.todayweather.ai/place/<non-current-slug>` (`DeepLink.swift`) — via `xcrun devicectl device process openURL --device "$IOS_UDID" "todayweather://widget?place=<place-id>"` (fall back to Guided manual if locked/prompted); verify navigation to the target place and `E-8` (route within 500 ms after scene activation suppresses App Open; later arrival is an ordinary entry).
   - Share sheet (`OPT-02`): tap Share from `S03`, dismiss the OS share sheet, verify banner returns without spurious App Open (`E-9`).
-- **Android `SMK-09` crash/ANR check & restore (CLI; works regardless of caller `set -e` state):**
+- **Android `SMK-09` crash/ANR check & restore (CLI; safe under both `/bin/sh` and `/bin/sh -e`):**
   ```sh
   # Restore font scale recorded at Doctor (identical validated rule to SMK-04)
   ORIG_SCALE="$(tr -d '\r\n' < "$OUT/android/font-scale-before.txt")"
@@ -44,35 +44,49 @@ Preconditions: `SMK-01`–`SMK-07` completed (or skipped with recorded reason). 
   else
     echo "BLOCKED: invalid font_scale baseline: $ORIG_SCALE" >&2; exit 1
   fi
-  if ! AFTER_SCALE="$(adb -s "$ANDROID_SERIAL" shell settings get system font_scale | tr -d '\r\n')"; then
+  if ! RAW_AFTER="$(adb -s "$ANDROID_SERIAL" shell settings get system font_scale)"; then
     echo "BLOCKED: failed to re-read font_scale" >&2; exit 1
   fi
+  AFTER_SCALE="$(printf '%s' "$RAW_AFTER" | tr -d '\r\n')"
   printf '%s\n' "$AFTER_SCALE" > "$OUT/android/font-scale-after.txt"
   if [ "$AFTER_SCALE" != "$ORIG_SCALE" ]; then
     echo "FAIL: font_scale restore mismatch (expected=$ORIG_SCALE actual=$AFTER_SCALE)" >&2; exit 1
   fi
 
-  # Collect crash & ANR logs checking every exit code explicitly (failure => BLOCKED)
-  if ! adb -s "$ANDROID_SERIAL" logcat -d -b crash > "$OUT/android/crash-logcat.txt"; then
+  # Collect crash & ANR logs since device-clock run-start-time.txt (failure => BLOCKED)
+  if [ ! -f "$OUT/android/run-start-time.txt" ]; then
+    echo "BLOCKED: missing Android Doctor run-start-time.txt" >&2; exit 1
+  fi
+  RUN_START_TS="$(tr -d '\r\n' < "$OUT/android/run-start-time.txt")"
+  if [ -z "$RUN_START_TS" ]; then
+    echo "BLOCKED: empty Android run-start-time.txt" >&2; exit 1
+  fi
+  if ! adb -s "$ANDROID_SERIAL" logcat -d -b crash -T "$RUN_START_TS" > "$OUT/android/crash-logcat.txt"; then
     echo "BLOCKED: failed to collect Android crash logcat" >&2; exit 1
   fi
-  if ! adb -s "$ANDROID_SERIAL" logcat -d -b events > "$OUT/android/events-logcat.txt"; then
+  if ! adb -s "$ANDROID_SERIAL" logcat -d -b events -T "$RUN_START_TS" > "$OUT/android/events-logcat.txt"; then
     echo "BLOCKED: failed to collect Android events logcat" >&2; exit 1
   fi
-  grep -E "net\.wizardfactory\.todayweather" "$OUT/android/crash-logcat.txt" > "$OUT/android/crash-matches.txt"
-  CRASH_RC=$?
-  grep -E "am_anr.*net\.wizardfactory\.todayweather" "$OUT/android/events-logcat.txt" > "$OUT/android/anr-matches.txt"
-  ANR_RC=$?
+  if grep -E "net\.wizardfactory\.todayweather" "$OUT/android/crash-logcat.txt" > "$OUT/android/crash-matches.txt"; then
+    CRASH_RC=0
+  else
+    CRASH_RC=$?
+  fi
+  if grep -E "am_anr.*net\.wizardfactory\.todayweather" "$OUT/android/events-logcat.txt" > "$OUT/android/anr-matches.txt"; then
+    ANR_RC=0
+  else
+    ANR_RC=$?
+  fi
   if [ "$CRASH_RC" -ge 2 ] || [ "$ANR_RC" -ge 2 ]; then
     echo "BLOCKED: grep error while inspecting Android logs" >&2; exit 1
   fi
   if [ "$CRASH_RC" -eq 0 ] || [ "$ANR_RC" -eq 0 ]; then
-    echo "FAIL: TodayWeather crash or ANR found (check timestamps vs run-start-time.txt)" >&2; exit 1
+    echo "FAIL: TodayWeather crash or ANR detected during run window" >&2; exit 1
   fi
   echo "NO_APP_CRASH_OR_ANR_IN_LOGCAT"
   ```
-  Expected: every collection/restore command exits `0`, `AFTER_SCALE` equals `ORIG_SCALE`, and zero TodayWeather crashes or `am_anr` entries exist during the run window (`run-start-time.txt`). On Tier B, also inspect any TodayWeather trace for `ClassNotFoundException`/`NoSuchMethodError`/`NoSuchFieldError`, reboot the phone, relaunch TodayWeather, and re-verify preserved state against `$OUT/android/baseline-before-upgrade.txt`.
-- **iOS `SMK-09` crash check & restore (CLI; works regardless of caller `set -e` state):**
+  Expected: every collection/restore command exits `0`, `AFTER_SCALE` equals `ORIG_SCALE`, and zero TodayWeather crashes or `am_anr` entries exist since `$OUT/android/run-start-time.txt` (device clock). On Tier B, also inspect any TodayWeather trace for `ClassNotFoundException`/`NoSuchMethodError`/`NoSuchFieldError`, reboot the phone, relaunch TodayWeather, and re-verify preserved state against `$OUT/android/baseline-before-upgrade.txt`.
+- **iOS `SMK-09` crash check & restore (CLI; safe under both `/bin/sh` and `/bin/sh -e`):**
   ```sh
   if [ ! -f "$OUT/ios/crash-files-before.txt" ]; then
     echo "BLOCKED: missing iOS Doctor baseline crash-files-before.txt" >&2; exit 1
@@ -81,24 +95,31 @@ Preconditions: `SMK-01`–`SMK-07` completed (or skipped with recorded reason). 
     > "$OUT/ios/crash-files-after.txt"; then
     echo "BLOCKED: failed to collect iOS systemCrashLogs" >&2; exit 1
   fi
-  diff -u "$OUT/ios/crash-files-before.txt" "$OUT/ios/crash-files-after.txt" \
-    > "$OUT/ios/crash-files-diff.txt"
-  DIFF_RC=$?
+  if diff -u "$OUT/ios/crash-files-before.txt" "$OUT/ios/crash-files-after.txt" \
+    > "$OUT/ios/crash-files-diff.txt"; then
+    DIFF_RC=0
+  else
+    DIFF_RC=$?
+  fi
   if [ "$DIFF_RC" -ge 2 ]; then
     echo "BLOCKED: crash-log diff failed (exit $DIFF_RC)" >&2; exit 1
   fi
-  # Match ONLY newly added (+) TodayWeather .ips entries (ignores '-', context, and '+++' header lines)
-  grep -iE '^\+([^+].*)?TodayWeather.*\.ips' "$OUT/ios/crash-files-diff.txt" > "$OUT/ios/new-app-crashes.txt"
-  GREP_RC=$?
+  # Match ONLY newly added (+) TodayWeather or WeatherWidget .ips entries (ignores '-', context, '+++', and '.ips.synced')
+  if grep -iE '^\+([^+].*)?(TodayWeather|WeatherWidget)[^/]*\.ips([[:space:]]|$)' "$OUT/ios/crash-files-diff.txt" \
+    > "$OUT/ios/new-app-crashes.txt"; then
+    GREP_RC=0
+  else
+    GREP_RC=$?
+  fi
   if [ "$GREP_RC" -ge 2 ]; then
     echo "BLOCKED: grep error while inspecting iOS crash diff" >&2; exit 1
   fi
   if [ "$GREP_RC" -eq 0 ]; then
-    echo "FAIL: new TodayWeather iOS crash file detected" >&2; exit 1
+    echo "FAIL: new TodayWeather/WeatherWidget iOS crash file detected" >&2; exit 1
   fi
   echo "NO_NEW_TODAYWEATHER_IOS_CRASH"
   ```
-  Expected: collection exits `0`, `diff` exits `0` or `1`, `grep` exits `1` (no newly added `TodayWeather*.ips`), and no new `TodayWeather` `.ips` crash file was created during the run. If one appears, copy it to `$OUT/ios/` via `xcrun devicectl device copy from --device "$IOS_UDID" --domain-type systemCrashLogs --source <file> --destination "$OUT/ios/"` and mark `SMK-09` `FAIL`. On Tier B, reboot the phone, relaunch TodayWeather, and re-verify preserved state against `$OUT/ios/baseline-before-upgrade.txt` ([iOS Physical device acceptance](../../../../ios/README.md#physical-device-acceptance)).
+  Expected: collection exits `0`, `diff` exits `0` or `1`, `grep` exits `1`, and no new `TodayWeather` or `WeatherWidget` `.ips` crash file was created during the run (Watch targets remain out of scope). If one appears, copy it to `$OUT/ios/` via `xcrun devicectl device copy from --device "$IOS_UDID" --domain-type systemCrashLogs --source <file> --destination "$OUT/ios/"` and mark `SMK-09` `FAIL`. On Tier B, reboot the phone, relaunch TodayWeather, and re-verify preserved state against `$OUT/ios/baseline-before-upgrade.txt` ([iOS Physical device acceptance](../../../../ios/README.md#physical-device-acceptance)).
 - **Workspace hygiene check (CLI):**
   ```sh
   test ! -e android/private.properties

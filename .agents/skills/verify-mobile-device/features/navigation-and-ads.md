@@ -34,9 +34,10 @@ Preconditions: `SMK-03` passed; initial Android `font_scale` recorded in `$OUT/a
      else
        echo "BLOCKED: invalid font_scale baseline: $ORIG_SCALE" >&2; exit 1
      fi
-     if ! AFTER_SCALE="$(adb -s "$ANDROID_SERIAL" shell settings get system font_scale | tr -d '\r\n')"; then
+     if ! RAW_AFTER="$(adb -s "$ANDROID_SERIAL" shell settings get system font_scale)"; then
        echo "BLOCKED: failed to re-read font_scale" >&2; exit 1
      fi
+     AFTER_SCALE="$(printf '%s' "$RAW_AFTER" | tr -d '\r\n')"
      printf '%s\n' "$AFTER_SCALE" > "$OUT/android/font-scale-after.txt"
      if [ "$AFTER_SCALE" != "$ORIG_SCALE" ]; then
        echo "FAIL: font_scale restore mismatch (expected=$ORIG_SCALE actual=$AFTER_SCALE)" >&2; exit 1
@@ -46,17 +47,17 @@ Preconditions: `SMK-03` passed; initial Android `font_scale` recorded in `$OUT/a
   Expected: labels stay legible with zero truncation, overlap, or broken bar height (labels may wrap and the bar may grow per `BA-8`); the bar remains anchored at the bottom without shifting.
 - **Android `SMK-05` scroll-to-bottom non-overlap, per-tab handler check (`BA-12`), & background return (CLI):**
   1. Scroll **all four tabs** (`S02` Saved Places, `S03` Hourly, `S04` Daily, `S05` Air) to the very bottom using upward swipes (`input swipe <midX> <lowY> <midX> <highY> 350`), staying well above the banner strip, and capture `$OUT/android/smk-05-bottom-<tab>.png` for each tab.
-  2. Verify the last actionable item above the bottom stack (outside the ad strip) on **each** tab and record each tab's result explicitly (`BA-12`):
-     - `S02` Saved Places: tap the last place row (or its bell icon) and confirm it switches to that place (or opens `S09`).
+  2. Verify the **actual lowest actionable item** above the bottom stack (outside the ad strip) on **each** tab and record each tab's result explicitly (`BA-12`):
+     - `S02` Saved Places: tap the bottom saved-place row (switches to that place) or its bell icon (`S09`).
      - `S03` Hourly: tap the bottom air-standard link (`한국환경공단 >`) and confirm it opens `S07`, then press Back.
-     - `S04` Daily: confirm the bottom three-day detail grid lies completely above the bottom stack (no bottom link exists on `S04`; record `no bottom actionable item` explicitly).
-     - `S05` Air: tap the air-standard link (`한국환경공단 >`) or bottom station card and confirm it triggers its own handler (`S07` or card action), then press Back.
-     If any tab's handler was not checked, record that tab as `NOT_RUN` rather than claiming full `BA-12` coverage.
+     - `S04` Daily: when the daily AQI/dust table is present for that place, tap it and confirm it opens the `S05` Air tab (`BottomAreaWalk.kt` / `WeatherPageView.swift`); when the live response has no daily AQI table (ending at the static 3-day detail grid), record `no daily AQI table present in live response; static bottom grid clears banner` explicitly rather than claiming a handler tap ran.
+     - `S05` Air: when selectable station cards (`측정소`) appear at the bottom, tap the lowest selectable station card and confirm the displayed station/air grade updates without hitting the banner or bottom bar; if no station cards appear for that place, tap the bottom air-standard link (`S07`).
+     If any tab's lowest actionable handler was not checked, record that tab explicitly as `NOT_RUN` rather than claiming full `BA-12` coverage.
   3. Verify visually: full-width opaque bottom bar, 1 px hairline divider, fixed banner strip above the bar with an 8 dp gap (when eligible under `BA-7`), **no page content drawn under the banner or bar**. Distinguish legitimate suppression (`BA-7`, Remote Config off) or no-fill from an observed fill: only mark ad-display verified when a Google test banner (Tier A) or production banner with zero test ads (Tier B) is actually visible in the screenshot.
   4. Record the current tab, place, and scroll position, press Home (`adb -s "$ANDROID_SERIAL" shell input keyevent KEYCODE_HOME`), wait 3 seconds, return to TodayWeather (`am start -W -n net.wizardfactory.todayweather/.MainActivity`), and capture `$OUT/android/smk-05-return.png`. If an App Open ad appears, close it via its close control (never the creative body), capture `$OUT/android/smk-05-after-app-open.png`, and confirm the **same tab, place, scroll position (`PR-3`), and banner (`PR-4`)** restore cleanly.
 - **iOS `SMK-04` & `SMK-05` (Guided manual + CLI capture):**
   - **SMK-04:** Operator switches across all 4 tabs at default text size, tests an enlarged Dynamic Type size or long-label locale (e.g., German) for legible non-overlapping tabs (`BA-8`), and verifies VoiceOver localized tab labels and selected state (recording `MANUAL_REQUIRED` for any unexecuted step).
-  - **SMK-05:** Operator scrolls **all four tabs** (`S02`, `S03`, `S04`, `S05`) to the bottom, confirms the last row/action on each tab clears the floating banner+menu stack and triggers its own handler (`BA-12`; noting `S04` has no bottom actionable link), then notes current tab/place/scroll position, backgrounds to Home, and reopens TodayWeather to observe App Open (when eligible) plus exact tab/place/scroll/banner restoration (`PR-3`, `PR-4`). Distinguish legitimate suppression/no-fill from observed impressions.
+  - **SMK-05:** Operator scrolls **all four tabs** (`S02`, `S03`, `S04`, `S05`) to the bottom, confirms the **lowest actionable item** on each tab clears the floating banner+menu stack and triggers its own handler (`BA-12`: `S02` last row/bell, `S03` air-standard link, `S04` daily AQI table → `S05` Air when present, `S05` lowest selectable station card when present), then notes current tab/place/scroll position, backgrounds to Home, and reopens TodayWeather to observe App Open (when eligible) plus exact tab/place/scroll/banner restoration (`PR-3`, `PR-4`). Distinguish legitimate suppression/no-fill from observed impressions.
   - Capture screenshots via `xcrun devicectl device capture screenshot --device "$IOS_UDID" --destination <path>`. If operator interaction is unavailable, record `MANUAL_REQUIRED` for interactive checks rather than claiming `PASS`.
 
 ## Gotchas

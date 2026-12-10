@@ -29,14 +29,20 @@ Separate device discovery from device-targeted commands so no command ever targe
 
 ### Step 2a: Discover devices and pin explicit identifiers
 
-```sh
-if ! adb devices -l > "$OUT/android/devices.txt"; then
-  echo "BLOCKED: adb devices failed" >&2; exit 1
-fi
-if ! xcrun devicectl list devices > "$OUT/ios/devices.txt"; then
-  echo "BLOCKED: devicectl list devices failed" >&2; exit 1
-fi
-```
+Select the platform scope first (Android only, iOS only, or both) and run **only** the discovery block(s) for the platform(s) in scope so a single-platform run is never blocked by the other platform's CLI being absent.
+
+- **Android discovery (run only when Android is in scope):**
+  ```sh
+  if ! adb devices -l > "$OUT/android/devices.txt"; then
+    echo "BLOCKED: adb devices failed" >&2; exit 1
+  fi
+  ```
+- **iOS discovery (run only when iOS is in scope):**
+  ```sh
+  if ! xcrun devicectl list devices > "$OUT/ios/devices.txt"; then
+    echo "BLOCKED: devicectl list devices failed" >&2; exit 1
+  fi
+  ```
 
 Filter out every device listed in `~/.agents/device-testing.md` (when present), confirm the operator authorized the target phone(s), and export explicit identifiers for **only** the platform(s) in scope:
 
@@ -47,7 +53,7 @@ export IOS_UDID="<authorized-ios-udid>"               # omit if iOS is not in sc
 
 ### Tier B pre-upgrade gate (Release Candidate only — run BEFORE installing the candidate)
 
-For **Tier B**, execute steps 1–3 below **while the previous store release is still installed** on the authorized phone (for **Tier A**, skip directly to Step 2b / 2c with the Debug candidate already installed):
+For **Tier B**, execute steps 1–3 below **while the previous store release is still installed** on the authorized phone (for **Tier A**, skip directly to Step 2b / 2c with the Debug candidate already installed). Full Tier B chronological sequence: (1) pre-upgrade baseline capture → (2) candidate provenance & upgrade install → (3) post-install Doctor (Steps 2b/2c) → (4) initial post-upgrade state comparison (`SMK-02` step 1, **before** mutating places/units/settings) → (5) remaining smoke checks → (6) post-reboot state comparison (`SMK-09`).
 
 1. **Record pre-upgrade store baseline:** record the currently installed store version/build and complete user state (exact saved places, selected place, units, settings, alarms, analytics choice) in `$OUT/<platform>/baseline-before-upgrade.txt`. Never mark Tier B upgrade preservation `PASS` if this pre-upgrade record is missing.
 2. **Verify candidate provenance before install:**
@@ -61,26 +67,47 @@ For **Tier B**, execute steps 1–3 below **while the previous store release is 
 
 ```sh
 test -n "${ANDROID_SERIAL:?set ANDROID_SERIAL to an authorized device}"
-adb -s "$ANDROID_SERIAL" shell getprop ro.build.version.release > "$OUT/android/os-version.txt" || exit 1
-adb -s "$ANDROID_SERIAL" shell dumpsys package net.wizardfactory.todayweather > "$OUT/android/package-dump.txt" || exit 1
-grep -E "versionCode|versionName|flags=|lastUpdateTime" "$OUT/android/package-dump.txt" | head -n 10 > "$OUT/android/doctor.txt"
-adb -s "$ANDROID_SERIAL" shell settings get system font_scale > "$OUT/android/font-scale-before.txt" || exit 1
-adb -s "$ANDROID_SERIAL" shell wm size > "$OUT/android/wm-size.txt" || exit 1
-date '+%Y-%m-%d %H:%M:%S' > "$OUT/android/run-start-time.txt"
+if ! adb -s "$ANDROID_SERIAL" shell getprop ro.build.version.release > "$OUT/android/os-version.txt"; then
+  echo "BLOCKED: failed to read Android OS version" >&2; exit 1
+fi
+if ! adb -s "$ANDROID_SERIAL" shell dumpsys package net.wizardfactory.todayweather > "$OUT/android/package-dump.txt"; then
+  echo "BLOCKED: failed to dump Android package metadata" >&2; exit 1
+fi
+if ! grep -E "versionCode|versionName|flags=|lastUpdateTime" "$OUT/android/package-dump.txt" > "$OUT/android/doctor-all.txt"; then
+  echo "BLOCKED: TodayWeather package metadata not found on device" >&2; exit 1
+fi
+head -n 10 "$OUT/android/doctor-all.txt" > "$OUT/android/doctor.txt"
+if ! adb -s "$ANDROID_SERIAL" shell settings get system font_scale > "$OUT/android/font-scale-before.txt"; then
+  echo "BLOCKED: failed to read Android font_scale baseline" >&2; exit 1
+fi
+if ! adb -s "$ANDROID_SERIAL" shell wm size > "$OUT/android/wm-size.txt"; then
+  echo "BLOCKED: failed to read Android display size" >&2; exit 1
+fi
+if ! RAW_TS="$(adb -s "$ANDROID_SERIAL" shell 'date "+%m-%d %H:%M:%S.000"')"; then
+  echo "BLOCKED: failed to read Android device clock" >&2; exit 1
+fi
+printf '%s\n' "$RAW_TS" | tr -d '\r' > "$OUT/android/run-start-time.txt"
 ```
 
 Confirm:
 - `ANDROID_SERIAL` is not an excluded device and is online (`device`).
 - `versionName` and `versionCode` match the candidate; `DEBUGGABLE` is present for Tier A and absent for Tier B.
 - `$OUT/android/font-scale-before.txt` contains either `null` or a valid decimal number (`^[0-9]+(\.[0-9]+)?$`).
+- `$OUT/android/run-start-time.txt` holds the device-clock timestamp (`MM-DD HH:MM:SS.000`) used by `logcat -T` in `SMK-09`.
 
 ### Step 2c: iOS post-install doctor (requires `IOS_UDID`; omit if iOS is out of scope)
 
 ```sh
 test -n "${IOS_UDID:?set IOS_UDID to an authorized device}"
-xcrun devicectl device info lockState --device "$IOS_UDID" > "$OUT/ios/lock-state.txt" || exit 1
-xcrun devicectl device info apps --device "$IOS_UDID" --bundle-id net.wizardfactory.todayweather > "$OUT/ios/doctor.txt" || exit 1
-xcrun devicectl device info files --device "$IOS_UDID" --domain-type systemCrashLogs > "$OUT/ios/crash-files-before.txt" || exit 1
+if ! xcrun devicectl device info lockState --device "$IOS_UDID" > "$OUT/ios/lock-state.txt"; then
+  echo "BLOCKED: failed to read iOS lockState" >&2; exit 1
+fi
+if ! xcrun devicectl device info apps --device "$IOS_UDID" --bundle-id net.wizardfactory.todayweather > "$OUT/ios/doctor.txt"; then
+  echo "BLOCKED: failed to query TodayWeather on iOS device" >&2; exit 1
+fi
+if ! xcrun devicectl device info files --device "$IOS_UDID" --domain-type systemCrashLogs > "$OUT/ios/crash-files-before.txt"; then
+  echo "BLOCKED: failed to list iOS baseline systemCrashLogs" >&2; exit 1
+fi
 ```
 
 Confirm:

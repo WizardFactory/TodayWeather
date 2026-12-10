@@ -27,22 +27,26 @@ Preconditions: Doctor checks in `SKILL.md` passed; `$OUT/android/` and `$OUT/ios
   ```
   Expected: `Status: ok`, `LaunchState: COLD`, and `smk-01-launch.png` shows either `S01` (fresh install) or live weather on the startup tab without a crash dialog or blank screen.
 - **Android `SMK-02` onboarding / places (CLI):**
-  - On `S01` (fresh install), dismiss the access notice (`O01`) and tap a city shortcut or search result (which adds directly on `S01`) to reach `S03`; capture `$OUT/android/smk-02-start.png`.
-  - On `S02` (Places tab), open search and pick a temporary test city: per `#3180`, it opens on the weather tab as an **unsaved place** with an outline star in the header (not yet listed in `S02`). Tap the header outline star to save it, confirm its row appears in `S02` with loaded temperature/sky, switch back to an existing saved place, then enter edit mode (`편집`/`Edit`) and remove only the temporary test city. Capture `$OUT/android/smk-02-places.png`.
-  - **Tier B:** compare post-upgrade state against `$OUT/android/baseline-before-upgrade.txt` recorded in `SKILL.md`'s **Tier B pre-upgrade gate** (before installing the candidate APK per [Android release runbook](../../../../docs/operations/android-release.md#5-device-gate)). Never mark upgrade preservation `PASS` if the pre-upgrade baseline file is missing; repeat the comparison after rebooting the phone in `SMK-09`.
-  Expected: unsaved search opens cleanly, header star saves into `S02`, selected city switches cleanly, removing only the temporary city leaves prior saved places intact, and Tier B matches the recorded pre-upgrade state.
+  1. **Tier B FIRST (immediately after `SMK-01` cold launch, BEFORE switching, adding, or editing any place or setting):** compare the live selected place, saved-places list, units, settings, alarms, and analytics choice against `$OUT/android/baseline-before-upgrade.txt` recorded in `SKILL.md`'s **Tier B pre-upgrade gate** ([Android release runbook](../../../../docs/operations/android-release.md#5-device-gate)), and save `$OUT/android/tierb-post-upgrade-check.txt`. Never mark upgrade preservation `PASS` if the pre-upgrade baseline file is missing; repeat the comparison after rebooting the phone in `SMK-09`.
+  2. **Fresh install (`S01`):** dismiss the access notice (`O01`) and tap a city shortcut or search result (which adds directly on `S01`) to reach `S03`; capture `$OUT/android/smk-02-start.png`.
+  3. **Saved places (`S02`, after Tier B initial comparison):** open search and pick a temporary test city: per `#3180`, it opens on the weather tab as an **unsaved place** with an outline star in the header (not yet listed in `S02`). Tap the header outline star to save it, confirm its row appears in `S02` with loaded temperature/sky, switch back to an existing saved place, then enter edit mode (`편집`/`Edit`) and remove only the temporary test city. Capture `$OUT/android/smk-02-places.png`.
+  Expected: Tier B preserves exact pre-upgrade state before any test mutation; unsaved search opens cleanly, header star saves into `S02`, selected city switches cleanly, and removing only the temporary city leaves prior saved places intact.
 - **iOS `SMK-01` cold launch & capture (CLI):**
   ```sh
-  xcrun devicectl device process launch --terminate-existing --activate \
+  if ! xcrun devicectl device process launch --terminate-existing --activate \
     --device "$IOS_UDID" net.wizardfactory.todayweather \
-    > "$OUT/ios/smk-01-launch.txt" || exit 1
+    > "$OUT/ios/smk-01-launch.txt"; then
+    echo "BLOCKED: iOS cold launch failed" >&2; exit 1
+  fi
   sleep 4
-  xcrun devicectl device capture screenshot --device "$IOS_UDID" --destination "$OUT/ios/smk-01-launch.png" || exit 1
+  if ! xcrun devicectl device capture screenshot --device "$IOS_UDID" --destination "$OUT/ios/smk-01-launch.png"; then
+    echo "BLOCKED: iOS screenshot capture failed" >&2; exit 1
+  fi
   ```
   Expected: process launches with a PID, stays running, and `smk-01-launch.png` renders `S01` or the startup weather tab cleanly.
 - **iOS `SMK-02` onboarding / places (Guided manual + CLI capture):**
-  - Operator dismisses any first-launch notice/permission prompt. On `S01`, a shortcut or search adds directly; on `S02`, searching a temporary test city opens it **unsaved** (`#3180`), tapping the header outline star saves it to `S02`, switching places loads each city, and `S02` edit mode deletes only the temporary city.
-  - **Tier B:** compare post-upgrade state against `$OUT/ios/baseline-before-upgrade.txt` recorded in `SKILL.md`'s **Tier B pre-upgrade gate** (before installing the TestFlight build per [iOS Physical device acceptance](../../../../ios/README.md#physical-device-acceptance)); do not mark `PASS` without pre-upgrade baseline evidence, and re-verify after rebooting the phone in `SMK-09`.
+  1. **Tier B FIRST (immediately after `SMK-01` cold launch, BEFORE any place/setting mutation):** operator compares the live selected place, saved-places list, units, settings, alarms, and analytics choice against `$OUT/ios/baseline-before-upgrade.txt` recorded in `SKILL.md`'s **Tier B pre-upgrade gate** ([iOS Physical device acceptance](../../../../ios/README.md#physical-device-acceptance)). Do not mark `PASS` without pre-upgrade baseline evidence; repeat the comparison after rebooting the phone in `SMK-09`.
+  2. **Onboarding / places (after Tier B initial comparison):** operator dismisses any first-launch notice/permission prompt. On `S01`, a shortcut or search adds directly; on `S02`, searching a temporary test city opens it **unsaved** (`#3180`), tapping the header outline star saves it to `S02`, switching places loads each city, and `S02` edit mode deletes only the temporary city.
   - Capture `$OUT/ios/smk-02-places.png` via `xcrun devicectl device capture screenshot --device "$IOS_UDID" --destination "$OUT/ios/smk-02-places.png"`. If operator interaction is unavailable, record `MANUAL_REQUIRED`.
 
 ## Gotchas

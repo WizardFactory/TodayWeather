@@ -22,15 +22,16 @@ Preconditions: `SMK-03` passed on a Korea location/region so `S10`–`S12` menu 
   2. Tap `전국날씨` (`S10`), wait 3 seconds, capture `$OUT/android/smk-06-nation.png`; verify live nationwide map labels render and **no tab bar or banner appears** (`BA-6`). Press Back (`input keyevent KEYCODE_BACK`) and verify return to the prior tab with banner restored.
   3. Repeat for `기상특보` (`S12`) and `전국미세먼지` (`S11`) as needed for full coverage; capture PNGs inside `$OUT/android/`.
 - **Android `SMK-07` unit & theme round-trip (CLI):**
-  1. Open `S06` → `단위` (`S07`) → Temperature (`S08`), switch unit (e.g., °C → °F), return to `S03`, capture `$OUT/android/smk-07-unit.png`, and confirm displayed temperatures reflect the chosen unit.
-  2. Open `S06` → Theme (`S08`), switch to Dark (or alternate theme), return to `S03`, capture `$OUT/android/smk-07-theme.png`, and verify legible contrast and matching hairline/bar colors.
-  3. Restore the original unit and theme via `S06`/`S07`/`S08` and confirm `S03` matches the starting appearance.
+  1. **Push-safety check before unit toggle (`B6`):** changing units triggers `PushSync.updateUnits()` (`postList`) whenever stored push alarms and a push token exist. In **Tier A when live push is out of scope**, run step 2 only when the phone has **zero active production alarms** (e.g., alarm-free test state) or points at an isolated non-production push backend; otherwise mark the unit sub-check `NOT_RUN` (`avoiding live push re-post`) and run step 3 (theme toggle) only.
+  2. Open `S06` → `단위설정` (`S07`) → Temperature (`S08`), switch unit (e.g., °C → °F), return to `S03`, capture `$OUT/android/smk-07-unit.png`, and confirm displayed temperatures reflect the chosen unit.
+  3. Open `S06` → Theme (`S08`), switch to Dark (or alternate theme), return to `S03`, capture `$OUT/android/smk-07-theme.png`, and verify legible contrast and matching hairline/bar colors.
+  4. Restore the original unit (if changed in step 2) and theme via `S06`/`S07`/`S08` and confirm `S03` matches the starting appearance.
 - **iOS `SMK-06` & `SMK-07` (Guided manual + CLI capture):**
-  - Operator opens the side menu (`S06`), checks version row, visits `S12`/`S10`/`S11` (confirming zero banner over pages), toggles one unit and one theme, confirms reflection on `S03`, and restores the original settings.
-  - Capture checkpoints via `devicectl device capture screenshot` into `$OUT/ios/`. If operator interaction is unavailable, record `MANUAL_REQUIRED`.
+  - Operator opens the side menu (`S06`), checks version row, visits `S12`/`S10`/`S11` (confirming zero banner over pages), toggles one theme and — subject to the same Tier A push-safety rule above (zero active production alarms or isolated push backend) — toggles one unit, confirms reflection on `S03`, and restores the original settings.
+  - Capture checkpoints via `xcrun devicectl device capture screenshot --device "$IOS_UDID" --destination <path>` into `$OUT/ios/`. If operator interaction is unavailable, record `MANUAL_REQUIRED`.
 
 ## Gotchas
 
 - **Korea-only row gating:** `S10`, `S11`, and `S12` rows only appear in `S06` when the app resolves region `KR` (or Korean locale/region rules per parity); if the phone is set to a non-KR region, note that honestly instead of claiming `S10`–`S12` ran.
-- **Unit changes re-post push settings (`B6`):** changing units reloads weather and, if alarms exist, updates push units (`PushUnitsPostTests`); always restore the user's original unit choice before finishing.
+- **Unit changes re-post push settings (`B6`):** changing units reloads weather and, when alarms and a push token exist, sends `postList` via `PushSync.updateUnits()` (`PushRegistration.kt` / `PushRegistration.swift`). Never toggle units on a phone carrying live production alarms during a Tier A read-only run; always restore the user's original unit choice when tested.
 - **Back-blocked loading (`B9`):** on `S10`/`S11`, the loading backdrop intentionally absorbs Back taps until the request finishes; wait for map data to settle before pressing Back.
