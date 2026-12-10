@@ -665,8 +665,8 @@ class TestMobileSmokeCLI(unittest.TestCase):
         self.assertEqual(rc_nd, 0, err_nd)
         self.assertIn("EXCLUDED", out_nd)
 
-        # 9e. Markdown headings containing exclusion declarations MUST block with exit 2 and zero device calls (CODEX-3400-216)!
-        # Section headings (`## Excluded`, `## Excluded iPhones`, `## Excluded devices (2026)`) are supported,
+        # 9e. Markdown headings containing exclusion declarations MUST block with exit 2 and zero device calls (CODEX-3400-216/301)!
+        # Section headings (`## Excluded`, `## Excluded iPhones`, `## Excluded devices (2026)`, `## Exclusions`) are supported,
         # and non-bullet entries inside an Excluded section are NOT silently ignored.
         for hidx, bad_hdr in enumerate(
             [
@@ -674,23 +674,31 @@ class TestMobileSmokeCLI(unittest.TestCase):
                 "### Excluded: `00008101-AAAA000011112222`\n",
                 "### Excluded: 00008101-AAAA000011112222\n",
                 "## Excluded serial:12345678\n",
+                "## Excluded Android R5CT90AB123\n",
+                "## Excluded iPhone 2f8570ce-4e27-4f70-95ac-e883f0724404\n",
                 "## Exclude Pixel 8\n",
             ]
         ):
             self.write_exclusions(bad_hdr)
-            r_hdr = FakeRunner(lambda cmd, kw: make_completed(cmd, 0, "List of devices attached\n12345678 device\n"))
+            r_hdr = FakeRunner(lambda cmd, kw: make_completed(cmd, 0, "List of devices attached\nR5CT90AB123 device\n"))
             rc_hd, _, err_hd = self.run_cli(["discover", "--platform", "android", "--out", str(self.out / f"hdr_d_{hidx}")], r_hdr)
             self.assertEqual(rc_hd, 2, (bad_hdr, err_hd))
             rc_hc, _, err_hc = self.run_cli(
-                ["doctor", "--platform", "android", "--tier", "tier-a-core", "--serial", "12345678", "--out", str(self.out / f"hdr_c_{hidx}")],
+                ["doctor", "--platform", "android", "--tier", "tier-a-core", "--serial", "R5CT90AB123", "--out", str(self.out / f"hdr_c_{hidx}")],
                 r_hdr,
             )
             self.assertEqual(rc_hc, 2, (bad_hdr, err_hc))
+            rc_hi, _, err_hi = self.run_cli(
+                ["doctor", "--platform", "ios", "--tier", "tier-a-core", "--udid", "2f8570ce-4e27-4f70-95ac-e883f0724404", "--out", str(self.out / f"hdr_i_{hidx}")],
+                r_hdr,
+            )
+            self.assertEqual(rc_hi, 2, (bad_hdr, err_hi))
             self.assertEqual(len(r_hdr.calls), 0, (bad_hdr, r_hdr.calls))
 
         for sidx, sec_md in enumerate(
             [
                 "## Excluded devices\n- Android (`serial:12345678`)\n",
+                "## Exclusions\n- Android (`serial:12345678`)\n",
                 "## Excluded iPhones\n- iPhone (`00008101-AAAA000011112222`)\n",
                 "## Excluded devices (2026)\nAndroid phone `serial:12345678`\n",
             ]

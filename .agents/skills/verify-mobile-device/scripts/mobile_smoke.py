@@ -44,6 +44,7 @@ PROD_APP_ID_RE = re.compile(r"ca-app-pub-[0-9]{16}~[0-9]{10}")
 IOS_TEST_APP_ID_RE = re.compile(r"ca-app-pub-3940256099942544~[0-9]{10}")
 IOS_TEST_UNIT_RE = re.compile(r"ca-app-pub-3940256099942544/[0-9]{10}")
 APPLE_UDID_RE = re.compile(r"^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{16}|[0-9a-fA-F]{40})$")
+UUID_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 HEX_40_RE = re.compile(r"^[0-9a-fA-F]{40}$")
 MDNS_ADB_RE = re.compile(r"^adb-([A-Za-z0-9_]+)-[^.]+\._adb-tls-connect\._tcp\.?$", re.I)
 ANDROID_HOST_PORT_RE = re.compile(r"^(?:[A-Za-z0-9_.-]+|\[[0-9a-fA-F:]+\]):\d+$")
@@ -66,9 +67,9 @@ IOS_MARKERS_RE = re.compile(r"\b(?:ios|iphone|ipad|apple|udid)\b", re.I)
 ANDROID_MARKERS_RE = re.compile(r"\b(?:android|galaxy|pixel|samsung|adb)\b", re.I)
 EXCLUDE_LINE_RE = re.compile(r"^\s*[-*+]?\s*(?:\*\*|__)?\s*Exclude\b", re.I)
 ACTIVE_LINE_RE = re.compile(r"^\s*[-*+]?\s*(?:\*\*|__)?\s*Active\b", re.I)
-EXCLUDED_SECTION_PREFIX_RE = re.compile(r"^#+\s*Excluded\b", re.I)
+EXCLUDED_SECTION_PREFIX_RE = re.compile(r"^#+\s*(?:Excluded|Exclusions?)\b", re.I)
 HEADING_EMBEDDED_ID_RE = re.compile(
-    r"(?:`|:\s*\S|(?:serial|udid|ecid|coredevice):|[0-9a-f]{8}-[0-9a-f]{16}|[0-9a-f]{40})",
+    r"(?:`|:\s*\S|(?:serial|model|device|product|udid|ecid|coredevice):)",
     re.I,
 )
 ANY_HEADING_RE = re.compile(r"^#+\s+")
@@ -166,6 +167,29 @@ def _run_cmd(runner, cmd, env, binary=False):
 # --- Exclusions & Canonical Device Resolution ---
 
 
+def _heading_has_embedded_id(line: str) -> bool:
+    if HEADING_EMBEDDED_ID_RE.search(line):
+        return True
+    for raw_tok in re.split(r"[\s,()\[\]{}'\"]+", line):
+        tok = raw_tok.strip()
+        if not tok:
+            continue
+        if (
+            APPLE_UDID_RE.match(tok)
+            or UUID_RE.match(tok)
+            or MDNS_ADB_RE.match(tok)
+            or ANDROID_HOST_PORT_RE.match(tok)
+            or ANDROID_EMULATOR_RE.match(tok)
+            or (
+                ANDROID_SERIAL_TOKEN_RE.match(tok)
+                and any(c.isalpha() for c in tok)
+                and any(c.isdigit() for c in tok)
+            )
+        ):
+            return True
+    return False
+
+
 def load_exclusions(home: Path, extra_paths: list) -> dict:
     """Parse local exclusion file(s) strictly.
 
@@ -205,10 +229,10 @@ def load_exclusions(home: Path, extra_paths: list) -> dict:
             if not line:
                 continue
             if ANY_HEADING_RE.match(line):
-                if EXCLUDED_SECTION_PREFIX_RE.match(line) and not HEADING_EMBEDDED_ID_RE.search(line):
+                if EXCLUDED_SECTION_PREFIX_RE.match(line) and not _heading_has_embedded_id(line):
                     in_excluded_section = True
                     continue
-                if "exclud" in line.casefold():
+                if "exclu" in line.casefold():
                     raise SmokeBlocked(f"ambiguous exclusion-like heading in {p.name}; refusing to proceed")
                 in_excluded_section = False
                 continue
@@ -217,7 +241,7 @@ def load_exclusions(home: Path, extra_paths: list) -> dict:
 
             is_excl_line = bool(EXCLUDE_LINE_RE.match(line)) or in_excluded_section
             if not is_excl_line:
-                if "exclud" in line.casefold():
+                if "exclu" in line.casefold():
                     raise SmokeBlocked(f"ambiguous exclusion-like line in {p.name}; refusing to proceed")
                 continue
 
