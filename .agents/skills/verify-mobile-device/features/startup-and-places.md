@@ -15,7 +15,7 @@ Verifies cold launch from the home screen, expected build identity, first-use on
 
 ## Driving it with adb / devicectl
 
-Preconditions: Doctor checks in `SKILL.md` passed; `$OUT/android/` and/or `$OUT/ios/` exist for in-scope platform(s); excluded devices filtered out. For **non-push Tier A** runs, confirm before `SMK-01` cold launch that the phone holds zero stored push registration records (active or inactive) or that the build omits Firebase / targets an isolated push backend (both Android `TodayWeatherApp.onStart` and iOS `AppStartup` can send push updates when stored records and a token exist).
+Preconditions: Doctor checks in `SKILL.md` passed, including `$OUT/<platform>/build-inputs.txt` confirming required private build inputs by name/boolean presence only (never values); `$OUT/android/` and/or `$OUT/ios/` exist for in-scope platform(s); excluded devices filtered out. For **non-push Tier A** runs, confirm before `SMK-01` cold launch that either (a) production push writes are blocked / isolated to a test push backend, **or** (b) the device holds **no stored push registration records (active or inactive) and no stored/pending push token** (e.g., a clean fresh test install; omitting Firebase config alone does not stop `POST /push-list` when stored records and a stored token exist, and a token change can send `PUT /push` even with zero alarm records).
 
 - **Android `SMK-01` cold launch & capture (CLI):**
   ```sh

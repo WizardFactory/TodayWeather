@@ -22,7 +22,7 @@ Stop before touching any phone if any condition below is unmet:
    ```
 4. Never run destructive device commands (`adb uninstall`, `adb shell pm clear`, `adb install -d`, `xcrun devicectl device uninstall app`, `xcrun devicectl device settings reset`) without explicit per-action operator approval.
 5. Never click any real or test ad during verification.
-6. **Non-push Tier A safety (before `SMK-01`):** because both startup (`TodayWeatherApp.kt` / `AppStartup.swift`) and unit changes (`PushRegistration.kt` / `PushRegistration.swift`) can send `POST /push-list` or `PUT /push` whenever **any stored push registration record (active or inactive)** and a push token exist, confirm before launching a non-push Tier A run that either (a) the device holds zero stored push registration records (e.g., fresh install or confirmed empty push store) or (b) the candidate omits Firebase config / targets an isolated push backend. If uncertain, hold/defer the run or use an isolated push environment.
+6. **Non-push Tier A safety (before `SMK-01`):** `POST /push-list` can run on startup (`TodayWeatherApp.onStart` / `AppStartup`) and unit changes (`PushRegistration.kt` / `PushRegistration.swift`) whenever **both** stored push registration records (active or inactive) and a stored push token exist — even if live Firebase token lookup returns `null` (omitting Firebase config alone is insufficient when stored records/token already exist). Additionally, `PUT /push` (`routePushNotification.js`) can run on any token change even with zero alarm records. Therefore, before launching a non-push Tier A run, confirm either (a) production push writes are blocked / routed to an isolated test push backend, **or** (b) the device's app state holds **no stored push registration records (active or inactive) and no stored/pending push token** (e.g., a clean fresh test install). If neither holds, use an isolated push backend or record the affected checks as `BLOCKED` / `NOT_RUN`.
 
 ## 2. Doctor (read-only baseline)
 
@@ -93,6 +93,7 @@ printf '%s\n' "$RAW_TS" | tr -d '\r' > "$OUT/android/run-start-time.txt"
 Confirm:
 - `ANDROID_SERIAL` is not an excluded device and is online (`device`).
 - `versionName` and `versionCode` match the candidate; `DEBUGGABLE` is present for Tier A and absent for Tier B.
+- **Private build inputs (`SMK-01`, names/booleans only — NEVER print values):** record `$OUT/android/build-inputs.txt` from the candidate build record or APK metadata (`TW_SERVER_URL`, `TW_WEATHER_PHOTOS_URL`, `TW_MAIL_TO`, `TW_PLACES_API_KEY_ANDROID`, `google-services.json`, and `RELEASE_ADS=false` test units for Tier A or `check-apk.sh` verified production IDs for Tier B). Stop (`BLOCKED`) if an input required by the tier/scenarios in scope is absent.
 - `$OUT/android/font-scale-before.txt` contains either `null` or a valid decimal number (`^[0-9]+(\.[0-9]+)?$`).
 - `$OUT/android/run-start-time.txt` holds the device-clock timestamp (`MM-DD HH:MM:SS.000`) used by `logcat -T` in `SMK-09`.
 
@@ -114,6 +115,7 @@ fi
 Confirm:
 - `IOS_UDID` is not an excluded device and state is `connected`.
 - `TodayWeather` (`net.wizardfactory.todayweather`) shows the expected candidate `Version` and `Bundle Version` (and matches the verified TestFlight build on Tier B).
+- **Private build inputs (`SMK-01`, names/booleans only — NEVER print values):** record `$OUT/ios/build-inputs.txt` from the candidate build record or built `.app` `Info.plist` keys (`TWServerURL`, `TWWeatherPhotosURL`, `TWMailTo`, `GoogleService-Info.plist`, and `[config=Debug]` test units for Tier A or `check_release.py` verified production IDs for Tier B). Stop (`BLOCKED`) if an input required by the tier/scenarios in scope is absent.
 - If `passcodeRequired: true` or screen is locked, ask the operator to unlock the phone before launch/capture.
 
 ## 3. Drive scenarios
@@ -144,10 +146,10 @@ Run cleanup even if an earlier scenario failed:
 1. **Restore temporary test changes first (both tiers):**
    - Android: restore `font_scale` using the exact baseline in `$OUT/android/font-scale-before.txt` (`settings delete system font_scale` if `null`, `settings put system font_scale <val>` if numeric) and verify `AFTER_SCALE == ORIG_SCALE`; undo any temporary theme, unit, locale, temporary place, or temporary alarm changes, and return the selected place to the baseline selected place.
    - iOS: remind the operator to restore any manually changed Dynamic Type, locale, theme, units, temporary places/alarms, and baseline selected place.
-2. **Collect pre-reboot crash/ANR evidence (both tiers):**
-   - Android: collect crash (`-b crash -T "$RUN_START_TS"`) and ANR (`-b events -T "$RUN_START_TS"`) logs checking every exit code (`BLOCKED` on failure, never `PASS`).
-   - iOS: collect post-run `systemCrashLogs` checking exit status (`BLOCKED` on failure) and compare normalized `TodayWeather-*.ips` / `WeatherWidget-*.ips` filename sets against `$OUT/ios/crash-files-before.txt`.
-3. **Tier B post-reboot verification (Release Candidate only — after steps 1–2):**
-   - Reboot the phone on **both** Android and iOS, record a fresh post-reboot Android log window, relaunch TodayWeather cleanly, re-verify preserved state against `$OUT/<platform>/baseline-before-upgrade.txt`, and rerun the Android crash/ANR check and iOS normalized `systemCrashLogs` check so any crash during or after reboot is captured.
-4. **Workspace hygiene across every build worktree:** verify zero leftover private input files (`android/private.properties`, `android/app/google-services.json`, `ios/Private.xcconfig`, `ios/TodayWeather/GoogleService-Info.plist`) in every worktree used to build the candidate(s) (failing explicitly under both `/bin/sh` and `/bin/sh -e` without printing values), and check `git status --short` separately.
+2. **Collect pre-reboot crash/ANR evidence (both tiers; `SMOKE_PHASE=pre-reboot`):**
+   - Android: collect crash (`-b crash -T "$RUN_START_TS"`) and ANR (`-b events -T "$RUN_START_TS"`) logs into `*-pre-reboot.txt` checking every exit code (`BLOCKED` on failure, never `PASS`).
+   - iOS: collect post-run `systemCrashLogs` into `*-pre-reboot.txt` checking exit status (`BLOCKED` on failure) and compare normalized `TodayWeather-*.ips` / `WeatherWidget-*.ips` filename sets against `$OUT/ios/crash-files-before.txt`.
+3. **Tier B post-reboot verification (Release Candidate only — after steps 1–2; `SMOKE_PHASE=post-reboot`):**
+   - Reboot the phone on **both** Android and iOS, record a fresh post-reboot Android device-clock timestamp (`$OUT/android/reboot-start-time.txt`), relaunch TodayWeather cleanly, re-verify preserved state against `$OUT/<platform>/baseline-before-upgrade.txt`, and run the Android crash/ANR check and iOS normalized `systemCrashLogs` check with `SMOKE_PHASE=post-reboot` so post-reboot evidence is saved separately (`*-post-reboot.txt`) without overwriting pre-reboot files.
+4. **Workspace hygiene across every build worktree:** verify at least one worktree is checked, resolve each path to its Git repository root (`git -C "$WT" rev-parse --show-toplevel`), confirm zero leftover private input files (`android/private.properties`, `android/app/google-services.json`, `ios/Private.xcconfig`, `ios/TodayWeather/GoogleService-Info.plist`) under each resolved root (failing explicitly under both `/bin/sh` and `/bin/sh -e` without printing values), and check `git -C "$TOP" status --short` separately.
 5. Confirm proof files in `$OUT/` remain intact after cleanup.

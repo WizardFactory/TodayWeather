@@ -54,49 +54,56 @@ Preconditions: `SMK-01`–`SMK-07` completed (or skipped with recorded reason). 
     echo "FAIL: font_scale restore mismatch (expected=$ORIG_SCALE actual=$AFTER_SCALE)" >&2; exit 1
   fi
 
-  # Collect crash & ANR logs since device-clock run-start-time.txt (failure => BLOCKED)
-  if [ ! -f "$OUT/android/run-start-time.txt" ]; then
-    echo "BLOCKED: missing Android Doctor run-start-time.txt" >&2; exit 1
+  # Collect crash & ANR logs since device-clock window into phase-scoped files (default: pre-reboot; Tier B post-reboot uses SMOKE_PHASE=post-reboot)
+  PHASE="${SMOKE_PHASE:-pre-reboot}"
+  if [ "$PHASE" = "post-reboot" ]; then
+    TS_FILE="$OUT/android/reboot-start-time.txt"
+  else
+    TS_FILE="$OUT/android/run-start-time.txt"
   fi
-  RUN_START_TS="$(tr -d '\r\n' < "$OUT/android/run-start-time.txt")"
+  if [ ! -f "$TS_FILE" ]; then
+    echo "BLOCKED: missing Android timestamp file: $TS_FILE" >&2; exit 1
+  fi
+  RUN_START_TS="$(tr -d '\r\n' < "$TS_FILE")"
   if [ -z "$RUN_START_TS" ]; then
-    echo "BLOCKED: empty Android run-start-time.txt" >&2; exit 1
+    echo "BLOCKED: empty Android timestamp file: $TS_FILE" >&2; exit 1
   fi
-  if ! adb -s "$ANDROID_SERIAL" logcat -d -b crash -T "$RUN_START_TS" > "$OUT/android/crash-logcat.txt"; then
-    echo "BLOCKED: failed to collect Android crash logcat" >&2; exit 1
+  if ! adb -s "$ANDROID_SERIAL" logcat -d -b crash -T "$RUN_START_TS" > "$OUT/android/crash-logcat-${PHASE}.txt"; then
+    echo "BLOCKED: failed to collect Android crash logcat ($PHASE)" >&2; exit 1
   fi
-  if ! adb -s "$ANDROID_SERIAL" logcat -d -b events -T "$RUN_START_TS" > "$OUT/android/events-logcat.txt"; then
-    echo "BLOCKED: failed to collect Android events logcat" >&2; exit 1
+  if ! adb -s "$ANDROID_SERIAL" logcat -d -b events -T "$RUN_START_TS" > "$OUT/android/events-logcat-${PHASE}.txt"; then
+    echo "BLOCKED: failed to collect Android events logcat ($PHASE)" >&2; exit 1
   fi
-  if grep -E "net\.wizardfactory\.todayweather" "$OUT/android/crash-logcat.txt" > "$OUT/android/crash-matches.txt"; then
+  if grep -E "net\.wizardfactory\.todayweather" "$OUT/android/crash-logcat-${PHASE}.txt" > "$OUT/android/crash-matches-${PHASE}.txt"; then
     CRASH_RC=0
   else
     CRASH_RC=$?
   fi
-  if grep -E "am_anr.*net\.wizardfactory\.todayweather" "$OUT/android/events-logcat.txt" > "$OUT/android/anr-matches.txt"; then
+  if grep -E "am_anr.*net\.wizardfactory\.todayweather" "$OUT/android/events-logcat-${PHASE}.txt" > "$OUT/android/anr-matches-${PHASE}.txt"; then
     ANR_RC=0
   else
     ANR_RC=$?
   fi
   if [ "$CRASH_RC" -ge 2 ] || [ "$ANR_RC" -ge 2 ]; then
-    echo "BLOCKED: grep error while inspecting Android logs" >&2; exit 1
+    echo "BLOCKED: grep error while inspecting Android logs ($PHASE)" >&2; exit 1
   fi
   if [ "$CRASH_RC" -eq 0 ] || [ "$ANR_RC" -eq 0 ]; then
-    echo "FAIL: TodayWeather crash or ANR detected during run window" >&2; exit 1
+    echo "FAIL: TodayWeather crash or ANR detected during $PHASE window" >&2; exit 1
   fi
-  echo "NO_APP_CRASH_OR_ANR_IN_LOGCAT"
+  echo "NO_APP_CRASH_OR_ANR_IN_LOGCAT ($PHASE)"
   ```
-  Expected: every collection/restore command exits `0`, `AFTER_SCALE` equals `ORIG_SCALE`, and zero TodayWeather crashes or `am_anr` entries exist since `$OUT/android/run-start-time.txt` (device clock).
-  - **Tier B post-reboot check (after temporary changes are restored and pre-reboot logs are saved):** reboot the phone, record a fresh post-reboot device-clock timestamp (`$OUT/android/reboot-start-time.txt`), cold-launch TodayWeather, re-verify preserved state against `$OUT/android/baseline-before-upgrade.txt`, and re-run the crash/ANR logcat check using `$OUT/android/reboot-start-time.txt` (also checking for R8 `ClassNotFoundException`/`NoSuchMethodError`/`NoSuchFieldError`).
+  Expected: every collection/restore command exits `0`, `AFTER_SCALE` equals `ORIG_SCALE`, and zero TodayWeather crashes or `am_anr` entries exist in `$OUT/android/crash-logcat-${PHASE}.txt` / `events-logcat-${PHASE}.txt`.
+  - **Tier B post-reboot check (after temporary changes are restored and `pre-reboot` logs are saved):** reboot the phone, record the post-reboot device-clock timestamp (`RAW_REBOOT_TS="$(adb -s "$ANDROID_SERIAL" shell 'date "+%m-%d %H:%M:%S.000"')" && printf '%s\n' "$RAW_REBOOT_TS" | tr -d '\r' > "$OUT/android/reboot-start-time.txt"`), cold-launch TodayWeather, re-verify preserved state against `$OUT/android/baseline-before-upgrade.txt`, and re-run the crash/ANR block above with `SMOKE_PHASE=post-reboot` (preserving `*-pre-reboot.txt` untouched and checking for R8 `ClassNotFoundException`/`NoSuchMethodError`/`NoSuchFieldError`).
 - **iOS `SMK-09` restore, crash check, & Tier B post-reboot check (CLI; safe under both `/bin/sh` and `/bin/sh -e`):**
-  First restore any temporary manual changes (Dynamic Type, locale, theme, units, temporary places/alarms, and baseline selected place), then compare normalized `TodayWeather-*.ips` and `WeatherWidget-*.ips` filename sets (ignoring metadata/size-column changes, deleted entries, `.ips.synced` suffixes, and out-of-scope `TodayWeatherWatch*` files):
+  First restore any temporary manual changes (Dynamic Type, locale, theme, units, temporary places/alarms, and baseline selected place), then compare normalized `TodayWeather-*.ips` and `WeatherWidget-*.ips` filename sets into phase-scoped files (`SMOKE_PHASE=pre-reboot` by default; `SMOKE_PHASE=post-reboot` after Tier B reboot, preserving pre-reboot files untouched):
   ```sh
+  PHASE="${SMOKE_PHASE:-pre-reboot}"
   if [ ! -f "$OUT/ios/crash-files-before.txt" ]; then
     echo "BLOCKED: missing iOS Doctor baseline crash-files-before.txt" >&2; exit 1
   fi
   if ! xcrun devicectl device info files --device "$IOS_UDID" --domain-type systemCrashLogs \
-    > "$OUT/ios/crash-files-after.txt"; then
-    echo "BLOCKED: failed to collect iOS systemCrashLogs" >&2; exit 1
+    > "$OUT/ios/crash-files-after-${PHASE}.txt"; then
+    echo "BLOCKED: failed to collect iOS systemCrashLogs ($PHASE)" >&2; exit 1
   fi
   if ! awk '$1 ~ /^(TodayWeather|WeatherWidget)-[^\/]*\.ips$/ { print $1 }' "$OUT/ios/crash-files-before.txt" \
     > "$OUT/ios/crash-names-before.raw"; then
@@ -105,45 +112,54 @@ Preconditions: `SMK-01`–`SMK-07` completed (or skipped with recorded reason). 
   if ! LC_ALL=C sort -u "$OUT/ios/crash-names-before.raw" > "$OUT/ios/crash-names-before.txt"; then
     echo "BLOCKED: failed to sort iOS baseline crash list" >&2; exit 1
   fi
-  if ! awk '$1 ~ /^(TodayWeather|WeatherWidget)-[^\/]*\.ips$/ { print $1 }' "$OUT/ios/crash-files-after.txt" \
-    > "$OUT/ios/crash-names-after.raw"; then
-    echo "BLOCKED: failed to parse iOS post-run crash list" >&2; exit 1
+  if ! awk '$1 ~ /^(TodayWeather|WeatherWidget)-[^\/]*\.ips$/ { print $1 }' "$OUT/ios/crash-files-after-${PHASE}.txt" \
+    > "$OUT/ios/crash-names-after-${PHASE}.raw"; then
+    echo "BLOCKED: failed to parse iOS post-run crash list ($PHASE)" >&2; exit 1
   fi
-  if ! LC_ALL=C sort -u "$OUT/ios/crash-names-after.raw" > "$OUT/ios/crash-names-after.txt"; then
-    echo "BLOCKED: failed to sort iOS post-run crash list" >&2; exit 1
+  if ! LC_ALL=C sort -u "$OUT/ios/crash-names-after-${PHASE}.raw" > "$OUT/ios/crash-names-after-${PHASE}.txt"; then
+    echo "BLOCKED: failed to sort iOS post-run crash list ($PHASE)" >&2; exit 1
   fi
-  if ! LC_ALL=C comm -13 "$OUT/ios/crash-names-before.txt" "$OUT/ios/crash-names-after.txt" \
-    > "$OUT/ios/new-app-crashes.txt"; then
-    echo "BLOCKED: failed to compare iOS crash filename sets" >&2; exit 1
+  if ! LC_ALL=C comm -13 "$OUT/ios/crash-names-before.txt" "$OUT/ios/crash-names-after-${PHASE}.txt" \
+    > "$OUT/ios/new-app-crashes-${PHASE}.txt"; then
+    echo "BLOCKED: failed to compare iOS crash filename sets ($PHASE)" >&2; exit 1
   fi
-  if [ -s "$OUT/ios/new-app-crashes.txt" ]; then
-    echo "FAIL: new TodayWeather/WeatherWidget iOS crash file detected" >&2; exit 1
+  if [ -s "$OUT/ios/new-app-crashes-${PHASE}.txt" ]; then
+    echo "FAIL: new TodayWeather/WeatherWidget iOS crash file detected ($PHASE)" >&2; exit 1
   fi
-  echo "NO_NEW_TODAYWEATHER_IOS_CRASH"
+  echo "NO_NEW_TODAYWEATHER_IOS_CRASH ($PHASE)"
   ```
-  Expected: collection, normalization, and set-difference commands exit `0`, and `$OUT/ios/new-app-crashes.txt` is empty (Watch targets remain out of scope). If any new file appears, copy it to `$OUT/ios/` via `xcrun devicectl device copy from --device "$IOS_UDID" --domain-type systemCrashLogs --source <file> --destination "$OUT/ios/"` and mark `SMK-09` `FAIL`.
-  - **Tier B post-reboot check (after temporary changes are restored and pre-reboot crash logs are checked):** reboot the phone, unlock and launch TodayWeather, re-verify preserved state against `$OUT/ios/baseline-before-upgrade.txt` ([iOS Physical device acceptance](../../../../ios/README.md#physical-device-acceptance)), and re-run the normalized `systemCrashLogs` check above so any post-reboot crash is captured.
+  Expected: collection, normalization, and set-difference commands exit `0`, and `$OUT/ios/new-app-crashes-${PHASE}.txt` is empty (Watch targets remain out of scope). If any new file appears, copy it to `$OUT/ios/` via `xcrun devicectl device copy from --device "$IOS_UDID" --domain-type systemCrashLogs --source <file> --destination "$OUT/ios/"` and mark `SMK-09` `FAIL`.
+  - **Tier B post-reboot check (after temporary changes are restored and `pre-reboot` crash logs are saved):** reboot the phone, unlock and launch TodayWeather, re-verify preserved state against `$OUT/ios/baseline-before-upgrade.txt` ([iOS Physical device acceptance](../../../../ios/README.md#physical-device-acceptance)), and re-run the block above with `SMOKE_PHASE=post-reboot` so `*-post-reboot.txt` evidence is saved alongside `*-pre-reboot.txt`.
 - **Workspace hygiene check across every build worktree (CLI; safe under both `/bin/sh` and `/bin/sh -e`):**
-  Set `BUILD_WORKTREES` to a space-separated list of every checkout/worktree used to build the candidate(s) (defaults to `.`):
+  Set `BUILD_WORKTREES` to a space-separated list of every checkout/worktree used to build the candidate(s) (defaults to `.`; every path is resolved to its Git worktree root, and an empty/whitespace-only list fails closed):
   ```sh
-  for WT in ${BUILD_WORKTREES:-.}; do
+  WT_LIST="${BUILD_WORKTREES-.}"
+  WT_COUNT=0
+  for WT in $WT_LIST; do
+    WT_COUNT=$((WT_COUNT + 1))
+    if ! TOP="$(git -C "$WT" rev-parse --show-toplevel)"; then
+      echo "BLOCKED: not a git worktree: $WT" >&2; exit 1
+    fi
     for REL in \
       android/private.properties \
       android/app/google-services.json \
       ios/Private.xcconfig \
       ios/TodayWeather/GoogleService-Info.plist; do
-      if [ -e "$WT/$REL" ]; then
-        echo "FAIL: leftover private input present: $WT/$REL" >&2; exit 1
+      if [ -e "$TOP/$REL" ]; then
+        echo "FAIL: leftover private input present: $TOP/$REL" >&2; exit 1
       fi
     done
-    if ! GIT_ST="$(git -C "$WT" status --short)"; then
-      echo "BLOCKED: git status failed in $WT" >&2; exit 1
+    if ! GIT_ST="$(git -C "$TOP" status --short)"; then
+      echo "BLOCKED: git status failed in $TOP" >&2; exit 1
     fi
     if [ -n "$GIT_ST" ]; then
-      echo "FAIL: dirty working tree in $WT" >&2; exit 1
+      echo "FAIL: dirty working tree in $TOP" >&2; exit 1
     fi
   done
-  echo "WORKSPACE_HYGIENE_OK"
+  if [ "$WT_COUNT" -eq 0 ]; then
+    echo "BLOCKED: no build worktrees specified in BUILD_WORKTREES" >&2; exit 1
+  fi
+  echo "WORKSPACE_HYGIENE_OK ($WT_COUNT worktree(s))"
   ```
   Expected: zero leftover private input files in any build worktree and clean `git status --short` in each worktree. Confirm `$OUT/` artifacts still exist.
 
