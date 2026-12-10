@@ -25,56 +25,68 @@ Stop before touching any phone if any condition below is unmet:
 
 ## 2. Doctor (read-only baseline)
 
-Separate device discovery from device-targeted commands so no command ever targets an unverified or excluded device.
+Separate device discovery from device-targeted commands so no command ever targets an unverified or excluded device. Verify every collection command's exit status (`BLOCKED` on failure; never mask failures with `|| true` or a pipe).
 
 ### Step 2a: Discover devices and pin explicit identifiers
 
 ```sh
-adb devices -l > "$OUT/android/devices.txt"
-xcrun devicectl list devices > "$OUT/ios/devices.txt"
+if ! adb devices -l > "$OUT/android/devices.txt"; then
+  echo "BLOCKED: adb devices failed" >&2; exit 1
+fi
+if ! xcrun devicectl list devices > "$OUT/ios/devices.txt"; then
+  echo "BLOCKED: devicectl list devices failed" >&2; exit 1
+fi
 ```
 
-Filter out every device listed in `~/.agents/device-testing.md` (when present), confirm the operator authorized the target phone(s), and export explicit identifiers before running Step 2b:
+Filter out every device listed in `~/.agents/device-testing.md` (when present), confirm the operator authorized the target phone(s), and export explicit identifiers for **only** the platform(s) in scope:
 
 ```sh
 export ANDROID_SERIAL="<authorized-android-serial>"   # omit if Android is not in scope
 export IOS_UDID="<authorized-ios-udid>"               # omit if iOS is not in scope
 ```
 
-### Step 2b: Android doctor (requires `ANDROID_SERIAL`)
+### Tier B pre-upgrade gate (Release Candidate only — run BEFORE installing the candidate)
+
+For **Tier B**, execute steps 1–3 below **while the previous store release is still installed** on the authorized phone (for **Tier A**, skip directly to Step 2b / 2c with the Debug candidate already installed):
+
+1. **Record pre-upgrade store baseline:** record the currently installed store version/build and complete user state (exact saved places, selected place, units, settings, alarms, analytics choice) in `$OUT/<platform>/baseline-before-upgrade.txt`. Never mark Tier B upgrade preservation `PASS` if this pre-upgrade record is missing.
+2. **Verify candidate provenance before install:**
+   - Android: run `android/tools/release/check-apk.sh` on the signed release APK and its R8 `mapping.txt` ([Android release runbook](../../../docs/operations/android-release.md#4-build-and-sign)).
+   - iOS: verify the signed archive (`ios/tools/ads/check_release.py`, `codesign`, `Info.plist`, dSYM upload) and confirm the exact TestFlight build identity ([iOS App Store release](../../../ios/README.md#app-store-release-in-19)).
+3. **Install upgrade over the store release:**
+   - Android: `adb -s "$ANDROID_SERIAL" install -r <signed-candidate.apk>`.
+   - iOS: install the exact TestFlight build over the App Store installation.
+
+### Step 2b: Android post-install doctor (requires `ANDROID_SERIAL`; omit if Android is out of scope)
 
 ```sh
 test -n "${ANDROID_SERIAL:?set ANDROID_SERIAL to an authorized device}"
-adb -s "$ANDROID_SERIAL" shell getprop ro.build.version.release > "$OUT/android/os-version.txt"
-adb -s "$ANDROID_SERIAL" shell dumpsys package net.wizardfactory.todayweather \
-  | grep -E "versionCode|versionName|flags=|lastUpdateTime" | head -n 10 \
-  > "$OUT/android/doctor.txt"
-adb -s "$ANDROID_SERIAL" shell settings get system font_scale > "$OUT/android/font-scale-before.txt"
-adb -s "$ANDROID_SERIAL" shell wm size > "$OUT/android/wm-size.txt"
+adb -s "$ANDROID_SERIAL" shell getprop ro.build.version.release > "$OUT/android/os-version.txt" || exit 1
+adb -s "$ANDROID_SERIAL" shell dumpsys package net.wizardfactory.todayweather > "$OUT/android/package-dump.txt" || exit 1
+grep -E "versionCode|versionName|flags=|lastUpdateTime" "$OUT/android/package-dump.txt" | head -n 10 > "$OUT/android/doctor.txt"
+adb -s "$ANDROID_SERIAL" shell settings get system font_scale > "$OUT/android/font-scale-before.txt" || exit 1
+adb -s "$ANDROID_SERIAL" shell wm size > "$OUT/android/wm-size.txt" || exit 1
+date '+%Y-%m-%d %H:%M:%S' > "$OUT/android/run-start-time.txt"
 ```
 
 Confirm:
 - `ANDROID_SERIAL` is not an excluded device and is online (`device`).
 - `versionName` and `versionCode` match the candidate; `DEBUGGABLE` is present for Tier A and absent for Tier B.
-- `$OUT/android/font-scale-before.txt` is non-empty (either a numeric scale or `null`).
-- **Tier B prerequisite:** before installing the upgrade APK (`adb -s "$ANDROID_SERIAL" install -r`), confirm APK/R8 provenance via `check-apk.sh` and record the pre-upgrade store baseline (version, saved places, selected place, units, settings, alarms, analytics choice) per [Android release runbook](../../../docs/operations/android-release.md#5-device-gate).
+- `$OUT/android/font-scale-before.txt` contains either `null` or a valid decimal number (`^[0-9]+(\.[0-9]+)?$`).
 
-### Step 2c: iOS doctor (requires `IOS_UDID`)
+### Step 2c: iOS post-install doctor (requires `IOS_UDID`; omit if iOS is out of scope)
 
 ```sh
 test -n "${IOS_UDID:?set IOS_UDID to an authorized device}"
-xcrun devicectl device info lockState --device "$IOS_UDID" > "$OUT/ios/lock-state.txt"
-xcrun devicectl device info apps --device "$IOS_UDID" --bundle-id net.wizardfactory.todayweather \
-  > "$OUT/ios/doctor.txt"
-xcrun devicectl device info files --device "$IOS_UDID" --domain-type systemCrashLogs \
-  > "$OUT/ios/crash-files-before.txt"
+xcrun devicectl device info lockState --device "$IOS_UDID" > "$OUT/ios/lock-state.txt" || exit 1
+xcrun devicectl device info apps --device "$IOS_UDID" --bundle-id net.wizardfactory.todayweather > "$OUT/ios/doctor.txt" || exit 1
+xcrun devicectl device info files --device "$IOS_UDID" --domain-type systemCrashLogs > "$OUT/ios/crash-files-before.txt" || exit 1
 ```
 
 Confirm:
 - `IOS_UDID` is not an excluded device and state is `connected`.
-- `TodayWeather` (`net.wizardfactory.todayweather`) shows the expected `Version` and `Bundle Version`.
+- `TodayWeather` (`net.wizardfactory.todayweather`) shows the expected candidate `Version` and `Bundle Version` (and matches the verified TestFlight build on Tier B).
 - If `passcodeRequired: true` or screen is locked, ask the operator to unlock the phone before launch/capture.
-- **Tier B prerequisite:** confirm release archive/TestFlight provenance (`check_release.py`, exact TestFlight build) and record the pre-upgrade App Store baseline state before installing the TestFlight update per [iOS Physical device acceptance](../../../ios/README.md#physical-device-acceptance).
 
 ## 3. Drive scenarios
 

@@ -50,7 +50,7 @@ Run these when the PR or release specifically touches deep links, entry intents,
 
 | ID | Trigger | Verification |
 | --- | --- | --- |
-| `OPT-01` | Deep links / entry routes | Open a supported `todayweather://` or web link into the app; verify target place/tab opens directly without an App Open interruption when the route arrives within the platform `E-8` settle period (Android: before activity resume; iOS: within 500 ms after scene activation). A route delivered after the settle period is treated as an ordinary entry per `E-8`. |
+| `OPT-01` | Deep links / entry routes | Open a platform-supported URL pointing to a destination different from the currently open screen (Android: `todayweather://0` or `https://link.todayweather.ai/place/<slug>`; iOS: `todayweather://widget?place=<place-id>` or `https://link.todayweather.ai/place/<slug>`); verify the target place/tab opens and App Open is suppressed when the route arrives within the platform `E-8` settle period (Android: before activity resume; iOS: within 500 ms after scene activation). A route delivered after the settle period is treated as an ordinary entry per `E-8`. |
 | `OPT-02` | Share sheet hand-off | Trigger Share from `S03`/`S04`/`S05`, dismiss the OS share sheet, and verify return to the same tab/scroll position with banner restored and no spurious App Open (`E-9`). |
 
 ### Explicit out-of-scope boundaries
