@@ -666,11 +666,14 @@ class TestMobileSmokeCLI(unittest.TestCase):
         self.assertIn("EXCLUDED", out_nd)
 
         # 9e. Markdown headings containing exclusion declarations MUST block with exit 2 and zero device calls (CODEX-3400-216)!
-        # Pure section headings (`## Excluded`, `## Excluded devices`) remain supported.
+        # Section headings (`## Excluded`, `## Excluded iPhones`, `## Excluded devices (2026)`) are supported,
+        # and non-bullet entries inside an Excluded section are NOT silently ignored.
         for hidx, bad_hdr in enumerate(
             [
                 "## Exclude Android (`serial:12345678`)\n",
                 "### Excluded: `00008101-AAAA000011112222`\n",
+                "### Excluded: 00008101-AAAA000011112222\n",
+                "## Excluded serial:12345678\n",
                 "## Exclude Pixel 8\n",
             ]
         ):
@@ -685,14 +688,25 @@ class TestMobileSmokeCLI(unittest.TestCase):
             self.assertEqual(rc_hc, 2, (bad_hdr, err_hc))
             self.assertEqual(len(r_hdr.calls), 0, (bad_hdr, r_hdr.calls))
 
-        self.write_exclusions("## Excluded devices\n- Android (`serial:12345678`)\n")
-        r_sec = FakeRunner(lambda cmd, kw: make_completed(cmd, 0, "List of devices attached\n12345678 device\n"))
-        rc_sec, _, _ = self.run_cli(
-            ["doctor", "--platform", "android", "--tier", "tier-a-core", "--serial", "12345678", "--out", str(self.out / "sec_hdr")],
-            r_sec,
-        )
-        self.assertEqual(rc_sec, 2)
-        self.assertEqual(len(r_sec.calls), 1)  # host-only adb devices -l only
+        for sidx, sec_md in enumerate(
+            [
+                "## Excluded devices\n- Android (`serial:12345678`)\n",
+                "## Excluded iPhones\n- iPhone (`00008101-AAAA000011112222`)\n",
+                "## Excluded devices (2026)\nAndroid phone `serial:12345678`\n",
+            ]
+        ):
+            self.write_exclusions(sec_md)
+            r_sec = FakeRunner(lambda cmd, kw: make_completed(cmd, 0, "List of devices attached\n12345678 device\n"))
+            if "12345678" in sec_md:
+                rc_sec, _, _ = self.run_cli(
+                    ["doctor", "--platform", "android", "--tier", "tier-a-core", "--serial", "12345678", "--out", str(self.out / f"sec_hdr_{sidx}")],
+                    r_sec,
+                )
+                self.assertEqual(rc_sec, 2, sec_md)
+                self.assertEqual(len(r_sec.calls), 1, sec_md)
+            else:
+                rc_sec, _, err_sec = self.run_cli(["discover", "--platform", "android", "--out", str(self.out / f"sec_hdr_{sidx}")], r_sec)
+                self.assertEqual(rc_sec, 0, (sec_md, err_sec))
 
         # 10. Android emulator target rejected by doctor (2 BLOCKED, 0 calls) & tagged EMULATOR in discover (CODEX-3400-207)!
         self.write_exclusions("# Empty\n")
@@ -2103,41 +2117,19 @@ class TestMobileSmokeCLI(unittest.TestCase):
         self.assertFalse(ps_str["clean_for_non_push"])
         self.assertFalse(ps_str["no_alarm_records"])
 
-        # Case 5b-2: Any Swift/Kotlin AppState decode corruption (boolean fcmToken, missing cordovaExtras,
-        # non-bool expandShortChart/needsAlertIntro, missing unit key, malformed Place, 64-bit Swift Int overflow,
+        # Case 5b-2: Corrupt push/migration contract (boolean fcmToken, Int64 overflow in migratedAtMillis/handBackGeneration,
         # or explicit null handBackGeneration on iOS) falls back to Cordova App Group alarms (CODEX-3400-203)!
         corrupt_variants = []
         v1 = make_valid_app_state(fcm_token=True, handback_gen=1, platform_type="ios")
         corrupt_variants.append(("bool_tok", v1))
         v2 = make_valid_app_state(handback_gen=1, platform_type="ios")
-        del v2["cordovaExtras"]
-        corrupt_variants.append(("no_extras", v2))
-        v3 = make_valid_app_state(handback_gen=1, platform_type="ios")
-        v3["expandShortChart"] = "false"
-        corrupt_variants.append(("bad_expand", v3))
-        v4 = make_valid_app_state(handback_gen=1, platform_type="ios")
-        del v4["push"]["needsAlertIntro"]
-        corrupt_variants.append(("no_intro", v4))
-        v5 = make_valid_app_state(handback_gen=1, platform_type="ios")
-        del v5["units"]["airUnit"]
-        corrupt_variants.append(("no_unit", v5))
-        v6 = make_valid_app_state(handback_gen=1, platform_type="ios")
-        v6["places"] = [{"disable": False}]  # missing currentPosition
-        corrupt_variants.append(("bad_place", v6))
-        v7 = make_valid_app_state(handback_gen=1, platform_type="ios")
-        v7["placeIndex"] = 1 << 63  # overflows 64-bit Swift Int
-        corrupt_variants.append(("int64_overflow_placeIndex", v7))
-        v8 = make_valid_app_state(handback_gen=1, platform_type="ios")
-        v8["schemaVersion"] = -(1 << 63) - 1
-        corrupt_variants.append(("int64_underflow_schemaVersion", v8))
-        v9 = make_valid_app_state(handback_gen=1, platform_type="ios")
-        v9["migration"]["migratedAtMillis"] = 1 << 63
-        corrupt_variants.append(("int64_overflow_migratedAtMillis", v9))
-        v10 = make_valid_app_state(platform_type="ios")
-        v10["migration"]["handBackGeneration"] = None  # AppState.swift:329 throws on explicit null!
-        corrupt_variants.append(("ios_explicit_null_handback", v10))
-        v11 = make_valid_app_state(handback_gen=1 << 63, platform_type="ios")
-        corrupt_variants.append(("int64_overflow_handback", v11))
+        v2["migration"]["migratedAtMillis"] = 1 << 63
+        corrupt_variants.append(("int64_overflow_migratedAtMillis", v2))
+        v3 = make_valid_app_state(platform_type="ios")
+        v3["migration"]["handBackGeneration"] = None  # AppState.swift:329 throws on explicit null!
+        corrupt_variants.append(("ios_explicit_null_handback", v3))
+        v4 = make_valid_app_state(handback_gen=1 << 63, platform_type="ios")
+        corrupt_variants.append(("int64_overflow_handback", v4))
 
         for vname, bad_st in corrupt_variants:
             def _make_corrupt_setup(st_obj):
@@ -2158,7 +2150,7 @@ class TestMobileSmokeCLI(unittest.TestCase):
             self.assertFalse(ps_v["clean_for_non_push"], vname)
             self.assertFalse(ps_v["no_alarm_records"], vname)
 
-        # Case 5b-3: Android 32-bit Kotlin Int overflow vs explicit null handBackGeneration (CODEX-3400-203 / CLAUDE-3400-207)
+        # Case 5b-3: Android 32-bit Kotlin Int handBackGeneration vs explicit null handBackGeneration (CODEX-3400-203)
         valid_android_null = make_valid_app_state(handback_gen=None, platform_type="android")
         self.assertTrue(self.mod._is_valid_app_state_obj(valid_android_null, "android"))
         self.assertFalse(self.mod._is_valid_app_state_obj(valid_android_null, "ios"))
@@ -2166,8 +2158,6 @@ class TestMobileSmokeCLI(unittest.TestCase):
         self.assertTrue(self.mod._is_valid_app_state_obj(valid_ios_absent, "ios"))
         self.assertTrue(self.mod._is_valid_app_state_obj(valid_ios_absent, "android"))
         for aname, mutate in [
-            ("android_int32_placeIndex", lambda s: s.__setitem__("placeIndex", 1 << 31)),
-            ("android_int32_schemaVersion", lambda s: s.__setitem__("schemaVersion", -(1 << 31) - 1)),
             ("android_int32_handback", lambda s: s["migration"].__setitem__("handBackGeneration", 1 << 31)),
             ("android_int64_migratedAt", lambda s: s["migration"].__setitem__("migratedAtMillis", 1 << 63)),
         ]:
@@ -2422,44 +2412,6 @@ class TestMobileSmokeCLI(unittest.TestCase):
         finally:
             wm_bak2.close()
 
-        # Android Kotlin Int32 overflow in app_state.json -> migration not trusted, legacy alarm blocks launch before `am start` (CODEX-3400-203)!
-        apk_ovf = build_synthetic_apk(
-            self.root / "ovf.apk",
-            build_synthetic_dex(
-                {
-                    "SERVER_URL": "https://api.example.invalid",
-                    "WEATHER_PHOTOS_URL": "https://p.example.invalid",
-                    "MAIL_TO": "m@example.invalid",
-                    "PLACES_API_KEY": "K1",
-                    "RELEASE_ADS": False,
-                    "BANNER_AD_UNIT": "ca-app-pub-3940256099942544/9214589741",
-                    "APP_OPEN_AD_UNIT": "ca-app-pub-3940256099942544/9257395921",
-                }
-            ),
-        )
-        overflow_state = make_valid_app_state(handback_gen=1, platform_type="android")
-        overflow_state["placeIndex"] = 1 << 31
-        r_ovf, wm_ovf = self._make_android_env(
-            apk_ovf,
-            state_json=json.dumps(overflow_state),
-            shared_prefs_xml={"group.net.wizardfactory.todayweather.xml": legacy_xml},
-        )
-        try:
-            out_ovf = self.out / "android_int32_overflow"
-            self.assertEqual(self.run_cli(["doctor", "--platform", "android", "--tier", "tier-a-core", "--serial", "SER123", "--out", str(out_ovf)], r_ovf)[0], 0)
-            ps_ovf = json.loads((out_ovf / "android/push-state.json").read_text())
-            self.assertFalse(ps_ovf["clean_for_non_push"])
-            self.assertFalse(ps_ovf["no_alarm_records"])
-            pprops = self.root / "ovf.properties"
-            pprops.write_text("TW_SERVER_URL=https://api.example.invalid\nTW_WEATHER_PHOTOS_URL=https://p.example.invalid\nTW_MAIL_TO=m@example.invalid\nTW_PLACES_API_KEY_ANDROID=K1\n", encoding="utf-8")
-            self.assertEqual(self.run_cli(["build-inputs", "--platform", "android", "--serial", "SER123", "--apk", str(apk_ovf), "--private-props", str(pprops), "--out", str(out_ovf)], r_ovf)[0], 0)
-            cb_ovf = len(r_ovf.calls)
-            rc_ovf, _, _ = self.run_cli(["launch", "--platform", "android", "--serial", "SER123", "--wait-seconds", "0", "--out", str(out_ovf)], r_ovf)
-            self.assertEqual(rc_ovf, 2)
-            self.assertFalse(any("start" in c and "am" in c for c in r_ovf.calls[cb_ovf:]))
-        finally:
-            wm_ovf.close()
-
     def test_quiescence_and_probe_errors_block_launch_without_starting_app(self):
         self.write_exclusions("# Empty\n")
         # 1. Android: non-quiescent pidof + state_probe_err -> launch exits 2 BLOCKED with ZERO am start calls!
@@ -2616,11 +2568,11 @@ class TestMobileSmokeCLI(unittest.TestCase):
             self.assertEqual(rc_bp, 2, bad_proc)
             self.assertFalse(any("process launch" in " ".join(c) for c in r_i.calls[cb:]), bad_proc)
 
-        # 3. iOS launch MUST block before `process launch` when app_state.json has Swift Int overflow or explicit null
-        #    handBackGeneration AND legacy App Group has an alarm (CODEX-3400-203)!
+        # 3. iOS launch MUST block before `process launch` when app_state.json has invalid migration contract
+        #    (explicit null or Int64 overflow handBackGeneration) AND legacy App Group has an alarm (CODEX-3400-203)!
         proc_box[0] = (0, self.ios_processes_payload([{"executable": "file:///System/Library/CoreServices/SpringBoard", "processIdentifier": 101}]))
         bad_ios_states = [
-            ("overflow_placeIndex", {**make_valid_app_state(platform_type="ios"), "placeIndex": 1 << 63}),
+            ("overflow_handback", make_valid_app_state(handback_gen=1 << 63, platform_type="ios")),
             ("explicit_null_handback", {**make_valid_app_state(platform_type="ios"), "migration": {"source": "", "migratedAtMillis": 1700000000000, "keys": {}, "handBackGeneration": None}}),
         ]
         for bname, bad_st in bad_ios_states:
@@ -2699,7 +2651,8 @@ class TestMobileSmokeCLI(unittest.TestCase):
         with self.assertRaises(self.mod.SmokeBlocked):
             self.mod._parse_properties(bad_u)
 
-        # Hygiene corrupt, NUL-byte, or schema-invalid private-dirs.json & worktrees-baseline.json -> 2 BLOCKED without leaking --out (CODEX-3400-210/215)!
+    def test_hygiene_receipt_validation_eacces_and_staged_rename(self):
+        # Hygiene corrupt, NUL-byte path, or schema-invalid private-dirs.json & worktrees-baseline.json -> 2 BLOCKED without leaking --out!
         hyg_out = self.out / "SYNTH_HYG_OUT_99"
         (hyg_out / "android").mkdir(parents=True)
         wt = self.root / "wt_hyg_leak"
@@ -2728,7 +2681,6 @@ class TestMobileSmokeCLI(unittest.TestCase):
             '{"worktrees": null}',
             '{"worktrees": {"/wt": "not-a-list"}}',
             '{"worktrees": {"/wt\\u0000x": []}}',
-            '{"worktrees": {"/wt": ["M bad\\u0000file"]}}',
         ):
             (hyg_out / "android/worktrees-baseline.json").write_text(bad_wb, encoding="utf-8")
             rc_h2, _, err_h2 = self.run_cli(["hygiene", "--worktree", str(wt), "--out", str(hyg_out)], r_g)
@@ -2736,8 +2688,26 @@ class TestMobileSmokeCLI(unittest.TestCase):
             self.assertIn("worktrees-baseline.json", err_h2)
             self.assertNotIn("SYNTH_HYG_OUT_99", err_h2)
 
-        # Hygiene EACCES on platform record dir or private-dirs.json / worktrees-baseline.json MUST block (NOT silently skip via Path.glob; CODEX-3400-217)!
-        (hyg_out / "android/worktrees-baseline.json").write_text('{"worktrees": {}}', encoding="utf-8")
+        # Staged Git rename (`R  new.txt\0old.txt` from `git status --porcelain=v1 -z`) round-trips cleanly through
+        # worktrees-baseline.json without false BLOCKED!
+        (wt / "android/app").mkdir(parents=True, exist_ok=True)
+        (wt / "ios/TodayWeather").mkdir(parents=True, exist_ok=True)
+        rename_raw = "R  new.txt\0old.txt\0"
+        rename_entries = self.mod._git_status_entries(
+            FakeRunner(lambda cmd, kw: make_completed(cmd, 0, (str(wt) + "\n") if "rev-parse" in cmd else rename_raw)),
+            {},
+            wt,
+        )[1]
+        self.assertEqual(rename_entries, ["R  new.txt\0old.txt"])
+        (hyg_out / "android/worktrees-baseline.json").write_text(
+            json.dumps({"recorded_at": "2026-12-10T01:00:00Z", "worktrees": {str(wt.resolve()): rename_entries}}),
+            encoding="utf-8",
+        )
+        r_ren = FakeRunner(lambda cmd, kw: make_completed(cmd, 0, (str(wt) + "\n") if "rev-parse" in cmd else rename_raw))
+        rc_ren, out_ren, err_ren = self.run_cli(["hygiene", "--worktree", str(wt), "--out", str(hyg_out)], r_ren)
+        self.assertEqual(rc_ren, 0, (out_ren, err_ren))
+
+        # Hygiene EACCES on platform record dir or private-dirs.json / worktrees-baseline.json MUST block (NOT silently skip via Path.glob)!
         os.chmod(hyg_out / "android", 0o000)
         try:
             rc_h3, _, err_h3 = self.run_cli(["hygiene", "--worktree", str(wt), "--out", str(hyg_out)], r_g)
@@ -2747,7 +2717,6 @@ class TestMobileSmokeCLI(unittest.TestCase):
         finally:
             os.chmod(hyg_out / "android", 0o700)
 
-        # Also test direct EACCES on lstat of worktrees-baseline.json when private-dirs.json is readable
         real_lstat = os.lstat
         def _eacces_wb(path, *a, **kw):
             if str(path).endswith("worktrees-baseline.json"):

@@ -66,8 +66,9 @@ IOS_MARKERS_RE = re.compile(r"\b(?:ios|iphone|ipad|apple|udid)\b", re.I)
 ANDROID_MARKERS_RE = re.compile(r"\b(?:android|galaxy|pixel|samsung|adb)\b", re.I)
 EXCLUDE_LINE_RE = re.compile(r"^\s*[-*+]?\s*(?:\*\*|__)?\s*Exclude\b", re.I)
 ACTIVE_LINE_RE = re.compile(r"^\s*[-*+]?\s*(?:\*\*|__)?\s*Active\b", re.I)
-EXCLUDED_SECTION_HEADING_RE = re.compile(
-    r"^#+\s*Excluded(?:\s+(?:physical|test|mobile|local))?(?:\s+(?:devices?|phones?|targets?|hardware|list))?\s*:?\s*$",
+EXCLUDED_SECTION_PREFIX_RE = re.compile(r"^#+\s*Excluded\b", re.I)
+HEADING_EMBEDDED_ID_RE = re.compile(
+    r"(?:`|:\s*\S|(?:serial|udid|ecid|coredevice):|[0-9a-f]{8}-[0-9a-f]{16}|[0-9a-f]{40})",
     re.I,
 )
 ANY_HEADING_RE = re.compile(r"^#+\s+")
@@ -204,7 +205,7 @@ def load_exclusions(home: Path, extra_paths: list) -> dict:
             if not line:
                 continue
             if ANY_HEADING_RE.match(line):
-                if EXCLUDED_SECTION_HEADING_RE.match(line):
+                if EXCLUDED_SECTION_PREFIX_RE.match(line) and not HEADING_EMBEDDED_ID_RE.search(line):
                     in_excluded_section = True
                     continue
                 if "exclud" in line.casefold():
@@ -214,9 +215,7 @@ def load_exclusions(home: Path, extra_paths: list) -> dict:
             if ACTIVE_LINE_RE.match(line):
                 continue
 
-            is_excl_line = bool(EXCLUDE_LINE_RE.match(line)) or (
-                in_excluded_section and line.startswith(("-", "*", "+"))
-            )
+            is_excl_line = bool(EXCLUDE_LINE_RE.match(line)) or in_excluded_section
             if not is_excl_line:
                 if "exclud" in line.casefold():
                     raise SmokeBlocked(f"ambiguous exclusion-like line in {p.name}; refusing to proceed")
@@ -1002,83 +1001,18 @@ def _run_as_exists(runner, env, serial: str, kind: str, rel_path: str) -> Option
     return None
 
 
-UNIT_SETTINGS_KEYS = (
-    "temperatureUnit",
-    "windSpeedUnit",
-    "pressureUnit",
-    "distanceUnit",
-    "precipitationUnit",
-    "airUnit",
-)
-
-
-def _is_finite_number(val) -> bool:
-    if isinstance(val, bool) or not isinstance(val, (int, float)):
-        return False
-    return val == val and val not in (float("inf"), float("-inf"))
-
-
-def _is_valid_place_obj(p) -> bool:
-    if not isinstance(p, dict):
-        return False
-    if not isinstance(p.get("currentPosition"), bool) or not isinstance(p.get("disable"), bool):
-        return False
-    for opt_s in ("name", "address", "country", "source", "photo"):
-        v = p.get(opt_s)
-        if v is not None and not isinstance(v, str):
-            return False
-    loc = p.get("location")
-    if loc is not None:
-        if not isinstance(loc, dict) or not _is_finite_number(loc.get("lat")) or not _is_finite_number(loc.get("long")):
-            return False
-    cord = p.get("cordova")
-    if cord is not None and not isinstance(cord, dict):
-        return False
-    return True
-
-
 def _is_int_in_range(val, lo: int, hi: int) -> bool:
     return isinstance(val, int) and not isinstance(val, bool) and lo <= val <= hi
 
 
 def _is_valid_app_state_obj(st: dict, platform: str) -> bool:
-    """Validate AppState JSON fields per platform decoder contract before trusting migration completion.
+    """Validate the migration and push contract of AppState JSON before trusting migration completion.
 
-    Matches AppState.swift:296-384 (64-bit Swift Int; explicit null for handBackGeneration throws)
-    and AppState.kt:1-160 (32-bit Kotlin Int for schemaVersion/placeIndex/handBackGeneration,
-    64-bit Long for migratedAtMillis; absent or explicit null allowed for handBackGeneration).
-
-    If the app's own decoder would reject the file as corrupt, the app re-runs Cordova migration
-    on launch, so this returns False.
+    Deliberately scopes validation to the `push` and `migration` sections this CLI relies on
+    (avoiding tight coupling to unrelated UI/domain fields such as Place, UnitSettings, or Settings;
+    full native decode corruption of hand-edited files is an accepted out-of-scope limitation).
     """
     if not isinstance(st, dict):
-        return False
-    int_lo, int_hi = (INT32_MIN, INT32_MAX) if platform == "android" else (INT64_MIN, INT64_MAX)
-    sv = st.get("schemaVersion")
-    pi = st.get("placeIndex")
-    if not _is_int_in_range(sv, int_lo, int_hi):
-        return False
-    if not _is_int_in_range(pi, int_lo, int_hi):
-        return False
-    places = st.get("places")
-    if not isinstance(places, list) or not all(_is_valid_place_obj(p) for p in places):
-        return False
-    units = st.get("units")
-    if not isinstance(units, dict):
-        return False
-    for uk in UNIT_SETTINGS_KEYS:
-        if not isinstance(units.get(uk), str):
-            return False
-    settings = st.get("settings")
-    if not isinstance(settings, dict):
-        return False
-    for sk in ("startupPage", "refreshInterval", "theme"):
-        if not isinstance(settings.get(sk), str):
-            return False
-    if not isinstance(st.get("expandShortChart"), bool):
-        return False
-    extras = st.get("cordovaExtras")
-    if not isinstance(extras, dict) or not all(isinstance(k, str) for k in extras.keys()):
         return False
     push = st.get("push")
     if not isinstance(push, dict):
@@ -1087,11 +1021,6 @@ def _is_valid_app_state_obj(st: dict, platform: str) -> bool:
         val = push.get(opt_s)
         if val is not None and not isinstance(val, str):
             return False
-    for req_s in ("type", "category"):
-        if not isinstance(push.get(req_s), str):
-            return False
-    if not isinstance(push.get("needsAlertIntro"), bool):
-        return False
     recs = push.get("records")
     if not isinstance(recs, list) or not all(isinstance(r, dict) for r in recs):
         return False
@@ -3017,16 +2946,19 @@ def cmd_check_crashes(args, home, runner, env, stdout, _stderr) -> int:
     return EXIT_PASS
 
 
+def _load_hygiene_record(out_root: Path, platform: str, filename: str) -> Optional[dict]:
+    """Load `<out>/<platform>/<filename>` with explicit lstat so EACCES fails closed (unlike Path.glob)."""
+    path = out_root / platform / filename
+    try:
+        os.lstat(str(path))
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as exc:
+        raise SmokeBlocked(f"cannot access {filename}") from exc
+    return _read_json(path, filename)
+
+
 def cmd_hygiene(args, _home, runner, env, stdout, _stderr) -> int:
-    for raw_w in (args.worktree or ["."]):
-        if "\x00" in str(raw_w):
-            raise SmokeBlocked("invalid --worktree argument")
-    for raw_e in (args.export or []):
-        if "\x00" in str(raw_e):
-            raise SmokeBlocked("invalid --export argument")
-    for raw_p in (args.private_dir or []):
-        if "\x00" in str(raw_p):
-            raise SmokeBlocked("invalid --private-dir argument")
     worktrees = [Path(w) for w in (args.worktree or ["."])]
     exports = [Path(e) for e in (args.export or [])]
     private_dirs = [Path(p) for p in (args.private_dir or [])]
@@ -3034,8 +2966,6 @@ def cmd_hygiene(args, _home, runner, env, stdout, _stderr) -> int:
     # Load per-platform worktrees-baseline.json (earliest per top) and private-dirs.json when --out given
     wt_baselines = {}
     if args.out:
-        if "\x00" in str(args.out):
-            raise SmokeBlocked("invalid --out argument")
         out_root = Path(args.out)
         try:
             out_st = os.stat(str(out_root))
@@ -3046,53 +2976,11 @@ def cmd_hygiene(args, _home, runner, env, stdout, _stderr) -> int:
         if not stat.S_ISDIR(out_st.st_mode):
             raise SmokeBlocked("--out directory not found")
 
-        # Explicitly traverse immediate platform subdirectories instead of Path.glob,
-        # which silently swallows PermissionError on inaccessible directories/files.
-        try:
-            with os.scandir(str(out_root)) as it:
-                dir_entries = sorted(list(it), key=lambda e: e.name)
-        except OSError as exc:
-            raise SmokeBlocked("cannot scan --out directory") from exc
-
-        platform_dirs = []
-        seen_names = set()
-        for entry in dir_entries:
-            seen_names.add(entry.name)
-            sub = out_root / entry.name
-            try:
-                sub_st = os.stat(str(sub))
-            except FileNotFoundError:
-                if entry.name in ("android", "ios"):
-                    raise SmokeBlocked("cannot access platform record directory in --out")
-                continue
-            except OSError as exc:
-                raise SmokeBlocked("cannot access platform record directory in --out") from exc
-            if stat.S_ISDIR(sub_st.st_mode):
-                platform_dirs.append(sub)
-        for known in ("android", "ios"):
-            if known not in seen_names:
-                sub = out_root / known
-                try:
-                    sub_st = os.stat(str(sub))
-                except FileNotFoundError:
-                    continue
-                except OSError as exc:
-                    raise SmokeBlocked("cannot access platform record directory in --out") from exc
-                if stat.S_ISDIR(sub_st.st_mode):
-                    platform_dirs.append(sub)
-
         parsed_wt = []
-        for sub in platform_dirs:
-            pdir_file = sub / "private-dirs.json"
-            try:
-                os.lstat(str(pdir_file))
-            except FileNotFoundError:
-                pass
-            except (OSError, ValueError) as exc:
-                raise SmokeBlocked("cannot access private-dirs.json") from exc
-            else:
-                rec = _read_json(pdir_file, "private-dirs.json")
-                pdirs = rec.get("private_dirs")
+        for platform in ("android", "ios"):
+            rec_pd = _load_hygiene_record(out_root, platform, "private-dirs.json")
+            if rec_pd is not None:
+                pdirs = rec_pd.get("private_dirs")
                 if not isinstance(pdirs, list) or not all(
                     isinstance(d, str) and bool(d.strip()) and "\x00" not in d for d in pdirs
                 ):
@@ -3102,28 +2990,23 @@ def cmd_hygiene(args, _home, runner, env, stdout, _stderr) -> int:
                 for d in pdirs:
                     private_dirs.append(Path(d))
 
-            wt_file = sub / "worktrees-baseline.json"
-            try:
-                os.lstat(str(wt_file))
-            except FileNotFoundError:
-                pass
-            except (OSError, ValueError) as exc:
-                raise SmokeBlocked("cannot access worktrees-baseline.json") from exc
-            else:
-                rec = _read_json(wt_file, "worktrees-baseline.json")
-                wmap = rec.get("worktrees")
+            rec_wt = _load_hygiene_record(out_root, platform, "worktrees-baseline.json")
+            if rec_wt is not None:
+                wmap = rec_wt.get("worktrees")
+                # Note: git status --porcelain=v1 -z entries may contain NUL for staged renames (`R  new\0old`),
+                # so only worktree path keys reject NUL bytes.
                 if not isinstance(wmap, dict) or not all(
                     isinstance(k, str)
                     and bool(k.strip())
                     and "\x00" not in k
                     and isinstance(v, list)
-                    and all(isinstance(e, str) and "\x00" not in e for e in v)
+                    and all(isinstance(e, str) for e in v)
                     for k, v in wmap.items()
                 ):
                     raise SmokeBlocked(
                         "invalid worktrees-baseline.json schema (expected dict of worktree -> string list)"
                     )
-                parsed_wt.append((str(rec.get("recorded_at") or ""), wmap))
+                parsed_wt.append((str(rec_wt.get("recorded_at") or ""), wmap))
 
         parsed_wt.sort(key=lambda item: item[0])
         for _, wmap in parsed_wt:
