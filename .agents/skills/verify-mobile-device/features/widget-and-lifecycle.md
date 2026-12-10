@@ -25,11 +25,12 @@ Preconditions: `SMK-01`–`SMK-07` completed (or skipped with recorded reason). 
     - *Tier A (non-push PR):* mark live push delivery `N/A` (or inspect `S09` and tap Cancel without saving so live server push registrations are untouched).
     - *Tier B or push PR:* add one distinguishable temporary alarm for a test city, confirm registration, receive the scheduled push, tap it to open that city, then delete the temporary alarm and verify removal.
 - **Optional `OPT-01` (deep link) & `OPT-02` (share sheet):**
-  Choose a target destination **different** from the currently displayed screen so route navigation and `E-8` App Open behavior are both independently observable.
-  - Android deep link test (when in scope): `adb -s "$ANDROID_SERIAL" shell am start -a android.intent.action.VIEW -d "todayweather://<non-current-place-index>" net.wizardfactory.todayweather` (or a supported `https://link.todayweather.ai/place/<non-current-slug>` link) and capture screenshot (verify the target place opens and `E-8`: route before resume suppresses App Open).
-  - iOS URL launch (when in scope): use an iOS-supported URL targeting a non-current place — `todayweather://widget?place=<place-id>` (`WidgetSharing.Link`, NOT Android's `todayweather://N`) or a Universal Link such as `https://link.todayweather.ai/place/<non-current-slug>` (`DeepLink.swift`) — via `xcrun devicectl device process openURL --device "$IOS_UDID" "todayweather://widget?place=<place-id>"` (fall back to Guided manual if locked/prompted); verify navigation to the target place and `E-8` (route within 500 ms after scene activation suppresses App Open; later arrival is an ordinary entry).
+  Choose a target destination **different** from the currently displayed screen so route navigation is independently observable, and record URL navigation and `E-8` App Open suppression **separately**. To verify `E-8` suppression, trigger the URL from a **cold launch (`E-1`) or full background return (`E-2`)** (send the app to Home or terminate it first) so an ordinary entry would otherwise be an App Open opportunity; if App Open eligibility cannot be confirmed, record `E-8` suppression as unverified/`NOT_RUN` rather than `PASS`.
+  - Android deep link test (when in scope): `adb -s "$ANDROID_SERIAL" shell am start -a android.intent.action.VIEW -d "todayweather://<non-current-place-index>" net.wizardfactory.todayweather` (or a supported `https://link.todayweather.ai/place/<non-current-slug>` link) and capture screenshot.
+  - iOS URL launch (when in scope): use an iOS-supported URL targeting a non-current place — `todayweather://widget?place=<place-id>` (`WidgetSharing.Link`, NOT Android's `todayweather://N`) or a Universal Link such as `https://link.todayweather.ai/place/<non-current-slug>` (`DeepLink.swift`) — via `xcrun devicectl device process openURL --device "$IOS_UDID" "todayweather://widget?place=<place-id>"` (fall back to Guided manual if locked/prompted); verify navigation and `E-8` (route within 500 ms after scene activation suppresses App Open; later arrival is an ordinary entry).
   - Share sheet (`OPT-02`): tap Share from `S03`, dismiss the OS share sheet, verify banner returns without spurious App Open (`E-9`).
-- **Android `SMK-09` crash/ANR check & restore (CLI; safe under both `/bin/sh` and `/bin/sh -e`):**
+- **Android `SMK-09` restore, crash/ANR check, & Tier B post-reboot check (CLI; safe under both `/bin/sh` and `/bin/sh -e`):**
+  First restore any temporary app mutations (theme, units, temporary places/alarms, and return selected place to the recorded baseline selected place), then run:
   ```sh
   # Restore font scale recorded at Doctor (identical validated rule to SMK-04)
   ORIG_SCALE="$(tr -d '\r\n' < "$OUT/android/font-scale-before.txt")"
@@ -85,8 +86,10 @@ Preconditions: `SMK-01`–`SMK-07` completed (or skipped with recorded reason). 
   fi
   echo "NO_APP_CRASH_OR_ANR_IN_LOGCAT"
   ```
-  Expected: every collection/restore command exits `0`, `AFTER_SCALE` equals `ORIG_SCALE`, and zero TodayWeather crashes or `am_anr` entries exist since `$OUT/android/run-start-time.txt` (device clock). On Tier B, also inspect any TodayWeather trace for `ClassNotFoundException`/`NoSuchMethodError`/`NoSuchFieldError`, reboot the phone, relaunch TodayWeather, and re-verify preserved state against `$OUT/android/baseline-before-upgrade.txt`.
-- **iOS `SMK-09` crash check & restore (CLI; safe under both `/bin/sh` and `/bin/sh -e`):**
+  Expected: every collection/restore command exits `0`, `AFTER_SCALE` equals `ORIG_SCALE`, and zero TodayWeather crashes or `am_anr` entries exist since `$OUT/android/run-start-time.txt` (device clock).
+  - **Tier B post-reboot check (after temporary changes are restored and pre-reboot logs are saved):** reboot the phone, record a fresh post-reboot device-clock timestamp (`$OUT/android/reboot-start-time.txt`), cold-launch TodayWeather, re-verify preserved state against `$OUT/android/baseline-before-upgrade.txt`, and re-run the crash/ANR logcat check using `$OUT/android/reboot-start-time.txt` (also checking for R8 `ClassNotFoundException`/`NoSuchMethodError`/`NoSuchFieldError`).
+- **iOS `SMK-09` restore, crash check, & Tier B post-reboot check (CLI; safe under both `/bin/sh` and `/bin/sh -e`):**
+  First restore any temporary manual changes (Dynamic Type, locale, theme, units, temporary places/alarms, and baseline selected place), then compare normalized `TodayWeather-*.ips` and `WeatherWidget-*.ips` filename sets (ignoring metadata/size-column changes, deleted entries, `.ips.synced` suffixes, and out-of-scope `TodayWeatherWatch*` files):
   ```sh
   if [ ! -f "$OUT/ios/crash-files-before.txt" ]; then
     echo "BLOCKED: missing iOS Doctor baseline crash-files-before.txt" >&2; exit 1
@@ -95,40 +98,54 @@ Preconditions: `SMK-01`–`SMK-07` completed (or skipped with recorded reason). 
     > "$OUT/ios/crash-files-after.txt"; then
     echo "BLOCKED: failed to collect iOS systemCrashLogs" >&2; exit 1
   fi
-  if diff -u "$OUT/ios/crash-files-before.txt" "$OUT/ios/crash-files-after.txt" \
-    > "$OUT/ios/crash-files-diff.txt"; then
-    DIFF_RC=0
-  else
-    DIFF_RC=$?
+  if ! awk '$1 ~ /^(TodayWeather|WeatherWidget)-[^\/]*\.ips$/ { print $1 }' "$OUT/ios/crash-files-before.txt" \
+    > "$OUT/ios/crash-names-before.raw"; then
+    echo "BLOCKED: failed to parse iOS baseline crash list" >&2; exit 1
   fi
-  if [ "$DIFF_RC" -ge 2 ]; then
-    echo "BLOCKED: crash-log diff failed (exit $DIFF_RC)" >&2; exit 1
+  if ! LC_ALL=C sort -u "$OUT/ios/crash-names-before.raw" > "$OUT/ios/crash-names-before.txt"; then
+    echo "BLOCKED: failed to sort iOS baseline crash list" >&2; exit 1
   fi
-  # Match ONLY newly added (+) TodayWeather or WeatherWidget .ips entries (ignores '-', context, '+++', and '.ips.synced')
-  if grep -iE '^\+([^+].*)?(TodayWeather|WeatherWidget)[^/]*\.ips([[:space:]]|$)' "$OUT/ios/crash-files-diff.txt" \
+  if ! awk '$1 ~ /^(TodayWeather|WeatherWidget)-[^\/]*\.ips$/ { print $1 }' "$OUT/ios/crash-files-after.txt" \
+    > "$OUT/ios/crash-names-after.raw"; then
+    echo "BLOCKED: failed to parse iOS post-run crash list" >&2; exit 1
+  fi
+  if ! LC_ALL=C sort -u "$OUT/ios/crash-names-after.raw" > "$OUT/ios/crash-names-after.txt"; then
+    echo "BLOCKED: failed to sort iOS post-run crash list" >&2; exit 1
+  fi
+  if ! LC_ALL=C comm -13 "$OUT/ios/crash-names-before.txt" "$OUT/ios/crash-names-after.txt" \
     > "$OUT/ios/new-app-crashes.txt"; then
-    GREP_RC=0
-  else
-    GREP_RC=$?
+    echo "BLOCKED: failed to compare iOS crash filename sets" >&2; exit 1
   fi
-  if [ "$GREP_RC" -ge 2 ]; then
-    echo "BLOCKED: grep error while inspecting iOS crash diff" >&2; exit 1
-  fi
-  if [ "$GREP_RC" -eq 0 ]; then
+  if [ -s "$OUT/ios/new-app-crashes.txt" ]; then
     echo "FAIL: new TodayWeather/WeatherWidget iOS crash file detected" >&2; exit 1
   fi
   echo "NO_NEW_TODAYWEATHER_IOS_CRASH"
   ```
-  Expected: collection exits `0`, `diff` exits `0` or `1`, `grep` exits `1`, and no new `TodayWeather` or `WeatherWidget` `.ips` crash file was created during the run (Watch targets remain out of scope). If one appears, copy it to `$OUT/ios/` via `xcrun devicectl device copy from --device "$IOS_UDID" --domain-type systemCrashLogs --source <file> --destination "$OUT/ios/"` and mark `SMK-09` `FAIL`. On Tier B, reboot the phone, relaunch TodayWeather, and re-verify preserved state against `$OUT/ios/baseline-before-upgrade.txt` ([iOS Physical device acceptance](../../../../ios/README.md#physical-device-acceptance)).
-- **Workspace hygiene check (CLI):**
+  Expected: collection, normalization, and set-difference commands exit `0`, and `$OUT/ios/new-app-crashes.txt` is empty (Watch targets remain out of scope). If any new file appears, copy it to `$OUT/ios/` via `xcrun devicectl device copy from --device "$IOS_UDID" --domain-type systemCrashLogs --source <file> --destination "$OUT/ios/"` and mark `SMK-09` `FAIL`.
+  - **Tier B post-reboot check (after temporary changes are restored and pre-reboot crash logs are checked):** reboot the phone, unlock and launch TodayWeather, re-verify preserved state against `$OUT/ios/baseline-before-upgrade.txt` ([iOS Physical device acceptance](../../../../ios/README.md#physical-device-acceptance)), and re-run the normalized `systemCrashLogs` check above so any post-reboot crash is captured.
+- **Workspace hygiene check across every build worktree (CLI; safe under both `/bin/sh` and `/bin/sh -e`):**
+  Set `BUILD_WORKTREES` to a space-separated list of every checkout/worktree used to build the candidate(s) (defaults to `.`):
   ```sh
-  test ! -e android/private.properties
-  test ! -e android/app/google-services.json
-  test ! -e ios/Private.xcconfig
-  test ! -e ios/TodayWeather/GoogleService-Info.plist
-  git status --short
+  for WT in ${BUILD_WORKTREES:-.}; do
+    for REL in \
+      android/private.properties \
+      android/app/google-services.json \
+      ios/Private.xcconfig \
+      ios/TodayWeather/GoogleService-Info.plist; do
+      if [ -e "$WT/$REL" ]; then
+        echo "FAIL: leftover private input present: $WT/$REL" >&2; exit 1
+      fi
+    done
+    if ! GIT_ST="$(git -C "$WT" status --short)"; then
+      echo "BLOCKED: git status failed in $WT" >&2; exit 1
+    fi
+    if [ -n "$GIT_ST" ]; then
+      echo "FAIL: dirty working tree in $WT" >&2; exit 1
+    fi
+  done
+  echo "WORKSPACE_HYGIENE_OK"
   ```
-  Expected: zero leftover private input files and clean `git status`. Confirm `$OUT/` artifacts still exist.
+  Expected: zero leftover private input files in any build worktree and clean `git status --short` in each worktree. Confirm `$OUT/` artifacts still exist.
 
 ## Gotchas
 

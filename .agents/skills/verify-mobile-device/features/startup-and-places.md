@@ -15,17 +15,23 @@ Verifies cold launch from the home screen, expected build identity, first-use on
 
 ## Driving it with adb / devicectl
 
-Preconditions: Doctor checks in `SKILL.md` passed; `$OUT/android/` and `$OUT/ios/` exist; excluded devices filtered out.
+Preconditions: Doctor checks in `SKILL.md` passed; `$OUT/android/` and/or `$OUT/ios/` exist for in-scope platform(s); excluded devices filtered out. For **non-push Tier A** runs, confirm before `SMK-01` cold launch that the phone holds zero stored push registration records (active or inactive) or that the build omits Firebase / targets an isolated push backend (both Android `TodayWeatherApp.onStart` and iOS `AppStartup` can send push updates when stored records and a token exist).
 
 - **Android `SMK-01` cold launch & capture (CLI):**
   ```sh
-  adb -s "$ANDROID_SERIAL" shell am force-stop net.wizardfactory.todayweather
-  adb -s "$ANDROID_SERIAL" shell am start -W -n net.wizardfactory.todayweather/.MainActivity \
-    | tee "$OUT/android/smk-01-launch.txt"
+  if ! adb -s "$ANDROID_SERIAL" shell am force-stop net.wizardfactory.todayweather; then
+    echo "BLOCKED: Android force-stop failed" >&2; exit 1
+  fi
+  if ! adb -s "$ANDROID_SERIAL" shell am start -W -n net.wizardfactory.todayweather/.MainActivity \
+    > "$OUT/android/smk-01-launch.txt"; then
+    echo "BLOCKED: Android cold launch failed" >&2; exit 1
+  fi
   sleep 4
-  adb -s "$ANDROID_SERIAL" exec-out screencap -p > "$OUT/android/smk-01-launch.png"
+  if ! adb -s "$ANDROID_SERIAL" exec-out screencap -p > "$OUT/android/smk-01-launch.png"; then
+    echo "BLOCKED: Android screenshot capture failed" >&2; exit 1
+  fi
   ```
-  Expected: `Status: ok`, `LaunchState: COLD`, and `smk-01-launch.png` shows either `S01` (fresh install) or live weather on the startup tab without a crash dialog or blank screen.
+  Expected: `$OUT/android/smk-01-launch.txt` shows `Status: ok` and `LaunchState: COLD`, and `smk-01-launch.png` shows either `S01` (fresh install) or live weather on the startup tab without a crash dialog or blank screen.
 - **Android `SMK-02` onboarding / places (CLI):**
   1. **Tier B FIRST (immediately after `SMK-01` cold launch, BEFORE switching, adding, or editing any place or setting):** compare the live selected place, saved-places list, units, settings, alarms, and analytics choice against `$OUT/android/baseline-before-upgrade.txt` recorded in `SKILL.md`'s **Tier B pre-upgrade gate** ([Android release runbook](../../../../docs/operations/android-release.md#5-device-gate)), and save `$OUT/android/tierb-post-upgrade-check.txt`. Never mark upgrade preservation `PASS` if the pre-upgrade baseline file is missing; repeat the comparison after rebooting the phone in `SMK-09`.
   2. **Fresh install (`S01`):** dismiss the access notice (`O01`) and tap a city shortcut or search result (which adds directly on `S01`) to reach `S03`; capture `$OUT/android/smk-02-start.png`.

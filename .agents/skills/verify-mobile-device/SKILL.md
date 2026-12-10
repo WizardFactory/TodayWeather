@@ -22,6 +22,7 @@ Stop before touching any phone if any condition below is unmet:
    ```
 4. Never run destructive device commands (`adb uninstall`, `adb shell pm clear`, `adb install -d`, `xcrun devicectl device uninstall app`, `xcrun devicectl device settings reset`) without explicit per-action operator approval.
 5. Never click any real or test ad during verification.
+6. **Non-push Tier A safety (before `SMK-01`):** because both startup (`TodayWeatherApp.kt` / `AppStartup.swift`) and unit changes (`PushRegistration.kt` / `PushRegistration.swift`) can send `POST /push-list` or `PUT /push` whenever **any stored push registration record (active or inactive)** and a push token exist, confirm before launching a non-push Tier A run that either (a) the device holds zero stored push registration records (e.g., fresh install or confirmed empty push store) or (b) the candidate omits Firebase config / targets an isolated push backend. If uncertain, hold/defer the run or use an isolated push environment.
 
 ## 2. Doctor (read-only baseline)
 
@@ -140,7 +141,13 @@ Write `$OUT/summary.md` recording:
 
 Run cleanup even if an earlier scenario failed:
 
-1. **Android restore:** restore `font_scale` using the exact baseline in `$OUT/android/font-scale-before.txt` (`settings delete system font_scale` if `null`, `settings put system font_scale <val>` if numeric) and re-read it with `settings get`; undo any temporary theme/unit/locale/place changes; collect crash (`-b crash`) and ANR (`-b events`) logs while checking command exit codes (any collection failure is `BLOCKED`, never `PASS`).
-2. **iOS restore:** collect post-run `systemCrashLogs` checking exit status (`BLOCKED` on failure) and diff cleanly against `$OUT/ios/crash-files-before.txt`; on Tier B, confirm state preservation after rebooting the phone too; remind the operator to restore any manually changed Dynamic Type, locale, theme, units, or temporary alarms/places.
-3. **Workspace hygiene:** confirm zero temporary private input files (`android/private.properties`, `android/app/google-services.json`, `ios/Private.xcconfig`, `ios/TodayWeather/GoogleService-Info.plist`) exist in any checkout and `git status --short` is clean.
-4. Confirm proof files in `$OUT/` remain intact after cleanup.
+1. **Restore temporary test changes first (both tiers):**
+   - Android: restore `font_scale` using the exact baseline in `$OUT/android/font-scale-before.txt` (`settings delete system font_scale` if `null`, `settings put system font_scale <val>` if numeric) and verify `AFTER_SCALE == ORIG_SCALE`; undo any temporary theme, unit, locale, temporary place, or temporary alarm changes, and return the selected place to the baseline selected place.
+   - iOS: remind the operator to restore any manually changed Dynamic Type, locale, theme, units, temporary places/alarms, and baseline selected place.
+2. **Collect pre-reboot crash/ANR evidence (both tiers):**
+   - Android: collect crash (`-b crash -T "$RUN_START_TS"`) and ANR (`-b events -T "$RUN_START_TS"`) logs checking every exit code (`BLOCKED` on failure, never `PASS`).
+   - iOS: collect post-run `systemCrashLogs` checking exit status (`BLOCKED` on failure) and compare normalized `TodayWeather-*.ips` / `WeatherWidget-*.ips` filename sets against `$OUT/ios/crash-files-before.txt`.
+3. **Tier B post-reboot verification (Release Candidate only — after steps 1–2):**
+   - Reboot the phone on **both** Android and iOS, record a fresh post-reboot Android log window, relaunch TodayWeather cleanly, re-verify preserved state against `$OUT/<platform>/baseline-before-upgrade.txt`, and rerun the Android crash/ANR check and iOS normalized `systemCrashLogs` check so any crash during or after reboot is captured.
+4. **Workspace hygiene across every build worktree:** verify zero leftover private input files (`android/private.properties`, `android/app/google-services.json`, `ios/Private.xcconfig`, `ios/TodayWeather/GoogleService-Info.plist`) in every worktree used to build the candidate(s) (failing explicitly under both `/bin/sh` and `/bin/sh -e` without printing values), and check `git status --short` separately.
+5. Confirm proof files in `$OUT/` remain intact after cleanup.
