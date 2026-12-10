@@ -391,8 +391,13 @@ struct ShellFrame: View {
                     .onGeometryChange(for: MenuMeasure.self) { MenuMeasure(height: $0.size.height, basis: basis) } action: { menu = $0 }
                     .onPreferenceChange(TabLabelMeasures.Key.self) { measures in
                         MainActor.assumeIsolated {
-                            labelProbe?.measures.form = measures.form
-                            labelProbe?.measures.visible = measures.visible
+                            guard let labelProbe else { return }
+                            labelProbe.measures.form = measures.form
+                            labelProbe.measures.visible = measures.visible
+                            if let form = measures.form, labelProbe.firstDrawn == nil,
+                               form == .none || measures.visible.count == ShellTab.allCases.count {
+                                labelProbe.firstDrawn = TabLabelProbe.Drawn(form: form, visible: measures.visible)
+                            }
                         }
                     }
                 Color.clear.frame(height: insets.bottom).allowsHitTesting(false)

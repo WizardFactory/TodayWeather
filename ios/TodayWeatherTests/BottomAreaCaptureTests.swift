@@ -29,10 +29,12 @@ struct BottomAreaCaptureTests {
         let window: UUID
         let shell: ShellModel
         let content: (ShellTab) -> TodayWeather.TabContent?
+        var probe: TabLabelProbe? = nil
 
         var body: some View {
             ShellView(model: shell, content: content, banner: monetization?.shellBanner(for: window))
                 .environment(\.locale, Locale(identifier: "ko_KR"))
+                .environment(\.tabLabelProbe, probe)
         }
     }
 
@@ -186,9 +188,9 @@ struct BottomAreaCaptureTests {
 
     /// #3395: the tab menu's label form with Google's demo banner, Hourly selected, in English and German at the default
     /// text size and at accessibility2, and German at accessibility5 (the glyphs only), each in a window of the screen's
-    /// size. Before each capture it prints `CAPTURE-FORM` with the form the drawn labels fit in the tabs as laid out,
-    /// `TabLabelMetrics.form` at every text size from large to accessibility5 for the window, and the tabs' accessibility
-    /// labels.
+    /// size. Before each capture it prints `CAPTURE-FORM` with the form actually drawn on the captured menu
+    /// (`TabLabelProbe.measures.form`), `TabLabelMetrics.form` at every text size from large to accessibility5 for the
+    /// window, and the tabs' accessibility labels.
     @Test(.enabled(if: enabled), arguments: ["en-US", "de-DE"])
     func captureTabLabels(_ language: String) async throws {
         let device = UIDevice.current.userInterfaceIdiom == .phone ? (Self.screen.height <= 700 ? "se" : "phone") : "pad"
@@ -201,7 +203,8 @@ struct BottomAreaCaptureTests {
             let monetization = Self.monetization(for: f.shell, window: window)
             let places = f.places, weather = f.weather
             let content: (ShellTab) -> TodayWeather.TabContent? = { tab in tab == .search ? places.content(tab) : weather.content(tab) }
-            let hosted = try HostedView(Root(monetization: monetization, window: window, shell: f.shell, content: content),
+            let probe = TabLabelProbe()
+            let hosted = try HostedView(Root(monetization: monetization, window: window, shell: f.shell, content: content, probe: probe),
                                         size: Self.screen, dynamicType: size)
             defer { hosted.close() }
             hosted.window.makeKey()
@@ -219,7 +222,7 @@ struct BottomAreaCaptureTests {
                 return "\(type)=\(form.rawValue)"
             }
             let labels = ShellTab.allCases.compactMap { hosted.element("shell-tab-\($0.rawValue)")?.accessibilityLabel }
-            let drawn = TabLabelsTests.laidOut(catalog, size, bold: false, hosted)
+            let drawn = probe.measures.form?.rawValue ?? "nil"
             print("CAPTURE-FORM \(device) \(language) \(name) banner=\(hosted.element("admob-banner") != nil) drawn=\(drawn) forms=\(forms) labels=\(labels)")
             try Self.capture(hosted, "\(device)-\(language)-\(name)-hourly")
         }

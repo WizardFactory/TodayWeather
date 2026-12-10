@@ -191,6 +191,12 @@ struct TabLabelMeasures: Equatable, Sendable {
 
 /// A test's view of the tab labels (#3395): the form each body decided and what the menu measured. Nil in the app.
 @MainActor final class TabLabelProbe {
+    /// What the first settled label draw reported in `ShellFrame`'s preference pass (`CODEX-3397-7`).
+    struct Drawn: Equatable {
+        var form: TabLabelForm
+        var visible: [ShellTab: TabLabelMeasures.Visible]
+    }
+
     /// What one body of the shell gave the stack: the labels' form, the menu block's height and the stack's height
     /// above the window's bottom edge (the page's bottom inset, the strip's place, the notice's).
     struct Body: Equatable {
@@ -206,6 +212,7 @@ struct TabLabelMeasures: Equatable, Sendable {
     var forms: [TabLabelForm] = []
     var bodies: [Body] = []
     var measures = TabLabelMeasures()
+    var firstDrawn: Drawn?
     var measurementUpdates = 0
     var form: TabLabelForm? { forms.last }
 }

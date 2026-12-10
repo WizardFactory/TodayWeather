@@ -5,11 +5,11 @@ import UIKit
 @testable import TodayWeather
 
 /// The tab menu's labels (#3395; AK, 2026-12-09): a label that would wrap uses its short label, and when a short label
-/// would also wrap the tabs show their glyphs only, with one form for the whole menu. Checked in the shell as laid out
-/// in an iPhone SE window (375 × 667 pt, the smallest iPhone of the iOS 17 target) against SwiftUI's own layout of the
-/// menu's label view (`TabLabel`), which is independent of the app's UIFont measurement: the form the app picks is the
-/// one SwiftUI's single-line pixel-grid widths give for the tabs as laid out, no label is drawn on more than one line
-/// or wider than its tab, and VoiceOver names every tab by its full label in every form.
+/// would also wrap the tabs show their glyphs only, with one form for the whole menu. `TabLabelMetrics.swiftUISizes`
+/// measures `TabLabel` synchronously via `UIHostingController`; the independent checks are `expectWhole` (comparing each
+/// in-situ `GeometryReader` drawn label size against its single-line size and tab room) and the hard-coded
+/// locale-independent named forms in the iPhone SE window (375 × 667 pt, the smallest iPhone of the iOS 17 target),
+/// while VoiceOver names every tab by its full label in every form.
 extension HostedShellTests {
 @MainActor
 struct TabLabelsTests {
@@ -246,11 +246,24 @@ struct TabLabelsTests {
     /// Each label the menu draws, as laid out in its tab, against its own single-line size as the shell's renderer laid
     /// it out (`TabLabelProbe`): as wide (no ellipsis) and no taller (no second line). The last body's menu block from
     /// the labels' layout is the measured one.
+    static func expectWhole(form: TabLabelForm?, visible: [ShellTab: TabLabelMeasures.Visible],
+                            sizes: [TabLabelMeasures.Label: CGSize], _ name: String,
+                            sourceLocation: SourceLocation = #_sourceLocation) {
+        #expect(visible.count == (form == TabLabelForm.none ? 0 : 4), "\(name): \(visible.count) labels drawn",
+                sourceLocation: sourceLocation)
+        for (tab, shown) in visible {
+            guard let line = sizes[.init(text: shown.text, selected: shown.selected)] else {
+                Issue.record("\(name) \(tab): \"\(shown.text)\" not measured", sourceLocation: sourceLocation)
+                continue
+            }
+            #expect(shown.size.width >= line.width - 0.01 && shown.size.height <= line.height + 0.01,
+                    "\(name) \(tab): \"\(shown.text)\" drawn \(shown.size), on one line \(line)", sourceLocation: sourceLocation)
+        }
+    }
+
     static func expectWhole(_ probe: TabLabelProbe, _ name: String, sourceLocation: SourceLocation = #_sourceLocation) {
         let measures = probe.measures
         #expect(measures.form == probe.form, "\(name): drawn \(String(describing: measures.form)), decided \(String(describing: probe.form))",
-                sourceLocation: sourceLocation)
-        #expect(measures.visible.count == (probe.form == TabLabelForm.none ? 0 : 4), "\(name): \(measures.visible.count) labels drawn",
                 sourceLocation: sourceLocation)
         // The menu block's height from the labels' layout, which a body takes before the menu is measured
         // (CODEX-3397-1), is the measured one.
@@ -259,14 +272,7 @@ struct TabLabelsTests {
                     "\(name): the menu block measured \(body.menuBlock) (\(body.measured)), from the layout \(body.derived)",
                     sourceLocation: sourceLocation)
         }
-        for (tab, shown) in measures.visible {
-            guard let line = measures.sizes[.init(text: shown.text, selected: shown.selected)] else {
-                Issue.record("\(name) \(tab): \"\(shown.text)\" not measured", sourceLocation: sourceLocation)
-                continue
-            }
-            #expect(shown.size.width >= line.width - 0.01 && shown.size.height <= line.height + 0.01,
-                    "\(name) \(tab): \"\(shown.text)\" drawn \(shown.size), on one line \(line)", sourceLocation: sourceLocation)
-        }
+        expectWhole(form: measures.form, visible: measures.visible, sizes: measures.sizes, name, sourceLocation: sourceLocation)
     }
 
     /// Every catalog in the SE window at each test text size, Bold Text off and on, each tab selected in turn: every
@@ -311,6 +317,9 @@ struct TabLabelsTests {
                     "\(name): first body \(String(describing: probe.forms.first)), all \(probe.forms), expected \(target)")
             #expect(probe.bodies.first?.form == target, "\(name): first stack body \(String(describing: probe.bodies.first))")
             #expect(probe.measurementUpdates == 1, "\(name): measured \(probe.measurementUpdates) time(s)")
+            let first = try #require(probe.firstDrawn, "\(name): first drawn layout recorded")
+            #expect(first.form == target, "\(name): first drawn form \(first.form), expected \(target)")
+            Self.expectWhole(form: first.form, visible: first.visible, sizes: probe.measures.sizes, "first-drawn: \(name)")
             Self.expectWhole(probe, "first-layout: \(name)")
         }
     }
