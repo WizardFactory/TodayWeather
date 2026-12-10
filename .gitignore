@@ -105,3 +105,7 @@ docs/architecture/diagrams/food-poisoning.*.json
 /docs/architecture/diagrams/web-deeplink.delivery.json
 /docs/architecture/diagrams/ios-forecast-ad-delivery.delivery.json
 /docs/architecture/diagrams/web-ad-delivery.delivery.json
+
+# Runtime LLM-calibrated AirKorea layout cache (generated locally in gather runtime)
+/server/data/airkorea-layout-cache.json
+/server/data/airkorea-layout-cache.json.*.tmp

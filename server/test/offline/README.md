@@ -1,58 +1,100 @@
 # Isolated weather checks
 
-## AirKorea image hourly forecasts (#2756)
+## AirKorea image hourly forecasts (#2756, #3384)
 
-`airkorea-image.test.js` covers the current 820×820 variable-frame layout, per-frame
-cycle-derived first hours, independent pollutant lengths, spacing-derived palette
-neighborhoods, explicit calibration, invalid geometry/legend/path rejection,
-missing pixels, original-record lookup through the hourly job, KST frame dates
-and UTC storage instants. It uses synthetic pixel arrays and memory models;
-it never starts the app or calls a provider/database. Included in `test:offline`.
+`airkorea-image.test.js` (`63` tests) covers the three canonical seed JSON
+profiles (`608×772`, `820×820`, `820×830`) under unified JSON decoding
+(`validateAndExtractDynamicProfile` + `stationFromProfile`), default
+auto-match and explicit `SIZE_*` lock, `820×830` PM2.5 post-`2018-03-27 00:00 KST` seed era enforcement, unseen discrete-band JSON decoding
+without code edits, variable-frame per-cycle first hours, independent pollutant
+lengths, 4-segment continuous colormap and halo/overlay-safe ring sampling,
+explicit calibration overrides, tampered non-seed `profile.validation`
+and all-frame seed/dynamic map legend coverage rejection, invalid geometry/legend/path
+rejection, consecutive `INVALID_IMAGE`
+alerting, missing pixels, original-record lookup through the hourly job, KST
+frame dates and UTC storage instants.
+
+`airkorea-llm-calibrator.test.js` (`17` tests) covers the pure-JS PNG encoder,
+peninsula+Jeju coastline chamfer calibrator (using deep-frozen coastline reference exports), deterministic layout/legend/tick/timestamp
+refiner (including single-frame `first_frame_timestamp_kst` enforcement, exact English month-token and consistent numeric-separator parsing in `parseKstTimestamp`, strict type/format/span validation even when optional timestamps are disabled, semantic hue/grade/bounds/LUT/overlay-filter integer invariants, strict `source` enum, and continuous/post-`2018-03-27 00:00 KST` PM2.5 era bounds),
+unified `validate()` / `station()` dynamic JSON precedence, `< 150px` shape-before-geometry check and pre-S3 bounds validation, durable
+`airkoreaLayoutStore.js` lifecycle (source-keyed memory TTL with epoch guards + immediate `profiles` local refresh on negative hits + strict corrupt/`null` local cache rejection + mock S3 GET/PUT
+`AES256`, custom prefix keys, single-dispatch `callS3Op`, `403` `ANY` fallthrough, transient fallback per key, GET-vs-`404`/newer-hit/PUT epoch guards, `ANY` fallback memory-cache precedence & non-clobbering `404` invalidation, per-key FIFO PUT serialization & callback exception safety,
+separated `profiles` local overrides vs per-key `mirrors` with immediate `NoSuchKey` mirror eviction & race-safe PUT promotion, same-size non-builtin S3/cache redesign
+override with `0` LLM calls), single-flight deduplication (across
+`expectedStartMs`, `requireTimestamps`, `skipCoastline`, and consumer callback
+throws), cooldowns, CLI `--expected-start`/`--source-url` & callback safety, secret
+redaction, fail-closed rejections on corrupted known/unseen inputs, and mocked
+HTTPS fallback order (`gemini` with `thinkingBudget=512` -> `openai` ->
+`anthropic` without `temperature`). Both test suites use synthetic pixel arrays
+and memory models without `get-pixels` or `aws-sdk`, never start the app or hit
+real providers/DBs, and run in both `test:offline` (Node 22) and
+`gateway-node16` (Node 16).
 
 ```sh
 NODE_PATH=<isolated-dependencies>/node_modules TZ=UTC node server/test/offline/airkorea-image.test.js
 NODE_PATH=<isolated-dependencies>/node_modules TZ=America/Los_Angeles node server/test/offline/airkorea-image.test.js
+NODE_PATH=<isolated-dependencies>/node_modules TZ=UTC node server/test/offline/airkorea-llm-calibrator.test.js
+```
+
+For manual opt-in end-to-end validation against real Vision LLM APIs (`gemini-4-neon`, `gpt-6.2-astra`, `claude-fable-5-2`) using local GIFs under ignored `reports/airkorea-3384/` and `~/.config/todayweather/llm/llm.env` (never run in CI), run `airkorea-llm-harness.js` (add `--upload-s3 --s3-bucket=<bucket>` to persist validated JSON profiles to S3):
+
+```sh
+NODE_PATH=<isolated-dependencies>/node_modules node server/test/offline/airkorea-llm-harness.js
+```
+
+To upload canonical seed JSONs (`server/data/airkorea-layouts/*.json`), verify S3 SHA-256 readback parity, or calibrate and upload a single unseen/redesigned GIF via CLI, run `server/scripts/airkorea-layout-sync.js`:
+
+```sh
+AIRKOREA_LAYOUT_S3_BUCKET=<bucket> node server/scripts/airkorea-layout-sync.js --upload-seeds --verify-s3
+AIRKOREA_LAYOUT_S3_BUCKET=<bucket> node server/scripts/airkorea-layout-sync.js --calibrate-gif <path.gif> --stream PM10 --expected-start "2026-12-08 18:00 KST" --upload-s3
 ```
 
 The separate `airkorea-image-smoke.js` uses real `get-pixels` decoding of local
-GIFs, actual image/station/hourly controllers and AQI grading, and an isolated
-memory store/readback. It requires `async` and `get-pixels` (existing server
-dependencies), and permits no network URL to reach the decoder. Pass a JSON
+GIFs (read into `Buffer` once with SHA-256 verification), actual image/station/hourly
+controllers and `AqiConverter` grading, and an isolated memory store/readback.
+It forwards `AIRKOREA_KOREA_IMAGE_*` environment variables and supports `--explicit-820`
+for legacy `820×820` manifests while checking core and in-bounds coastal/island
+stations. It requires `async` and `get-pixels` (existing server dependencies),
+and permits no network URL or filesystem path to reach `get-pixels`. Pass a JSON
 array of two manifest entries with `code` (`PM10`, `PM25`), local `file`, public
 original `url`, `publication`, `sha256`, `expectedFrames`, `expectedStart` and
 `expectedEnd` (`YYYY-MM-DD HH:mm`, KST). Count the GIF frames independently and
 inspect the visible first/last labels before filling these oracles; do not derive
-them from the implementation under test. Legacy date-only `expectedStart` still
-means midnight and omitted `expectedFrames` uses the decoded count. That legacy
-check proves decode/readback count consistency, not an independently expected
-source length; omitting `expectedEnd` also omits the final-time oracle. Treat
-legacy replay as compatibility/start-time evidence only. New evidence
-should supply all three independent count/time oracles.
+them from the implementation under test. Default runs strictly require
+positive integer `expectedFrames`, `expectedEnd`, and 64-hex `sha256`; legacy
+manifests omitting `expectedFrames` or `expectedEnd` require the explicit
+`--legacy-manifest` flag (treating that run as compatibility/start-time evidence
+only; any present `expectedFrames` and `sha256` remain strictly validated).
 Downloaded provider GIFs and execution output belong in ignored reports.
 
 ```sh
 NODE_PATH=<isolated-dependencies>/node_modules TZ=UTC node server/test/offline/airkorea-image-smoke.js <manifest.json>
+NODE_PATH=<isolated-dependencies>/node_modules TZ=UTC node server/test/offline/airkorea-image-smoke.js --explicit-820 <legacy-820-manifest.json>
+NODE_PATH=<isolated-dependencies>/node_modules TZ=UTC node server/test/offline/airkorea-image-smoke.js --explicit-820 --legacy-manifest <omitted-oracle-manifest.json>
 ```
 
-See [calibration and rollout](../../../docs/operations/airkorea-image-forecast.md)
-and [original dated verification](../../../docs/evidence/tasks/issue-2756/verification.md)
-plus [multi-cycle evidence and hashes](../../../docs/evidence/tasks/issue-2756/variable-frames.md).
+See [calibration and rollout](../../../docs/operations/airkorea-image-forecast.md),
+[portable profile schema](../../../docs/reference/airkorea-layout-profile.schema.json),
+[`#3384` characterization](../../../docs/evidence/tasks/issue-3384/characterization.md),
+[original dated #2756 verification](../../../docs/evidence/tasks/issue-2756/verification.md)
+plus [multi-cycle #2756 evidence and hashes](../../../docs/evidence/tasks/issue-2756/variable-frames.md).
 
-Replay each of the characterized 05/11/17/23 cycle pairs separately; current
-observations are 42/36/54/48 frames respectively, with first KST hours
-06:00/12:00/18:00/next-day 00:00. These are evidence, not a runtime count table.
-Example manifest entry (include the matching PM25 entry in the same array):
+Replay each of the characterized `05/11/17/23` cycle pairs separately; current
+`608×772` observations are `42/36/54/48` frames respectively, with first KST hours
+`06:00/12:00/18:00/next-day 00:00`. These are evidence, not a runtime count table.
+Example manifest entry (include the matching `PM25` entry in the same array):
 
 ```json
 {
   "code": "PM10",
-  "file": "17-pm10.gif",
-  "url": "https://www.airkorea.or.kr/dustImage/2026/10/15/17/09km/AQF.20261015.NIER_09_01.PM10.2days.ani.gif",
-  "publication": "2026-10-15 17시 발표",
-  "sha256": "638105c136da0df823c6cc675c2ecdb7254cfc4af8d1e0cd1b2c017bf4ee7a46",
+  "file": "gifs/17-pm10.gif",
+  "url": "https://www.airkorea.or.kr/dustImage/2026/12/08/17/09km/AQF.20261208.NIER_09_01.PM10.2days.ani.gif",
+  "publication": "2026-12-08 17시 발표",
+  "sha256": "d53c6a6b0c9c5a7800290ea3b4f413ac78e5b3a637ed55dfc8a6ccf70151a138",
   "expectedFrames": 54,
-  "expectedStart": "2026-10-15 18:00",
-  "expectedEnd": "2026-10-17 23:00"
+  "expectedStart": "2026-12-08 18:00",
+  "expectedEnd": "2026-12-10 23:00"
 }
 ```
 
