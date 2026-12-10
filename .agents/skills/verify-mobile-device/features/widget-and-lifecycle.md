@@ -130,8 +130,8 @@ Preconditions: `SMK-01`–`SMK-07` completed (or skipped with recorded reason). 
   ```
   Expected: collection, normalization, and set-difference commands exit `0`, and `$OUT/ios/new-app-crashes-${PHASE}.txt` is empty (Watch targets remain out of scope). If any new file appears, copy it to `$OUT/ios/` via `xcrun devicectl device copy from --device "$IOS_UDID" --domain-type systemCrashLogs --source <file> --destination "$OUT/ios/"` and mark `SMK-09` `FAIL`.
   - **Tier B post-reboot check (after temporary changes are restored and `pre-reboot` crash logs are saved):** reboot the phone, unlock and launch TodayWeather, re-verify preserved state against `$OUT/ios/baseline-before-upgrade.txt` ([iOS Physical device acceptance](../../../../ios/README.md#physical-device-acceptance)), and re-run the block above with `SMOKE_PHASE=post-reboot` so `*-post-reboot.txt` evidence is saved alongside `*-pre-reboot.txt`.
-- **Workspace hygiene check across every build worktree (CLI; safe under both `/bin/sh` and `/bin/sh -e`):**
-  Set `BUILD_WORKTREES` to a space-separated list of every checkout/worktree used to build the candidate(s) (defaults to `.`; every path is resolved to its Git worktree root, and an empty/whitespace-only list fails closed):
+- **Workspace and build-export hygiene check (CLI; safe under both `/bin/sh` and `/bin/sh -e`):**
+  Set `BUILD_WORKTREES` to a space-separated list of every Git checkout/worktree used (defaults to `.`; every path is resolved to its Git worktree root, and an empty/whitespace-only list fails closed). For Android Tier B release builds created outside Git via `export_candidate.py` ([Android release runbook](../../../../docs/operations/android-release.md#4-build-and-sign)), also set `ANDROID_BUILD_EXPORTS` to the space-separated `$BUILD` export path(s) (each export directory is checked for leftover `private.properties` and `app/google-services.json` without running `git`, while `git status --short` runs on the checkout(s) in `BUILD_WORKTREES`; omit or leave empty when no non-Git export was used):
   ```sh
   WT_LIST="${BUILD_WORKTREES-.}"
   WT_COUNT=0
@@ -159,9 +159,25 @@ Preconditions: `SMK-01`–`SMK-07` completed (or skipped with recorded reason). 
   if [ "$WT_COUNT" -eq 0 ]; then
     echo "BLOCKED: no build worktrees specified in BUILD_WORKTREES" >&2; exit 1
   fi
-  echo "WORKSPACE_HYGIENE_OK ($WT_COUNT worktree(s))"
+  EXP_COUNT=0
+  for EXP in ${ANDROID_BUILD_EXPORTS:-}; do
+    EXP_COUNT=$((EXP_COUNT + 1))
+    if [ ! -d "$EXP" ]; then
+      echo "BLOCKED: Android build export directory not found: $EXP" >&2; exit 1
+    fi
+    for REL in \
+      android/private.properties \
+      android/app/google-services.json \
+      private.properties \
+      app/google-services.json; do
+      if [ -e "$EXP/$REL" ]; then
+        echo "FAIL: leftover private input present in build export: $EXP/$REL" >&2; exit 1
+      fi
+    done
+  done
+  echo "WORKSPACE_HYGIENE_OK ($WT_COUNT worktree(s), $EXP_COUNT export(s))"
   ```
-  Expected: zero leftover private input files in any build worktree and clean `git status --short` in each worktree. Confirm `$OUT/` artifacts still exist.
+  Expected: zero leftover private input files in any Git build worktree or Android Tier B build export directory (plus temporary `$PRIVATE` staging dir removed), and clean `git status --short` in each worktree. Confirm `$OUT/` artifacts still exist.
 
 ## Gotchas
 
