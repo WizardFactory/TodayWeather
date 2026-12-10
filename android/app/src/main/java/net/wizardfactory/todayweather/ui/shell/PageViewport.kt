@@ -60,7 +60,7 @@ internal class PageViewport {
     /** Shell surfaces over both layers that hold nodes of their own, composed now ([CoversPages]). */
     private var surfaces = 0
     private var bottom = 0f
-    /** The height each layer's viewport kept below its top as last laid out ([laidOut]); NaN before the first. */
+    /** The height each layer's viewport kept below its top as last committed ([commit]); NaN before the first. */
     private val layerKept = floatArrayOf(Float.NaN, Float.NaN)
     private var imePx = 0f
 
@@ -102,57 +102,78 @@ internal class PageViewport {
         bottom = coordinates.positionInRoot().y + coordinates.size.height
     }
 
+    /** Scroll adjustment computed during measure and applied once in placement if this layout is placed ([prepare]/[commit]). */
+    internal class PendingLayout(
+        val kept: FloatArray,
+        val ime: Float,
+        val owner: Owner?,
+        val by: Float,
+    ) {
+        var committed = false
+    }
+
     /**
-     * The tab's viewport is being measured (CODEX-3396-8): with [height] the height its box has in this pass, [tab] its
-     * bottom padding (the stack less the keyboard) and [over] the bottom inset a page over the tabs ends at, with the
-     * keyboard at [ime] (pixels). Called before the pages are laid out, so they still have the old layout. A page lies from
-     * its viewport's top down, so each layer's end moves on its content by the change of the height it keeps under its top:
-     * the box's height less the tab's padding, or plus the keyboard less the inset over the tabs. That change is the
-     * window's and the stack's together (a window 40 px taller with a bar 16 px taller ends 24 px lower). [overTabs]: a
-     * page over the tabs is shown; [dialog]: a dialog, sheet or popup is, the shell's or a page's. A layer that shrank with
-     * the keyboard unchanged (a strip reserved, a taller bar or inset, a lower window) keeps the accessibility focus shown
-     * in its pages, unless it is covered.
+     * Reads the current viewport and accessibility focus during measure without mutating scroll or history state
+     * (CODEX-3396-8, -12): [height] is the viewport box's height in this measure pass, [tab] its bottom padding,
+     * [over] the bottom inset a page over the tabs ends at, and [ime] the keyboard height (pixels). Because this runs
+     * before child scroll layers measure with the new padding, focused descendants at the viewport's end are not yet
+     * clipped out of screen bounds. Returns a [PendingLayout] that [commit] applies only if this pass is actually placed,
+     * so unplaced speculative measures never move the page or overwrite [layerKept].
      */
-    fun laidOut(view: View, height: Float, tab: Float, over: Float, ime: Float, overTabs: Boolean, dialog: Boolean) {
+    fun prepare(view: View, height: Float, tab: Float, over: Float, ime: Float, overTabs: Boolean, dialog: Boolean): PendingLayout {
         val kept = floatArrayOf(height - tab, height + ime - over)
         val grew = FloatArray(2) { layer -> layerKept[layer].let { if (it.isNaN()) 0f else it - kept[layer] } }
         val keyboard = ime == imePx
-        kept.copyInto(layerKept)
-        imePx = ime
         val covered = when {
             surfaces > 0 || dialog -> OVER_LAYER
             overTabs -> TAB_LAYER
             else -> NO_LAYER
         }
-        if (keyboard && bottom > 0f && grew.any { it > 0.5f }) keepAccessibilityFocus(view, grew, covered)
+        val adjustment = if (keyboard && bottom > 0f && grew.any { it > 0.5f }) accessibilityFocusScroll(view, grew, covered) else null
+        return PendingLayout(kept, ime, adjustment?.first, adjustment?.second ?: 0f)
     }
 
     /**
-     * The focused node's owner is the topmost registered scroll above the [covered] layers whose old viewport holds the
-     * node's centre (the node's bounds may run past its layout: the provider reports a small control's minimum touch
-     * target, CODEX-3271-20). Its new viewport end is its own old end less its own layer's growth (CODEX-3271-41). It
-     * moves by what of the node the new end would cut, `min(node bottom, old end) - new end`, at most until the node's top
-     * reaches its viewport's top.
+     * Commits a measured [PendingLayout] when the viewport is placed (CODEX-3396-12): updates [layerKept] and [imePx]
+     * and, if [prepare] computed a shrink scroll adjustment for a still-registered [Owner], scrolls its page before child
+     * scroll layers place. Each layer's end moves on its content by the change of the height it keeps under its top
+     * (`dispatchRawDelta` with any remaining range deferred to [scrollOwner]). Safe if invoked more than once for the
+     * same measure pass.
      */
-    private fun keepAccessibilityFocus(view: View, grew: FloatArray, covered: Int) {
-        val focus = view.accessibilityNodeProvider?.findFocus(AccessibilityNodeInfo.FOCUS_ACCESSIBILITY) ?: return
+    fun commit(pending: PendingLayout) {
+        if (pending.committed) return
+        pending.committed = true
+        pending.kept.copyInto(layerKept)
+        imePx = pending.ime
+        val owner = pending.owner
+        if (owner != null && pending.by > 0.5f && owner in owners) {
+            val now = minOf(pending.by, (owner.state.maxValue - owner.state.value).toFloat())
+            if (now > 0f) owner.state.dispatchRawDelta(now)
+            owner.rest = pending.by - now
+        }
+    }
+
+    /**
+     * Finds the topmost uncovered scroll owner holding the accessibility focus and how many pixels to scroll to keep it
+     * shown whole above the new end (`min(node bottom, old end) - new end`, clamped so the node's top stays in view),
+     * without mutating any state (CODEX-3271-20, -41).
+     */
+    private fun accessibilityFocusScroll(view: View, grew: FloatArray, covered: Int): Pair<Owner, Float>? {
+        val focus = view.accessibilityNodeProvider?.findFocus(AccessibilityNodeInfo.FOCUS_ACCESSIBILITY) ?: return null
         val bounds = Rect().also(focus::getBoundsInScreen)
-        if (bounds.isEmpty) return
+        if (bounds.isEmpty) return null
         val origin = IntArray(2).also(view::getLocationOnScreen)
         val top = bounds.top - origin[1].toFloat()
         val bottom = bounds.bottom - origin[1].toFloat()
         val centre = (top + bottom) / 2f
         val owner = owners.filter { it.layer > covered && top < it.bottom && bottom > it.top && centre >= it.top && centre <= it.bottom }
-            .maxByOrNull { it.layer } ?: return
+            .maxByOrNull { it.layer } ?: return null
         val shrink = grew[owner.layer]
-        if (shrink <= 0.5f) return
+        if (shrink <= 0.5f) return null
         val newBottom = owner.bottom - shrink
         val required = minOf(bottom, owner.bottom) - newBottom
         val by = minOf(required, top - owner.top)
-        if (by <= 0.5f) return
-        val now = minOf(by, (owner.state.maxValue - owner.state.value).toFloat())
-        if (now > 0f) owner.state.dispatchRawDelta(now)
-        owner.rest = by - now
+        return if (by > 0.5f) owner to by else null
     }
 
     internal companion object {

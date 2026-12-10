@@ -83,11 +83,11 @@
     "android/app/src/androidTest/java/net/wizardfactory/todayweather/ScreenFitWalk.kt": "d042197900e5c2b77305a550682625d8e7b250ddc8cf8784d5426dfa1d7fa2f1",
     "android/tools/emulator/run-ads-check.sh": "2406dd81228562b325ddfb9ab883421e1928a3745d5bf087b08f7a4ce49e8dde",
     "android/app/src/main/java/net/wizardfactory/todayweather/MainActivity.kt": "4eab7b411c4a44f7af8f61d20ec0240ddf8685881da755ac1ba492812736bcad",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ads/TwAds.kt": "f4538feef6c209f3fad1e63dfaee3215cfa577af71bd5ce128dfd7f43d375a8a",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ads/AdMobBanner.kt": "197d0df2728a3b5cb9206435f85d6b70ec8c09f157a02b2951d0b351e03025b4",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ads/TwAds.kt": "af6f2ad1f94503cbe0d9648172eb66f8b43a3575f78ddced0d0c82ae4f8d99c2",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ads/AdMobBanner.kt": "f956991bc4138fbb395a27b48334e12c07ea9b4d3c020f5e02522852f673ff86",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenAds.kt": "0482f403482c3872c4a918367e7dd60e8d1266c820ffe3e2df98eccb6e48ed1d",
     "android/app/src/main/java/net/wizardfactory/todayweather/ads/AppOpenService.kt": "89d5883fa226ff02676ec55ce694d756b982c57f5feec00216a858abae510478",
-    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt": "9865362cb3a265c49c8e108413e7a45b0c1795f06761c3c9be756e81b89944a9",
+    "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt": "e7b9b48860d6a4dbe442e5b32a0f853a8e10d9cba8837874a43a98a2b2a51b1e",
     "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/BottomArea.kt": "3ca1a466610de66b38fe8bbbe87e5596057bc68460ee69d17d6c6be989b2966b",
     "android/core-domain/src/main/kotlin/net/wizardfactory/todayweather/core/domain/shell/BottomArea.kt": "f55b1bddcea9471bef7180f2db30c2b15e4e92e0fe6ae129075fc20a4c07fc51",
     "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Glyphs.kt": "740f818877aeba7ef0a2d565ca6094a602959ef86d9ca2f8843b00b95ee64bf5",
@@ -500,6 +500,17 @@
         "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt"
       ],
       "scope": "TabBarMetrics computes the bar height across both regular and selected weights for every tab, independent of which tab is selected, so switching tabs never re-measures or shifts the bar height (BA-5). These captures do not change; the hash is renewed without rerunning."
+    },
+    {
+      "id": "issue-3395-codex-r5",
+      "issue": 3395,
+      "date": "2026-12-09 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/src/main/java/net/wizardfactory/todayweather/ads/TwAds.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ads/AdMobBanner.kt",
+        "android/app/src/main/java/net/wizardfactory/todayweather/ui/shell/Shell.kt"
+      ],
+      "scope": "Review round 5 (CODEX-3396-11, -12; CLAUDE-3396-1, -2): BannerStripBox keeps its strip container while subcomposing and detaching its child banner subtree synchronously on BA-7/plan failure and AdMobBanner tracks visibility explicitly; PageViewport prepares focus adjustments during measure before child clipping and commits only when placed. The screenshots do not change; the hashes are renewed without rerunning."
     }
   ]
 }

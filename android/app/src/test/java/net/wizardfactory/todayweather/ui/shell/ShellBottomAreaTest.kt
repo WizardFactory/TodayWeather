@@ -19,6 +19,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -1691,5 +1692,66 @@ class ShellBottomAreaTest {
         }
         show(TestBanner(), theme = Theme.DARK)
         assertTrue(exists(ShellTags.TAB_MENU))
+    }
+
+    /**
+     * CODEX-3396-12 (#3395): an intermediate measure pass of the shell whose height is never placed does not run
+     * [PageViewport.laidOut] or move an accessibility-focused page's scroll offset.
+     */
+    @Test
+    fun CODEX_3396_12_unplacedSpeculativeMeasureDoesNotMoveReadingPosition() {
+        var measureOnlyHeight by mutableStateOf<Dp?>(null)
+        val banner = TestBanner(wanted = false)
+        rule.setContent {
+            androidx.compose.ui.layout.Layout(
+                content = {
+                    Box(Modifier.fillMaxSize()) {
+                        TodayWeatherShell(ShellState(Theme.LIGHT, "KR", Tab.HOURLY, "2.1.0"), onRefresh = {}, onMenuRow = {}, onExit = {},
+                            banner = banner.host(), overlay = null) {
+                            TabContent(refreshing = false, page = {
+                                val scroll = rememberScrollState()
+                                Column(Modifier.fillMaxSize().scrollOwner(scroll).verticalScroll(scroll).testTag(LONG_PAGE)) {
+                                    repeat(ROWS) { i ->
+                                        Text("row $i", Modifier.fillMaxWidth().height(48.dp).clickable {}.testTag(row(i)))
+                                    }
+                                }
+                            })
+                        }
+                    }
+                },
+                modifier = Modifier.width(384.dp).height(600.dp),
+            ) { measurables, constraints ->
+                val spec = measureOnlyHeight?.roundToPx()
+                if (spec != null) {
+                    measurables.single().measure(constraints.copy(minHeight = spec, maxHeight = spec))
+                    layout(constraints.maxWidth, constraints.maxHeight) {}
+                } else {
+                    val placeable = measurables.single().measure(constraints)
+                    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                }
+            }
+        }
+        rule.waitForIdle()
+        exploration(true)
+        val i = (0 until ROWS).last { node(row(it)).fullBottom() <= stackTopPx() - 1f }
+        assertTrue(accessibilityAction(node(row(i)).id, accessibilityFocus))
+        assertEquals(0f, pageOffset(), 0.5f)
+
+        measureOnlyHeight = 520.dp
+        rule.waitForIdle()
+        measureOnlyHeight = null
+        rule.waitForIdle()
+        assertEquals("unplaced intermediate measure keeps scroll at 0", 0f, pageOffset(), 0.5f)
+
+        val beforeEnd = node(row(i)).fullBottom()
+        banner.wanted = true
+        rule.waitForIdle()
+        quiet()
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        assertTrue("the strip is reserved", exists(ShellTags.BANNER_STRIP))
+        assertTrue("row $i ended at $beforeEnd px past the new stack's top ${stackTopPx()} px", beforeEnd > stackTopPx() + 1f)
+        assertTrue("placed reservation still moves row $i above ${stackTopPx()} px", wholeAboveTheStack(i))
+        assertTrue("scroll moved from 0 after placed shrink", pageOffset() > 0.5f)
     }
 }

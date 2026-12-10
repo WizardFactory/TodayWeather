@@ -86,6 +86,7 @@ class ShellTwAdsTest {
      */
     private class Adapter(val noFill: Set<Int> = emptySet()) : BannerAdapter {
         val widths = mutableListOf<Int>()
+        val visibleStates = mutableListOf<Boolean>()
         private var failed: (() -> Unit)? = null
         private var loaded: (() -> Unit)? = null
         override fun create(widthDp: Int, onLoaded: () -> Unit, onFailed: () -> Unit) {
@@ -96,6 +97,9 @@ class ShellTwAdsTest {
             }
         }
         override fun destroy() {}
+        override fun setVisible(visible: Boolean) {
+            visibleStates += visible
+        }
         fun fail() = failed!!.invoke()
         fun load() = loaded!!.invoke()
     }
@@ -188,6 +192,8 @@ class ShellTwAdsTest {
         appOpen.weatherSettled()
     }
 
+    private var bannerContent: (@androidx.compose.runtime.Composable () -> Unit)? = null
+
     private fun compose() {
         val ads = shellAds
         // As the view model holds it: the presentation of its own token, created once.
@@ -195,7 +201,9 @@ class ShellTwAdsTest {
         rule.setContent {
             val wanted by ads.wanted.collectAsState()
             val shown by ads.shown.collectAsState()
-            val banner = ShellBanner(wanted, shown, heightDp = { 50 }, place = ads::place, presentation = presentation) { Box(Modifier.fillMaxSize()) }
+            val banner = ShellBanner(wanted, shown, heightDp = { 50 }, place = ads::place, presentation = presentation) {
+                bannerContent?.invoke() ?: Box(Modifier.fillMaxSize())
+            }
             val h = height
             key(activity) { Box(Modifier.width(width).then(if (h != null) Modifier.height(h) else Modifier)) {
                 // A menu row closes the menu and opens a page over the tabs, as the app's settings rows do.
@@ -405,6 +413,77 @@ class ShellTwAdsTest {
         adapter.load()
         settle()
         assertTrue("shown at $narrow", shellAds.shown.value && drawn())
+    }
+
+    /**
+     * CODEX-3396-11 (#3395, BA-7): with a real platform `View` inside `AndroidView` and a loaded banner showing, moving
+     * `A -> B (BA-7 fail) -> A` detaches and hides the native view synchronously on frame B (`isAttachedToWindow`, `isShown`,
+     * `getGlobalVisibleRect`, and `BannerAdapter.setVisible(false)`) and shows it again on A without another ad request.
+     */
+    @Test
+    @Config(sdk = [34])
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun CODEX_3396_11_ba7FailureDetachesAndHidesNativeBannerViewAtOnce() {
+        height = 600.dp
+        val adapter = Adapter()
+        var nativeView: android.view.View? = null
+        bannerContent = {
+            androidx.compose.ui.viewinterop.AndroidView(
+                factory = { ctx ->
+                    (nativeView ?: android.view.View(ctx).also { nativeView = it }).also { v ->
+                        (v.parent as? android.view.ViewGroup)?.removeView(v)
+                    }
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        show(adapter)
+        fun bar() = rule.onNodeWithTag(ShellTags.TAB_MENU).getUnclippedBoundsInRoot().let { it.bottom - it.top }
+        fun barWidth() = rule.onNodeWithTag(ShellTags.TAB_MENU).getUnclippedBoundsInRoot().let { it.right - it.left }
+        fun viewport() = rule.onNodeWithTag(ShellTags.PAGE_VIEWPORT).getUnclippedBoundsInRoot().let { it.bottom - it.top }
+        while (bar() > 48.5.dp) {
+            width -= 10.dp
+            settle()
+        }
+        val narrow = width
+        width = 300.dp
+        settle()
+        adapter.load()
+        settle()
+        rule.mainClock.advanceTimeBy(TwAds.SPACING_MS)
+        width = narrow
+        settle()
+        assertEquals("requested at $narrow", narrow.value.toInt(), adapter.widths.last())
+        adapter.load()
+        settle()
+        height = 600.dp - (viewport() - 362.dp)
+        settle()
+        assertTrue("shown at $narrow", shellAds.shown.value && drawn())
+        val view = nativeView!!
+        assertTrue("shown and attached at $narrow", view.isAttachedToWindow && view.isShown && view.getGlobalVisibleRect(android.graphics.Rect()))
+        assertEquals(true, adapter.visibleStates.last())
+        val requests = adapter.widths.toList()
+
+        rule.onNodeWithTag(ShellTags.page(Tab.HOURLY)).performTouchInput { down(center) }
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        width = 384.dp
+        var frame = 0
+        while (barWidth() != 384.dp && frame++ < 6) rule.mainClock.advanceTimeByFrame()
+        rule.waitForIdle()
+        assertTrue("detached from parent on BA-7 fail frame", view.parent == null)
+        assertFalse("detached synchronously on BA-7 fail frame", view.isAttachedToWindow)
+        assertFalse("not shown on BA-7 fail frame", view.isShown)
+        assertFalse("banner node removed on BA-7 fail frame", drawn())
+        assertEquals("adapter notified hidden", false, adapter.visibleStates.last())
+
+        width = narrow
+        rule.onNodeWithTag(ShellTags.page(Tab.HOURLY)).performTouchInput { up() }
+        rule.mainClock.autoAdvance = true
+        settle()
+        assertTrue("re-attached and shown back at $narrow", view.isAttachedToWindow && view.isShown)
+        assertEquals("adapter notified visible again", true, adapter.visibleStates.last())
+        assertEquals("no new ad request on return", requests, adapter.widths)
     }
 
     /** The banner is laid out on screen: its node is placed (not only composed). */

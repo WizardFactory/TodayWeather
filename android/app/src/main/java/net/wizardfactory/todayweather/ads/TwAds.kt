@@ -23,6 +23,9 @@ interface BannerAdapter {
     fun create(widthDp: Int, onLoaded: () -> Unit, onFailed: () -> Unit)
 
     fun destroy()
+
+    /** Shows or hides the platform view immediately when the banner becomes shown or hidden (CODEX-3396-11). */
+    fun setVisible(visible: Boolean) {}
 }
 
 /**
@@ -322,6 +325,7 @@ class TwAds(
     private fun setShown(show: Boolean) {
         if (showAds == show) return
         showAds = show
+        adapter?.setVisible(show)
         shownFlow.value = show
         track("ad_lifecycle", mapOf("action" to if (show) "show" else "hide", "ad_format" to "banner"))
     }

@@ -90,6 +90,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.layout.onPlaced
@@ -466,13 +467,16 @@ fun TodayWeatherShell(
                     Box(Modifier.fillMaxSize().padding(bottom = imeDp.dp).background(colors.page).testTag(ShellTags.page(selected))) {
                         // The page's viewport ends at the stack's top (BA-10): nothing of the page lies under the banner or the menu.
                         // Its padding is laid out with the bar's height for the width the bar has in the same pass; the
-                        // viewport hears it there, before its pages are laid out (PageViewport.padding).
-                        Box(Modifier.fillMaxSize().bottomPadding { widthPx, heightPx ->
-                            contentPaddingPx(tabBar.at(widthPx).heightPx).also { padding ->
-                                viewport.laidOut(view, heightPx.toFloat(), padding.toFloat(), overBottom * density.density, imePx.toFloat(),
+                        // viewport prepares the adjustment during measure (before child clipping) and commits it only at
+                        // placement (PageViewport.prepare / PageViewport.commit).
+                        Box(Modifier.fillMaxSize().bottomPadding(
+                            bottomPx = { widthPx, heightPx ->
+                                val padding = contentPaddingPx(tabBar.at(widthPx).heightPx)
+                                padding to viewport.prepare(view, heightPx.toFloat(), padding.toFloat(), overBottom * density.density, imePx.toFloat(),
                                     overTabs = overTabs, dialog = dialogShown)
-                            }
-                        }.onPlaced(viewport::placed).testTag(ShellTags.PAGE_VIEWPORT)) {
+                            },
+                            onPlace = viewport::commit,
+                        ).onPlaced(viewport::placed).testTag(ShellTags.PAGE_VIEWPORT)) {
                             ScrollLayer(viewport, PageViewport.TAB_LAYER) { RefreshablePage(tab, colors) { onRefresh(selected) } }
                         }
                         val header = tab.header
@@ -502,9 +506,16 @@ fun TodayWeatherShell(
                 // The banner lies above the bar, at its width, with the gap between. A page over the tabs covers the menu, so
                 // from the composition that first draws the page the banner and its strip are not in the tree (BA-6, #3383).
                 if (strip != null && !overTabs) {
-                    BannerStripBox(strip, banner, report, Modifier.align(Alignment.BottomCenter)
-                        .stripLayout(strip, tabBar, window.bottomInsetDp, density.density, plannedLayout, report)
-                        .blockCoveredFocus { overTabsNow.value || navigation.menuOpen || modalFocus.hasAny })
+                    BannerStripBox(
+                        strip = strip,
+                        banner = banner,
+                        metrics = tabBar,
+                        bottomInsetDp = window.bottomInsetDp,
+                        planned = plannedLayout,
+                        report = report,
+                        modifier = Modifier.align(Alignment.BottomCenter)
+                            .blockCoveredFocus { overTabsNow.value || navigation.menuOpen || modalFocus.hasAny },
+                    )
                 }
                 // A page over the tabs covers the menu and the banner's place down to the navigation inset (BA-6, #3383).
                 // It also draws the hairline where the visible page ends: the page over the tabs', or the tab's while the
@@ -536,7 +547,7 @@ fun TodayWeatherShell(
 
 /**
  * What the shell tells the banner ([ShellBanner.place]): the strip the window can host, whether something hides it,
- * and the reserved strip only while [stripLayout] has placed it on screen with the pages' padding, so TwAds requests and
+ * and the reserved strip only while [BannerStripBox] has placed it on screen with the pages' padding, so TwAds requests and
  * shows the banner only in a strip that is on screen (BA-3, CODEX-3271-2, as iOS reports the strip its body lays out).
  *
  * Its one state is [granted] (CODEX-3396-9): none, or the strip and the layout of the pass that placed it. Only a pass
@@ -578,14 +589,14 @@ internal class StripReport(
         banner?.place?.invoke(slot, granted?.first, covered)
     }
 
-    /** A pass that kept BA-7 and its plan placed [strip] with its content ([stripLayout]): the one way to a grant. */
+    /** A pass that kept BA-7 and its plan placed [strip] with its content ([BannerStripBox]): the one way to a grant. */
     fun placed(strip: Strip, layout: StripLayoutPlan) {
         if (granted?.let { it.first == strip && it.second == layout } == true) return
         granted = (strip to layout).takeIf { strip == reservation.reserved && layout == planned }
         if (planned != null) send()
     }
 
-    /** A pass failed BA-7 or its plan ([stripLayout]): nothing is granted, at once, from the pass. */
+    /** A pass failed BA-7 or its plan ([BannerStripBox]): nothing is granted, at once, from the pass. */
     fun withdraw() {
         val had = granted != null
         granted = null
@@ -601,17 +612,57 @@ internal class StripReport(
  * The reserved strip (BA-2, BA-3): from the banner's top down to the tab bar, the window's inner width, with a box of
  * the banner's size at its top at the same width as the bar (#3392). The banner is opaque; the rest of the strip (the gap
  * below it) shows the page's background: the page's viewport ends above the strip, so nothing of the page lies there and
- * no guard is needed. Inert while the banner loads or fails. Its layout ([stripLayout]) reports it to the banner ([report]).
+ * no guard is needed. Inert while the banner loads or fails.
+ *
+ * Uses [SubcomposeLayout] so the reserved strip container ([ShellTags.BANNER_STRIP]) stays present as parent in the
+ * semantics tree whenever a strip is reserved, while whenever a pass fails BA-7 or differs from [planned]
+ * (CODEX-3396-5, -7, -11), the child banner subtree ([ShellTags.BANNER_BOX], [ShellTags.BANNER], and any platform
+ * `AndroidView`) inside `if (ok)` is disposed synchronously in that pass alongside [StripReport.withdraw], ensuring
+ * neither a visible native view nor an active grant lingers across invalid frames; permission returns only from placement
+ * ([StripReport.placed], CODEX-3396-9) when a matching pass places the strip's content.
  */
 @Composable
-private fun BannerStripBox(strip: Strip, banner: ShellBanner?, report: StripReport, modifier: Modifier) {
+private fun BannerStripBox(
+    strip: Strip,
+    banner: ShellBanner?,
+    metrics: TabBarMetrics,
+    bottomInsetDp: Float,
+    planned: StripLayoutPlan?,
+    report: StripReport,
+    modifier: Modifier,
+) {
     DisposableEffect(report) { onDispose { report.detached() } }
     // The strip's pixels are those BA-7 counted (BottomArea.stripPx, CODEX-3393-3).
     val density = LocalDensity.current.density
-    Box(modifier.fillMaxWidth().height(BottomArea.guardDp(strip.heightDp, density).dp).testTag(ShellTags.BANNER_STRIP),
-        contentAlignment = Alignment.TopCenter) {
-        Box(Modifier.fillMaxWidth().height(strip.heightDp.dp).testTag(ShellTags.BANNER_BOX)) {
-            if (banner?.shown == true) Box(Modifier.fillMaxSize().testTag(ShellTags.BANNER)) { banner.content() }
+    SubcomposeLayout(modifier.fillMaxWidth()) { constraints ->
+        val width = constraints.maxWidth
+        val bar = metrics.at(width).heightPx
+        val bottom = BottomArea.heightPx(bar / density, null, bottomInsetDp, density)
+        val fits = BottomArea.fitsAbove(constraints.maxHeight, bar, strip.heightDp, bottomInsetDp, density)
+        val pass = StripLayoutPlan(width, constraints.maxHeight, bar)
+        val ok = fits && (planned == null || planned == pass)
+        if (!ok) report.withdraw()
+        val childConstraints = constraints.offset(vertical = -bottom)
+        val placeables = subcompose(Unit) {
+            Box(
+                Modifier.fillMaxWidth().height(BottomArea.guardDp(strip.heightDp, density).dp).testTag(ShellTags.BANNER_STRIP),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                if (ok) {
+                    Box(Modifier.fillMaxWidth().height(strip.heightDp.dp).testTag(ShellTags.BANNER_BOX)) {
+                        if (banner?.shown == true) Box(Modifier.fillMaxSize().testTag(ShellTags.BANNER)) { banner.content() }
+                    }
+                }
+            }
+        }.map { it.measure(childConstraints) }
+        val stripWidthPx = placeables.maxOfOrNull { it.width } ?: width
+        val stripHeightPx = placeables.maxOfOrNull { it.height } ?: BottomArea.guardDp(strip.heightDp, density).dp.roundToPx()
+        layout(constraints.constrainWidth(stripWidthPx), constraints.constrainHeight(stripHeightPx + bottom)) {
+            placeables.forEach { it.place(0, 0) }
+            if (ok) {
+                // From this placement, with the strip's content placed: the grant comes from this layout, not an earlier one.
+                report.placed(strip, pass)
+            }
         }
     }
 }
@@ -670,43 +721,22 @@ private fun BoxScope.OverlayHost(
  * the shell's stack padding, which depends on the tab bar's height for that width (CODEX-3396-5), so it is computed in the
  * same layout pass as the bar is measured.
  */
-private fun Modifier.bottomPadding(bottomPx: (widthPx: Int, heightPx: Int) -> Int) = layout { measurable, constraints ->
-    val bottom = bottomPx(constraints.maxWidth, constraints.maxHeight).coerceAtLeast(0)
+private fun <T> Modifier.bottomPadding(
+    bottomPx: (widthPx: Int, heightPx: Int) -> Pair<Int, T>,
+    onPlace: (T) -> Unit,
+) = layout { measurable, constraints ->
+    val (rawBottom, prepared) = bottomPx(constraints.maxWidth, constraints.maxHeight)
+    val bottom = rawBottom.coerceAtLeast(0)
     val placeable = measurable.measure(constraints.offset(vertical = -bottom))
-    layout(constraints.constrainWidth(placeable.width), constraints.constrainHeight(placeable.height + bottom)) { placeable.place(0, 0) }
+    layout(constraints.constrainWidth(placeable.width), constraints.constrainHeight(placeable.height + bottom)) {
+        // Notify only when placed so speculative intermediate measure passes never scroll the page (CODEX-3396-12).
+        onPlace(prepared)
+        placeable.place(0, 0)
+    }
 }
 
 /** The layout a composition planned the strip for (CODEX-3396-7): the bar's width, the area under the status bar and the bar's height, in pixels. */
 internal data class StripLayoutPlan(val widthPx: Int, val areaPx: Int, val barPx: Int)
-
-/**
- * The reserved strip's place above the bar and its BA-7 check in the layout pass that draws it (CODEX-3396-5, -7): the
- * bar's height for this pass's width ([TabBarMetrics.at]) and the inset below it pad the strip's bottom, and the strip
- * may show its banner only while this pass keeps the viewport at least 360 dp with it ([BottomArea.fitsAbove], the area
- * being the constraints' height under the status bar) and is the pass the composition planned for ([planned]; null:
- * nothing planned yet). Otherwise its content is not placed (no creative drawn, no touch on it; the page's background
- * shows, as in an empty strip) and the banner's report is withdrawn at once ([StripReport.withdraw]), so the banner
- * neither shows nor requests until a later pass that keeps both places the strip and reports it from its placement
- * ([StripReport.placed], CODEX-3396-9). The reservation itself still follows the plan at BA-5's stable transitions.
- */
-private fun Modifier.stripLayout(strip: Strip, metrics: TabBarMetrics, bottomInsetDp: Float, density: Float, planned: StripLayoutPlan?,
-                                 report: StripReport) = layout { measurable, constraints ->
-    val width = constraints.maxWidth
-    val bar = metrics.at(width).heightPx
-    val bottom = BottomArea.heightPx(bar / density, null, bottomInsetDp, density)
-    val fits = BottomArea.fitsAbove(constraints.maxHeight, bar, strip.heightDp, bottomInsetDp, density)
-    val pass = StripLayoutPlan(width, constraints.maxHeight, bar)
-    val ok = fits && (planned == null || planned == pass)
-    if (!ok) report.withdraw()
-    val placeable = measurable.measure(constraints.offset(vertical = -bottom))
-    layout(constraints.constrainWidth(placeable.width), constraints.constrainHeight(placeable.height + bottom)) {
-        if (ok) {
-            placeable.place(0, 0)
-            // From this placement, with the strip's content placed: the grant comes from this layout, not an earlier one.
-            report.placed(strip, pass)
-        }
-    }
-}
 
 /** Takes every touch inside the element and does nothing with it, so nothing under it hears the touch (BA-2). */
 private fun Modifier.swallowTouches() = pointerInput(Unit) {
@@ -963,10 +993,6 @@ internal fun rememberTabBarMetrics(): TabBarMetrics {
  * the same [TabBarMetrics.at]. Each tab is one accessibility node named by its full label in every form; its glyph and
  * label are drawn only, outside the accessibility tree, so a screen reader reads the name once (CODEX-3396-1).
  */
-@Composable
-fun TabMenu(selected: Tab, colors: ShellColors, onTab: (Tab) -> Unit, selectedTabFocus: FocusRequester? = null) =
-    TabMenu(selected, colors, onTab, rememberTabBarMetrics(), selectedTabFocus)
-
 @Composable
 private fun TabMenu(selected: Tab, colors: ShellColors, onTab: (Tab) -> Unit, metrics: TabBarMetrics, selectedTabFocus: FocusRequester?) {
     val highContrast = rememberHighContrastText()
