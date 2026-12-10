@@ -22,11 +22,12 @@ Preconditions: `SMK-01` and `SMK-02` completed with at least one valid saved pla
   1. On `S03`, capture `$OUT/android/smk-03-hourly.png`; verify real temperatures, sky icons, and yesterday comparison (not empty placeholders or an error/retry popup).
   2. Perform a horizontal swipe inside the hourly chart region (`adb -s "$ANDROID_SERIAL" shell input swipe <xRight> <chartY> <xLeft> <chartY> 300`), then capture `$OUT/android/smk-03-hourly-chart.png`; confirm chart timestamps advance without switching pages.
   3. Pull down to refresh (`input swipe <midX> <topY> <midX> <midY> 350`) and wait 3 seconds; confirm refresh completes cleanly with no stuck spinner.
-  4. Tap Daily (`S04`) and capture `$OUT/android/smk-03-daily.png`; tap Air (`S05`) and capture `$OUT/android/smk-03-air.png`.
-  Expected: all three screens display live server values, legible chart labels, and no clipped or missing text (especially critical on Tier B R8 builds).
+  4. Tap Daily (`S04`), capture `$OUT/android/smk-03-daily.png`, then swipe horizontally inside the daily chart region (`input swipe <xRight> <dailyChartY> <xLeft> <dailyChartY> 300`) and capture `$OUT/android/smk-03-daily-chart.png`; confirm date columns advance without switching saved places.
+  5. Tap Air (`S05`) and capture `$OUT/android/smk-03-air.png`.
+  Expected: all three screens display live server values, both hourly and daily charts scroll horizontally with legible labels, and there is no clipped or missing text (especially critical on Tier B R8 builds).
 - **iOS `SMK-03` weather & air traversal (Guided manual + CLI capture):**
-  - Operator visits Hourly (`S03`), scrolls the hourly chart horizontally, pulls to refresh, then visits Daily (`S04`) and Air (`S05`).
-  - Capture `$OUT/ios/smk-03-hourly.png`, `smk-03-daily.png`, and `smk-03-air.png` with `xcrun devicectl device capture screenshot --device "$IOS_UDID" --destination <path>`. If the operator cannot drive the UI during the session, record `MANUAL_REQUIRED`.
+  - Operator visits Hourly (`S03`), scrolls the hourly chart horizontally, pulls to refresh, visits Daily (`S04`) and scrolls the daily chart horizontally, then visits Air (`S05`).
+  - Capture `$OUT/ios/smk-03-hourly.png`, `smk-03-daily.png`, `smk-03-daily-chart.png`, and `smk-03-air.png` with `xcrun devicectl device capture screenshot --device "$IOS_UDID" --destination <path>`. If the operator cannot drive the UI during the session, record `MANUAL_REQUIRED`.
 
 ## Gotchas
 

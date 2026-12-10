@@ -18,17 +18,29 @@ Verifies the 4-destination bottom tab bar, locale/font-scale adaptation, and the
 
 Preconditions: `SMK-03` passed; initial Android `font_scale` recorded in `$OUT/android/font-scale-before.txt`. **Never tap inside any ad view.**
 
-- **Android `SMK-04` tab switching and font-scale check (CLI):**
-  1. Tap all 4 tabs from the bottom bar and capture `$OUT/android/smk-04-tabs-default.png`.
-  2. Temporarily enlarge text (`adb -s "$ANDROID_SERIAL" shell settings put system font_scale 1.3`), wait 2 seconds, capture `$OUT/android/smk-04-tabs-font13.png`, then immediately restore the recorded baseline (`adb -s "$ANDROID_SERIAL" shell settings put system font_scale "$(cat "$OUT/android/font-scale-before.txt")"`).
-  Expected: labels stay legible with zero overlap or broken tab height; the bar remains anchored at the bottom without shifting.
-- **Android `SMK-05` scroll-to-bottom non-overlap & background return (CLI):**
-  1. Scroll `S03` (and `S02`/`S04`/`S05`) to the very bottom using upward swipes (`input swipe <midX> <lowY> <midX> <highY> 350`), staying well above the banner strip, and capture `$OUT/android/smk-05-bottom.png`.
-  2. Verify: full-width opaque bottom bar, 1 px hairline divider, fixed banner strip above the bar with an 8 dp gap, **no page content drawn under the banner or bar**, and Tier A shows a Google test banner (Tier B shows a real production banner and zero test banners).
-  3. Press Home (`adb -s "$ANDROID_SERIAL" shell input keyevent KEYCODE_HOME`), wait 3 seconds, return to TodayWeather (`am start -n net.wizardfactory.todayweather/.MainActivity`), and capture `$OUT/android/smk-05-return.png`. If an App Open ad appears, close it via its close control (never the creative body) or Back when eligible and confirm the tab banner restores cleanly.
+- **Android `SMK-04` tab switching, font-scale, and accessibility check (CLI + Guided manual):**
+  1. Verify `$OUT/android/font-scale-before.txt` contains a valid number or `null` (abort before mutating if empty or unreadable). Tap all 4 tabs from the bottom bar and capture `$OUT/android/smk-04-tabs-default.png`.
+  2. Temporarily enlarge text (`adb -s "$ANDROID_SERIAL" shell settings put system font_scale 1.3`), wait 2 seconds, capture `$OUT/android/smk-04-tabs-font13.png`, then immediately restore the baseline using the same rule as `SMK-09`:
+     ```sh
+     ORIG_SCALE="$(tr -d '\r\n' < "$OUT/android/font-scale-before.txt")"
+     if [ "$ORIG_SCALE" = "null" ]; then
+       adb -s "$ANDROID_SERIAL" shell settings delete system font_scale
+     else
+       adb -s "$ANDROID_SERIAL" shell settings put system font_scale "$ORIG_SCALE"
+     fi
+     adb -s "$ANDROID_SERIAL" shell settings get system font_scale
+     ```
+  3. **Accessibility (TalkBack — Guided manual):** with TalkBack enabled (or inspected when authorized), verify each bottom tab announces its localized label and selected-tab state (`BA-8`). If TalkBack is not run in a CLI-only session, record that sub-check explicitly as `MANUAL_REQUIRED`.
+  Expected: labels stay legible with zero truncation, overlap, or broken bar height (labels may wrap and the bar may grow per `BA-8`); the bar remains anchored at the bottom without shifting.
+- **Android `SMK-05` scroll-to-bottom non-overlap, handler check, & background return (CLI):**
+  1. Scroll **all four tabs** (`S02` Saved Places, `S03` Hourly, `S04` Daily, `S05` Air) to the very bottom using upward swipes (`input swipe <midX> <lowY> <midX> <highY> 350`), staying well above the banner strip, and capture `$OUT/android/smk-05-bottom-<tab>.png` for each tab.
+  2. Tap the last actionable item above the bottom stack (outside the ad strip, e.g., the air-standard link at the bottom of `S03`) and confirm it runs its own handler (opens `S07`, not a tab switch or ad click; `BA-12`), then press Back.
+  3. Verify visually: full-width opaque bottom bar, 1 px hairline divider, fixed banner strip above the bar with an 8 dp gap (when eligible under `BA-7`), **no page content drawn under the banner or bar**. Distinguish legitimate suppression (`BA-7`, Remote Config off) or no-fill from an observed fill: only mark ad-display verified when a Google test banner (Tier A) or production banner with zero test ads (Tier B) is actually visible in the screenshot.
+  4. Record the current tab, place, and scroll position, press Home (`adb -s "$ANDROID_SERIAL" shell input keyevent KEYCODE_HOME`), wait 3 seconds, return to TodayWeather (`am start -W -n net.wizardfactory.todayweather/.MainActivity`), and capture `$OUT/android/smk-05-return.png`. If an App Open ad appears, close it via its close control (never the creative body), capture `$OUT/android/smk-05-after-app-open.png`, and confirm the **same tab, place, scroll position (`PR-3`), and banner (`PR-4`)** restore cleanly.
 - **iOS `SMK-04` & `SMK-05` (Guided manual + CLI capture):**
-  - Operator switches across all 4 tabs, scrolls `S03` to the bottom to verify the last row clears the floating banner+menu stack, optionally tests larger Dynamic Type or German locale, then backgrounds to Home and reopens TodayWeather to observe App Open / banner restoration.
-  - Capture `$OUT/ios/smk-04-tabs.png` and `$OUT/ios/smk-05-bottom.png` via `devicectl device capture screenshot`. If operator interaction is unavailable, record `MANUAL_REQUIRED` for interactive checks while recording any directly observed `SMK-01` bottom-stack screenshot findings honestly.
+  - **SMK-04:** Operator switches across all 4 tabs at default text size, tests an enlarged Dynamic Type size or long-label locale (e.g., German) for legible non-overlapping tabs (`BA-8`), and verifies VoiceOver localized tab labels and selected state (recording `MANUAL_REQUIRED` for any unexecuted step).
+  - **SMK-05:** Operator scrolls **all four tabs** (`S02`, `S03`, `S04`, `S05`) to the bottom, confirms the last row/action clears the floating banner+menu stack and triggers its own handler (`BA-12`), then notes current tab/place/scroll position, backgrounds to Home, and reopens TodayWeather to observe App Open (when eligible) plus exact tab/place/scroll/banner restoration (`PR-3`, `PR-4`). Distinguish legitimate suppression/no-fill from observed impressions.
+  - Capture screenshots via `xcrun devicectl device capture screenshot --device "$IOS_UDID" --destination <path>`. If operator interaction is unavailable, record `MANUAL_REQUIRED` for interactive checks rather than claiming `PASS`.
 
 ## Gotchas
 

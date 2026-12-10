@@ -19,34 +19,59 @@ Verifies home-screen widgets, safely scoped push notifications (`S09`), optional
 Preconditions: `SMK-01`–`SMK-07` completed (or skipped with recorded reason); `$OUT/android/font-scale-before.txt` and `$OUT/ios/crash-files-before.txt` exist from Doctor.
 
 - **Android & iOS `SMK-08` widgets and notifications (Guided manual + CLI evidence):**
-  - **Widget:** confirm TodayWeather home-screen widget shows current weather and tapping it opens the app directly on that place without an App Open interruption (`E-8`). Capture `$OUT/android/smk-08-widget.png` or `$OUT/ios/smk-08-widget.png` if placed on the home screen; if no widget is placed and operator interaction is unavailable, record `MANUAL_REQUIRED`.
+  Record **widget** and **live push (`S09`)** outcomes separately so an `N/A` push scope never hides an unexecuted widget check.
+  - **Widget:** confirm TodayWeather home-screen widget shows current weather and tapping it opens the app directly on that place without an App Open interruption when the route arrives within the `E-8` settle period (Android: before activity resume; iOS: within 500 ms after scene activation; a later route is treated as an ordinary entry per `E-8`). Capture `$OUT/android/smk-08-widget.png` or `$OUT/ios/smk-08-widget.png` if placed on the home screen; if no widget is placed and operator interaction is unavailable, record `MANUAL_REQUIRED`.
   - **Notifications (`S09`):**
     - *Tier A (non-push PR):* mark live push delivery `N/A` (or inspect `S09` and tap Cancel without saving so live server push registrations are untouched).
     - *Tier B or push PR:* add one distinguishable temporary alarm for a test city, confirm registration, receive the scheduled push, tap it to open that city, then delete the temporary alarm and verify removal.
 - **Optional `OPT-01` (deep link) & `OPT-02` (share sheet):**
-  - Android deep link test (when in scope): `adb -s "$ANDROID_SERIAL" shell am start -a android.intent.action.VIEW -d "todayweather://0" net.wizardfactory.todayweather` and capture screenshot.
-  - iOS URL launch (when in scope): `xcrun devicectl device process openURL --device "$IOS_UDID" ...` or tap widget/link manually.
+  - Android deep link test (when in scope): `adb -s "$ANDROID_SERIAL" shell am start -a android.intent.action.VIEW -d "todayweather://0" net.wizardfactory.todayweather` and capture screenshot (verify `E-8`: route before resume suppresses App Open).
+  - iOS URL launch (when in scope): `xcrun devicectl device process openURL --device "$IOS_UDID" "todayweather://0"` (verified in `devicectl help device process openURL`; fall back to Guided manual if locked/prompted) and confirm `E-8` (route within 500 ms after scene activation suppresses App Open; later arrival is an ordinary entry).
   - Share sheet (`OPT-02`): tap Share from `S03`, dismiss the OS share sheet, verify banner returns without spurious App Open (`E-9`).
-- **Android `SMK-09` crash check & restore (CLI):**
+- **Android `SMK-09` crash/ANR check & restore (CLI):**
   ```sh
-  # Restore font scale recorded at Doctor
-  ORIG_SCALE="$(cat "$OUT/android/font-scale-before.txt")"
-  if [ -n "$ORIG_SCALE" ] && [ "$ORIG_SCALE" != "null" ]; then
+  # Restore font scale recorded at Doctor (delete key when baseline was null)
+  ORIG_SCALE="$(tr -d '\r\n' < "$OUT/android/font-scale-before.txt")"
+  if [ "$ORIG_SCALE" = "null" ]; then
+    adb -s "$ANDROID_SERIAL" shell settings delete system font_scale
+  elif [ -n "$ORIG_SCALE" ]; then
     adb -s "$ANDROID_SERIAL" shell settings put system font_scale "$ORIG_SCALE"
+  else
+    echo "BLOCKED: missing font-scale baseline" >&2; exit 1
   fi
-  adb -s "$ANDROID_SERIAL" logcat -d -b crash | tee "$OUT/android/crash-logcat.txt"
-  grep -E "FATAL EXCEPTION|net\.wizardfactory\.todayweather|ClassNotFoundException|NoSuchMethodError|NoSuchFieldError" \
-    "$OUT/android/crash-logcat.txt" || echo "NO_APP_CRASH_IN_LOGCAT"
+  adb -s "$ANDROID_SERIAL" shell settings get system font_scale > "$OUT/android/font-scale-after.txt"
+
+  # Collect crash & ANR logs WITHOUT masking adb exit status (failure => BLOCKED)
+  adb -s "$ANDROID_SERIAL" logcat -d -b crash > "$OUT/android/crash-logcat.txt"
+  adb -s "$ANDROID_SERIAL" logcat -d -b events > "$OUT/android/events-logcat.txt"
+  if grep -E "net\.wizardfactory\.todayweather" "$OUT/android/crash-logcat.txt" \
+    || grep -E "am_anr.*net\.wizardfactory\.todayweather" "$OUT/android/events-logcat.txt"; then
+    echo "APP_CRASH_OR_ANR_FOUND" >&2; exit 1
+  else
+    echo "NO_APP_CRASH_OR_ANR_IN_LOGCAT"
+  fi
   ```
-  Expected: zero app crashes (and zero R8 linkage errors in Tier B). On Tier B, also verify clean start after rebooting the phone.
+  Expected: collection commands exit `0` and zero TodayWeather crashes or `am_anr` entries exist (Tier B also inspects any TodayWeather trace for `ClassNotFoundException`/`NoSuchMethodError`/`NoSuchFieldError` and verifies clean start + preserved state after rebooting the phone).
 - **iOS `SMK-09` crash check & restore (CLI):**
   ```sh
+  # Collect post-run systemCrashLogs WITHOUT masking devicectl or diff errors
   xcrun devicectl device info files --device "$IOS_UDID" --domain-type systemCrashLogs \
-    | tee "$OUT/ios/crash-files-after.txt"
+    > "$OUT/ios/crash-files-after.txt"
+  set +e
   diff -u "$OUT/ios/crash-files-before.txt" "$OUT/ios/crash-files-after.txt" \
-    | tee "$OUT/ios/crash-files-diff.txt" || true
+    > "$OUT/ios/crash-files-diff.txt"
+  DIFF_RC=$?
+  set -e
+  if [ "$DIFF_RC" -ge 2 ]; then
+    echo "BLOCKED: crash-log diff failed (exit $DIFF_RC)" >&2; exit 1
+  fi
+  if grep -i "TodayWeather" "$OUT/ios/crash-files-diff.txt"; then
+    echo "NEW_TODAYWEATHER_IOS_CRASH_FOUND" >&2; exit 1
+  else
+    echo "NO_NEW_TODAYWEATHER_IOS_CRASH"
+  fi
   ```
-  Expected: no new `TodayWeather` `.ips` crash file created during the run. If one appears, copy it to `$OUT/ios/` via `xcrun devicectl device copy from --device "$IOS_UDID" --domain-type systemCrashLogs --source <file> --destination "$OUT/ios/"` and mark `SMK-09` `FAIL`.
+  Expected: collection exits `0`, `diff` exits `0` or `1`, and no new `TodayWeather` `.ips` crash file was created during the run. If one appears, copy it to `$OUT/ios/` via `xcrun devicectl device copy from --device "$IOS_UDID" --domain-type systemCrashLogs --source <file> --destination "$OUT/ios/"` and mark `SMK-09` `FAIL`. On Tier B, reboot the phone and verify clean launch and preserved state ([iOS Physical device acceptance](../../../../ios/README.md#physical-device-acceptance)).
 - **Workspace hygiene check (CLI):**
   ```sh
   test ! -e android/private.properties

@@ -25,42 +25,56 @@ Stop before touching any phone if any condition below is unmet:
 
 ## 2. Doctor (read-only baseline)
 
-Verify connected authorized hardware, installed build identity, lock state, and initial device settings before driving anything.
+Separate device discovery from device-targeted commands so no command ever targets an unverified or excluded device.
 
-### Android doctor
+### Step 2a: Discover devices and pin explicit identifiers
 
 ```sh
-adb devices -l | tee "$OUT/android/devices.txt"
-# Pick one authorized serial -> export ANDROID_SERIAL=<serial>
-adb -s "$ANDROID_SERIAL" shell getprop ro.build.version.release
+adb devices -l > "$OUT/android/devices.txt"
+xcrun devicectl list devices > "$OUT/ios/devices.txt"
+```
+
+Filter out every device listed in `~/.agents/device-testing.md` (when present), confirm the operator authorized the target phone(s), and export explicit identifiers before running Step 2b:
+
+```sh
+export ANDROID_SERIAL="<authorized-android-serial>"   # omit if Android is not in scope
+export IOS_UDID="<authorized-ios-udid>"               # omit if iOS is not in scope
+```
+
+### Step 2b: Android doctor (requires `ANDROID_SERIAL`)
+
+```sh
+test -n "${ANDROID_SERIAL:?set ANDROID_SERIAL to an authorized device}"
+adb -s "$ANDROID_SERIAL" shell getprop ro.build.version.release > "$OUT/android/os-version.txt"
 adb -s "$ANDROID_SERIAL" shell dumpsys package net.wizardfactory.todayweather \
   | grep -E "versionCode|versionName|flags=|lastUpdateTime" | head -n 10 \
-  | tee "$OUT/android/doctor.txt"
-adb -s "$ANDROID_SERIAL" shell settings get system font_scale \
-  | tee "$OUT/android/font-scale-before.txt"
-adb -s "$ANDROID_SERIAL" shell wm size | tee "$OUT/android/wm-size.txt"
+  > "$OUT/android/doctor.txt"
+adb -s "$ANDROID_SERIAL" shell settings get system font_scale > "$OUT/android/font-scale-before.txt"
+adb -s "$ANDROID_SERIAL" shell wm size > "$OUT/android/wm-size.txt"
 ```
 
 Confirm:
 - `ANDROID_SERIAL` is not an excluded device and is online (`device`).
 - `versionName` and `versionCode` match the candidate; `DEBUGGABLE` is present for Tier A and absent for Tier B.
+- `$OUT/android/font-scale-before.txt` is non-empty (either a numeric scale or `null`).
+- **Tier B prerequisite:** before installing the upgrade APK (`adb -s "$ANDROID_SERIAL" install -r`), confirm APK/R8 provenance via `check-apk.sh` and record the pre-upgrade store baseline (version, saved places, selected place, units, settings, alarms, analytics choice) per [Android release runbook](../../../docs/operations/android-release.md#5-device-gate).
 
-### iOS doctor
+### Step 2c: iOS doctor (requires `IOS_UDID`)
 
 ```sh
-xcrun devicectl list devices | tee "$OUT/ios/devices.txt"
-# Pick one authorized physical UDID (filter out excluded devices) -> export IOS_UDID=<udid>
-xcrun devicectl device info lockState --device "$IOS_UDID" | tee "$OUT/ios/lock-state.txt"
+test -n "${IOS_UDID:?set IOS_UDID to an authorized device}"
+xcrun devicectl device info lockState --device "$IOS_UDID" > "$OUT/ios/lock-state.txt"
 xcrun devicectl device info apps --device "$IOS_UDID" --bundle-id net.wizardfactory.todayweather \
-  | tee "$OUT/ios/doctor.txt"
+  > "$OUT/ios/doctor.txt"
 xcrun devicectl device info files --device "$IOS_UDID" --domain-type systemCrashLogs \
-  | tee "$OUT/ios/crash-files-before.txt"
+  > "$OUT/ios/crash-files-before.txt"
 ```
 
 Confirm:
 - `IOS_UDID` is not an excluded device and state is `connected`.
 - `TodayWeather` (`net.wizardfactory.todayweather`) shows the expected `Version` and `Bundle Version`.
 - If `passcodeRequired: true` or screen is locked, ask the operator to unlock the phone before launch/capture.
+- **Tier B prerequisite:** confirm release archive/TestFlight provenance (`check_release.py`, exact TestFlight build) and record the pre-upgrade App Store baseline state before installing the TestFlight update per [iOS Physical device acceptance](../../../ios/README.md#physical-device-acceptance).
 
 ## 3. Drive scenarios
 
@@ -87,7 +101,7 @@ Write `$OUT/summary.md` recording:
 
 Run cleanup even if an earlier scenario failed:
 
-1. **Android restore:** restore `font_scale` to the value recorded in `$OUT/android/font-scale-before.txt`, undo any temporary theme/unit/locale/place changes, and capture final crash logcat (`adb -s "$ANDROID_SERIAL" logcat -d -b crash > "$OUT/android/crash-logcat.txt"`).
-2. **iOS restore:** verify no new `TodayWeather` crash logs appeared (`systemCrashLogs` diff against `$OUT/ios/crash-files-before.txt`); remind the operator to restore any manually changed Dynamic Type, locale, theme, units, or temporary alarms/places.
+1. **Android restore:** restore `font_scale` using the exact baseline in `$OUT/android/font-scale-before.txt` (`settings delete system font_scale` if `null`, `settings put system font_scale <val>` if numeric) and re-read it with `settings get`; undo any temporary theme/unit/locale/place changes; collect crash (`-b crash`) and ANR (`-b events`) logs while checking command exit codes (any collection failure is `BLOCKED`, never `PASS`).
+2. **iOS restore:** collect post-run `systemCrashLogs` checking exit status (`BLOCKED` on failure) and diff cleanly against `$OUT/ios/crash-files-before.txt`; on Tier B, confirm state preservation after rebooting the phone too; remind the operator to restore any manually changed Dynamic Type, locale, theme, units, or temporary alarms/places.
 3. **Workspace hygiene:** confirm zero temporary private input files (`android/private.properties`, `android/app/google-services.json`, `ios/Private.xcconfig`, `ios/TodayWeather/GoogleService-Info.plist`) exist in any checkout and `git status --short` is clean.
 4. Confirm proof files in `$OUT/` remain intact after cleanup.
