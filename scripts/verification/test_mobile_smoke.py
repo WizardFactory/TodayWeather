@@ -26,6 +26,74 @@ SCRIPT_PATH = REPO_ROOT / ".agents/skills/verify-mobile-device/scripts/mobile_sm
 TEST_PATH = Path(__file__).resolve()
 
 
+def _encode_mutf8(s: str) -> bytes:
+    """Encode Python str to Android DEX Modified UTF-8 (NUL -> C0 80, supplementary -> 3+3 surrogate pair)."""
+    out = bytearray()
+    for ch in s:
+        cp = ord(ch)
+        if cp == 0:
+            out.extend(b"\xc0\x80")
+        elif cp <= 0x7F:
+            out.append(cp)
+        elif cp <= 0x7FF:
+            out.append(0xC0 | (cp >> 6))
+            out.append(0x80 | (cp & 0x3F))
+        elif cp <= 0xFFFF:
+            out.append(0xE0 | (cp >> 12))
+            out.append(0x80 | ((cp >> 6) & 0x3F))
+            out.append(0x80 | (cp & 0x3F))
+        else:
+            cp2 = cp - 0x10000
+            hi = 0xD800 + (cp2 >> 10)
+            lo = 0xDC00 + (cp2 & 0x3FF)
+            for u in (hi, lo):
+                out.append(0xE0 | (u >> 12))
+                out.append(0x80 | ((u >> 6) & 0x3F))
+                out.append(0x80 | (u & 0x3F))
+    return bytes(out)
+
+
+def make_valid_app_state(
+    *,
+    fcm_token=None,
+    registration_id=None,
+    records=None,
+    handback_gen=None,
+    migration_override="DEFAULT",
+    push_override=None,
+) -> dict:
+    mig = (
+        {
+            "source": "",
+            "migratedAtMillis": 1700000000000,
+            "keys": {},
+            "handBackGeneration": handback_gen,
+        }
+        if migration_override == "DEFAULT"
+        else migration_override
+    )
+    push = (
+        {
+            "registrationId": registration_id,
+            "type": "android",
+            "category": "",
+            "fcmToken": fcm_token,
+            "records": list(records or []),
+        }
+        if push_override is None
+        else push_override
+    )
+    return {
+        "schemaVersion": 1,
+        "places": [],
+        "placeIndex": 0,
+        "units": {"temperatureUnit": "C"},
+        "settings": {"startupPage": "0", "refreshInterval": "0", "theme": "light"},
+        "push": push,
+        "migration": mig,
+    }
+
+
 def _encode_uleb128(value: int) -> bytes:
     out = bytearray()
     while True:
@@ -93,7 +161,7 @@ def build_synthetic_dex(
     string_data_offs = []
     for s in strings:
         string_data_offs.append(data_start + len(data))
-        utf8 = s.encode("utf-8").replace(b"\x00", b"\xc0\x80")
+        utf8 = _encode_mutf8(s)
         data.extend(_encode_uleb128(len(s)))
         data.extend(utf8)
         data.append(0)
@@ -516,8 +584,8 @@ class TestMobileSmokeCLI(unittest.TestCase):
         self.assertEqual(rc, 2, err)
         self.assertEqual(len(r_pref.calls), 1)  # host-only adb devices -l only
 
-        # 9. mDNS exclusion normalizes to hardware serial -> blocks BOTH USB AND rotated mDNS suffix (CODEX-3400-201)!
-        self.write_exclusions("- Exclude Android (`adb-SERIALACTIVE1-old99._adb-tls-connect._tcp`)\n")
+        # 9. Mixed-case mDNS exclusion normalizes to hardware serial -> blocks BOTH USB AND rotated mDNS (CODEX-3400-201)!
+        self.write_exclusions("- Exclude Android (`serial:ADB-SerialActive1-old99._ADB-TLS-CONNECT._TCP`)\n")
         r_mdns = FakeRunner(
             lambda cmd, kw: make_completed(
                 cmd,
@@ -535,6 +603,14 @@ class TestMobileSmokeCLI(unittest.TestCase):
             )
             self.assertEqual(rc_m, 2, (tgt, err_m))
             self.assertEqual(len(r_mdns.calls), 1, (tgt, r_mdns.calls))
+
+        # 9b. Invalid UTF-8 exclusion file -> 2 BLOCKED cleanly with zero device calls (CODEX-3400-212)!
+        (self.home / ".agents/device-testing.md").write_bytes(b"\xff\xfe\x00invalid-utf8")
+        r_utf = FakeRunner(lambda cmd, kw: make_completed(cmd, 0, ""))
+        rc_utf, _, err_utf = self.run_cli(["discover", "--platform", "android", "--out", str(self.out / "bad_utf8")], r_utf)
+        self.assertEqual(rc_utf, 2)
+        self.assertEqual(len(r_utf.calls), 0)
+        self.assertNotIn(str(self.home), err_utf)
 
         # 10. Android emulator target rejected by doctor (2 BLOCKED, 0 calls) & tagged EMULATOR in discover (CODEX-3400-207)!
         self.write_exclusions("# Empty\n")
@@ -561,17 +637,26 @@ class TestMobileSmokeCLI(unittest.TestCase):
         self.assertNotIn("SYNTH_SERIAL_XYZ", err_off)
 
     def test_android_bare_ip_port_unconditionally_blocked_and_zero_device_calls(self):
-        # Even with ZERO exclusions, bare IP:port is unconditionally BLOCKED
+        # Even with ZERO exclusions, BOTH numeric IP:port AND hostname:port are unconditionally BLOCKED (CODEX-3400-211)!
         self.write_exclusions("# Empty\n")
-        runner = FakeRunner(
-            lambda cmd, kw: make_completed(cmd, 0, "List of devices attached\n192.168.1.50:5555 device model:SM_G996\n")
+        adb_out = (
+            "List of devices attached\n"
+            "192.168.1.50:5555 device model:SM_G996\n"
+            "phone.local:5555 device model:SM_G996\n"
         )
-        rc, _, err = self.run_cli(
-            ["doctor", "--platform", "android", "--tier", "tier-a-core", "--serial", "192.168.1.50:5555", "--out", str(self.out / "ip")],
-            runner,
-        )
-        self.assertEqual(rc, 2, err)
-        self.assertEqual(len(runner.calls), 1)  # ONLY adb devices -l, never getprop
+        r_disc = FakeRunner(lambda cmd, kw: make_completed(cmd, 0, adb_out))
+        rc_d, out_d, err_d = self.run_cli(["discover", "--platform", "android", "--out", str(self.out / "ip_disc")], r_disc)
+        self.assertEqual(rc_d, 0, err_d)
+        self.assertEqual(out_d.count("UNSUPPORTED_NETWORK"), 2, out_d)
+
+        for net_tgt in ("192.168.1.50:5555", "phone.local:5555"):
+            runner = FakeRunner(lambda cmd, kw: make_completed(cmd, 0, adb_out))
+            rc, _, err = self.run_cli(
+                ["doctor", "--platform", "android", "--tier", "tier-a-core", "--serial", net_tgt, "--out", str(self.out / f"ip_{net_tgt[:5]}")],
+                runner,
+            )
+            self.assertEqual(rc, 2, (net_tgt, err))
+            self.assertEqual(len(runner.calls), 1)  # ONLY adb devices -l, never getprop
 
     def test_discover_single_platform_does_not_require_other_cli(self):
         self.write_exclusions("# Empty\n")
@@ -679,34 +764,37 @@ class TestMobileSmokeCLI(unittest.TestCase):
             if "run-as net.wizardfactory.todayweather" in joined:
                 if cmd[-1] == "id":
                     return make_completed(cmd, 0, "uid=10234(u0_a234)\n")
-                if len(cmd) >= 2 and cmd[-2] == "stat":
+                if "stat" in cmd and "-c" in cmd and "%F" in cmd:
                     tpath = cmd[-1].strip("'")
                     if tpath == "files/app_state.json":
                         if state_probe_err == "silent":
                             return make_completed(cmd, 1, "", "")
                         if state_probe_err == "cmd_missing":
-                            # Command-not-found mentioning 'No such file or directory' without 'stat:' for target!
                             return make_completed(cmd, 127, "", "sh: stat: No such file or directory\n")
+                        if state_probe_err == "empty_stdout":
+                            return make_completed(cmd, 0, "", "")
+                        if state_probe_err == "unexpected_type":
+                            return make_completed(cmd, 0, "symbolic link\n", "")
                         if state_probe_err:
                             return make_completed(cmd, 1, "", "")
                         if state_json is not None:
-                            return make_completed(cmd, 0, "  File: files/app_state.json\n  Size: 100 regular file\n")
+                            return make_completed(cmd, 0, "regular file\n")
                         return make_completed(cmd, 1, "", "stat: 'files/app_state.json': No such file or directory\n")
                     if tpath == "shared_prefs":
                         if shared_prefs_xml:
-                            return make_completed(cmd, 0, "  File: shared_prefs\n  Size: 4096 directory\n")
+                            return make_completed(cmd, 0, "directory\n")
                         return make_completed(cmd, 1, "", "stat: 'shared_prefs': No such file or directory\n")
                     if tpath.startswith("app_webview"):
                         return make_completed(cmd, 1, "", f"stat: '{tpath}': No such file or directory\n")
                     if tpath == "no_backup/androidx.work.workdb":
-                        return make_completed(cmd, 0, "  File: no_backup/androidx.work.workdb\n  Size: 4096 regular file\n")
+                        return make_completed(cmd, 0, "regular file\n")
                     if tpath == "no_backup/androidx.work.workdb-wal":
                         if (wm_dir / "androidx.work.workdb-wal").exists():
-                            return make_completed(cmd, 0, "  File: wal\n  Size: 4096 regular file\n")
+                            return make_completed(cmd, 0, "regular file\n")
                         return make_completed(cmd, 1, "", "stat: 'no_backup/androidx.work.workdb-wal': No such file or directory\n")
                     if tpath == "no_backup/androidx.work.workdb-shm":
                         if (wm_dir / "androidx.work.workdb-shm").exists():
-                            return make_completed(cmd, 0, "  File: shm\n  Size: 4096 regular file\n")
+                            return make_completed(cmd, 0, "regular file\n")
                         return make_completed(cmd, 1, "", "stat: 'no_backup/androidx.work.workdb-shm': No such file or directory\n")
                     return make_completed(cmd, 1, "", f"stat: '{tpath}': No such file or directory\n")
                 if "ls -1" in joined and "shared_prefs" in joined:
@@ -1500,12 +1588,7 @@ class TestMobileSmokeCLI(unittest.TestCase):
         )
         apk = build_synthetic_apk(self.root / "ads-debug.apk", dex)
         # Stored fcmToken + zero alarm records + native _twHandBack marker (must NOT falsely trigger handback!)
-        state_with_token = json.dumps(
-            {
-                "migration": {"source": "", "migratedAtMillis": 1700000000000, "keys": {}, "handBackGeneration": 2},
-                "push": {"fcmToken": "tok-abc", "records": []},
-            }
-        )
+        state_with_token = json.dumps(make_valid_app_state(fcm_token="tok-abc", handback_gen=2))
         native_xml = (
             "<map>"
             '<string name="_twHandBack">{"schema":1,"generation":3,"writer":"native","complete":true}</string>'
@@ -1830,7 +1913,7 @@ class TestMobileSmokeCLI(unittest.TestCase):
             if dom == "appDataContainer":
                 (dest / "Library/Application Support/TodayWeather").mkdir(parents=True)
                 (dest / "Library/Application Support/TodayWeather/app_state.json").write_text(
-                    json.dumps({"migration": {"source": "", "migratedAtMillis": 1700000000000, "keys": {}, "handBackGeneration": 1}, "push": {"records": []}}),
+                    json.dumps(make_valid_app_state(handback_gen=1)),
                     encoding="utf-8",
                 )
             else:
@@ -1937,6 +2020,25 @@ class TestMobileSmokeCLI(unittest.TestCase):
         ps_str = run_case("ios_ps_str_mig", s_bad_migration_str)
         self.assertFalse(ps_str["clean_for_non_push"])
         self.assertFalse(ps_str["no_alarm_records"])
+
+        # Case 5b-2: Boolean push.fcmToken (rejected by AppState.swift!) + valid MigrationInfo + App Group alarm -> BOTH False (CODEX-3400-203)!
+        def s_bool_token_corrupt_state(dom, dest, cmd):
+            if dom == "appDataContainer":
+                (dest / "Library/Application Support/TodayWeather").mkdir(parents=True)
+                bad_st = make_valid_app_state(fcm_token=True, handback_gen=1)
+                (dest / "Library/Application Support/TodayWeather/app_state.json").write_text(
+                    json.dumps(bad_st),
+                    encoding="utf-8",
+                )
+            else:
+                (dest / "Library/Preferences").mkdir(parents=True)
+                with (dest / "Library/Preferences/group.net.wizardfactory.todayweather.plist").open("wb") as f:
+                    plistlib.dump({"pushData2": json.dumps({"pushList": [{"cityIndex": 0}]})}, f)
+            return make_completed(cmd, 0, "")
+
+        ps_bt = run_case("ios_ps_bool_tok", s_bool_token_corrupt_state)
+        self.assertFalse(ps_bt["clean_for_non_push"])
+        self.assertFalse(ps_bt["no_alarm_records"])
 
         # Case 5c: Decoy Documents/app_state.json ignored + nested Library/WebKit/<bundle>/WebsiteData detected (CODEX-3400-204)!
         def s_decoy_and_nested_wk(dom, dest, cmd):
@@ -2223,8 +2325,8 @@ class TestMobileSmokeCLI(unittest.TestCase):
         finally:
             wm_a.close()
 
-        # Android silent stat error AND sh: stat missing error -> doctor exits 2 BLOCKED & push-state.json preserved (CODEX-3400-202/206)!
-        for err_mode in ("silent", "cmd_missing"):
+        # Android silent stat error, missing stat, empty stat stdout, and unexpected type -> doctor exits 2 BLOCKED (CODEX-3400-202/206)!
+        for err_mode in ("silent", "cmd_missing", "empty_stdout", "unexpected_type"):
             r_err, wm_err = self._make_android_env(apk, state_probe_err=err_mode)
             try:
                 out_e = self.out / f"q_android_probe_{err_mode}"
@@ -2342,24 +2444,54 @@ class TestMobileSmokeCLI(unittest.TestCase):
             self.assertFalse(any("process launch" in " ".join(c) for c in r_i.calls[cb:]), bad_proc)
 
     def test_java_properties_loader_semantics(self):
-        # Match Java Properties.load(InputStream): space/colon separators, escapes, line continuations, trailing spaces (CODEX-3400-208)
+        # Match Java Properties.load(InputStream): CR/LF-only line breaks (NOT \f or 0x85), escapes,
+        # strict \uXXXX rejection, line continuations, trailing spaces, and MUTF-8 surrogate-pair parity (CODEX-3400-208)
         pfile = self.root / "java.properties"
         pfile.write_bytes(
             (
-                "  # comment\n"
+                "  # comment\r\n"
                 "  ! alt comment\n"
-                "TW_SERVER_URL https://api.example.invalid/v1/\n"
+                "TW_SERVER_URL\fhttps://api.example.invalid/v1/\r"
                 "TW_WEATHER_PHOTOS_URL : https\\://photos.example.invalid/a\\=b\\\n"
-                "   /feed\n"
+                "   /feed\x85end\n"
                 "TW_MAIL_TO=user\\u0040example.invalid  \n"
-                "TW_PLACES_API_KEY_ANDROID=KEY\\\\123\\tX\n"
+                "TW_PLACES_API_KEY_ANDROID=KEY\\uD83D\\uDE00\\\\123\\tX\n"
             ).encode("iso-8859-1")
         )
         parsed = self.mod._parse_properties(pfile)
         self.assertEqual(parsed["TW_SERVER_URL"], "https://api.example.invalid/v1/")
-        self.assertEqual(parsed["TW_WEATHER_PHOTOS_URL"], "https://photos.example.invalid/a=b/feed")
+        self.assertEqual(parsed["TW_WEATHER_PHOTOS_URL"], "https://photos.example.invalid/a=b/feed\x85end")
         self.assertEqual(parsed["TW_MAIL_TO"], "user@example.invalid  ")
-        self.assertEqual(parsed["TW_PLACES_API_KEY_ANDROID"], "KEY\\123\tX")
+        self.assertEqual(parsed["TW_PLACES_API_KEY_ANDROID"], "KEY\U0001f600\\123\tX")
+
+        # DEX MUTF-8 6-byte surrogate pair decodes to identical supplementary Unicode string!
+        dex_bytes = build_synthetic_dex({"PLACES_API_KEY": parsed["TW_PLACES_API_KEY_ANDROID"]})
+        dex_strings, bc = self.mod.parse_dex_bytes(dex_bytes)
+        self.assertEqual(bc["PLACES_API_KEY"], parsed["TW_PLACES_API_KEY_ANDROID"])
+        self.assertIn(parsed["TW_PLACES_API_KEY_ANDROID"], dex_strings)
+
+        # Malformed \u12XY escape rejected with SmokeBlocked (matching Java IllegalArgumentException)
+        bad_u = self.root / "bad_u.properties"
+        bad_u.write_bytes(b"KEY=abc\\u12XY\n")
+        with self.assertRaises(self.mod.SmokeBlocked):
+            self.mod._parse_properties(bad_u)
+
+        # Hygiene corrupt private-dirs.json & worktrees-baseline.json must NOT leak --out path into stderr (CODEX-3400-210)!
+        hyg_out = self.out / "SYNTH_HYG_OUT_99"
+        (hyg_out / "android").mkdir(parents=True)
+        (hyg_out / "android/private-dirs.json").write_text("{bad", encoding="utf-8")
+        wt = self.root / "wt_hyg_leak"
+        wt.mkdir()
+        r_g = FakeRunner(lambda cmd, kw: make_completed(cmd, 0, (str(wt) + "\n") if "rev-parse" in cmd else ""))
+        rc_h1, _, err_h1 = self.run_cli(["hygiene", "--worktree", str(wt), "--out", str(hyg_out)], r_g)
+        self.assertEqual(rc_h1, 2)
+        self.assertNotIn("SYNTH_HYG_OUT_99", err_h1)
+
+        (hyg_out / "android/private-dirs.json").write_text('{"private_dirs": []}', encoding="utf-8")
+        (hyg_out / "android/worktrees-baseline.json").write_text("{bad", encoding="utf-8")
+        rc_h2, _, err_h2 = self.run_cli(["hygiene", "--worktree", str(wt), "--out", str(hyg_out)], r_g)
+        self.assertEqual(rc_h2, 2)
+        self.assertNotIn("SYNTH_HYG_OUT_99", err_h2)
 
     def test_hygiene_wip_snapshot_require_clean_git_private_dirs_union_and_subprocess(self):
         self.write_exclusions("# Empty\n")

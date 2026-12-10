@@ -45,8 +45,8 @@ IOS_TEST_APP_ID_RE = re.compile(r"ca-app-pub-3940256099942544~[0-9]{10}")
 IOS_TEST_UNIT_RE = re.compile(r"ca-app-pub-3940256099942544/[0-9]{10}")
 APPLE_UDID_RE = re.compile(r"^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{16}|[0-9a-fA-F]{40})$")
 HEX_40_RE = re.compile(r"^[0-9a-fA-F]{40}$")
-MDNS_ADB_RE = re.compile(r"^adb-([A-Za-z0-9_]+)-[^.]+\._adb-tls-connect\._tcp\.?$")
-BARE_IP_PORT_RE = re.compile(r"^(?:\d{1,3}(?:\.\d{1,3}){3}|\[[0-9a-fA-F:]+\]):\d+$")
+MDNS_ADB_RE = re.compile(r"^adb-([A-Za-z0-9_]+)-[^.]+\._adb-tls-connect\._tcp\.?$", re.I)
+ANDROID_HOST_PORT_RE = re.compile(r"^(?:[A-Za-z0-9_.-]+|\[[0-9a-fA-F:]+\]):\d+$")
 IOS_IPS_RE = re.compile(r"^(TodayWeather|WeatherWidget)[-.][^/]*\.ips$")
 ANDROID_PREFIXED_ID_RE = re.compile(r"^(?:serial|model|device|product):[A-Za-z0-9_.:-]+$", re.I)
 ANDROID_SERIAL_TOKEN_RE = re.compile(r"^(?:emulator-\d+|[A-Z0-9]{8,24})$")
@@ -181,8 +181,8 @@ def load_exclusions(home: Path, extra_paths: list) -> dict:
             text = p.read_text(encoding="utf-8")
         except FileNotFoundError as exc:
             raise SmokeBlocked(f"exclusion file not found ({p.name})") from exc
-        except OSError as exc:
-            raise SmokeBlocked(f"cannot read exclusion file ({p.name}): {exc.strerror}") from exc
+        except (OSError, UnicodeDecodeError) as exc:
+            raise SmokeBlocked(f"cannot read or decode exclusion file ({p.name})") from exc
 
         in_excluded_section = False
         for raw_line in text.splitlines():
@@ -239,11 +239,11 @@ def load_exclusions(home: Path, extra_paths: list) -> dict:
                 has_host_id = False
                 for t in raw_tokens:
                     stripped = t.strip().strip('"').strip("'")
-                    if not stripped or APPLE_UDID_RE.match(stripped) or BARE_IP_PORT_RE.match(stripped):
+                    if not stripped or APPLE_UDID_RE.match(stripped) or ANDROID_HOST_PORT_RE.match(stripped):
                         continue
                     if ANDROID_PREFIXED_ID_RE.match(stripped):
                         val_part = stripped.split(":", 1)[1]
-                        if not BARE_IP_PORT_RE.match(val_part):
+                        if not ANDROID_HOST_PORT_RE.match(val_part):
                             has_host_id = True
                             break
                     elif MDNS_ADB_RE.match(stripped):
@@ -282,7 +282,7 @@ def _parse_adb_devices(output: str) -> list:
                 kv[k] = v
         mdns_m = MDNS_ADB_RE.match(serial)
         canonical = None
-        if BARE_IP_PORT_RE.match(serial):
+        if ANDROID_HOST_PORT_RE.match(serial):
             canonical = None
         elif mdns_m:
             canonical = mdns_m.group(1)
@@ -482,6 +482,46 @@ def _decode_encoded_value(buf: bytes, off: int, strings: list) -> tuple:
     raise SmokeBlocked(f"unsupported DEX encoded_value type: 0x{vtype:02x}")
 
 
+def _decode_mutf8(raw: bytes) -> str:
+    """Decode Android DEX Modified UTF-8 (0xC0 0x80 -> NUL, 3-byte surrogate pairs -> supplementary scalar)."""
+    units = []
+    i = 0
+    n = len(raw)
+    while i < n:
+        b0 = raw[i]
+        if b0 < 0x80:
+            units.append(b0)
+            i += 1
+        elif (b0 & 0xE0) == 0xC0 and i + 1 < n:
+            b1 = raw[i + 1]
+            units.append(((b0 & 0x1F) << 6) | (b1 & 0x3F))
+            i += 2
+        elif (b0 & 0xF0) == 0xE0 and i + 2 < n:
+            b1 = raw[i + 1]
+            b2 = raw[i + 2]
+            units.append(((b0 & 0x0F) << 12) | ((b1 & 0x3F) << 6) | (b2 & 0x3F))
+            i += 3
+        else:
+            units.append(0xFFFD)
+            i += 1
+    out = []
+    j = 0
+    m = len(units)
+    while j < m:
+        u = units[j]
+        if 0xD800 <= u <= 0xDBFF and j + 1 < m and 0xDC00 <= units[j + 1] <= 0xDFFF:
+            cp = 0x10000 + ((u - 0xD800) << 10) + (units[j + 1] - 0xDC00)
+            out.append(chr(cp))
+            j += 2
+        elif 0xD800 <= u <= 0xDFFF:
+            out.append("\ufffd")
+            j += 1
+        else:
+            out.append(chr(u))
+            j += 1
+    return "".join(out)
+
+
 def parse_dex_bytes(dex: bytes) -> tuple:
     """Return (all_strings: set[str], build_config_fields: dict | None) from one DEX buffer."""
     if len(dex) < 112 or not dex.startswith(b"dex\n"):
@@ -498,9 +538,7 @@ def parse_dex_bytes(dex: bytes) -> tuple:
         end = dex.find(b"\x00", pos)
         if end < 0:
             raise SmokeBlocked("unterminated DEX string")
-        # DEX uses MUTF-8 where U+0000 is encoded as 0xC0 0x80 and supplementary chars use surrogate pairs.
-        raw_s = dex[pos:end].replace(b"\xc0\x80", b"\x00")
-        strings.append(raw_s.decode("utf-8", errors="replace"))
+        strings.append(_decode_mutf8(dex[pos:end]))
 
     types = []
     for i in range(type_ids_size):
@@ -645,7 +683,7 @@ def _find_aapt2(env: dict) -> str:
 
 
 def _unescape_java_prop(s: str) -> str:
-    out = []
+    units = []
     i = 0
     n = len(s)
     while i < n:
@@ -653,31 +691,41 @@ def _unescape_java_prop(s: str) -> str:
         if ch == "\\" and i + 1 < n:
             nxt = s[i + 1]
             if nxt == "t":
-                out.append("\t")
+                units.append(ord("\t"))
                 i += 2
             elif nxt == "n":
-                out.append("\n")
+                units.append(ord("\n"))
                 i += 2
             elif nxt == "r":
-                out.append("\r")
+                units.append(ord("\r"))
                 i += 2
             elif nxt == "f":
-                out.append("\f")
+                units.append(ord("\f"))
                 i += 2
-            elif nxt == "u" and i + 6 <= n:
-                hex_part = s[i + 2 : i + 6]
-                try:
-                    out.append(chr(int(hex_part, 16)))
-                    i += 6
-                except ValueError:
-                    out.append("u")
-                    i += 2
+            elif nxt == "u":
+                if i + 6 > n or not re.fullmatch(r"[0-9a-fA-F]{4}", s[i + 2 : i + 6]):
+                    raise SmokeBlocked("malformed \\uXXXX unicode escape in properties file")
+                units.append(int(s[i + 2 : i + 6], 16))
+                i += 6
             else:
-                out.append(nxt)
+                units.append(ord(nxt))
                 i += 2
         else:
-            out.append(ch)
+            units.append(ord(ch))
             i += 1
+    # Combine UTF-16 surrogate pairs from adjacent \uD800-\uDBFF \uDC00-\uDFFF escapes just like Java String
+    out = []
+    j = 0
+    m = len(units)
+    while j < m:
+        u = units[j]
+        if 0xD800 <= u <= 0xDBFF and j + 1 < m and 0xDC00 <= units[j + 1] <= 0xDFFF:
+            cp = 0x10000 + ((u - 0xD800) << 10) + (units[j + 1] - 0xDC00)
+            out.append(chr(cp))
+            j += 2
+        else:
+            out.append(chr(u))
+            j += 1
     return "".join(out)
 
 
@@ -688,7 +736,8 @@ def _parse_properties(path: Path) -> dict:
     except OSError as exc:
         raise SmokeBlocked(f"cannot read properties file ({path.name}): {exc.strerror}") from exc
     text = raw_bytes.decode("iso-8859-1")
-    lines = text.splitlines()
+    # Java Properties.load ends lines ONLY at \r\n, \n, or \r (never \f or 0x85)
+    lines = re.split(r"\r\n|\n|\r", text)
     props = {}
     i = 0
     n = len(lines)
@@ -912,24 +961,18 @@ def _extract_manifest_admob_app_id(xmltree: str) -> Optional[str]:
 
 
 def _run_as_exists(runner, env, serial: str, kind: str, rel_path: str) -> Optional[bool]:
-    """Return True if rel_path exists matching kind ('-f' file or '-d' dir) via stat,
-    False iff stat explicitly reports No such file or directory for rel_path, None on any error.
+    """Return True iff `stat -L -c %F` confirms expected type ('-f' file or '-d' dir, dereferencing symlinks),
+    False iff stat explicitly reports No such file or directory for rel_path, None on any other error/type.
     """
     quoted = shlex.quote(rel_path)
-    p = _run_cmd(runner, ["adb", "-s", serial, "shell", "run-as", BUNDLE_ID, "stat", quoted], env)
+    p = _run_cmd(runner, ["adb", "-s", serial, "shell", "run-as", BUNDLE_ID, "stat", "-L", "-c", "%F", quoted], env)
     if p.returncode == 0:
-        out_l = (p.stdout or "").lower()
+        out_l = (p.stdout or "").strip().lower()
         if kind == "-d":
-            if "directory" in out_l:
-                return True
-            if "regular" in out_l or "file:" in out_l:
-                return False
-            return True
+            return True if out_l == "directory" else None
         if kind == "-f":
-            if "directory" in out_l and "regular" not in out_l:
-                return False
-            return True
-        return True
+            return True if out_l in ("regular file", "regular empty file") else None
+        return None
     combined = f"{p.stdout or ''}\n{p.stderr or ''}".lower()
     if (
         p.returncode == 1
@@ -939,6 +982,48 @@ def _run_as_exists(runner, env, serial: str, kind: str, rel_path: str) -> Option
     ):
         return False
     return None
+
+
+def _is_valid_app_state_obj(st: dict) -> bool:
+    """Validate AppState JSON fields per AppState.swift:296-345 & AppState.kt before trusting migration completion.
+
+    If the app's own decoder would reject the file as corrupt (for example boolean fcmToken or non-string
+    registrationId), the app re-runs Cordova migration on launch, so this returns False.
+    """
+    if not isinstance(st, dict):
+        return False
+    sv = st.get("schemaVersion")
+    pi = st.get("placeIndex")
+    if isinstance(sv, bool) or not isinstance(sv, int):
+        return False
+    if isinstance(pi, bool) or not isinstance(pi, int):
+        return False
+    places = st.get("places")
+    if not isinstance(places, list) or not all(isinstance(p, dict) for p in places):
+        return False
+    units = st.get("units")
+    if not isinstance(units, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in units.items()):
+        return False
+    settings = st.get("settings")
+    if not isinstance(settings, dict):
+        return False
+    for sk in ("startupPage", "refreshInterval", "theme"):
+        if not isinstance(settings.get(sk), str):
+            return False
+    push = st.get("push")
+    if not isinstance(push, dict):
+        return False
+    for opt_s in ("registrationId", "fcmToken"):
+        val = push.get(opt_s)
+        if val is not None and not isinstance(val, str):
+            return False
+    for req_s in ("type", "category"):
+        if not isinstance(push.get(req_s), str):
+            return False
+    recs = push.get("records")
+    if not isinstance(recs, list) or not all(isinstance(r, dict) for r in recs):
+        return False
+    return _is_valid_migration_obj(st.get("migration"))
 
 
 def _is_valid_migration_obj(mig) -> bool:
@@ -1242,7 +1327,7 @@ def _inspect_android_push_state(runner, env, serial: str, debuggable: bool) -> d
         has_records = len(records) > 0
         has_fcm_token = bool(push.get("fcmToken"))
         has_registration_id = bool(push.get("registrationId"))
-        migration_done = _is_valid_migration_obj(app_state.get("migration"))
+        migration_done = _is_valid_app_state_obj(app_state)
 
     migrated_state = app_state_exists and migration_done
     if migrated_state:
@@ -1491,8 +1576,8 @@ def _inspect_ios_push_state(runner, env, udid: str, is_release: bool) -> dict:
             has_fcm_token = bool(push.get("fcmToken"))
             has_registration_id = bool(push.get("registrationId"))
             mig = st.get("migration")
-            migration_done = _is_valid_migration_obj(mig)
-            if migration_done:
+            migration_done = _is_valid_app_state_obj(st)
+            if migration_done and isinstance(mig, dict):
                 g = mig.get("handBackGeneration")
                 if isinstance(g, int) and not isinstance(g, bool):
                     adopted_gen = g
@@ -1704,6 +1789,8 @@ def cmd_discover(args, home, runner, env, stdout, _stderr) -> int:
             excl = bool(d["aliases"] & exclusions["all_tokens"])
             if excl:
                 stdout.write(f"android\t#{idx}\tEXCLUDED (do not target)\n")
+            elif d["canonical_device_id"] is None:
+                stdout.write(f"android\t#{idx}\tUNSUPPORTED_NETWORK (host:port unsupported; do not target)\n")
             elif ANDROID_EMULATOR_RE.match(d["serial"]):
                 stdout.write(f"android\t#{idx}\tEMULATOR (not a physical device; do not target)\n")
             else:
@@ -2862,13 +2949,13 @@ def cmd_hygiene(args, _home, runner, env, stdout, _stderr) -> int:
         if not out_root.is_dir():
             raise SmokeBlocked("--out directory not found")
         for pdir_file in sorted(out_root.glob("*/private-dirs.json")):
-            rec = _read_json(pdir_file, str(pdir_file))
+            rec = _read_json(pdir_file, "private-dirs.json")
             for d in rec.get("private_dirs") or []:
                 private_dirs.append(Path(d))
         wt_files = sorted(out_root.glob("*/worktrees-baseline.json"))
         parsed_wt = []
         for wf in wt_files:
-            rec = _read_json(wf, str(wf))
+            rec = _read_json(wf, "worktrees-baseline.json")
             parsed_wt.append((str(rec.get("recorded_at") or ""), rec.get("worktrees") or {}))
         parsed_wt.sort(key=lambda item: item[0])
         for _, wmap in parsed_wt:
