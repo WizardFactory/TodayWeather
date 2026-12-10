@@ -125,7 +125,7 @@ The commands are one chain: a failed export, a failed build or a failed signatur
 
 ### 5. Device gate
 
-On a physical phone that has the current store release installed with real state (places, alarms, units, an analytics choice), install the signed APK over it with `adb install -r` and check the following. This is the first run of the R8-shrunk code, so also read the app's crash log after the checks (`adb logcat -d -b crash`); a `ClassNotFoundException`, `NoSuchMethodError`, `NoSuchFieldError` or a missing resource there ends the candidate, as does a screen that misses text the debug build shows.
+Follow the **Tier B (Release-candidate smoke)** procedure and scenarios `SMK-01`–`SMK-09` in [mobile physical-device smoke guideline](mobile-device-smoke.md) (executed with the project-local [`verify-mobile-device`](../../.agents/skills/verify-mobile-device/SKILL.md) skill when applicable). On a physical phone that has the current store release installed with real state (places, alarms, units, an analytics choice), install the signed APK over it with `adb install -r` and check the Android release-upgrade requirements below. This is the first run of the R8-shrunk code, so also read the app's crash log after the checks (`adb logcat -d -b crash`); a `ClassNotFoundException`, `NoSuchMethodError`, `NoSuchFieldError` or a missing resource there ends the candidate, as does a screen that misses text the debug build shows.
 
 1. Places, the selected place, units, settings and alarms are those of the store release.
 2. The app registers its push token once per alarm with the same device ID, and a scheduled notification arrives and opens the app on its place.
