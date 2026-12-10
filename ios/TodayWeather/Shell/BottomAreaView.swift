@@ -285,9 +285,10 @@ struct ShellWindowProbe: UIViewRepresentable {
     }
 }
 
-/// The menu block of the floating stack (BA-1): `BottomArea.menuPadding` above and below the `TabMenu` (the top one is
-/// the gap under a banner) and the shell's margins beside it, inside the side insets; no background and no line, so the
-/// page shows around the menu and through it (AK, 2026-12-01, reference: AdMob iOS app).
+/// The menu block of the floating stack (BA-1): `BottomArea.menuTopPadding` (4 pt, equal to the gap under a banner)
+/// above the `TabMenu` and the shell's margins beside it, inside the side insets; bottom clearance below the menu is
+/// owned by `ShellFrame` through `BottomArea.menuBottomOffset(bottomInset:)`; no background and no line, so the page
+/// shows around the menu and through it (AK, 2026-12-01, 2026-12-10, reference: AdMob iOS app).
 struct MenuBlock: View {
     let selected: ShellTab
     let colors: ShellColors
@@ -331,7 +332,7 @@ struct MenuBlock: View {
                     .padding(.trailing, insets.trailing)
             }
         }
-            .padding(.vertical, BottomArea.menuPadding)
+            .padding(.top, BottomArea.menuTopPadding)
             .frame(maxWidth: .infinity)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("shell-bottom-menu")

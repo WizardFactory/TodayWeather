@@ -50,15 +50,16 @@ extension HostedShellTests {
             static let landscape = Window(name: "landscape", size: CGSize(width: 852, height: 393),
                                           insets: ShellInsets(statusBar: 0, top: 0, bottom: 21, leading: 59, trailing: 59),
                                           slot: nil, largeTextSlot: nil)
-            /// The menu block at the regular text size: the 48 pt tabs in the surface's 4 pt inset and the block's 8 pt
-            /// padding (each case checks BA-7 against the menu on screen at its end).
-            static let regularMenu = 72.0
+            /// The menu block at the regular text size: the 48 pt tabs in the surface's 4 pt inset and the block's 4 pt
+            /// top padding (each case checks BA-7 against the menu on screen at its end).
+            static let regularMenu = 60.0
             /// A short phone window, one point more than BA-7 needs for the strip at the regular text size: the larger
             /// menu of `largeText` leaves no slot.
             static let short = Window(
                 name: "short",
                 size: CGSize(width: 393, height: (Double(phoneInsets.statusBar + phoneInsets.top) + regularMenu
-                    + BottomArea.stripHeight(banner: 56) + Double(phoneInsets.bottom) + BottomArea.minViewport + 1).rounded(.up)),
+                    + BottomArea.stripHeight(banner: 56) + BottomArea.menuBottomOffset(bottomInset: Double(phoneInsets.bottom))
+                    + BottomArea.minViewport + 1).rounded(.up)),
                 insets: phoneInsets, slot: Strip(width: 361, height: 56), largeTextSlot: nil)
 
             /// The test window, which holds each of them.
@@ -612,9 +613,9 @@ extension HostedShellTests {
                 return count
             }
 
-            /// The menu block on screen (BA-7's measured menu): the surface around the tabs with the block's padding.
+            /// The menu block on screen (BA-7's measured menu): the surface around the tabs with the block's top padding.
             func menuBlock() throws -> Double {
-                Double(try BannerLayoutTests.menuSurface(hosted).height) + 2 * BottomArea.menuPadding
+                Double(try BannerLayoutTests.menuSurface(hosted).height) + BottomArea.menuTopPadding
             }
 
             /// The absolute rules of this shell's reports and requests, from its launch on. A report is covered under a
@@ -1316,11 +1317,11 @@ extension HostedShellTests {
                     try #require(found.count == 1, "\(language) at \(type), \(tab.rawValue) selected: one menu surface: \(found)")
                     surfaces.append([found[0].minY, found[0].height].map(Run.tenth))
                     let inset = try BannerLayoutTests.pageScroll(hosted).adjustedContentInset.bottom
-                    blocks.append(Run.tenth(inset - BannerLayoutTests.insets.bottom))
+                    blocks.append(Run.tenth(inset - CGFloat(BottomArea.menuBottomOffset(bottomInset: BannerLayoutTests.insets.bottom))))
                 }
                 #expect(Set(surfaces).count == 1,
                         "\(language) at \(type): the surface's top and height with each tab selected (\(ShellTab.allCases.map(\.rawValue))): \(surfaces)")
-                let surfaceBlock = (surfaces.first?[1] ?? 0) + 2 * BottomArea.menuPadding
+                let surfaceBlock = (surfaces.first?[1] ?? 0) + BottomArea.menuTopPadding
                 #expect(Set(blocks).count == 1 && abs((blocks.first ?? 0) - surfaceBlock) < 0.2,
                         "\(language) at \(type): the menu block the shell measured with each tab selected: \(blocks), surfaces \(surfaces)")
             }

@@ -211,8 +211,9 @@ struct ShellView: View {
 /// The shell for given insets; `ShellView` gives the window's, the screenshot tests their own.
 ///
 /// The shell owns the floating bottom stack (specs/issue-3246.md BA-1 to BA-12, `BottomArea`; AK, 2026-12-01,
-/// reference: AdMob iOS app): the page runs the window's whole height, and over it, from the bottom, the home indicator's
-/// inset, the translucent rounded menu and, while one is reserved, the opaque banner 8 pt above the menu. Each scrolling
+/// reference: AdMob iOS app; AK, 2026-12-10): the page runs the window's whole height, and over it, from the bottom,
+/// `BottomArea.menuBottomOffset(bottomInset:)` (21 pt on Face ID portrait, 8 pt on SE), the translucent rounded menu
+/// and, while one is reserved, the opaque banner 4 pt above the menu. Each scrolling
 /// page gets a bottom content and scroll-indicator inset of the stack's height (`contentMargins`), so its end scrolls
 /// above the stack. The menu never moves; the strip is reserved at the adaptive banner's height for its width while the
 /// banner wants it, the window keeps a 360 pt viewport with it (BA-7) and nothing hides it (the keyboard, S02's editing,
@@ -355,6 +356,7 @@ struct ShellFrame: View {
         let inputs = StripDecision.Inputs(window: window, menuBlock: Double(menuBlock), measured: measured, hidden: hidden,
                                           covered: covered, stripWidth: stripWidth, bannerHeight: bannerHeight, reserved: strip,
                                           wanted: banner?.wanted ?? false, shown: banner?.shown ?? false)
+        let menuBottom = BottomArea.menuBottomOffset(bottomInset: insets.bottom)
         let below = BottomArea.height(menuBlock: menuBlock, banner: strip?.height, bottomInset: insets.bottom)
         labelProbe?.bodies.append(.init(form: labels, menuBlock: Double(menuBlock), below: Double(below), derived: Double(derived),
                                         measured: measured))
@@ -400,7 +402,7 @@ struct ShellFrame: View {
                             }
                         }
                     }
-                Color.clear.frame(height: insets.bottom).allowsHitTesting(false)
+                Color.clear.frame(height: menuBottom).allowsHitTesting(false)
             }
             .accessibilityHidden(over != nil)
             if let over { over }
@@ -415,7 +417,7 @@ struct ShellFrame: View {
                         BannerStripGuard()
                             .padding(.leading, division.isBook ? division.x.lastPane.lowerBound : 0)
                             .frame(maxWidth: .infinity)
-                            .frame(height: BottomArea.stripHeight(banner: strip.height) + BottomArea.menuPadding)
+                            .frame(height: BottomArea.stripHeight(banner: strip.height) + BottomArea.menuTopPadding)
                             .accessibilityHidden(true)
                         let bounds = division.x.bannerBounds(width: strip.width)
                         // No creative in a strip of another width, nor from a body whose menu measurement is another
@@ -425,7 +427,7 @@ struct ShellFrame: View {
                             .padding(.leading, bounds.lowerBound)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    Color.clear.frame(height: max(0, menuBlock - BottomArea.menuPadding) + insets.bottom).allowsHitTesting(false)
+                    Color.clear.frame(height: max(0, menuBlock - BottomArea.menuTopPadding) + menuBottom).allowsHitTesting(false)
                 }
             }
             // The side menu covers the window under the status bar, whose color stays the tab's (Cordova does not change it).

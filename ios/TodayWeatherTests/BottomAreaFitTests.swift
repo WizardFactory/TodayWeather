@@ -237,7 +237,7 @@ struct BottomAreaFitTests {
                 page = try BannerLayoutTests.frame(hosted, "shell-page-\(tab.rawValue)")
                 top = try stackTop()
                 let blockBottom = try BannerLayoutTests.menuBlock(hosted).maxY
-                #expect(abs(blockBottom - (device.size.height - device.insets.bottom)) < 0.5, "\(name): the menu stays")
+                #expect(abs(blockBottom - BannerLayoutTests.expectedMenuBottom(size: device.size, insets: device.insets)) < 0.5, "\(name): the menu stays")
                 _ = try checkEnd("after the no-fill")
                 _ = Self.scrollToEnd(hosted, page: page)
                 try await hosted.settle()

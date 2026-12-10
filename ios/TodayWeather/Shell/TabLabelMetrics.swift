@@ -132,11 +132,11 @@ enum TabLabelMetrics {
     }
 
     /// The menu block's height for the labels' `layout` (BA-8): a tab is the least tab, or its glyph over the label's
-    /// line with the tab's padding when that is taller; the surface's inset and the block's padding around it.
+    /// line with the tab's padding when that is taller; the surface's inset and the block's top padding above it.
     static func menuBlock(_ layout: TabLabelLayout) -> CGFloat {
         let tab = layout.form == .none ? ShellMetrics.menuTarget
             : max(ShellMetrics.menuTarget, 2 * ShellMetrics.menuTabPadding + ShellMetrics.menuGlyph + layout.line)
-        return 2 * CGFloat(BottomArea.menuPadding) + 2 * ShellMetrics.menuInset + tab
+        return CGFloat(BottomArea.menuTopPadding) + 2 * ShellMetrics.menuInset + tab
     }
 }
 
