@@ -326,6 +326,9 @@ class TestMobileSmokeCLI(unittest.TestCase):
     def ios_crash_files_payload(self, filenames):
         return json.dumps({"result": {"files": [{"name": fn, "relativePath": fn} for fn in filenames]}})
 
+    def ios_processes_payload(self, procs):
+        return json.dumps({"result": {"runningProcesses": procs}})
+
     # --- 1. Exclusions & Canonical Device Identity ---
 
     def test_exclusions_real_shape_blocks_excluded_aliases_and_allows_active(self):
@@ -405,15 +408,16 @@ class TestMobileSmokeCLI(unittest.TestCase):
             # Only list devices called, never info/lockState/apps
             self.assertEqual(len(runner.calls), 1, (alias, runner.calls))
 
-        # Active iPhone NOT blocked by exclusion parser (discover tags excluded and hides raw IDs from stdout!)
+        # Active iPhone NOT blocked by exclusion parser (discover tags excluded and hides raw IDs AND --out path from stdout!)
         runner = FakeRunner(handler)
-        rc, out, err = self.run_cli(["discover", "--platform", "both", "--out", str(self.out / "d1")], runner)
+        secret_out = self.out / "SER_SECRET_999"
+        rc, out, err = self.run_cli(["discover", "--platform", "both", "--out", str(secret_out)], runner)
         self.assertEqual(rc, 0, (out, err))
         self.assertIn("EXCLUDED", out)
-        for raw_id in ("00008101-AAAA000011112222", "00008020-BBBB000033334444", "SERIALACTIVE1"):
+        for raw_id in ("00008101-AAAA000011112222", "00008020-BBBB000033334444", "SERIALACTIVE1", "SER_SECRET_999"):
             self.assertNotIn(raw_id, out)
-        self.assertIn("00008020-BBBB000033334444", (self.out / "d1/ios/devices.json").read_text(encoding="utf-8"))
-        self.assertIn("SERIALACTIVE1", (self.out / "d1/android/devices.txt").read_text(encoding="utf-8"))
+        self.assertIn("00008020-BBBB000033334444", (secret_out / "ios/devices.json").read_text(encoding="utf-8"))
+        self.assertIn("SERIALACTIVE1", (secret_out / "android/devices.txt").read_text(encoding="utf-8"))
 
     def test_exclusions_empty_file_allowed_ambiguous_and_mixed_lines_fail_closed(self):
         # 1. Clean policy file with zero exclusions -> allowed
@@ -466,19 +470,34 @@ class TestMobileSmokeCLI(unittest.TestCase):
         )
         self.assertEqual(rc, 2, err)
 
-        # 7. Single-word friendly-name-only Android exclusion (`Galaxy`) -> unmatchable, blocks ANY Android target with zero device calls!
-        self.write_exclusions("- Exclude `Galaxy` from testing\n")
-        r_single = FakeRunner(
-            lambda cmd, kw: make_completed(
-                cmd, 0, "List of devices attached\nSERIALACTIVE1 device model:SM_G996 device:t2s\n"
+        # 7. Unmatchable Android exclusions (`Galaxy`, `GalaxyS21`, `14`, `2026-12-10`, bare `192.168.1.50:5555`)
+        #    block BOTH `discover` AND `doctor` with 2 BLOCKED and ZERO adb calls!
+        for idx_u, line_u in enumerate(
+            [
+                "- Exclude `Galaxy` from testing\n",
+                "- Exclude `GalaxyS21` from testing\n",
+                "- Exclude Pixel on Android `14` from testing\n",
+                "- Exclude Android phone added `2026-12-10`\n",
+                "- Exclude Android (`192.168.1.50:5555`)\n",
+            ]
+        ):
+            self.write_exclusions(line_u)
+            r_unm = FakeRunner(
+                lambda cmd, kw: make_completed(
+                    cmd, 0, "List of devices attached\nSERIALACTIVE1 device model:SM_G996 device:t2s\n"
+                )
             )
-        )
-        rc, _, err = self.run_cli(
-            ["doctor", "--platform", "android", "--tier", "tier-a-core", "--serial", "SERIALACTIVE1", "--out", str(self.out / "singleword")],
-            r_single,
-        )
-        self.assertEqual(rc, 2, err)
-        self.assertEqual(len(r_single.calls), 0)  # fails before even calling adb!
+            rc_d, _, err_d = self.run_cli(
+                ["discover", "--platform", "android", "--out", str(self.out / f"unm_disc_{idx_u}")],
+                r_unm,
+            )
+            self.assertEqual(rc_d, 2, (line_u, err_d))
+            rc_doc, _, err_doc = self.run_cli(
+                ["doctor", "--platform", "android", "--tier", "tier-a-core", "--serial", "SERIALACTIVE1", "--out", str(self.out / f"unm_doc_{idx_u}")],
+                r_unm,
+            )
+            self.assertEqual(rc_doc, 2, (line_u, err_doc))
+            self.assertEqual(len(r_unm.calls), 0, (line_u, r_unm.calls))
 
         # 8. Prefixed `serial:SERIALACTIVE1` IS a valid Android host identifier and blocks that target
         self.write_exclusions("- Exclude Android (`serial:SERIALACTIVE1`)\n")
@@ -613,27 +632,36 @@ class TestMobileSmokeCLI(unittest.TestCase):
             if "run-as net.wizardfactory.todayweather" in joined:
                 if cmd[-1] == "id":
                     return make_completed(cmd, 0, "uid=10234(u0_a234)\n")
-                if len(cmd) >= 3 and cmd[-3] == "test":
-                    tflag, tpath = cmd[-2], cmd[-1].strip("'")
+                if len(cmd) >= 2 and cmd[-2] == "stat":
+                    tpath = cmd[-1].strip("'")
                     if tpath == "files/app_state.json":
                         if state_probe_err:
-                            return make_completed(cmd, 1, "", "Permission denied")
-                        return make_completed(cmd, 0 if state_json is not None else 1, "")
+                            # Silent rc=1 with empty stderr (no 'No such file or directory') must be BLOCKED!
+                            return make_completed(cmd, 1, "", "")
+                        if state_json is not None:
+                            return make_completed(cmd, 0, "  File: files/app_state.json\n")
+                        return make_completed(cmd, 1, "", "stat: 'files/app_state.json': No such file or directory\n")
                     if tpath == "shared_prefs":
-                        return make_completed(cmd, 0 if shared_prefs_xml else 1, "")
+                        if shared_prefs_xml:
+                            return make_completed(cmd, 0, "  File: shared_prefs\n")
+                        return make_completed(cmd, 1, "", "stat: 'shared_prefs': No such file or directory\n")
                     if tpath.startswith("app_webview"):
-                        return make_completed(cmd, 1, "")
+                        return make_completed(cmd, 1, "", f"stat: '{tpath}': No such file or directory\n")
                     if tpath == "no_backup/androidx.work.workdb":
-                        return make_completed(cmd, 0, "")
+                        return make_completed(cmd, 0, "  File: no_backup/androidx.work.workdb\n")
                     if tpath == "no_backup/androidx.work.workdb-wal":
-                        return make_completed(cmd, 0 if (wm_dir / "androidx.work.workdb-wal").exists() else 1, "")
+                        if (wm_dir / "androidx.work.workdb-wal").exists():
+                            return make_completed(cmd, 0, "  File: wal\n")
+                        return make_completed(cmd, 1, "", "stat: No such file or directory\n")
                     if tpath == "no_backup/androidx.work.workdb-shm":
-                        return make_completed(cmd, 0 if (wm_dir / "androidx.work.workdb-shm").exists() else 1, "")
-                    return make_completed(cmd, 1, "")
+                        if (wm_dir / "androidx.work.workdb-shm").exists():
+                            return make_completed(cmd, 0, "  File: shm\n")
+                        return make_completed(cmd, 1, "", "stat: No such file or directory\n")
+                    return make_completed(cmd, 1, "", f"stat: '{tpath}': No such file or directory\n")
                 if "ls -1" in joined and "shared_prefs" in joined:
                     return make_completed(cmd, 0, "\n".join(sorted(shared_prefs_xml.keys())) + ("\n" if shared_prefs_xml else ""))
                 for sf_name, sf_xml in shared_prefs_xml.items():
-                    if f"cat shared_prefs/{sf_name}" in joined:
+                    if len(cmd) >= 2 and cmd[-2] == "cat" and cmd[-1] == f"shared_prefs/{sf_name}":
                         return make_completed(cmd, 0, sf_xml)
                 if "cat files/app_state.json" in joined:
                     if state_json is None:
@@ -1420,7 +1448,7 @@ class TestMobileSmokeCLI(unittest.TestCase):
         # Stored fcmToken + zero alarm records + native _twHandBack marker (must NOT falsely trigger handback!)
         state_with_token = json.dumps(
             {
-                "migration": {"source": "cordova", "handBackGeneration": 2},
+                "migration": {"source": "", "migratedAtMillis": 1700000000000, "handBackGeneration": 2},
                 "push": {"fcmToken": "tok-abc", "records": []},
             }
         )
@@ -1592,6 +1620,12 @@ class TestMobileSmokeCLI(unittest.TestCase):
                     )
                     return make_completed(cmd, 0, f"TodayWeather 2.2.0 (1) {app_url}\n")
                 if "info processes" in joined:
+                    if "--json-output" in cmd:
+                        idx = cmd.index("--json-output") + 1
+                        Path(cmd[idx]).write_text(
+                            self.ios_processes_payload([{"executable": "file:///System/Library/CoreServices/SpringBoard", "processIdentifier": 101}]),
+                            encoding="utf-8",
+                        )
                     return make_completed(cmd, 0, "101 /System/Library/CoreServices/SpringBoard\n")
                 if "systemCrashLogs" in joined:
                     if "--json-output" in cmd:
@@ -1707,6 +1741,9 @@ class TestMobileSmokeCLI(unittest.TestCase):
                     )
                     return make_completed(cmd, 0, "ok\n")
                 if "info processes" in joined:
+                    if "--json-output" in cmd:
+                        idx = cmd.index("--json-output") + 1
+                        Path(cmd[idx]).write_text(self.ios_processes_payload([]), encoding="utf-8")
                     return make_completed(cmd, 0, "")
                 if "systemCrashLogs" in joined:
                     if "--json-output" in cmd:
@@ -1733,7 +1770,7 @@ class TestMobileSmokeCLI(unittest.TestCase):
             if dom == "appDataContainer":
                 (dest / "Library/Application Support/TodayWeather").mkdir(parents=True)
                 (dest / "Library/Application Support/TodayWeather/app_state.json").write_text(
-                    json.dumps({"migration": {"source": "cordova", "handBackGeneration": 1}, "push": {"records": []}}),
+                    json.dumps({"migration": {"source": "cordova", "migratedAtMillis": 1700000000000, "handBackGeneration": 1}, "push": {"records": []}}),
                     encoding="utf-8",
                 )
             else:
@@ -1823,6 +1860,24 @@ class TestMobileSmokeCLI(unittest.TestCase):
         self.assertFalse(ps_leg["clean_for_non_push"])
         self.assertFalse(ps_leg["no_alarm_records"])
 
+        # Case 5b: Non-object migration ("done" string) must be treated as unmigrated (CODEX-3400-112)!
+        def s_bad_migration_str(dom, dest, cmd):
+            if dom == "appDataContainer":
+                (dest / "Library/Application Support/TodayWeather").mkdir(parents=True)
+                (dest / "Library/Application Support/TodayWeather/app_state.json").write_text(
+                    json.dumps({"migration": "done", "push": {"records": []}}),
+                    encoding="utf-8",
+                )
+            else:
+                (dest / "Library/Preferences").mkdir(parents=True)
+                with (dest / "Library/Preferences/group.net.wizardfactory.todayweather.plist").open("wb") as f:
+                    plistlib.dump({"pushData2": json.dumps({"pushList": [{"cityIndex": 0}]})}, f)
+            return make_completed(cmd, 0, "")
+
+        ps_str = run_case("ios_ps_str_mig", s_bad_migration_str)
+        self.assertFalse(ps_str["clean_for_non_push"])
+        self.assertFalse(ps_str["no_alarm_records"])
+
         # Case 6: Unreadable App Group container -> status=BLOCKED
         def s_grp_fail(dom, dest, cmd):
             if dom == "appGroupDataContainer":
@@ -1866,6 +1921,11 @@ class TestMobileSmokeCLI(unittest.TestCase):
                     encoding="utf-8",
                 )
                 return make_completed(cmd, 0, "ok\n")
+            if "info processes" in joined:
+                if "--json-output" in cmd:
+                    idx = cmd.index("--json-output") + 1
+                    Path(cmd[idx]).write_text(self.ios_processes_payload([]), encoding="utf-8")
+                return make_completed(cmd, 0, "")
             if "systemCrashLogs" in joined:
                 if "--json-output" in cmd:
                     idx = cmd.index("--json-output") + 1
@@ -1887,6 +1947,18 @@ class TestMobileSmokeCLI(unittest.TestCase):
         rc_mal, _, _ = self.run_cli(["check-crashes", "--platform", "ios", "--udid", udid, "--phase", "pre-reboot", "--out", str(out)], runner)
         self.assertEqual(rc_mal, 2)
         crash_json_box[0] = saved_json
+
+        # Corrupt UTF-8 bytes and unreadable chmod 000 on saved crash-files-before.json -> 2 BLOCKED (no unhandled traceback!)
+        out_badutf = self.out / "ioscrash_badutf"
+        self.assertEqual(self.run_cli(["doctor", "--platform", "ios", "--tier", "tier-a-core", "--udid", udid, "--out", str(out_badutf)], runner)[0], 0)
+        bf = out_badutf / "ios/crash-files-before.json"
+        bf.write_bytes(b"\xff\xfe\x00invalid-utf8")
+        self.assertEqual(self.run_cli(["check-crashes", "--platform", "ios", "--udid", udid, "--phase", "pre-reboot", "--out", str(out_badutf)], runner)[0], 2)
+        os.chmod(bf, 0o000)
+        try:
+            self.assertEqual(self.run_cli(["check-crashes", "--platform", "ios", "--udid", udid, "--phase", "pre-reboot", "--out", str(out_badutf)], runner)[0], 2)
+        finally:
+            os.chmod(bf, 0o600)
 
         # Ignore Watch, .ips.synced, metadata changes, & deletions -> pre-reboot PASS!
         crash_json_box[0] = self.ios_crash_files_payload(["TodayWeatherWatch-2026-12-10.ips", "TodayWeather-2026-12-10.ips.synced"])
@@ -1985,6 +2057,38 @@ class TestMobileSmokeCLI(unittest.TestCase):
         finally:
             wm_leg.close()
 
+        # SharedPreferences .xml.bak ONLY present -> read and blocks non-push (CODEX-3400-111)
+        r_bak1, wm_bak1 = self._make_android_env(
+            apk,
+            shared_prefs_xml={"group.net.wizardfactory.todayweather.xml.bak": legacy_xml},
+        )
+        try:
+            out_b1 = self.out / "android_bak_only"
+            self.assertEqual(self.run_cli(["doctor", "--platform", "android", "--tier", "tier-a-ads", "--push-scope", "ad-only", "--serial", "SER123", "--out", str(out_b1)], r_bak1)[0], 0)
+            ps_b1 = json.loads((out_b1 / "android/push-state.json").read_text())
+            self.assertFalse(ps_b1["clean_for_non_push"])
+            self.assertFalse(ps_b1["no_alarm_records"])
+        finally:
+            wm_bak1.close()
+
+        # SharedPreferences BOTH .xml (clean) and .xml.bak (has alarms) -> .xml.bak wins (SharedPreferencesImpl precedence)!
+        clean_xml = "<map></map>"
+        r_bak2, wm_bak2 = self._make_android_env(
+            apk,
+            shared_prefs_xml={
+                "group.net.wizardfactory.todayweather.xml": clean_xml,
+                "group.net.wizardfactory.todayweather.xml.bak": legacy_xml,
+            },
+        )
+        try:
+            out_b2 = self.out / "android_bak_wins"
+            self.assertEqual(self.run_cli(["doctor", "--platform", "android", "--tier", "tier-a-ads", "--push-scope", "ad-only", "--serial", "SER123", "--out", str(out_b2)], r_bak2)[0], 0)
+            ps_b2 = json.loads((out_b2 / "android/push-state.json").read_text())
+            self.assertFalse(ps_b2["clean_for_non_push"])
+            self.assertFalse(ps_b2["no_alarm_records"])
+        finally:
+            wm_bak2.close()
+
     def test_quiescence_and_probe_errors_block_launch_without_starting_app(self):
         self.write_exclusions("# Empty\n")
         # 1. Android: non-quiescent pidof + state_probe_err -> launch exits 2 BLOCKED with ZERO am start calls!
@@ -2042,7 +2146,7 @@ class TestMobileSmokeCLI(unittest.TestCase):
             "deviceProperties": {"name": "Test iPhone"},
             "connectionProperties": {"tunnelState": "connected", "localHostnames": ["ok.local"]},
         }
-        proc_box = [(0, "101 /System/Library/CoreServices/SpringBoard\n")]
+        proc_box = [(0, self.ios_processes_payload([{"executable": "file:///System/Library/CoreServices/SpringBoard", "processIdentifier": 101}]))]
         app = build_synthetic_ios_app(
             self.root / "QIOS/TodayWeather.app",
             info={
@@ -2079,7 +2183,11 @@ class TestMobileSmokeCLI(unittest.TestCase):
                 )
                 return make_completed(cmd, 0, "ok\n")
             if "info processes" in joined:
-                return make_completed(cmd, proc_box[0][0], proc_box[0][1])
+                rc_p, body_p = proc_box[0]
+                if rc_p == 0 and "--json-output" in cmd:
+                    idx = cmd.index("--json-output") + 1
+                    Path(cmd[idx]).write_text(body_p, encoding="utf-8")
+                return make_completed(cmd, rc_p, "procs\n")
             if "systemCrashLogs" in joined:
                 if "--json-output" in cmd:
                     idx = cmd.index("--json-output") + 1
@@ -2107,15 +2215,15 @@ class TestMobileSmokeCLI(unittest.TestCase):
         self.assertEqual(rc_pf, 2)
         self.assertFalse(any("process launch" in " ".join(c) for c in r_i.calls[cb:]))
 
-        # Unparseable running TodayWeather line (no PID) -> 2 BLOCKED, zero process launch!
-        proc_box[0] = (0, "NOPID /var/containers/TodayWeather.app/TodayWeather\n")
+        # Unparseable/malformed processes JSON -> 2 BLOCKED, zero process launch!
+        proc_box[0] = (0, '{"result": {"runningProcesses": "NOT_A_LIST"}}')
         cb = len(r_i.calls)
         rc_up, _, _ = self.run_cli(["launch", "--platform", "ios", "--udid", udid, "--wait-seconds", "0", "--out", str(out_i)], r_i)
         self.assertEqual(rc_up, 2)
         self.assertFalse(any("process launch" in " ".join(c) for c in r_i.calls[cb:]))
 
         # Process stays running after terminate -> quiescent=False -> 2 BLOCKED, zero process launch!
-        proc_box[0] = (0, "555 /var/containers/TodayWeather.app/TodayWeather\n")
+        proc_box[0] = (0, self.ios_processes_payload([{"executable": "file:///var/containers/TodayWeather.app/TodayWeather", "processIdentifier": 555}]))
         cb = len(r_i.calls)
         rc_st, _, _ = self.run_cli(["launch", "--platform", "ios", "--udid", udid, "--wait-seconds", "0", "--out", str(out_i)], r_i)
         self.assertEqual(rc_st, 2)

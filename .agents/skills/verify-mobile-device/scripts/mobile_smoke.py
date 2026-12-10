@@ -48,8 +48,8 @@ HEX_40_RE = re.compile(r"^[0-9a-fA-F]{40}$")
 MDNS_ADB_RE = re.compile(r"^adb-([A-Za-z0-9_]+)-[^.]+\._adb-tls-connect\._tcp\.?$")
 BARE_IP_PORT_RE = re.compile(r"^(?:\d{1,3}(?:\.\d{1,3}){3}|\[[0-9a-fA-F:]+\]):\d+$")
 IOS_IPS_RE = re.compile(r"^(TodayWeather|WeatherWidget)[-.][^/]*\.ips$")
-ANDROID_HOST_TOKEN_RE = re.compile(r"^[A-Za-z0-9_.:-]+$")
 ANDROID_PREFIXED_ID_RE = re.compile(r"^(?:serial|model|device|product):[A-Za-z0-9_.:-]+$", re.I)
+ANDROID_SERIAL_TOKEN_RE = re.compile(r"^(?:emulator-\d+|[A-Z0-9]{8,24})$")
 FONT_SCALE_RE = re.compile(r"^[0-9]+(?:\.[0-9]+)?$")
 REPO_PRIVATE_PATHS = (
     "android/private.properties",
@@ -222,16 +222,27 @@ def load_exclusions(home: Path, extra_paths: list) -> dict:
 
             if not ios_only:
                 has_android_exclusions = True
-                # Require an actual host-matchable Android identifier (prefixed key, mDNS adb-*, or hardware token with digit)
+                # Require an unambiguous host-matchable Android identifier:
+                # prefixed key (serial:/model:/device:/product:), mDNS adb-*, emulator-NNNN,
+                # or uppercase-alphanumeric hardware serial (8-24 chars containing both letter and digit).
+                # Explicitly rejects friendly names (Galaxy, GalaxyS21), dates/OS versions (14, 2026-12-10),
+                # and unsupported bare IP:port addresses.
                 has_host_id = False
                 for t in raw_tokens:
                     stripped = t.strip().strip('"').strip("'")
-                    if not stripped or APPLE_UDID_RE.match(stripped):
+                    if not stripped or APPLE_UDID_RE.match(stripped) or BARE_IP_PORT_RE.match(stripped):
                         continue
-                    if (
-                        ANDROID_PREFIXED_ID_RE.match(stripped)
-                        or MDNS_ADB_RE.match(stripped)
-                        or (ANDROID_HOST_TOKEN_RE.match(stripped) and any(ch.isdigit() for ch in stripped))
+                    if ANDROID_PREFIXED_ID_RE.match(stripped):
+                        val_part = stripped.split(":", 1)[1]
+                        if not BARE_IP_PORT_RE.match(val_part):
+                            has_host_id = True
+                            break
+                    elif MDNS_ADB_RE.match(stripped):
+                        has_host_id = True
+                        break
+                    elif ANDROID_SERIAL_TOKEN_RE.match(stripped) and (
+                        stripped.startswith("emulator-")
+                        or (any(ch.isalpha() for ch in stripped) and any(ch.isdigit() for ch in stripped))
                     ):
                         has_host_id = True
                         break
@@ -802,15 +813,28 @@ def _extract_manifest_admob_app_id(xmltree: str) -> Optional[str]:
     return None
 
 
-def _run_as_exists(runner, env, serial: str, flag: str, rel_path: str) -> Optional[bool]:
-    """Return True if rel_path satisfies test <flag>, False if confirmed absent, None on error."""
+def _run_as_exists(runner, env, serial: str, kind: str, rel_path: str) -> Optional[bool]:
+    """Return True if rel_path exists (via stat), False iff stat explicitly reports No such file or directory, None on any error."""
     quoted = shlex.quote(rel_path)
-    p = _run_cmd(runner, ["adb", "-s", serial, "shell", "run-as", BUNDLE_ID, "test", flag, quoted], env)
+    p = _run_cmd(runner, ["adb", "-s", serial, "shell", "run-as", BUNDLE_ID, "stat", quoted], env)
     if p.returncode == 0:
         return True
-    if p.returncode == 1 and not (p.stderr or "").strip() and not (p.stdout or "").strip():
+    combined = f"{p.stdout or ''}\n{p.stderr or ''}".lower()
+    if "no such file or directory" in combined:
         return False
     return None
+
+
+def _is_valid_migration_obj(mig) -> bool:
+    """Match AppState.swift / AppState.kt: migration is complete only when it is a valid MigrationInfo object.
+
+    Note: `source` is "" on a clean native install where no Cordova storage was present.
+    """
+    if not isinstance(mig, dict):
+        return False
+    src = mig.get("source")
+    ts = mig.get("migratedAtMillis")
+    return isinstance(src, str) and isinstance(ts, int) and not isinstance(ts, bool)
 
 
 def _inspect_android_push_state(runner, env, serial: str, debuggable: bool) -> dict:
@@ -909,8 +933,14 @@ def _inspect_android_push_state(runner, env, serial: str, debuggable: bool) -> d
     has_newer_handback = False
     has_suite_push_data = False
     has_suite_alarm_records = False
-    for sf in (f"group.{BUNDLE_ID}.xml", f"{BUNDLE_ID}_preferences.xml"):
-        if sf not in suite_files:
+    # Android SharedPreferencesImpl prioritizes <name>.xml.bak over <name>.xml on loadFromDisk()
+    for base_sf in (f"group.{BUNDLE_ID}.xml", f"{BUNDLE_ID}_preferences.xml"):
+        bak_sf = f"{base_sf}.bak"
+        if bak_sf in suite_files:
+            sf = bak_sf
+        elif base_sf in suite_files:
+            sf = base_sf
+        else:
             continue
         xml_p = _run_cmd(runner, ["adb", "-s", serial, "shell", "run-as", BUNDLE_ID, "cat", f"shared_prefs/{sf}"], env)
         if xml_p.returncode != 0:
@@ -1059,7 +1089,7 @@ def _inspect_android_push_state(runner, env, serial: str, debuggable: bool) -> d
         has_records = len(records) > 0
         has_fcm_token = bool(push.get("fcmToken"))
         has_registration_id = bool(push.get("registrationId"))
-        migration_done = bool(app_state.get("migration"))
+        migration_done = _is_valid_migration_obj(app_state.get("migration"))
 
     migrated_state = app_state_exists and migration_done
     if migrated_state:
@@ -1104,6 +1134,42 @@ def _inspect_android_push_state(runner, env, serial: str, debuggable: bool) -> d
     }
 
 
+def _query_ios_processes(runner, env, udid: str) -> tuple:
+    """Query iOS running processes via structured devicectl JSON; raises SmokeBlocked on any error or malformed schema."""
+    with tempfile.TemporaryDirectory(prefix="tw-ios-procs-") as td:
+        jp = Path(td) / "processes.json"
+        p = _run_cmd(
+            runner,
+            ["xcrun", "devicectl", "device", "info", "processes", "--device", udid, "--json-output", str(jp)],
+            env,
+        )
+        if p.returncode != 0:
+            raise SmokeBlocked("devicectl device info processes failed")
+        if not jp.is_file():
+            raise SmokeBlocked("devicectl device info processes did not write JSON output")
+        try:
+            raw_json = jp.read_text(encoding="utf-8")
+            payload = json.loads(raw_json)
+        except (OSError, UnicodeDecodeError, ValueError) as exc:
+            raise SmokeBlocked("failed to read or parse devicectl processes JSON") from exc
+    if not isinstance(payload, dict):
+        raise SmokeBlocked("unexpected devicectl processes JSON root")
+    res = payload.get("result")
+    if not isinstance(res, dict) or not isinstance(res.get("runningProcesses"), list):
+        raise SmokeBlocked("unexpected devicectl processes JSON structure (missing result.runningProcesses)")
+    tw_pids = []
+    for entry in res["runningProcesses"]:
+        if not isinstance(entry, dict):
+            raise SmokeBlocked("unexpected process entry in devicectl processes JSON")
+        exe = entry.get("executable")
+        pid = entry.get("processIdentifier")
+        if not isinstance(exe, str) or isinstance(pid, bool) or not isinstance(pid, int):
+            raise SmokeBlocked("malformed executable or processIdentifier in devicectl processes JSON")
+        if "TodayWeather.app/TodayWeather" in exe:
+            tw_pids.append(pid)
+    return tw_pids, p.stdout, raw_json
+
+
 def _inspect_ios_push_state(runner, env, udid: str, is_release: bool) -> dict:
     if is_release:
         return {
@@ -1113,17 +1179,18 @@ def _inspect_ios_push_state(runner, env, udid: str, is_release: bool) -> dict:
             "clean_for_non_push": False,
             "no_alarm_records": False,
         }
-    proc_p = _run_cmd(runner, ["xcrun", "devicectl", "device", "info", "processes", "--device", udid], env)
-    if proc_p.returncode != 0:
+    try:
+        tw_pids, _proc_stdout, _proc_json = _query_ios_processes(runner, env, udid)
+    except SmokeBlocked as exc:
         return {
             "status": "BLOCKED",
-            "reason": "devicectl device info processes failed",
+            "reason": str(exc),
             "quiescent": False,
             "app_group_checked": False,
             "clean_for_non_push": False,
             "no_alarm_records": False,
         }
-    quiescent = "TodayWeather.app/TodayWeather" not in proc_p.stdout
+    quiescent = len(tw_pids) == 0
 
     with tempfile.TemporaryDirectory(prefix="tw-ios-push-") as td:
         app_c = Path(td) / "app"
@@ -1213,8 +1280,8 @@ def _inspect_ios_push_state(runner, env, udid: str, is_release: bool) -> dict:
             has_fcm_token = bool(push.get("fcmToken"))
             has_registration_id = bool(push.get("registrationId"))
             mig = st.get("migration")
-            migration_done = bool(mig)
-            if isinstance(mig, dict):
+            migration_done = _is_valid_migration_obj(mig)
+            if migration_done:
                 g = mig.get("handBackGeneration")
                 if isinstance(g, int) and not isinstance(g, bool):
                     adopted_gen = g
@@ -1405,6 +1472,8 @@ def cmd_discover(args, home, runner, env, stdout, _stderr) -> int:
     exclusions = load_exclusions(home, args.exclusions)
     out = Path(args.out)
     if args.platform in ("android", "both"):
+        if exclusions["android_unmatchable"]:
+            raise SmokeBlocked("Android-applicable exclusion entry lacks a host-matchable identifier")
         p = _run_cmd(runner, ["adb", "devices", "-l"], env)
         if p.returncode != 0:
             raise SmokeBlocked("adb devices -l failed")
@@ -1416,7 +1485,7 @@ def cmd_discover(args, home, runner, env, stdout, _stderr) -> int:
             if excl:
                 stdout.write(f"android\t#{idx}\tEXCLUDED (do not target)\n")
             else:
-                stdout.write(f"android\t#{idx}\t{d['state']}\tinventory={adir / 'devices.txt'}\n")
+                stdout.write(f"android\t#{idx}\t{d['state']}\tinventory=android/devices.txt\n")
     if args.platform in ("ios", "both"):
         devices, raw_json, raw_stdout = _list_ios_devices(runner, env)
         idir = out / "ios"
@@ -1429,7 +1498,7 @@ def cmd_discover(args, home, runner, env, stdout, _stderr) -> int:
                 stdout.write(f"ios\t#{idx}\tEXCLUDED (do not target)\n")
             else:
                 st = "connected" if d["connected"] else "disconnected"
-                stdout.write(f"ios\t#{idx}\t{st}\tinventory={idir / 'devices.json'}\n")
+                stdout.write(f"ios\t#{idx}\t{st}\tinventory=ios/devices.json\n")
     return EXIT_PASS
 
 
@@ -2125,33 +2194,25 @@ def cmd_launch(args, home, runner, env, stdout, _stderr) -> int:
             if p_lock.returncode != 0 or re.search(r"passcodeRequired\s*:\s*true", p_lock.stdout, re.I):
                 raise SmokeBlocked("iOS device is locked or lockState unreadable")
             # Terminate running TodayWeather if active so push-state check is strictly quiescent
-            p_pr = _run_cmd(
-                runner, ["xcrun", "devicectl", "device", "info", "processes", "--device", dev["canonical_device_id"]], env
-            )
-            if p_pr.returncode != 0:
-                raise SmokeBlocked("devicectl device info processes failed before quiescent launch gate")
-            for ln in p_pr.stdout.splitlines():
-                if "TodayWeather.app/TodayWeather" in ln:
-                    m = re.match(r"^\s*(\d+)\b", ln)
-                    if not m:
-                        raise SmokeBlocked("could not parse PID for running TodayWeather process")
-                    p_term = _run_cmd(
-                        runner,
-                        [
-                            "xcrun",
-                            "devicectl",
-                            "device",
-                            "process",
-                            "terminate",
-                            "--device",
-                            dev["canonical_device_id"],
-                            "--pid",
-                            m.group(1),
-                        ],
-                        env,
-                    )
-                    if p_term.returncode != 0:
-                        raise SmokeBlocked("failed to terminate running TodayWeather before quiescent push-state check")
+            tw_pids, _pre_proc_out, _pre_proc_json = _query_ios_processes(runner, env, dev["canonical_device_id"])
+            for pid in tw_pids:
+                p_term = _run_cmd(
+                    runner,
+                    [
+                        "xcrun",
+                        "devicectl",
+                        "device",
+                        "process",
+                        "terminate",
+                        "--device",
+                        dev["canonical_device_id"],
+                        "--pid",
+                        str(pid),
+                    ],
+                    env,
+                )
+                if p_term.returncode != 0:
+                    raise SmokeBlocked("failed to terminate running TodayWeather before quiescent push-state check")
             live_app = _query_ios_app(runner, env, dev["canonical_device_id"])
             if (
                 live_app["url"] != bi.get("installed_url")
@@ -2215,14 +2276,12 @@ def cmd_launch(args, home, runner, env, stdout, _stderr) -> int:
                 png_bytes = tmp_png.read_bytes()
             if not png_bytes.startswith(b"\x89PNG\r\n\x1a\n"):
                 raise SmokeBlocked("captured iOS screenshot is not a valid PNG")
-            p_proc = _run_cmd(
-                runner, ["xcrun", "devicectl", "device", "info", "processes", "--device", dev["canonical_device_id"]], env
-            )
-            if p_proc.returncode != 0 or "TodayWeather" not in p_proc.stdout:
+            post_pids, post_proc_stdout, _post_proc_json = _query_ios_processes(runner, env, dev["canonical_device_id"])
+            if not post_pids:
                 raise SmokeFail("TodayWeather process not observed after iOS launch")
             _write_excl_text(out_dir / "smk-01-launch.txt", p_l.stdout)
             _write_excl_bytes(png_path, png_bytes)
-            _write_excl_text(out_dir / "smk-01-process.txt", p_proc.stdout)
+            _write_excl_text(out_dir / "smk-01-process.txt", post_proc_stdout)
             _write_excl_json(
                 out_dir / "launch.json",
                 {
@@ -2391,6 +2450,16 @@ def _parse_ios_crash_files_json(raw_json: str) -> set:
     return names
 
 
+def _read_ios_crash_files_json_file(path: Path, label: str) -> tuple:
+    try:
+        raw_json = path.read_text(encoding="utf-8")
+    except FileNotFoundError as exc:
+        raise SmokeBlocked(f"missing {label}: {path}") from exc
+    except (OSError, UnicodeDecodeError) as exc:
+        raise SmokeBlocked(f"unreadable or invalid UTF-8 in {label}: {path}") from exc
+    return raw_json, _parse_ios_crash_files_json(raw_json)
+
+
 def _query_ios_crash_files(runner, env, udid: str) -> tuple:
     with tempfile.TemporaryDirectory(prefix="tw-ios-crash-") as td:
         jp = Path(td) / "crash-files.json"
@@ -2415,8 +2484,7 @@ def _query_ios_crash_files(runner, env, udid: str) -> tuple:
             raise SmokeBlocked("failed to collect iOS systemCrashLogs")
         if not jp.is_file():
             raise SmokeBlocked("devicectl device info files did not write JSON output")
-        raw_json = jp.read_text(encoding="utf-8")
-    names = _parse_ios_crash_files_json(raw_json)
+        raw_json, names = _read_ios_crash_files_json_file(jp, "devicectl systemCrashLogs JSON")
     return raw_json, p.stdout, names
 
 
@@ -2518,17 +2586,13 @@ def cmd_check_crashes(args, home, runner, env, stdout, _stderr) -> int:
             reboot_verified = None
             if phase == "pre-reboot":
                 prev_file = out_dir / "crash-files-before.json"
-                if not prev_file.is_file():
-                    raise SmokeBlocked("missing iOS Doctor baseline crash-files-before.json")
-                prev_names = _parse_ios_crash_files_json(prev_file.read_text(encoding="utf-8"))
+                _, prev_names = _read_ios_crash_files_json_file(prev_file, "iOS Doctor baseline crash-files-before.json")
             else:
                 pre_rec = _read_json(out_dir / "crashes-pre-reboot.json", "crashes-pre-reboot.json")
                 if pre_rec.get("run_id") != run_id or pre_rec.get("completed") is not True:
                     raise SmokeBlocked("completed iOS pre-reboot crash receipt for this run_id is required")
                 prev_file = out_dir / "crash-files-after-pre-reboot.json"
-                if not prev_file.is_file():
-                    raise SmokeBlocked("missing crash-files-after-pre-reboot.json")
-                prev_names = _parse_ios_crash_files_json(prev_file.read_text(encoding="utf-8"))
+                _, prev_names = _read_ios_crash_files_json_file(prev_file, "crash-files-after-pre-reboot.json")
                 pre_boot = pre_rec.get("boot_meta") or {}
                 cur_boot = dev.get("boot_meta") or {}
                 pre_up = pre_boot.get("uptime")
