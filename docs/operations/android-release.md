@@ -111,7 +111,7 @@ android/tools/release/export_candidate.py "$CANDIDATE" "$BUILD" --private "$PRIV
     rm -rf "$PRIVATE")
 ```
 
-To bind the Tier B physical-device smoke run to the exact `checkReleaseAds` and `check-apk.sh` outputs, tee the chain above to a private log under ignored `$OUT` (for example `| tee "$OUT/android/release-chain.log"`) and pass that log to `mobile_smoke.py build-inputs --release-chain-log`.
+To bind the Tier B physical-device smoke run to the exact `checkReleaseAds` and `check-apk.sh` outputs without masking any failure exit code or placing extra files inside `$OUT/android/`, capture the chain directly to `$OUT/release-chain.log` (for example wrap the chain in `{ ...; } > "$OUT/release-chain.log" 2>&1`, or run under `set -o pipefail` before `| tee "$OUT/release-chain.log"`), and pass `--release-chain-log "$OUT/release-chain.log"` to `mobile_smoke.py build-inputs`. On any chain failure before cleanup runs, remove `$BUILD/android/private.properties`, `$BUILD/android/app/google-services.json`, and `$PRIVATE` before retrying in a new export directory (confirm with `mobile_smoke.py hygiene --worktree . --export "$BUILD" --private-dir "$PRIVATE"`).
 
 The commands are one chain: a failed export, a failed build or a failed signature stops everything after it. Everything after the export runs the export's own tools, those of the candidate.
 

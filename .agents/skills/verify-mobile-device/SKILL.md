@@ -33,7 +33,7 @@ Run discovery for only the platform(s) in scope (`android`, `ios`, or `both`):
 python3 "$SMOKE" discover --platform <android|ios|both> --out "$OUT"
 ```
 
-Select authorized non-excluded device(s) from the output and pin explicit identifiers:
+`discover` prints a sanitized row table to stdout (without echoing raw personal device serials or UDIDs) and saves the full private inventory under `$OUT/<platform>/devices.*`. Read the authorized non-excluded device identifier(s) from that local ignored inventory and pin explicit variables:
 
 ```sh
 export ANDROID_SERIAL="<authorized-android-serial>"   # omit if Android is out of scope
@@ -49,7 +49,7 @@ export IOS_UDID="<authorized-ios-udid>"               # omit if iOS is out of sc
 - **Tier A Android install:** install single Debug APK (`adb -s "$ANDROID_SERIAL" install -r <path/to/app-debug.apk>` after operator approval if replacing a differently signed install).
 - **Tier B (Release Candidate) chronological sequence (BEFORE installing the candidate):**
   1. Record pre-upgrade store baseline state (version/build, places, selected place, units, settings, alarms, analytics choice, device ID/push registration) in `$OUT/<platform>/baseline-before-upgrade.txt`.
-  2. Build & verify candidate per [Android Step 4](../../../docs/operations/android-release.md#4-build-and-sign) (teeing `gradle-release.sh` + `check-apk.sh` to `$OUT/android/release-chain.log` and removing the 2 private input files from `$BUILD` + `$PRIVATE`) or [iOS App Store release](../../../ios/README.md#app-store-release-in-19).
+  2. Build & verify candidate per [Android Step 4](../../../docs/operations/android-release.md#4-build-and-sign) (capturing `gradle-release.sh` + `check-apk.sh` without masking failures to `$OUT/release-chain.log` — outside `$OUT/android/` — and removing the 2 private input files from `$BUILD` + `$PRIVATE`, including on failure) or [iOS App Store release](../../../ios/README.md#app-store-release-in-19).
   3. Upgrade over the store install: `adb -s "$ANDROID_SERIAL" install -r <signed.apk>` (Android) or install exact TestFlight build (iOS), then on iOS write the archive provenance receipt:
      ```sh
      python3 "$SMOKE" ios-tier-b-receipt --udid "$IOS_UDID" --archive <path/to/TodayWeather.xcarchive> --candidate-commit <40-hex-sha> --testflight-upload-attested --testflight-install-attested --out "$OUT"

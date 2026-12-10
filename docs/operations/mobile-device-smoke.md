@@ -102,8 +102,8 @@ Every scenario row uses one of six statuses:
        ├── push-state.json
        ├── build-inputs.json / build-inputs.txt
        ├── launch.json / smk-01-launch.txt / smk-01-launch.png / smk-01-process.txt
-       ├── crash-files-before.txt / crashes-pre-reboot.json / new-app-crashes-pre-reboot.txt
-       └── crashes-post-reboot.json / crash-files-after-post-reboot.txt / new-app-crashes-post-reboot.txt  # Tier B
+       ├── crash-files-before.json / crashes-pre-reboot.json / new-app-crashes-pre-reboot.txt
+       └── crashes-post-reboot.json / crash-files-after-post-reboot.json / new-app-crashes-post-reboot.txt  # Tier B
    ```
 2. **Sanitized PR / release summary.** Share only a sanitized table in PR or release notes: candidate commit/PR, tier (`Tier A-Core` / `Tier A-Ads` / `Tier B`), device class and OS version (never personal names, UDIDs, or serials), per-scenario status, execution mode (`CLI` vs `Guided manual`), local evidence path, and explicit limitations or `MANUAL_REQUIRED` items.
 3. **Never infer one platform or tier from another.** Passing Android CLI smoke does not pass iOS; passing Tier A does not satisfy Tier B.

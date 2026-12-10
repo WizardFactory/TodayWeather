@@ -15,6 +15,7 @@ import os
 from pathlib import Path
 import plistlib
 import re
+import shlex
 import shutil
 import sqlite3
 import stat
@@ -48,6 +49,7 @@ MDNS_ADB_RE = re.compile(r"^adb-([A-Za-z0-9_]+)-[^.]+\._adb-tls-connect\._tcp\.?
 BARE_IP_PORT_RE = re.compile(r"^(?:\d{1,3}(?:\.\d{1,3}){3}|\[[0-9a-fA-F:]+\]):\d+$")
 IOS_IPS_RE = re.compile(r"^(TodayWeather|WeatherWidget)[-.][^/]*\.ips$")
 ANDROID_HOST_TOKEN_RE = re.compile(r"^[A-Za-z0-9_.:-]+$")
+ANDROID_PREFIXED_ID_RE = re.compile(r"^(?:serial|model|device|product):[A-Za-z0-9_.:-]+$", re.I)
 FONT_SCALE_RE = re.compile(r"^[0-9]+(?:\.[0-9]+)?$")
 REPO_PRIVATE_PATHS = (
     "android/private.properties",
@@ -201,7 +203,14 @@ def load_exclusions(home: Path, extra_paths: list) -> dict:
                 continue
 
             raw_tokens = BACKTICK_TOKEN_RE.findall(line)
-            norm_tokens = [_norm_token(t) for t in raw_tokens if _norm_token(t)]
+            norm_tokens = []
+            for t in raw_tokens:
+                nt = _norm_token(t)
+                if not nt:
+                    continue
+                norm_tokens.append(nt)
+                if nt.startswith("serial:") and len(nt) > len("serial:"):
+                    norm_tokens.append(nt[len("serial:") :])
             if not norm_tokens:
                 raise SmokeBlocked(f"exclusion line in {p} has zero extractable backticked tokens")
             all_tokens.update(norm_tokens)
@@ -213,11 +222,17 @@ def load_exclusions(home: Path, extra_paths: list) -> dict:
 
             if not ios_only:
                 has_android_exclusions = True
-                # Check if at least one token can be matched against adb devices -l host metadata
+                # Require an actual host-matchable Android identifier (prefixed key, mDNS adb-*, or hardware token with digit)
                 has_host_id = False
                 for t in raw_tokens:
                     stripped = t.strip().strip('"').strip("'")
-                    if stripped and not APPLE_UDID_RE.match(stripped) and ANDROID_HOST_TOKEN_RE.match(stripped):
+                    if not stripped or APPLE_UDID_RE.match(stripped):
+                        continue
+                    if (
+                        ANDROID_PREFIXED_ID_RE.match(stripped)
+                        or MDNS_ADB_RE.match(stripped)
+                        or (ANDROID_HOST_TOKEN_RE.match(stripped) and any(ch.isdigit() for ch in stripped))
+                    ):
                         has_host_id = True
                         break
                 if not has_host_id:
@@ -663,11 +678,16 @@ def _query_ios_app(runner, env, udid: str) -> dict:
             apps = data.get("result", {}).get("apps", [])
             for a in apps:
                 if a.get("bundleIdentifier") == BUNDLE_ID:
+                    ver = str(a.get("version") or "").strip()
+                    bld = str(a.get("bundleVersion") or "").strip()
+                    url = str(a.get("url") or "").strip()
+                    if not ver or not bld or not url:
+                        raise SmokeBlocked("devicectl info apps missing required version, build, or url")
                     return {
                         "bundle_id": BUNDLE_ID,
-                        "version": str(a.get("version") or ""),
-                        "build": str(a.get("bundleVersion") or ""),
-                        "url": str(a.get("url") or ""),
+                        "version": ver,
+                        "build": bld,
+                        "url": url,
                         "raw_stdout": p.stdout,
                     }
         raise SmokeBlocked(f"{BUNDLE_ID} is not installed on target iOS device")
@@ -735,7 +755,7 @@ def _push_json_has_records(val) -> bool:
         return True
     if not isinstance(parsed, dict):
         return True
-    return bool(parsed.get("pushList") or parsed.get("records"))
+    return bool(parsed.get("pushList") or parsed.get("records") or parsed.get("alarmList"))
 
 
 def _extract_manifest_admob_app_id(xmltree: str) -> Optional[str]:
@@ -782,6 +802,17 @@ def _extract_manifest_admob_app_id(xmltree: str) -> Optional[str]:
     return None
 
 
+def _run_as_exists(runner, env, serial: str, flag: str, rel_path: str) -> Optional[bool]:
+    """Return True if rel_path satisfies test <flag>, False if confirmed absent, None on error."""
+    quoted = shlex.quote(rel_path)
+    p = _run_cmd(runner, ["adb", "-s", serial, "shell", "run-as", BUNDLE_ID, "test", flag, quoted], env)
+    if p.returncode == 0:
+        return True
+    if p.returncode == 1 and not (p.stderr or "").strip() and not (p.stdout or "").strip():
+        return False
+    return None
+
+
 def _inspect_android_push_state(runner, env, serial: str, debuggable: bool) -> dict:
     if not debuggable:
         return {
@@ -792,7 +823,18 @@ def _inspect_android_push_state(runner, env, serial: str, debuggable: bool) -> d
             "no_alarm_records": False,
         }
     pid_p = _run_cmd(runner, ["adb", "-s", serial, "shell", "pidof", BUNDLE_ID], env)
-    quiescent = pid_p.returncode != 0 or not pid_p.stdout.strip()
+    if pid_p.returncode == 0:
+        quiescent = not pid_p.stdout.strip()
+    elif pid_p.returncode == 1 and not (pid_p.stderr or "").strip() and not (pid_p.stdout or "").strip():
+        quiescent = True
+    else:
+        return {
+            "status": "BLOCKED",
+            "reason": "failed to query Android process quiescence via pidof",
+            "quiescent": False,
+            "clean_for_non_push": False,
+            "no_alarm_records": False,
+        }
 
     probe_p = _run_cmd(runner, ["adb", "-s", serial, "shell", "run-as", BUNDLE_ID, "id"], env)
     if probe_p.returncode != 0:
@@ -804,10 +846,27 @@ def _inspect_android_push_state(runner, env, serial: str, debuggable: bool) -> d
             "no_alarm_records": False,
         }
 
-    state_p = _run_cmd(runner, ["adb", "-s", serial, "shell", "run-as", BUNDLE_ID, "cat", "files/app_state.json"], env)
+    has_state = _run_as_exists(runner, env, serial, "-f", "files/app_state.json")
+    if has_state is None:
+        return {
+            "status": "BLOCKED",
+            "reason": "failed to probe files/app_state.json via run-as",
+            "quiescent": quiescent,
+            "clean_for_non_push": False,
+            "no_alarm_records": False,
+        }
     app_state = None
-    app_state_exists = state_p.returncode == 0
+    app_state_exists = bool(has_state)
     if app_state_exists:
+        state_p = _run_cmd(runner, ["adb", "-s", serial, "shell", "run-as", BUNDLE_ID, "cat", "files/app_state.json"], env)
+        if state_p.returncode != 0:
+            return {
+                "status": "BLOCKED",
+                "reason": "failed to read existing files/app_state.json",
+                "quiescent": quiescent,
+                "clean_for_non_push": False,
+                "no_alarm_records": False,
+            }
         try:
             app_state = json.loads(state_p.stdout)
         except ValueError:
@@ -826,8 +885,27 @@ def _inspect_android_push_state(runner, env, serial: str, debuggable: bool) -> d
             adopted_gen = g
 
     # Inspect Cordova SharedPreferences suites (group.net.wizardfactory.todayweather & legacy suite)
-    sp_p = _run_cmd(runner, ["adb", "-s", serial, "shell", "run-as", BUNDLE_ID, "ls", "-1", "shared_prefs"], env)
-    suite_files = set(ln.strip() for ln in sp_p.stdout.splitlines() if ln.strip()) if sp_p.returncode == 0 else set()
+    has_sp_dir = _run_as_exists(runner, env, serial, "-d", "shared_prefs")
+    if has_sp_dir is None:
+        return {
+            "status": "BLOCKED",
+            "reason": "failed to probe Android shared_prefs directory",
+            "quiescent": quiescent,
+            "clean_for_non_push": False,
+            "no_alarm_records": False,
+        }
+    suite_files = set()
+    if has_sp_dir:
+        sp_p = _run_cmd(runner, ["adb", "-s", serial, "shell", "run-as", BUNDLE_ID, "ls", "-1", "shared_prefs"], env)
+        if sp_p.returncode != 0:
+            return {
+                "status": "BLOCKED",
+                "reason": "failed to list Android shared_prefs directory",
+                "quiescent": quiescent,
+                "clean_for_non_push": False,
+                "no_alarm_records": False,
+            }
+        suite_files = set(ln.strip() for ln in sp_p.stdout.splitlines() if ln.strip())
     has_newer_handback = False
     has_suite_push_data = False
     has_suite_alarm_records = False
@@ -863,36 +941,53 @@ def _inspect_android_push_state(runner, env, serial: str, debuggable: bool) -> d
                 if _push_json_has_records(v):
                     has_suite_alarm_records = True
 
-    # Check Cordova WebView localStorage
-    wv1 = _run_cmd(
-        runner,
-        ["adb", "-s", serial, "shell", "run-as", BUNDLE_ID, "ls", "app_webview/Default/Local Storage/leveldb"],
-        env,
-    )
-    wv2 = _run_cmd(
-        runner,
-        ["adb", "-s", serial, "shell", "run-as", BUNDLE_ID, "ls", "app_webview/Local Storage/https_localhost_0.localstorage"],
-        env,
-    )
-    has_cordova_webview = (wv1.returncode == 0 and bool(wv1.stdout.strip())) or (wv2.returncode == 0)
+    # Check Cordova WebView localStorage (distinguish confirmed absence from read/exec error)
+    wv1_exists = _run_as_exists(runner, env, serial, "-d", "app_webview/Default/Local Storage/leveldb")
+    wv2_exists = _run_as_exists(runner, env, serial, "-f", "app_webview/Local Storage/https_localhost_0.localstorage")
+    if wv1_exists is None or wv2_exists is None:
+        return {
+            "status": "BLOCKED",
+            "reason": "failed to probe Android Cordova WebView storage",
+            "quiescent": quiescent,
+            "clean_for_non_push": False,
+            "no_alarm_records": False,
+        }
+    has_cordova_webview = bool(wv2_exists)
+    if wv1_exists:
+        wv1 = _run_cmd(
+            runner,
+            ["adb", "-s", serial, "shell", "run-as", BUNDLE_ID, "ls", shlex.quote("app_webview/Default/Local Storage/leveldb")],
+            env,
+        )
+        if wv1.returncode != 0:
+            return {
+                "status": "BLOCKED",
+                "reason": "failed to list Android Cordova WebView leveldb directory",
+                "quiescent": quiescent,
+                "clean_for_non_push": False,
+                "no_alarm_records": False,
+            }
+        if wv1.stdout.strip():
+            has_cordova_webview = True
 
     # Check WorkManager DB (+ WAL & SHM together!)
     has_pending_token_work = False
-    wm_list = _run_cmd(
-        runner,
-        ["adb", "-s", serial, "shell", "run-as", BUNDLE_ID, "ls", "no_backup/androidx.work.workdb"],
-        env,
-    )
-    wm_rel = "no_backup/androidx.work.workdb"
-    if wm_list.returncode != 0:
-        wm_list = _run_cmd(
-            runner,
-            ["adb", "-s", serial, "shell", "run-as", BUNDLE_ID, "ls", "databases/androidx.work.workdb"],
-            env,
-        )
-        wm_rel = "databases/androidx.work.workdb"
+    wm_rel = None
+    for cand_rel in ("no_backup/androidx.work.workdb", "databases/androidx.work.workdb"):
+        ex = _run_as_exists(runner, env, serial, "-f", cand_rel)
+        if ex is None:
+            return {
+                "status": "BLOCKED",
+                "reason": f"failed to probe Android WorkManager DB {cand_rel}",
+                "quiescent": quiescent,
+                "clean_for_non_push": False,
+                "no_alarm_records": False,
+            }
+        if ex:
+            wm_rel = cand_rel
+            break
 
-    if wm_list.returncode == 0:
+    if wm_rel is not None:
         with tempfile.TemporaryDirectory(prefix="tw-wm-") as td:
             db_local = Path(td) / "androidx.work.workdb"
             main_p = _run_cmd(runner, ["adb", "-s", serial, "exec-out", "run-as", BUNDLE_ID, "cat", wm_rel], env, binary=True)
@@ -906,30 +1001,40 @@ def _inspect_android_push_state(runner, env, serial: str, debuggable: bool) -> d
                 }
             db_local.write_bytes(main_p.stdout)
             for suffix in ("-wal", "-shm"):
-                aux_p = _run_cmd(
-                    runner,
-                    ["adb", "-s", serial, "exec-out", "run-as", BUNDLE_ID, "cat", wm_rel + suffix],
-                    env,
-                    binary=True,
-                )
-                if aux_p.returncode == 0 and aux_p.stdout:
-                    (Path(td) / ("androidx.work.workdb" + suffix)).write_bytes(aux_p.stdout)
-                elif suffix == "-wal":
-                    chk_wal = _run_cmd(runner, ["adb", "-s", serial, "shell", "run-as", BUNDLE_ID, "ls", wm_rel + suffix], env)
-                    if chk_wal.returncode == 0:
+                aux_exists = _run_as_exists(runner, env, serial, "-f", wm_rel + suffix)
+                if aux_exists is None:
+                    return {
+                        "status": "BLOCKED",
+                        "reason": f"failed to probe WorkManager {suffix}",
+                        "quiescent": quiescent,
+                        "clean_for_non_push": False,
+                        "no_alarm_records": False,
+                    }
+                if aux_exists:
+                    aux_p = _run_cmd(
+                        runner,
+                        ["adb", "-s", serial, "exec-out", "run-as", BUNDLE_ID, "cat", wm_rel + suffix],
+                        env,
+                        binary=True,
+                    )
+                    if aux_p.returncode != 0:
                         return {
                             "status": "BLOCKED",
-                            "reason": "WorkManager WAL exists but could not be copied",
+                            "reason": f"WorkManager {suffix} exists but could not be copied",
                             "quiescent": quiescent,
                             "clean_for_non_push": False,
                             "no_alarm_records": False,
                         }
+                    if aux_p.stdout:
+                        (Path(td) / ("androidx.work.workdb" + suffix)).write_bytes(aux_p.stdout)
             try:
                 conn = sqlite3.connect(str(db_local))
                 try:
+                    # AndroidX WorkManager 2.12.0 WorkTypeConverters:
+                    # ENQUEUED=0, RUNNING=1, SUCCEEDED=2, FAILED=3, BLOCKED=4, CANCELLED=5
                     cur = conn.execute(
                         "SELECT COUNT(*) FROM WorkSpec s JOIN WorkName n ON s.id = n.work_spec_id "
-                        "WHERE n.name = 'push-token' AND s.state IN (0, 1, 5)"
+                        "WHERE n.name = 'push-token' AND s.state IN (0, 1, 4)"
                     )
                     cnt = cur.fetchone()[0]
                     has_pending_token_work = cnt > 0
@@ -956,10 +1061,10 @@ def _inspect_android_push_state(runner, env, serial: str, debuggable: bool) -> d
         has_registration_id = bool(push.get("registrationId"))
         migration_done = bool(app_state.get("migration"))
 
-    if app_state_exists:
+    migrated_state = app_state_exists and migration_done
+    if migrated_state:
         clean_for_non_push = (
-            migration_done
-            and not has_newer_handback
+            not has_newer_handback
             and not has_records
             and not has_fcm_token
             and not has_registration_id
@@ -969,12 +1074,16 @@ def _inspect_android_push_state(runner, env, serial: str, debuggable: bool) -> d
     else:
         clean_for_non_push = (
             not has_newer_handback
+            and not has_records
+            and not has_fcm_token
+            and not has_registration_id
             and not has_suite_push_data
             and not has_cordova_webview
             and not has_pending_token_work
         )
         no_alarm_records = (
             not has_newer_handback
+            and not has_records
             and not has_suite_alarm_records
             and not has_cordova_webview
         )
@@ -1005,7 +1114,16 @@ def _inspect_ios_push_state(runner, env, udid: str, is_release: bool) -> dict:
             "no_alarm_records": False,
         }
     proc_p = _run_cmd(runner, ["xcrun", "devicectl", "device", "info", "processes", "--device", udid], env)
-    quiescent = proc_p.returncode == 0 and "TodayWeather.app/TodayWeather" not in proc_p.stdout
+    if proc_p.returncode != 0:
+        return {
+            "status": "BLOCKED",
+            "reason": "devicectl device info processes failed",
+            "quiescent": False,
+            "app_group_checked": False,
+            "clean_for_non_push": False,
+            "no_alarm_records": False,
+        }
+    quiescent = "TodayWeather.app/TodayWeather" not in proc_p.stdout
 
     with tempfile.TemporaryDirectory(prefix="tw-ios-push-") as td:
         app_c = Path(td) / "app"
@@ -1102,23 +1220,31 @@ def _inspect_ios_push_state(runner, env, udid: str, is_release: bool) -> dict:
                     adopted_gen = g
             break
 
-        # Inspect PushTokenQueue (Library/Application Support/TodayWeather/push_tokens.json)
-        q_candidates = list(app_c.rglob("push_tokens.json")) + list(app_c.rglob("*push*token*queue*"))
-        for qf in q_candidates:
-            if qf.is_file() and qf.stat().st_size > 2:
-                try:
-                    qdata = json.loads(qf.read_text(encoding="utf-8"))
-                    if qdata:
-                        has_queued_tokens = True
-                except (OSError, ValueError):
-                    return {
-                        "status": "BLOCKED",
-                        "reason": "unparseable iOS PushTokenQueue",
-                        "quiescent": quiescent,
-                        "app_group_checked": True,
-                        "clean_for_non_push": False,
-                        "no_alarm_records": False,
-                    }
+        # Inspect PushTokenQueue (exact PushTokenQueue.standard() path: Library/Application Support/TodayWeather/push_tokens.json)
+        qf = app_c / "Library/Application Support/TodayWeather/push_tokens.json"
+        if os.path.lexists(str(qf)):
+            try:
+                qdata = json.loads(qf.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                return {
+                    "status": "BLOCKED",
+                    "reason": "unreadable or invalid iOS PushTokenQueue",
+                    "quiescent": quiescent,
+                    "app_group_checked": True,
+                    "clean_for_non_push": False,
+                    "no_alarm_records": False,
+                }
+            if isinstance(qdata, dict) and isinstance(qdata.get("tokens"), list):
+                has_queued_tokens = len(qdata["tokens"]) > 0
+            else:
+                return {
+                    "status": "BLOCKED",
+                    "reason": "unexpected iOS PushTokenQueue JSON structure",
+                    "quiescent": quiescent,
+                    "app_group_checked": True,
+                    "clean_for_non_push": False,
+                    "no_alarm_records": False,
+                }
 
         # Inspect WebKit WebsiteData localStorage
         wk = app_c / "Library/WebKit/WebsiteData"
@@ -1148,10 +1274,10 @@ def _inspect_ios_push_state(runner, env, udid: str, is_release: bool) -> dict:
                         if _push_json_has_records(v):
                             has_app_group_alarm_records = True
 
-        if app_state_exists:
+        migrated_state = app_state_exists and migration_done
+        if migrated_state:
             clean_for_non_push = (
-                migration_done
-                and not has_handback_claim
+                not has_handback_claim
                 and not has_records
                 and not has_fcm_token
                 and not has_registration_id
@@ -1161,12 +1287,16 @@ def _inspect_ios_push_state(runner, env, udid: str, is_release: bool) -> dict:
         else:
             clean_for_non_push = (
                 not has_handback_claim
+                and not has_records
+                and not has_fcm_token
+                and not has_registration_id
                 and not has_app_group_push_data
                 and not has_webkit_storage
                 and not has_queued_tokens
             )
             no_alarm_records = (
                 not has_handback_claim
+                and not has_records
                 and not has_app_group_alarm_records
                 and not has_webkit_storage
             )
@@ -1281,20 +1411,25 @@ def cmd_discover(args, home, runner, env, stdout, _stderr) -> int:
         adir = out / "android"
         adir.mkdir(parents=True, exist_ok=True)
         (adir / "devices.txt").write_text(p.stdout, encoding="utf-8")
-        for d in _parse_adb_devices(p.stdout):
+        for idx, d in enumerate(_parse_adb_devices(p.stdout), start=1):
             excl = bool(d["aliases"] & exclusions["all_tokens"])
-            tag = "EXCLUDED (do not target)" if excl else d["state"]
-            stdout.write(f"android\t{d['serial']}\t{tag}\n")
+            if excl:
+                stdout.write(f"android\t#{idx}\tEXCLUDED (do not target)\n")
+            else:
+                stdout.write(f"android\t#{idx}\t{d['state']}\tinventory={adir / 'devices.txt'}\n")
     if args.platform in ("ios", "both"):
         devices, raw_json, raw_stdout = _list_ios_devices(runner, env)
         idir = out / "ios"
         idir.mkdir(parents=True, exist_ok=True)
         (idir / "devices.json").write_text(raw_json, encoding="utf-8")
         (idir / "devices.txt").write_text(raw_stdout, encoding="utf-8")
-        for d in devices:
+        for idx, d in enumerate(devices, start=1):
             excl = bool(d["aliases"] & exclusions["all_tokens"])
-            tag = "EXCLUDED (do not target)" if excl else ("connected" if d["connected"] else "disconnected")
-            stdout.write(f"ios\t{d['canonical_device_id']}\t{tag}\n")
+            if excl:
+                stdout.write(f"ios\t#{idx}\tEXCLUDED (do not target)\n")
+            else:
+                st = "connected" if d["connected"] else "disconnected"
+                stdout.write(f"ios\t#{idx}\t{st}\tinventory={idir / 'devices.json'}\n")
     return EXIT_PASS
 
 
@@ -1446,6 +1581,7 @@ def cmd_doctor(args, home, runner, env, stdout, _stderr) -> int:
                 "doctor.txt",
                 "lock-state.txt",
                 "crash-files-before.txt",
+                "crash-files-before.json",
             )
         ]
 
@@ -1575,29 +1711,14 @@ def cmd_doctor(args, home, runner, env, stdout, _stderr) -> int:
                 raise SmokeFail(f"iOS version mismatch: expected={args.expect_version} actual={live_app['version']}")
             if args.expect_build and live_app["build"] != args.expect_build:
                 raise SmokeFail(f"iOS build mismatch: expected={args.expect_build} actual={live_app['build']}")
-            p_crash = _run_cmd(
-                runner,
-                [
-                    "xcrun",
-                    "devicectl",
-                    "device",
-                    "info",
-                    "files",
-                    "--device",
-                    dev["canonical_device_id"],
-                    "--domain-type",
-                    "systemCrashLogs",
-                ],
-                env,
-            )
-            if p_crash.returncode != 0:
-                raise SmokeBlocked("failed to list iOS baseline systemCrashLogs")
+            crash_raw_json, crash_raw_txt, _crash_names = _query_ios_crash_files(runner, env, dev["canonical_device_id"])
             push_state = _inspect_ios_push_state(runner, env, dev["canonical_device_id"], args.tier == "tier-b")
             push_state["run_id"] = run_id
 
             _write_excl_text(out_dir / "lock-state.txt", p_lock.stdout)
             _write_excl_text(out_dir / "doctor.txt", live_app["raw_stdout"])
-            _write_excl_text(out_dir / "crash-files-before.txt", p_crash.stdout)
+            _write_excl_text(out_dir / "crash-files-before.txt", crash_raw_txt)
+            _write_excl_text(out_dir / "crash-files-before.json", crash_raw_json)
             _write_excl_json(out_dir / "push-state.json", push_state)
             baseline = {
                 "run_id": run_id,
@@ -1685,6 +1806,12 @@ def cmd_build_inputs(args, home, runner, env, stdout, _stderr) -> int:
 
             if f"name='{BUNDLE_ID}'" not in p_badg.stdout:
                 raise SmokeFail("APK package name mismatch")
+            b_vc = re.search(r"versionCode='(\d+)'", p_badg.stdout)
+            b_vn = re.search(r"versionName='([^']+)'", p_badg.stdout)
+            if not b_vc or not b_vn:
+                raise SmokeBlocked("aapt2 badging missing versionCode or versionName")
+            if b_vn.group(1) != baseline.get("installed_version") or b_vc.group(1) != baseline.get("installed_build"):
+                raise SmokeBlocked("APK versionName/versionCode does not match doctor baseline.json")
             is_debuggable = "application-debuggable" in p_badg.stdout
             if tier in ("tier-a-core", "tier-a-ads") and not is_debuggable:
                 raise SmokeFail("Tier A APK must be debuggable")
@@ -1827,7 +1954,7 @@ def cmd_build_inputs(args, home, runner, env, stdout, _stderr) -> int:
                     raise SmokeFail("Tier A iOS .app must use Google test publisher AdMob IDs (3940256099942544)")
                 report_lines.append("ios_ad_units=google-test")
             else:
-                repo_root = Path(__file__).resolve().parents[3]
+                repo_root = Path(__file__).resolve().parents[4]
                 checker = repo_root / "ios/tools/ads/check_release.py"
                 if not checker.is_file() or not os.access(str(checker), os.R_OK):
                     raise SmokeBlocked(f"iOS release ad checker missing or unreadable: {checker}")
@@ -1838,6 +1965,12 @@ def cmd_build_inputs(args, home, runner, env, stdout, _stderr) -> int:
 
             receipt = _read_json(Path(args.install_receipt), "install-receipt")
             live_app = _query_ios_app(runner, env, dev["canonical_device_id"])
+            if (
+                live_app["version"] != baseline.get("installed_version")
+                or live_app["build"] != baseline.get("installed_build")
+                or live_app["url"] != baseline.get("installed_url")
+            ):
+                raise SmokeBlocked("installed iOS app changed since doctor baseline.json")
             if live_app["version"] != str(info.get("CFBundleShortVersionString", "")) or live_app["build"] != str(
                 info.get("CFBundleVersion", "")
             ):
@@ -1948,6 +2081,8 @@ def cmd_launch(args, home, runner, env, stdout, _stderr) -> int:
                 live_ps = _inspect_android_push_state(runner, env, dev["serial"], bool(baseline.get("installed_debuggable")))
                 if live_ps.get("status") != "PASS":
                     raise SmokeBlocked(f"quiescent Android push-state check blocked: {live_ps.get('reason')}")
+                if live_ps.get("quiescent") is not True:
+                    raise SmokeBlocked("Android app process is not quiescent before push-state gate")
                 if tier == "tier-a-core" and not live_ps.get("clean_for_non_push"):
                     raise SmokeBlocked("tier-a-core launch blocked: push-state is not clean_for_non_push")
                 if tier == "tier-a-ads" and push_scope == "ad-only" and not live_ps.get("no_alarm_records"):
@@ -1989,32 +2124,34 @@ def cmd_launch(args, home, runner, env, stdout, _stderr) -> int:
             )
             if p_lock.returncode != 0 or re.search(r"passcodeRequired\s*:\s*true", p_lock.stdout, re.I):
                 raise SmokeBlocked("iOS device is locked or lockState unreadable")
-            # Terminate running TodayWeather if active so push-state check is quiescent
+            # Terminate running TodayWeather if active so push-state check is strictly quiescent
             p_pr = _run_cmd(
                 runner, ["xcrun", "devicectl", "device", "info", "processes", "--device", dev["canonical_device_id"]], env
             )
-            if p_pr.returncode == 0:
-                for ln in p_pr.stdout.splitlines():
-                    if "TodayWeather.app/TodayWeather" in ln:
-                        m = re.match(r"^\s*(\d+)\b", ln)
-                        if m:
-                            p_term = _run_cmd(
-                                runner,
-                                [
-                                    "xcrun",
-                                    "devicectl",
-                                    "device",
-                                    "process",
-                                    "terminate",
-                                    "--device",
-                                    dev["canonical_device_id"],
-                                    "--pid",
-                                    m.group(1),
-                                ],
-                                env,
-                            )
-                            if p_term.returncode != 0:
-                                raise SmokeBlocked("failed to terminate running TodayWeather before quiescent push-state check")
+            if p_pr.returncode != 0:
+                raise SmokeBlocked("devicectl device info processes failed before quiescent launch gate")
+            for ln in p_pr.stdout.splitlines():
+                if "TodayWeather.app/TodayWeather" in ln:
+                    m = re.match(r"^\s*(\d+)\b", ln)
+                    if not m:
+                        raise SmokeBlocked("could not parse PID for running TodayWeather process")
+                    p_term = _run_cmd(
+                        runner,
+                        [
+                            "xcrun",
+                            "devicectl",
+                            "device",
+                            "process",
+                            "terminate",
+                            "--device",
+                            dev["canonical_device_id"],
+                            "--pid",
+                            m.group(1),
+                        ],
+                        env,
+                    )
+                    if p_term.returncode != 0:
+                        raise SmokeBlocked("failed to terminate running TodayWeather before quiescent push-state check")
             live_app = _query_ios_app(runner, env, dev["canonical_device_id"])
             if (
                 live_app["url"] != bi.get("installed_url")
@@ -2028,6 +2165,8 @@ def cmd_launch(args, home, runner, env, stdout, _stderr) -> int:
                 live_ps = _inspect_ios_push_state(runner, env, dev["canonical_device_id"], tier == "tier-b")
                 if live_ps.get("status") != "PASS":
                     raise SmokeBlocked(f"quiescent iOS push-state check blocked: {live_ps.get('reason')}")
+                if live_ps.get("quiescent") is not True:
+                    raise SmokeBlocked("iOS TodayWeather process is not quiescent before push-state gate")
                 if tier == "tier-a-core" and not live_ps.get("clean_for_non_push"):
                     raise SmokeBlocked("tier-a-core iOS launch blocked: push-state not clean_for_non_push")
                 if tier == "tier-a-ads" and push_scope == "ad-only" and not live_ps.get("no_alarm_records"):
@@ -2229,18 +2368,56 @@ def cmd_font_scale(args, home, runner, env, stdout, _stderr) -> int:
     return EXIT_PASS
 
 
-def _extract_ios_ips_names(listing: str) -> set:
+def _parse_ios_crash_files_json(raw_json: str) -> set:
+    try:
+        payload = json.loads(raw_json)
+    except ValueError as exc:
+        raise SmokeBlocked("failed to parse devicectl systemCrashLogs JSON") from exc
+    if not isinstance(payload, dict):
+        raise SmokeBlocked("unexpected devicectl systemCrashLogs JSON root")
+    res = payload.get("result")
+    if not isinstance(res, dict) or not isinstance(res.get("files"), list):
+        raise SmokeBlocked("unexpected devicectl systemCrashLogs JSON structure (missing result.files list)")
     names = set()
-    for raw in listing.splitlines():
-        line = raw.strip()
-        if not line:
-            continue
-        for tok in line.split():
-            base = tok.rsplit("/", 1)[-1]
-            if IOS_IPS_RE.match(base):
-                names.add(base)
-                break
+    for entry in res["files"]:
+        if not isinstance(entry, dict):
+            raise SmokeBlocked("unexpected file entry in devicectl systemCrashLogs JSON")
+        raw_name = entry.get("name") or entry.get("relativePath")
+        if not isinstance(raw_name, str) or not raw_name.strip():
+            raise SmokeBlocked("missing name/relativePath in devicectl systemCrashLogs JSON entry")
+        base = raw_name.strip().rsplit("/", 1)[-1]
+        if IOS_IPS_RE.match(base):
+            names.add(base)
     return names
+
+
+def _query_ios_crash_files(runner, env, udid: str) -> tuple:
+    with tempfile.TemporaryDirectory(prefix="tw-ios-crash-") as td:
+        jp = Path(td) / "crash-files.json"
+        p = _run_cmd(
+            runner,
+            [
+                "xcrun",
+                "devicectl",
+                "device",
+                "info",
+                "files",
+                "--device",
+                udid,
+                "--domain-type",
+                "systemCrashLogs",
+                "--json-output",
+                str(jp),
+            ],
+            env,
+        )
+        if p.returncode != 0:
+            raise SmokeBlocked("failed to collect iOS systemCrashLogs")
+        if not jp.is_file():
+            raise SmokeBlocked("devicectl device info files did not write JSON output")
+        raw_json = jp.read_text(encoding="utf-8")
+    names = _parse_ios_crash_files_json(raw_json)
+    return raw_json, p.stdout, names
 
 
 def cmd_check_crashes(args, home, runner, env, stdout, _stderr) -> int:
@@ -2267,6 +2444,7 @@ def cmd_check_crashes(args, home, runner, env, stdout, _stderr) -> int:
         owned = [
             out_dir / f"crashes-{phase}.json",
             out_dir / f"crash-files-after-{phase}.txt",
+            out_dir / f"crash-files-after-{phase}.json",
             out_dir / f"new-app-crashes-{phase}.txt",
         ]
 
@@ -2339,50 +2517,43 @@ def cmd_check_crashes(args, home, runner, env, stdout, _stderr) -> int:
         else:
             reboot_verified = None
             if phase == "pre-reboot":
-                prev_file = out_dir / "crash-files-before.txt"
+                prev_file = out_dir / "crash-files-before.json"
                 if not prev_file.is_file():
-                    raise SmokeBlocked("missing iOS Doctor baseline crash-files-before.txt")
-                prev_text = prev_file.read_text(encoding="utf-8")
+                    raise SmokeBlocked("missing iOS Doctor baseline crash-files-before.json")
+                prev_names = _parse_ios_crash_files_json(prev_file.read_text(encoding="utf-8"))
             else:
                 pre_rec = _read_json(out_dir / "crashes-pre-reboot.json", "crashes-pre-reboot.json")
                 if pre_rec.get("run_id") != run_id or pre_rec.get("completed") is not True:
                     raise SmokeBlocked("completed iOS pre-reboot crash receipt for this run_id is required")
-                prev_file = out_dir / "crash-files-after-pre-reboot.txt"
+                prev_file = out_dir / "crash-files-after-pre-reboot.json"
                 if not prev_file.is_file():
-                    raise SmokeBlocked("missing crash-files-after-pre-reboot.txt")
-                prev_text = prev_file.read_text(encoding="utf-8")
+                    raise SmokeBlocked("missing crash-files-after-pre-reboot.json")
+                prev_names = _parse_ios_crash_files_json(prev_file.read_text(encoding="utf-8"))
                 pre_boot = pre_rec.get("boot_meta") or {}
                 cur_boot = dev.get("boot_meta") or {}
+                pre_up = pre_boot.get("uptime")
+                cur_up = cur_boot.get("uptime")
                 if pre_boot.get("booted_at") and cur_boot.get("booted_at"):
                     if cur_boot["booted_at"] == pre_boot["booted_at"]:
                         raise SmokeBlocked("iOS device boot time unchanged; device has not rebooted")
                     reboot_verified = "devicectl-boot-time"
+                elif (
+                    isinstance(pre_up, (int, float))
+                    and not isinstance(pre_up, bool)
+                    and isinstance(cur_up, (int, float))
+                    and not isinstance(cur_up, bool)
+                    and cur_up < pre_up
+                ):
+                    reboot_verified = "devicectl-uptime-decrease"
                 elif args.operator_attested_reboot:
                     reboot_verified = "operator-attested"
                 else:
                     raise SmokeBlocked("iOS reboot could not be proved via devicectl; pass --operator-attested-reboot after rebooting")
 
-            p_list = _run_cmd(
-                runner,
-                [
-                    "xcrun",
-                    "devicectl",
-                    "device",
-                    "info",
-                    "files",
-                    "--device",
-                    dev["canonical_device_id"],
-                    "--domain-type",
-                    "systemCrashLogs",
-                ],
-                env,
-            )
-            if p_list.returncode != 0:
-                raise SmokeBlocked("failed to collect iOS systemCrashLogs")
-            prev_names = _extract_ios_ips_names(prev_text)
-            cur_names = _extract_ios_ips_names(p_list.stdout)
+            cur_raw_json, cur_raw_txt, cur_names = _query_ios_crash_files(runner, env, dev["canonical_device_id"])
             new_crashes = sorted(cur_names - prev_names)
-            _write_excl_text(out_dir / f"crash-files-after-{phase}.txt", p_list.stdout)
+            _write_excl_text(out_dir / f"crash-files-after-{phase}.txt", cur_raw_txt)
+            _write_excl_text(out_dir / f"crash-files-after-{phase}.json", cur_raw_json)
             _write_excl_text(out_dir / f"new-app-crashes-{phase}.txt", "\n".join(new_crashes) + ("\n" if new_crashes else ""))
             ok = len(new_crashes) == 0
             _write_excl_json(
