@@ -7,16 +7,24 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInRoot
+import kotlin.math.abs
 
 /**
  * The shell's pages and their scrolls (#3270, design E). Each page's viewport ends at the stack's top; when a strip is
@@ -51,6 +59,23 @@ internal class PageViewport {
 
         /** What this frame's padding change still has to move, taken as the scroll is laid out (same frame). */
         var rest = 0f
+
+        /** Vertical scroll distance (px) lost to clamping when a BA-6 hide released the banner strip (#3388). */
+        var pendingRestore = 0
+        /** The scroll offset right after clamping, to detect any subsequent scroll before the strip returns. */
+        var clampedAtValue = 0
+        /** Scrollable content height (`viewportSize + maxValue`) when clamped; <= 0 when unknown. */
+        var savedContentHeight = 0
+        /** True if the reader manually scrolled this owner vertically while a BA-6 hide/release cycle was active. */
+        var userScrolled = false
+        /** The scroll offset at the end of the last committed layout pass (-1 before the first). */
+        var lastCommittedValue = -1
+
+        fun clearRestore() {
+            pendingRestore = 0
+            clampedAtValue = 0
+            savedContentHeight = 0
+        }
     }
 
     /** Non-scroll focus container registered on a shell layer (#3276) so nested focus targets survive covering. */
@@ -65,6 +90,11 @@ internal class PageViewport {
     /** The height each layer's viewport kept below its top as last committed ([commit]); NaN before the first. */
     private val layerKept = floatArrayOf(Float.NaN, Float.NaN)
     private var imePx = 0f
+    private var lastWidth = Float.NaN
+    private var lastFullHeight = Float.NaN
+    private var hadStrip = false
+    private var tabHiddenNow = false
+    private var stripReleasedByHide = false
 
     fun add(owner: Owner) {
         owners += owner
@@ -72,6 +102,17 @@ internal class PageViewport {
 
     fun remove(owner: Owner) {
         owners -= owner
+    }
+
+    /** True while a BA-6 hiding condition holds or a strip released by one has not yet returned. */
+    internal fun isHidingTabStrip(): Boolean = tabHiddenNow || (!hadStrip && stripReleasedByHide)
+
+    /** Records a manual vertical scroll on [owner], clearing any pending BA-6 scroll restoration (#3388). */
+    internal fun onManualScroll(owner: Owner) {
+        if (owner.layer == TAB_LAYER) {
+            if (isHidingTabStrip()) owner.userScrolled = true
+            owner.clearRestore()
+        }
     }
 
     fun addFocusContainer(container: FocusContainer) {
@@ -104,10 +145,18 @@ internal class PageViewport {
         bottom = coordinates.positionInRoot().y + coordinates.size.height
     }
 
+    /** Pre-measure snapshot of a tab scroll owner, read without mutating state during [prepare]. */
+    internal class TabSnapshot(val owner: Owner, val preValue: Int, val preMax: Int, val preViewport: Int)
+
     /** Scroll adjustment computed during measure and applied once in placement if this layout is placed ([prepare]/[commit]). */
     internal class PendingLayout(
         val kept: FloatArray,
+        val width: Float,
+        val height: Float,
         val ime: Float,
+        val hasStrip: Boolean,
+        val tabHidden: Boolean,
+        val tabSnapshots: List<TabSnapshot>,
         val owner: Owner?,
         val by: Float,
         val isDialog: () -> Boolean = { false },
@@ -116,15 +165,28 @@ internal class PageViewport {
     }
 
     /**
-     * Reads the current viewport, live cover state, and accessibility focus during measure without mutating scroll or
-     * history state (CODEX-3396-8, -12, -14): [height] is the viewport box's height in this measure pass, [tab] its bottom
-     * padding, [over] the bottom inset a page over the tabs ends at, [ime] the keyboard height (pixels), and [dialog] reads
-     * live cover state (`CoverBanner` registers in `DisposableEffect` after composition). Because this runs before child
-     * scroll layers measure with the new padding, focused descendants at the viewport's end are not yet clipped out of
-     * screen bounds. Returns a [PendingLayout] that [commit] applies only if this pass is actually placed, so unplaced
+     * Reads the current viewport, live cover state, tab scroll pre-measure metrics, and accessibility focus during
+     * measure without mutating scroll or history state (CODEX-3396-8, -12, -14; #3388): [width] and [height] are the
+     * viewport box's dimensions in this measure pass, [tab] its bottom padding, [over] the bottom inset a page over the
+     * tabs ends at, [ime] the keyboard height (pixels), [hasStrip] whether a banner strip is reserved, [tabHidden]
+     * whether a BA-6 hiding condition holds on the tab, and [dialog] reads live cover state (`CoverBanner` registers in
+     * `DisposableEffect` after composition). Because this runs before child scroll layers measure with the new padding,
+     * focused descendants at the viewport's end are not yet clipped out of screen bounds and pre-clamp scroll values are
+     * still intact. Returns a [PendingLayout] that [commit] applies only if this pass is actually placed, so unplaced
      * speculative measures never move the page or overwrite [layerKept].
      */
-    fun prepare(view: View, height: Float, tab: Float, over: Float, ime: Float, overTabs: Boolean, dialog: () -> Boolean): PendingLayout {
+    fun prepare(
+        view: View,
+        width: Float,
+        height: Float,
+        tab: Float,
+        over: Float,
+        ime: Float,
+        hasStrip: Boolean,
+        tabHidden: Boolean,
+        overTabs: Boolean,
+        dialog: () -> Boolean,
+    ): PendingLayout {
         val kept = floatArrayOf(height - tab, height + ime - over)
         val grew = FloatArray(2) { layer -> layerKept[layer].let { if (it.isNaN()) 0f else it - kept[layer] } }
         val keyboard = ime == imePx
@@ -134,27 +196,132 @@ internal class PageViewport {
             else -> NO_LAYER
         }
         val adjustment = if (keyboard && bottom > 0f && grew.any { it > 0.5f }) accessibilityFocusScroll(view, grew, covered) else null
-        return PendingLayout(kept, ime, adjustment?.first, adjustment?.second ?: 0f, dialog)
+        // Read ScrollState outside snapshot observation so measuring child verticalScroll (which updates maxValue and
+        // viewportSize in the same measure pass) never subscribes or re-invalidates the viewport layout node.
+        val tabSnapshots = Snapshot.withoutReadObservation {
+            owners.filter { it.layer == TAB_LAYER }.map {
+                TabSnapshot(it, it.state.value, it.state.maxValue, it.state.viewportSize)
+            }
+        }
+        return PendingLayout(kept, width, height, ime, hasStrip, tabHidden, tabSnapshots, adjustment?.first, adjustment?.second ?: 0f, dialog)
     }
 
     /**
-     * Commits a measured [PendingLayout] when the viewport is placed (CODEX-3396-12, -14): updates [layerKept] and [imePx]
-     * and, if no shell surface or live cover dialog opened by placement time and [prepare] computed a shrink scroll
-     * adjustment for a still-registered [Owner], scrolls its page before child scroll layers place. Each layer's end moves on
-     * its content by the change of the height it keeps under its top (`dispatchRawDelta` with any remaining range deferred to
-     * [scrollOwner]). Safe if invoked more than once for the same measure pass.
+     * Commits a measured [PendingLayout] when the viewport is placed (CODEX-3396-12, -14; #3388): updates [layerKept],
+     * [imePx], and BA-6 strip-release clamping state, restores any scroll offset clamped by a BA-6 strip release when
+     * the strip returns (reconciled with any accessibility-focus shrink scroll via `maxOf` so the two never double-scroll),
+     * and applies any accessibility-focus adjustment before child scroll layers place. Safe if invoked more than once
+     * for the same measure pass.
      */
     fun commit(pending: PendingLayout) {
         if (pending.committed) return
         pending.committed = true
+        val oldTabKept = layerKept[TAB_LAYER]
+        val fullHeight = pending.height + pending.ime
+        val windowChanged = !lastWidth.isNaN() && (abs(pending.width - lastWidth) > 0.5f || abs(fullHeight - lastFullHeight) > 0.5f)
+        lastWidth = pending.width
+        lastFullHeight = fullHeight
+        if (windowChanged) {
+            stripReleasedByHide = false
+            owners.forEach {
+                if (it.layer == TAB_LAYER) {
+                    it.clearRestore()
+                    it.userScrolled = false
+                }
+            }
+        }
+
+        val stripReleased = hadStrip && !pending.hasStrip
+        val stripReturned = !hadStrip && pending.hasStrip
+        val wasHidden = tabHiddenNow
+        val wasHidingCycle = wasHidden || (!hadStrip && stripReleasedByHide)
+        hadStrip = pending.hasStrip
+        tabHiddenNow = pending.tabHidden
+        if (stripReleased) {
+            if (pending.tabHidden || wasHidden) {
+                stripReleasedByHide = true
+            } else {
+                stripReleasedByHide = false
+                owners.forEach { if (it.layer == TAB_LAYER) it.clearRestore() }
+            }
+        }
+
         pending.kept.copyInto(layerKept)
         imePx = pending.ime
-        val owner = pending.owner
-        if (owner != null && pending.by > 0.5f && owner in owners && surfaces == 0 && !pending.isDialog()) {
-            val now = minOf(pending.by, (owner.state.maxValue - owner.state.value).toFloat())
-            if (now > 0f) owner.state.dispatchRawDelta(now)
-            owner.rest = pending.by - now
+
+        val tabKeptDelta = if (oldTabKept.isNaN()) 0f else pending.kept[TAB_LAYER] - oldTabKept
+        val restores = mutableMapOf<Owner, Float>()
+        for (snap in pending.tabSnapshots) {
+            val owner = snap.owner
+            if (owner !in owners) continue
+            val (postValue, postMax, postViewport) = Snapshot.withoutReadObservation {
+                Triple(owner.state.value, owner.state.maxValue, owner.state.viewportSize)
+            }
+            val preContent = if (snap.preMax > 0) snap.preViewport + snap.preMax else -1
+            val postContent = if (postMax > 0) postViewport + postMax else -1
+
+            if (wasHidingCycle && owner.lastCommittedValue >= 0 && snap.preValue != owner.lastCommittedValue) {
+                owner.userScrolled = true
+                owner.clearRestore()
+            }
+
+            if (owner.pendingRestore > 0) {
+                val movedSinceClamp = snap.preValue != owner.clampedAtValue
+                val contentChangedBefore = preContent > 0 && owner.savedContentHeight > 0 && abs(preContent - owner.savedContentHeight) > 2
+                val contentChangedNow = postContent > 0 && owner.savedContentHeight > 0 && abs(postContent - owner.savedContentHeight) > 2
+                if (owner.userScrolled || movedSinceClamp || contentChangedBefore || contentChangedNow) {
+                    owner.clearRestore()
+                }
+            }
+
+            if (!windowChanged && !pending.hasStrip && stripReleasedByHide && !owner.userScrolled && tabKeptDelta > 0.5f) {
+                val lost = snap.preValue - postValue
+                val sameContent = preContent <= 0 || postContent <= 0 || abs(postContent - preContent) <= 2
+                if (lost > 0 && sameContent) {
+                    if (owner.pendingRestore == 0) {
+                        owner.savedContentHeight = if (preContent > 0) preContent else postContent
+                    }
+                    owner.pendingRestore += lost
+                    owner.clampedAtValue = postValue
+                }
+            }
+
+            if (stripReturned) {
+                if (owner.pendingRestore > 0 && !owner.userScrolled && postValue == owner.clampedAtValue) {
+                    val available = (postMax - postValue).coerceAtLeast(0)
+                    val delta = minOf(owner.pendingRestore, available)
+                    if (delta > 0) restores[owner] = delta.toFloat()
+                }
+                owner.clearRestore()
+                owner.userScrolled = false
+            } else if (pending.hasStrip && !pending.tabHidden && owner.pendingRestore == 0) {
+                owner.userScrolled = false
+            }
         }
+        if (stripReturned || (pending.hasStrip && !pending.tabHidden)) {
+            stripReleasedByHide = false
+        }
+
+        val a11yOwner = pending.owner?.takeIf { pending.by > 0.5f && it in owners && surfaces == 0 && !pending.isDialog() }
+        val a11yBy = if (a11yOwner != null) pending.by else 0f
+        for ((owner, restoreBy) in restores) {
+            val by = if (owner === a11yOwner) maxOf(restoreBy, a11yBy) else restoreBy
+            applyScroll(owner, by)
+        }
+        if (a11yOwner != null && a11yOwner !in restores) {
+            applyScroll(a11yOwner, a11yBy)
+        }
+        for (snap in pending.tabSnapshots) {
+            if (snap.owner in owners) snap.owner.lastCommittedValue = Snapshot.withoutReadObservation { snap.owner.state.value }
+        }
+    }
+
+    private fun applyScroll(owner: Owner, by: Float) {
+        val now = Snapshot.withoutReadObservation {
+            minOf(by, (owner.state.maxValue - owner.state.value).toFloat().coerceAtLeast(0f))
+        }
+        if (now > 0f) owner.state.dispatchRawDelta(now)
+        owner.rest = (by - now).coerceAtLeast(0f)
     }
 
     /**
@@ -221,12 +388,34 @@ fun Modifier.scrollOwner(state: ScrollState): Modifier {
     val owners = LocalScrollOwners.current ?: return this
     val focus = remember { FocusRequester() }
     val owner = remember(owners, state, focus) { PageViewport.Owner(state, owners.layer, focus) }
+    val scrollObserver = remember(owners, owner) {
+        object : NestedScrollConnection {
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (abs(consumed.y) > 0.5f) owners.viewport.onManualScroll(owner)
+                return Offset.Zero
+            }
+        }
+    }
     DisposableEffect(owners, owner) {
         owners.viewport.add(owner)
         onDispose { owners.viewport.remove(owner) }
     }
+    LaunchedEffect(owners, owner, state) {
+        var last = state.value
+        snapshotFlow { state.value }.collect { value ->
+            if (value != last) {
+                last = value
+                if ((owner.pendingRestore > 0 && value != owner.clampedAtValue) ||
+                    (owner.pendingRestore == 0 && owners.viewport.isHidingTabStrip())
+                ) {
+                    owners.viewport.onManualScroll(owner)
+                }
+            }
+        }
+    }
     return this
         .focusRequester(focus)
+        .nestedScroll(scrollObserver)
         .onPlaced {
             owner.top = it.positionInRoot().y
             owner.bottom = owner.top + it.size.height

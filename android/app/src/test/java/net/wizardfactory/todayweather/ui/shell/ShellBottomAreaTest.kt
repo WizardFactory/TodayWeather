@@ -1824,4 +1824,325 @@ class ShellBottomAreaTest {
         assertEquals("opening an in-page cover in the same frame as a shrink keeps the overlay list un-scrolled",
             0f, listOffset(), 0.5f)
     }
+
+    /**
+     * #3388 (BA-6, BA-10, BA-12): a reader at the end of a tab page keeps the exact end (last row whole above the
+     * banner strip and clickable) after every BA-6 hiding condition that releases the strip (> 300 ms) and returns:
+     * side menu, exit dialog, CoverBanner popup/loading/share sheet, tab hidesBanner (S02 editing), and keyboard.
+     */
+    @Test
+    fun BA_6_scrollPositionRestoresAtEndAfterEveryHidingCondition() {
+        val banner = TestBanner()
+        var coverOpen by mutableStateOf(false)
+        var tabHides by mutableStateOf(false)
+        rule.setContent {
+            TodayWeatherShell(
+                ShellState(Theme.LIGHT, "KR", Tab.HOURLY, "2.2.0"),
+                onRefresh = {},
+                onMenuRow = {},
+                onExit = {},
+                banner = banner.host(),
+                popups = { if (coverOpen) Box(Modifier.fillMaxSize()) { CoverBanner() } },
+            ) {
+                TabContent(refreshing = false, hidesBanner = tabHides, page = {
+                    val scroll = rememberScrollState()
+                    Column(Modifier.fillMaxSize().scrollOwner(scroll).verticalScroll(scroll).testTag(LONG_PAGE)) {
+                        repeat(ROWS) { i ->
+                            Text("row $i", Modifier.fillMaxWidth().height(48.dp).clickable { rowTaps += i }.testTag(row(i)))
+                        }
+                    }
+                })
+            }
+        }
+        rule.waitForIdle()
+        insets()
+        quiet()
+        assertTrue(exists(ShellTags.BANNER_STRIP))
+        rule.onNodeWithTag(LONG_PAGE).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 1_000_000f) }
+        rule.waitForIdle()
+        quiet()
+        val end = pageOffset()
+        val stripTop = bounds(ShellTags.BANNER_STRIP).top
+        near("last row starts whole above banner", stripTop, rule.onNodeWithTag(row(ROWS - 1)).getUnclippedBoundsInRoot().bottom)
+
+        fun assertRestored(label: String) {
+            assertTrue("$label: strip returned", exists(ShellTags.BANNER_STRIP))
+            assertEquals("$label: offset restored to exact end", end, pageOffset(), 0.5f)
+            near("$label: last row whole above banner", stripTop, rule.onNodeWithTag(row(ROWS - 1)).getUnclippedBoundsInRoot().bottom)
+        }
+
+        // Side menu > 300 ms
+        rule.onNodeWithTag(ShellTags.MENU_BUTTON).performClick()
+        rule.waitForIdle()
+        quiet()
+        assertFalse(exists(ShellTags.BANNER_STRIP))
+        rule.onNodeWithTag(ShellTags.MENU_BACK).performClick()
+        rule.waitForIdle()
+        quiet()
+        assertRestored("side menu")
+
+        // Exit dialog > 300 ms
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.waitForIdle()
+        quiet()
+        assertFalse(exists(ShellTags.BANNER_STRIP))
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.waitForIdle()
+        quiet()
+        assertRestored("exit dialog")
+
+        // CoverBanner (popup / loading / share sheet) > 300 ms
+        coverOpen = true
+        rule.waitForIdle()
+        quiet()
+        assertFalse(exists(ShellTags.BANNER_STRIP))
+        coverOpen = false
+        rule.waitForIdle()
+        quiet()
+        assertRestored("cover popup")
+
+        // Tab hidesBanner (S02 editing) > 300 ms
+        tabHides = true
+        rule.waitForIdle()
+        quiet()
+        assertFalse(exists(ShellTags.BANNER_STRIP))
+        tabHides = false
+        rule.waitForIdle()
+        quiet()
+        assertRestored("tab hidesBanner")
+
+        // Keyboard > 300 ms
+        insets(ime = 300)
+        quiet()
+        assertFalse(exists(ShellTags.BANNER_STRIP))
+        insets(ime = 0)
+        quiet()
+        assertRestored("keyboard")
+
+        // Last row is still clickable without scrolling.
+        rule.onNodeWithTag(row(ROWS - 1)).performTouchInput { click(Offset(width / 2f, height - 4f)) }
+        rule.waitForIdle()
+        assertEquals(listOf(ROWS - 1), rowTaps)
+    }
+
+    /** #3388 edge cases: partial clamp within one banner-height restores exact offset; middle of page is unchanged; brief (< 300 ms) hide changes nothing. */
+    @Test
+    fun BA_6_partialClampMiddleOfPageAndBriefHide() {
+        val banner = TestBanner()
+        show(banner, longPage = true)
+        insets()
+        quiet()
+        val maxEnd = run {
+            rule.onNodeWithTag(LONG_PAGE).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 1_000_000f) }
+            rule.waitForIdle()
+            quiet()
+            pageOffset()
+        }
+
+        // 1. Partially clamped: 40 px above max (less than 108 px strip).
+        val partial = maxEnd - 40f
+        rule.onNodeWithTag(LONG_PAGE).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -40f) }
+        rule.waitForIdle()
+        quiet()
+        assertEquals(partial, pageOffset(), 0.5f)
+        rule.onNodeWithTag(ShellTags.MENU_BUTTON).performClick()
+        rule.waitForIdle()
+        quiet()
+        assertFalse(exists(ShellTags.BANNER_STRIP))
+        assertTrue("partially clamped (${pageOffset()} < $partial)", pageOffset() < partial - 10f)
+        rule.onNodeWithTag(ShellTags.MENU_BACK).performClick()
+        rule.waitForIdle()
+        quiet()
+        assertTrue(exists(ShellTags.BANNER_STRIP))
+        assertEquals("exact pre-release offset restored", partial, pageOffset(), 0.5f)
+
+        // 2. Brief open/close (< 300 ms): strip never released, offset untouched.
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithTag(ShellTags.MENU_BUTTON).performClick()
+        repeat(14) {
+            rule.mainClock.advanceTimeByFrame()
+            rule.waitForIdle()
+        }
+        assertTrue("strip still reserved under 300 ms", exists(ShellTags.BANNER_STRIP))
+        rule.onNodeWithTag(ShellTags.MENU_BACK).performClick()
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        quiet()
+        assertEquals("brief hide keeps exact offset", partial, pageOffset(), 0.5f)
+
+        // 3. Middle of page (not clamped when strip released): nothing changes.
+        rule.onNodeWithTag(LONG_PAGE).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -2000f) }
+        rule.waitForIdle()
+        quiet()
+        val middle = pageOffset()
+        rule.onNodeWithTag(ShellTags.MENU_BUTTON).performClick()
+        rule.waitForIdle()
+        quiet()
+        assertFalse(exists(ShellTags.BANNER_STRIP))
+        assertEquals("not clamped in the middle", middle, pageOffset(), 0.5f)
+        rule.onNodeWithTag(ShellTags.MENU_BACK).performClick()
+        rule.waitForIdle()
+        quiet()
+        assertTrue(exists(ShellTags.BANNER_STRIP))
+        assertEquals("unchanged on return", middle, pageOffset(), 0.5f)
+    }
+
+    /** #3388 edge case: manual scroll while banner is hidden (after strip release or with keyboard open) clears pending restore so we never jump against user scroll. */
+    @Test
+    fun BA_6_manualScrollWhileBannerHiddenClearsPendingRestore() {
+        val banner = TestBanner()
+        var tabHides by mutableStateOf(false)
+        rule.setContent {
+            TodayWeatherShell(
+                ShellState(Theme.LIGHT, "KR", Tab.HOURLY, "2.2.0"),
+                onRefresh = {},
+                onMenuRow = {},
+                onExit = {},
+                banner = banner.host(),
+            ) {
+                TabContent(refreshing = false, hidesBanner = tabHides, page = {
+                    val scroll = rememberScrollState()
+                    Column(Modifier.fillMaxSize().scrollOwner(scroll).verticalScroll(scroll).testTag(LONG_PAGE)) {
+                        repeat(ROWS) { i ->
+                            Text("row $i", Modifier.fillMaxWidth().height(48.dp).testTag(row(i)))
+                        }
+                    }
+                })
+            }
+        }
+        rule.waitForIdle()
+        insets()
+        quiet()
+        rule.onNodeWithTag(LONG_PAGE).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 1_000_000f) }
+        rule.waitForIdle()
+        quiet()
+        val end = pageOffset()
+
+        // 1. After strip release (S02 editing): user scrolls up and even back down -> pending restore cleared.
+        tabHides = true
+        rule.waitForIdle()
+        quiet()
+        assertFalse(exists(ShellTags.BANNER_STRIP))
+        val clamped = pageOffset()
+        assertTrue("clamped on release", clamped < end - 10f)
+        rule.onNodeWithTag(LONG_PAGE).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -200f) }
+        rule.waitForIdle()
+        rule.onNodeWithTag(LONG_PAGE).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 200f) }
+        rule.waitForIdle()
+        assertEquals(clamped, pageOffset(), 0.5f)
+        tabHides = false
+        rule.waitForIdle()
+        quiet()
+        assertTrue(exists(ShellTags.BANNER_STRIP))
+        assertEquals("no jump after user scrolled while hidden", clamped, pageOffset(), 0.5f)
+
+        // 2. While keyboard is open: user scrolls slightly up (still above clamped max) -> closing keyboard & strip return do NOT jump back.
+        rule.onNodeWithTag(LONG_PAGE).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 1_000_000f) }
+        rule.waitForIdle()
+        quiet()
+        assertEquals(end, pageOffset(), 0.5f)
+        insets(ime = 300)
+        quiet()
+        assertFalse(exists(ShellTags.BANNER_STRIP))
+        rule.onNodeWithTag(LONG_PAGE).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -30f) }
+        rule.waitForIdle()
+        insets(ime = 0)
+        quiet()
+        assertTrue(exists(ShellTags.BANNER_STRIP))
+        assertEquals("no jump after user scrolled with keyboard open", clamped, pageOffset(), 0.5f)
+    }
+
+    /** #3388 edge case: content change (refresh/place change) or tab switch while hidden clears pending restore. */
+    @Test
+    fun BA_6_contentChangeOrTabSwitchClearsPendingRestore() {
+        val banner = TestBanner()
+        var rowCount by mutableStateOf(ROWS)
+        val nav = ShellNavigation(Tab.HOURLY)
+        rule.setContent {
+            TodayWeatherShell(
+                ShellState(Theme.LIGHT, "KR", Tab.HOURLY, "2.2.0"),
+                onRefresh = {},
+                onMenuRow = {},
+                onExit = {},
+                banner = banner.host(),
+                navigation = nav,
+            ) { tab ->
+                TabContent(refreshing = false, page = {
+                    val scroll = androidx.compose.runtime.key(tab) { rememberScrollState() }
+                    Column(Modifier.fillMaxSize().scrollOwner(scroll).verticalScroll(scroll).testTag(LONG_PAGE)) {
+                        repeat(rowCount) { i ->
+                            Text("row $i", Modifier.fillMaxWidth().height(48.dp).testTag(row(i)))
+                        }
+                    }
+                })
+            }
+        }
+        rule.waitForIdle()
+        insets()
+        quiet()
+        rule.onNodeWithTag(LONG_PAGE).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 1_000_000f) }
+        rule.waitForIdle()
+        quiet()
+        val end = pageOffset()
+
+        // 1. Content grows while menu is open -> pending restore cleared (does not jump after content changed).
+        nav.menuOpen = true
+        rule.waitForIdle()
+        quiet()
+        val clamped = pageOffset()
+        assertTrue(clamped < end - 10f)
+        rowCount = ROWS + 10
+        rule.waitForIdle()
+        nav.menuOpen = false
+        rule.waitForIdle()
+        quiet()
+        assertTrue(exists(ShellTags.BANNER_STRIP))
+        assertEquals("content height changed while hidden: no stale restore", clamped, pageOffset(), 0.5f)
+
+        // 2. Tab switch while menu is open -> new tab starts at 0, never receives old tab's restore.
+        rule.onNodeWithTag(LONG_PAGE).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 1_000_000f) }
+        rule.waitForIdle()
+        quiet()
+        nav.menuOpen = true
+        rule.waitForIdle()
+        quiet()
+        nav.selected = Tab.DAILY
+        nav.menuOpen = false
+        rule.waitForIdle()
+        quiet()
+        assertTrue(exists(ShellTags.BANNER_STRIP))
+        assertEquals("new tab stays at 0", 0f, pageOffset(), 0.5f)
+    }
+
+    /** #3388 edge case: TalkBack accessibility-focus adjustment (#3270) and BA-6 scroll restore do not double-scroll. */
+    @Test
+    fun BA_6_talkBackFocusAndScrollRestoreDoNotDoubleScroll() {
+        val banner = TestBanner()
+        accessibleLongPage(banner)
+        rule.onNodeWithTag(LONG_PAGE).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 1_000_000f) }
+        rule.waitForIdle()
+        quiet()
+        val maxEnd = pageOffset()
+        // Partially clamped (40 px from end), with TalkBack focus on the last fully visible row above the stack.
+        val partial = maxEnd - 40f
+        rule.onNodeWithTag(LONG_PAGE).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -40f) }
+        rule.waitForIdle()
+        quiet()
+        val focusedRow = (0 until ROWS).last { node(row(it)).fullBottom() <= stackTopPx() - 1f }
+        assertTrue(accessibilityAction(node(row(focusedRow)).id, accessibilityFocus))
+
+        rule.onNodeWithTag(ShellTags.MENU_BUTTON).performClick()
+        rule.waitForIdle()
+        quiet()
+        assertFalse(exists(ShellTags.BANNER_STRIP))
+        val clamped = pageOffset()
+        assertTrue("clamped below partial", clamped < partial - 10f)
+
+        rule.onNodeWithTag(ShellTags.MENU_BACK).performClick()
+        rule.waitForIdle()
+        quiet()
+        assertTrue(exists(ShellTags.BANNER_STRIP))
+        assertTrue("focused row stays whole above the stack", wholeAboveTheStack(focusedRow))
+        assertEquals("reconciled without double-scroll: restored to partial offset", partial, pageOffset(), 1f)
+    }
 }

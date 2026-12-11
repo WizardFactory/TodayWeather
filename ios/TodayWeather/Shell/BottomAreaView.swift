@@ -285,6 +285,173 @@ struct ShellWindowProbe: UIViewRepresentable {
     }
 }
 
+/// Observes the active tab page's vertical `UIScrollView` and synchronously restores scroll offset lost to clamping
+/// when a BA-6 hiding condition releases the banner strip and the strip later returns (#3388, specs/issue-3246.md
+/// BA-6, BA-10). Placed inside `tab.page`'s `.id(model.pageVisit)` scope so tab switches and place changes start fresh.
+struct TabScrollRestoreProbe: UIViewRepresentable {
+    let hasStrip: Bool
+    let hidden: Bool
+    let keyboardOpen: Bool
+    let contentInset: CGFloat
+    let windowSize: CGSize
+
+    func makeUIView(context: Context) -> ProbeView {
+        let view = ProbeView()
+        view.isUserInteractionEnabled = false
+        view.isAccessibilityElement = false
+        view.accessibilityElementsHidden = true
+        view.backgroundColor = .clear
+        view.update(hasStrip: hasStrip, hidden: hidden, keyboardOpen: keyboardOpen,
+                    contentInset: contentInset, windowSize: windowSize)
+        return view
+    }
+
+    func updateUIView(_ view: ProbeView, context: Context) {
+        view.update(hasStrip: hasStrip, hidden: hidden, keyboardOpen: keyboardOpen,
+                    contentInset: contentInset, windowSize: windowSize)
+    }
+
+    final class ProbeView: UIView {
+        private var restore = TabScrollRestore()
+        private weak var scrollView: UIScrollView?
+        private var kvo: [NSKeyValueObservation] = []
+        private var contentInset: CGFloat = 0
+        private var lastContentInset: CGFloat = 0
+        private var isRestoring = false
+        private var deferredCheckScheduled = false
+
+        func update(hasStrip: Bool, hidden: Bool, keyboardOpen: Bool, contentInset: CGFloat, windowSize: CGSize) {
+            if abs(self.contentInset - contentInset) > 0.5 {
+                lastContentInset = self.contentInset
+                self.contentInset = contentInset
+            }
+            restore.updateShell(hasStrip: hasStrip, hidden: hidden, keyboardOpen: keyboardOpen,
+                                windowWidth: Double(windowSize.width), windowHeight: Double(windowSize.height))
+            resolveScrollView()
+            scrollChanged()
+            setNeedsLayout()
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window == nil {
+                detach()
+            } else {
+                setNeedsLayout()
+            }
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            guard window != nil else { return }
+            resolveScrollView()
+            scrollChanged()
+            // If UIKit has not yet updated the scroll view's adjustedContentInset in this pass, re-check immediately
+            // after layout finishes so the restore still completes with no user interaction.
+            if restore.pendingRestore > 0.5, let scroll = scrollView,
+               abs(scroll.adjustedContentInset.bottom - contentInset) >= 2.0, !deferredCheckScheduled {
+                deferredCheckScheduled = true
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
+                    self.deferredCheckScheduled = false
+                    self.scrollChanged()
+                }
+            }
+        }
+
+        private func detach() {
+            kvo.removeAll()
+            scrollView = nil
+            restore.resetScroll()
+        }
+
+        private func resolveScrollView() {
+            guard let window else { return }
+            if let current = scrollView, current.window === window { return }
+            if scrollView != nil { detach() }
+            // Only discover the tab's vertical scroll view when the shell bottom inset is applied (keyboard closed),
+            // so `adjustedContentInset.bottom` uniquely identifies the tab page's scroll view and excludes SideMenu,
+            // pages over the tabs, popups, and horizontal chart scrollers (`.withoutShellBottomInset()`).
+            guard contentInset > 1.0 else { return }
+            let probeFrame = convert(bounds, to: window)
+            guard probeFrame.width > 1, probeFrame.height > 1 else { return }
+
+            var candidates: [UIScrollView] = []
+            var queue: [UIView] = [window]
+            while let view = queue.popLast() {
+                if let scroll = view as? UIScrollView, !scroll.isHidden, scroll.alpha > 0.01 {
+                    let frame = scroll.convert(scroll.bounds, to: window)
+                    let vertical = !(scroll.alwaysBounceHorizontal && !scroll.alwaysBounceVertical)
+                    let insetMatches = abs(scroll.adjustedContentInset.bottom - contentInset) < 2.0
+                        || (lastContentInset > 1.0 && abs(scroll.adjustedContentInset.bottom - lastContentInset) < 2.0)
+                    if vertical && insetMatches && frame.height > 50 && frame.width >= probeFrame.width * 0.5
+                        && frame.intersects(probeFrame) {
+                        candidates.append(scroll)
+                    }
+                }
+                queue += view.subviews
+            }
+            guard let match = candidates.max(by: { a, b in
+                if abs(a.contentSize.height - b.contentSize.height) > 1 {
+                    return a.contentSize.height < b.contentSize.height
+                }
+                return a.bounds.height < b.bounds.height
+            }) else { return }
+            attach(match)
+        }
+
+        private func attach(_ scroll: UIScrollView) {
+            scrollView = scroll
+            restore.resetScroll()
+            _ = restore.observeScroll(Self.metrics(of: scroll), isUserScrolling: Self.userScrolling(scroll))
+            kvo = [
+                scroll.observe(\.contentOffset, options: [.new]) { [weak self] _, _ in
+                    MainActor.assumeIsolated { self?.scrollChanged() }
+                },
+                scroll.observe(\.contentInset, options: [.new]) { [weak self] _, _ in
+                    MainActor.assumeIsolated { self?.scrollChanged() }
+                },
+                scroll.observe(\.bounds, options: [.new]) { [weak self] _, _ in
+                    MainActor.assumeIsolated { self?.scrollChanged() }
+                },
+                scroll.observe(\.contentSize, options: [.new]) { [weak self] _, _ in
+                    MainActor.assumeIsolated { self?.scrollChanged() }
+                },
+            ]
+        }
+
+        private func scrollChanged() {
+            guard !isRestoring, let scroll = scrollView, scroll.window === window else { return }
+            let metrics = Self.metrics(of: scroll)
+            if let target = restore.observeScroll(metrics, isUserScrolling: Self.userScrolling(scroll)) {
+                applyOffset(target, to: scroll)
+            }
+        }
+
+        private func applyOffset(_ targetY: Double, to scroll: UIScrollView) {
+            isRestoring = true
+            defer { isRestoring = false }
+            let minY = Double(-scroll.adjustedContentInset.top)
+            let maxY = max(minY, Double(scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height))
+            let clamped = min(max(targetY, minY), maxY)
+            if abs(Double(scroll.contentOffset.y) - clamped) > 0.25 {
+                scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: CGFloat(clamped)), animated: false)
+            }
+        }
+
+        private static func metrics(of scroll: UIScrollView) -> TabScrollRestore.Metrics {
+            let minY = Double(-scroll.adjustedContentInset.top)
+            let maxY = max(minY, Double(scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height))
+            return TabScrollRestore.Metrics(offset: Double(scroll.contentOffset.y), minOffset: minY,
+                                            maxOffset: maxY, contentHeight: Double(scroll.contentSize.height))
+        }
+
+        private static func userScrolling(_ scroll: UIScrollView) -> Bool {
+            scroll.isDragging || scroll.isDecelerating || scroll.isTracking
+        }
+    }
+}
+
 /// The menu block of the floating stack (BA-1): `BottomArea.menuTopPadding` (4 pt, equal to the gap under a banner)
 /// above the `TabMenu` and the shell's margins beside it, inside the side insets; bottom clearance below the menu is
 /// owned by `ShellFrame` through `BottomArea.menuBottomOffset(bottomInset:)`; no background and no line, so the page
