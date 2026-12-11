@@ -1,6 +1,6 @@
 {
   "title": "TodayWeather for iOS: advertising",
-  "scenario": "iPhone build after #3261 and #3263 (iOS 2.2.0, the redesign of #3246), with Korean controls and a test fixture's Seoul forecast (the place is named 서울 in steps 1 and 2 and 회현동 in steps 3 to 5). The pages carry no ads and tab switches open their tab directly: the in-content native cards and the full-screen ad between 시간별날씨 and 일별날씨 are retired. One adaptive banner floats directly above the translucent rounded tab menu, separated by a small gap; the page scrolls under both. An App Open ad may cover the app when it is opened again. The operator switches both formats remotely; these captures use Google's test ads with both formats on and App Open shown on every eligible entry. Earlier iOS builds (2.1.0 and before) still show the native cards and the full-screen ad.",
+  "scenario": "iPhone build after #3261, #3263 and #3372 (iOS 2.2.0, the redesign of #3246), with Korean controls and a test fixture's Seoul forecast (the place is named 서울 in steps 1 and 2 and 회현동 in steps 3 and 4). The pages carry no ads and tab switches open their tab directly: the in-content native cards and the full-screen ad between 시간별날씨 and 일별날씨 are retired. One adaptive banner floats directly above the translucent rounded tab menu, separated by a small gap; the page scrolls under both. An App Open ad may cover the app when it is opened again. The operator switches both formats remotely; these captures use Google's test ads with both formats on and App Open shown on every eligible entry. Earlier iOS builds (2.1.0 and before) still show the native cards and the full-screen ad.",
   "steps": [
     {
       "title": "Hourly forecast with the banner",
@@ -27,15 +27,8 @@
       "title": "Close the App Open ad",
       "instruction": "Close the ad with its own control.",
       "screenshot": "screenshots/app-open-closed.png",
-      "caption": "Back on 시간별날씨 at the same reading position; the banner is hidden for now.",
-      "expected": "The app shows the same tab, place and reading position as before, without loading twice."
-    },
-    {
-      "title": "The banner returns",
-      "instruction": "Continue reading: tap, scroll or select a tab.",
-      "screenshot": "screenshots/app-open-banner-back.png",
-      "caption": "After 시간별날씨 was selected, the test banner is back above the menu.",
-      "expected": "The banner comes back with your next deliberate action, not while the App Open ad has just closed."
+      "caption": "Back on 시간별날씨 at the same reading position; the test banner is back above the menu.",
+      "expected": "The app shows the same tab, place and reading position as before, without loading twice. The banner is hidden only while the App Open ad covers the app: it returns as soon as the ad has closed, without a tap, scroll or tab change."
     }
   ]
 }

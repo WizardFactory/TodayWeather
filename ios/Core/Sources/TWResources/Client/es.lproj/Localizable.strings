@@ -16,6 +16,7 @@
 "LOC_AIRKOREA_DESCRIPTION" = "El Ministerio de Medio Ambiente de Corea prevé los niveles de contaminación del aire para reducir sus efectos sobre la salud pública.";
 "LOC_AIR_FORECAST_SOURCE" = "Fuente del pronóstico";
 "LOC_AIR_INFORMATION" = "ICA";
+"LOC_AIR_INFORMATION_SHORT" = "ICA";
 "LOC_AIR_QUALITY_INDEX" = "Índice de calidad del aire";
 "LOC_AIR_QUALITY_INDEX_CN" = "China";
 "LOC_AIR_QUALITY_INDEX_KR" = "Corea del Sur";
@@ -65,6 +66,7 @@
 "LOC_CURRENT" = "Actual";
 "LOC_DAILY_AQI_FORECAST" = "Pronóstico diario de calidad del aire";
 "LOC_DAILY_FORECAST" = "Por día";
+"LOC_DAILY_FORECAST_SHORT" = "Días";
 "LOC_DAILY_PRECIPITATION" = "Precipitación diaria";
 "LOC_DAILY_SNOWFALL" = "Nieve diaria";
 "LOC_DARK_THEME" = "Tema oscuro";
@@ -128,6 +130,7 @@
 "LOC_HOURLY_AQI_FORECAST" = "Pronóstico de calidad del aire por hora";
 "LOC_HOURLY_AQI_INFORMATION" = "Calidad del aire por hora";
 "LOC_HOURLY_FORECAST" = "Por hora";
+"LOC_HOURLY_FORECAST_SHORT" = "Horas";
 "LOC_HOURLY_PRECIPITATION" = "Precipitación por hora";
 "LOC_HUMID" = "Húmedo";
 "LOC_HUMIDITY" = "Humedad";
@@ -272,6 +275,7 @@
 "LOC_SATURDAY" = "sábado";
 "LOC_SAVE" = "Guardar";
 "LOC_SAVED_LOCATIONS" = "Ubicaciones";
+"LOC_SAVED_LOCATIONS_SHORT" = "Lugares";
 "LOC_SAVE_CHANGES" = "¿Guardar los cambios?";
 "LOC_SEARCH" = "Buscar";
 "LOC_SEND_FEEDBACK" = "Enviar comentarios";

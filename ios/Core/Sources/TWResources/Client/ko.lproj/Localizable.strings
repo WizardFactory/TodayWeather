@@ -16,6 +16,7 @@
 "LOC_AIRKOREA_DESCRIPTION" = "환경부는 대기오염으로 인한 국민 건강 피해를 최소화 하기 위해 대기오염 농도를 예보하고 있습니다.";
 "LOC_AIR_FORECAST_SOURCE" = "예보자료";
 "LOC_AIR_INFORMATION" = "대기정보";
+"LOC_AIR_INFORMATION_SHORT" = "대기";
 "LOC_AIR_QUALITY_INDEX" = "통합대기지수";
 "LOC_AIR_QUALITY_INDEX_CN" = "중국";
 "LOC_AIR_QUALITY_INDEX_KR" = "한국환경공단";
@@ -65,6 +66,7 @@
 "LOC_CURRENT" = "현재";
 "LOC_DAILY_AQI_FORECAST" = "일별대기예보";
 "LOC_DAILY_FORECAST" = "일별날씨";
+"LOC_DAILY_FORECAST_SHORT" = "일별";
 "LOC_DAILY_PRECIPITATION" = "일강수량";
 "LOC_DAILY_SNOWFALL" = "일적설량";
 "LOC_DARK_THEME" = "어두운 테마";
@@ -128,6 +130,7 @@
 "LOC_HOURLY_AQI_FORECAST" = "시간별대기예보";
 "LOC_HOURLY_AQI_INFORMATION" = "시간별대기정보";
 "LOC_HOURLY_FORECAST" = "시간별날씨";
+"LOC_HOURLY_FORECAST_SHORT" = "시간별";
 "LOC_HOURLY_PRECIPITATION" = "1시간 강수량";
 "LOC_HUMID" = "습함";
 "LOC_HUMIDITY" = "습도";
@@ -272,6 +275,7 @@
 "LOC_SATURDAY" = "토요일";
 "LOC_SAVE" = "저장";
 "LOC_SAVED_LOCATIONS" = "즐겨찾기";
+"LOC_SAVED_LOCATIONS_SHORT" = "즐겨찾기";
 "LOC_SAVE_CHANGES" = "저장하시겠습니까?";
 "LOC_SEARCH" = "검색";
 "LOC_SEND_FEEDBACK" = "의견보내기";

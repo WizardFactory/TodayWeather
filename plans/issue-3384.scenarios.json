@@ -1,0 +1,106 @@
+{
+  "scenarios": [
+    {
+      "id": "US1",
+      "user": "Gather operator",
+      "goal": "Decode and store all four 608x772 AirKorea forecast cycles (05, 11, 17, 23) for both PM10 and PM2.5 with accurate KST labels and UTC storage instants",
+      "prerequisites": "Default 608x772 configuration in server/config/config.js and valid paired PM10/PM2P5 GIFs for each cycle",
+      "steps": [
+        "Invoke AirkoreaDustImageController.getDustImage with valid 05/11/17/23 PM10 and PM2P5 URLs",
+        "Validate all decoded frames (42/36/54/48 respectively) and horizontal 4-segment gradient legends",
+        "Extract hourly station forecasts and persist to isolated storage across UTC and non-UTC host timezones",
+        "Read stored forecasts back through AirkoreaHourlyForecastController.getForecast"
+      ],
+      "expected": "Both pollutants keep their exact frame counts, first KST hour equals cycle + 1, final hour reaches 23:00 KST, BSON date matches UTC instant, and all values are finite, nonnegative, and grade-consistent",
+      "failure": "Missing pollutant path, non-6h cycle, calendar mismatch, or invalid frame count rejects the pair with 0 station rows written",
+      "criteria": [
+        "AC1"
+      ]
+    },
+    {
+      "id": "US2",
+      "user": "API consumer (coastal, urban, and Jeju stations)",
+      "goal": "Receive accurate PM10/PM2.5 forecasts under NIER LCC mapping without wind-arrow, coastline, halo, or legend-box corruption",
+      "prerequisites": "Decoded 608x772 forecast frames containing dark-gray wind arrows, coastlines, faint municipal lines, and the bottom-right white legend box",
+      "steps": [
+        "Query getDustInfo for urban, coastal, Jeju, and remote island coordinates",
+        "Project coordinates via NIER LCC (RMSE <= 2.5 px, max <= 4.0 px across >=10 landmarks)",
+        "Reject pixels overlapping dark overlays/halos or the legend box and resolve clean values via closest Chebyshev ring lower-median within r <= 6"
+      ],
+      "expected": "Mainland, coastal, and Jeju stations decode cleanly to surrounding concentration bands without arrow spikes; fully obscured or legend-box locations omit row.val cleanly",
+      "failure": "Coordinates outside the characterized map area throw INVALID_STATION_COORDINATE without storing invalid rows",
+      "criteria": [
+        "AC2",
+        "AC3"
+      ]
+    },
+    {
+      "id": "US3",
+      "user": "Release / deployment operator",
+      "goal": "Auto-match all three canonical seed JSON profiles (608x772, 820x820, 820x830) via unified JSON decoding, honor explicit AIRKOREA_KOREA_IMAGE_* overrides, and fail closed when explicit SIZE_* locks reject mismatches",
+      "prerequisites": "server/data/airkorea-layouts/*.json seed profiles loaded with default config, custom MAP_*/COORDI_* overrides, or explicit SIZE_WIDTH/SIZE_HEIGHT overrides",
+      "steps": [
+        "Decode 608x772, 820x820, and 820x830 GIFs via unified validateAndExtractDynamicProfile and stationFromProfile under default config without extra size env vars",
+        "Set custom AIRKOREA_KOREA_IMAGE_COORDI_* and MAP_* overrides and decode a 608x772 GIF",
+        "Set explicit 608x772 or 820x820 SIZE_WIDTH/SIZE_HEIGHT locks and decode a mismatched canvas (verifying 0 S3/LLM calls)"
+      ],
+      "expected": "All three characterized sizes decode cleanly via canonical seed JSONs; explicit rectangular overrides remain honored; explicit SIZE locks reject mismatches with size-config-mismatch and 0 writes",
+      "failure": "Any out-of-bounds map rect, degenerate geographic box, or explicit size lock mismatch throws INVALID_IMAGE before writes",
+      "criteria": [
+        "AC2",
+        "AC4"
+      ]
+    },
+    {
+      "id": "US4",
+      "user": "On-call / gather operator",
+      "goal": "Detect malformed legends immediately without writing corrupt rows and receive consecutive INVALID_IMAGE failure alerts in parser logs",
+      "prerequisites": "Valid 608x772 frame sequence mutated on a frame legend (blank, swapped, missing white margin, or corrupted final frame) or repeated invalid frames",
+      "steps": [
+        "Submit a 608x772 GIF with corrupted legend on frame 0 or final frame (while retaining coarse-quantized unused-red acceptance as on 2026/12/01/17)",
+        "Submit two consecutive invalid images followed by a valid image through AirkoreaImageParser.getPixelMap",
+        "Inspect written station rows and parser error logs"
+      ],
+      "expected": "Malformed legends reject before any station write; parser logs observed vs configured size and reason, emits an explicit consecutive-failure alert at count >= 2, and resets counter after valid decode",
+      "failure": "Zero rows stored on any validation failure; alert never suppressed on repeated failures",
+      "criteria": [
+        "AC4"
+      ]
+    },
+    {
+      "id": "US5",
+      "user": "Maintainer / reviewer",
+      "goal": "Verify documentation, characterization evidence, private-inputs backup record, Archify diagram, CI, and independent pre-merge reviews",
+      "prerequisites": "Tested branch candidate committed and pushed to PR targeting master without merge authority",
+      "steps": [
+        "Verify docs/reference/airkorea-layout-profile.schema.json, server/data/airkorea-layouts/*.json, docs/operations/airkorea-image-forecast.md, private-inputs.md, weather-collection.md, evidence characterization.md, and Archify weather-collection diagram",
+        "Run scripts/check-artifact-policy.py --staged and --range origin/master..HEAD",
+        "Verify live S3 seed upload + readback parity (airkorea-layout-sync.js), PR CI checks, and both required independent PR reviews (codex/gpt-6.2-sol high and claude/claude-opus-5-5 high), recording merge_authorized=false"
+      ],
+      "expected": "All maintained docs/links/diagram pass checks without secrets; PR CI green and both independent reviewers return PASS with PR left unmerged",
+      "failure": "Any policy error, missing evidence, CI failure, or unresolved Required review finding blocks pre-merge readiness",
+      "criteria": [
+        "AC5",
+        "AC6"
+      ]
+    },
+    {
+      "id": "US6",
+      "user": "Gather service / offline calibration engineer",
+      "goal": "Decode unseen or redesigned AirKorea GIFs deterministically from continuous/discrete JSON profiles stored in S3/local cache (or calibrated via Vision LLM fallback) while rejecting corrupted/spoofed canvases fail-closed",
+      "prerequisites": "Unlocked config (!explicitSizeLock), unseen continuous/discrete canvas or redesigned same-size JSON profile, optional S3 bucket (AIRKOREA_LAYOUT_S3_BUCKET), and Vision LLM keys or offline mock transport",
+      "steps": [
+        "Look up JSON profile via airkoreaLayoutStore (memory TTL -> optional S3 <W>x<H>-<STREAM>.json / -ANY.json -> local cache) or query Vision LLM chain (gemini -> openai -> anthropic) with PNG-encoded first/last frames on cache miss",
+        "Validate continuous LUT or discrete band structures deterministically across 4 hue segments, per-frame maxFlatRun/drift, canonical ticks (<=320 PM10 / <=200 PM2.5), changing header ink + KST timestamps, >= 0.15 map coverage, and peninsula+Jeju chamfer coastline fit (blocking non-seed validation flag relaxation)",
+        "Check config compatibility before calibration, re-validate cached/S3/calibrated profiles against legend LUT + coastline transform drift (<=4 px landmark drift) + mapArea stability (<=4 px) + single-flight expectedStartMs isolation before atomic cache & SSE-AES256 S3 persistence, and decode via unified validate()/station()/stationFromProfile()"
+      ],
+      "expected": "Both continuous and discrete unseen JSONs as well as same-size non-builtin S3/cache redesigns decode accurately with 0 code edits (and 0 LLM calls on stored profiles), redacting secrets and falling back gracefully on transient S3 GET errors; known/cached canvas corruptions, tampered non-seed validation flags, or shifted coastlines/LUTs never call LLMs, unlocked MAP_*/COORDI_* overrides mismatch safely, downstream callback throws fire cb once without false alerts, and provider/verification failures trigger cooldown + worker ALERT with 0 writes",
+      "failure": "Any hallucinated bbox/pollutant/timestamp, corrupt frame legend, missing coastline, or all-provider failure rejects fail-closed with 0 station writes",
+      "criteria": [
+        "AC2",
+        "AC4",
+        "AC5"
+      ]
+    }
+  ]
+}

@@ -278,3 +278,34 @@ test("check refuses a release candidate of a scope without candidates", (t) => {
   const ios = r.run("--check", notes, "--tag", "ios/v2.0.2-rc.1");
   assert.equal(ios.code, 0, ios.err);
 });
+
+test("supports backend/server1 release drafting, candidate refusal, and tag checking", (t) => {
+  const r = repository(t);
+  const first = r.commit("server/package.json", "init server1");
+  r.mergePr(101, "feat/server-a", "server/app.js", "Add solar terms");
+  r.mergePr(102, "feat/web-b", "web/index.html", "Web-only change");
+  const head = r.mergePr(103, "fix/server-c", "server/package.json", "Bump server1 version to 0.8.0");
+
+  const draftRes = r.run("--scope", "backend/server1", "--version", "0.8.0", "--from", first);
+  assert.equal(draftRes.code, 0, draftRes.err);
+  assert.match(draftRes.out, new RegExp(`^Source commit: ${head}$`, "m"));
+  assert.match(draftRes.out, /^Delivery scope: backend\/server1$/m);
+  assert.match(draftRes.out, /^Tag: backend\/server1\/v0\.8\.0$/m);
+  assert.match(draftRes.out, new RegExp(`^Previous release: none \\(changes since ${first}\\)$`, "m"));
+  assert.match(draftRes.out, /^- Version: 0\.8\.0$/m);
+  assert.match(draftRes.out, /^- Add solar terms \(#101\)$/m);
+  assert.match(draftRes.out, /^- Bump server1 version to 0\.8\.0 \(#103\)$/m);
+  assert.doesNotMatch(draftRes.out, /Web-only change/);
+
+  const candidate = r.run("--scope", "backend/server1", "--version", "0.8.0-rc.1", "--from", first);
+  assert.equal(candidate.code, 2);
+  assert.match(candidate.err, /backend\/server1 has no release candidates/);
+
+  const notes = join(r.dir, "server1-notes.md");
+  writeFileSync(notes, draftRes.out.replace(/<fill in[^>]*>/g, "verified"));
+  r.git("tag", "-a", "backend/server1/v0.8.0", "-m", "backend/server1 0.8.0", head);
+
+  const checkRes = r.run("--check", notes, "--tag", "backend/server1/v0.8.0", "--commit", head);
+  assert.equal(checkRes.code, 0, checkRes.err);
+  assert.match(checkRes.out, /backend\/server1\/v0\.8\.0: notes complete/);
+});

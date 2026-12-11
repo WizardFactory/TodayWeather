@@ -601,7 +601,7 @@
     }
   },
   "sources": {
-    "android/app/build.gradle.kts": "7ae65d881d0b92c9a93498e427e9bcab10f13b4f9b69e3a947803a7973e406ae",
+    "android/app/build.gradle.kts": "47d0707b016aaf2bd951472018eb79a5c4d43a014c19da7e24fb30855d37b2fc",
     "android/app/src/androidTest/java/net/wizardfactory/todayweather/ManualCaptureTest.kt": "502dac2f769e89d25945c3fa4b0fde501348620ca6f03c328e9ba08dc6b71df7",
     "android/app/src/androidTest/java/net/wizardfactory/todayweather/NoAdsPlatform.kt": "259fb6d4badd8d1fc903f48d181b56d5da629f7e9217adfb696246eabd66cb66",
     "android/app/src/androidTest/java/net/wizardfactory/todayweather/PullRefreshDeviceTest.kt": "eb8a05ae2d6d0f89d87b3a1528aed759296d5af36e0017bb0c8e6e2734e331e4",
@@ -1348,6 +1348,15 @@
     },
     {
       "scope": "No screenshot, source text or PDF changed. android/app/build.gradle.kts rehashed after the version became 2.2.0 (202000) (CODEX-3268-2, AK 2026-11-30). The About step's capture still shows the capture build's version (2.1.0); recapture it with the next release's manual update."
+    },
+    {
+      "id": "version-2.2.1",
+      "issue": 3395,
+      "date": "2026-12-11 (Asia/Seoul)",
+      "changed_sources": [
+        "android/app/build.gradle.kts"
+      ],
+      "scope": "No screenshot, source text or PDF changed. android/app/build.gradle.kts rehashed after the version became 2.2.1 (202010) (AK, 2026-12-11). The About step's capture still shows the capture build's version (2.1.0); recapture it with the next release's manual update."
     }
   ]
 }

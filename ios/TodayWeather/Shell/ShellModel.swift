@@ -56,7 +56,7 @@ final class ShellModel {
     /// A tap on a tab before the shell handles it: true when the app took it (no enabled place: the start choice O02,
     /// IN-10).
     @ObservationIgnored var onTabTap: (ShellTab) -> Bool = { _ in false }
-    /// Counts selections: each is a deliberate interaction (App Open, PR-4) and a new page visit (`pageVisit`).
+    /// Counts selections: each is a deliberate interaction (App Open, PR-1 and PR-2) and a new page visit (`pageVisit`).
     private(set) var selectionRevision = 0
 
     /// The places as the weather pages show them: the saved state, or with an unsaved place as its last place (#3097).

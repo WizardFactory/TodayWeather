@@ -8,7 +8,8 @@ import UIKit
 /// Manager size, on a small iPhone and in landscape, at the default text size and at `xxxLarge` (Dynamic Type), in the
 /// six catalogs' longest labels. Checked on the views' accessibility elements as laid out in a window: every tab item
 /// and menu row inside the window's width, the rounded tab menu inside its height (#3261), tabs side by side and at
-/// least 48 × 48 pt, and each tab label in a button tall enough for all its lines (the menu grows, BA-8).
+/// least 48 × 48 pt, and each tab label in the menu's form on one line inside its tab, in a button tall enough for it
+/// (#3395: a label never wraps; the short labels or the glyphs alone take over).
 extension HostedShellTests {
 @MainActor
 struct ShellFitTests {
@@ -18,7 +19,7 @@ struct ShellFitTests {
         ("Stage Manager small", CGSize(width: 500, height: 600)), ("iPhone SE", CGSize(width: 375, height: 667)),
         ("iPhone landscape", CGSize(width: 852, height: 393)),
     ]
-    static let languages = [["ko-KR"], ["en-US"], ["de-DE"], ["ja-JP"], ["zh-Hans-CN"], ["zh-Hant-TW"]]
+    static let languages = [["ko-KR"], ["en-US"], ["de-DE"], ["ja-JP"], ["es-ES"], ["fr-FR"], ["pt-BR"], ["zh-Hans-CN"], ["zh-Hant-TW"]]
 
     @Test(arguments: [DynamicTypeSize.large, .xxxLarge])
     func nothingIsCutInAnyWindow(dynamicType: DynamicTypeSize) async throws {
@@ -106,10 +107,9 @@ struct ShellFitTests {
     private func checkTabs(_ hosted: HostedView, _ shell: ShellModel, _ size: CGSize, _ dynamicType: DynamicTypeSize,
                            _ where_: String) throws {
         let catalog = Catalog(code: shell.locale.catalog)
-        let labelType = dynamicType.isAccessibilitySize ? dynamicType : min(dynamicType, .large)
-        let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(labelType))
-        let font = UIFont.systemFont(ofSize: UIFontMetrics(forTextStyle: .caption2)
-            .scaledValue(for: ShellMetrics.menuLabel, compatibleWith: traits))
+        let labelType = CordovaChromeTextSize.chrome(dynamicType)
+        // The menu's one label form (#3395): each tab's label in that form, on one line.
+        let form = TabLabelsTests.laidOut(catalog, dynamicType, bold: false, hosted)
         var previous: CGRect?
         for tab in shell.capabilities.visibleTabs {
             let element = try #require(hosted.element("shell-tab-\(tab.rawValue)"), "\(where_) tab \(tab)")
@@ -120,11 +120,16 @@ struct ShellFitTests {
                     "\(where_) tab \(tab) target \(frame.size)")
             if let previous { #expect(frame.minX >= previous.maxX - 0.5, "\(where_) tab \(tab) overlaps") }
             previous = frame
-            // The label at the tab's width (4 pt padding at each side) on as many lines as it needs, with room for them.
-            let text = catalog(tab.textKey) as NSString
-            let needed = text.boundingRect(with: CGSize(width: frame.width - 8, height: .greatestFiniteMagnitude),
-                                           options: [.usesLineFragmentOrigin], attributes: [.font: font], context: nil)
-            #expect(frame.height + 0.5 >= ShellMetrics.menuGlyph + needed.height, "\(where_) tab \(tab) \(frame.height) < \(needed.height)")
+            // The label in the menu's form on one line inside the tab's width (4 pt padding at each side), with room
+            // for its line under the glyph; the glyph-only form leaves the least tab.
+            guard form != .none else {
+                #expect(frame.height <= ShellMetrics.menuTarget + 0.5, "\(where_) tab \(tab) glyph only \(frame.size)")
+                continue
+            }
+            let text = catalog(form == .full ? tab.textKey : tab.shortTextKey)
+            let line = TabLabelsTests.single(text, labelType, selected: tab == shell.selected, bold: false, scale: hosted.window.traitCollection.displayScale)
+            #expect(line.width <= frame.width - 8 + 0.01, "\(where_) tab \(tab) \"\(text)\" \(line.width) in \(frame.width - 8)")
+            #expect(frame.height + 0.5 >= ShellMetrics.menuGlyph + line.height, "\(where_) tab \(tab) \(frame.height) < \(line.height)")
         }
     }
 }

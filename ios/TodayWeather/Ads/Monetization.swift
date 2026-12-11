@@ -71,7 +71,9 @@ final class Monetization {
         AnalyticsGuard.firebaseConfigured ? FirebaseBannerConfigSource() : nil
     }
     @ObservationIgnored private let openURL: @MainActor (URL) -> Void
-    @ObservationIgnored private let clock = MainClock()
+    /// The time and the timers of the ads (the banner's delay and spacing, Remote Config's and UMP's deadlines, App
+    /// Open's settle period): the continuous clock in the app; hosted tests give a virtual one.
+    @ObservationIgnored private let clock: any AdsClock
     @ObservationIgnored private let log = Logger(subsystem: "net.wizardfactory.todayweather", category: "admob")
     @ObservationIgnored private var consent: AdsConsent?
     @ObservationIgnored private var config: RemoteBannerConfig?
@@ -99,7 +101,9 @@ final class Monetization {
          openURL: @escaping @MainActor (URL) -> Void = { HandOff.open($0) },
          appOpenDirectory folder: URL = Monetization.appOpenDirectory, appOpenRequest: AppOpenRequest? = nil,
          platform makePlatform: @escaping @MainActor () -> any AdsPlatform = { GoogleAdsPlatform() },
-         bannerAdapter makeBannerAdapter: (@MainActor () -> any BannerAdapter)? = nil) {
+         bannerAdapter makeBannerAdapter: (@MainActor () -> any BannerAdapter)? = nil,
+         clock: any AdsClock = MainClock()) {
+        self.clock = clock
         self.makePlatform = makePlatform
         self.makeBannerAdapter = makeBannerAdapter
         self.analytics = analytics
@@ -134,10 +138,9 @@ final class Monetization {
             setupDone: { [weak self] in self?.setupDone() ?? nil },
             weatherSettledNow: { [weak self] in self?.weatherSettledNow() ?? false },
             scheduler: clock)
-        // PR-4: the banner hides with the reservation and returns at the next deliberate interaction; a presentation
-        // error before an impression shows weather directly, so it returns at once.
-        service.onPresenting = { [weak self] in self?.twAds?.holdForFullScreen() }
-        service.onEnded = { [weak self] failed in if failed { self?.twAds?.releaseFullScreenHold() } }
+        // PR-4 (#3372): the banner hides with the reservation and its hold ends with the presentation, at the SDK's close
+        // report or a presentation error; no interaction is needed.
+        service.holdBanner { [weak self] in self?.twAds }
         return service
     }
 
@@ -167,18 +170,18 @@ final class Monetization {
         appOpen.routed(route)
     }
 
-    /// A deliberate weather interaction (a touch, a key press, a scroll, a tab change): the banner held for App Open
-    /// returns and a cold launch's window ends (PR-4). Touches on the App Open ad itself are not the weather's.
+    /// A deliberate weather interaction (a touch, a key press, a scroll, a tab change): an entry waiting for its
+    /// evaluation and a cold launch's window end (PR-1, PR-2). Touches on the App Open ad itself are not the weather's. The
+    /// banner does not depend on it: its hold ends with the presentation (PR-4, #3372).
     func userInteracted() {
         guard !appOpen.presenting else { return }
         appOpen.interacted()
-        twAds?.releaseFullScreenHold()
     }
 
     /// The banner is held for a presented App Open ad (tests).
     var bannerHeldForAppOpen: Bool { twAds?.heldForFullScreen == true }
 
-    /// Tab changes, by any input and from any page, are deliberate interactions (PR-4).
+    /// Tab changes, by any input and from any page, are deliberate interactions (PR-1, PR-2).
     private func observeSelection(_ shell: ShellModel) {
         _ = withObservationTracking { shell.selectionRevision } onChange: { [weak self, weak shell] in
             Task { @MainActor in
@@ -274,6 +277,17 @@ final class Monetization {
                                // cannot overwrite the owner's strip.
                                guard let self, self.showsBanner(in: window), self.bannerOwnerGeneration == generation else { return }
                                twAds?.place(slot: slot, reserved: reserved, covered: covered)
+                           },
+                           wants: { [weak self, weak twAds] in
+                               // The banner's own answer now, not the value a view read (CODEX-3387-6); none for a
+                               // window that no longer owns it.
+                               guard let self, self.showsBanner(in: window), self.bannerOwnerGeneration == generation else { return false }
+                               return twAds?.wanted ?? false
+                           },
+                           withdraw: { [weak self, weak twAds] in
+                               // An earlier owner's report was dropped with its owner (`TwAds.ownerChanged`).
+                               guard let self, self.showsBanner(in: window), self.bannerOwnerGeneration == generation else { return }
+                               twAds?.withdrawReport()
                            }, content: content)
     }
 

@@ -9,7 +9,9 @@ import TWResources
 /// paddings, measured with the system font as the app's `CssLine.width` measures it.
 struct GermanWordingTests {
     static let titles = [
-        "LOC_SAVED_LOCATIONS": "Orte",
+        // The Locations tab is Favoriten, its short label Orte (#3395; AK, 2026-12-09).
+        "LOC_SAVED_LOCATIONS": "Favoriten",
+        "LOC_SAVED_LOCATIONS_SHORT": "Orte",
         "LOC_DETAIL_WEATHER": "Wetterdetails",
         "LOC_HOURLY_AQI_FORECAST": "Luftqualität stündlich",
         "LOC_DAILY_AQI_FORECAST": "Luftqualität täglich",

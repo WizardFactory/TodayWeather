@@ -20,7 +20,7 @@ public protocol BannerAdapter: AnyObject {
 /// - wanted: `BannerGate` allows it (after `tw_banner_delay_seconds`), no page hides it (`setShowAds`) and no
 ///   full-screen App Open ad holds it (`holdForFullScreen`);
 /// - the owning window's strip (`place`): the reserved and laid-out strip, whether the window has a slot of that size now, and
-///   whether something covers it (BA-6);
+///   whether something covers it (BA-6); `withdrawReport` takes the last report back until the next one;
 /// - the no-fill widths for this owner, the load (none, loading or loaded for a strip) and the 5 s spacing.
 /// It hides the shown banner before every request, so an answer inside the adapter's call decides the visibility; the
 /// adapter's answers come back as inputs. `wanted` tells the shell whether to reserve a strip of the slot's size (BA-3,
@@ -63,13 +63,15 @@ public final class TwAds {
     private var lastRequestAt: Int64?
     private var waitTimer: (any AdsTimer)?
     private var delayTimer: (any AdsTimer)?
-    /// Hidden for a full-screen App Open ad until the next interaction (`holdForFullScreen`, #3260).
+    /// Hidden for a full-screen App Open ad until its presentation ends (`holdForFullScreen`, #3260, #3372).
     private var held = false
     /// The strip the owner's layout can host (BA-7; nil: omitted), the strip it reserved and laid out, and whether
     /// something in the layout covers it.
     private var slot: Strip?
     private var reserved: Strip?
     private var covered = false
+    /// The owner's last report no longer stands (`withdrawReport`) until its next `place`.
+    private var withdrawn = false
     /// A sheet or full-screen ad the shell does not draw covers the app (`setAppCovered`, CODEX-3269-5).
     private var appCovered = false
 
@@ -113,11 +115,21 @@ public final class TwAds {
     /// BA-7), `reserved` the strip it has reserved and laid out (nil: none; BA-3: a request waits for it) and `covered`
     /// whether the keyboard, a dialog, the side menu or a page's editing hides the banner (BA-6).
     public func place(slot: Strip?, reserved: Strip?, covered: Bool) {
-        guard self.slot != slot || self.reserved != reserved || self.covered != covered else { return }
+        guard withdrawn || self.slot != slot || self.reserved != reserved || self.covered != covered else { return }
+        withdrawn = false
         self.slot = slot
         self.reserved = reserved
         self.covered = covered
         evaluate()
+    }
+
+    /// The owner's layout no longer stands behind its last `place` (a page, the keyboard, a new window size or menu
+    /// measurement reached it, or its view left the window), and its next layout reports again (CODEX-3387-8): until
+    /// then the banner counts as covered, so no request starts and nothing shows, whatever runs meanwhile (the
+    /// spacing, Remote Config, consent). Nothing is decided in this call: the shell takes the permission away inside
+    /// SwiftUI's update, where nothing the views observe may change; the next decision, by any input, applies it.
+    public func withdrawReport() {
+        withdrawn = true
     }
 
     /// A sheet the shell does not draw (the share sheet) starts or ends
@@ -159,8 +171,9 @@ public final class TwAds {
         evaluate()
     }
 
-    /// The next deliberate weather interaction after a hold (a touch, a scroll, a tab change) shows the banner again
-    /// when it is otherwise allowed.
+    /// The App Open presentation ended (#3372: its close or a presentation error; `AppOpenService.holdBanner`): the hold
+    /// ends, and the banner shows again when it is otherwise allowed. Nothing is forced: no request and no show that
+    /// the switches, the delay, a cover or the strip would not allow.
     public func releaseFullScreenHold() {
         guard held else { return }
         held = false
@@ -201,7 +214,7 @@ public final class TwAds {
         setWanted(BannerLoadDecision.wantsStrip(wanted: eligible && wantedNow, slot: slot, noFillWidths: noFillWidths))
         let action = BannerLoadDecision.decide(.init(
             reserved: reserved, slotMatches: reserved != nil && reserved == slot,
-            eligible: eligible, wanted: wantedNow, covered: covered || appCovered, noFillWidths: noFillWidths, load: load,
+            eligible: eligible, wanted: wantedNow, covered: covered || appCovered || withdrawn, noFillWidths: noFillWidths, load: load,
             requestNotBefore: lastRequestAt.map { $0 + Self.spacingMs }, now: now))
         if case .wait = action {} else {
             waitTimer?.cancel()

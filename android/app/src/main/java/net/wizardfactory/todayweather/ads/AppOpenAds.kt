@@ -43,9 +43,10 @@ fun interface AppOpenHost {
  * App Open's coordinator (#3258, specs/issue-3246.md "App Open"), one per process inside [AppOpenService], on the main
  * thread. One ad is preloaded while [gate] answers values (the owner's gates read now: a usable unit, the Ads SDK
  * started, consent, no privacy form open, the latest activation's `tw_banner_enabled` and `tw_app_open_enabled`; no
- * Remote Config deadline applies) and the allowance has room; it is discarded after four hours. A [refresh] after any
- * gate change drops the loaded ad and any pending load when the gate is closed, and a load's answer is accepted only
- * if the gate is open when it arrives, so a late callback shows nothing.
+ * Remote Config deadline applies), the chance is above 0 (AO-9, #3349) and the allowance has room; it is discarded
+ * after four hours. A [refresh] after any gate change drops the loaded ad and any pending load when the gate is closed
+ * or the chance is 0, and a load's answer is accepted only if both still allow it when it arrives, so a late callback
+ * shows nothing.
  *
  * Each [entry] is one opportunity, evaluated once in the spec's order ([AppOpenPolicy.evaluate]). A return from the
  * background is evaluated at the entry. The process's first entry is the cold launch ([AppEntries.Entry.cold]): its
@@ -110,10 +111,16 @@ class AppOpenAds(
     /** A presentation is in progress (AL-8a: a second opportunity cannot present over it). */
     val presenting: Boolean get() = presentation != null
 
-    /** A gate may have changed: preload, or drop the loaded and pending ads, by the gates read now. */
+    /**
+     * A gate or the chance may have changed: preload, or drop the loaded and pending ads, by the gates read now. A chance
+     * of 0 can never pass the draw, so it holds no ad either (AO-9, #3349).
+     */
     fun refresh() {
-        if (gate() != null) preload() else discard()
+        if (loadable() != null) preload() else discard()
     }
+
+    /** The gates' values while an ad may be loaded or kept: every gate open and a chance above 0 (AO-9). */
+    private fun loadable(): AppOpenSettings? = gate()?.takeIf { it.chance > 0 }
 
     /** The activity that may present now (resumed), or null. */
     fun attach(host: AppOpenHost?) {
@@ -199,6 +206,8 @@ class AppOpenAds(
 
     private fun preload() {
         val values = gate() ?: return
+        // AO-9: a chance of 0 requests nothing and keeps nothing loaded.
+        if (values.chance <= 0) return discard()
         if (pendingLoad != null || presentation != null || freshAd() != null) return
         if (!allowance.permits(today(), values.dailyCap)) return
         if (retryAt?.let { clock() < it } == true) return
@@ -209,8 +218,8 @@ class AppOpenAds(
             request.load(onLoaded = { ad ->
                 if (pendingLoad === token) {
                     pendingLoad = null
-                    // A switch turned off without a refresh still drops the result (AO-7).
-                    if (gate() != null) {
+                    // A switch turned off or a chance of 0 without a refresh still drops the result (AO-7, AO-9).
+                    if (loadable() != null) {
                         loaded = ad
                         loadedAt = clock()
                         lifecycle("loaded")

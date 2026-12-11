@@ -1,0 +1,260 @@
+{
+  "product": "TodayWeather native Apple Watch app (TodayWeatherWatch), #3325 / #3340",
+  "date": "2026-12-08",
+  "captured_at": "2026-12-08 13:38-13:42 Asia/Seoul",
+  "device": "Apple Watch SE 3 (40mm) simulator FF2B21E1-1543-442A-AF24-AA2705ED5FE2, watchOS 27.2 (24S118), Korean (ko-KR), Xcode 27.2 (27B52)",
+  "source": {
+    "base": "5b067e2841a20881737cdf6a1dce79cc87bb1a27",
+    "note": "The Debug capture build was made from the working tree on watch/3325-w1-sky-icon adding the W1 sky state icon (.font(.title).imageScale(.large) with ViewThatFits horizontal/vertical fallback) and VoiceOver condition text on top of base (feature/3325-apple-watch)."
+  },
+  "capture": "ios/tools/watch-manual/run-watch-capture.sh: Debug Watch app, ad hoc signed, TW_SERVER_URL=http://127.0.0.1:18463 (ios/tools/watch-manual/fixture_server.py). Each screen is a fresh launch with the Debug-only launch arguments -TWWatchCaptureCatalog (a schema-2 phone catalog applied through WatchPhoneSyncInbox), -TWWatchCaptureRoute (a todayweather-watch:// route passed to WatchAppSession.handleURL), and -TWWatchCaptureComplication <mode> (Debug-only Modular-style Watch Face complication slot preview driven by real TWWatch formatters and cached local fixture snapshots). Screenshots with xcrun simctl io screenshot; no status bar override.",
+  "data": {
+    "weather": "Corpus responses kma-seoul and vc-london from ios/Core/Tests/TWWatchTests/Corpus/inputs (2026-11-08 captures), every timestamp moved forward by a whole number of hours so the anchor is within the hour before the server started (2026-12-08T04:38:46Z): kma-seoul 732 h (daily rows 30 days), vc-london 732 h (31 days). Values, places and units unchanged.",
+    "position": "a simulated position at Seoul City Hall, a public landmark (set in run-watch-capture.sh); the served corpus response kma-seoul names the area 회현동",
+    "saved_places": "fictional catalog entries 광화문 (served kma-seoul) and 런던 (served vc-london); revision 2 removes 광화문",
+    "requests": "11 GET /weather/v000903/coord/<coord> to the local server, all 200 (app and complication extension); no other host"
+  },
+  "privacy": "No account, advertising, Firebase, private input or personal location. No coordinate is recorded here. The local fixture server logs only a fixed route name and status.",
+  "not_captured": [
+    "Interactive system watch face editing and live WidgetKit complication gallery on watchOS Simulator: the 5 face-*.png images are rendered by the Debug-only WatchCaptureComplicationPreview view using production TWWatch formatters and cached local fixture snapshots",
+    "Content below the first screen (W1 observation time, low/high, rows): no scroll input on the simulator",
+    "VoiceOver speech, Always On, monochrome tint, physical hardware, cellular and GPS-only use"
+  ],
+  "restored": "The run uninstalled the app, reset its location permission, cleared the simulated position and removed the text size preference it had set (it was unset before).",
+  "screenshots": {
+    "screenshots/permission-prompt.png": {
+      "screen": "first use",
+      "state": "system location prompt with the Watch app's Korean reason",
+      "captured_pixels": [
+        324,
+        394
+      ],
+      "size": [
+        324,
+        394
+      ],
+      "sha256": "e8693e05339dacd81ef614b5b2cff25a0f7da65c29b91b84749a4d3819272aa0"
+    },
+    "screenshots/face-f1-departure.png": {
+      "screen": "F1 preview",
+      "state": "Debug complication preview: 기온 · 어제 비교 rectangular and circular slots (KMA normal)",
+      "captured_pixels": [
+        324,
+        394
+      ],
+      "size": [
+        324,
+        394
+      ],
+      "sha256": "df1d127713553cb36547bb0cbeac5044f078004d23141ad78bf2da6c805f799a"
+    },
+    "screenshots/face-f2-rain.png": {
+      "screen": "F2 preview",
+      "state": "Debug complication preview: 시간별 강수 rectangular-only slot (KMA normal) and circular unsupported notice",
+      "captured_pixels": [
+        324,
+        394
+      ],
+      "size": [
+        324,
+        394
+      ],
+      "sha256": "32b456b4cb19448b8b64ec77df3c582008c8a9a9d747bcf38149b9e57699883e"
+    },
+    "screenshots/face-f3-air.png": {
+      "screen": "F3 preview",
+      "state": "Debug complication preview: 대기질 PM2.5 (default) and PM10 (selected) rectangular and circular slots (KMA normal)",
+      "captured_pixels": [
+        324,
+        394
+      ],
+      "size": [
+        324,
+        394
+      ],
+      "sha256": "b570d5f602041fdb75858de98581dbd83c848defb5aad33563c95e06fb719ed1"
+    },
+    "screenshots/face-stale-expired.png": {
+      "screen": "F1 freshness preview",
+      "state": "Debug complication preview: dated (1-3h, rectangular 이전 관측 vs circular 갱신) and expired (>3h, 갱신 필요 / 갱신)",
+      "captured_pixels": [
+        324,
+        394
+      ],
+      "size": [
+        324,
+        394
+      ],
+      "sha256": "c086d33665a49ea254efaef90c3244b76e2504951c6136ad906355f4d7e40347"
+    },
+    "screenshots/face-unknown-removed.png": {
+      "screen": "F1/removed preview",
+      "state": "Debug complication preview: overseas VC unknown observation time (런던 시각 미상 · 확인 필요 / 미상) and removed saved place (광화문 · 삭제됨 / 장소 선택 필요 / 장소)",
+      "captured_pixels": [
+        324,
+        394
+      ],
+      "size": [
+        324,
+        394
+      ],
+      "sha256": "0d53dd9714bd9d53fd3c377f258a3e4a32de1846d2e096622805de77ceaa188f"
+    },
+    "screenshots/w1-current.png": {
+      "screen": "W1",
+      "state": "departure with sky state icon (cloud.moon.fill), current position, KMA",
+      "captured_pixels": [
+        324,
+        394
+      ],
+      "size": [
+        324,
+        394
+      ],
+      "sha256": "e7e54df682373dc75cc55df23ae63bdf8959fdc2b75dbaa776955934a4f48063"
+    },
+    "screenshots/w2-rain.png": {
+      "screen": "W2",
+      "state": "next six hours, current position, KMA, routed without an interval",
+      "captured_pixels": [
+        324,
+        394
+      ],
+      "size": [
+        324,
+        394
+      ],
+      "sha256": "32e364b04bf6cac34b243f71f8367932210fefb47dfd87733e1a178f93af5c0e"
+    },
+    "screenshots/w3-air-pm25.png": {
+      "screen": "W3",
+      "state": "air, PM2.5 first",
+      "captured_pixels": [
+        324,
+        394
+      ],
+      "size": [
+        324,
+        394
+      ],
+      "sha256": "a3a96943e91ccf4fdff03dac00bbc4c6e52b7bd8b91a398da265a6fde6a3ff72"
+    },
+    "screenshots/w3-air-pm10.png": {
+      "screen": "W3",
+      "state": "air, PM10 first (F3 configured for PM10)",
+      "captured_pixels": [
+        324,
+        394
+      ],
+      "size": [
+        324,
+        394
+      ],
+      "sha256": "5eb6fbbf24769e757636b2ee0d90011f4c0b1789e51857a21a928bdfed475e84"
+    },
+    "screenshots/w4-places.png": {
+      "screen": "W4",
+      "state": "place list with the synced catalog",
+      "captured_pixels": [
+        324,
+        394
+      ],
+      "size": [
+        324,
+        394
+      ],
+      "sha256": "439eed7d7fad1b61bf60a8b46192d9a308ca0dc8d00b1182b4d24f9fb7666954"
+    },
+    "screenshots/w1-london.png": {
+      "screen": "W1",
+      "state": "saved overseas place with sky state icon (cloud.sun.fill), VC (observation time unknown)",
+      "captured_pixels": [
+        324,
+        394
+      ],
+      "size": [
+        324,
+        394
+      ],
+      "sha256": "46e2a0239937e7ac81eb57ebdfdcca7d22de5e2d7423cc77ae1c485fa9344504"
+    },
+    "screenshots/w2-london.png": {
+      "screen": "W2",
+      "state": "saved overseas place, VC (issue time unknown)",
+      "captured_pixels": [
+        324,
+        394
+      ],
+      "size": [
+        324,
+        394
+      ],
+      "sha256": "4235534f8dfa2877f161b3f31045f79223c4e26e4768ef4a1f70701cf0ba1f62"
+    },
+    "screenshots/w1-current-large.png": {
+      "screen": "W1",
+      "state": "departure with sky state icon stacked vertically under ViewThatFits at UIKit text size AccessibilityL",
+      "captured_pixels": [
+        324,
+        394
+      ],
+      "size": [
+        324,
+        394
+      ],
+      "sha256": "ac781bef710cf55458471f71bc2116968f71da4b90497825d325ea4b3d9d27bd"
+    },
+    "screenshots/w5-offline.png": {
+      "screen": "W5",
+      "state": "server unreachable, valid cache of the current position",
+      "captured_pixels": [
+        324,
+        394
+      ],
+      "size": [
+        324,
+        394
+      ],
+      "sha256": "87f27b0b32997628fde8889282e1558ab91e791a1d77e193ebc25424590a1cdf"
+    },
+    "screenshots/w5-denied.png": {
+      "screen": "W5",
+      "state": "location permission revoked, cache of the previous position",
+      "captured_pixels": [
+        324,
+        394
+      ],
+      "size": [
+        324,
+        394
+      ],
+      "sha256": "332a5e0af5f8ce7045b3bed888a07e08be8b3155e73445b37297cb017251c4f0"
+    },
+    "screenshots/w5-removed.png": {
+      "screen": "W5",
+      "state": "selected saved place removed by a newer phone catalog",
+      "captured_pixels": [
+        324,
+        394
+      ],
+      "size": [
+        324,
+        394
+      ],
+      "sha256": "85bf03824f1b9e98277cd24bfc53c388c55e5e8fcda551a5e40d759e8dd6113d"
+    },
+    "screenshots/w4-removed.png": {
+      "screen": "W4",
+      "state": "place list with the removed-place notice",
+      "captured_pixels": [
+        324,
+        394
+      ],
+      "size": [
+        324,
+        394
+      ],
+      "sha256": "2e505e2ca2843386ff10bc551ff607f8c52f29125a15d76366ee1e101d5d8576"
+    }
+  }
+}

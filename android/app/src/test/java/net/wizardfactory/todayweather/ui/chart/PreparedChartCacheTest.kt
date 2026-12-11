@@ -32,6 +32,7 @@ import net.wizardfactory.todayweather.AppContent
 import net.wizardfactory.todayweather.core.data.HttpGet
 import net.wizardfactory.todayweather.core.data.StateAccess
 import net.wizardfactory.todayweather.core.data.WeatherEntry
+import net.wizardfactory.todayweather.core.domain.shell.Tab
 import net.wizardfactory.todayweather.core.data.WeatherRepository
 import net.wizardfactory.todayweather.core.data.WeatherSession
 import net.wizardfactory.todayweather.core.data.cityRecord
@@ -294,7 +295,9 @@ class PreparedChartCacheTest {
         val banner = TestBanner()
         rule.setContent {
             val host = WeatherTabHost(forecastTexts(rule.activity), PhotoLoader(rule.activity), {}, {}, {}, {})
-            AppContent(state, emptyMap(), emptySet(), false, session, host, "test", onExit = {}, banner = banner.host { seen = LocalPreparedCharts.current })
+            // On Locations: with no saved place a weather tab opens the start choice (O02), which hides the banner (BA-6).
+            AppContent(state, emptyMap(), emptySet(), false, session, host, "test", onExit = {}, startTab = Tab.LOCATIONS,
+                banner = banner.host { seen = LocalPreparedCharts.current })
         }
         rule.waitForIdle()
         assertNotNull("the shell sees no activity-scoped PreparedChartCache", seen)
