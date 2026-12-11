@@ -95,7 +95,7 @@ describes the translation lease, usage budget, write order, and recovery.
 Independently of `PUSH_WARNING_FEED_ENABLED`, the end of every warning gather
 cycle (stored, `'skip'`, or error) also schedules a detached HTTP warning-prose
 translation run ([warningTranslations.js](../../server/lib/translation/warningTranslations.js),
-#2612) via `setImmediate` when `OPENAI_SECRET_KEY` is configured on the
+#2612) via `setImmediate` when `OPENAI_API_KEY` is configured on the
 collector host. It reads the latest type 1–4 `kmaspecials` documents, extracts
 formatted Korean `comment` lines, unparsed `weather === -1` hazard strings, and
 free-form `info[].timeStr` values outside the catalog time template, and

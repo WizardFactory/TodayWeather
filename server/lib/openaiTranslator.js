@@ -49,11 +49,11 @@ function parse(body, count) {
 }
 
 /**
- * @param env process environment; no provider without OPENAI_SECRET_KEY or with an invalid model/effort
+ * @param env process environment; no provider without OPENAI_API_KEY or with an invalid model/effort
  * @param request optional https.request replacement (tests)
  */
 function create(env, request) {
-    if (!env.OPENAI_SECRET_KEY) return null;
+    if (!env.OPENAI_API_KEY) return null;
     var config = settings(env);
     if (config.error) return null;
     request = request || https.request;
@@ -90,7 +90,7 @@ function create(env, request) {
                 reject(new Error(code));
             }
             var req = request(endpoint, {method: 'POST', headers: {
-                Authorization: 'Bearer ' + env.OPENAI_SECRET_KEY,
+                Authorization: 'Bearer ' + env.OPENAI_API_KEY,
                 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data)
             }}, function (res) {
                 if (res.statusCode !== 200) {

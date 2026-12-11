@@ -287,7 +287,7 @@ function checkTranslationModules() {
     var openai = load('lib/openaiTranslator.js', {https: {request: mockRequest}});
     assert.deepEqual(openai.settings({}), {model: 'gpt-6-luna', effort: 'none', error: null});
     assert.strictEqual(openai.create({}), null);
-    var client = openai.create({OPENAI_SECRET_KEY: 'node10-check-key'}, mockRequest);
+    var client = openai.create({OPENAI_API_KEY: 'node10-check-key'}, mockRequest);
     assert.strictEqual(typeof client.translate, 'function');
     assert.strictEqual(typeof client.translateWithUsage, 'function');
 
@@ -383,7 +383,7 @@ function checkTranslationModules() {
         });
     }).then(function () {
         var runner = warningTranslations.create({
-            env: {OPENAI_SECRET_KEY: 'node10-check-key'},
+            env: {OPENAI_API_KEY: 'node10-check-key'},
             provider: client,
             store: store,
             model: rtSituations,

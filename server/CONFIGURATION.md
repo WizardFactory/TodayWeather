@@ -162,18 +162,18 @@ Persisted translations for `/v000903/kma/special` prose (`translation.cache`) an
 non-Korean KMA warning push bundles (`warning.push.translations`) share one OpenAI
 Responses REST client ([openaiTranslator.js](lib/openaiTranslator.js)) and one UTC-day
 request counter (`translation.usage`). Configure these variables on the host that runs
-the KMA warning collector; service-only API hosts do not need `OPENAI_SECRET_KEY`:
+the KMA warning collector; service-only API hosts do not need `OPENAI_API_KEY`:
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `OPENAI_SECRET_KEY` | unset | OpenAI API key for collector-side translation generation. Never commit or log the value. |
+| `OPENAI_API_KEY` | unset | OpenAI API key for collector-side translation generation. Never commit or log the value. |
 | `TRANSLATION_LLM_MODEL` | `gpt-6-luna` | OpenAI Responses model name (`^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$`). Changing it requires only an environment update and process restart. An invalid value disables generation. |
 | `TRANSLATION_LLM_REASONING_EFFORT` | `none` | Reasoning effort (`^[a-z]{1,16}$`), sent as `reasoning: {effort}`. Set to empty string (`""`) to omit the `reasoning` parameter. An invalid value disables generation. |
 | `TRANSLATION_LLM_DAILY_LIMIT` | `300` | Shared UTC-day OpenAI request reservation cap (`0`..`100000`) across warning push bundles and HTTP warning prose. `0` or any non-integer/out-of-range value disables new generation with a warning. |
 
-When `OPENAI_SECRET_KEY` is unset:
+When `OPENAI_API_KEY` is unset:
 
-- **New generation is disabled** on the collector (`warning translation: translation disabled reason=OPENAI_SECRET_KEY-unset`), and no outbound OpenAI calls are made.
+- **New generation is disabled** on the collector (`warning translation: translation disabled reason=OPENAI_API_KEY-unset`), and no outbound OpenAI calls are made.
 - **HTTP `/v000903/kma/special` remains read-only against `translation.cache`**: previously cached translations continue to be served to non-Korean requests, while uncached lines fall back to Korean with zero outbound provider calls.
 - **Non-Korean warning pushes wait for ready bundles**: Korean warning pushes proceed as usual, while non-Korean warning push jobs wait for already-ready S3/Mongo bundles and expire with `waiting-translation` if no ready bundle arrives before the campaign deadline.
 

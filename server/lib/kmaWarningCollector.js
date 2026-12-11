@@ -469,10 +469,10 @@ var httpTranslationDisabledLogged = false;
  */
 KmaWarningCollector.prototype._kickHttpTranslations = function () {
     var self = this;
-    if (!self.warningTranslationOptions && !process.env.OPENAI_SECRET_KEY) {
+    if (!self.warningTranslationOptions && !process.env.OPENAI_API_KEY) {
         if (!httpTranslationDisabledLogged) {
             httpTranslationDisabledLogged = true;
-            log.info('warning translation: translation disabled reason=OPENAI_SECRET_KEY-unset');
+            log.info('warning translation: translation disabled reason=OPENAI_API_KEY-unset');
         }
         return;
     }
