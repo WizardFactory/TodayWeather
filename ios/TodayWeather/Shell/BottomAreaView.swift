@@ -24,38 +24,107 @@ struct ShellBanner {
     /// The last `place` no longer stands: nothing is requested or shown on it until the next (CODEX-3387-8). It decides
     /// nothing in the call and changes nothing a view observes, so SwiftUI's update can make it.
     var withdraw: @MainActor () -> Void
+    /// The presentation of a full-screen ad (App Open) over this shell's scene (#3389): while it covers this scene's
+    /// window, `StripReservation` neither reserves nor releases its strip; nil: none.
+    var presentation: (any FullScreenPresentation)? = nil
     var content: AnyView
 }
 
 /// The strip the shell has reserved (BA-3 to BA-6): it follows the layout's target only at a stable transition, with
-/// no finger down and no scroll for `quietMs` (the lift of a tap that opened a sheet, the end of a fling or of a
-/// trackpad or mouse-wheel scroll), through `BannerStrip`. Touches and scroll events come from `ShellWindowProbe`; a
-/// scroll view still dragging or decelerating when the target changes or the quiet period ends counts as a scroll too
-/// (CODEX-3269-1: a pointer scroll has no touch).
+/// no finger down, no scroll for `quietMs` (the lift of a tap that opened a sheet, the end of a fling or of a
+/// trackpad or mouse-wheel scroll), and no full-screen ad presented over this scene's window (#3389), through
+/// `BannerStrip`. Touches and scroll events come from `ShellWindowProbe`; a scroll view still dragging or decelerating
+/// when the target changes or the quiet period ends counts as a scroll too (CODEX-3269-1: a pointer scroll has no
+/// touch).
 @MainActor
 @Observable
-final class StripReservation {
+final class StripReservation: FullScreenPresentationListener {
     /// How long nothing may move before the strip is reserved or released.
     static let quietMs = 300
 
+    /// What a full-screen ad's presentation covers (#3389, port of Android `StripReservation`): the window of the last
+    /// plan, another window (`elsewhere`: the window changed during the ad, or this reservation attached while the ad
+    /// was already presented), or none.
+    private enum PresentedOver: Equatable {
+        case window(AnyHashable)
+        case elsewhere
+    }
+
     /// The reserved strip; nil: none, the page viewport extends to the menu (BA-10).
     private(set) var reserved: Strip?
-    @ObservationIgnored private let machine = BannerStrip()
-    @ObservationIgnored private var quietTask: Task<Void, Never>?
+    @ObservationIgnored private var window: AnyHashable?
+    @ObservationIgnored private var presentedOver: PresentedOver?
+    @ObservationIgnored private var machine: BannerStrip!
+    @ObservationIgnored private var quietTimer: (any AdsTimer)?
+    @ObservationIgnored private let clock: any AdsClock
+    @ObservationIgnored private var presentation: (any FullScreenPresentation)?
     /// Whether a scroll view of the window is dragging or decelerating now (a fling outlives its finger; a trackpad
     /// scroll has none).
     @ObservationIgnored var scrolling: @MainActor () -> Bool = { false }
 
+    init(initial: Strip? = nil, clock: any AdsClock = MainClock()) {
+        self.reserved = initial
+        self.clock = clock
+        self.machine = BannerStrip(initial: initial) { [weak self] in
+            MainActor.assumeIsolated { self?.isHeldForPresentation ?? false }
+        }
+    }
+
+    private var isHeldForPresentation: Bool {
+        guard case .window(let over) = presentedOver, let window else { return false }
+        return over == window
+    }
+
     var stable: Bool { machine.stable }
 
-    func target(_ strip: Strip?) {
+    /// A quiet period timer is currently running (tests).
+    var quietPending: Bool { quietTimer != nil }
+
+    /// Listens to `next` (App Open over this shell's scene, #3389); nil stops listening.
+    func follow(_ next: (any FullScreenPresentation)?) {
+        guard presentation !== next else { return }
+        presentation?.removeListener(self)
+        presentation = next
+        presentedOver = nil
+        guard let next else { return }
+        next.addListener(self)
+        if next.presenting { presentationOngoing() }
+    }
+
+    /// A full-screen ad presentation started over this scene: covers the window of the last plan until its end.
+    func presentationStarted() {
+        presentedOver = window.map(PresentedOver.window) ?? .elsewhere
+    }
+
+    /// The presentation ended (dismissed or failed): start a fresh quiet period so any pending plan applies `quietMs`
+    /// after the end, never sooner (#3389, port of Android `StripReservation`).
+    func presentationEnded() {
+        presentedOver = nil
+        scrolled()
+    }
+
+    /// A presentation began before this reservation attached or planned: the viewport follows the ordinary rules.
+    func presentationOngoing() {
+        presentedOver = .elsewhere
+    }
+
+    /// The layout's plan: `strip` (nil: none) for `window` (when given). A plan for another window than the one an ad
+    /// is presented over ends the hold and follows the normal rules until the presentation ends.
+    func target(_ strip: Strip?, window: AnyHashable? = nil) {
+        if let window {
+            if case .window(let over) = presentedOver, over != window {
+                presentedOver = .elsewhere
+            }
+            self.window = window
+        }
         if strip != reserved && scrolling() { scrolled() }
         let next = machine.target(strip)
         if next != reserved { reserved = next }
     }
 
     func touchDown() {
-        quietTask?.cancel()
+        quietTimer?.cancel()
+        quietTimer = nil
         machine.touchDown()
     }
 
@@ -71,10 +140,10 @@ final class StripReservation {
     }
 
     private func restartQuiet() {
-        quietTask?.cancel()
-        quietTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .milliseconds(Self.quietMs))
-            guard let self, !Task.isCancelled else { return }
+        quietTimer?.cancel()
+        quietTimer = clock.after(Int64(Self.quietMs)) { [weak self] in
+            guard let self else { return }
+            self.quietTimer = nil
             // A fling or a pointer scroll goes on: the strip waits for its end.
             if self.scrolling() { return self.scrolled() }
             let next = self.machine.quiet()
@@ -114,6 +183,10 @@ struct ShellWindowProbe: UIViewRepresentable {
         view.deliver(inputs, banner: banner, to: decision)
     }
 
+    static func dismantleUIView(_ view: ProbeView, coordinator: ()) {
+        view.dismantle()
+    }
+
     final class ProbeView: UIView {
         private var reservation: StripReservation?
         private var keyboard: (CGFloat) -> Void = { _ in }
@@ -126,6 +199,7 @@ struct ShellWindowProbe: UIViewRepresentable {
         func update(reservation: StripReservation, keyboard: @escaping (CGFloat) -> Void) {
             self.keyboard = keyboard
             guard self.reservation !== reservation else { return }
+            self.reservation?.follow(nil)
             self.reservation = reservation
             watcher.down = { [weak reservation] in reservation?.touchDown() }
             watcher.up = { [weak reservation] in reservation?.touchUp() }
@@ -142,7 +216,12 @@ struct ShellWindowProbe: UIViewRepresentable {
                 latest.decision.withdraw(latest.banner)
             }
             latest = (inputs, banner, decision)
+            if window != nil { reservation?.follow(banner?.presentation) }
             setNeedsLayout()
+        }
+
+        func dismantle() {
+            reservation?.follow(nil)
         }
 
         /// After SwiftUI's update, outside it: the decision settles with the latest body's inputs. A layout with no
@@ -155,8 +234,15 @@ struct ShellWindowProbe: UIViewRepresentable {
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            // Out of the window there is no layout to stand behind the last report (CODEX-3387-8).
-            if window == nil, let latest { latest.decision.withdraw(latest.banner) }
+            // Out of the window there is no layout to stand behind the last report (CODEX-3387-8). Keep the
+            // presentation listener attached here: UIKit removes the presenting view from its window while a
+            // `.fullScreen` App Open modal covers the scene, which is the exact window the hold protects (#3389);
+            // `dismantle()` detaches when the shell itself leaves the view tree.
+            if window == nil {
+                if let latest { latest.decision.withdraw(latest.banner) }
+            } else {
+                reservation?.follow(latest?.banner?.presentation)
+            }
             setNeedsLayout()
             watcher.view?.removeGestureRecognizer(watcher)
             scrollWatcher.view?.removeGestureRecognizer(scrollWatcher)
@@ -282,6 +368,173 @@ struct ShellWindowProbe: UIViewRepresentable {
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                                shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+    }
+}
+
+/// Observes the active tab page's vertical `UIScrollView` and synchronously restores scroll offset lost to clamping
+/// when a BA-6 hiding condition releases the banner strip and the strip later returns (#3388, specs/issue-3246.md
+/// BA-6, BA-10). Placed inside `tab.page`'s `.id(model.pageVisit)` scope so tab switches and place changes start fresh.
+struct TabScrollRestoreProbe: UIViewRepresentable {
+    let hasStrip: Bool
+    let hidden: Bool
+    let keyboardOpen: Bool
+    let contentInset: CGFloat
+    let windowSize: CGSize
+
+    func makeUIView(context: Context) -> ProbeView {
+        let view = ProbeView()
+        view.isUserInteractionEnabled = false
+        view.isAccessibilityElement = false
+        view.accessibilityElementsHidden = true
+        view.backgroundColor = .clear
+        view.update(hasStrip: hasStrip, hidden: hidden, keyboardOpen: keyboardOpen,
+                    contentInset: contentInset, windowSize: windowSize)
+        return view
+    }
+
+    func updateUIView(_ view: ProbeView, context: Context) {
+        view.update(hasStrip: hasStrip, hidden: hidden, keyboardOpen: keyboardOpen,
+                    contentInset: contentInset, windowSize: windowSize)
+    }
+
+    final class ProbeView: UIView {
+        private var restore = TabScrollRestore()
+        private weak var scrollView: UIScrollView?
+        private var kvo: [NSKeyValueObservation] = []
+        private var contentInset: CGFloat = 0
+        private var lastContentInset: CGFloat = 0
+        private var isRestoring = false
+        private var deferredCheckScheduled = false
+
+        func update(hasStrip: Bool, hidden: Bool, keyboardOpen: Bool, contentInset: CGFloat, windowSize: CGSize) {
+            if abs(self.contentInset - contentInset) > 0.5 {
+                lastContentInset = self.contentInset
+                self.contentInset = contentInset
+            }
+            restore.updateShell(hasStrip: hasStrip, hidden: hidden, keyboardOpen: keyboardOpen,
+                                windowWidth: Double(windowSize.width), windowHeight: Double(windowSize.height))
+            resolveScrollView()
+            scrollChanged()
+            setNeedsLayout()
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window == nil {
+                detach()
+            } else {
+                setNeedsLayout()
+            }
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            guard window != nil else { return }
+            resolveScrollView()
+            scrollChanged()
+            // If UIKit has not yet updated the scroll view's adjustedContentInset in this pass, re-check immediately
+            // after layout finishes so the restore still completes with no user interaction.
+            if restore.pendingRestore > 0.5, let scroll = scrollView,
+               abs(scroll.adjustedContentInset.bottom - contentInset) >= 2.0, !deferredCheckScheduled {
+                deferredCheckScheduled = true
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
+                    self.deferredCheckScheduled = false
+                    self.scrollChanged()
+                }
+            }
+        }
+
+        private func detach() {
+            kvo.removeAll()
+            scrollView = nil
+            restore.resetScroll()
+        }
+
+        private func resolveScrollView() {
+            guard let window else { return }
+            if let current = scrollView, current.window === window { return }
+            if scrollView != nil || !kvo.isEmpty { detach() }
+            // Only discover the tab's vertical scroll view when the shell bottom inset is applied (keyboard closed),
+            // so `adjustedContentInset.bottom` uniquely identifies the tab page's scroll view and excludes SideMenu,
+            // pages over the tabs, popups, and horizontal chart scrollers (`.withoutShellBottomInset()`).
+            guard contentInset > 1.0 else { return }
+            let probeFrame = convert(bounds, to: window)
+            guard probeFrame.width > 1, probeFrame.height > 1 else { return }
+
+            var candidates: [UIScrollView] = []
+            var queue: [UIView] = [window]
+            while let view = queue.popLast() {
+                if let scroll = view as? UIScrollView, !scroll.isHidden, scroll.alpha > 0.01 {
+                    let frame = scroll.convert(scroll.bounds, to: window)
+                    let vertical = !(scroll.alwaysBounceHorizontal && !scroll.alwaysBounceVertical)
+                    let insetMatches = abs(scroll.adjustedContentInset.bottom - contentInset) < 2.0
+                        || (lastContentInset > 1.0 && abs(scroll.adjustedContentInset.bottom - lastContentInset) < 2.0)
+                    if vertical && insetMatches && frame.height > 50 && frame.width >= probeFrame.width * 0.5
+                        && frame.intersects(probeFrame) {
+                        candidates.append(scroll)
+                    }
+                }
+                queue += view.subviews
+            }
+            guard let match = candidates.max(by: { a, b in
+                if abs(a.contentSize.height - b.contentSize.height) > 1 {
+                    return a.contentSize.height < b.contentSize.height
+                }
+                return a.bounds.height < b.bounds.height
+            }) else { return }
+            attach(match)
+        }
+
+        private func attach(_ scroll: UIScrollView) {
+            scrollView = scroll
+            restore.resetScroll()
+            _ = restore.observeScroll(Self.metrics(of: scroll), isUserScrolling: Self.userScrolling(scroll))
+            kvo = [
+                scroll.observe(\.contentOffset, options: [.new]) { [weak self] _, _ in
+                    MainActor.assumeIsolated { self?.scrollChanged() }
+                },
+                scroll.observe(\.contentInset, options: [.new]) { [weak self] _, _ in
+                    MainActor.assumeIsolated { self?.scrollChanged() }
+                },
+                scroll.observe(\.bounds, options: [.new]) { [weak self] _, _ in
+                    MainActor.assumeIsolated { self?.scrollChanged() }
+                },
+                scroll.observe(\.contentSize, options: [.new]) { [weak self] _, _ in
+                    MainActor.assumeIsolated { self?.scrollChanged() }
+                },
+            ]
+        }
+
+        private func scrollChanged() {
+            guard !isRestoring, let scroll = scrollView, scroll.window === window else { return }
+            let metrics = Self.metrics(of: scroll)
+            if let target = restore.observeScroll(metrics, isUserScrolling: Self.userScrolling(scroll)) {
+                applyOffset(target, to: scroll)
+            }
+        }
+
+        private func applyOffset(_ targetY: Double, to scroll: UIScrollView) {
+            isRestoring = true
+            defer { isRestoring = false }
+            let minY = Double(-scroll.adjustedContentInset.top)
+            let maxY = max(minY, Double(scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height))
+            let clamped = min(max(targetY, minY), maxY)
+            if abs(Double(scroll.contentOffset.y) - clamped) > 0.25 {
+                scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: CGFloat(clamped)), animated: false)
+            }
+        }
+
+        private static func metrics(of scroll: UIScrollView) -> TabScrollRestore.Metrics {
+            let minY = Double(-scroll.adjustedContentInset.top)
+            let maxY = max(minY, Double(scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height))
+            return TabScrollRestore.Metrics(offset: Double(scroll.contentOffset.y), minOffset: minY,
+                                            maxOffset: maxY, contentHeight: Double(scroll.contentSize.height))
+        }
+
+        private static func userScrolling(_ scroll: UIScrollView) -> Bool {
+            scroll.isDragging || scroll.isDecelerating || scroll.isTracking
+        }
     }
 }
 

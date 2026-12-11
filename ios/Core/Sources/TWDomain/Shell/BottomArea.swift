@@ -2,7 +2,7 @@ import Foundation
 
 /// The window the shell lays out, in points: its size, the top system inset (status bar and the rest of the top safe
 /// area), the bottom system inset (the home indicator's) and the side insets together.
-public struct WindowSize: Equatable, Sendable {
+public struct WindowSize: Equatable, Hashable, Sendable {
     public var width: Double
     public var height: Double
     public var topInset: Double
@@ -145,18 +145,25 @@ public enum BottomArea {
 /// reservation follows it only at a stable transition, when no touch is down and no scroll moved since the last quiet
 /// period (`quiet`, which the caller reports a fixed time after the last `touchUp` or `scrolled`). So a fill, a failure
 /// or a hide inside a reserved strip never moves the menu under a finger or a fling, and a strip comes back only at such
-/// a moment. A new width or height is a transition like any other. Port of the Android `BannerStrip`.
+/// a moment. No moment is stable either while `held` answers true, read at the moment of each decision: a full-screen ad
+/// presented over the scene (#3389), so a change queued before or during it waits until after it. A new width or height
+/// is a transition like any other. Port of the Android `BannerStrip`.
 public final class BannerStrip {
     /// The strip the layout has now; nil: none, the viewport extends to the menu.
     public private(set) var reserved: Strip?
     private var wanted: Strip?
     private var touching = false
     private var moving = false
+    private let held: () -> Bool
 
-    public init() {}
+    public init(initial: Strip? = nil, held: @escaping () -> Bool = { false }) {
+        reserved = initial
+        wanted = initial
+        self.held = held
+    }
 
-    /// No touch is down and nothing has moved since the last quiet period.
-    public var stable: Bool { !touching && !moving }
+    /// No touch is down, nothing has moved since the last quiet period, and nothing holds the strip.
+    public var stable: Bool { !touching && !moving && !held() }
 
     /// The layout asks for `strip` (nil: none); returns the reservation.
     @discardableResult

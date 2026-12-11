@@ -18,9 +18,9 @@ import UIKit
 ///   requests no ads. #3263 (iOS 2.2.0) retired the native cards and the forecast interstitial: tab switches navigate
 ///   directly and no page holds an ad slot.
 /// - App Open (#3260, `tw_app_open_enabled`, off by default) has one owner here, the app's, not a scene's
-///   (`appOpen`): scenes register as presenters while foreground-active (`sceneActivated`, `sceneResigned`), the app's
-///   background and the entry routes reach its entries, and every Remote Config activation reaches its reader. A build
-///   without a usable App Open unit requests none.
+///   (`appOpen`): scenes register as presenters while foreground-active (`sceneActivated`, `sceneResigned`,
+///   `sceneDisconnected`), the app's background and the entry routes reach its entries, and every Remote Config
+///   activation reaches its reader. A build without a usable App Open unit requests none.
 /// - Events carry `traffic_type`: `development` for test units, else `internal` for builds with a provisioning profile
 ///   (Xcode, ad hoc) or TestFlight's receipt, and `production` for App Store installs (#3228, `InstallSource`).
 /// - Crashlytics collects crash reports with a configured Firebase app, independent of the analytics choice, as in
@@ -139,8 +139,8 @@ final class Monetization {
             setupDone: { [weak self] in self?.setupDone() ?? nil },
             weatherSettledNow: { [weak self] in self?.weatherSettledNow() ?? false },
             scheduler: clock)
-        // PR-4 (#3372): the banner hides with the reservation and its hold ends with the presentation, at the SDK's close
-        // report or a presentation error; no interaction is needed.
+        // PR-4 (#3372, #3376): the banner hides with the reservation and its hold ends with the presentation, at the
+        // SDK's close report, a presentation error, or when the presenting scene disconnects; no interaction is needed.
         service.holdBanner { [weak self] in self?.twAds }
         return service
     }
@@ -164,6 +164,12 @@ final class Monetization {
     /// A scene resigned active: it presents no more.
     func sceneResigned(_ presenter: any AppOpenPresenter) {
         appOpen.detach(presenter)
+    }
+
+    /// A scene disconnected (`UISceneDelegate.sceneDidDisconnect`, #3376): ends any active App Open presentation
+    /// started from that scene's token so `presenting` and the banner hold do not outlive the scene.
+    func sceneDisconnected(token: String) {
+        appOpen.sceneDisconnected(token: token)
     }
 
     /// The entry comes from a widget, a notification or a link (E-8).
@@ -266,11 +272,13 @@ final class Monetization {
     func showsBanner(in window: UUID) -> Bool { bannerWindows.first == window }
 
     /// The banner for `ShellView(banner:)` of `window` while that window owns it and a banner unit is configured; nil:
-    /// no strip in that window (#3261).
-    func shellBanner(for window: UUID) -> ShellBanner? {
+    /// no strip in that window (#3261). `scene` is the scene session's persistent identifier (App Open's presenter
+    /// token, #3389): while an App Open ad covers that scene, its strip reservation is held unchanged.
+    func shellBanner(for window: UUID, scene: String? = nil) -> ShellBanner? {
         guard showsBanner(in: window), let twAds else { return nil }
         let content: AnyView = banner.map { AnyView(BannerSlot(banner: $0)) } ?? AnyView(EmptyView())
         let generation = bannerOwnerGeneration
+        let presentation = scene.map { appOpen.presentation(for: $0) }
         return ShellBanner(wanted: bannerWanted, shown: bannerShown, covered: bannerCovers > 0, generation: generation,
                            height: bannerHeight,
                            place: { [weak self, weak twAds] slot, reserved, covered in
@@ -289,7 +297,9 @@ final class Monetization {
                                // An earlier owner's report was dropped with its owner (`TwAds.ownerChanged`).
                                guard let self, self.showsBanner(in: window), self.bannerOwnerGeneration == generation else { return }
                                twAds?.withdrawReport()
-                           }, content: content)
+                           },
+                           presentation: presentation,
+                           content: content)
     }
 
     /// A sheet or full-screen ad the shell does not draw starts (`true`) or ends (`false`) over the app: the banner
@@ -512,11 +522,12 @@ final class Monetization {
         openURL(url)
     }
 
-    /// `https://todayweather.ai/mobile/<kind>.html` for Korean, `.ja.html` for Japanese, `.en.html` otherwise.
+    /// `https://todayweather.ai/mobile/<kind>.html` for Korean, `.<lang>.html` for Japanese, German, Spanish, French
+    /// and Portuguese (`#3420` / `#2613`), `.en.html` otherwise.
     static func policyURL(_ kind: String, catalog: String) -> URL? {
         let suffix = switch catalog {
         case "ko": ""
-        case "ja": ".ja"
+        case "ja", "de", "es", "fr", "pt": ".\(catalog)"
         default: ".en"
         }
         return URL(string: "https://todayweather.ai/mobile/\(kind)\(suffix).html")

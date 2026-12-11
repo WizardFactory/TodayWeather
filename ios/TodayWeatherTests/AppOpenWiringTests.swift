@@ -46,11 +46,13 @@ extension HostedShellTests {
         struct WiredShell: View {
             let monetization: Monetization
             let window: UUID
+            let scene: String
             let shell: ShellModel
             let launch: AppLaunch
 
             var body: some View {
-                ShellView(model: shell, content: { launch.tabContent($0) }, banner: monetization.shellBanner(for: window),
+                ShellView(model: shell, content: { launch.tabContent($0) },
+                          banner: monetization.shellBanner(for: window, scene: scene),
                           page: launch.pageView)
             }
         }
@@ -119,9 +121,10 @@ extension HostedShellTests {
                 let window = UUID()
                 // A fixed adaptive height: no Google SDK call (CODEX-3267-21).
                 monetization.bannerHeight = { _ in 56 }
-                hosted = try HostedView(WiredShell(monetization: monetization, window: window, shell: shell, launch: launch),
+                let sceneToken = "wiring-scene"
+                hosted = try HostedView(WiredShell(monetization: monetization, window: window, scene: sceneToken, shell: shell, launch: launch),
                                         size: CGSize(width: 393, height: 852))
-                presenter = ScenePresenter(token: "wiring-scene") { [weak host = hosted.host] in host }
+                presenter = ScenePresenter(token: sceneToken) { [weak host = hosted.host] in host }
                 monetization.bannerWindowAppeared(window)
                 monetization.uiStarted()
             }
@@ -410,6 +413,133 @@ extension HostedShellTests {
             try await app.returnFromBackground()
             #expect(!app.presented, "an ordinary return: no draw")
             #expect(app.launch.holder.state?.cordovaExtras["startVersion"] == nil, "nothing saved")
+        }
+
+        @Test("#3376: disconnecting the presenting scene through SceneDelegate.sceneDidDisconnect ends presenting, returns the remaining window's banner, and allows a later App Open")
+        func sceneDidDisconnectEndsPresentationAndReturnsBanner() async throws {
+            let state = ShellFixture.state()
+            let cache = try await Self.cachedWeather(for: state)
+            defer { try? FileManager.default.removeItem(at: cache) }
+            let app = try App(state: state, weather: .hangs, cache: cache)
+            defer { app.close() }
+            try await app.activate()
+            try #require(try await app.bannerShows(), "first window shows the banner before App Open")
+
+            let hostScene = try #require(app.hosted.window.windowScene)
+            let secondHosted = try HostedView(EmptyView(), size: CGSize(width: 393, height: 852))
+            defer { secondHosted.close() }
+            let secondDelegate = SceneDelegate()
+            secondDelegate.monetization = app.monetization
+            let presenter2 = ScenePresenter(token: hostScene.session.persistentIdentifier) { [weak host = secondHosted.host] in host }
+
+            // Both windows go to the background; the second window returns first and presents a fixture ad that never
+            // reports dismissal.
+            app.monetization.sceneResigned(app.presenter)
+            app.monetization.appOpen.appEnteredBackground()
+            app.monetization.sceneActivated(presenter2)
+            try await app.hosted.settle(Int(AppOpenService.routeSettleMs) + 400)
+
+            #expect(secondHosted.host.presentedViewController != nil && app.monetization.appOpen.presenting)
+            #expect(app.monetization.bannerHeldForAppOpen && !app.monetization.bannerShown)
+            #expect(app.presentAttempts == 1)
+
+            // Disconnecting a non-presenting scene must not end the active presentation.
+            app.monetization.sceneDisconnected(token: app.presenter.token)
+            #expect(app.monetization.appOpen.presenting && app.monetization.bannerHeldForAppOpen)
+
+            // Disconnecting the presenting scene via SceneDelegate.sceneDidDisconnect ends presenting without any SDK
+            // dismissal callback.
+            app.monetization.sceneResigned(presenter2)
+            secondDelegate.sceneDidDisconnect(hostScene)
+            secondHosted.close()
+
+            #expect(!app.monetization.appOpen.presenting, "#3376: presenting is false after sceneDidDisconnect")
+            #expect(!app.monetization.bannerHeldForAppOpen, "#3376: banner hold is released")
+            #expect(try await app.bannerShows(), "#3376: remaining window's banner returns without interaction")
+            #expect(try AppOpenAllowanceFile(directory: app.folder).load()?.count == 1,
+                    "#3376: allowance charge stays (AL-10, AL-12)")
+
+            // A later eligible background return in the remaining window can show the next App Open ad.
+            #expect(app.monetization.appOpen.ads.hasFreshAd, "next ad preloaded after disconnect")
+            try await app.returnFromBackground()
+            for _ in 0..<40 where !(app.presented && app.monetization.appOpen.presenting) { try await app.hosted.settle(50) }
+            #expect(app.presented && app.monetization.appOpen.presenting, "#3376: next App Open ad shows on later return")
+            #expect(app.presentAttempts == 2)
+            if let secondAd = app.madeAds().last { await secondAd.close() }
+            #expect(try await app.bannerShows())
+        }
+
+        @Test("#3376: destroying a real iPad presenting scene session while a silent fixture ad is up ends presenting, returns the remaining window's banner, and allows a later App Open")
+        func destroyingThePresentingSceneReturnsTheBannerAndAllowsLaterAppOpen() async throws {
+            guard UIApplication.shared.supportsMultipleScenes else { return }
+            let state = ShellFixture.state()
+            let cache = try await Self.cachedWeather(for: state)
+            defer { try? FileManager.default.removeItem(at: cache) }
+            let app = try App(state: state, weather: .hangs, cache: cache)
+            defer { app.close() }
+            try await app.activate()
+            try #require(try await app.bannerShows(), "first window shows the banner before App Open")
+
+            let existing = Set(UIApplication.shared.connectedScenes.map(\.session.persistentIdentifier))
+            UIApplication.shared.requestSceneSessionActivation(nil, userActivity: nil, options: nil)
+            var secondScene: UIWindowScene?
+            for _ in 0..<100 {
+                if let found = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+                    .first(where: { !existing.contains($0.session.persistentIdentifier) }) {
+                    secondScene = found
+                    break
+                }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            let scene2 = try #require(secondScene, "second iPad scene connected")
+            defer {
+                if UIApplication.shared.connectedScenes.contains(where: { $0 === scene2 }) {
+                    UIApplication.shared.requestSceneSessionDestruction(scene2.session, options: nil)
+                }
+            }
+            for _ in 0..<40 where (scene2.keyWindow ?? scene2.windows.first)?.rootViewController == nil {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            let delegate2 = try #require(scene2.delegate as? SceneDelegate, "second scene uses SceneDelegate")
+            delegate2.monetization = app.monetization
+            let presenter2 = ScenePresenter(scene: scene2)
+
+            // Both scenes go to the background; the second scene returns first and presents a fixture ad that never
+            // reports dismissal.
+            app.monetization.sceneResigned(app.presenter)
+            app.monetization.sceneResigned(presenter2)
+            app.monetization.appOpen.appEnteredBackground()
+            app.monetization.sceneActivated(presenter2)
+            try await app.hosted.settle(Int(AppOpenService.routeSettleMs) + 400)
+            for _ in 0..<40 where !app.monetization.appOpen.presenting { try await app.hosted.settle(50) }
+
+            #expect(app.monetization.appOpen.presenting, "App Open is presented on the second scene")
+            #expect(app.monetization.bannerHeldForAppOpen && !app.monetization.bannerShown,
+                    "first window's banner is hidden while App Open is up")
+            #expect(app.presentAttempts == 1)
+
+            // Destroy the presenting scene while the fixture ad never calls dismissed(). UIKit invokes
+            // SceneDelegate.sceneDidDisconnect(_:).
+            UIApplication.shared.requestSceneSessionDestruction(scene2.session, options: nil)
+            for _ in 0..<100 where UIApplication.shared.connectedScenes.contains(where: { $0 === scene2 })
+                || app.monetization.appOpen.presenting {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            #expect(!UIApplication.shared.connectedScenes.contains(where: { $0 === scene2 }), "second scene disconnected")
+
+            #expect(!app.monetization.appOpen.presenting, "#3376: presenting must be false after the presenting scene disconnects")
+            #expect(!app.monetization.bannerHeldForAppOpen, "#3376: banner hold must be released")
+            #expect(try await app.bannerShows(), "#3376: remaining window's banner returns without interaction")
+            #expect(try AppOpenAllowanceFile(directory: app.folder).load()?.count == 1,
+                    "#3376: allowance charge stays (AL-10, AL-12)")
+
+            // A later eligible background return in the remaining window can show the next App Open ad.
+            #expect(app.monetization.appOpen.ads.hasFreshAd, "next ad preloaded after disconnect")
+            try await app.returnFromBackground()
+            for _ in 0..<40 where !(app.presented && app.monetization.appOpen.presenting) { try await app.hosted.settle(50) }
+            #expect(app.presented && app.monetization.appOpen.presenting, "#3376: next App Open ad shows on later return")
+            #expect(app.presentAttempts == 2)
+            if let secondAd = app.madeAds().last { await secondAd.close() }
         }
     }
 }

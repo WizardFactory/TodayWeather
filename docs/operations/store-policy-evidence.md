@@ -16,11 +16,16 @@ The operator confirmed 90-day server request/error logs on 2026-10-02; the
 [source update](https://github.com/WizardFactory/TodayWeather/issues/2660#issuecomment-5946365764)
 does not establish operational expiry. Do not ask for these decisions again.
 
-All nine document sources are committed: [privacy](../../client/fastlane/privacy/privacy.html),
-[terms](../../client/fastlane/privacy/terms.html), [support](../../client/fastlane/privacy/support.html)
-and their `.en.html`/`.ja.html` translations. Prior issue receipts record publication
-under `https://todayweather.ai/mobile/`; current remote bodies require fresh readback.
-They remain review drafts. The visible 2026-10-01 draft date is neither an effective
+All 21 document sources across the seven `#2613` supported languages (`ko`, `en`, `ja`,
+`de`, `es`, `fr`, `pt`) are committed under `client/fastlane/privacy/`:
+[privacy](../../client/fastlane/privacy/privacy.html),
+[terms](../../client/fastlane/privacy/terms.html),
+[support](../../client/fastlane/privacy/support.html) and their `.en.html`, `.ja.html`,
+`.de.html`, `.es.html`, `.fr.html` and `.pt.html` translations (expanded from the
+initial KO/EN/JA nine-file set on 2026-12-12 under `#3420`). All 21 HTML pages were
+uploaded to `https://todayweather.ai/mobile/` on 2026-12-12 with CloudFront invalidation
+and verified via HTTPS 200 and source SHA-256 readback (private upload receipts remain
+under ignored `reports/`). They remain review drafts. The visible 2026-10-01 draft date is neither an effective
 date nor a policy version. Before finalization, record the document version, effective
 date, translation parity and revision history. On 2026-10-03 AK named **김동환** as
 the final document approver and policy/store-disclosure maintenance owner. The same
@@ -38,7 +43,7 @@ as a deferred deployment gate; deferral is not approval. Do not accept agreement
 
 ## Paragraph-to-evidence map
 
-Numbered sections align across KO/EN/JA drafts. Store classifications are review
+Numbered sections align across all seven language drafts (`ko`, `en`, `ja`, `de`, `es`, `fr`, `pt`; expanded from the initial KO/EN/JA set on 2026-12-12 under `#3420`). Store classifications are review
 topics, not a payload ready to submit. Every final answer needs its own purpose,
 sharing/recipient, optionality, retention and candidate evidence.
 
@@ -52,7 +57,7 @@ sharing/recipient, optionality, retention and candidate evidence.
 | Privacy 5; terms 2/4 | [AdMob adapter](../../client/www/js/service.admobemi.js), [iOS hook](../../client/scripts/ios-ad-privacy.js), [request rule](../../client/scripts/ios-ad-request-rule.h), [rule tests](../../client/test/ios-ad-privacy.test.cjs), [dependency pins](../../client/package.json) | Ads, identifiers, approximate IP location, interactions/diagnostics and sharing; iOS tracking with the advertising identifier only after ATT permission (#2945); final Android AD_ID, UMP behavior, iOS device evidence for allow/decline, IDFV and aggregate SDK privacy report. |
 | Privacy 6/8/10 | [Firebase plugins](../../client/package.json), [retention runbook](store-data-retention.md) | Diagnostics/configuration/installation data are separate from Analytics consent; provider retention/settings, countries, processing roles and contractual evidence. |
 | Privacy 7/9; support 1/2 | [email draft](../../client/www/js/service.util.js) `sendMail` | Optional contact/content/attachments; actual mail handling, identity verification, backups and deletion. User-editable UUID/UA prefill is not minimization. |
-| Privacy 10; terms 6/7 | [retention controls](store-data-retention.md), nine draft sources | Logs, Analytics, BigQuery, support and audit periods are operator-confirmed; enforcement remains unverified. Verify actual settings, boundary checks, provider durations and backup handling. Record effective date only after accepted evidence. |
+| Privacy 10; terms 6/7 | [retention controls](store-data-retention.md), 21 draft sources | Logs, Analytics, BigQuery, support and audit periods are operator-confirmed; enforcement remains unverified. Verify actual settings, boundary checks, provider durations and backup handling. Record effective date only after accepted evidence. |
 
 Native SDK collection must be reviewed alongside custom events. Apple device linkage
 and Play sharing exceptions require separate per-category answers. Official definitions:
