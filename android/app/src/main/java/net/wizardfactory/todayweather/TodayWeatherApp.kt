@@ -14,6 +14,8 @@ import net.wizardfactory.todayweather.core.storage.startShows
 import net.wizardfactory.todayweather.widget.WidgetOptions
 import android.app.Application
 import android.content.res.Resources
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import com.google.firebase.FirebaseApp
 import com.google.firebase.remoteconfig.FirebaseRemoteConfig
 import java.io.File
@@ -82,6 +84,13 @@ open class TodayWeatherApp : Application() {
     open fun serverUrl(): String = BuildConfig.SERVER_URL
     /** The weather requests' transport; device tests may hold its answers. */
     open fun weatherHttp(): HttpGet = OkHttpGet(WeatherRequests.TIMEOUT_MS)
+    /** Whether the active network reports internet capability (#3405); device tests may override it. */
+    open fun isOnline(): Boolean {
+        val connectivity = getSystemService(ConnectivityManager::class.java) ?: return false
+        val network = connectivity.activeNetwork ?: return false
+        return connectivity.getNetworkCapabilities(network)
+            ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+    }
     open fun weatherPhotosUrl(): String = BuildConfig.WEATHER_PHOTOS_URL
     open fun tokenSource(): TokenSource = FirebaseTokenSource(this)
     open fun pushTransport(): PushTransport = HttpPushTransport(serverUrl())
@@ -220,7 +229,13 @@ open class TodayWeatherApp : Application() {
 
     /** Each place's weather, cached in files so a cold start shows the last weather while it loads (#2887). */
     val weather: WeatherRepository by lazy {
-        WeatherRepository(serverUrl(), File(filesDir, "weather"), weatherHttp(), telemetry = Telemetry { name, params -> analytics.track(name, params) })
+        WeatherRepository(
+            serverUrl(),
+            File(filesDir, "weather"),
+            weatherHttp(),
+            telemetry = Telemetry { name, params -> analytics.track(name, params) },
+            isOnline = ::isOnline,
+        )
     }
 
     /** The geocoding of the start page (#2889). */
