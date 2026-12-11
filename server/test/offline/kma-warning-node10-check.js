@@ -209,8 +209,12 @@ function checkTranslationModules() {
                     list = filter._id.$in.map(function (id) { return docs[id]; }).filter(Boolean).map(plain);
                 } else if (filter && filter.expiresAt && filter.expiresAt.$gt) {
                     var gt = new Date(filter.expiresAt.$gt).getTime();
-                    list = Object.keys(docs).map(function (k) { return docs[k]; })
-                        .filter(function (d) { return new Date(d.expiresAt).getTime() > gt; }).map(plain);
+                    list = Object.keys(docs).map(function (k) { return docs[k]; }).filter(function (d) {
+                        if (new Date(d.expiresAt).getTime() <= gt) return false;
+                        if (filter.scope !== undefined && d.scope !== filter.scope) return false;
+                        if (filter.scopeKey !== undefined && d.scopeKey !== filter.scopeKey) return false;
+                        return true;
+                    }).map(plain);
                 } else {
                     list = Object.keys(docs).map(function (k) { return plain(docs[k]); });
                 }
@@ -432,11 +436,13 @@ function checkTranslationModules() {
             });
         });
     }).then(function () {
-        // Demand-driven round-trip on Node 10.15.3: demandTranslations + kmaForecastNarrativeResponse.
+        // Demand-driven + Option B active-language round-trip on Node 10.15.3.
         var demandMod = load('lib/translation/demandTranslations.js', {
+            crypto: require('crypto'),
             './warningCacheStore': cacheStore,
             './warningTranslations': warningTranslations,
             '../openaiTranslator': openai,
+            '../kmaForecastNarrative': Narrative,
             mongoose: {connection: {readyState: 0}}
         });
         var NarrativeResp = load('lib/kmaForecastNarrativeResponse.js', {
@@ -467,10 +473,15 @@ function checkTranslationModules() {
             assert.ok(variedHeaders.indexOf('Accept-Language') !== -1, 'Vary set on narrative');
             return new Promise(function (resolve) { setTimeout(resolve, 20); });
         }).then(function () {
+            return store.listActiveForScope('forecast-narrative', nowMs);
+        }).then(function (activeList) {
+            assert.strictEqual(activeList.length, 1, 'Option B active-language recorded on Node 10');
+            assert.strictEqual(activeList[0]._id, 'forecast-narrative|109|en');
             var dWorker = demandMod.createWorker({
                 env: {OPENAI_API_KEY: 'node10-check-key'},
                 provider: client,
                 store: store,
+                narrativeReader: fakeNarrReader,
                 now: function () { return nowMs; }
             });
             return dWorker.kick();
@@ -478,6 +489,7 @@ function checkTranslationModules() {
             assert.strictEqual(dSummary.outcome, 'completed');
             assert.strictEqual(dSummary.calls, 1);
             assert.strictEqual(dSummary.saved, 1);
+            assert.strictEqual(dSummary.prewarmed, 1);
             var secondWeather = {};
             return new Promise(function (resolve) {
                 NarrativeResp.attach(secondWeather, 109, fakeRes, function () {

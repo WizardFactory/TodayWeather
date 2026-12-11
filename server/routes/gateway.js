@@ -418,8 +418,29 @@ function createGatewayRouter(deps) {
         return String(raw).toLowerCase().split('-')[0];
     }
 
-    async function localizeOfficialWarnings(body, targetLanguage) {
-        if (!body || !Array.isArray(body.warnings) || !body.warnings.length || !targetLanguage) {
+    function warningScopeKey(body, zone) {
+        if (zone && zone.code) { return 'aemet-cap:' + String(zone.code); }
+        var src = body && Array.isArray(body.sources) && body.sources[0];
+        if (src && src.area && src.area.code) {
+            var srcPrefix = src.issuer === 'meteo-france' ? 'france-vigilance' :
+                src.issuer === 'AEMET' ? 'aemet-cap' : String(src.issuer || 'warning');
+            return srcPrefix + ':' + String(src.area.code);
+        }
+        var first = body && Array.isArray(body.warnings) && body.warnings[0];
+        if (first) {
+            var prefix = first.issuer === 'meteo-france' ? 'france-vigilance' : 'aemet-cap';
+            if (first.area && first.area.code) { return prefix + ':' + String(first.area.code); }
+            if (first.issuer === 'meteo-france' && typeof first.id === 'string') {
+                var parts = first.id.split(':');
+                if (parts[1]) { return prefix + ':' + parts[1]; }
+            }
+            return prefix + ':default';
+        }
+        return null;
+    }
+
+    async function localizeOfficialWarnings(body, targetLanguage, zone) {
+        if (!body || !targetLanguage) {
             return body;
         }
         var demand;
@@ -431,26 +452,55 @@ function createGatewayRouter(deps) {
             return body;
         }
         if (!tReader) { return body; }
+        var scopeKey = warningScopeKey(body, zone);
+        if (!Array.isArray(body.warnings) || !body.warnings.length) {
+            // Even when no warnings are active right now, keep active non-native languages warm for this area.
+            if (scopeKey && typeof tReader.touchActive === 'function') {
+                var isFrance = scopeKey.indexOf('france-vigilance:') === 0;
+                var isAemet = scopeKey.indexOf('aemet-cap:') === 0;
+                if (isFrance && targetLanguage !== 'fr') {
+                    tReader.touchActive({scope: 'official-warning', scopeKey: scopeKey, sourceLanguage: 'fr',
+                        target: targetLanguage});
+                } else if (isAemet && targetLanguage !== 'es' && targetLanguage !== 'en') {
+                    tReader.touchActive({scope: 'official-warning', scopeKey: scopeKey, sourceLanguage: 'es',
+                        target: targetLanguage});
+                }
+            }
+            return body;
+        }
         var fields = ['headline', 'description', 'instruction'];
-        var bySource = {};
+        var allBySource = {};
+        var forRequestBySource = {};
         body.warnings.forEach(function (warning) {
             var src = warningSourceLanguage(warning);
-            if (!src || src === targetLanguage) { return; }
+            if (!src) { return; }
             fields.forEach(function (field) {
                 if (typeof warning[field] === 'string' && warning[field]) {
-                    if (!bySource[src]) { bySource[src] = []; }
-                    warning[field].split('\n').forEach(function (line) { bySource[src].push(line); });
+                    if (!allBySource[src]) { allBySource[src] = []; }
+                    warning[field].split('\n').forEach(function (line) { allBySource[src].push(line); });
+                    if (src !== targetLanguage) {
+                        if (!forRequestBySource[src]) { forRequestBySource[src] = []; }
+                        warning[field].split('\n').forEach(function (line) { forRequestBySource[src].push(line); });
+                    }
                 }
             });
         });
-        var sourceLanguages = Object.keys(bySource);
+        // Fire-and-forget pre-warm enqueue for other active non-source languages of this area (#2612 Option B).
+        if (scopeKey && typeof tReader.prewarmActive === 'function') {
+            Object.keys(allBySource).forEach(function (src) {
+                tReader.prewarmActive('official-warning', scopeKey, src, allBySource[src]);
+            });
+        }
+        var sourceLanguages = Object.keys(forRequestBySource);
         if (!sourceLanguages.length) { return body; }
         var maps = {};
+        var readMeta = scopeKey ? {scopeKey: scopeKey} : undefined;
         try {
             await Promise.all(sourceLanguages.map(function (src) {
-                return tReader.read(src, targetLanguage, bySource[src], 'official-warning').then(function (translated) {
-                    maps[src] = translated;
-                });
+                return tReader.read(src, targetLanguage, forRequestBySource[src], 'official-warning', readMeta)
+                    .then(function (translated) {
+                        maps[src] = translated;
+                    });
             }));
         } catch (err) {
             return body;
@@ -492,7 +542,7 @@ function createGatewayRouter(deps) {
             } else {
                 body = await vigilance(point, ctx.signal);
             }
-            return {body: await localizeOfficialWarnings(body, requestedLang)};
+            return {body: await localizeOfficialWarnings(body, requestedLang, zone)};
         }));
     }
     router.get('/geocode/:version(v000903)/coord/:loc', guarded('geocode-coord', geocodeCoord));

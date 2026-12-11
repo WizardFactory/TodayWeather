@@ -41,12 +41,13 @@ function reset() {
     db.ops.length = 0;
     db.gate = null;
     db.fail = null;
-    ['translation.cache', 'translation.usage', 'translation.demand', 'warning.push.translations'].forEach(function (name) {
+    ['translation.cache', 'translation.usage', 'translation.demand', 'translation.active', 'warning.push.translations'].forEach(function (name) {
         db.collection(name).docs.length = 0;
     });
 }
 function cache() { return db.collection('translation.cache').docs; }
 function demand() { return db.collection('translation.demand').docs; }
+function active() { return db.collection('translation.active').docs; }
 function usage(day) { return db.collection('translation.usage').docs.filter(function (d) { return d._id === (day || DAY); })[0]; }
 function env(extra) { return Object.assign({OPENAI_API_KEY: SECRET}, extra || {}); }
 function provider(extra) { return openai.create(env(extra), stub.request); }
@@ -349,6 +350,248 @@ runner.test('KmaWarningCollector.gather() kicks detached demandTranslations work
     assert.strictEqual(demand().length, 0);
     assert.strictEqual(cache().length, 1);
     assert.strictEqual(cache()[0].text, '本日は全国的におおむね晴れでしょう。');
+});
+
+runner.test('TRANSLATION_ACTIVE_WINDOW_DAYS parsing: default 28, 0 disables, custom 7/365 valid, invalid warns & falls back to 28', function () {
+    assert.deepStrictEqual(demandTranslations.activeWindowDays({}), {value: 28, valid: true});
+    assert.deepStrictEqual(demandTranslations.activeWindowDays({TRANSLATION_ACTIVE_WINDOW_DAYS: ''}), {value: 28, valid: true});
+    assert.deepStrictEqual(demandTranslations.activeWindowDays({TRANSLATION_ACTIVE_WINDOW_DAYS: '0'}), {value: 0, valid: true});
+    assert.deepStrictEqual(demandTranslations.activeWindowDays({TRANSLATION_ACTIVE_WINDOW_DAYS: '7'}), {value: 7, valid: true});
+    assert.deepStrictEqual(demandTranslations.activeWindowDays({TRANSLATION_ACTIVE_WINDOW_DAYS: '365'}), {value: 365, valid: true});
+    assert.deepStrictEqual(demandTranslations.activeWindowDays({TRANSLATION_ACTIVE_WINDOW_DAYS: '366'}), {value: 28, valid: false});
+    assert.deepStrictEqual(demandTranslations.activeWindowDays({TRANSLATION_ACTIVE_WINDOW_DAYS: '-5'}), {value: 28, valid: false});
+    assert.deepStrictEqual(demandTranslations.activeWindowDays({TRANSLATION_ACTIVE_WINDOW_DAYS: 'abc'}), {value: 28, valid: false});
+
+    var warnings = [];
+    var reader = demandTranslations.createReader({
+        store: cacheStore.create(db),
+        env: {TRANSLATION_ACTIVE_WINDOW_DAYS: '999'},
+        report: function (level, msg) { if (level === 'warn') warnings.push(msg); }
+    });
+    assert.strictEqual(reader.activeWindowDays, 28);
+    assert(warnings.some(function (m) { return /invalid-active-window-days/.test(m); }), 'invalid env warns');
+});
+
+runner.test('Option B active-language sliding window pre-warms ONLY active (stationId, target), expires after window, supports 0 and 7 days', async function () {
+    reset();
+    var DAY_MS = 86400000;
+    var clock = NOW;
+    var store = cacheStore.create(db);
+    var tReader = demandTranslations.createReader({
+        store: store,
+        env: {},
+        now: function () { return clock; },
+        touchDebounceMs: 0
+    });
+    var station109V1 = {
+        stationId: 109, announcement: new Date(clock).toISOString(),
+        expiresAt: new Date(clock + DAY_MS).toISOString(),
+        text: '수도권 오늘 오후 비가 내리겠습니다.', language: 'ko', source: 'KMA', textFormat: 'plain'
+    };
+    var station109V2 = {
+        stationId: 109, announcement: new Date(clock + 3600000).toISOString(),
+        expiresAt: new Date(clock + 2 * DAY_MS).toISOString(),
+        text: '수도권 내일 아침 눈이 내리겠습니다.', language: 'ko', source: 'KMA', textFormat: 'plain'
+    };
+    var station108 = {
+        stationId: 108, announcement: new Date(clock + 3600000).toISOString(),
+        expiresAt: new Date(clock + 2 * DAY_MS).toISOString(),
+        text: '전국 대체로 맑겠습니다.', language: 'ko', source: 'KMA', textFormat: 'plain'
+    };
+
+    // 1. French user requests station 109 -> records translation.active with 28-day expiry.
+    await new Promise(function (resolve) {
+        narrativeResponse.attach({}, 109, makeRes('fr'), resolve, {read: function (id, cb) { cb(null, station109V1); }}, tReader);
+    });
+    await wait(25);
+    assert.strictEqual(active().length, 1);
+    assert.strictEqual(active()[0]._id, 'forecast-narrative|109|fr');
+    assert.strictEqual(active()[0].expiresAt.getTime(), clock + 28 * DAY_MS);
+
+    // Clear on-demand queue to verify pure pre-warming when a brand-new narrative arrives!
+    demand().length = 0;
+
+    // 2. New forecastNarrative V2 arrives at station 109 (and station 108 exists, but is inactive).
+    //    tw-gather pre-warms ONLY (109, fr) — 0 calls for inactive languages and 0 calls for station 108.
+    var readStations = [];
+    var currentNarratives = {109: station109V2, 108: station108};
+    var narrativeReader = {
+        read: function (id, cb) {
+            readStations.push(id);
+            cb(null, currentNarratives[id] || null);
+        }
+    };
+    stub.handler = function (job) {
+        assert.strictEqual(job.target, 'fr', 'only active target fr is pre-warmed');
+        assert.deepStrictEqual(job.segments, ['수도권 내일 아침 눈이 내리겠습니다.']);
+        return ['Neige demain matin dans la région métropolitaine.'];
+    };
+    var worker = demandTranslations.createWorker({
+        env: env(),
+        provider: provider(),
+        store: store,
+        narrativeReader: narrativeReader,
+        now: function () { return clock; }
+    });
+    var s1 = await worker.kick();
+    assert.strictEqual(s1.outcome, 'completed');
+    assert.strictEqual(s1.calls, 1);
+    assert.strictEqual(s1.saved, 1);
+    assert.strictEqual(s1.prewarmed, 1);
+    assert.deepStrictEqual(readStations, [109], 'inactive station 108 was never queried');
+
+    // 3. Cache HIT for fr at day +10 STILL renews translation.active sliding window to day +38!
+    clock = NOW + 10 * DAY_MS;
+    var hitResult = {};
+    await new Promise(function (resolve) {
+        narrativeResponse.attach(hitResult, 109, makeRes('fr'), resolve, {read: function (id, cb) { cb(null, station109V2); }}, tReader);
+    });
+    await wait(25);
+    assert.strictEqual(hitResult.forecastNarrative.text, 'Neige demain matin dans la région métropolitaine.', 'served from pre-warmed cache');
+    assert.strictEqual(active()[0].expiresAt.getTime(), clock + 28 * DAY_MS, 'cache HIT renewed 28-day sliding window');
+
+    // 4. Advance past 28-day expiry (clock = NOW + 39 days): new narrative V3 arrives -> 0 OpenAI calls & expired active pruned!
+    clock = NOW + 39 * DAY_MS;
+    currentNarratives[109] = {
+        stationId: 109, announcement: new Date(clock).toISOString(),
+        expiresAt: new Date(clock + DAY_MS).toISOString(),
+        text: '수도권 모레 강한 바람이 불겠습니다.', language: 'ko', source: 'KMA', textFormat: 'plain'
+    };
+    stub.requests.length = 0;
+    var s2 = await worker.kick();
+    assert.strictEqual(s2.outcome, 'idle', 'expired active window stops pre-warming automatically');
+    assert.strictEqual(s2.calls, 0);
+    assert.strictEqual(stub.requests.length, 0);
+    assert.strictEqual(active().length, 0, 'expired active row pruned');
+
+    // 5. TRANSLATION_ACTIVE_WINDOW_DAYS=0 disables pre-warming (0 active rows, pure on-demand still works).
+    reset();
+    clock = NOW;
+    var readerZero = demandTranslations.createReader({
+        store: store,
+        env: {TRANSLATION_ACTIVE_WINDOW_DAYS: '0'},
+        now: function () { return clock; }
+    });
+    await new Promise(function (resolve) {
+        narrativeResponse.attach({}, 109, makeRes('ja'), resolve, {read: function (id, cb) { cb(null, station109V1); }}, readerZero);
+    });
+    await wait(25);
+    assert.strictEqual(active().length, 0, 'window=0 does not record translation.active');
+    assert.strictEqual(demand().length, 1, 'window=0 still enqueues on-demand miss');
+    // Seed a manual active row and confirm worker with window=0 ignores it for pre-warming.
+    await store.touchActiveLanguage({scope: 'forecast-narrative', scopeKey: '109', sourceLanguage: 'ko', target: 'de'}, clock, 28);
+    demand().length = 0;
+    var workerZero = demandTranslations.createWorker({
+        env: env({TRANSLATION_ACTIVE_WINDOW_DAYS: '0'}),
+        provider: provider(),
+        store: store,
+        narrativeReader: {read: function (id, cb) { cb(null, station109V2); }},
+        now: function () { return clock; }
+    });
+    var sZero = await workerZero.kick();
+    assert.strictEqual(sZero.outcome, 'idle', 'worker with window=0 skips pre-warming');
+    assert.strictEqual(sZero.calls, 0);
+
+    // 6. Custom TRANSLATION_ACTIVE_WINDOW_DAYS=7 expires cleanly after 7 days with no code change.
+    reset();
+    clock = NOW;
+    var reader7 = demandTranslations.createReader({
+        store: store,
+        env: {TRANSLATION_ACTIVE_WINDOW_DAYS: '7'},
+        now: function () { return clock; },
+        touchDebounceMs: 0
+    });
+    await new Promise(function (resolve) {
+        narrativeResponse.attach({}, 109, makeRes('es'), resolve, {read: function (id, cb) { cb(null, station109V1); }}, reader7);
+    });
+    await wait(25);
+    assert.strictEqual(active().length, 1);
+    assert.strictEqual(active()[0].expiresAt.getTime(), NOW + 7 * DAY_MS, '7-day expiry recorded');
+    demand().length = 0;
+
+    var worker7 = demandTranslations.createWorker({
+        env: env({TRANSLATION_ACTIVE_WINDOW_DAYS: '7'}),
+        provider: provider(),
+        store: store,
+        narrativeReader: {read: function (id, cb) { cb(null, currentNarratives[id] || null); }},
+        now: function () { return clock; }
+    });
+    // Day +6: still active -> pre-warms es!
+    clock = NOW + 6 * DAY_MS;
+    currentNarratives[109] = station109V2;
+    stub.handler = function (job) {
+        assert.strictEqual(job.target, 'es');
+        return ['Mañana por la mañana nevará en la región metropolitana.'];
+    };
+    var sDay6 = await worker7.kick();
+    assert.strictEqual(sDay6.prewarmed, 1, 'still active on day 6 of 7-day window');
+
+    // Day +8: expired -> 0 OpenAI calls!
+    clock = NOW + 8 * DAY_MS;
+    currentNarratives[109] = {
+        stationId: 109, announcement: new Date(clock).toISOString(),
+        expiresAt: new Date(clock + DAY_MS).toISOString(),
+        text: '수도권 주말에 맑겠습니다.', language: 'ko', source: 'KMA', textFormat: 'plain'
+    };
+    stub.requests.length = 0;
+    var sDay8 = await worker7.kick();
+    assert.strictEqual(sDay8.outcome, 'idle', 'expired on day 8 of 7-day window');
+    assert.strictEqual(sDay8.calls, 0);
+});
+
+runner.test('Option B gateway /warnings pre-warms updated warnings for active non-source languages on native request', async function () {
+    reset();
+    var store = cacheStore.create(db);
+    var tReader = demandTranslations.createReader({store: store, env: {}, now: function () { return NOW; }});
+    // Korean user was previously active for Paris (france-vigilance:75).
+    await store.touchActiveLanguage({
+        scope: 'official-warning', scopeKey: 'france-vigilance:75', sourceLanguage: 'fr', target: 'ko'
+    }, NOW - 3600000, 28);
+
+    var newFrWarning = {
+        id: 'meteo-france:75:2:3', issuer: 'meteo-france', issuerLabel: 'Météo-France', language: 'fr',
+        event: 'Orages', severity: 'Orange',
+        headline: 'Vigilance orange — Orages',
+        description: 'Orages violents avec grêle et rafales de 90 km/h.'
+    };
+    var app = express();
+    app.use(gateway.createGatewayRouter({
+        warningTranslationReader: tReader,
+        vigilance: async function (point) {
+            return {
+                location: point, checkedAt: '2026-12-12T06:00:00Z',
+                sources: [{issuer: 'meteo-france', area: {type: 'department', code: '75'}, state: 'current'}],
+                warnings: [newFrWarning]
+            };
+        },
+        log: h.logger([])
+    }));
+    var listener = app.listen(0, '127.0.0.1');
+    await new Promise(function (resolve) { listener.on('listening', resolve); });
+    var port = listener.address().port;
+    try {
+        // A French user hits /warnings for Paris -> gets native French immediately AND enqueues fr->ko for active ko!
+        var frRes = await h.get(port, '/weather/v000903/coord/48.85,2.35/warnings', 'fr-FR');
+        assert.strictEqual(frRes.status, 200);
+        assert.strictEqual(JSON.parse(frRes.body).warnings[0].headline, newFrWarning.headline);
+        await wait(30);
+        assert.strictEqual(demand().length, 2, 'active ko language pre-warmed into translation.demand on native fr request');
+        assert(demand().every(function (d) { return d.sourceLanguage === 'fr' && d.target === 'ko'; }));
+
+        // tw-gather drains it -> Korean user gets instant cache HIT on first visit to the new warning!
+        stub.handler = function () {
+            return ['주황 경보 — 뇌우', '우박과 시속 90 km/h 돌풍을 동반한 강한 뇌우가 예상됩니다.'];
+        };
+        var worker = demandTranslations.createWorker({env: env(), provider: provider(), store: store, now: function () { return NOW; }});
+        var summary = await worker.kick();
+        assert.strictEqual(summary.saved, 2);
+
+        var koRes = JSON.parse((await h.get(port, '/weather/v000903/coord/48.85,2.35/warnings', 'ko-KR')).body).warnings[0];
+        assert.strictEqual(koRes.headline, '주황 경보 — 뇌우');
+        assert.strictEqual(koRes.description, '우박과 시속 90 km/h 돌풍을 동반한 강한 뇌우가 예상됩니다.');
+    } finally {
+        await new Promise(function (resolve) { listener.close(resolve); });
+    }
 });
 
 async function main() {

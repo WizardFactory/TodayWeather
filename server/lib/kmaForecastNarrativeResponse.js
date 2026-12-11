@@ -61,7 +61,8 @@ function attach(result, stationId, res, done, reader, translationReader) {
                 result.forecastNarrative = value;
                 return finish();
             }
-            tReader.read('ko', target, value.text.split('\n'), 'forecast-narrative', function (translated) {
+            var scopeKey = String(value.stationId !== undefined && value.stationId !== null ? value.stationId : stationId);
+            tReader.read('ko', target, value.text.split('\n'), 'forecast-narrative', {scopeKey: scopeKey}, function (translated) {
                 if (settled) { return; }
                 result.forecastNarrative = translated && translated.size ?
                     Object.assign({}, value, {text: demand.translateLines(value.text, translated)}) : value;

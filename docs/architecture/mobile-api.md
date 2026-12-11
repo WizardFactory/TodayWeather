@@ -47,14 +47,19 @@ catalogs via `ControllerWeatherDesc` in
 For KMA `result.forecastNarrative.text` ([kmaForecastNarrativeResponse.js](../../server/lib/kmaForecastNarrativeResponse.js))
 and overseas official warnings on `GET /weather/v000903/coord/:loc/warnings`
 ([gateway.js](../../server/routes/gateway.js); Météo-France `fr` and AEMET CAP
-`es`/`en`), server1 uses demand-driven persisted translation
+`es`/`en`), server1 uses active-language pre-warming (`TRANSLATION_ACTIVE_WINDOW_DAYS`,
+default `28`) plus on-demand fallback
 ([demandTranslations.js](../../server/lib/translation/demandTranslations.js)):
-requests matching the source language skip `translation.cache` with zero DB
-reads, while other languages perform a 300ms read-only `$in` lookup and
-enqueue misses fire-and-forget into `translation.demand` (5-minute in-process
-debounce, 200ms write timer) for the gather collector to drain into
-`translation.cache`. Both paths preserve plain text (no HTML escaping) and emit
-`Vary: Accept-Language`.
+requests matching the source language skip `translation.cache` with zero
+synchronous DB reads, while non-source languages refresh `translation.active`
+fire-and-forget on both cache hits and misses (10-minute in-process debounce,
+200ms timer), perform a 300ms read-only `$in` lookup on `translation.cache`, and
+enqueue misses fire-and-forget into `translation.demand` (5-minute debounce,
+200ms timer). When an overseas warning snapshot carries warnings for an area,
+`gateway.js` also enqueues active non-source languages from `translation.active`
+into `translation.demand` fire-and-forget (debounced per area and content hash)
+so `tw-gather` pre-warms updated warnings before active users return. Both paths
+preserve plain text (no HTML escaping) and emit `Vary: Accept-Language`.
 
 ## Korean daily summary and annual solar terms
 

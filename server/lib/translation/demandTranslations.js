@@ -6,14 +6,18 @@
 // Collector path (tw-gather) drains translation.demand into translation.cache using the shared OpenAI
 // Responses REST client and the shared translation.usage daily reservation counter.
 // Node 10.15.3 compatible.
+var crypto = require('crypto');
 var cacheStore = require('./warningCacheStore');
 var warningTranslations = require('./warningTranslations');
 
 var SUPPORTED_TARGETS = Object.freeze(['en', 'es', 'ja', 'de', 'pt', 'fr', 'ko']);
 var INSTRUCTIONS_REV = 1;
+var DEFAULT_ACTIVE_WINDOW_DAYS = 28;
+var MAX_ACTIVE_WINDOW_DAYS = 365;
 var HANGUL = /[\u1100-\u11FF\u3130-\u318F\uAC00-\uD7AF]/;
 var HAS_LETTER = /[A-Za-z\u00C0-\u024F\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF]/;
 var DEBOUNCE_TTL_MS = 5 * 60 * 1000;
+var TOUCH_DEBOUNCE_TTL_MS = 10 * 60 * 1000;
 var DEBOUNCE_MAX_ENTRIES = 2000;
 var LIMITS = {
     segments: 40,
@@ -28,6 +32,7 @@ var LIMITS = {
     maxOutputTokens: 16000,
     readTimeoutMs: 300,
     enqueueTimeoutMs: 200,
+    touchTimeoutMs: 200,
     demandBatch: 240
 };
 
@@ -42,6 +47,47 @@ var LANGUAGE_NAMES = {
 };
 
 var normalize = cacheStore.normalizeSegment;
+
+/**
+ * Parse TRANSLATION_ACTIVE_WINDOW_DAYS (default 28, valid integer 0..365).
+ * 0 disables active-language pre-warming (pure on-demand miss queuing only).
+ * Invalid values fall back to 28 with valid=false so callers log a warning.
+ */
+function activeWindowDays(env) {
+    var raw = env && env.TRANSLATION_ACTIVE_WINDOW_DAYS;
+    if (raw === undefined || raw === null || raw === '') return {value: DEFAULT_ACTIVE_WINDOW_DAYS, valid: true};
+    var text = String(raw).trim();
+    if (!/^\d+$/.test(text)) return {value: DEFAULT_ACTIVE_WINDOW_DAYS, valid: false};
+    var parsed = Number(text);
+    if (!Number.isInteger(parsed) || parsed < 0 || parsed > MAX_ACTIVE_WINDOW_DAYS) {
+        return {value: DEFAULT_ACTIVE_WINDOW_DAYS, valid: false};
+    }
+    return {value: parsed, valid: true};
+}
+
+function createDebouncer(ttlMs, maxEntries) {
+    var entries = new Map();
+    return {
+        allow: function (key, currentMs) {
+            var until = entries.get(key);
+            if (until !== undefined && until > currentMs) return false;
+            if (entries.size >= maxEntries) {
+                entries.forEach(function (exp, existingKey) {
+                    if (exp <= currentMs) entries.delete(existingKey);
+                });
+                while (entries.size >= maxEntries) {
+                    var oldest = entries.keys().next().value;
+                    if (oldest === undefined) break;
+                    entries.delete(oldest);
+                }
+            }
+            entries.set(key, currentMs + ttlMs);
+            return true;
+        },
+        size: function () { return entries.size; },
+        clear: function () { entries.clear(); }
+    };
+}
 
 function languageName(code) {
     return LANGUAGE_NAMES[code] || code;
@@ -110,35 +156,123 @@ function connectionStore() {
 }
 
 /**
- * Request-path reader: single bounded read-only $in lookup on translation.cache, plus fire-and-forget
- * debounced enqueue into translation.demand for uncached segments.
- * @param options {{store?: Object, readTimeoutMs?: number, enqueueTimeoutMs?: number, debounceMs?: number,
- *     maxDebounceEntries?: number, now?: function}}
+ * Request-path reader: single bounded read-only $in lookup on translation.cache, fire-and-forget
+ * active-language sliding-window touch into translation.active (Option B), and debounced enqueue
+ * into translation.demand for uncached segments.
+ * @param options {{store?: Object, env?: Object, activeWindowDays?: number, readTimeoutMs?: number,
+ *     enqueueTimeoutMs?: number, touchTimeoutMs?: number, debounceMs?: number, touchDebounceMs?: number,
+ *     prewarmDebounceMs?: number, maxDebounceEntries?: number, now?: function, report?: function}}
  */
 function createReader(options) {
     options = options || {};
+    var env = options.env || process.env;
+    var report = options.report || function (level, message) {
+        if (typeof log !== 'undefined') log[level]('demand translation: ' + message);
+    };
+    var windowConfig = options.activeWindowDays !== undefined ?
+        activeWindowDays({TRANSLATION_ACTIVE_WINDOW_DAYS: String(options.activeWindowDays)}) :
+        activeWindowDays(env);
+    if (!windowConfig.valid) report('warn', 'invalid-active-window-days-using-default-' + DEFAULT_ACTIVE_WINDOW_DAYS);
+    var windowDays = windowConfig.value;
     var readTimeoutMs = options.readTimeoutMs || LIMITS.readTimeoutMs;
     var enqueueTimeoutMs = options.enqueueTimeoutMs || LIMITS.enqueueTimeoutMs;
+    var touchTimeoutMs = options.touchTimeoutMs || LIMITS.touchTimeoutMs;
     var debounceMs = options.debounceMs !== undefined ? options.debounceMs : DEBOUNCE_TTL_MS;
+    var touchDebounceMs = options.touchDebounceMs !== undefined ? options.touchDebounceMs : TOUCH_DEBOUNCE_TTL_MS;
+    var prewarmDebounceMs = options.prewarmDebounceMs !== undefined ? options.prewarmDebounceMs : DEBOUNCE_TTL_MS;
     var maxDebounceEntries = options.maxDebounceEntries || DEBOUNCE_MAX_ENTRIES;
     var now = options.now || Date.now;
-    var debounce = new Map();
+    var demandDebouncer = createDebouncer(debounceMs, maxDebounceEntries);
+    var touchDebouncer = createDebouncer(touchDebounceMs, maxDebounceEntries);
+    var prewarmDebouncer = createDebouncer(prewarmDebounceMs, maxDebounceEntries);
 
-    function shouldEnqueue(id, currentMs) {
-        var until = debounce.get(id);
-        if (until !== undefined && until > currentMs) return false;
-        if (debounce.size >= maxDebounceEntries) {
-            debounce.forEach(function (exp, key) {
-                if (exp <= currentMs) debounce.delete(key);
-            });
-            while (debounce.size >= maxDebounceEntries) {
-                var oldest = debounce.keys().next().value;
-                if (oldest === undefined) break;
-                debounce.delete(oldest);
-            }
+    function resolveStore() {
+        try {
+            return options.store || connectionStore();
+        } catch (error) {
+            return null;
         }
-        debounce.set(id, currentMs + debounceMs);
-        return true;
+    }
+
+    /**
+     * Fire-and-forget sliding-window touch into translation.active (10-min debounced, 200ms timer).
+     * Runs on both cache HIT and cache MISS so active languages stay renewed within windowDays.
+     */
+    function touchActive(entry) {
+        if (!(windowDays > 0) || !entry || !entry.scope || !entry.scopeKey) return;
+        var srcLang = String(entry.sourceLanguage || '').toLowerCase().split('-')[0];
+        var dstLang = String(entry.target || '').toLowerCase().split('-')[0];
+        if (!srcLang || !dstLang || srcLang === dstLang || SUPPORTED_TARGETS.indexOf(dstLang) === -1) return;
+        var store = resolveStore();
+        if (!store || typeof store.touchActiveLanguage !== 'function') return;
+        var currentMs = now();
+        var key = cacheStore.activeId(entry.scope, entry.scopeKey, dstLang);
+        if (!touchDebouncer.allow(key, currentMs)) return;
+        Promise.resolve().then(function () {
+            return store.touchActiveLanguage({
+                scope: entry.scope,
+                scopeKey: String(entry.scopeKey),
+                sourceLanguage: srcLang,
+                target: dstLang
+            }, currentMs, windowDays, touchTimeoutMs);
+        }).catch(function () {});
+    }
+
+    /**
+     * Fire-and-forget active-language pre-warm enqueue for overseas official warnings (#2612 Option B).
+     * Debounced per (scope, scopeKey, warningContentHash). Never blocks or fails the HTTP response.
+     */
+    function prewarmActive(scope, scopeKey, sourceLanguage, segments) {
+        if (!(windowDays > 0) || !scope || !scopeKey) return;
+        var srcLang = String(sourceLanguage || '').toLowerCase().split('-')[0];
+        if (!srcLang) return;
+        var sources;
+        try {
+            var normalized = (Array.isArray(segments) ? segments : []).map(normalize).filter(function (seg) {
+                return isTranslatable(seg, srcLang) && seg.length <= LIMITS.chars;
+            });
+            sources = unique(normalized);
+        } catch (error) {
+            return;
+        }
+        if (!sources.length) return;
+        var store = resolveStore();
+        if (!store || typeof store.listActiveTargets !== 'function' || typeof store.enqueueDemand !== 'function') return;
+        var currentMs = now();
+        var contentHash = crypto.createHash('sha256').update(srcLang + '|' + sources.join('\n'), 'utf8').digest('hex');
+        if (!prewarmDebouncer.allow(scope + '|' + scopeKey + '|' + contentHash, currentMs)) return;
+        Promise.resolve().then(function () {
+            return store.listActiveTargets(scope, String(scopeKey), currentMs, enqueueTimeoutMs);
+        }).then(function (targets) {
+            var eligible = (targets || []).filter(function (dst) {
+                return dst && dst !== srcLang && SUPPORTED_TARGETS.indexOf(dst) !== -1;
+            });
+            if (!eligible.length) return;
+            var candidates = [];
+            eligible.forEach(function (dst) {
+                sources.forEach(function (source) {
+                    candidates.push({
+                        _id: cacheStore.segmentId(dst, source, srcLang),
+                        sourceLanguage: srcLang,
+                        target: dst,
+                        source: source,
+                        scope: scope
+                    });
+                });
+            });
+            var ids = candidates.map(function (item) { return item._id; });
+            return store.readMany(ids, readTimeoutMs).then(function (docs) {
+                var missed = [];
+                var ts = now();
+                candidates.forEach(function (item) {
+                    var doc = docs.get(item._id);
+                    if (doc && typeof doc.text === 'string' && doc.text) return;
+                    if (doc && doc.attempts >= LIMITS.attempts) return;
+                    if (demandDebouncer.allow(item._id, ts)) missed.push(item);
+                });
+                if (missed.length) return store.enqueueDemand(missed, ts, enqueueTimeoutMs);
+            });
+        }).catch(function () {});
     }
 
     /**
@@ -146,10 +280,18 @@ function createReader(options) {
      * @param {string} targetLanguage
      * @param {string[]} segments raw segments or lines
      * @param {string} scope e.g. 'forecast-narrative' or 'official-warning'
-     * @param {function(Map<string, string>)} [callback]
+     * @param {Object|function(Map<string, string>)} [metaOrCallback] optional {scopeKey} or callback
+     * @param {function(Map<string, string>)} [maybeCallback]
      * @returns {Promise<Map<string, string>>|undefined}
      */
-    function read(sourceLanguage, targetLanguage, segments, scope, callback) {
+    function read(sourceLanguage, targetLanguage, segments, scope, metaOrCallback, maybeCallback) {
+        var meta = {};
+        var callback = maybeCallback;
+        if (typeof metaOrCallback === 'function') {
+            callback = metaOrCallback;
+        } else if (metaOrCallback && typeof metaOrCallback === 'object') {
+            meta = metaOrCallback;
+        }
         var promise = new Promise(function (resolve) {
             var finished = false;
             var timer = null;
@@ -164,6 +306,10 @@ function createReader(options) {
             if (!srcLang || !dstLang || srcLang === dstLang || SUPPORTED_TARGETS.indexOf(dstLang) === -1) {
                 return finish(new Map());
             }
+            // Touch translation.active on every non-source request (both cache HIT and MISS).
+            if (meta.scopeKey) {
+                touchActive({scope: scope || 'demand', scopeKey: meta.scopeKey, sourceLanguage: srcLang, target: dstLang});
+            }
             var sources;
             var store;
             try {
@@ -171,7 +317,7 @@ function createReader(options) {
                     return isTranslatable(seg, srcLang);
                 });
                 sources = unique(normalized);
-                store = sources.length ? (options.store || connectionStore()) : null;
+                store = sources.length ? resolveStore() : null;
             } catch (error) {
                 store = null;
             }
@@ -195,7 +341,7 @@ function createReader(options) {
                     }
                     if (doc && doc.attempts >= LIMITS.attempts) return;
                     if (source.length > LIMITS.chars) return;
-                    if (shouldEnqueue(id, currentMs)) {
+                    if (demandDebouncer.allow(id, currentMs)) {
                         missed.push({_id: id, sourceLanguage: srcLang, target: dstLang, source: source,
                             scope: scope || 'demand'});
                     }
@@ -219,7 +365,18 @@ function createReader(options) {
         return promise;
     }
 
-    return {read: read, debounceSize: function () { return debounce.size; }, clearDebounce: function () { debounce.clear(); }};
+    return {
+        read: read,
+        touchActive: touchActive,
+        prewarmActive: prewarmActive,
+        activeWindowDays: windowDays,
+        debounceSize: function () { return demandDebouncer.size(); },
+        clearDebounce: function () {
+            demandDebouncer.clear();
+            touchDebouncer.clear();
+            prewarmDebouncer.clear();
+        }
+    };
 }
 
 var sharedReader = null;
@@ -229,9 +386,10 @@ function defaultReader() {
 }
 
 /**
- * Gather-side worker that drains translation.demand into translation.cache using the shared OpenAI
- * client and translation.usage daily reservation counter.
- * @param options {{env?, provider?, store?, db?, now?, report?, timeoutMs?, runMs?, minStartMs?, watchdogMs?, demandBatch?}}
+ * Gather-side worker that pre-warms active forecast-narrative targets (Option B) and drains
+ * translation.demand into translation.cache using the shared OpenAI client and translation.usage counter.
+ * @param options {{env?, provider?, store?, db?, narrativeReader?, activeWindowDays?, now?, report?,
+ *     timeoutMs?, runMs?, minStartMs?, watchdogMs?, demandBatch?}}
  */
 function createWorker(options) {
     options = options || {};
@@ -249,16 +407,22 @@ function createWorker(options) {
     var provider = options.provider === undefined ? openai.create(env) : options.provider;
     var limit = warningTranslations.dailyLimit(env);
     if (!limit.valid) report('warn', 'invalid-daily-limit-generation-disabled');
+    var windowConfig = options.activeWindowDays !== undefined ?
+        activeWindowDays({TRANSLATION_ACTIVE_WINDOW_DAYS: String(options.activeWindowDays)}) :
+        activeWindowDays(env);
+    if (!windowConfig.valid) report('warn', 'invalid-active-window-days-using-default-' + DEFAULT_ACTIVE_WINDOW_DAYS);
+    var windowDays = windowConfig.value;
     var reason = !env.OPENAI_API_KEY ? 'OPENAI_API_KEY-unset' : config.error ? config.error :
         !provider ? 'provider-unavailable' : limit.value === 0 ? 'daily-limit-0' : null;
     var enabled = !reason;
     if (enabled) {
         report('info', 'worker armed model=' + provider.model + ' effort=' + (provider.effort || '(omitted)') +
-            ' dailyLimit=' + limit.value);
+            ' dailyLimit=' + limit.value + ' activeWindowDays=' + windowDays);
     } else {
         report('info', 'disabled reason=' + reason);
     }
     var store = options.store;
+    var narrativeReader = options.narrativeReader;
     var current = null;
 
     function database() {
@@ -268,6 +432,32 @@ function createWorker(options) {
             store = cacheStore.create(db);
         }
         return store;
+    }
+
+    function getNarrativeReader() {
+        if (narrativeReader !== undefined) return narrativeReader;
+        var Narrative = require('../kmaForecastNarrative');
+        narrativeReader = new Narrative({now: now});
+        return narrativeReader;
+    }
+
+    function readNarrative(stationId) {
+        return new Promise(function (resolve) {
+            var reader;
+            try {
+                reader = getNarrativeReader();
+            } catch (error) {
+                return resolve(null);
+            }
+            if (!reader || typeof reader.read !== 'function') return resolve(null);
+            try {
+                reader.read(Number(stationId), function (err, value) {
+                    resolve(err ? null : value);
+                });
+            } catch (error) {
+                resolve(null);
+            }
+        });
     }
 
     function batches(tasks) {
@@ -296,7 +486,7 @@ function createWorker(options) {
         var started = now();
         var deadline = started + limits.runMs;
         var day = new Date(started).toISOString().slice(0, 10);
-        var summary = {outcome: 'idle', calls: 0, saved: 0, invalid: 0, failed: 0, pending: 0, removed: 0};
+        var summary = {outcome: 'idle', calls: 0, saved: 0, prewarmed: 0, invalid: 0, failed: 0, pending: 0, removed: 0};
         var db = database();
 
         function write(operation) {
@@ -308,39 +498,103 @@ function createWorker(options) {
         if (typeof db.pruneExpiredDemand === 'function') {
             await bestEffort(function () { return db.pruneExpiredDemand(started); });
         }
-        var demanded = await db.listPendingDemand(started, limits.demandBatch);
-        if (!demanded || !demanded.length) return summary;
+        if (typeof db.pruneExpiredActive === 'function') {
+            await bestEffort(function () { return db.pruneExpiredActive(started); });
+        }
 
-        var ids = demanded.map(function (row) { return row._id; });
-        var stored = await db.readMany(ids);
+        var candidates = new Map();
         var removable = [];
-        var pending = [];
-        demanded.forEach(function (row) {
+
+        // Step 1 (Option B): Pre-warm active forecast-narrative (stationId, target) pairs within windowDays.
+        if (windowDays > 0 && typeof db.listActiveForScope === 'function') {
+            var activeRows = await bestEffort(function () {
+                return db.listActiveForScope('forecast-narrative', started);
+            }) || [];
+            var stationTargets = new Map();
+            activeRows.forEach(function (row) {
+                if (!row || !row.scopeKey || !row.target || row.target === 'ko') return;
+                if (SUPPORTED_TARGETS.indexOf(row.target) === -1) return;
+                var key = String(row.scopeKey);
+                if (!stationTargets.has(key)) stationTargets.set(key, []);
+                if (stationTargets.get(key).indexOf(row.target) === -1) stationTargets.get(key).push(row.target);
+            });
+            var activeStations = Array.from(stationTargets.keys());
+            for (var s = 0; s < activeStations.length; s++) {
+                if (token.expired) return null;
+                var stationKey = activeStations[s];
+                var narrative = await readNarrative(stationKey);
+                if (!narrative || typeof narrative.text !== 'string' || !narrative.text) continue;
+                var segments = unique(narrative.text.split('\n').map(normalize).filter(function (seg) {
+                    return isTranslatable(seg, 'ko') && seg.length <= limits.chars;
+                }));
+                var targets = stationTargets.get(stationKey);
+                targets.forEach(function (target) {
+                    segments.forEach(function (source) {
+                        var id = cacheStore.segmentId(target, source, 'ko');
+                        if (!candidates.has(id)) {
+                            candidates.set(id, {
+                                id: id,
+                                sourceLanguage: 'ko',
+                                target: target,
+                                source: source,
+                                fromPrewarm: true,
+                                fromDemand: false
+                            });
+                        }
+                    });
+                });
+            }
+        }
+
+        // Step 2: Drain pending on-demand rows (first-time forecast-narrative languages & overseas official warnings).
+        var demanded = await db.listPendingDemand(started, limits.demandBatch);
+        (demanded || []).forEach(function (row) {
             var srcLang = row.sourceLanguage || 'ko';
             var target = row.target;
             var source = normalize(row.source);
-            var existing = stored.get(row._id);
-            if (!source || !target || srcLang === target || SUPPORTED_TARGETS.indexOf(target) === -1) {
+            if (!source || !target || srcLang === target || SUPPORTED_TARGETS.indexOf(target) === -1 ||
+                source.length > limits.chars) {
                 removable.push(row._id);
                 return;
             }
+            var existingCandidate = candidates.get(row._id);
+            if (existingCandidate) {
+                existingCandidate.fromDemand = true;
+            } else {
+                candidates.set(row._id, {
+                    id: row._id,
+                    sourceLanguage: srcLang,
+                    target: target,
+                    source: source,
+                    fromPrewarm: false,
+                    fromDemand: true
+                });
+            }
+        });
+
+        if (!candidates.size && !removable.length) return summary;
+
+        var candidateList = Array.from(candidates.values());
+        var ids = candidateList.map(function (item) { return item.id; });
+        var stored = ids.length ? await db.readMany(ids) : new Map();
+        var pending = [];
+        candidateList.forEach(function (item) {
+            var existing = stored.get(item.id);
             if (existing && typeof existing.text === 'string' && existing.text) {
-                removable.push(row._id);
+                if (item.fromDemand) removable.push(item.id);
                 return;
             }
             if (existing && existing.attempts >= limits.attempts) {
-                removable.push(row._id);
-                return;
-            }
-            if (source.length > limits.chars) {
-                removable.push(row._id);
+                if (item.fromDemand) removable.push(item.id);
                 return;
             }
             pending.push({
-                id: row._id,
-                sourceLanguage: srcLang,
-                target: target,
-                source: source,
+                id: item.id,
+                sourceLanguage: item.sourceLanguage,
+                target: item.target,
+                source: item.source,
+                fromPrewarm: item.fromPrewarm,
+                fromDemand: item.fromDemand,
                 priorAttempts: existing && existing.attempts ? existing.attempts : 0
             });
         });
@@ -364,11 +618,11 @@ function createWorker(options) {
                 break;
             }
             summary.calls++;
-            var segments = batch.tasks.map(function (task) { return task.source; });
+            var batchSegments = batch.tasks.map(function (task) { return task.source; });
             var result;
             try {
                 result = await provider.translateWithUsage(
-                    {sourceLanguage: batch.sourceLanguage, target: batch.target, segments: segments},
+                    {sourceLanguage: batch.sourceLanguage, target: batch.target, segments: batchSegments},
                     limits.timeoutMs,
                     {instructions: instructionsFor(batch.sourceLanguage, batch.target),
                         maxBytes: limits.maxBytes, maxOutputTokens: limits.maxOutputTokens}
@@ -397,7 +651,7 @@ function createWorker(options) {
                                 source: task.source, error: rejected}, now());
                         });
                         summary.invalid++;
-                        if (task.priorAttempts + 1 >= limits.attempts) doneIds.push(task.id);
+                        if (task.fromDemand && task.priorAttempts + 1 >= limits.attempts) doneIds.push(task.id);
                     } else {
                         await write(function () {
                             return db.saveTranslation(task.id, {sourceLanguage: task.sourceLanguage, target: task.target,
@@ -405,7 +659,8 @@ function createWorker(options) {
                                 instructionsRev: INSTRUCTIONS_REV}, now());
                         });
                         summary.saved++;
-                        doneIds.push(task.id);
+                        if (task.fromPrewarm) summary.prewarmed++;
+                        if (task.fromDemand) doneIds.push(task.id);
                     }
                 } catch (error) {
                     report('warn', 'cache write failed error=' + safeMessage(error));
@@ -421,8 +676,8 @@ function createWorker(options) {
             summary.outcome = 'failed';
         }
         report('info', 'drain run outcome=' + summary.outcome + ' calls=' + summary.calls + ' saved=' +
-            summary.saved + ' invalid=' + summary.invalid + ' failed=' + summary.failed +
-            ' removed=' + summary.removed + ' pending=' + summary.pending);
+            summary.saved + ' prewarmed=' + summary.prewarmed + ' invalid=' + summary.invalid + ' failed=' +
+            summary.failed + ' removed=' + summary.removed + ' pending=' + summary.pending);
         return summary;
     }
 
@@ -449,13 +704,16 @@ function createWorker(options) {
     }
 
     function idle() { return current ? current.promise : Promise.resolve(null); }
-    return {enabled: enabled, kick: kick, idle: idle};
+    return {enabled: enabled, activeWindowDays: windowDays, kick: kick, idle: idle};
 }
 
 module.exports = {
     SUPPORTED_TARGETS: SUPPORTED_TARGETS,
     INSTRUCTIONS_REV: INSTRUCTIONS_REV,
+    DEFAULT_ACTIVE_WINDOW_DAYS: DEFAULT_ACTIVE_WINDOW_DAYS,
+    MAX_ACTIVE_WINDOW_DAYS: MAX_ACTIVE_WINDOW_DAYS,
     LIMITS: LIMITS,
+    activeWindowDays: activeWindowDays,
     instructionsFor: instructionsFor,
     translateLines: translateLines,
     createReader: createReader,

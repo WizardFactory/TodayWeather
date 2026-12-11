@@ -110,13 +110,17 @@ default `TRANSLATION_LLM_DAILY_LIMIT=100000`) with warning push translation. Run
 are single-flight per process and bounded by 40 segments / 6,000 chars per
 batch, 12 calls/run, a 60-second deadline (no new call with `< 10s` left), and
 a +35-second watchdog. In the same post-cycle hook, the collector also triggers
-a detached demand-driven drain worker
-([demandTranslations.js](../../server/lib/translation/demandTranslations.js))
-that drains queued `translation.demand` entries (enqueued fire-and-forget on
-cache miss by `tw-svc` for non-Korean `forecastNarrative` requests and
-non-native overseas official warning requests) into `translation.cache` using
-the same OpenAI client, batch/run bounds, and shared `translation.usage` limit,
-so unused target languages never consume provider calls. See the
+a detached active-language pre-warm and demand-driven drain worker
+([demandTranslations.js](../../server/lib/translation/demandTranslations.js),
+also kicked immediately when `kmaForecastNarrative.gather()` stores a new
+publication) that pre-warms latest fresh `KmaForecastNarrative` offices for
+active `(stationId, target)` pairs within `TRANSLATION_ACTIVE_WINDOW_DAYS`
+(default `28`, `0` disables pre-warming) recorded in `translation.active`, and
+drains queued `translation.demand` entries (enqueued fire-and-forget by `tw-svc`
+on cold misses and on updated overseas official warnings for active area
+languages) into `translation.cache` using the same OpenAI client, batch/run
+bounds, and shared `translation.usage` limit, so inactive stations and unused
+target languages make zero provider calls. See the
 [deployment checklist](../operations/i18n-translation-deploy.md).
 
 The forecast narrative extension (#2798) is collected independently after warning work.
@@ -149,7 +153,7 @@ The address-to-coordinate utility also parses Kakao keys lazily and defensively.
 | --- | --- | --- |
 | Station minute/hourly | `kmaScraper` → station models | Correct/augment gridded current weather and precipitation |
 | Forecast narratives (#2798) | `kmaForecastNarrative` → separate `kmaforecastnarratives`, station/publication identity | Optional `forecastNarrative` in existing national/domestic weather; no special-screen field |
-| Warnings (#2609, #2612) | `kmaWarningCollector` → `kmaspecials` (bulletin types 1–4), `kmaspecialweatherzones` (active zone state); detached `warningTranslations` & `demandTranslations` → `translation.cache`, `translation.demand` & shared `translation.usage` | `/v000903/kma/special` (eager 6-lang cache read for non-`ko`); `forecastNarrative` & overseas `/warnings` (demand-driven cache read + fire-and-forget enqueue); town `current.specialInfo` via [`kma_warning_zones.csv`](../../server/utils/data/kma_warning_zones.csv) |
+| Warnings (#2609, #2612) | `kmaWarningCollector` → `kmaspecials` (bulletin types 1–4), `kmaspecialweatherzones` (active zone state); detached `warningTranslations` & `demandTranslations` → `translation.cache`, `translation.active`, `translation.demand` & shared `translation.usage` | `/v000903/kma/special` (eager 6-lang cache read for non-`ko`); `forecastNarrative` & overseas `/warnings` (active-language sliding-window pre-warm + on-demand cache read/enqueue); town `current.specialInfo` via [`kma_warning_zones.csv`](../../server/utils/data/kma_warning_zones.csv) |
 | Short RSS | `kma.town.short.rss.controller` | Supplement short API forecasts |
 | Legacy mid RSS (retired, #2560) | `midRssKmaRequester` | Collection/storage disabled; cached medium data is not applied |
 | AirKorea observations and forecast | `kecoController`, `kecoRequester` | Station/regional pollutants, forecast and air indices. When no nearby station has an observation within 8 hours, v000903 KMA requests ask the air provider chain (Google, OpenWeather, WAQI; paid Visual Crossing/Google only when enabled) at request time instead ([fallback](mobile-api.md#domestic-air-fallback-and-the-air-provider-chain-issues-2622-2628), #2622/#2628); nothing is collected |

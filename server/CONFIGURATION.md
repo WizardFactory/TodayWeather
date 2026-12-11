@@ -171,7 +171,8 @@ warning collector; service-only API hosts do not need `OPENAI_API_KEY`:
 | `OPENAI_API_KEY` | unset | OpenAI API key for collector-side translation generation. Never commit or log the value. |
 | `TRANSLATION_LLM_MODEL` | `gpt-6-luna` | OpenAI Responses model name (`^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$`). Changing it requires only an environment update and process restart. An invalid value disables generation. |
 | `TRANSLATION_LLM_REASONING_EFFORT` | `none` | Reasoning effort (`^[a-z]{1,16}$`), sent as `reasoning: {effort}`. Set to empty string (`""`) to omit the `reasoning` parameter. An invalid value disables generation. |
-| `TRANSLATION_LLM_DAILY_LIMIT` | `100000` | Shared UTC-day OpenAI request safety cap (`0`..`1000000`) across warning push bundles, eager HTTP warning prose, and demand-driven narrative/overseas-warning translations. `0` or any non-integer/out-of-range value disables new generation with a warning. |
+| `TRANSLATION_LLM_DAILY_LIMIT` | `100000` | Shared UTC-day OpenAI request safety cap (`0`..`1000000`) across warning push bundles, eager HTTP warning prose, and active-language/demand-driven narrative and overseas-warning translations. `0` or any non-integer/out-of-range value disables new generation with a warning. |
+| `TRANSLATION_ACTIVE_WINDOW_DAYS` | `28` | Sliding window in days (`0`..`365`) for active-language tracking (`translation.active`) and collector pre-warming of KMA `forecastNarrative` and overseas official warnings. `0` disables pre-warming (pure on-demand miss queuing only). An invalid value logs a warning and falls back to `28`. |
 
 When `OPENAI_API_KEY` is unset:
 

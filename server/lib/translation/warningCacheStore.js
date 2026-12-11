@@ -18,6 +18,11 @@ function segmentId(target, segment, sourceLanguage) {
     return crypto.createHash('sha256').update(src + '|' + target + '|' + normalizeSegment(segment), 'utf8').digest('hex');
 }
 
+/** Active-language tracking key: scope, scopeKey and requested target language (#2612 Option B). */
+function activeId(scope, scopeKey, target) {
+    return String(scope) + '|' + String(scopeKey) + '|' + String(target);
+}
+
 /**
  * Settle with the operation or reject after ms. Mongoose and the driver can hold an operation indefinitely
  * while disconnected, so every store call has its own timer and settles once.
@@ -60,6 +65,7 @@ function create(db, options) {
     var cache = db.collection('translation.cache');
     var usage = db.collection('translation.usage');
     var demand = db.collection('translation.demand');
+    var active = db.collection('translation.active');
     var writes = Object.assign({writeConcern: writeConcern}, writeConcern);
     var upsert = Object.assign({upsert: true}, writes);
     function bounded(operation) { return withTimeout(operation, timeoutMs); }
@@ -165,8 +171,69 @@ function create(db, options) {
         /** Best-effort cleanup of expired demand rows. */
         pruneExpiredDemand: function (now) {
             return bounded(function () { return demand.deleteMany({expiresAt: {$lte: new Date(now)}}, writes); });
+        },
+        /**
+         * Active-language sliding-window touch (#2612 Option B). Fire-and-forget from service workers
+         * behind an in-process debounce with a short 200ms timer. No-op when windowDays <= 0.
+         */
+        touchActiveLanguage: function (entry, now, windowDays, touchTimeoutMs) {
+            if (!(windowDays > 0) || !entry || !entry.scope || !entry.scopeKey || !entry.target) {
+                return Promise.resolve();
+            }
+            var ms = touchTimeoutMs || 200;
+            var id = activeId(entry.scope, entry.scopeKey, entry.target);
+            var lastSeenAt = new Date(now);
+            var expiresAt = new Date(now + windowDays * 86400000);
+            return withTimeout(function () {
+                return active.updateOne({_id: id}, {
+                    $set: {
+                        scope: String(entry.scope),
+                        scopeKey: String(entry.scopeKey),
+                        sourceLanguage: entry.sourceLanguage || 'ko',
+                        target: String(entry.target),
+                        lastSeenAt: lastSeenAt,
+                        expiresAt: expiresAt
+                    },
+                    $setOnInsert: {createdAt: lastSeenAt}
+                }, upsert).catch(ignoreDuplicate);
+            }, ms);
+        },
+        /** Distinct non-expired target languages active for one (scope, scopeKey). */
+        listActiveTargets: function (scope, scopeKey, now, readTimeoutMs) {
+            var ms = readTimeoutMs || timeoutMs;
+            return withTimeout(function () {
+                return active.find({scope: String(scope), scopeKey: String(scopeKey), expiresAt: {$gt: new Date(now)}},
+                    {maxTimeMS: ms}).toArray();
+            }, ms).then(function (docs) {
+                var seen = Object.create(null);
+                var targets = [];
+                (docs || []).forEach(function (doc) {
+                    if (doc && doc.target && !seen[doc.target]) {
+                        seen[doc.target] = true;
+                        targets.push(doc.target);
+                    }
+                });
+                return targets;
+            });
+        },
+        /** All non-expired active-language rows for one scope (e.g. 'forecast-narrative'). */
+        listActiveForScope: function (scope, now) {
+            return bounded(function () {
+                return active.find({scope: String(scope), expiresAt: {$gt: new Date(now)}},
+                    {maxTimeMS: timeoutMs}).toArray();
+            });
+        },
+        /** Best-effort cleanup of expired active-language rows. */
+        pruneExpiredActive: function (now) {
+            return bounded(function () { return active.deleteMany({expiresAt: {$lte: new Date(now)}}, writes); });
         }
     };
 }
 
-module.exports = {create: create, segmentId: segmentId, normalizeSegment: normalizeSegment, withTimeout: withTimeout};
+module.exports = {
+    create: create,
+    segmentId: segmentId,
+    activeId: activeId,
+    normalizeSegment: normalizeSegment,
+    withTimeout: withTimeout
+};
