@@ -164,7 +164,8 @@ struct PrivacyRowsTests {
         #expect(alert.lines == [Catalog(code: "en")("LOC_AD_PRIVACY_UNAVAILABLE")])
     }
 
-    /// B13 of AN-15: the pages follow the app's language (Korean without a suffix, Japanese, otherwise English).
+    /// B13 of AN-15 & #3420: the pages follow the app's language (Korean without a suffix, `#2613` languages with
+    /// `.<lang>.html`, otherwise English).
     @Test func policyAndTermsOpenInTheAppsLanguage() {
         let korean = setup()
         korean.shell.openMenu()
@@ -178,7 +179,11 @@ struct PrivacyRowsTests {
         let german = setup(languages: ["de-DE"])
         german.shell.chooseMenuRow(.terms)
         #expect(japanese.opened.urls.map(\.absoluteString) == ["https://todayweather.ai/mobile/privacy.ja.html"])
-        #expect(german.opened.urls.map(\.absoluteString) == ["https://todayweather.ai/mobile/terms.en.html"])
+        #expect(german.opened.urls.map(\.absoluteString) == ["https://todayweather.ai/mobile/terms.de.html"])
+        #expect(Monetization.policyURL("privacy", catalog: "es")?.absoluteString == "https://todayweather.ai/mobile/privacy.es.html")
+        #expect(Monetization.policyURL("terms", catalog: "fr")?.absoluteString == "https://todayweather.ai/mobile/terms.fr.html")
+        #expect(Monetization.policyURL("privacy", catalog: "pt")?.absoluteString == "https://todayweather.ai/mobile/privacy.pt.html")
+        #expect(Monetization.policyURL("terms", catalog: "zh-CN")?.absoluteString == "https://todayweather.ai/mobile/terms.en.html")
     }
 
     /// Other rows still reach the hook that was there before (IN-12, IN-13).

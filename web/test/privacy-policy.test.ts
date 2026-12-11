@@ -6,7 +6,7 @@ import { policyUrl } from "../src/privacy-policy";
 describe("CP-8 privacy policy links", () => {
   it.each(LANGUAGES)("%s points to the WebApp section of the corresponding published page", (lang) => {
     const url = new URL(policyUrl(lang));
-    const expected = lang === "ko" ? "privacy.html" : lang === "ja" ? "privacy.ja.html" : "privacy.en.html";
+    const expected = lang === "ko" ? "privacy.html" : `privacy.${lang}.html`;
     expect(url.origin).toBe("https://todayweather.ai");
     expect(url.pathname).toBe(`/mobile/${expected}`);
     expect(url.hash).toBe("#webapp");

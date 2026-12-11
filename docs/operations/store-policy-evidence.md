@@ -16,11 +16,16 @@ The operator confirmed 90-day server request/error logs on 2026-10-02; the
 [source update](https://github.com/WizardFactory/TodayWeather/issues/2660#issuecomment-5946365764)
 does not establish operational expiry. Do not ask for these decisions again.
 
-All nine document sources are committed: [privacy](../../client/fastlane/privacy/privacy.html),
-[terms](../../client/fastlane/privacy/terms.html), [support](../../client/fastlane/privacy/support.html)
-and their `.en.html`/`.ja.html` translations. Prior issue receipts record publication
-under `https://todayweather.ai/mobile/`; current remote bodies require fresh readback.
-They remain review drafts. The visible 2026-10-01 draft date is neither an effective
+All 21 document sources across the seven `#2613` supported languages (`ko`, `en`, `ja`,
+`de`, `es`, `fr`, `pt`) are committed under `client/fastlane/privacy/`:
+[privacy](../../client/fastlane/privacy/privacy.html),
+[terms](../../client/fastlane/privacy/terms.html),
+[support](../../client/fastlane/privacy/support.html) and their `.en.html`, `.ja.html`,
+`.de.html`, `.es.html`, `.fr.html` and `.pt.html` translations (expanded from the
+initial KO/EN/JA nine-file set on 2026-12-12 under `#3420`). All 21 HTML pages were
+uploaded to `https://todayweather.ai/mobile/` on 2026-12-12 with CloudFront invalidation
+and verified via HTTPS 200 and source SHA-256 readback (private upload receipts remain
+under ignored `reports/`). They remain review drafts. The visible 2026-10-01 draft date is neither an effective
 date nor a policy version. Before finalization, record the document version, effective
 date, translation parity and revision history. On 2026-10-03 AK named **김동환** as
 the final document approver and policy/store-disclosure maintenance owner. The same

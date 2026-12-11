@@ -14,13 +14,14 @@ object Handoffs {
 
     /**
      * 개인정보처리방침 ([kind] `privacy`) and 이용약관 (`terms`), `openPolicy`: the page of the app's [language] catalog,
-     * Korean without a suffix, `.ja` for Japanese and `.en` otherwise. The Cordova build compared `navigator.language`
-     * (`ko-KR`) with `ko`, so it always opened the English page (B13).
+     * Korean without a suffix, `.<lang>` for `#2613` languages (`ja`, `de`, `es`, `fr`, `pt`; `#3420`) and `.en`
+     * otherwise. The Cordova build compared `navigator.language` (`ko-KR`) with `ko`, so it always opened the English
+     * page (B13).
      */
     fun policyPage(kind: String, language: String): String {
         val suffix = when (language) {
             "ko" -> ""
-            "ja" -> ".ja"
+            "ja", "de", "es", "fr", "pt" -> ".$language"
             else -> ".en"
         }
         return "https://todayweather.ai/mobile/$kind$suffix.html"

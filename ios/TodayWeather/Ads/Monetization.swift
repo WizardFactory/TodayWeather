@@ -512,11 +512,12 @@ final class Monetization {
         openURL(url)
     }
 
-    /// `https://todayweather.ai/mobile/<kind>.html` for Korean, `.ja.html` for Japanese, `.en.html` otherwise.
+    /// `https://todayweather.ai/mobile/<kind>.html` for Korean, `.<lang>.html` for Japanese, German, Spanish, French
+    /// and Portuguese (`#3420` / `#2613`), `.en.html` otherwise.
     static func policyURL(_ kind: String, catalog: String) -> URL? {
         let suffix = switch catalog {
         case "ko": ""
-        case "ja": ".ja"
+        case "ja", "de", "es", "fr", "pt": ".\(catalog)"
         default: ".en"
         }
         return URL(string: "https://todayweather.ai/mobile/\(kind)\(suffix).html")
