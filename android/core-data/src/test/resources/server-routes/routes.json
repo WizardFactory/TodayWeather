@@ -239,7 +239,7 @@
      "ignoreCase": false
     },
     {
-     "line": 417,
+     "line": 530,
      "kind": "route",
      "method": "GET",
      "path": "/weather/:version(v000903)/coord/:loc/warnings",
@@ -247,7 +247,7 @@
      "ignoreCase": false
     },
     {
-     "line": 435,
+     "line": 552,
      "kind": "route",
      "method": "GET",
      "path": "/geocode/:version(v000903)/coord/:loc",
@@ -255,7 +255,7 @@
      "ignoreCase": false
     },
     {
-     "line": 436,
+     "line": 553,
      "kind": "route",
      "method": "GET",
      "path": "/geocode/:version(v000901|v000903)/addr/*",
@@ -263,7 +263,7 @@
      "ignoreCase": false
     },
     {
-     "line": 439,
+     "line": 556,
      "kind": "route",
      "method": "ALL",
      "path": "OWN_PATH",
@@ -271,7 +271,7 @@
      "ignoreCase": false
     },
     {
-     "line": 446,
+     "line": 563,
      "kind": "middleware",
      "path": "/",
      "regex": "^\\/?(?=\\/|$)",
@@ -1688,8 +1688,8 @@
   },
   {
    "path": "server/routes/gateway.js",
-   "commit": "870242b025114933f27c07c2de27f5bf8a3aecf3",
-   "sha256": "e0f88a92041d02e8d75b6fb3f1984a454436d170ee6141c00ffba3d13930605d"
+   "commit": "379bdd6d62e3d41eb3461267448fe5e2f33cd2f9",
+   "sha256": "5b89b3b56bcd04de1e8bd31b5f6d26a01908bce2f16ac3a9601e510069f13662"
   },
   {
    "path": "server/routes/v000001/index.js",

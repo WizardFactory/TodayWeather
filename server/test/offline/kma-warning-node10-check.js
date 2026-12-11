@@ -204,9 +204,37 @@ function checkTranslationModules() {
         return {
             docs: docs,
             find: function (filter) {
-                var ids = (filter && filter._id && filter._id.$in) || [];
-                var matched = ids.map(function (id) { return docs[id]; }).filter(Boolean).map(plain);
-                return {toArray: function () { return Promise.resolve(matched); }};
+                var list;
+                if (filter && filter._id && filter._id.$in) {
+                    list = filter._id.$in.map(function (id) { return docs[id]; }).filter(Boolean).map(plain);
+                } else if (filter && filter.expiresAt && filter.expiresAt.$gt) {
+                    var gt = new Date(filter.expiresAt.$gt).getTime();
+                    list = Object.keys(docs).map(function (k) { return docs[k]; }).filter(function (d) {
+                        if (new Date(d.expiresAt).getTime() <= gt) return false;
+                        if (filter.scope !== undefined && d.scope !== filter.scope) return false;
+                        if (filter.scopeKey !== undefined && d.scopeKey !== filter.scopeKey) return false;
+                        return true;
+                    }).map(plain);
+                } else {
+                    list = Object.keys(docs).map(function (k) { return plain(docs[k]); });
+                }
+                var cursor = {
+                    sort: function () { return cursor; },
+                    limit: function (n) { list = list.slice(0, n); return cursor; },
+                    toArray: function () { return Promise.resolve(list); }
+                };
+                return cursor;
+            },
+            deleteMany: function (filter) {
+                if (filter && filter._id && filter._id.$in) {
+                    filter._id.$in.forEach(function (id) { delete docs[id]; });
+                } else if (filter && filter.expiresAt && filter.expiresAt.$lte) {
+                    var lte = new Date(filter.expiresAt.$lte).getTime();
+                    Object.keys(docs).forEach(function (k) {
+                        if (new Date(docs[k].expiresAt).getTime() <= lte) delete docs[k];
+                    });
+                }
+                return Promise.resolve({deletedCount: 1});
             },
             updateOne: function (filter, update, opts) {
                 var id = filter._id;
@@ -405,6 +433,69 @@ function checkTranslationModules() {
                 assert.strictEqual(t1.comment.indexOf('<script>'), -1, 'no raw script tag');
                 assert.strictEqual(/[\uAC00-\uD7AF]/.test(t1.comment), false, 'no Hangul left');
                 resolve();
+            });
+        });
+    }).then(function () {
+        // Demand-driven + Option B active-language round-trip on Node 10.15.3.
+        var demandMod = load('lib/translation/demandTranslations.js', {
+            crypto: require('crypto'),
+            './warningCacheStore': cacheStore,
+            './warningTranslations': warningTranslations,
+            '../openaiTranslator': openai,
+            '../kmaForecastNarrative': Narrative,
+            mongoose: {connection: {readyState: 0}}
+        });
+        var NarrativeResp = load('lib/kmaForecastNarrativeResponse.js', {
+            './kmaForecastNarrative': Narrative,
+            './translation/demandTranslations': demandMod
+        });
+        var dReader = demandMod.createReader({store: store, now: function () { return nowMs; }});
+        var sampleNarrative = {
+            stationId: 109,
+            announcement: new Date(nowMs).toISOString(),
+            expiresAt: new Date(Date.now() + 3600 * 1000).toISOString(),
+            text: '오늘 서울에 비가 내리겠습니다.',
+            textFormat: 'plain'
+        };
+        var fakeNarrReader = {read: function (id, cb) { cb(null, sampleNarrative); }};
+        var variedHeaders = [];
+        var fakeRes = {
+            localeInfo: {language: 'en', tag: 'en', catalog: 'en'},
+            setHeader: function () {},
+            getHeader: function () { return ''; },
+            vary: function (v) { variedHeaders.push(v); }
+        };
+        var firstWeather = {};
+        return new Promise(function (resolve) {
+            NarrativeResp.attach(firstWeather, 109, fakeRes, resolve, fakeNarrReader, dReader);
+        }).then(function () {
+            assert.strictEqual(firstWeather.forecastNarrative.text, sampleNarrative.text, 'cold miss keeps Korean');
+            assert.ok(variedHeaders.indexOf('Accept-Language') !== -1, 'Vary set on narrative');
+            return new Promise(function (resolve) { setTimeout(resolve, 20); });
+        }).then(function () {
+            return store.listActiveForScope('forecast-narrative', nowMs);
+        }).then(function (activeList) {
+            assert.strictEqual(activeList.length, 1, 'Option B active-language recorded on Node 10');
+            assert.strictEqual(activeList[0]._id, 'forecast-narrative|109|en');
+            var dWorker = demandMod.createWorker({
+                env: {OPENAI_API_KEY: 'node10-check-key'},
+                provider: client,
+                store: store,
+                narrativeReader: fakeNarrReader,
+                now: function () { return nowMs; }
+            });
+            return dWorker.kick();
+        }).then(function (dSummary) {
+            assert.strictEqual(dSummary.outcome, 'completed');
+            assert.strictEqual(dSummary.calls, 1);
+            assert.strictEqual(dSummary.saved, 1);
+            assert.strictEqual(dSummary.prewarmed, 1);
+            var secondWeather = {};
+            return new Promise(function (resolve) {
+                NarrativeResp.attach(secondWeather, 109, fakeRes, function () {
+                    assert.strictEqual(secondWeather.forecastNarrative.text, 'EN line 0', 'warm hit returns plain text');
+                    resolve();
+                }, fakeNarrReader, dReader);
             });
         });
     });

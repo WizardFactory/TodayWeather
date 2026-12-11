@@ -321,9 +321,9 @@ runner.test('5xx, timeout, incomplete and malformed responses write nothing and 
 runner.test('the shared daily limit stops new requests and writes no cache entry', async function () {
     reset();
     seed(single('서울에 강한 비가 내리고 있습니다.'));
-    await db.collection('translation.usage').insertOne({_id: DAY, calls: 298, failures: 0, inputTokens: 0, outputTokens: 0});
+    await db.collection('translation.usage').insertOne({_id: DAY, calls: 99998, failures: 0, inputTokens: 0, outputTokens: 0});
     var summary = await create().kick();
-    assert.strictEqual(stub.requests.length, 2, 'default limit 300 includes earlier push reservations');
+    assert.strictEqual(stub.requests.length, 2, 'default limit 100000 includes earlier push reservations');
     assert.strictEqual(summary.outcome, 'daily-limit');
     assert.strictEqual(cache().length, 2);
     reset();
@@ -332,7 +332,7 @@ runner.test('the shared daily limit stops new requests and writes no cache entry
     var off = create({env: limited, provider: openai.create(limited, stub.request)});
     assert.strictEqual(off.enabled, false);
     assert.strictEqual(await off.kick(), null);
-    ['-1', '1.5', 'abc', '100001'].forEach(function (value) {
+    ['-1', '1.5', 'abc', '1000001'].forEach(function (value) {
         var invalid = env({TRANSLATION_LLM_DAILY_LIMIT: value});
         assert.strictEqual(create({env: invalid, provider: openai.create(invalid, stub.request)}).enabled, false, value);
     });

@@ -40,6 +40,27 @@ Cache misses, DB errors/timeouts, disconnected Mongo, or an unset
 calls on the request path. `/v000903/kma/special` sets `Vary: Accept-Language`
 alongside `Cache-Control: max-age=300` ([route.kma.v000903.js](../../server/routes/v000903/route.kma.v000903.js)).
 
+Overseas weather `daily[].desc` fields are also localized across all seven
+catalogs via `ControllerWeatherDesc` in
+[`_makeDailyDataFromDSF`](../../server/controllers/worldWeather/controllerWorldWeather.js)
+(falling back to the raw Visual Crossing English summary for unmapped strings).
+For KMA `result.forecastNarrative.text` ([kmaForecastNarrativeResponse.js](../../server/lib/kmaForecastNarrativeResponse.js))
+and overseas official warnings on `GET /weather/v000903/coord/:loc/warnings`
+([gateway.js](../../server/routes/gateway.js); Météo-France `fr` and AEMET CAP
+`es`/`en`), server1 uses active-language pre-warming (`TRANSLATION_ACTIVE_WINDOW_DAYS`,
+default `28`) plus on-demand fallback
+([demandTranslations.js](../../server/lib/translation/demandTranslations.js)):
+requests matching the source language skip `translation.cache` with zero
+synchronous DB reads, while non-source languages refresh `translation.active`
+fire-and-forget on both cache hits and misses (10-minute in-process debounce,
+200ms timer), perform a 300ms read-only `$in` lookup on `translation.cache`, and
+enqueue misses fire-and-forget into `translation.demand` (5-minute debounce,
+200ms timer). When an overseas warning snapshot carries warnings for an area,
+`gateway.js` also enqueues active non-source languages from `translation.active`
+into `translation.demand` fire-and-forget (debounced per area and content hash)
+so `tw-gather` pre-warms updated warnings before active users return. Both paths
+preserve plain text (no HTML escaping) and emit `Vary: Accept-Language`.
+
 ## Korean daily summary and annual solar terms
 
 For a supported Korean location, the normal v000903 forecast can return a ranked, plain-text `current.summary` and its Korean civil date in `current.summaryForDate` (`YYYY-MM-DD`). The server selects up to two messages. Distinct warnings and health risks take precedence. The bare Korean name (for example, 입춘) can occupy one slot according to the [KR grouping](../../server/config/solar-terms/kr.json). The place determines eligibility and Asia/Seoul determines the date. A Korean-language setting alone does not qualify an overseas place.

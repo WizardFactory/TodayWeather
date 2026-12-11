@@ -2769,7 +2769,12 @@ function controllerWorldWeather() {
         }
 
         if(summary.summary){
-            day.desc = summary.summary;
+            var weatherType = ControllerWeatherDesc.makeWeatherType(summary.summary);
+            if (weatherType >= 0) {
+                day.weatherType = weatherType;
+            }
+            day.desc = (weatherType >= 0 && ts && typeof ts.__ === 'function' &&
+                ControllerWeatherDesc.getWeatherStr(weatherType, ts)) || summary.summary;
         }
         if(summary.sunrise){
             day.sunrise = summary.sunrise;

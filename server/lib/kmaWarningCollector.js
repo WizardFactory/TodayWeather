@@ -88,6 +88,7 @@ function KmaWarningCollector(options) {
     this.requester = options.requester || new KmaWarningRequester();
     this.warningPushOptions = options.warningPush;
     this.warningTranslationOptions = options.warningTranslations;
+    this.demandTranslationOptions = options.demandTranslations;
     this.pending = null;
 }
 
@@ -419,12 +420,14 @@ KmaWarningCollector.prototype.gather = function (callback) {
     }, function () {
         self._kickWarningTranslations();
         self._kickHttpTranslations();
+        self._kickDemandTranslations();
         // Independent background batch: never hold warning results or the shared scrape queue.
         // Also dispatch after a warning-service quota abort; the notification service is separate.
         try {
             if (!self.narrative) { self.narrative = new (require('./kmaForecastNarrative'))(); }
-            self.narrative.gather(function (err) {
+            self.narrative.gather(function (err, stored) {
                 if (err) { log.warn('kma narrative scheduled collection failed'); }
+                if (stored) { self._kickDemandTranslations(); }
             });
         } catch (err) { log.warn('kma narrative scheduled collection failed'); }
         if (errors.length > 0) {
@@ -483,6 +486,25 @@ KmaWarningCollector.prototype._kickHttpTranslations = function () {
             }
             self.httpTranslations.kick().catch(function () { log.warn('warning translation: run failed'); });
         } catch (error) { log.warn('warning translation: configuration failed'); }
+    });
+};
+
+/**
+ * #2612: drain demand-driven translation requests (forecast narratives and overseas official warnings)
+ * after every warning cycle. Detached: never delays or fails gather().
+ */
+KmaWarningCollector.prototype._kickDemandTranslations = function () {
+    var self = this;
+    if (!self.demandTranslationOptions && !process.env.OPENAI_API_KEY) {
+        return;
+    }
+    setImmediate(function () {
+        try {
+            if (!self.demandTranslations) {
+                self.demandTranslations = require('./translation/demandTranslations').createWorker(self.demandTranslationOptions);
+            }
+            self.demandTranslations.kick().catch(function () { log.warn('demand translation: run failed'); });
+        } catch (error) { log.warn('demand translation: configuration failed'); }
     });
 };
 

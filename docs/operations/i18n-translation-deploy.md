@@ -10,8 +10,9 @@ Persisted Korean-to-6-language (`en, es, ja, de, pt, fr`) translation for `/v000
    - `OPENAI_API_KEY`: required on the warning-collector host to enable new translations. Omit on service-only API hosts.
    - `TRANSLATION_LLM_MODEL`: optional, default `gpt-6-luna`. Validated against `^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$`.
    - `TRANSLATION_LLM_REASONING_EFFORT`: optional, default `none`. Validated against `^[a-z]{1,16}$`. Set to empty string (`TRANSLATION_LLM_REASONING_EFFORT=`) to omit the `reasoning` field from OpenAI payloads.
-   - `TRANSLATION_LLM_DAILY_LIMIT`: optional, default `300` (integer `0..100000`). Shared UTC-day reservation cap across HTTP warning prose and warning push bundles. `0` or an invalid value disables generation.
-4. **Shared MongoDB collections.** No manual schema migration is required. The collector and service hosts share MongoDB collections `translation.cache`, `translation.usage`, and (when `PUSH_WARNING_FEED_ENABLED=true`) `warning.push.translations`.
+   - `TRANSLATION_LLM_DAILY_LIMIT`: optional, default `100000` (integer `0..1000000`). Shared UTC-day safety reservation cap across HTTP warning prose, active-language/demand-driven narrative and overseas-warning translations, and warning push bundles. `0` or an invalid value disables generation.
+   - `TRANSLATION_ACTIVE_WINDOW_DAYS`: optional, default `28` (integer `0..365`). Sliding window in days for `translation.active` pre-warming on KMA `forecastNarrative` and overseas official warnings (`0` disables pre-warming so only on-demand miss queuing runs; invalid values warn and fall back to `28`).
+4. **Shared MongoDB collections.** No manual schema migration is required. The collector and service hosts share MongoDB collections `translation.cache`, `translation.active` (sliding-window active-language records refreshed fire-and-forget by `tw-svc` for `forecast-narrative` and `official-warning`), `translation.demand` (24-hour demand-driven queue written fire-and-forget by `tw-svc` and drained by `tw-gather`), `translation.usage`, and (when `PUSH_WARNING_FEED_ENABLED=true`) `warning.push.translations`.
 
 ## Deploy and post-deploy smoke
 
@@ -43,7 +44,8 @@ Persisted Korean-to-6-language (`en, es, ja, de, pt, fr`) translation for `/v000
    - Startup armed (once per process): `warning translation: translation hook armed targets=en,es,ja,de,pt,fr model=<model> effort=<effort> dailyLimit=<limit>`
    - Startup disabled (once per process): `warning translation: translation disabled reason=<reason>` (e.g. `OPENAI_API_KEY-unset`, `daily-limit-0`, `invalid-model`, `invalid-reasoning-effort`)
    - Non-idle run summary: `warning translation: translation run outcome=<outcome> calls=<n> saved=<n> invalid=<n> failed=<n> pending=<n>`
-   - Warnings: `provider failed target=<lang> error=<code-slug>`, `skipped oversized segments=<n>`, `translation run expired`, `invalid-daily-limit-generation-disabled`.
+   - Demand-driven / active-prewarm worker (prefix `demand translation:`): `worker armed model=<model> effort=<effort> dailyLimit=<limit> activeWindowDays=<days>`, `disabled reason=<reason>`, `drain run outcome=<outcome> calls=<n> saved=<n> prewarmed=<n> invalid=<n> failed=<n> removed=<n> pending=<n>`.
+   - Warnings: `provider failed target=<lang> error=<code-slug>`, `provider failed pair=<src>-><dst> error=<code-slug>`, `skipped oversized segments=<n>`, `translation run expired`, `drain run expired`, `invalid-daily-limit-generation-disabled`, `invalid-active-window-days-using-default-28`.
 3. **Model or effort change:** update `TRANSLATION_LLM_MODEL` or `TRANSLATION_LLM_REASONING_EFFORT` in the collector environment and run `pm2 restart <process> --update-env && pm2 save`. Existing cached lines stay immutable until manually purged; new Korean lines use the updated model/effort.
 
 ## Kill switch, manual cache purge and rollback

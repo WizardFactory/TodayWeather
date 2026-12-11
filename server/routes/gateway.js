@@ -413,6 +413,119 @@ function createGatewayRouter(deps) {
         router.get('/weather/:version(v000903)/coord/:loc/pollen-forecast', guarded('weather-pollen-forecast',
             coordinateForecast(pollenForecast.supports, pollenForecast.fetch)));
     }
+    function warningSourceLanguage(warning) {
+        var raw = (warning && warning.language) || (warning && warning.issuer === 'meteo-france' ? 'fr' : 'es');
+        return String(raw).toLowerCase().split('-')[0];
+    }
+
+    function warningScopeKey(body, zone) {
+        if (zone && zone.code) { return 'aemet-cap:' + String(zone.code); }
+        var src = body && Array.isArray(body.sources) && body.sources[0];
+        if (src && src.area && src.area.code) {
+            var srcPrefix = src.issuer === 'meteo-france' ? 'france-vigilance' :
+                src.issuer === 'AEMET' ? 'aemet-cap' : String(src.issuer || 'warning');
+            return srcPrefix + ':' + String(src.area.code);
+        }
+        var first = body && Array.isArray(body.warnings) && body.warnings[0];
+        if (first) {
+            var prefix = first.issuer === 'meteo-france' ? 'france-vigilance' : 'aemet-cap';
+            if (first.area && first.area.code) { return prefix + ':' + String(first.area.code); }
+            if (first.issuer === 'meteo-france' && typeof first.id === 'string') {
+                var parts = first.id.split(':');
+                if (parts[1]) { return prefix + ':' + parts[1]; }
+            }
+            return prefix + ':default';
+        }
+        return null;
+    }
+
+    async function localizeOfficialWarnings(body, targetLanguage, zone) {
+        if (!body || !targetLanguage) {
+            return body;
+        }
+        var demand;
+        var tReader;
+        try {
+            demand = require('../lib/translation/demandTranslations');
+            tReader = deps.warningTranslationReader !== undefined ? deps.warningTranslationReader : demand.defaultReader();
+        } catch (err) {
+            return body;
+        }
+        if (!tReader) { return body; }
+        var scopeKey = warningScopeKey(body, zone);
+        if (!Array.isArray(body.warnings) || !body.warnings.length) {
+            // Even when no warnings are active right now, keep active non-native languages warm for this area.
+            if (scopeKey && typeof tReader.touchActive === 'function') {
+                var isFrance = scopeKey.indexOf('france-vigilance:') === 0;
+                var isAemet = scopeKey.indexOf('aemet-cap:') === 0;
+                if (isFrance && targetLanguage !== 'fr') {
+                    tReader.touchActive({scope: 'official-warning', scopeKey: scopeKey, sourceLanguage: 'fr',
+                        target: targetLanguage});
+                } else if (isAemet && targetLanguage !== 'es' && targetLanguage !== 'en') {
+                    tReader.touchActive({scope: 'official-warning', scopeKey: scopeKey, sourceLanguage: 'es',
+                        target: targetLanguage});
+                }
+            }
+            return body;
+        }
+        var fields = ['headline', 'description', 'instruction'];
+        var allBySource = {};
+        var forRequestBySource = {};
+        body.warnings.forEach(function (warning) {
+            var src = warningSourceLanguage(warning);
+            if (!src) { return; }
+            fields.forEach(function (field) {
+                if (typeof warning[field] === 'string' && warning[field]) {
+                    if (!allBySource[src]) { allBySource[src] = []; }
+                    warning[field].split('\n').forEach(function (line) { allBySource[src].push(line); });
+                    if (src !== targetLanguage) {
+                        if (!forRequestBySource[src]) { forRequestBySource[src] = []; }
+                        warning[field].split('\n').forEach(function (line) { forRequestBySource[src].push(line); });
+                    }
+                }
+            });
+        });
+        // Fire-and-forget pre-warm enqueue for other active non-source languages of this area (#2612 Option B).
+        // For AEMET CAP, non-es/en callers always receive the es-ES variant from pickVariant and query
+        // sha256('es|<target>|...'), so only pre-warm from src === 'es' (avoid dead en -> ko/ja/de/pt/fr rows).
+        if (scopeKey && typeof tReader.prewarmActive === 'function') {
+            var isAemetScope = scopeKey.indexOf('aemet-cap:') === 0;
+            Object.keys(allBySource).forEach(function (src) {
+                if (isAemetScope && src !== 'es') { return; }
+                tReader.prewarmActive('official-warning', scopeKey, src, allBySource[src]);
+            });
+        }
+        var sourceLanguages = Object.keys(forRequestBySource);
+        if (!sourceLanguages.length) { return body; }
+        var maps = {};
+        var readMeta = scopeKey ? {scopeKey: scopeKey} : undefined;
+        try {
+            await Promise.all(sourceLanguages.map(function (src) {
+                return tReader.read(src, targetLanguage, forRequestBySource[src], 'official-warning', readMeta)
+                    .then(function (translated) {
+                        maps[src] = translated;
+                    });
+            }));
+        } catch (err) {
+            return body;
+        }
+        var anyHit = sourceLanguages.some(function (src) { return maps[src] && maps[src].size > 0; });
+        if (!anyHit) { return body; }
+        var localized = body.warnings.map(function (warning) {
+            var src = warningSourceLanguage(warning);
+            var translated = maps[src];
+            if (!translated || !translated.size) { return warning; }
+            var copy = Object.assign({}, warning);
+            fields.forEach(function (field) {
+                if (typeof copy[field] === 'string' && copy[field]) {
+                    copy[field] = demand.translateLines(copy[field], translated);
+                }
+            });
+            return copy;
+        });
+        return Object.assign({}, body, {warnings: localized});
+    }
+
     if (vigilance || aemet) {
         router.get('/weather/:version(v000903)/coord/:loc/warnings', guarded('weather-warnings', async function (req, ctx) {
             var parts = req.params.loc.split(',');
@@ -425,11 +538,15 @@ function createGatewayRouter(deps) {
             }
             var point = {lat: loc[0], lon: loc[1]};
             var zone = aemet ? aemet.locate(point) : null;
+            var resolved = locale.resolve(req.get('Accept-Language'));
+            var requestedLang = resolved.language;
+            var body;
             if (zone || !vigilance) {
-                var locale = String(req.get('Accept-Language') || '').split(',')[0].split(';')[0].trim();
-                return {body: await aemet.evaluate(point, zone, locale)};
+                body = await aemet.evaluate(point, zone, resolved.tag);
+            } else {
+                body = await vigilance(point, ctx.signal);
             }
-            return {body: await vigilance(point, ctx.signal)};
+            return {body: await localizeOfficialWarnings(body, requestedLang, zone)};
         }));
     }
     router.get('/geocode/:version(v000903)/coord/:loc', guarded('geocode-coord', geocodeCoord));

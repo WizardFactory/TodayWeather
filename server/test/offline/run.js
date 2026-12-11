@@ -81,6 +81,7 @@ var commands = [
     [path.join(__dirname, 'i18n-catalog.test.js')],
     [path.join(__dirname, 'warning-translation.test.js')],
     [path.join(__dirname, 'warning-translation-smoke.js')],
+    [path.join(__dirname, 'demand-translation.test.js')],
     [path.join(__dirname, 'push-transport-recovery.test.js')],
     [path.join(__dirname, 'push-preparation-retry.test.js')]
 ];

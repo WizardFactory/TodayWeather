@@ -93,9 +93,37 @@ Collection.prototype._upsert = function (filter, update, options) {
 Collection.prototype.find = function (filter, options) {
     var self = this;
     self.lastFindOptions = options;
-    return {toArray: function () {
-        return self._op('find').then(function () { return clone(self._find(filter)); });
-    }};
+    var sortSpec = null;
+    var limitCount = null;
+    var cursor = {
+        sort: function (spec) { sortSpec = spec; return cursor; },
+        limit: function (n) { limitCount = n; return cursor; },
+        toArray: function () {
+            return self._op('find').then(function () {
+                var list = self._find(filter);
+                if (sortSpec) {
+                    var key = Object.keys(sortSpec)[0];
+                    var dir = sortSpec[key];
+                    list = list.slice().sort(function (a, b) {
+                        var av = a[key] instanceof Date ? a[key].getTime() : a[key];
+                        var bv = b[key] instanceof Date ? b[key].getTime() : b[key];
+                        return (av < bv ? -1 : av > bv ? 1 : 0) * dir;
+                    });
+                }
+                if (typeof limitCount === 'number') list = list.slice(0, limitCount);
+                return clone(list);
+            });
+        }
+    };
+    return cursor;
+};
+Collection.prototype.deleteMany = function (filter) {
+    var self = this;
+    return self._op('deleteMany').then(function () {
+        var before = self.docs.length;
+        self.docs = self.docs.filter(function (doc) { return !matches(doc, filter); });
+        return {deletedCount: before - self.docs.length};
+    });
 };
 Collection.prototype.findOne = function (filter) {
     var self = this;
