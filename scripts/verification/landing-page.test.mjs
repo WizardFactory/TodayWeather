@@ -8,9 +8,31 @@ import {brotliDecompressSync} from 'node:zlib';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const landing = join(root, 'landing');
-const pages = readdirSync(landing, {withFileTypes: true})
-  .filter((entry) => entry.isDirectory() && existsSync(join(landing, entry.name, 'index.html')))
-  .map((entry) => join(landing, entry.name, 'index.html'));
+function collectPages(dir) {
+  const found = [];
+  for (const entry of readdirSync(dir, {withFileTypes: true})) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (['assets', 'root', 'src', 'tests'].includes(entry.name)) continue;
+      found.push(...collectPages(full));
+    } else if (entry.name === 'index.html') {
+      found.push(full);
+    }
+  }
+  return found.sort();
+}
+
+const pages = collectPages(landing);
+const siteRoutes = new Map([
+  ['/', join(landing, 'ko/index.html')],
+  ['/ko/compare/', join(landing, 'ko/compare/index.html')],
+  ['/ko/widget/', join(landing, 'ko/widget/index.html')],
+]);
+const storeCampaignByPage = new Map([
+  [join(landing, 'ko/index.html'), 'landing'],
+  [join(landing, 'ko/compare/index.html'), 'landing_compare'],
+  [join(landing, 'ko/widget/index.html'), 'landing_widget'],
+]);
 
 // WOFF2 keeps the cmap table untransformed inside one Brotli stream; its offset is
 // the sum of the stored lengths of the tables before it. Known-tag indexes: cmap 0,
@@ -132,7 +154,12 @@ test('every local file a page references exists', () => {
     ].filter((value) => !/^(?:https?:|mailto:|#)/.test(value));
     assert.ok(references.length > 0);
     for (const reference of references) {
-      assert.ok(existsSync(resolve(dirname(page), reference)), `${page}: ${reference}`);
+      if (reference.startsWith('/')) {
+        const target = siteRoutes.get(reference);
+        assert.ok(target && existsSync(target), `${page}: unmapped site route ${reference}`);
+      } else {
+        assert.ok(existsSync(resolve(dirname(page), reference)), `${page}: ${reference}`);
+      }
     }
   }
 });
@@ -143,11 +170,13 @@ test('the stylesheet loads the subset font beside it', () => {
 });
 
 test('the native summaries link straight to their stores', () => {
-  const expected = new Map([
-    ['iPhone 앱', 'https://apps.apple.com/kr/app/apple-store/id1041700694?pt=117919046&ct=landing&mt=8'],
-    ['Android 앱', 'https://play.google.com/store/apps/details?id=net.wizardfactory.todayweather&referrer=utm_source%3Dtodayweather.ai%26utm_medium%3Dweb%26utm_campaign%3Dlanding'],
-  ]);
   for (const page of pages) {
+    const campaign = storeCampaignByPage.get(page);
+    assert.ok(campaign, `${page}: register expected store campaign`);
+    const expected = new Map([
+      ['iPhone 앱', `https://apps.apple.com/kr/app/apple-store/id1041700694?pt=117919046&ct=${campaign}&mt=8`],
+      ['Android 앱', `https://play.google.com/store/apps/details?id=net.wizardfactory.todayweather&referrer=utm_source%3Dtodayweather.ai%26utm_medium%3Dweb%26utm_campaign%3D${campaign}`],
+    ]);
     const html = readFileSync(page, 'utf8');
     const links = [...html.matchAll(/<h3><a href="([^"]+)"[^>]*>([^<]+)</g)]
       .map((match) => [match[2].trim(), match[1].replace(/&amp;/g, '&')]);
@@ -186,7 +215,7 @@ test('the desktop store QR is the WebApp QR for the store fallback link', () => 
     const items = html.slice(html.indexOf('<ul class="platforms">'), html.indexOf('</ul>', html.indexOf('<ul class="platforms">')))
       .match(/<li[^>]*>/g);
     assert.deepEqual(items, ['<li>', '<li>', '<li>', '<li class="scan">'], `${page}: the QR is the fourth summary item`);
-    assert.match(html, /<li class="scan">.*src="\.\.\/assets\/store-qr\.svg"/, page);
+    assert.match(html, /<li class="scan">.*src="(?:\.\.\/)+assets\/store-qr\.svg"/, page);
   }
   // Shown only on wide windows with a mouse or trackpad; hidden everywhere else.
   const css = readFileSync(join(landing, 'landing.css'), 'utf8');
@@ -261,4 +290,112 @@ test('the Korean landing hero shows the December winter glove campaign while ret
   assert.match(html, /src="\.\.\/assets\/winter-hourly\.webp"/);
   assert.ok(existsSync(join(landing, 'assets/winter-hourly.webp')), 'winter-hourly.webp exists');
   assert.ok(existsSync(join(landing, 'assets/ios-hourly.webp')), 'evergreen ios-hourly.webp retained for seasonal reversion');
+});
+
+test('all landing pages forbid inline scripts, inline styles, and weather API calls', () => {
+  assert.deepEqual(pages, [...siteRoutes.values()].sort());
+  for (const page of pages) {
+    const html = readFileSync(page, 'utf8');
+    assert.doesNotMatch(html, /<script[\s>]/i, `${page}: no inline or static script tags`);
+    assert.doesNotMatch(html, /<style[\s>]/i, `${page}: no inline style tags`);
+    assert.doesNotMatch(html, /\sstyle=/i, `${page}: no inline style attributes`);
+    assert.doesNotMatch(html, /todayweather\.wizardfactory\.net/i, `${page}: no weather API call`);
+    assert.equal(html.split('<!-- landing-analytics -->').length, 2, `${page}: one analytics marker`);
+    assert.ok(html.includes('<!-- landing-preferences -->'), `${page}: preference marker`);
+  }
+});
+
+test('sitemap.xml and canonical/og:url tags match the published Korean landing routes', () => {
+  const sitemap = readFileSync(join(landing, 'root/sitemap.xml'), 'utf8');
+  const locs = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
+  assert.deepEqual(locs, [
+    'https://todayweather.ai/',
+    'https://todayweather.ai/ko/compare/',
+    'https://todayweather.ai/ko/widget/',
+  ]);
+  for (const [route, page] of siteRoutes) {
+    const html = readFileSync(page, 'utf8');
+    const url = `https://todayweather.ai${route}`;
+    assert.deepEqual(attribute(html, /<link rel="canonical" href="([^"]+)">/g), [url], page);
+    assert.deepEqual(attribute(html, /<meta property="og:url" content="([^"]+)">/g), [url], page);
+  }
+});
+
+test('the Korean comparison page (/ko/compare/) meets #3380 copy, link, and review rules', () => {
+  const html = readFileSync(join(landing, 'ko/compare/index.html'), 'utf8');
+  assert.match(html, /<title>어제 날씨와 비교해 주는 날씨 앱 · 오늘날씨<\/title>/);
+  assert.match(html, /<meta name="description" content="오늘 기온을 어제 같은 시각과 나란히 비교하세요\. 시간별 예보에 어제 기온을 겹쳐 보여 주는 무료 날씨 앱입니다\.">/);
+  assert.match(html, /<h1[^>]*>오늘 기온,\s*(?:<br>\s*)?어제 같은 시각과 비교해 보세요\.<\/h1>/);
+  assert.match(html, /영하 1도라는 숫자만으로는 옷차림을 정하기 어렵습니다\. 어제는 몸이 기억합니다\./);
+  assert.match(html, /<a class="primary" href="https:\/\/link\.todayweather\.ai\/open" data-cta="open" data-placement="hero">오늘날씨 열기/);
+  for (const step of [
+    '시간별 예보에 어제 기온이 함께 그려집니다.',
+    '같은 시각끼리 비교합니다. 어제 오후 2시와 오늘 오후 2시.',
+    '일별 예보에서 하루 기온 범위를 봅니다.',
+  ]) {
+    assert.ok(html.includes(step), `missing comparison step: ${step}`);
+  }
+  for (const [label, body] of [
+    ['어제와 비교', '시간별 예보에 어제 기온 표시.'],
+    ['위젯과 알림', '아이폰 홈 화면 위젯, 안드로이드 위젯, 요일·시간을 정한 날씨 알림과 악천후 알림.'],
+    ['자료', '국내 예보는 기상청, 대기질은 에어코리아.'],
+    ['화면', '필요한 것부터, 한 화면에.'],
+    ['가격', '무료, 광고 표시, 인앱 구매 없음.'],
+  ]) {
+    assert.ok(html.includes(`<dt>${label}</dt>`), `missing checklist label: ${label}`);
+    assert.ok(html.includes(body), `missing checklist body for ${label}: ${body}`);
+  }
+  const reviewHeadings = [...html.slice(html.indexOf('id="reviews"'), html.indexOf('</section>', html.indexOf('id="reviews"'))).matchAll(/<h3>([^<]+)<\/h3>/g)]
+    .map((m) => m[1]);
+  assert.deepEqual(reviewHeadings, [
+    '어제와 비교하니 바로 와닿아요',
+    '오늘 뭘 입을지 정하기 쉬워요',
+  ]);
+  assert.ok(html.includes('내일 아침, 어제와 비교해 보세요.'));
+  assert.match(html, /href="\/ko\/widget\/"/);
+  assert.match(html, /href="\/"/);
+});
+
+test('the Korean widget page (/ko/widget/) and cross-links meet #3381 requirements', () => {
+  const mainHtml = readFileSync(join(landing, 'ko/index.html'), 'utf8');
+  const widgetsSection = mainHtml.slice(mainHtml.indexOf('id="widgets"'), mainHtml.indexOf('</section>', mainHtml.indexOf('id="widgets"')));
+  assert.match(widgetsSection, /href="\/ko\/widget\/"/, 'main page #widgets links to /ko/widget/');
+
+  const html = readFileSync(join(landing, 'ko/widget/index.html'), 'utf8');
+  assert.match(html, /<title>어제와 비교하는 날씨 위젯 · 오늘날씨<\/title>/);
+  assert.match(html, /<meta name="description" content="아이폰 홈 화면에서 시간별 예보와 어제 같은 시각 기온을 함께 보세요\. 작은 크기와 중간 크기, 세 가지 디자인\.">/);
+  assert.match(html, /<h1[^>]*>홈 화면에서 어제와 비교하세요\.<\/h1>/);
+  assert.match(html, /아이폰 '기온 곡선' 위젯은 시간별 예보와 어제 같은 시각 기온을 함께 보여 줍니다\./);
+  assert.match(html, /<a class="primary" href="https:\/\/link\.todayweather\.ai\/open" data-cta="open" data-placement="hero">오늘날씨 열기/);
+  for (const required of [
+    '작은 크기',
+    '중간 크기',
+    '클래식 컬러',
+    '아침 하늘',
+    '기온 곡선',
+    '위젯마다 지역을 따로 정할 수 있습니다.',
+    'iOS 17 이상',
+    '위젯 대신 알림을 받아도 됩니다. 요일과 시간을 정해 두면 날씨를 알려 드립니다.',
+    '현재 날씨, 예보, 시계와 날씨, 대기질 네 가지 위젯',
+    '시간별 기온을 어제 같은 시각과 곡선으로 겹쳐 보는 비교는 앱과 웹앱에서 볼 수 있습니다.',
+    '아이폰 위젯은 미세먼지 등급을 함께 표시하고, 안드로이드에는 대기질 위젯이 따로 있습니다.',
+    '초미세먼지·미세먼지·오존의 세부 수치와 측정소 정보',
+    '내일 아침, 어제와 비교해 보세요.',
+  ]) {
+    assert.ok(html.includes(required), `missing widget copy: ${required}`);
+  }
+  assert.doesNotMatch(html, /미세먼지는 앱과 웹앱에서 확인하세요\./, 'must not claim widgets omit air quality when ios/v2.1.0 and android/v2.1.0 display it');
+  assert.match(html, /href="\/ko\/compare\/"/);
+  assert.match(html, /href="\/"/);
+  assert.ok(existsSync(join(landing, 'assets/ios-widget-designs.webp')), 'three designs capture exists');
+  assert.ok(existsSync(join(landing, 'assets/ios-widget-home.webp')), 'iPhone home screen capture exists');
+
+  const readme = readFileSync(join(landing, 'README.md'), 'utf8');
+  assert.ok(readme.includes('ios-widget-designs.webp'), 'README documents ios-widget-designs.webp');
+  assert.ok(readme.includes('ios-widget-home.webp'), 'README documents ios-widget-home.webp');
+  assert.ok(readme.includes('ios/v2.1.0'), 'README records checked iOS app version');
+
+  const deeplinkSpec = readFileSync(join(root, 'specs/deeplink.md'), 'utf8');
+  assert.ok(deeplinkSpec.includes('landing_compare'), 'specs/deeplink.md documents landing_compare');
+  assert.ok(deeplinkSpec.includes('landing_widget'), 'specs/deeplink.md documents landing_widget');
 });
